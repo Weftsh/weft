@@ -35,6 +35,36 @@ impl fmt::Display for GitHubLogin {
     }
 }
 
+/// A GitHub account: GitHub's own number for it, which never changes hands, and the login it goes by, which may:
+/// GitHub gives a login that was given up to whoever asks for it next. Who someone signed in is, on a team or to a
+/// preview, is asked with both, never with a login alone (decision 0219).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitHubAccount {
+    id: u64,
+    login: GitHubLogin,
+}
+
+impl GitHubAccount {
+    /// The account GitHub said is `id`, going by `login`, as someone signed in.
+    pub const fn new(id: u64, login: GitHubLogin) -> Self {
+        Self { id, login }
+    }
+
+    pub const fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub const fn login(&self) -> &GitHubLogin {
+        &self.login
+    }
+
+    /// Whether this is the account kept under `login`, whose id is `id` where it is known: by id then, whatever
+    /// login it goes by now; by login only while nobody has come under it yet.
+    pub fn is(&self, id: Option<u64>, login: &GitHubLogin) -> bool {
+        id.map_or(self.login == *login, |id| self.id == id)
+    }
+}
+
 /// Who signed in, as GitHub said at that moment: organisations (`acme`) and teams (`acme/design`) lowercase.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitHubUser {
@@ -53,6 +83,10 @@ pub struct GitHubUser {
 }
 
 impl GitHubUser {
+    pub fn account(&self) -> GitHubAccount {
+        GitHubAccount::new(self.id, self.login.clone())
+    }
+
     /// The identity a preview's access policy decides on.
     pub fn identity(&self, team_member: bool) -> GitHubIdentity {
         GitHubIdentity {
@@ -67,6 +101,17 @@ impl GitHubUser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_account_is_the_one_kept_by_its_id_and_by_its_login_only_until_the_id_is_known() {
+        let login = |text: &str| GitHubLogin::parse(text).unwrap();
+        let alice = GitHubAccount::new(7, login("alice"));
+        assert!(alice.is(Some(7), &login("alice")));
+        assert!(alice.is(Some(7), &login("alice-before")), "whatever she went by when it was kept");
+        assert!(!alice.is(Some(9), &login("alice")), "somebody else's, though the login is the same");
+        assert!(alice.is(None, &login("alice")), "nobody has signed in under it yet");
+        assert!(!alice.is(None, &login("bob")));
+    }
 
     #[test]
     fn reads_a_login_as_github_compares_it() {

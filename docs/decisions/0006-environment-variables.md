@@ -25,7 +25,11 @@ they kept, and when does a change reach an app?
   (and its MCP tool) prints them for whoever holds the API token. The dashboard never carries plaintext:
   edit and same-team copy stay name-only; `env.export` emails ciphertext and returns only a one-time key
   (decision 0200).
-
+- **Never said back.** `weft env set` takes a value whatever it starts with (`-----BEGIN ...`,
+  `--max-old-space-size=4096`), and one that is a flag of the command after `--`. What the command line's parser refuses
+  after `weft env` it does not repeat, since any word there may be a value and a terminal or a CI log keeps what an error
+  prints; and a word that cannot be a variable's name is refused before it is sent, for the same reason. A misspelt flag
+  (`--dry-rn`) is refused, not set as the value (22 December 2026).
 
 ## Why
 

@@ -4,7 +4,7 @@ import Cta from "../components/Cta.astro";
 import Faq from "../components/Faq.astro";
 import FinalCta from "../components/FinalCta.astro";
 import HygieneProbe from "../components/HygieneProbe.astro";
-import { HYGIENE } from "../content-hygiene";
+import { HYGIENE, HYGIENE_SAMPLE } from "../content-hygiene";
 import { NO_CARD, PAGES } from "../content";
 import "../styles/home.css";
 ---
@@ -51,21 +51,7 @@ import "../styles/home.css";
       </div>
       <figure class="hygiene-report">
         <figcaption>Sample HygieneView · as servers.list sees it</figcaption>
-        <pre tabindex="0"><code>{`{
-  "checked_at": 1734825600000,
-  "standing": "attention",
-  "security_updates_pending": 2,
-  "updates_pending": 5,
-  "reboot_required": true,
-  "unattended_upgrades": "active",
-  "ssh_password_auth": false,
-  "firewall_active": true,
-  "tls_cert_expires_in_days": 47,
-  "agent_version": "0.2.0",
-  "runtime_version": "0.2.0",
-  "target_version": "0.2.0",
-  "version_drift": false
-}`}</code></pre>
+        <pre tabindex="0"><code>{JSON.stringify(HYGIENE_SAMPLE, null, 2)}</code></pre>
       </figure>
     </div>
   </section>
@@ -185,7 +171,7 @@ import "../styles/home.css";
     word-break: break-word;
   }
 
-  .hygiene-split {
+  .split.hygiene-split {
     align-items: start;
   }
 

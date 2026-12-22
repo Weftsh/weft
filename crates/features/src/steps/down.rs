@@ -33,14 +33,16 @@ pub(crate) struct Down(tokio::net::TcpSocket);
 /// by number could take it while the control plane was down, and answer (once, "something still answers"). `weft
 /// dev` hands its app such a port, from a bind to port 0 that it lets go of.
 pub(crate) fn hold(address: std::net::SocketAddr) -> tokio::net::TcpSocket {
-    let socket = socket_for(address);
-    socket.set_reuseport(true).unwrap();
-    socket.bind(address).unwrap_or_else(|e| panic!("{address} could not be held beside its listener: {e}"));
-    socket
+    bound(address).unwrap_or_else(|e| panic!("{address} could not be held beside its listener: {e}"))
 }
 
-fn socket_for(address: std::net::SocketAddr) -> tokio::net::TcpSocket {
-    if address.is_ipv4() { tokio::net::TcpSocket::new_v4() } else { tokio::net::TcpSocket::new_v6() }.unwrap()
+/// A socket bound to `address` that shares its port (`SO_REUSEPORT`) and does not listen yet.
+pub(super) fn bound(address: std::net::SocketAddr) -> std::io::Result<tokio::net::TcpSocket> {
+    let v4 = address.is_ipv4();
+    let socket = if v4 { tokio::net::TcpSocket::new_v4() } else { tokio::net::TcpSocket::new_v6() }?;
+    socket.set_reuseport(true)?;
+    socket.bind(address)?;
+    Ok(socket)
 }
 
 /// A listener for a control plane that may go down. It shares its port (`SO_REUSEPORT`), so the socket that holds the
@@ -54,10 +56,7 @@ pub(crate) fn listener() -> tokio::net::TcpListener {
 /// A listener at `address` that shares its port (`SO_REUSEPORT`) with a socket `hold` binds beside it before it
 /// stops: the control plane's, or a router of the pool's that a scenario fails.
 pub(crate) fn shared_listener(address: std::net::SocketAddr) -> std::io::Result<tokio::net::TcpListener> {
-    let socket = socket_for(address);
-    socket.set_reuseport(true)?;
-    socket.bind(address)?;
-    socket.listen(1024)
+    bound(address)?.listen(1024)
 }
 
 /// Serves `state` on `listener` until a scenario stops it. A scenario that never does leaves it serving, as a

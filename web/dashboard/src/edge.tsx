@@ -11,7 +11,7 @@ import { Badge, Button, Confirm, Notice, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
 import { providerName } from "./cloud-words.ts";
-import { edgeBadge, standing, turnedOn } from "./edge-words.ts";
+import { edgeBadge, standing, turnedOff, turnedOn } from "./edge-words.ts";
 import { asApiError, useOperation } from "./use-operation.ts";
 
 export function EdgeAddress({ clouds }: { clouds: readonly Cloud[] }) {
@@ -39,8 +39,7 @@ export function EdgeAddress({ clouds }: { clouds: readonly Cloud[] }) {
     setTurning(false);
   };
   const turnOff = async () => {
-    await call("edge.disable", {});
-    setSaid(undefined);
+    setSaid(turnedOff(await call("edge.disable", {})));
     reload();
   };
   return (
@@ -60,7 +59,7 @@ export function EdgeAddress({ clouds }: { clouds: readonly Cloud[] }) {
             verb="Turn off"
             subject={edge.address}
             title="Turn edge mode off?"
-            consequence={`Every app answers at its own server's address again, and Weft's names point there. ${edge.address} is given back two minutes later: a custom domain whose A record holds it stops reaching your apps until the record is changed.`}
+            consequence={`Every app answers at its own server's address again, and Weft's names point there. ${edge.address} is given back two minutes later, for another customer to have: a custom domain whose A record holds it stops reaching your apps until the record is changed.`}
             action={turnOff}
           />
         ) : edge === undefined ? (
@@ -72,6 +71,7 @@ export function EdgeAddress({ clouds }: { clouds: readonly Cloud[] }) {
                 size="sm"
                 disabled={turning}
                 onClick={() => turnOn(cloud.provider)}
+                data-agent-confirm="Every app answers at one address the account holds, and Weft's names point there."
               >
                 Turn on in {providerName(cloud.provider)}
               </Button>

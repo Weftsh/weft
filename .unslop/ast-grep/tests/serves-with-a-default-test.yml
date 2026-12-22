@@ -1,0 +1,32 @@
+id: serves-with-a-default
+valid:
+  - |
+    fn site(spec: &DeploySpec) -> Option<Site> {
+        match spec.serves() {
+            Serves::Output(folder) => output(folder),
+            Serves::Checkout => checkout(),
+            Serves::App | Serves::Nothing => None,
+        }
+    }
+  - |
+    fn kind(spec: &DeploySpec) -> u8 {
+        match spec.source {
+            ConfigKind::Procfile => 1,
+            _ => 0,
+        }
+    }
+invalid:
+  - |
+    fn site(spec: &DeploySpec) -> Option<Site> {
+        match spec.serves() {
+            Serves::Output(folder) => output(folder),
+            _ => checkout(),
+        }
+    }
+  - |
+    fn site(&self) -> Option<Site> {
+        match self.spec.serves() {
+            Serves::App => None,
+            other => made(other),
+        }
+    }

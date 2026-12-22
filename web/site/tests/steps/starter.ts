@@ -20,6 +20,8 @@ Then("the page names the three starter apps and seven packages", async ({ page }
   await expect(quick).toContainText("weft deploy");
   await expect(quick).not.toContainText("weft up");
   await expect(page.locator("pre.quick")).toHaveCount(0);
+  // The commands name YOUR-LOGIN: what to put there, and to fork first, is said over them.
+  await expect(page.locator("figure.transcript .quick-lead")).toHaveText(STARTER.quickLead);
   const deployCi = page.locator("p.deploy-ci");
   await expect(deployCi.locator("code", { hasText: "deploy-weft.yml" })).toBeVisible();
   await expect(deployCi.locator("code", { hasText: "WEFT_TOKEN" })).toBeVisible();

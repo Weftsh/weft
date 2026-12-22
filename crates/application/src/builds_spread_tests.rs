@@ -6,7 +6,7 @@ use weft_domain::{AgentReport, EnvTarget, Spread, SpreadEvent, SpreadPhase, Team
 use weft_ports::{ServerStore, SpreadStore};
 use weft_testkit::block_on;
 
-use super::{World, live_on_s1, project, server};
+use super::{World, live_on_s1, project, server, shop};
 
 fn called_in(world: &World, id: &str) {
     let report = AgentReport::new("0.1.0", Some(4096));
@@ -35,7 +35,7 @@ fn builds_a_production_again_for_a_server_it_spreads_to_while_the_spread_runs_th
     called_in(&world, "s3");
     let revision = live_on_s1(&world, &"c".repeat(40));
     let rebuild = |on: &str, folder: &str| {
-        block_on(world.builds().rebuild(&project(), &revision, &server(on), folder)).unwrap()
+        block_on(world.builds().rebuild(&[project()], &project(), &revision, &server(on), folder)).unwrap()
     };
     assert_eq!(rebuild("s2", "f1"), None, "nothing spreads shop to s2 yet");
     assert!(spread_to(&world, "s2"));
@@ -60,7 +60,7 @@ fn builds_no_preview_for_a_server_its_production_spreads_to() {
     assert!(spread_to(&world, "s2"));
     let (preview, _) = block_on(world.builds().deploy(&project(), "feature", None)).unwrap();
     assert_eq!(preview.environment, EnvTarget::Preview);
-    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
+    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap();
     block_on(world.builds().report(
         &job.id,
         &server("s1"),
@@ -70,6 +70,7 @@ fn builds_no_preview_for_a_server_its_production_spreads_to() {
         None,
     ))
     .unwrap();
-    let rebuilt = block_on(world.builds().rebuild(&project(), &preview.id, &server("s2"), "f1")).unwrap();
+    let rebuilt =
+        block_on(world.builds().rebuild(&[project()], &project(), &preview.id, &server("s2"), "f1")).unwrap();
     assert_eq!(rebuilt, None, "a preview never spreads: s2 runs shop's production alone");
 }

@@ -94,6 +94,7 @@ export function InstallServer({
         <Button
           variant="primary"
           onClick={() => install()}
+          data-agent-confirm={`Runs Weft's install as root on ${id}.`}
           aria-label={`Install over SSH on ${id}`}
           pendingAnnouncement={`Installing Weft on ${id}…`}
         >
@@ -127,7 +128,13 @@ export function InstallServer({
             secret
             hint="Say the password, or add the key instead."
           />
-          <Button type="submit" disabled={pending} focusableWhenDisabled className="sm:mt-6">
+          <Button
+            type="submit"
+            disabled={pending}
+            focusableWhenDisabled
+            className="sm:mt-6"
+            data-agent-confirm={`Runs Weft's install as root on ${id}.`}
+          >
             {pending ? "Installing…" : "Install with the password"}
           </Button>
         </form>
@@ -143,6 +150,7 @@ export function InstallServer({
       {script ? (
         <Command
           caption="Or run this on the server as root. It holds the server's own key: run it there and nowhere else."
+          secret
           text={script}
           what={`the install script for ${id}`}
         />

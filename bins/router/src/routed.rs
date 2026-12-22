@@ -1,31 +1,29 @@
-//! A build routed by its `vercel.json` (or `platform.json`): its redirects, then its files, then its rewrites, and
-//! its functions in `api/` where it has any (decision 0135), in the order Vercel tries them (`RouteTable`).
+//! A build's answer. By its build output's own routes where it left one (`output`); else by its `vercel.json` (or
+//! `platform.json`): its redirects, then its files, then its rewrites, and its functions in `api/` where it has any
+//! (decision 0135), in the order Vercel tries them (`RouteTable`).
 
-use axum::extract::Request;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_domain::{RouteOutcome, RouteRequest, merge_query};
 
-use crate::output::FUNCTION_HEADER;
+use crate::admitted::Admitted;
+use crate::output;
 use crate::proxy::plain as text;
 use crate::serve::Target;
 use crate::state::Compiled;
 
-/// The response, and the headers the build's rules add to it.
+/// The response, and the headers the build's rules add to it: the one way a request reaches a build's files and app.
 pub(crate) async fn answer(
     target: &Target<'_>,
     compiled: &Compiled,
-    mut request: Request,
+    request: Admitted,
 ) -> (Response, Vec<(String, String)>) {
-    // Only the router names a function to the host: a visitor's own is always taken off first.
-    request.headers_mut().remove(FUNCTION_HEADER);
-    let (uri, headers) = (request.uri().clone(), request.headers().clone());
-    let request_headers: Vec<(String, String)> = headers
-        .iter()
-        .filter_map(|(k, v)| v.to_str().ok().map(|v| (k.as_str().to_owned(), v.to_owned())))
-        .collect();
-    let cookies = parse_pairs(headers.get(header::COOKIE).and_then(|c| c.to_str().ok()).unwrap_or(""), ';');
-    let query = parse_pairs(uri.query().unwrap_or(""), '&');
+    if let Some(routes) = &compiled.output {
+        return output::answer(target, routes, request).await;
+    }
+    let uri = request.uri().clone();
+    let (request_headers, cookies) = (request.readable(), crate::cookies::readable(request.headers()));
+    let query = parse_query(uri.query().unwrap_or(""));
     let route_request = RouteRequest {
         path: uri.path(),
         host: target.host,
@@ -41,9 +39,8 @@ pub(crate) async fn answer(
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
             (status, [(header::LOCATION, location)]).into_response()
         }
-        RouteOutcome::Rewrite { destination }
-            if destination.starts_with("http://") || destination.starts_with("https://") =>
-        {
+        // A URL the deploy itself names: a path is from the root (`RouteOutcome::Rewrite`).
+        RouteOutcome::Rewrite { destination } if !destination.starts_with('/') => {
             text(StatusCode::BAD_GATEWAY, "Rewrites to other hosts are not supported on Weft yet.")
         }
         RouteOutcome::Rewrite { destination } => {
@@ -67,8 +64,8 @@ pub(crate) async fn answer(
     (response, resolution.headers)
 }
 
-fn parse_pairs(text: &str, separator: char) -> Vec<(String, String)> {
-    text.split(separator)
+fn parse_query(text: &str) -> Vec<(String, String)> {
+    text.split('&')
         .filter_map(|pair| {
             let pair = pair.trim();
             (!pair.is_empty()).then(|| match pair.split_once('=') {
@@ -78,3 +75,11 @@ fn parse_pairs(text: &str, separator: char) -> Vec<(String, String)> {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "routed_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "routed_spelling_tests.rs"]
+mod spelling_tests;

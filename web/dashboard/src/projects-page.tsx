@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 
 import { FirstRunCard, WorthNextCard } from "./first-run-card.tsx";
 import { browserStorage, firstRunOf, showFirstRun, showWorthNext } from "./first-run.ts";
+import { deletedWords, tabStorage, takeDeleted } from "./just-deleted.ts";
 import { MARKETPLACE_HREF, NETWORKS_HREF, projectHref } from "./links.ts";
 import { later } from "./later.tsx";
 import { Reveal } from "./reveal.tsx";
@@ -135,23 +136,13 @@ function NewOrImported({ onMade }: { onMade: () => void }) {
   return <NewProject onMade={onMade} other={vercel} />;
 }
 
-/** What the page says of a project just deleted from its Settings tab (`?deleted=<name>&domains=<a,b>`). */
-function deletedWords(): string | undefined {
-  if (typeof window === "undefined") return undefined;
-  const query = new URLSearchParams(window.location.search);
-  const name = query.get("deleted");
-  if (!name) return undefined;
-  const domains = (query.get("domains") ?? "").split(",").filter(Boolean);
-  const left = domains.map((domain) => ` ${domain} pointed at it: remove its DNS record.`).join("");
-  return `Deleted ${name}. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back.${left}`;
-}
-
+/** What the page says, once, of a project just deleted from its Settings tab. */
 function JustDeleted() {
-  // Read after the page is on screen: the static export is built with no query string.
+  // Read after the page is on screen: the static export is built with nothing to read.
   const [said, setSaid] = useState<string>();
   useEffect(() => {
-    const words = deletedWords();
-    if (words) queueMicrotask(() => setSaid(words));
+    const gone = takeDeleted(tabStorage());
+    if (gone) queueMicrotask(() => setSaid(deletedWords(gone)));
   }, []);
   return said ? <Notice>{said}</Notice> : null;
 }
@@ -219,7 +210,7 @@ function Projects({ me }: { me: WhoAmI }) {
         </p>
       ) : null}
       <p className="min-w-0 break-words text-sm text-muted-foreground">
-        Databases and other curated services on your servers:{" "}
+        Databases and other services on your own servers, coming soon:{" "}
         <a href={MARKETPLACE_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
           Marketplace
         </a>

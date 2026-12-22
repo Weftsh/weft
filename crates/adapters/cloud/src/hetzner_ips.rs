@@ -13,15 +13,25 @@ struct FloatingIp {
     id: u64,
     ip: String,
     server: Option<u64>,
+    /// Where Weft's name for it is: null when it has none.
+    description: Option<String>,
+    #[serde(rename = "type")]
+    family: String,
+}
+
+impl FloatingIp {
+    fn address(self, name: &str) -> Result<FloatingAddress, ProviderError> {
+        Ok(FloatingAddress {
+            id: self.id.to_string(),
+            address: ip(&self.ip, name)?,
+            routed_to: self.server.map(|id| id.to_string()),
+            label: Some(self.description.unwrap_or_default()),
+        })
+    }
 }
 
 fn address(body: &serde_json::Value, name: &str) -> Result<FloatingAddress, ProviderError> {
-    let made: FloatingIp = read(body.get("floating_ip").cloned().unwrap_or_default(), name)?;
-    Ok(FloatingAddress {
-        id: made.id.to_string(),
-        address: ip(&made.ip, name)?,
-        routed_to: made.server.map(|id| id.to_string()),
-    })
+    read::<FloatingIp>(body.get("floating_ip").cloned().unwrap_or_default(), name)?.address(name)
 }
 
 /// A server's id as Hetzner numbers them: anything else names no server there.
@@ -40,6 +50,12 @@ pub(crate) fn create(
     });
     let made = api.ok(api.call("POST", token, "/v1/floating_ips", Some(&body))?, "floating IP", message)?;
     address(&made, api.name)
+}
+
+/// The IPv4 ones: Weft makes no other, and Hetzner writes an IPv6 one as a network.
+pub(crate) fn list(api: &Api, token: &str) -> Result<Vec<FloatingAddress>, ProviderError> {
+    let all: Vec<FloatingIp> = api.list(token, "/v1/floating_ips", "floating_ips")?;
+    all.into_iter().filter(|ip| ip.family == "ipv4").map(|ip| ip.address(api.name)).collect()
 }
 
 pub(crate) fn get(api: &Api, token: &str, id: &str) -> Result<FloatingAddress, ProviderError> {

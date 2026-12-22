@@ -6,10 +6,10 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, Query, State};
 use serde::Deserialize;
-use weft_application::Metrics;
+use weft_application::{DeployError, Metrics};
 use weft_contracts::{ErrorCode, MetricBatch, MetricsView, MinuteView};
 use weft_domain::{ProjectId, RevisionId};
-use weft_ports::{Clock, MetricRow};
+use weft_ports::{Clock, DeploymentStore, MetricRow};
 
 use super::Team;
 use super::agent_caller::AgentCaller;
@@ -17,6 +17,7 @@ use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct MetricsQuery {
     deployment: Option<String>,
     minutes: Option<u64>,
@@ -48,8 +49,8 @@ pub(super) async fn get<S: Stores>(
 
 /// Keeps an agent's minutes, grouped by project, each as from the server the agent runs on. Minutes of a
 /// project that is not its team's (decision 0041), or of a revision that is not one of the project's
-/// deployments, are not kept, so an agent cannot fill the store with made-up rows; the answer counts the
-/// minutes that were.
+/// deployments, or whose time is not of the last day by this clock, are not kept, so an agent cannot fill the store with
+/// made-up rows nor have true ones forgotten; the answer counts the minutes that were.
 pub(super) async fn record<S: Stores>(
     State(state): State<AppState<S>>,
     Extension(agent): Extension<AgentCaller>,
@@ -59,9 +60,9 @@ pub(super) async fn record<S: Stores>(
     agent.as_server(&batch.server)?;
     let mut by_project: BTreeMap<String, Vec<MetricRow>> = BTreeMap::new();
     for minute in batch.minutes {
-        by_project.entry(minute.project).or_default().push(MetricRow {
-            revision: minute.revision,
-            server: batch.server.clone(),
+        by_project.entry(minute.project.into()).or_default().push(MetricRow {
+            revision: minute.revision.into(),
+            server: batch.server.to_string(),
             minute: minute.minute,
             totals: minute.totals,
         });
@@ -76,24 +77,19 @@ pub(super) async fn record<S: Stores>(
         };
         let known = known_deployments(&state, &project, rows.iter().map(|row| row.revision.as_str())).await?;
         let rows: Vec<MetricRow> = rows.into_iter().filter(|row| known.contains(&row.revision)).collect();
-        kept += rows.len();
-        metrics.record(&project, rows).await?;
+        kept += metrics.record(&project, rows, state.clock.now()).await?;
     }
     Ok(Json(serde_json::json!({ "kept": kept })))
 }
 
-/// The revisions among `revisions` that are deployments of `project`.
+/// The revisions among `revisions` that are deployments of `project`, asked of the store once however many a server
+/// names.
 pub(super) async fn known_deployments<S: Stores>(
     state: &AppState<S>,
     project: &ProjectId,
     revisions: impl Iterator<Item = &str>,
 ) -> Result<BTreeSet<String>, Failure> {
-    let mut known = BTreeSet::new();
-    for revision in revisions.collect::<BTreeSet<_>>() {
-        let Ok(id) = RevisionId::parse(revision) else { continue };
-        if state.deployments().get(project, &id).await?.is_some() {
-            known.insert(revision.to_owned());
-        }
-    }
-    Ok(known)
+    let named: BTreeSet<RevisionId> = revisions.filter_map(|id| RevisionId::parse(id).ok()).collect();
+    let known = state.deployments.known(project, &named).await.map_err(DeployError::from)?;
+    Ok(known.iter().map(ToString::to_string).collect())
 }

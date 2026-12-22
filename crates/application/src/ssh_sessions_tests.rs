@@ -30,7 +30,7 @@ fn world(keyed: bool) -> World {
     let (store, keys, sealer) = (MemoryServers::default(), TestSshKeys::default(), TestSealer::default());
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(5));
     let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
-    let connection = block_on(connect.connect(&TeamId::first(), HOST, Some("deploy"), None)).unwrap();
+    let connection = block_on(connect.connect(&TeamId::first(), None, HOST, Some("deploy"), None)).unwrap();
     let servers = FakeServers::default();
     servers.add(HOST, |command, _stdin| {
         let said = if command == FACTS_COMMAND { UBUNTU } else { "done" };
@@ -146,6 +146,13 @@ impl ActivityStore for Refusing {
         Err(ActivityStoreError::Unavailable("the database is down".to_owned()))
     }
     async fn recent(&self, _team: &TeamId, _limit: usize) -> Result<Vec<Activity>, ActivityStoreError> {
+        Ok(Vec::new())
+    }
+    async fn recent_done_and_not(
+        &self,
+        _team: &TeamId,
+        _limit: usize,
+    ) -> Result<Vec<Activity>, ActivityStoreError> {
         Ok(Vec::new())
     }
     async fn recent_by(

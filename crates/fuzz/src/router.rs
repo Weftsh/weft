@@ -6,9 +6,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 use axum::http::Uri;
-use weft_domain::{ApiRuntime, never_served, platform_file};
+use weft_domain::{ApiRuntime, CanonicalPath, LocalPath, never_served, platform_file};
 use weft_router::parsers::{
-    Served, decode_segment, file_for, image_parameter, preview_query, proxy_extension, proxy_said,
+    BuildRoot, Served, file_for, image_parameter, preview_query, proxy_extension, proxy_said,
     read_proxy_header, write_proxy_header,
 };
 
@@ -52,19 +52,29 @@ fn addresses(data: &[u8]) -> Option<(SocketAddr, SocketAddr)> {
 
 /// A URL path names a file under the build's root or nothing: never a file outside it, never one named by `..`, and,
 /// served from a checkout, never `.env`, `.git` or anything else Vercel would not upload, nor a function's source in
-/// `api/`, nor, beside functions, anything in `api/` or a file only the platform reads. Each segment decodes as RFC
-/// 3986 says or not at all.
+/// `api/`, nor, beside functions, anything in `api/` or a file only the platform reads. Read in its one spelling, a path
+/// is from the root, steps nowhere, reads the same again, and names the same file.
 pub fn url_path(data: &[u8]) {
     let Ok(url_path) = std::str::from_utf8(data) else { return };
-    for segment in url_path.split('/') {
-        let expected = strictly(segment.as_bytes(), false).and_then(|bytes| String::from_utf8(bytes).ok());
-        assert_eq!(decode_segment(segment), expected, "segment {segment:?}");
+    let path = CanonicalPath::of(url_path);
+    assert_eq!(
+        CanonicalPath::of(path.as_str()).as_str(),
+        path.as_str(),
+        "{url_path:?} reads as another path again"
+    );
+    assert!(path.as_str().starts_with('/') && !path.as_str().contains("//"), "{url_path:?} is {path:?}");
+    for name in path.as_str().split('/') {
+        assert!(name != "." && name != ".." && !name.contains('\\'), "{url_path:?} is {path:?}");
+        assert!(strictly(name.as_bytes(), false).is_some(), "{name:?} of {url_path:?} is malformed");
     }
-    let root = site();
+    let root = BuildRoot::new(site(), "").expect("the site's folder is there");
     for clean_urls in [false, true] {
         for served in [Served::Output, Served::Checkout, Served::CheckoutWithFunctions] {
-            let Some(file) = file_for(root, url_path, clean_urls, served) else { continue };
-            let inside = file.strip_prefix(root).unwrap_or_else(|_| panic!("{file:?} is outside {root:?}"));
+            let found = file_for(&root, url_path, clean_urls, served);
+            assert_eq!(found, file_for(&root, path.as_str(), clean_urls, served), "{url_path:?} is {path:?}");
+            let Some(file) = found else { continue };
+            let inside =
+                file.strip_prefix(root.path()).unwrap_or_else(|_| panic!("{file:?} is outside {root:?}"));
             assert!(file.is_file(), "{file:?} is not a file");
             for part in inside.components() {
                 let Component::Normal(name) = part else { panic!("{inside:?} steps outside the root") };
@@ -122,6 +132,12 @@ pub fn query(data: &[u8]) {
         assert_eq!(image_parameter(&uri, name), utf8, "image route, {name} in {query:?}");
         if expected.is_some() {
             assert_eq!(preview_query(&uri, name), utf8, "preview route, {name} in {query:?}");
+        }
+        // Where a sign-in goes on to, as the query decodes to it, is never another site's as a browser reads it: tabs
+        // and line breaks gone, `\` the same as `/`.
+        if let Some(path) = utf8.as_deref().and_then(LocalPath::parse) {
+            let read = path.as_str().replace(['\t', '\r', '\n'], "").replace('\\', "/");
+            assert!(read.starts_with('/') && !read.starts_with("//"), "{name} in {query:?} leaves the site");
         }
     }
 }

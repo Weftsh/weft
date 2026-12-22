@@ -3,37 +3,47 @@
 
 use std::future::Future;
 
-use weft_domain::{BucketPlace, CloudKind, EnvName, EnvTarget, ProjectId, ServerId, TeamId};
+use weft_domain::{BucketPlace, CloudKind, EnvName, EnvTarget, ProjectId, ServerId, ServiceId, TeamId};
 
-/// The kinds of value kept sealed, each in a store of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum SealedKind {
-    /// A project's environment variables.
-    Variables,
-    /// The private halves of the keys Weft made to reach servers over SSH.
-    SshKeys,
-    /// Teams' tokens for their cloud accounts.
-    CloudTokens,
-    /// Teams' buckets' secret keys.
-    BucketSecrets,
-    /// The answers kept under idempotency keys, for a day.
-    Answers,
+/// The kinds, each once: `ALL` and the word for it cannot leave one out.
+macro_rules! kinds {
+    ($($(#[$said:meta])+ $kind:ident => $word:literal,)+) => {
+        /// The kinds of value kept sealed, each in a store of its own.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum SealedKind {
+            $($(#[$said])+ $kind,)+
+        }
+
+        impl SealedKind {
+            pub const ALL: [Self; [$($word),+].len()] = [$(Self::$kind),+];
+
+            /// As the status says it.
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$kind => $word,)+
+                }
+            }
+        }
+    };
 }
 
-impl SealedKind {
-    pub const ALL: [Self; 5] =
-        [Self::Variables, Self::SshKeys, Self::CloudTokens, Self::BucketSecrets, Self::Answers];
-
-    /// As the status says it.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Variables => "variables",
-            Self::SshKeys => "ssh_keys",
-            Self::CloudTokens => "cloud_tokens",
-            Self::BucketSecrets => "bucket_secrets",
-            Self::Answers => "answers",
-        }
-    }
+kinds! {
+    /// A project's environment variables.
+    Variables => "variables",
+    /// The private halves of the keys Weft made to reach servers over SSH.
+    SshKeys => "ssh_keys",
+    /// Teams' tokens for their cloud accounts.
+    CloudTokens => "cloud_tokens",
+    /// Teams' buckets' secret keys.
+    BucketSecrets => "bucket_secrets",
+    /// The passwords of teams' marketplace services.
+    ServicePasswords => "service_passwords",
+    /// The secret keys of the buckets marketplace services are backed up to.
+    BackupSecrets => "backup_secrets",
+    /// The answers kept under idempotency keys, for a day.
+    Answers => "answers",
+    /// Teams' outbound webhook signing secrets (`whsec_…`, decision 0209).
+    WebhookSecrets => "webhook_secrets",
 }
 
 /// Where a sealed value is kept, which says what it was sealed for.
@@ -43,7 +53,10 @@ pub enum SealedAt {
     SshKey { server: ServerId },
     CloudToken { team: TeamId, kind: CloudKind },
     BucketSecret { team: TeamId, place: BucketPlace, access_key: String },
+    ServicePassword { service: ServiceId, team: TeamId },
+    BackupSecret { service: ServiceId, team: TeamId, place: BucketPlace, access_key: String },
     Answer { scope: String, key: String },
+    WebhookSecret { team: TeamId, endpoint: String },
 }
 
 impl SealedAt {
@@ -53,7 +66,10 @@ impl SealedAt {
             Self::SshKey { .. } => SealedKind::SshKeys,
             Self::CloudToken { .. } => SealedKind::CloudTokens,
             Self::BucketSecret { .. } => SealedKind::BucketSecrets,
+            Self::ServicePassword { .. } => SealedKind::ServicePasswords,
+            Self::BackupSecret { .. } => SealedKind::BackupSecrets,
             Self::Answer { .. } => SealedKind::Answers,
+            Self::WebhookSecret { .. } => SealedKind::WebhookSecrets,
         }
     }
 }

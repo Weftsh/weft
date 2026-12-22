@@ -102,3 +102,34 @@ change the key without losing a value, refusing a server, or taking an app down?
 - A table of the control planes on a database and the keys each holds, so a control plane could refuse to switch
   while another has not accepted the new key. Today the operator's order and the start check stand in for it.
 - Keeping the values in an outside key store (KMS, Vault) that seals them under its own key.
+
+## Changed 21 December 2026: idempotency keys' fingerprints
+
+What a request under an idempotency key asked is kept as an HMAC under a key derived from the secret key (decision 0031).
+It is checked under both keys while the key changes, as grants are, and is not made again under the new one: the request
+it was made of is not kept. Once `WEFT_SECRET_KEY_BEFORE` is gone, a request sent again under a key taken before the
+switch is refused (`400`, use a new key) until that key's day is out. It is not counted by the status: nothing is lost,
+and nothing runs twice.
+
+## Changed 21 December 2026: one key, however its letters are cased
+
+The keys that sign servers' and apps' keys were hashed from the text of the secret key, and everything else from its
+bytes, so the same key put back in capitals started, opened every value, and refused every server and app. The key is
+read once (`SecretKey` in the crypto adapter) and everything is made from that, from lower-case text where text is
+hashed, which is how `openssl rand -hex 32` writes it, so no key in use changes. What a key written in capitals signed
+before is still taken while it stays written so. A job's delivery carries the key made from the bytes, so an app
+deployed under such a key takes its jobs again from its next deploy: a revision's record names its key by the bytes
+too, and cannot say which text it was hashed from.
+
+Going back a release: the control plane before this one knows only what a key in capitals signed itself, so it refuses
+every server installed and every app built since the new one started, until the new one runs again. A key in lower case
+signs the same in both, and nothing happens.
+
+## Changed 21 December 2026: marketplace services' secrets
+
+Migration 0089 (decision 0214) added two sealed columns this change did not know of: a marketplace service's password
+and the secret of the bucket it is backed up to. A change of the key would have left both behind and the status would
+have said nothing was left. They are two more kinds now (`service_passwords`, `backup_secrets`), sealed again by the
+pass, counted by the status and tried at the start like the rest. `cargo xtask check` refuses any column of bytes that
+`crates/adapters/postgres/src/sealed.rs` does not read and write again (`xtask/src/security/sealed_columns.rs`), so the
+next one cannot be left out.

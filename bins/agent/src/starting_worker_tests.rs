@@ -44,7 +44,7 @@ fn starts_an_image_worker_without_publishing_a_port() {
         });
     assert!(apps.start(&worker("prj_1.rev_1.worker")).is_ok());
     assert!(apps.listening().is_empty(), "workers are not published to the router");
-    assert_eq!(runtime.processes(), [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]);
     let spec = runtime.spec("prj_1.rev_1.worker").expect("started");
     assert!(spec.image.is_some(), "image workers run from their rootfs");
     assert!(spec.env.iter().any(|(k, _)| k == "PORT"), "pasta still gets a loopback port: {:?}", spec.env);

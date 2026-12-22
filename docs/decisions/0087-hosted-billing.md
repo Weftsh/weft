@@ -61,7 +61,7 @@ does not?
   until then, and `weft billing` says when it ends.
 - **The standing comes from Stripe, never from a webhook's body.** Stripe sends `checkout.session.completed` and
   `customer.subscription.created`, `.updated` and `.deleted` to `POST /v1/webhooks/stripe`, a webhook route like
-  GitHub's. The control plane checks the `Stripe-Signature` header (HMAC-SHA256 of `<t>.<body>` with the webhook
+  GitHub's (and `invoice.paid`, for whoever referred the team: decision 0198). The control plane checks the `Stripe-Signature` header (HMAC-SHA256 of `<t>.<body>` with the webhook
   secret, compared in constant time, `t` within five minutes, any of its `v1` signatures may match) and refuses a
   bad one with `400`. Then it takes the event as a prompt only: under the team's billing lock (a Postgres advisory
   lock on the team) it reads the subscription from Stripe as it is now, stores that, and answers `200` once it is
@@ -126,3 +126,118 @@ does not?
 - The secret key and the webhook secret are read from the environment only, never printed or logged.
 - Abuse controls beyond the card (GitHub account age, limits on servers and apps per team, the report link and
   takedown) are the next decision.
+
+## Changed 21 December 2026: a promotion code ends the link given before it
+
+A code goes on a Checkout Session as it is made, so asking with one while a link was still open made a second session
+and left the first. Two people of one team, or one with two tabs, could pay at both: two subscriptions every month,
+of which Weft followed, showed and could cancel one.
+
+- The session open is ended at Stripe first (`POST /v1/checkout/sessions/<id>/expire`,
+  `BillingProvider::expire_checkout`), under the team's billing lock. Stripe ends none that was paid; that one is taken
+  as the team's plan, as at any other checkout. `specs/tla/Checkout.tla` holds it, with what it did before as
+  `must-fail-promo`.
+- Stripe is asked of the code before the session open is ended (`BillingProvider::takes_code`): a mistyped one is refused
+  and leaves the team the link it had.
+- A subscription of a team's that is paid for beside the plan it is on is said in the team's activity log each time
+  Stripe speaks of it. Weft ends none by itself: money was taken for it, and a person decides on the refund.
+- `BillingStore::save_billing` takes the team's billing lock, so nothing writes a plan without holding it.
+
+## Changed 21 December 2026: nothing Stripe left out is made up
+
+What Weft read of a price, a checkout session or a subscription had a default for each field that was missing, and some
+of those defaults decide money.
+
+- **The price** is the plan only when it is charged every month (`recurring.interval_count` 1, not every 3) for the
+  quantity Weft sets (`usage_type=licensed`, not `metered`), in whole cents. An amount in fractions of a cent is refused
+  by name. Each used to pass as the plan as the control plane started.
+- **The item whose quantity follows the servers** is the only one a subscription has, whatever its price, as an operator
+  who moves `WEFT_STRIPE_PRICE` leaves teams on the price before. Beside others the operator added in Stripe, it is the
+  one at `WEFT_STRIPE_PRICE`. It was whichever came first.
+- **A team's subscription or session that comes without what Weft acts on** (its status, customer, item, quantity or
+  whether it ends) is refused by the field's name, and so is a status Weft does not know. What was stored stands, the
+  control plane's log says why, and the webhook answers `503`, so Stripe sends it again. A status Stripe adds later was
+  read as lapsed, which stopped a team that pays and let it pay for a second plan.
+- **Whose it is comes first.** What the operator sells besides Weft in the same account has no `weft_team`, and is still
+  answered `200` whatever it looks like: Stripe turns off an endpoint that keeps failing.
+- **Before another checkout**, whatever has not ended for good (`canceled`, `incomplete_expired`) is cancelled first; only
+  `unpaid` and `paused` were.
+- **An answer that did not arrive whole** is Stripe not reached, so the control plane still starts, as it does when Stripe
+  is down. It read as a price that is not the plan, which it refuses to start with.
+
+## Changed 21 December 2026: two servers without a card, however many are added at once
+
+The two servers a team may hold without a card were counted in one step and the new one kept in a later one, so what was
+added at the same moment, by two people or by a person and the autoscaler, was not counted together.
+
+The store that keeps a new server now counts the team's servers in the same step (`ServerCap`, handed to
+`ServerStore::connect` and `CloudStore::reserve`): in one transaction under a lock of the team's own, across the servers
+connected over SSH, reserved or made in a cloud, and called in, each counted once and a retired one not at all
+(`specs/tla/Allowance.tla` is the model: a count and a write in two steps, `must-fail-unlocked`, breaks). A team on a plan
+has no cap and takes no lock. The check before stays, so that a refusal spends nothing of the daily allowance, and both
+say the same words with the same code. A team that already holds more than two keeps them all, as it does when a plan
+lapses.
+
+## Changed 21 December 2026: a plan that ended with its event lost is found
+
+Stripe's event was the only thing that moved a plan. One that never arrived (an endpoint not sent
+`customer.subscription.deleted`, a webhook secret changed on one side, an outage longer than Stripe's retries) left a
+cancelled plan on for good, and answered "Already on a plan" to a team that wanted to pay again. Opening the plan read
+the subscription from Stripe and kept only its discounts.
+
+- **Whatever reads a team's subscription keeps all of it**, under the team's billing lock, and logs what moved as the event
+  would have (`subscription-read-and-not-kept` in the rule pack). An event that arrives later finds nothing to say.
+- **It is read** when a person opens the plan (`weft billing`, the Plan tab), when a team Weft holds to be on asks for a
+  checkout, when Stripe refuses the plan a quantity, and by the half-minute pass once the period stored has ended with no
+  word of the next, at most once a day for a team and ten plans a pass. Until then nothing asks Stripe: a renewal's event
+  moves the period on, and the plan is not due.
+- **What Stripe cannot say changes nothing**: out of reach, a key of another account, which knows no such subscription, or
+  a status Weft does not know. What was stored stands.
+- `specs/tla/PlanStanding.tla` loses an event and still catches up; without these readings it does not
+  (`must-fail-lost`).
+
+## Changed 21 December 2026: a customer or a subscription Stripe no longer has
+
+A team whose plan had ended could never pay again once the operator deleted its customer in Stripe's dashboard, or
+moved from test keys to live ones: the checkout read the subscription it kept, was told Stripe has none, and stopped
+there, or sent the customer it kept and was refused. The checkout now goes on without either. That is done with the
+plan off alone, where nothing is forgotten that anyone pays for; a plan that is on, and that Stripe says it does not
+have, stands as it was, because a wrong key would otherwise lapse every team.
+
+That Stripe has no such thing is read from its error's code (`resource_missing`) and no longer from a bare 404, which
+a proxy between answers too, and a missing customer is an answer of its own (`BillingError::NoCustomer`). A referral's
+credit to a customer that is gone makes the team another and credits that one, once. A plan that has ended no longer
+says who the team's customer is, so a late event of it brings no deleted one back.
+
+## Changed 22 December 2026: a deploy is judged as it is built and as it goes live
+
+The gate asked one thing at one moment: whether an app was live as a deploy was asked for. Several deploys may be
+accepted before the first is live, so what a team with no card has live is now judged again:
+
+- **As a server asks for work**, before a deploy's app has a place or anything of it is built, and **as it ends built**.
+  There the team's deploys take turns, by the lock its billing is written under: each is judged by what is live, and goes
+  live, before the next is judged, so of two that end at once on two servers one goes live. A team on the plan takes no
+  turns, and neither does a report of a deploy that has ended: there is nothing left to judge.
+- **Eight wait for a team's turn at once, and none longer than ten seconds** (`MOST_WAIT_FOR_BILLING`), for a deploy's
+  end, a checkout and everything else done under that lock. The lock is held by a transaction, which keeps one of the
+  database's connections, and what is done under it takes another. So under half of a control plane's connections hold
+  such a lock at once, whoever's, and the rest who want one wait in its memory (`turns.rs`): one team cannot use up what
+  every other needs. One past the eight is told `429` with `Retry-After`, and nothing of what it asked for has run.
+- **A deploy's end that is told to wait is reported again, and never lost.** Its turn is asked for before anything of
+  the report is written, so the job is still its server's, with a whole lease again from that moment. The server's agent
+  sends the report again by itself for up to a minute (decision 0184). One that never does lets the lease run out, and
+  the deploy is built again (`specs/tla/JobLease.tla`). Held by `free_gate_turns_tests.rs`, `billing_gates_tests.rs`
+  and the agent's `client_tests.rs`.
+- **A deploy held back ends as failed**, saying what `weft deploy` says ("Your first app is live. Add a card to keep
+  deploying: ..."), and the activity log says it was held back. It does not wait for the card: what waits unseen would go
+  live on the day someone pays, whatever was meant by then.
+- **A deploy of an app that is live already goes on**, so two pushes a minute apart both go live, the later one last. So
+  does every deploy while a plan is on.
+- **One app at a time is free, not one for good**: the place comes back when the app that held it is deleted, as it
+  always did, and a deploy that fails never takes it.
+- **Nothing live is touched**: a team that has more live than the one keeps all of it, and rebuilds, moves, promotes,
+  rollbacks and commands are never asked about.
+
+`specs/tla/FreeGate.tla` holds it, with the gate as it was, one that is not asked as a build ends, and one that is asked
+then with no turn as the versions that must break. In code `Builds` holds a `PlanGate`, so handing out a deploy without
+one does not compile.

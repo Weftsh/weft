@@ -3,10 +3,14 @@
 use std::time::Duration;
 
 use weft_domain::{
-    Job, JobId, JobKind, JobState, Lease, LeaseError, ProjectId, Rebuild, RepoRef, RevisionId, RootDirectory,
-    ServerId, Timestamp,
+    Job, JobId, JobKind, JobState, Lease, LeaseError, MOST_WAITING_JOBS, ProjectId, Rebuild, RepoRef,
+    RevisionId, RootDirectory, ServerId, Timestamp,
 };
 use weft_ports::{JobQueue, JobQueueError};
+
+#[path = "job_queue_ends.rs"]
+mod ends;
+pub use ends::*;
 
 const LEASE: Duration = Duration::from_secs(30);
 
@@ -33,6 +37,18 @@ pub fn build_job(id: &str, revision: &str, created: u64) -> Job {
 /// Every job is the caller's to take: who may build what is decided above the queue (placement).
 fn any(_: &Job) -> bool {
     true
+}
+
+/// The project every job here is of, unless it says another's.
+pub fn mine() -> [ProjectId; 1] {
+    [ProjectId::parse("prj_1").unwrap()]
+}
+
+/// `job`, asked for by another project.
+fn theirs(mut job: Job) -> Job {
+    let (JobKind::Build { project, .. } | JobKind::Run { project, .. }) = &mut job.kind;
+    *project = ProjectId::parse("prj_2").unwrap();
+    job
 }
 
 fn server(id: &str) -> ServerId {
@@ -82,13 +98,16 @@ pub async fn keeps_each_run_and_never_hands_one_out_twice(queue: &impl JobQueue)
     assert_eq!(queue.get(&first.id).await.unwrap().map(|j| j.kind), Some(run_job("run_1", command, 1).kind));
     let second = queue.enqueue(run_job("run_2", command, 2)).await.unwrap();
     assert_eq!(second.id.as_str(), "run_2", "the same command, asked again, is a run of its own");
-    queue.claim(&server("s2"), at(0), LEASE, &|job| job.id == first.id).await.unwrap().unwrap();
-    assert_eq!(queue.claim(&server("s2"), at(31), LEASE, &|job| job.id == first.id).await.unwrap(), None);
+    queue.claim(&server("s2"), &mine(), at(0), LEASE, &|job| job.id == first.id).await.unwrap().unwrap();
+    assert_eq!(
+        queue.claim(&server("s2"), &mine(), at(31), LEASE, &|job| job.id == first.id).await.unwrap(),
+        None
+    );
     let expired = queue.expire(at(31)).await.unwrap();
     assert_eq!(expired.iter().map(|j| j.id.as_str()).collect::<Vec<_>>(), ["run_1"]);
     let failed = queue.get(&first.id).await.unwrap().unwrap();
     assert!(matches!(failed.lease.state, JobState::Failed { .. }), "{failed:?}");
-    queue.claim(&server("s2"), at(32), LEASE, &any).await.unwrap().unwrap();
+    queue.claim(&server("s2"), &mine(), at(32), LEASE, &any).await.unwrap().unwrap();
     let reason = Err("the command exited with code 3".to_owned());
     let done = queue.finish(&second.id, &server("s2"), at(33), reason).await.unwrap();
     assert_eq!(done.lease.state, JobState::Failed { reason: "the command exited with code 3".to_owned() });
@@ -104,7 +123,7 @@ pub async fn queues_a_prebuild_beside_its_deploys_build_once(queue: &impl JobQue
     let again = queue.enqueue(Job { id: JobId::parse("job_3").unwrap(), ..ahead }).await.unwrap();
     assert_eq!((again.id.as_str(), again.lease.state), ("job_2", JobState::Queued), "once, with its state");
     let only_ahead = |job: &Job| job.kind.is_ahead();
-    let taken = queue.claim(&server("s2"), at(0), LEASE, &only_ahead).await.unwrap().unwrap();
+    let taken = queue.claim(&server("s2"), &mine(), at(0), LEASE, &only_ahead).await.unwrap().unwrap();
     queue.finish(&taken.id, &server("s2"), at(1), Err("built on s2: it failed".to_owned())).await.unwrap();
     let after = queue.enqueue(Job { id: JobId::parse("job_4").unwrap(), ..taken }).await.unwrap();
     assert_eq!(
@@ -140,7 +159,7 @@ pub async fn queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once(
     let first = queue.enqueue(rebuild_job("job_1", "f1", 1)).await.unwrap();
     let next_round = queue.enqueue(rebuild_job("job_2", "f1", 2)).await.unwrap();
     assert_eq!(next_round.id, first.id, "still queued from the last round: not queued again beside itself");
-    let held = queue.claim(&server("s2"), at(0), LEASE, &any).await.unwrap().unwrap();
+    let held = queue.claim(&server("s2"), &mine(), at(0), LEASE, &any).await.unwrap().unwrap();
     queue.finish(&held.id, &server("s2"), at(1), Err("unreachable".to_owned())).await.unwrap();
     let gave_up = queue.get(&first.id).await.unwrap().unwrap().lease.state;
     assert!(matches!(gave_up, JobState::Failed { .. }), "{gave_up:?}");
@@ -159,16 +178,16 @@ pub async fn queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once(
 pub async fn hands_out_the_oldest_job_and_each_job_to_one_server(queue: &impl JobQueue) {
     queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
     queue.enqueue(build_job("job_2", "rev_2", 2)).await.unwrap();
-    let first = queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap().unwrap();
-    let second = queue.claim(&server("s2"), at(0), LEASE, &any).await.unwrap().unwrap();
+    let first = queue.claim(&server("s1"), &mine(), at(0), LEASE, &any).await.unwrap().unwrap();
+    let second = queue.claim(&server("s2"), &mine(), at(0), LEASE, &any).await.unwrap().unwrap();
     assert_eq!((first.id.as_str(), second.id.as_str()), ("job_1", "job_2"));
-    assert_eq!(queue.claim(&server("s3"), at(0), LEASE, &any).await.unwrap(), None);
+    assert_eq!(queue.claim(&server("s3"), &mine(), at(0), LEASE, &any).await.unwrap(), None);
 }
 
 pub async fn gives_an_expired_lease_to_another_server_and_refuses_the_first(queue: &impl JobQueue) {
     queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
-    let id = queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap().unwrap().id;
-    let taken = queue.claim(&server("s2"), at(31), LEASE, &any).await.unwrap().unwrap();
+    let id = queue.claim(&server("s1"), &mine(), at(0), LEASE, &any).await.unwrap().unwrap().id;
+    let taken = queue.claim(&server("s2"), &mine(), at(31), LEASE, &any).await.unwrap().unwrap();
     assert_eq!(taken.id, id);
     let late = queue.finish(&id, &server("s1"), at(32), Ok(())).await;
     assert_eq!(late, Err(JobQueueError::Lease(LeaseError::NotHolder)));
@@ -178,9 +197,13 @@ pub async fn gives_an_expired_lease_to_another_server_and_refuses_the_first(queu
 
 pub async fn renews_only_for_the_holder(queue: &impl JobQueue) {
     queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
-    let id = queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap().unwrap().id;
+    let id = queue.claim(&server("s1"), &mine(), at(0), LEASE, &any).await.unwrap().unwrap().id;
     queue.renew(&id, &server("s1"), at(25), LEASE).await.unwrap();
-    assert_eq!(queue.claim(&server("s2"), at(40), LEASE, &any).await.unwrap(), None, "renewed until 55");
+    assert_eq!(
+        queue.claim(&server("s2"), &mine(), at(40), LEASE, &any).await.unwrap(),
+        None,
+        "renewed until 55"
+    );
     let stranger = queue.renew(&id, &server("s2"), at(40), LEASE).await;
     assert_eq!(stranger, Err(JobQueueError::Lease(LeaseError::NotHolder)));
     let unknown = JobId::parse("job_404").unwrap();
@@ -192,26 +215,123 @@ pub async fn renews_only_for_the_holder(queue: &impl JobQueue) {
 
 pub async fn fails_jobs_whose_last_attempt_ran_out(queue: &impl JobQueue) {
     queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
-    queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap();
+    queue.claim(&server("s1"), &mine(), at(0), LEASE, &any).await.unwrap();
     assert_eq!(queue.expire(at(31)).await.unwrap(), vec![], "an attempt is left");
-    queue.claim(&server("s2"), at(31), LEASE, &any).await.unwrap();
+    queue.claim(&server("s2"), &mine(), at(31), LEASE, &any).await.unwrap();
     let expired = queue.expire(at(62)).await.unwrap();
     assert_eq!(expired.len(), 1);
     assert!(matches!(expired[0].lease.state, JobState::Failed { .. }));
     assert_eq!(queue.expire(at(100)).await.unwrap(), vec![], "a failed job expires once");
 }
 
+fn job(id: &str) -> JobId {
+    JobId::parse(id).unwrap()
+}
+
+fn ids(jobs: Vec<Job>) -> Vec<String> {
+    jobs.into_iter().map(|job| job.id.to_string()).collect()
+}
+
 pub async fn hands_out_only_what_the_caller_accepts_and_lists_what_waits(queue: &impl JobQueue) {
     queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
     queue.enqueue(build_job("job_2", "rev_2", 2)).await.unwrap();
-    let waiting: Vec<String> = queue.waiting(at(0)).await.unwrap().iter().map(|j| j.id.to_string()).collect();
+    let waiting: Vec<String> =
+        queue.waiting(&mine(), at(0)).await.unwrap().iter().map(|j| j.id.to_string()).collect();
     assert_eq!(waiting, ["job_1", "job_2"]);
     let only_two = |job: &Job| job.id.as_str() == "job_2";
-    let taken = queue.claim(&server("s1"), at(0), LEASE, &only_two).await.unwrap().unwrap();
+    let taken = queue.claim(&server("s1"), &mine(), at(0), LEASE, &only_two).await.unwrap().unwrap();
     assert_eq!(taken.id.as_str(), "job_2", "the older job is not the caller's");
-    let waiting: Vec<String> = queue.waiting(at(0)).await.unwrap().iter().map(|j| j.id.to_string()).collect();
+    let waiting: Vec<String> =
+        queue.waiting(&mine(), at(0)).await.unwrap().iter().map(|j| j.id.to_string()).collect();
     assert_eq!(waiting, ["job_1"], "a leased job is not waiting");
-    assert_eq!(queue.claim(&server("s1"), at(0), LEASE, &only_two).await.unwrap(), None);
+    assert_eq!(queue.claim(&server("s1"), &mine(), at(0), LEASE, &only_two).await.unwrap(), None);
+}
+
+pub async fn reads_and_hands_out_only_the_jobs_of_the_projects_asked_about(queue: &impl JobQueue) {
+    queue.enqueue(theirs(build_job("job_1", "rev_1", 1))).await.unwrap();
+    queue.enqueue(build_job("job_2", "rev_2", 2)).await.unwrap();
+    let waiting = queue.waiting(&mine(), at(0)).await.unwrap();
+    assert_eq!(waiting.iter().map(|j| j.id.as_str()).collect::<Vec<_>>(), ["job_2"]);
+    let taken = queue.claim(&server("s1"), &mine(), at(0), LEASE, &any).await.unwrap().unwrap();
+    assert_eq!(taken.id.as_str(), "job_2", "the older job is another project's");
+    assert_eq!(queue.claim(&server("s1"), &mine(), at(0), LEASE, &any).await.unwrap(), None);
+    assert_eq!(queue.waiting(&[], at(0)).await.unwrap(), vec![], "no project, no jobs");
+}
+
+pub async fn holds_a_project_to_the_most_it_may_have_waiting(queue: &impl JobQueue) {
+    for n in 1..MOST_WAITING_JOBS {
+        queue.enqueue(build_job(&format!("job_{n}"), &format!("rev_{n}"), 1)).await.unwrap();
+    }
+    let run = queue.enqueue(run_job("run_1", "npm run seed", 1)).await.unwrap();
+    let full = Err(JobQueueError::Full(MOST_WAITING_JOBS));
+    assert_eq!(queue.enqueue(build_job("job_over", "rev_over", 2)).await, full);
+    assert_eq!(queue.enqueue(run_job("run_over", "npm run seed", 2)).await, full);
+    assert_eq!(
+        queue.get(&JobId::parse("job_over").unwrap()).await.unwrap(),
+        None,
+        "refused, it leaves nothing"
+    );
+    let again = queue.enqueue(build_job("job_again", "rev_1", 2)).await.unwrap();
+    assert_eq!(again.id.as_str(), "job_1", "work already queued is no more work");
+    let of_run = |job: &Job| job.id == run.id;
+    queue.claim(&server("s2"), &mine(), at(0), LEASE, &of_run).await.unwrap().unwrap();
+    assert_eq!(queue.enqueue(build_job("job_over", "rev_over", 2)).await, full, "one running still counts");
+    queue.finish(&run.id, &server("s2"), at(1), Ok(())).await.unwrap();
+    assert_eq!(queue.enqueue(build_job("job_over", "rev_over", 2)).await.unwrap().id.as_str(), "job_over");
+}
+
+pub async fn counts_against_a_project_only_the_work_asked_for_in_it(queue: &impl JobQueue) {
+    for n in 0..MOST_WAITING_JOBS {
+        queue.enqueue(build_job(&format!("job_{n}"), &format!("rev_{n}"), 1)).await.unwrap();
+    }
+    let rebuild = queue.enqueue(rebuild_job("job_rebuild", "f1", 1)).await.unwrap();
+    assert_eq!(rebuild.id.as_str(), "job_rebuild", "Weft's own work for the project is not counted");
+    let other = queue.enqueue(theirs(build_job("job_other", "rev_other", 2))).await.unwrap();
+    assert_eq!(other.id.as_str(), "job_other", "another project's room is its own");
+}
+
+/// What a deploy asks before anything of it is made: the same count `enqueue` refuses by.
+pub async fn says_how_much_work_asked_for_in_a_project_is_open(queue: &impl JobQueue) {
+    let run = queue.enqueue(run_job("run_1", "npm run seed", 1)).await.unwrap();
+    let project = run.kind.app().0;
+    queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    queue.enqueue(rebuild_job("job_rebuild", "f1", 1)).await.unwrap();
+    queue.enqueue(theirs(build_job("job_other", "rev_other", 2))).await.unwrap();
+    assert_eq!(queue.open(project).await, Ok(2), "neither Weft's own work nor another project's");
+    let of_run = |job: &Job| job.id == run.id;
+    queue.claim(&server("s1"), &mine(), at(0), LEASE, &of_run).await.unwrap().unwrap();
+    assert_eq!(queue.open(project).await, Ok(2), "one running is not over");
+    queue.finish(&run.id, &server("s1"), at(1), Ok(())).await.unwrap();
+    assert_eq!(queue.open(project).await, Ok(1));
+}
+
+/// A build's last lines are why it failed.
+pub async fn takes_text_whatever_a_program_put_in_it(queue: &impl JobQueue) {
+    queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    let held = queue.claim(&server("s1"), &mine(), at(0), LEASE, &any).await.unwrap().unwrap();
+    queue.finish(&held.id, &server("s1"), at(1), Err(crate::HOSTILE.to_owned())).await.unwrap();
+    let kept = queue.get(&held.id).await.unwrap().unwrap().lease.state;
+    assert_eq!(kept, JobState::Failed { reason: crate::HOSTILE_KEPT.to_owned() });
+}
+
+pub async fn tells_only_the_server_that_finished_a_job_that_it_is_finished(queue: &impl JobQueue) {
+    let refused = async |id: &JobId, by: &str| {
+        let retried = queue.finish(id, &server(by), at(70), Ok(())).await;
+        matches!(retried, Err(JobQueueError::Lease(LeaseError::NotHolder)))
+    };
+    let first = queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap().id;
+    queue.claim(&server("s1"), &mine(), at(0), LEASE, &any).await.unwrap().unwrap();
+    queue.claim(&server("s2"), &mine(), at(31), LEASE, &any).await.unwrap().unwrap();
+    queue.finish(&first, &server("s2"), at(40), Ok(())).await.unwrap();
+    assert!(refused(&first, "s1").await, "it once held the job, and another finished it");
+    let again = queue.finish(&first, &server("s2"), at(70), Ok(())).await;
+    assert_eq!(again, Err(JobQueueError::Lease(LeaseError::Finished)), "a retry");
+    let second = queue.enqueue(run_job("run_1", "true", 2)).await.unwrap().id;
+    queue.claim(&server("s2"), &mine(), at(0), LEASE, &any).await.unwrap().unwrap();
+    queue.expire(at(31)).await.unwrap();
+    assert!(refused(&second, "s1").await);
+    let late = queue.finish(&second, &server("s2"), at(70), Ok(())).await;
+    assert_eq!(late, Err(JobQueueError::Lease(LeaseError::Finished)), "it ended under this server's lease");
 }
 
 #[macro_export]
@@ -221,16 +341,25 @@ macro_rules! job_queue_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(job_queue; async $make, $run; keeps_everything_a_job_asks_for,
-                enqueues_the_same_work_once,
+                takes_text_whatever_a_program_put_in_it, enqueues_the_same_work_once,
                 keeps_a_rebuild_apart_from_the_deploys_build,
                 queues_a_prebuild_beside_its_deploys_build_once,
                 queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
-                renews_only_for_the_holder,
+                renews_only_for_the_holder, tells_only_the_server_that_finished_a_job_that_it_is_finished,
                 fails_jobs_whose_last_attempt_ran_out,
+                holds_a_builds_end_until_it_is_told,
+                hands_out_a_builds_end_until_it_is_told,
+                builds_again_what_succeeded_with_its_report_lost,
+                builds_again_nothing_but_what_succeeded,
+                holds_nothing_of_a_job_that_ends_no_deployment,
                 keeps_each_run_and_never_hands_one_out_twice,
-                hands_out_only_what_the_caller_accepts_and_lists_what_waits);
+                hands_out_only_what_the_caller_accepts_and_lists_what_waits,
+                reads_and_hands_out_only_the_jobs_of_the_projects_asked_about,
+                holds_a_project_to_the_most_it_may_have_waiting,
+                counts_against_a_project_only_the_work_asked_for_in_it,
+                says_how_much_work_asked_for_in_a_project_is_open);
         }
     };
     ($make:expr) => {
@@ -238,16 +367,25 @@ macro_rules! job_queue_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(job_queue; sync $make; keeps_everything_a_job_asks_for,
-                enqueues_the_same_work_once,
+                takes_text_whatever_a_program_put_in_it, enqueues_the_same_work_once,
                 keeps_a_rebuild_apart_from_the_deploys_build,
                 queues_a_prebuild_beside_its_deploys_build_once,
                 queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
-                renews_only_for_the_holder,
+                renews_only_for_the_holder, tells_only_the_server_that_finished_a_job_that_it_is_finished,
                 fails_jobs_whose_last_attempt_ran_out,
+                holds_a_builds_end_until_it_is_told,
+                hands_out_a_builds_end_until_it_is_told,
+                builds_again_what_succeeded_with_its_report_lost,
+                builds_again_nothing_but_what_succeeded,
+                holds_nothing_of_a_job_that_ends_no_deployment,
                 keeps_each_run_and_never_hands_one_out_twice,
-                hands_out_only_what_the_caller_accepts_and_lists_what_waits);
+                hands_out_only_what_the_caller_accepts_and_lists_what_waits,
+                reads_and_hands_out_only_the_jobs_of_the_projects_asked_about,
+                holds_a_project_to_the_most_it_may_have_waiting,
+                counts_against_a_project_only_the_work_asked_for_in_it,
+                says_how_much_work_asked_for_in_a_project_is_open);
         }
     };
 }

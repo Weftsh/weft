@@ -9,7 +9,7 @@ use weft_adapter_fakes::MemoryMailer;
 use weft_domain::TeamId;
 use weft_ports::ActivityStore;
 
-use super::env_export::clear_export_quota;
+use super::app_key_tests::claimed_env_with;
 use super::router;
 use super::tests::{TOKEN, call, state};
 use crate::state::{AppState, InMemory};
@@ -17,7 +17,7 @@ use crate::state::{AppState, InMemory};
 async fn member_of(state: &AppState<InMemory>, team: &str, login: &str) -> String {
     let team = TeamId::parse(team).unwrap();
     let (login, _) = state.accounts().add_member(&team, login).await.unwrap();
-    state.accounts().issue_token(&team, &login).await.unwrap().token
+    state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token
 }
 
 fn plaintext_in(value: &Value) -> bool {
@@ -168,7 +168,6 @@ async fn confirm_alert(app: &Router, state: &AppState<InMemory>, mailer: &Memory
 
 #[tokio::test]
 async fn export_emails_ciphertext_returns_key_only_and_openssl_round_trips() {
-    clear_export_quota();
     let mailer = MemoryMailer::default();
     let state = state().with_mailer(mailer.clone());
     let app = router(state.clone());
@@ -176,7 +175,6 @@ async fn export_emails_ciphertext_returns_key_only_and_openssl_round_trips() {
     set_env(&app, TOKEN, "shop", "API_KEY", "super-secret").await;
     confirm_alert(&app, &state, &mailer, "ops@example.com").await;
 
-    clear_export_quota();
     let before = mailer.sent().len();
     let (status, exported) = call(
         &app,
@@ -217,14 +215,12 @@ async fn export_emails_ciphertext_returns_key_only_and_openssl_round_trips() {
 
 #[tokio::test]
 async fn export_is_rate_limited_and_audit_logged() {
-    clear_export_quota();
     let mailer = MemoryMailer::default();
     let state = state().with_mailer(mailer.clone());
     let app = router(state.clone());
     create_project(&app, TOKEN, "shop", "acme/shop").await;
     set_env(&app, TOKEN, "shop", "API_KEY", "super-secret").await;
     confirm_alert(&app, &state, &mailer, "ops@example.com").await;
-    clear_export_quota();
     for n in 0..20 {
         let (status, body) = call(
             &app,
@@ -255,7 +251,6 @@ async fn export_is_rate_limited_and_audit_logged() {
 
 #[tokio::test]
 async fn export_cross_team_is_not_found() {
-    clear_export_quota();
     let mailer = MemoryMailer::default();
     let state = state().with_mailer(mailer);
     let app = router(state.clone());
@@ -275,4 +270,39 @@ async fn export_cross_team_is_not_found() {
     );
     assert!(!plaintext_in(&body), "{body}");
     assert!(!blob_in(&body), "{body}");
+}
+
+/// What one team spends of its exports is its own, and an export refused for want of a relay or an address costs
+/// nothing.
+#[tokio::test]
+async fn one_team_s_exports_leave_another_s_alone_and_a_refused_one_is_not_counted() {
+    let mailer = MemoryMailer::default();
+    let state = state().with_mailer(mailer.clone());
+    let app = router(state.clone());
+    create_project(&app, TOKEN, "shop", "acme/shop").await;
+    let theirs = member_of(&state, "team_other", "intruder").await;
+    create_project(&app, &theirs, "their-shop", "other/shop").await;
+    let asked = || Some(json!({"environment": "production"}));
+    for _ in 0..25 {
+        let path = "/v1/projects/their-shop/env/export";
+        let (status, refused) = call(&app, Method::POST, path, asked(), Some(&theirs)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "no confirmed address: {refused}");
+        let path = "/v1/projects/shop/env/export";
+        assert_eq!(call(&app, Method::POST, path, asked(), Some(TOKEN)).await.0, StatusCode::BAD_REQUEST);
+    }
+    confirm_alert(&app, &state, &mailer, "ops@example.com").await;
+    let path = "/v1/projects/shop/env/export";
+    let (status, exported) = call(&app, Method::POST, path, asked(), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{exported}");
+}
+
+/// Whoever can push a branch decides what its preview's build runs, so all the build is handed is theirs to read.
+#[tokio::test]
+async fn a_previews_build_is_handed_nothing_of_a_variable_production_alone_has() {
+    for (branch, reads) in [("main", true), ("feature/login", false)] {
+        let (_, env) = claimed_env_with(state(), branch, &[("LIVE_KEY", "super-secret", "production")]).await;
+        assert_eq!(env["LIVE_KEY"] == "super-secret", reads, "{branch}: {env}");
+        let said = env.to_string();
+        assert_eq!(said.contains("LIVE_KEY") || said.contains("super-secret"), reads, "{branch}: {env}");
+    }
 }

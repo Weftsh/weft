@@ -19,7 +19,10 @@ keeps two runners from passing the limit?
   called in yet, as provisioning. Builds waiting for an app no server has room for add to `waiting_mb`. Only
   servers Weft made count against the account's limit and may be removed; a server the team connected over
   SSH only ever adds capacity (`PoolServer::removable`).
-- **One account acts**: the first connected one whose scaling is not `off`, the preferred provider.
+- **One account acts**: the first connected one whose scaling is not `off`, the preferred provider. Changed 21
+  December 2026: it adds and drains servers in that account alone, but every look first tends every account the team
+  connected, whatever its mode (decision 0038). Before, a machine in any other account whose create lost its answer,
+  or that was retired and not yet destroyed, was billed for ever with nobody told.
 - **Scaling out is safe however many control planes tick**: a server is created only after a reservation
   under the account's limit, a compare-and-set in the store (`CloudStore::reserve`: on Postgres a
   transaction-scoped advisory lock around the count and the insert), released if the provider refuses. This
@@ -28,7 +31,10 @@ keeps two runners from passing the limit?
   person and the autoscaler.
 - **A mode per account**: `on` (what connecting means), `dry-run` (the activity log says what it would do,
   nothing is done) or `off` (only people make and remove servers): `weft clouds scaling <provider> <mode>`.
-  Connecting again keeps it.
+  Connecting again keeps it. In every mode Weft still settles a create whose answer was lost, which changes nothing at
+  the provider, and destroys a server already retired, which a person or the autoscaler decided. It gives up on a
+  server whose agent never called in only where the mode is `on`; in a dry run that used to be done as well. Elsewhere
+  it says once, in the log and by mail, that the server is billed and how to remove it (21 December 2026).
 - **Scaling in, through the same kind of re-checks.** A server stands active, draining or retired, and an
   agent's calls never change that. Draining is a compare-and-set from active (only while another server stays
   active), undraining one back, and placing an app is refused on a server that does not stand active, all in
@@ -46,7 +52,11 @@ keeps two runners from passing the limit?
 - **The activity log** (`weft activity`, `GET /v1/activity`, the `list_activity` MCP tool) has every action
   with its reason and the figures that decided it ("apps set aside 512 of 600 MB on active servers (85%),
   above 80%"), every dry-run action, holding at the limit, and a provider's refusal. A hold or a dry-run line
-  that says the same as the newest is not written again each half minute. The cooldown runs from the newest
+  that says the same as the newest is not written again each half minute, nor is a provider's refusal to destroy a
+  server while it is the last word on that server. A refusal keeps nothing else waiting: it used to end every look, so
+  one server that could not be destroyed stopped the team's autoscaling with no word after the first (21 December
+  2026). One that only a person can put right (a token without the right to delete, a machine protected from deletion)
+  is mailed as well (decision 0100). The cooldown runs from the newest
   action actually done.
 
 ## What this leaves for later

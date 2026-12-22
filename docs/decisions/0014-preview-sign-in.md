@@ -33,8 +33,23 @@ preview, and what does the router check on each request without calling out?
   the public key, the sign-in address and the members.
 - **The app never sees Weft's credentials.** The router removes its cookies (`weft_preview`, `weft_pending`,
   the bypass cookie) from what it passes to the app.
+  Changed 21 December 2026: nor do the build's routes and middleware, which anyone who can push a branch writes and
+  which could send a credential on in a redirect. They are taken off as soon as the visitor is let in
+  (decision 0223).
 - **One key.** The signing key is derived from `WEFT_SECRET_KEY`, so grants survive a restart; without one, a
   fresh key lives as long as the control plane's memory, as sealed variables do.
+
+Changed 21 December 2026 (decision 0219): the grant and the routing table's members carry each
+GitHub account's number, and the router lets a member in by it, so somebody else who takes a member's login is not let in.
+
+Changed 21 December 2026: the grant says only the organisations and teams the project's policy names
+(`weft_contracts::NamedGroups`), and no longer all a person is in: it is read by whoever runs the server the preview is
+on. When a policy comes to name an organisation or a team, a browser whose grant it keeps out, and which was signed more
+than a minute before, is sent to sign in again, which says whether they are in it; with GitHub's sign-in still open that
+asks them nothing. A control plane people reach over HTTPS also sends a grant to an HTTPS origin alone (`HostOrigin`),
+but for `localhost` and names under it. The install script's routers say they are on HTTPS (they serve it themselves).
+One behind something else that does says so with `WEFT_ROUTER_SCHEME=https`; until it does, the page that refuses leads
+whoever asked on over HTTPS.
 
 ## Why
 

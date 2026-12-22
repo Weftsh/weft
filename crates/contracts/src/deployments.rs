@@ -7,6 +7,7 @@ use crate::TimelineView;
 
 /// What to deploy. Without a branch, the production branch.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct StartDeploy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
@@ -121,7 +122,7 @@ pub struct DeploymentView {
     /// web processes besides, oldest first. Empty while it runs on its home alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs_on: Vec<RunsOnView>,
-    /// A live multi-step timeline of this deploy (decision 0194): coarse from status and waits; fine events later.
+    /// A live multi-step timeline of this deploy (decision 0224): coarse from status and waits; fine events later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<TimelineView>,
 }
@@ -180,7 +181,7 @@ impl DeploymentView {
         view
     }
 
-    /// Rebuilds the coarse timeline from `status` and `waits` (decision 0194).
+    /// Rebuilds the coarse timeline from `status` and `waits` (decision 0224).
     ///
     /// Chips stay empty here: the deployment row already shows Production / branch. Terminal runs
     /// without a stored completion time omit `finished_at` (and clear `elapsed`) so the dashboard

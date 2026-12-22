@@ -4,6 +4,7 @@
 mod abuse;
 mod access;
 mod agents;
+mod ahead;
 mod alerts;
 mod app_key;
 mod args;
@@ -31,6 +32,7 @@ mod edge;
 mod firewall;
 mod folder;
 mod full_metrics;
+mod git;
 mod import_words;
 mod jobs;
 mod link;
@@ -49,6 +51,7 @@ mod reference;
 mod referrals;
 mod running;
 mod runs;
+mod screen;
 mod secret;
 mod secret_key;
 mod servers;
@@ -56,11 +59,13 @@ mod share_links;
 mod storage;
 mod tables;
 mod tokens;
+mod typed;
 mod uptime;
+mod webhooks;
+mod whole;
 
 use std::io::{BufRead, Write};
 
-use clap::Parser;
 use weft_contracts::{ApiError, ErrorCode, ImportVercel, StartRun};
 
 pub use args::{
@@ -88,7 +93,7 @@ pub fn run(
 }
 
 /// What reads a link a server's router answers (a whole log's): its body, or why not.
-pub type Open<'a> = &'a dyn Fn(&str) -> Result<Box<dyn std::io::Read>, String>;
+pub type Open<'a> = &'a dyn Fn(&str) -> Result<Box<dyn std::io::Read + Send>, String>;
 
 /// `run`, reading routers' links with `open`: tests reach their own routers by the names the links give.
 pub fn run_with(
@@ -99,15 +104,17 @@ pub fn run_with(
     err: &mut dyn Write,
     open: Open<'_>,
 ) -> i32 {
-    let cli = match Cli::try_parse_from(argv) {
+    let argv: Vec<String> = argv.into_iter().collect();
+    let (out, err) = (&mut screen::Screen::new(out), &mut screen::Screen::new(err));
+    let cli = match typed::command_line(&argv) {
         Ok(cli) => cli,
         Err(error) => {
-            let rendered = error.render().to_string();
             let stream: &mut dyn Write = if error.use_stderr() { err } else { out };
-            let _ = write!(stream, "{rendered}");
+            let _ = write!(stream, "{}", error.render());
             return error.exit_code();
         }
     };
+    out.reader = screen::Reader::of(&cli);
     if matches!(cli.command, Command::Mcp) {
         return serve_mcp(&cli, &env, input, out, err);
     }
@@ -118,16 +125,8 @@ pub fn run_with(
             Err(_) => 1,
         };
     }
-    if let Command::Dev { project } = &cli.command {
-        let ran = connect(&cli, &env).and_then(|client| {
-            let folder = link::folder(&env);
-            let project = link::project_or_linked(project.clone(), &folder)?;
-            dev::dev(&client, &project, &folder, out)
-        });
-        return ran.unwrap_or_else(|error| {
-            let _ = writeln!(err, "error: {}", error.message);
-            error.code.exit_code()
-        });
+    if let Command::Dev(args) = &cli.command {
+        return dev::run(&cli, args, &env, out, err);
     }
     if matches!(cli.command, Command::Logs { follow: true, .. } | Command::Logs { whole: true, .. }) {
         return logs::run(&cli, &env, open, out, err);
@@ -140,7 +139,9 @@ pub fn run_with(
     }
     if let Command::Login { no_browser } = cli.command {
         let api = api_url(&cli, &env);
-        let logged_in = login::login(&api, !no_browser, out).and_then(|signed| {
+        // Asked first: a file the token cannot be added to is said before the person signs in, not after.
+        let kept = credentials::token(&env, &api).map_err(|error| unread(&error));
+        let logged_in = kept.and_then(|_| login::login(&api, !no_browser, out)).and_then(|signed| {
             credentials::save(&env, &api, &signed.token)
                 .map(|path| {
                     let kept_in = path.display().to_string();
@@ -201,18 +202,20 @@ fn api_url(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> String {
 /// A client with the first token found: `--token`, then `WEFT_TOKEN`, then the one `weft login` kept.
 fn connect(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Client, ApiError> {
     let api = api_url(cli, env);
-    let token = cli
-        .token
-        .clone()
-        .or_else(|| env("WEFT_TOKEN"))
-        .or_else(|| credentials::token(env, &api))
-        .ok_or_else(|| {
+    let token = match cli.token.clone().or_else(|| env("WEFT_TOKEN")) {
+        Some(token) => token,
+        None => credentials::token(env, &api).map_err(|error| unread(&error))?.ok_or_else(|| {
             ApiError::new(
                 ErrorCode::Unauthorized,
                 "no API token: run `weft login`, pass --token or set WEFT_TOKEN",
             )
-        })?;
+        })?,
+    };
     Ok(Client::new(&api, &token).with_idempotency_key(cli.idempotency_key.clone()))
+}
+
+fn unread(error: &std::io::Error) -> ApiError {
+    ApiError::new(ErrorCode::Internal, format!("cannot read the token `weft login` kept: {error}"))
 }
 
 fn serve_mcp(
@@ -270,6 +273,7 @@ fn execute(
         Command::Billing(args) => billing::execute(&client, args.command),
         Command::Referrals(args) => referrals::execute(&client, args.command.as_ref()),
         Command::Alerts(args) => alerts::execute(&client, args.command),
+        Command::Webhooks(args) => webhooks::execute(&client, args.command),
         Command::Activity => client.get("/v1/activity").map(Done::Activity),
         Command::Github(GithubCommand::Repos) => client.get("/v1/github/repositories").map(Done::GitHubRepos),
         Command::Servers(command) => servers::execute(&client, command, env, input),
@@ -312,16 +316,11 @@ fn execute(
             project_commands::build_log(&client, &project, deployment, lines, after)
         }
         Command::Promote { project, deployment } => project_commands::promote(&client, project, &deployment),
-        Command::Mcp | Command::Reference | Command::Dev { .. } => Err(ApiError::new(
+        Command::Mcp | Command::Reference | Command::Dev(_) => Err(ApiError::new(
             ErrorCode::Internal,
             "`weft mcp`, `weft reference` and `weft dev` are answered by run",
         )),
-        Command::Rollback { project } => {
-            let project = named(project)?;
-            client
-                .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
-                .map(|d| Done::Live(project, d))
-        }
+        Command::Rollback { project } => project_commands::rollback(&client, named(project)?),
     }
 }
 

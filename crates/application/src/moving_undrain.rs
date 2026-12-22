@@ -1,6 +1,6 @@
-//! A person stops a drain (decision 0071, `Undrain` in `specs/tla/Moves.tla`): the server takes apps again. The move
-//! under way off it goes on to its end, since its app may already be stopped there, and nothing more is booked off it;
-//! the apps already moved stay moved.
+//! A drain's next move, booked once the last has left; and a person stopping a drain (decision 0071, `Undrain` in
+//! `specs/tla/Moves.tla`): the server takes apps again. The move under way off it goes on to its end, since its app may
+//! already be stopped there, and nothing more is booked off it; the apps already moved stay moved.
 
 use weft_domain::{Move, ServerId, Standing};
 use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
@@ -40,5 +40,13 @@ where
             self.log(by, format!("stopped draining {}", record.id), why).await?;
         }
         Ok(Undrained { server: record.id, was_draining, moving })
+    }
+
+    /// Books the next move off the draining `server`, if none is under way. Whether it did, or stopped the drain.
+    pub(crate) async fn drain_on(&self, server: &ServerId) -> Result<bool, MoveError> {
+        let cause = self.cause_of(server).await?;
+        let booked = self.next(server, cause, cause.as_str()).await;
+        let stopped = matches!(booked, Err(MoveError::FitsNowhere { .. } | MoveError::Pinned { .. }));
+        if stopped { Ok(true) } else { booked.map(|next| next.is_some()) }
     }
 }

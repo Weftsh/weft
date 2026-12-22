@@ -23,12 +23,9 @@ pub(crate) fn date_in(version: &str) -> Option<u32> {
 
 /// What `pasta --version` prints on its first line, with `path` as its PATH.
 pub(crate) fn version_line(path: &str) -> Result<String, String> {
-    let out = Command::new("pasta")
-        .env_clear()
-        .env("PATH", path)
-        .arg("--version")
-        .stdin(std::process::Stdio::null())
-        .output()
+    let mut version = Command::new("pasta");
+    version.env_clear().env("PATH", path).arg("--version");
+    let out = weft_os::output_within(&mut version, crate::cli::QUICK)
         .map_err(|e| format!("cannot run pasta: {e}"))?;
     if !out.status.success() {
         return Err(format!("pasta --version failed ({})", out.status));

@@ -5,13 +5,13 @@
 use std::sync::Arc;
 
 use axum::extract::Request;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::json;
 use tower::ServiceExt;
 use weft_adapter_crypto::{Ed25519Signer, RandomTokens};
 use weft_adapter_fakes::ManualClock;
-use weft_contracts::{PreviewGrant, ShareLink};
+use weft_contracts::{NamedGroups, PreviewGrant, ShareLink};
 use weft_ports::{Signer, Tokens};
 use weft_testkit::TempDir;
 
@@ -35,7 +35,7 @@ fn data(signer: &Ed25519Signer, token: &str) -> TempDir {
     std::fs::create_dir_all(dir.path().join("builds/prj_shop/rev_1")).unwrap();
     std::fs::write(dir.path().join("builds/prj_shop/rev_1/index.html"), PREVIEW).unwrap();
     let spec = json!({
-        "source": "Procfile", "build": {"output_directory": null, "env": {}}, "services": [],
+        "source": "Detected", "build": {"output_directory": null, "env": {}}, "services": [],
         "redirects": [], "rewrites": [], "headers": [],
         "url_style": {"clean_urls": false, "trailing_slash": null},
         "crons": [], "functions": [], "images": null,
@@ -52,8 +52,8 @@ fn grant(signer: &impl Signer, verifier: &str) -> String {
         host: HOST.to_owned(),
         project: "prj_shop".to_owned(),
         login: "octocat".to_owned(),
-        orgs: Vec::new(),
-        teams: Vec::new(),
+        github_id: None,
+        groups: NamedGroups::default(),
         issued_at: NOW,
         expires_at: NOW + 60_000,
         challenge: RandomTokens.digest(verifier),
@@ -70,7 +70,7 @@ async fn open(
 ) -> (StatusCode, HeaderMap, String) {
     let mut request = Request::builder().uri(path).header("host", HOST).header("accept", "text/html");
     for (name, value) in headers {
-        request = request.header(*name, *value);
+        request = request.header(*name, value.as_bytes());
     }
     let state = RouterState::new(dir.path()).with_scheme(scheme).with_clock(ManualClock::at(NOW + 1));
     let response =
@@ -176,6 +176,27 @@ fn an_app_is_sent_weft_cookies_by_neither_name() {
     let sent = "theme=dark; __Host-weft_preview=g~v; weft_preview=x; __Host-weft_pending=v; __Host-weft_share=s; \
                 __Host-weft_bypass=t; weft_bypass=t; __Host-weft_previewer=kept; __Host-id=1";
     headers.insert("cookie", sent.parse().unwrap());
-    crate::preview::strip_credentials(&mut headers);
+    crate::admitted::strip_credentials(&mut headers);
     assert_eq!(headers["cookie"], "theme=dark; __Host-weft_previewer=kept; __Host-id=1");
+}
+
+/// A cookie a page sets with a name or a city in it is sent as it was set, in bytes no header's text may hold. Read as
+/// text, the whole `Cookie` header was dropped: the visitor's session with it, and every cookie of the app's.
+#[tokio::test]
+async fn a_cookie_that_is_not_ascii_takes_no_other_with_it() {
+    let signer = Ed25519Signer::ephemeral();
+    let dir = data(&signer, "wbt_token");
+    let cookies =
+        format!("name=J\u{f6}rg; __Host-weft_preview={}~wbt_v; theme=dark", grant(&signer, "wbt_v"));
+    let (status, _, body) = open(&dir, "https", "/", &[("cookie", &cookies)]).await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, PREVIEW), "still signed in");
+
+    let sent = b"name=J\xf6rg; __Host-weft_bypass=t; theme=dark; weft_smoke=g";
+    let mut headers = HeaderMap::new();
+    headers.insert("cookie", HeaderValue::from_bytes(sent).unwrap());
+    crate::admitted::strip_credentials(&mut headers);
+    assert_eq!(headers["cookie"].as_bytes(), b"name=J\xf6rg; theme=dark", "the app's own, byte for byte");
+    let pair = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+    let read = crate::cookies::readable(&headers);
+    assert_eq!(read, [pair("name", "J\u{fffd}rg"), pair("theme", "dark")], "what the build's routes read");
 }

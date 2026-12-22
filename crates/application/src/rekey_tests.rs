@@ -3,7 +3,7 @@ use std::sync::Arc;
 use weft_adapter_fakes::{ManualClock, MemoryClouds, MemoryEnv, TestSealer};
 use weft_domain::{
     BucketPlace, CloudAccount, CloudKind, EnvName, EnvTarget, MonthlyPrice, ProjectId, ScalingMode, ServerId,
-    TeamId, Timestamp,
+    TeamId, Timestamp, WebhookEndpointId,
 };
 use weft_ports::{CloudStore, EnvStore, StoredEnv};
 use weft_testkit::block_on;
@@ -49,6 +49,7 @@ fn a_switched_control_plane_seals_every_variable_again_and_each_still_opens() {
             target,
             sealed: old.seal("", "prj_shop/EMPTY"),
             write_only: false,
+            service: None,
             updated_at: Timestamp::from_millis(7),
         };
         block_on(store.set(&shop(), stored)).unwrap();
@@ -129,6 +130,7 @@ fn a_value_moved_to_another_project_opens_under_no_key() {
         target: EnvTarget::Production,
         sealed: stolen,
         write_only: false,
+        service: None,
         updated_at: Timestamp::from_millis(7),
     };
     block_on(store.set(&shop(), stored)).unwrap();
@@ -147,6 +149,7 @@ fn reads_every_page() {
             target: EnvTarget::Preview,
             sealed: old.seal("value", &format!("prj_shop/{name}")),
             write_only: false,
+            service: None,
             updated_at: Timestamp::from_millis(7),
         };
         block_on(store.set(&shop(), stored)).unwrap();
@@ -241,6 +244,12 @@ fn binds_each_kind_where_its_use_case_seals_it() {
     let place = BucketPlace::parse("https://s3.example.com", "eu-1", "assets", Some("weft")).unwrap();
     let at = SealedAt::BucketSecret { team: team.clone(), place: place.clone(), access_key: "AK".to_owned() };
     assert_eq!(Bound::of(&at).now, crate::storage::secret_context(&team, &place, "AK"));
+    let endpoint = WebhookEndpointId::parse("whook_1").unwrap();
+    let hook = SealedAt::WebhookSecret { team: team.clone(), endpoint: endpoint.as_str().to_owned() };
+    assert_eq!(Bound::of(&hook).now, crate::webhooks::secret_context(&team, &endpoint));
+    assert_eq!(Bound::of(&hook).before, None);
+    let corrupt = SealedAt::WebhookSecret { team, endpoint: "NOT AN ID".to_owned() };
+    assert_eq!(Bound::of(&corrupt).now, "team/team_a/webhook/NOT AN ID");
 }
 
 #[test]

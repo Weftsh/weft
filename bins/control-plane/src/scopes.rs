@@ -1,27 +1,27 @@
-//! Holds an agent token to its scope (decision 0030), and an app's own key to what it may do (decision 0057), in
-//! front of every API route. What a request needs comes
-//! from its operation's `Guard` in the contract, read with the request's own project, branch or environments;
+//! Holds an agent token to its scope (decision 0030), an app's own key to what it may do (decision 0057), and an MCP
+//! client let in to read alone to the reads its person chose (`crate::readers`, decision 0241), in front of every API
+//! route. What a request needs comes
+//! from its operation's `Guard` in the contract, read with the request's own project and the one input that decides it;
 //! whether the token reaches that is the domain's rule (`weft_domain::allows`). People's and the operator's
 //! tokens pass straight through, but for the control plane's own operations (`Guard::Operator`), which only the
-//! operator's token reaches.
+//! operator's token reaches, and a browser's session is refused the secrets the contract says no session is given
+//! (`weft_contracts::secrets`).
 
-use axum::body::{Body, Bytes};
-use axum::extract::{FromRequestParts, MatchedPath, RawPathParams, Request, State};
+use axum::extract::{MatchedPath, Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use serde_json::Value;
-use weft_contracts::{ErrorCode, Guard, operation_at};
-use weft_domain::{AppAsks, Caller, EnvTarget, Needs, Reach, TokenScope, allows};
+use weft_contracts::secrets::refused_to_a_session;
+use weft_contracts::{ErrorCode, Guard, Operation, operation_at};
+use weft_domain::{AgentScope, AppAsks, Caller, EnvTarget, Needs, Reach, Readable, TokenScope, allows};
 
-use crate::http::{Failure, Team};
+use crate::http::{BySession, Failure, Team};
+use crate::inputs::{Inputs, Said};
+use crate::readers;
 use crate::state::{AppState, Stores};
 
 /// Why anyone but the operator is refused the control plane's own operations.
 pub(crate) const ONLY_THE_OPERATOR: &str = "only the control plane's operator, with its own token, may do this: \
      it spans every team's servers";
-
-/// The most of a body read to see what it asks for: far more than any request to the API needs.
-const LONGEST_BODY: usize = 1 << 20;
 
 pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     State(state): State<AppState<S>>,
@@ -29,34 +29,38 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     next: Next,
 ) -> Response {
     let matched = request.extensions().get::<MatchedPath>().map(|path| path.as_str().to_owned());
-    let guard = matched.as_deref().and_then(|path| guard_at(request.method().as_str(), path));
+    let operation = matched.as_deref().and_then(|path| operation_at(request.method().as_str(), path));
+    let guard = operation
+        .map(|op| op.guard)
+        .or_else(|| matched.as_deref().and_then(|path| upload_guard(request.method().as_str(), path)));
     let caller = request.extensions().get::<Caller>();
     if guard == Some(Guard::Operator) && !matches!(caller, Some(Caller::Operator)) {
         return Failure::new(ErrorCode::Forbidden, ONLY_THE_OPERATOR).into_response();
     }
+    if request.extensions().get::<BySession>().is_some()
+        && let Some((out, instead)) = operation.and_then(|op| refused_to_a_session(op.id))
+    {
+        let why = format!("a browser's session is not given {}: run `{instead}`", out.what);
+        return Failure::new(ErrorCode::Forbidden, why).into_response();
+    }
     let held = match caller {
         Some(Caller::Agent { scope, .. }) => Held::Agent(scope.clone()),
         Some(Caller::App(key)) => Held::App(key.clone()),
+        Some(Caller::Reader { reads, .. }) => Held::Reader(reads.clone()),
         _ => return next.run(request).await,
     };
     let team = request.extensions().get::<Team>().map(|team| team.0.clone());
-    let (mut parts, body) = request.into_parts();
-    let params = match RawPathParams::from_request_parts(&mut parts, &()).await {
-        Ok(params) => params,
-        Err(rejection) => return rejection.into_response(),
-    };
-    let param = |name: &str| params.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_owned());
-    // A folder's archive (up to 100 MB) passes unread: its guard reads nothing of the body.
-    let (body, bytes) = if guard == Some(Guard::Upload) {
-        (body, Bytes::new())
-    } else {
-        let Ok(bytes) = axum::body::to_bytes(body, LONGEST_BODY).await else {
-            return Failure::new(ErrorCode::InvalidInput, "the request is too large").into_response();
-        };
-        (Body::from(bytes.clone()), bytes)
-    };
-    let project = param("name");
+    // One reading of the request, which its handler can take no other way (`crate::inputs`).
+    let inputs = request.extensions().get::<Inputs>().cloned().unwrap_or_default();
+    let project = inputs.text("name").map(str::to_owned);
     let verdict = match held {
+        Held::Reader(reads) => {
+            let asks = readers::Asks { operation, team: team.as_ref(), project: project.as_deref() };
+            match readers::hold(&state, &reads, asks).await {
+                Ok(()) => return next.run(request).await,
+                Err(refused) => return refused.into_response(),
+            }
+        }
         // An app's own key may queue its own production's background jobs and keep its blobs, and nothing else
         // (decisions 0057 and 0058).
         Held::App(key) => {
@@ -69,92 +73,123 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
         }
         // A route outside the contract is the team's: no agent token reaches it.
         Held::Agent(scope) => {
-            let environment = param("environment");
             // Which branch is production's is the project's own (decision 0065), read as the request arrives;
             // a project that cannot be read leaves it unknown, which is taken as production.
             let production_branch = match (guard, &team, project.as_deref()) {
-                (Some(Guard::Branch), Some(team), Some(name)) => {
+                (Some(Guard::Branch(_)), Some(team), Some(name)) => {
                     state.projects().get(team, name).await.ok().map(|found| found.production_branch)
                 }
                 _ => None,
             };
             let deployment = match (guard, &team, project.as_deref()) {
-                (Some(Guard::Run), Some(team), Some(name)) => {
-                    deployment_environment(&state, team, name, &bytes).await
+                (Some(Guard::Run(input)), Some(team), Some(name)) => {
+                    deployment_environment(&state, team, name, inputs.text(input)).await
                 }
                 _ => None,
             };
-            let asked = Asked {
-                environment: environment.as_deref(),
-                production_branch: production_branch.as_deref(),
-                deployment,
+            let bypass = match (guard, &team, project.as_deref()) {
+                (Some(Guard::BypassToken(input)), Some(team), Some(name)) => {
+                    bypass_scope(&state, team, name, inputs.text(input)).await
+                }
+                _ => None,
             };
-            let needs = guard.map_or(Needs::Team, |guard| needs(guard, project, asked, &bytes));
-            allows(&scope, &needs).map_err(|refused| refused.to_string())
+            let found = Found { production_branch: production_branch.as_deref(), deployment, bypass };
+            let needs = guard.map_or(Needs::Team, |guard| needs(guard, project, &inputs, found));
+            allows(&scope, &needs)
+                .and_then(|()| each_project_named(operation, &inputs, &needs, &scope))
+                .map_err(|refused| refused.to_string())
         }
     };
     if let Err(why) = verdict {
         return Failure::new(ErrorCode::Forbidden, why).into_response();
     }
-    next.run(Request::from_parts(parts, body)).await
+    next.run(request).await
 }
 
-/// The guard of the route at `path`: its operation's, or, for the route a folder's archive is sent to (decision
-/// 0096), which hands out no operation of its own, the upload's.
-fn guard_at(method: &str, path: &str) -> Option<Guard> {
+/// The guard of the route a folder's archive is sent to (decision 0096), which is no operation of its own: the
+/// upload's.
+fn upload_guard(method: &str, path: &str) -> Option<Guard> {
     let (send_method, send_path) = weft_contracts::uploads::SEND_ROUTE;
-    if method == send_method.as_str() && path == send_path {
-        return Some(Guard::Upload);
-    }
-    operation_at(method, path).map(|op| op.guard)
+    (method == send_method.as_str() && path == send_path).then_some(Guard::Upload)
 }
 
-/// Whose token a request carries, of the two this holds.
+/// Whether `scope` reaches every project the request names beside its path's, as it must that one: a copy's source is
+/// read as its target is written.
+fn each_project_named(
+    operation: Option<&Operation>,
+    inputs: &Inputs,
+    needs: &Needs,
+    scope: &AgentScope,
+) -> Result<(), weft_domain::Refused> {
+    let Needs::Project { reach, .. } = needs else { return Ok(()) };
+    let beside =
+        operation.into_iter().flat_map(|op| op.inputs.iter().filter(|input| !op.in_path(input.name)));
+    for input in beside.filter(|input| input.names_a_project()) {
+        let needs = match inputs.said(input.name) {
+            Said::LeftOut => continue,
+            Said::Text(project) => Needs::Project { project: project.to_owned(), reach: *reach },
+            Said::Unreadable => Needs::Team,
+        };
+        allows(scope, &needs)?;
+    }
+    Ok(())
+}
+
+/// Whose token a request carries, of those this holds.
 enum Held {
-    Agent(weft_domain::AgentScope),
+    Reader(Readable),
+    Agent(AgentScope),
     App(weft_domain::AppKey),
 }
 
-/// What a request names beside its body: the environment in its path, its project's production branch, and the
-/// environment of the deployment it names.
+/// What the project itself says of what a request names: its production branch, the environment of the deployment
+/// named, and what the bypass token named opens.
 #[derive(Debug, Clone, Copy, Default)]
-struct Asked<'a> {
-    environment: Option<&'a str>,
+struct Found<'a> {
     production_branch: Option<&'a str>,
     deployment: Option<EnvTarget>,
+    bypass: Option<TokenScope>,
 }
 
-/// What a request needs, from its operation's guard and what it asks for. Anything that cannot be read is
-/// taken to touch production, so an unreadable request is never let through on a previews token.
-fn needs(guard: Guard, project: Option<String>, asked: Asked<'_>, body: &Bytes) -> Needs {
+/// What a request needs, from its operation's guard and what it says for the one input that decides it. Anything that
+/// cannot be read is taken to touch production, so an unreadable request is never let through on a previews token.
+fn needs(guard: Guard, project: Option<String>, inputs: &Inputs, found: Found<'_>) -> Needs {
     let reach = match guard {
         Guard::Anyone => return Needs::Nothing,
         Guard::Team | Guard::Operator => return Needs::Team,
         Guard::Read | Guard::Upload => Reach::Previews,
         Guard::Production | Guard::Jobs | Guard::Blobs => Reach::Production,
-        Guard::Branch => {
-            // Left out, it deploys the production branch; with the project's branch unknown, it may be it.
-            let branch = field(body, "branch");
-            production_if(match (branch, asked.production_branch) {
-                (Some(branch), Some(production)) => branch == production,
-                _ => true,
-            })
+        // Left out, it deploys the production branch; with the project's branch unknown, it may be it.
+        Guard::Branch(input) => production_if(match (inputs.said(input), found.production_branch) {
+            (Said::Text(branch), Some(production)) => branch == production,
+            _ => true,
+        }),
+        // As the handler reads it: left out means both; what does not parse is taken as production.
+        Guard::Environments(input) => {
+            let targets = match inputs.said(input) {
+                Said::LeftOut => EnvTarget::parse_list("").ok(),
+                Said::Text(list) => EnvTarget::parse_list(list).ok(),
+                Said::Unreadable => None,
+            };
+            production_if(targets.is_none_or(|targets| targets.contains(&EnvTarget::Production)))
         }
-        Guard::Environments => {
-            // As the handler reads it: left out means both; what does not parse is taken as production.
-            // `env.copy_from` names a single `environment` instead of `environments`.
-            let listed = field(body, "environments").or_else(|| field(body, "environment"));
-            let targets = EnvTarget::parse_list(&listed.unwrap_or_default());
-            production_if(targets.map_or(true, |targets| targets.contains(&EnvTarget::Production)))
+        Guard::Environment(input) => {
+            production_if(inputs.said(input) != Said::Text(EnvTarget::Preview.as_str()))
         }
-        Guard::Environment => production_if(asked.environment != Some(EnvTarget::Preview.as_str())),
         // Left out, it runs against production; named, against the deployment's own environment, read as the
         // request arrives (unknown is taken as production).
-        Guard::Run => production_if(asked.deployment != Some(EnvTarget::Preview)),
-        Guard::BypassScope => {
-            let scope = TokenScope::parse(&field(body, "scope").unwrap_or_default());
+        Guard::Run(_) => production_if(found.deployment != Some(EnvTarget::Preview)),
+        Guard::BypassScope(input) => {
+            let scope = match inputs.said(input) {
+                Said::LeftOut => TokenScope::parse(""),
+                Said::Text(scope) => TokenScope::parse(scope),
+                Said::Unreadable => None,
+            };
             production_if(scope != Some(TokenScope::Previews))
         }
+        // Whoever may make a previews token may take one back, or one held to previews could fill the project's and
+        // never make room (decision 0009).
+        Guard::BypassToken(_) => production_if(found.bypass != Some(TokenScope::Previews)),
     };
     match project {
         Some(project) => Needs::Project { project, reach },
@@ -167,24 +202,29 @@ async fn deployment_environment<S: Stores>(
     state: &AppState<S>,
     team: &weft_domain::TeamId,
     name: &str,
-    body: &Bytes,
+    deployment: Option<&str>,
 ) -> Option<EnvTarget> {
-    let id = weft_domain::RevisionId::parse(&field(body, "deployment")?).ok()?;
+    let id = weft_domain::RevisionId::parse(deployment?).ok()?;
     let project = state.projects().get(team, name).await.ok()?;
-    state.deployments().get(&project.id, &id).await.ok().flatten().map(|revision| revision.environment)
+    let found = state.deployments().get(&project.id, &id).await.ok().flatten();
+    // ast-grep-ignore: app-by-what-a-deploy-was-made-as -- a command runs with the variables it was made with, no others.
+    found.map(|revision| revision.environment)
+}
+
+/// What the bypass token a request names by `id` opens, when it names one this project has.
+async fn bypass_scope<S: Stores>(
+    state: &AppState<S>,
+    team: &weft_domain::TeamId,
+    name: &str,
+    id: Option<&str>,
+) -> Option<TokenScope> {
+    let project = state.projects().get(team, name).await.ok()?;
+    let tokens = state.bypass().list(&project.id).await.ok()?;
+    tokens.into_iter().find(|kept| Some(kept.id.as_str()) == id).map(|kept| kept.scope)
 }
 
 const fn production_if(touches_production: bool) -> Reach {
     if touches_production { Reach::Production } else { Reach::Previews }
-}
-
-/// A text field of a JSON body; `None` when it is left out, empty, or the body is empty.
-fn field(body: &Bytes, name: &str) -> Option<String> {
-    if body.is_empty() {
-        return None;
-    }
-    let value: Value = serde_json::from_slice(body).ok()?;
-    value.get(name).and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_owned)
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ pub fn stored(name: &str, target: EnvTarget, sealed: &[u8], at: u64) -> StoredEn
         target,
         sealed: sealed.to_vec(),
         write_only: false,
+        service: None,
         updated_at: Timestamp::from_millis(at),
     }
 }
@@ -68,11 +69,12 @@ pub async fn unsets_a_name_from_one_environment_only(store: &impl EnvStore) {
     store.set(&shop, stored("KEY", EnvTarget::Production, b"p", 1)).await.unwrap();
     store.set(&shop, stored("KEY", EnvTarget::Preview, b"v", 1)).await.unwrap();
     let key = EnvName::parse("KEY").unwrap();
-    assert!(store.unset_target(&shop, &key, EnvTarget::Preview).await.unwrap());
-    assert!(!store.unset_target(&shop, &key, EnvTarget::Preview).await.unwrap());
+    assert!(!store.unset_target(&project("prj_other"), &key, EnvTarget::Production).await.unwrap());
+    assert!(store.unset_target(&shop, &key, EnvTarget::Production).await.unwrap());
+    assert!(!store.unset_target(&shop, &key, EnvTarget::Production).await.unwrap());
     assert_eq!(
         summary(&store.list(&shop).await.unwrap()),
-        [("KEY".to_owned(), EnvTarget::Production, b"p".to_vec())]
+        [("KEY".to_owned(), EnvTarget::Preview, b"v".to_vec())]
     );
 }
 

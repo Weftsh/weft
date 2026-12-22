@@ -6,7 +6,7 @@ use std::future::Future;
 // `core::net` holds addresses alone, no sockets.
 use core::net::IpAddr;
 
-use weft_domain::MonthlyPrice;
+use weft_domain::{MachineId, MonthlyPrice};
 
 /// A server to create: cloud-init runs `user_data` as root on its first boot, which installs Weft.
 #[derive(Clone, Copy)]
@@ -50,7 +50,7 @@ pub struct OfferedSize {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Machine {
     /// The provider's own id for it.
-    pub id: String,
+    pub id: MachineId,
     pub name: String,
     pub region: String,
     /// Its public IPv4 address, once it has one.
@@ -66,6 +66,8 @@ pub struct FloatingAddress {
     pub address: IpAddr,
     /// The server it is routed to, by the provider's id for it.
     pub routed_to: Option<String>,
+    /// What it was named, where the provider names them: DigitalOcean does not.
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -73,11 +75,12 @@ pub enum ProviderError {
     /// The token is wrong, expired, or may not do this.
     #[error("the provider refused the token: {0}")]
     Refused(String),
-    /// No such server (it was removed already).
-    #[error("no such server at the provider: {0}")]
+    /// No such server or address (it was removed already), size or region.
+    #[error("the provider has no such thing: {0}")]
     NotFound(String),
-    /// The provider would not create it: an unknown region or size, or the account's limit.
-    #[error("the provider would not create the server: {0}")]
+    /// The provider answered, and would not make, route or remove it: an unknown region or size, the account's limit, or
+    /// a server or an address it protects.
+    #[error("the provider would not do it: {0}")]
     Rejected(String),
     #[error("the provider could not be reached: {0}")]
     Unavailable(String),
@@ -85,8 +88,8 @@ pub enum ProviderError {
 
 /// One cloud provider's servers, with a token the customer gave for their account.
 ///
-/// - `create` makes a server and returns it; `list` returns every server carrying `tag`, and only those;
-///   `destroy` removes one, and is `NotFound` for one that is not there.
+/// - `create` makes a server and returns it; `list` returns every server carrying `tag`, and only those; `destroy`
+///   removes one and no other, and is `NotFound` for one that is not there.
 /// - `monthly_price` says what one server of `size` costs a month in `region`, in the provider's currency
 ///   (decision 0073); `NotFound` for a size or region the provider does not offer.
 /// - `sizes` lists every size the provider offers for servers in `region` just now, smallest first (by memory, then
@@ -95,10 +98,10 @@ pub enum ProviderError {
 /// - `regions` names every region where the provider offers `size`, sorted, each once, as the provider names them
 ///   (decision 0171); none for a size it does not offer.
 /// - `create_address` makes an IPv4 address in `region` that the provider can route to any of the account's servers
-///   there, routed to none yet, named `label` where the provider names them; `address` reads one, with the server
-///   it is routed to; `route_address` routes it to the server `machine`, from wherever it was routed; and
-///   `delete_address` gives it back, routed or not. Each is `NotFound` for an address that is not there, and
-///   `route_address` for a server that is not.
+///   there, routed to none yet, named `label` where the provider names them; `addresses` lists every such address the
+///   account holds, a person's too; `address` reads one, with the server it is routed to; `route_address` routes it to
+///   the server `machine`, from wherever it was routed; and `delete_address` gives it back, routed or not. Each is
+///   `NotFound` for an address that is not there, and `route_address` for a server that is not.
 /// - A wrong token is `Refused` for every call.
 pub trait ComputeProvider: Send + Sync {
     fn create(
@@ -113,7 +116,7 @@ pub trait ComputeProvider: Send + Sync {
         tag: &str,
     ) -> impl Future<Output = Result<Vec<Machine>, ProviderError>> + Send;
 
-    fn destroy(&self, token: &str, id: &str) -> impl Future<Output = Result<(), ProviderError>> + Send;
+    fn destroy(&self, token: &str, id: &MachineId) -> impl Future<Output = Result<(), ProviderError>> + Send;
 
     fn monthly_price(
         &self,
@@ -140,6 +143,11 @@ pub trait ComputeProvider: Send + Sync {
         region: &str,
         label: &str,
     ) -> impl Future<Output = Result<FloatingAddress, ProviderError>> + Send;
+
+    fn addresses(
+        &self,
+        token: &str,
+    ) -> impl Future<Output = Result<Vec<FloatingAddress>, ProviderError>> + Send;
 
     fn address(
         &self,
@@ -176,7 +184,7 @@ impl<T: ComputeProvider + ?Sized> ComputeProvider for std::sync::Arc<T> {
         (**self).list(token, tag)
     }
 
-    fn destroy(&self, token: &str, id: &str) -> impl Future<Output = Result<(), ProviderError>> + Send {
+    fn destroy(&self, token: &str, id: &MachineId) -> impl Future<Output = Result<(), ProviderError>> + Send {
         (**self).destroy(token, id)
     }
 
@@ -212,6 +220,13 @@ impl<T: ComputeProvider + ?Sized> ComputeProvider for std::sync::Arc<T> {
         label: &str,
     ) -> impl Future<Output = Result<FloatingAddress, ProviderError>> + Send {
         (**self).create_address(token, region, label)
+    }
+
+    fn addresses(
+        &self,
+        token: &str,
+    ) -> impl Future<Output = Result<Vec<FloatingAddress>, ProviderError>> + Send {
+        (**self).addresses(token)
     }
 
     fn address(

@@ -84,7 +84,7 @@ async fn told_servers_claim_on(world: &mut Weft, version: String) {
 )]
 async fn one_goes_back(world: &mut Weft, runs: String, from: String, why: String) {
     let server = fleet(world).told.iter().next().cloned().expect("a server was told to take the release");
-    let went_back = WentBack { version: from, why };
+    let went_back = WentBack { version: from.into(), why: why.into(), unanswered: false };
     assert_eq!(claim(world, &server, &runs, Some(went_back)).await, None);
     fleet(world).went_back = Some(server);
 }
@@ -146,26 +146,28 @@ fn takes(update: Option<&Update>, release: &str) -> bool {
 /// `server`'s agent asks for work on `runs`, as it does every few seconds; what it is told about its agent.
 async fn claim(world: &Weft, server: &str, runs: &str, went_back: Option<WentBack>) -> Option<Update> {
     let hello = AgentHello {
-        server: server.to_owned(),
-        version: Some(runs.to_owned()),
+        server: server.into(),
+        version: Some(runs.into()),
         memory_mb: None,
         cpus: None,
         address: None,
         folder: None,
-        missing: Vec::new(),
+        missing: Vec::new().into(),
         wait_seconds: None,
         routes: None,
         updates_itself: true,
         router_down: false,
         edge_ready: false,
         went_back,
-        moves: Vec::new(),
+        moves: Vec::new().into(),
         runs: false,
         builds_ahead: false,
         spreads: false,
         plain_processes: false,
         router_key: None,
         bucket_away: None,
+        router_version: None,
+        routes_unread: None,
     };
     let body = super::placement::agent_call(
         world,

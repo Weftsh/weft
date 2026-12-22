@@ -45,6 +45,8 @@ export const TEAM_TABS = [
   { id: "tokens", label: "Tokens" },
   // Only where the control plane mails alerts (`WhoAmI.mails`, decision 0100).
   { id: "alerts", label: "Alerts" },
+  // Always shown: outbound Standard Webhooks (decision 0209).
+  { id: "webhooks", label: "Webhooks" },
   { id: "activity", label: "Activity" },
   { id: "storage", label: "Storage" },
   // Only where the control plane bills (`WhoAmI.bills`, decision 0087).

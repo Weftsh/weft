@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use weft_contracts::Upstreams;
 use weft_domain::{DiskFloor, FreeDisk, Short, Written, grew_most};
+use weft_folders::Folder;
 
 use crate::Agent;
 
@@ -143,8 +144,10 @@ impl Agent {
                 if reserve_fits {
                     keep_reserve(data);
                 }
-                if before.at.is_none_or(|at| at.elapsed() >= NEAR_EVERY) {
-                    *before = self.measured();
+                if before.at.is_none_or(|at| at.elapsed() >= NEAR_EVERY)
+                    && let Some(now) = self.measured()
+                {
+                    *before = now;
                 }
                 return;
             }
@@ -157,34 +160,37 @@ impl Agent {
             let Some(still) = watch.short() else { return };
             (what, refusal) = still;
         }
-        let now = self.measured();
+        // Not told what runs, it judges nobody, and the next look judges by what the last measure found.
+        let Some(now) = self.measured() else { return };
         if let Some(app) = grew_most(&before.written, &now.written, what) {
             // Its record has room even on a disk the app filled.
             let _ = std::fs::remove_file(data.join(RESERVE));
             match self.apps.stop_for_disk(app, &refusal) {
-                Ok(()) => eprintln!("{refusal}: stopped {app}, which was writing to its folder"),
+                Ok(()) => eprintln!("{refusal}: stopped {app}, which was writing files or output"),
                 Err(reason) => {
-                    eprintln!("{refusal}: could not stop {app}, which was writing to its folder: {reason}");
+                    eprintln!("{refusal}: could not stop {app}, which was writing files or output: {reason}");
                 }
             }
         }
         *before = now;
     }
 
-    /// What each app running here has written in its folder, measured now.
-    fn measured(&self) -> Measured {
+    /// What each app running here has written in its folder, and what its output takes of the disk, measured now; `None`
+    /// when the runtime cannot tell what runs.
+    fn measured(&self) -> Option<Measured> {
         let builds = self.config.data_dir.join("builds");
         let written = self
             .apps
-            .running_apps()
+            .running_outputs()?
             .into_iter()
-            .filter_map(|key| {
+            .filter_map(|(key, outputs)| {
                 let (project, revision) = key.split_once('/')?;
-                let written = written(&builds.join(project), revision)?;
+                let mut written = written(&builds.join(project), revision)?;
+                outputs.into_iter().for_each(|bytes| written.count(bytes));
                 Some((key, written))
             })
             .collect();
-        Measured { at: Some(Instant::now()), written }
+        Some(Measured { at: Some(Instant::now()), written })
     }
 
     /// Removes builds of revisions the last routing table does not name, made more than an hour ago, run by no
@@ -195,7 +201,8 @@ impl Agent {
         let routed: BTreeSet<String> =
             table.every_route().map(|route| Upstreams::key(&route.project, &route.revision)).collect();
         let data = &self.config.data_dir;
-        let running = self.apps.running_apps();
+        // Not told what runs, it removes nothing: a build may be the one an app is running from.
+        let Some(running) = self.apps.running_apps() else { return false };
         let mut removed = false;
         for (_, key) in removable_builds(data, SystemTime::now()) {
             if routed.contains(&key) || running.contains(&key) {
@@ -244,10 +251,7 @@ fn removable_builds(data_dir: &Path, now: SystemTime) -> Vec<(SystemTime, String
 fn remove_build(data_dir: &Path, project: &str, revision: &str) -> std::io::Result<()> {
     let builds = data_dir.join("builds").join(project);
     std::fs::remove_file(builds.join(format!("{revision}.deploy.json")))?;
-    match crate::tree::remove(&builds.join(revision)) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
+    weft_folders::remove(&builds.join(revision))?;
     for file in std::fs::read_dir(&builds)?.flatten() {
         let name = file.file_name();
         let beside = name
@@ -283,7 +287,9 @@ fn written(builds: &Path, revision: &str) -> Option<Written> {
     let kept = builds.join(format!("{revision}.deploy.json"));
     let since = std::fs::metadata(kept).and_then(|file| file.modified()).ok()?;
     let mut written = Written::default();
-    crate::disk::walk(&builds.join(revision), since, MOST_ENTRIES, |_| true, |_, bytes| written.count(bytes));
+    if let Ok(build) = Folder::open(&builds.join(revision)) {
+        crate::disk::walk(&build, since, MOST_ENTRIES, |_| true, |_, bytes| written.count(bytes));
+    }
     Some(written)
 }
 

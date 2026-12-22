@@ -1,9 +1,10 @@
 //! Where the control plane keeps the moves of apps between servers (decision 0071, `specs/tla/Moves.tla`), beside
 //! the placements a move changes: whatever keeps placements keeps moves, under the same lock.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 
-use weft_domain::{Move, MoveEvent, MoveId, Placement, ServerId, Timestamp};
+use weft_domain::{EnvTarget, Move, MoveEvent, MoveId, Placement, ProjectId, ServerId, TeamId, Timestamp};
 
 use crate::ServerStoreError;
 
@@ -21,7 +22,8 @@ use crate::ServerStoreError;
 ///   did.
 /// - `moving` lists the moves in flight, oldest booking first; `find_move` finds any move, over or not; and
 ///   `moves_off` every move booked off a server, over or not, newest booking first: the newest says who drains it
-///   between two moves, and those that are over which productions it still forwards for.
+///   between two moves, and those that are over which productions it still forwards for. `moving_in` and `last_off`
+///   are those of them a server's routing table needs.
 /// - `fail_over` places `app` on `to` at once, with no move, for a server that has failed (decision 0177,
 ///   `specs/tla/ServerFailover.tla`): only while the app is still placed on the server `app` names, that server is
 ///   not retired and its agent last called at `cutoff` or before, `to` stands active on the same team and its agent
@@ -54,12 +56,46 @@ pub trait MoveStore: Send + Sync {
 
     fn moving(&self) -> impl Future<Output = Result<Vec<Move>, ServerStoreError>> + Send;
 
+    /// The moves in flight between `team`'s servers, oldest booking first, for its servers' routing tables (decision
+    /// 0162). This reads `moving`; a store that can read only those does so instead.
+    fn moving_in(&self, team: &TeamId) -> impl Future<Output = Result<Vec<Move>, ServerStoreError>> + Send {
+        async move {
+            let mut all = self.moving().await?;
+            all.retain(|moving| &moving.team == team);
+            Ok(all)
+        }
+    }
+
     fn find_move(&self, id: &MoveId) -> impl Future<Output = Result<Option<Move>, ServerStoreError>> + Send;
 
     fn moves_off(
         &self,
         server: &ServerId,
     ) -> impl Future<Output = Result<Vec<Move>, ServerStoreError>> + Send;
+
+    /// The newest move of each of `projects`' productions off each of `servers`, over or not, by server, then project:
+    /// what those servers may still forward for. This reads each server's `moves_off`; a store that can read only the
+    /// newest does so instead.
+    fn last_off(
+        &self,
+        servers: &[ServerId],
+        projects: &[ProjectId],
+    ) -> impl Future<Output = Result<Vec<Move>, ServerStoreError>> + Send {
+        async move {
+            let mut last = Vec::new();
+            for server in servers {
+                let mut seen = BTreeSet::new();
+                let off = self.moves_off(server).await?;
+                last.extend(off.into_iter().filter(|moved| {
+                    moved.environment == EnvTarget::Production
+                        && projects.contains(&moved.project)
+                        && seen.insert(moved.project.clone())
+                }));
+            }
+            last.sort_by(|a, b| a.from.cmp(&b.from).then_with(|| a.project.cmp(&b.project)));
+            Ok(last)
+        }
+    }
 
     fn fail_over(
         &self,

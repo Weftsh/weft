@@ -47,6 +47,24 @@ When("I open the Feedback dialog", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: "Send feedback" })).toBeVisible();
 });
 
+When("I open the Feedback dialog by keyboard", async ({ page }) => {
+  await page.getByRole("button", { name: "Feedback", exact: true }).press("Enter");
+  await expect(page.getByRole("dialog", { name: "Send feedback" })).toBeVisible();
+});
+
+Then("the keyboard is in the Feedback dialog", async ({ page }) => {
+  const dialog = page.getByRole("dialog", { name: "Send feedback" });
+  await expect(dialog).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("button", { name: "Close feedback dialog" })).toBeFocused();
+});
+
+Then("closing it with Escape puts the keyboard back on the Feedback button", async ({ page }) => {
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Send feedback" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Feedback", exact: true })).toBeFocused();
+});
+
 When(
   "I open the Feedback dialog and submit a {string} saying {string}",
   async ({ page }, categoryLabel: string, message: string) => {

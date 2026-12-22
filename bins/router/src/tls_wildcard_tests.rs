@@ -33,7 +33,7 @@ fn site(offered: bool) -> TempDir {
     std::fs::create_dir_all(dir.path().join("builds/prj_1/rev_1")).unwrap();
     std::fs::write(dir.path().join("builds/prj_1/rev_1/index.html"), "<h1>Shop</h1>").unwrap();
     let spec = json!({
-        "source": "Procfile", "build": {"output_directory": null, "env": {}}, "services": [],
+        "source": "Detected", "build": {"output_directory": null, "env": {}}, "services": [],
         "redirects": [], "rewrites": [], "headers": [],
         "url_style": {"clean_urls": false, "trailing_slash": null},
         "crons": [], "functions": [], "images": null,
@@ -218,6 +218,22 @@ async fn keeps_the_wildcard_for_its_next_start() {
     again.issue_certificates().await;
     assert!(restarted.issued().is_empty(), "{:?}", restarted.issued());
     assert!(again.certificates.as_ref().unwrap().has(PREVIEW));
+}
+
+/// Every pass once ordered it again, though the authority issues five of the same in a week.
+#[tokio::test]
+async fn a_wildcard_that_cannot_be_written_is_served_from_memory_with_no_new_order() {
+    let (dir, agent, clock) = (site(true), Agent::default(), Arc::new(ManualClock::at(0)));
+    // A file where the folder of certificates goes: nothing can be written there, as on a full disk.
+    std::fs::write(dir.path().join("certs"), "").unwrap();
+    let authority = authority(&agent);
+    let state = state(&dir, &authority, &agent, &clock).await;
+    for _ in 0..12 {
+        state.issue_certificates().await;
+        clock.advance(Duration::from_secs(10));
+    }
+    assert_eq!(authority.issued(), ["*.preview.test"]);
+    assert!(state.certificates.as_ref().unwrap().has(PREVIEW));
 }
 
 #[tokio::test]

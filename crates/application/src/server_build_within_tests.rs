@@ -31,7 +31,7 @@ fn built(before: &[(&'static str, &'static str)], after: &[(&'static str, &'stat
         log: None,
         pushed: false,
         production: true,
-        release: true,
+        release: ReleaseCommand::First,
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
@@ -61,7 +61,7 @@ const ANGULAR: &str = r#"{"scripts": {"build": "ng build"}, "devDependencies": {
 fn serves_the_browser_folder_an_angular_build_leaves_in_its_projects_folder() {
     let after = [("dist/shop/browser/index.html", "<h1>shop</h1>"), ("dist/shop/server/server.mjs", "")];
     let spec = built(&[("package.json", ANGULAR)], &after).spec.unwrap();
-    assert_eq!(spec.build.output_directory.as_deref(), Some("dist/shop/browser"));
+    assert_eq!(spec.build.output_directory, Some("dist/shop/browser".into()));
     assert_eq!(spec.build.output_within, None, "settled, so never kept");
 }
 
@@ -70,5 +70,5 @@ fn keeps_the_output_directory_a_deploy_file_names_as_it_is() {
     let config = r#"{"outputDirectory": "dist"}"#;
     let after = [("dist/shop/browser/index.html", "<h1>shop</h1>")];
     let spec = built(&[("package.json", ANGULAR), ("vercel.json", config)], &after).spec.unwrap();
-    assert_eq!(spec.build.output_directory.as_deref(), Some("dist"));
+    assert_eq!(spec.build.output_directory, Some("dist".into()));
 }

@@ -1,0 +1,19 @@
+id: site-served-unjudged
+valid:
+  - |
+    fn describe(directory: Option<String>) -> weft_domain::Site {
+        weft_domain::Site::Files { directory }
+    }
+  - |
+    fn read(state: &RouterState, route: &HostRoute, spec: &DeploySpec) -> Option<Site> {
+        state.site(route, spec)
+    }
+invalid:
+  - |
+    fn beside(checkout: PathBuf) -> Site {
+        Site { root: checkout, clean_urls: false, served: Served::Checkout }
+    }
+  - |
+    fn beside(checkout: PathBuf) -> files::Site {
+        files::Site { root: checkout, clean_urls: false, served: Served::Checkout }
+    }

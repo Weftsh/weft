@@ -64,3 +64,87 @@ fn every_project_guard_names_its_project_in_the_path() {
         }
     }
 }
+
+/// An operation on a project may name a second one beside it (`env.copy_from`), which an agent token's scope is asked
+/// about too: each such input is one the contract knows for a project's name, and nothing else is.
+#[test]
+fn an_input_that_names_a_project_is_known_for_one() {
+    for op in OPERATIONS {
+        for input in op.inputs.iter().filter(|input| !(op.in_path("name") && input.name == "name")) {
+            // One in the person's Vercel account is none of Weft's.
+            let says = input.summary.to_lowercase().replace("the vercel project's", "");
+            let names_one = ["project's name", "the one project", "the project: its address"]
+                .iter()
+                .any(|words| says.contains(words));
+            // A project not made yet is nobody's: only a team's own operations make one.
+            let makes_one = input.name == "name" && op.guard == Guard::Team;
+            assert!(
+                input.names_a_project() == names_one || makes_one,
+                "{}: `{}` ({}) and `Input::names_a_project` do not agree",
+                op.id,
+                input.name,
+                input.summary
+            );
+        }
+    }
+}
+
+/// The check on a token's scope reads the one input the guard names (decision 0030). One its operation did not take
+/// would read as left out whatever the handler was told, and `env.copy_from` once named its environment in a field the
+/// check looked for second.
+#[test]
+fn a_guard_decided_by_an_input_names_one_its_operation_takes() {
+    for op in OPERATIONS {
+        let Some(decides) = op.guard.decided_by() else { continue };
+        let input = op.inputs.iter().find(|input| input.name == decides);
+        assert!(input.is_some_and(|input| !input.flag), "{} takes no value `{decides}`", op.id);
+        assert_ne!(decides, "name", "{}: the project is not what decides its guard", op.id);
+    }
+}
+
+/// A write that says which environment, branch, scope or deployment it is for is judged by that very input, or needs
+/// production whatever it says.
+#[test]
+fn a_write_that_says_what_it_touches_is_guarded_by_it_or_needs_production() {
+    let says = ["environment", "environments", "branch", "scope", "deployment"];
+    for op in OPERATIONS.iter().filter(|op| op.path.starts_with("/v1/projects/{name}") && !op.uses_query()) {
+        for input in op.inputs.iter().filter(|input| says.contains(&input.name)) {
+            let decided = op.guard.decided_by() == Some(input.name);
+            assert!(
+                decided || op.guard == Guard::Production,
+                "{} is not guarded by its `{}`",
+                op.id,
+                input.name
+            );
+        }
+    }
+}
+
+/// An environment left out is one nobody chose, and previews are any branch's: a write that itself decides the value (a
+/// service's address and password) reaches production alone then. `env.set` may mean both, as whoever asks gives the value.
+#[test]
+fn a_write_reaches_both_environments_unasked_only_with_a_value_its_caller_gave() {
+    let gives_the_value = ["env.set"];
+    for op in OPERATIONS.iter().filter(|op| op.method != Method::Get) {
+        let environments = |input: &&Input| input.name.starts_with("environment") && !input.required;
+        for input in op.inputs.iter().filter(environments) {
+            let default = input.summary.split_once("(default").map(|(_, default)| default);
+            let default =
+                default.unwrap_or_else(|| panic!("{}: say what `{}` is left out", op.id, input.name));
+            assert!(!default.contains("both") || gives_the_value.contains(&op.id), "{}: {default}", op.id);
+        }
+    }
+}
+
+/// An agent chooses an operation by its summary. These spoke of databases to be had while every one was refused; the day
+/// a template can be provisioned, they stop saying that none can.
+#[test]
+fn a_marketplace_operation_that_needs_a_service_says_whether_there_can_be_one() {
+    use weft_domain::marketplace::{TemplateStatus, catalog};
+    let none = !catalog().iter().any(|entry| entry.status == TemplateStatus::Available);
+    for id in ["provision", "link", "backup_config", "backup", "restore"] {
+        let id = format!("marketplace.{id}");
+        let op = OPERATIONS.iter().find(|op| op.id == id).unwrap_or_else(|| panic!("no {id}"));
+        assert_eq!(op.summary.contains("Coming soon"), none, "{id}: {}", op.summary);
+    }
+}

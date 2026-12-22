@@ -182,7 +182,7 @@ async fn an_agent_token_is_refused_billing() {
     let (app, stripe) = billing();
     call(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"})), Some(TOKEN))
         .await;
-    let scoped = json!({"name": "claude", "project": "shop", "scope": "previews-and-production"});
+    let scoped = json!({"name": "claude", "project": "shop", "reach": "production"});
     let (_, made) = call(&app, Method::POST, "/v1/tokens", Some(scoped), Some(TOKEN)).await;
     let agent = made["token"].as_str().unwrap().to_owned();
     for (method, path) in [
@@ -242,4 +242,51 @@ async fn the_plan_answers_what_a_month_costs_after_the_subscriptions_discount() 
     let (_, shown) = authed(&app, Method::GET, "/v1/billing", None).await;
     assert_eq!(shown["says"], "on: 1 server, $0.00 a month (100% off forever)", "{shown}");
     assert_eq!(shown["monthly_cents"], 0, "{shown}");
+}
+
+/// Stripe's API answering each of `subscriptions` by its id, and any other as Stripe says it has none, behind the adapter
+/// an operator's control plane has.
+async fn over_the_adapter(subscriptions: Vec<Value>) -> Router {
+    use axum::Json;
+    use axum::extract::Path;
+    use axum::routing::get;
+    let read = move |Path(id): Path<String>| {
+        let found = subscriptions.iter().find(|s| s["id"] == id.as_str()).cloned();
+        let missing = json!({"error": {"type": "invalid_request_error", "code": "resource_missing", "param": "id",
+            "message": format!("No such subscription: '{id}'")}});
+        async move { found.map(Json).ok_or((StatusCode::NOT_FOUND, Json(missing))) }
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let api = Router::new().route("/v1/subscriptions/{id}", get(read));
+    tokio::spawn(async move { axum::serve(listener, api).await });
+    let stripe = weft_adapter_stripe::Stripe::at(&base, "sk_test_stand_in", PLAN_PRICE);
+    router(state().with_stripe(Arc::new(stripe), SECRET, PLAN_PRICE))
+}
+
+#[tokio::test]
+async fn what_the_operator_sells_besides_weft_is_acknowledged_and_an_unclear_plan_is_asked_for_again() {
+    let sold = |id: &str, team: &Value, status: &str| {
+        let item = |id: &str| json!({"id": id, "quantity": 1, "price": {"id": format!("price_{id}")}});
+        json!({"id": id, "customer": "cus_1", "status": status, "cancel_at_period_end": false,
+            "metadata": team, "items": {"data": [item("si_1"), item("si_2")]}})
+    };
+    let ours = json!({"weft_team": TeamId::first().as_str()});
+    let app = over_the_adapter(vec![
+        sold("sub_other", &json!({}), "active"),
+        sold("sub_ours", &ours, "active"),
+        sold("sub_over", &ours, "canceled"),
+    ])
+    .await;
+    for (id, answered) in [
+        // Stripe turns off an endpoint that keeps failing: nothing of the operator's own may.
+        ("sub_other", StatusCode::OK),
+        ("sub_gone", StatusCode::OK),
+        ("sub_ours", StatusCode::SERVICE_UNAVAILABLE),
+        ("sub_over", StatusCode::OK),
+    ] {
+        let body = event("customer.subscription.updated", "subscription", id);
+        let (status, said) = deliver(&app, Some(signature(SECRET, NOW, &body)), &body).await;
+        assert_eq!(status, answered, "{id}: {said}");
+    }
 }

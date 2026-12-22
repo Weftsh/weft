@@ -108,6 +108,7 @@ import "../styles/home.css";
     </div>
     <figure class="transcript">
       <figcaption>{STARTER.quickTitle}</figcaption>
+      <p class="quick-lead">{STARTER.quickLead}</p>
       <div class="log">
         {STARTER.commands.map((line, i) => (
           <p class="prompt" style={`--i:${i}`}>
@@ -221,6 +222,12 @@ import "../styles/home.css";
   .deploy-ci code {
     font: 400 0.92em/1.4 var(--mono);
     color: var(--ink);
+  }
+
+  .quick-lead {
+    margin: 0 0 14px;
+    color: var(--muted);
+    font-size: 16px;
   }
 
   .clone-again {

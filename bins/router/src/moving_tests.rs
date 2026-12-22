@@ -102,11 +102,42 @@ async fn send(state: &Arc<RouterState>, request: Request) -> (StatusCode, String
     (status, String::from_utf8_lossy(&body).into_owned())
 }
 
-fn routed(state: &RouterState, dir: &TempDir) -> Vec<String> {
+fn load(state: &RouterState, dir: &TempDir) -> RouterLoad {
     state.report_load(1_000).unwrap();
-    let load: RouterLoad =
-        serde_json::from_slice(&std::fs::read(dir.path().join("load.json")).unwrap()).unwrap();
-    load.routed.into_iter().collect()
+    serde_json::from_slice(&std::fs::read(dir.path().join("load.json")).unwrap()).unwrap()
+}
+
+fn routed(state: &RouterState, dir: &TempDir) -> Vec<String> {
+    load(state, dir).routed.into_iter().collect()
+}
+
+/// A preview promoted to production is one revision on two hosts: with production still served here the router sends
+/// to it, and says of the preview's move alone that it holds what comes.
+#[tokio::test]
+async fn says_which_moves_it_holds_requests_for_though_another_route_runs_the_same_revision_here() {
+    let upstream = app("srv_1").await;
+    let dir = server(&Value::Null, Some(&upstream), &[]);
+    let here = state(&dir, Forwarder::plain(1), Duration::from_millis(300));
+    assert!(load(&here, &dir).holding.is_empty(), "nothing leaves");
+    let part = |moving: Value| {
+        let route = |host: &str, environment: &str, moving: Value| {
+            json!({"host": host, "project": "prj_1", "revision": "rev_1", "environment": environment,
+                   "moving": moving})
+        };
+        let routes = [route(HOST, "production", Value::Null), route("idea.preview.test", "preview", moving)];
+        std::fs::write(dir.path().join("routes.json"), json!({ "routes": routes }).to_string()).unwrap();
+    };
+    part(json!({"part": "leaving", "id": "mov_1"}));
+    let said = load(&here, &dir);
+    assert_eq!(said.holding.into_iter().collect::<Vec<_>>(), ["mov_1"]);
+    assert_eq!(
+        said.routed.into_iter().collect::<Vec<_>>(),
+        ["prj_1/rev_1"],
+        "production's visitors go to it"
+    );
+    assert_eq!(send(&here, visit("/")).await.0, StatusCode::OK, "production is answered here meanwhile");
+    part(json!({"part": "forwarding", "id": "mov_1", "to": "127.0.0.1"}));
+    assert!(load(&here, &dir).holding.is_empty(), "sent on: held no more");
 }
 
 /// The server an app leaves forwards its requests from the switch, a claim before this server's own table says the
@@ -248,6 +279,31 @@ async fn passes_the_authoritys_challenges_on_to_the_server_an_app_moved_to() {
         certificates.has(HOST),
         "it keeps its own certificate for a host that may still reach it by its address"
     );
+}
+
+/// The way to the server an app moved to is plain HTTP for a challenge, since the authority asks for it so: what goes
+/// that way is the question, never what a signed-in visitor asking for the same path sends with it.
+#[tokio::test]
+async fn a_challenge_passed_on_in_the_clear_carries_nothing_of_whoever_asked() {
+    let target = crate::told_app::telling().await;
+    let port = target.parse::<SocketAddr>().unwrap().port();
+    let dir = server(&json!({"part": "forwarding", "id": "mov_1", "to": "127.0.0.1"}), None, &[]);
+    let certificates = Arc::new(Certificates::load(dir.path().join("certs"), TestCa::new().unwrap()));
+    let here =
+        Arc::new(RouterState::new(dir.path()).with_tls(certificates).with_forwarder(Forwarder::plain(port)));
+    let mut request = visit("/.well-known/acme-challenge/theirs?token=secret");
+    *request.method_mut() = axum::http::Method::POST;
+    *request.body_mut() = Body::from("password=hunter2");
+    for (name, value) in [("authorization", "Bearer secret"), ("x-weft-protection-bypass", "secret")] {
+        request.headers_mut().insert(name, value.parse().unwrap());
+    }
+    request.extensions_mut().insert(crate::https::Secure);
+    let (_, asked) = send(&here, request).await;
+    assert!(asked.starts_with("GET /.well-known/acme-challenge/theirs HTTP/1.1\r\n"), "{asked}");
+    assert_eq!(crate::told_app::values(&asked, "host"), [HOST]);
+    for secret in ["cookie", "signed", "authorization", "secret", "password", "198.51.100.7"] {
+        assert!(!asked.contains(secret), "{secret} went in the clear: {asked}");
+    }
 }
 
 #[tokio::test]

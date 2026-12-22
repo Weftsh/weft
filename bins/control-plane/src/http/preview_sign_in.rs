@@ -6,17 +6,18 @@
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
-use weft_contracts::{ACCESS_PROCESS, PREVIEW_AUTH_PATH, PreviewGrant, SIGN_IN_PATH};
+use weft_contracts::{ACCESS_PROCESS, NamedGroups, PREVIEW_AUTH_PATH, PreviewGrant, SIGN_IN_PATH};
 use weft_domain::{
-    AccessPolicy, Decision, Environment, PreviewLabel, ProductionLabel, Project, Visitor, decide,
-    production_host, project_scope,
+    AccessPolicy, CustomDomain, Decision, Environment, GitHubAccount, LocalPath, PreviewLabel,
+    ProductionLabel, Project, Visitor, decide, production_host, project_scope,
 };
 
 use weft_ports::{DomainStore, NewLogLine};
 
-use super::cookies::{self, SESSION};
+use super::cli_login::session;
+use super::join;
 use super::pages::{escape, page, query_value};
 use crate::state::{AppState, Stores};
 
@@ -29,34 +30,84 @@ pub(super) struct Ask {
 }
 
 fn refused(status: StatusCode, title: &str, message: &str) -> Response {
-    (status, Html(page(title, &format!("<p>{}</p>", escape(message))))).into_response()
+    (status, page(title, &format!("<p>{}</p>", escape(message)))).into_response()
+}
+
+/// Why nobody is signed in to a host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NotSent {
+    NotTheHosts,
+    PlainHttp,
+}
+
+/// Where a grant is sent: the origin of the very host it is for. Whoever asks for a grant holds the verifier it counts
+/// with, so someone on a visitor's network who had it sent over plain HTTP could read it there and open the preview as
+/// them: a control plane people reach over HTTPS sends none that way, but to this machine's own names.
+#[derive(Debug, PartialEq, Eq)]
+struct HostOrigin(String);
+
+impl HostOrigin {
+    /// `origin`, if it is `host`'s own, on its scheme's port or the one its router answers on.
+    fn parse(origin: &str, host: &str, public_url: &str) -> Result<Self, NotSent> {
+        let plain = origin.strip_prefix("http://");
+        let rest = plain.or_else(|| origin.strip_prefix("https://")).ok_or(NotSent::NotTheHosts)?;
+        let port = rest.strip_prefix(host).ok_or(NotSent::NotTheHosts)?;
+        let number = |port: &str| port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok();
+        if !port.is_empty() && !port.strip_prefix(':').is_some_and(number) {
+            return Err(NotSent::NotTheHosts);
+        }
+        let this_machine = host == "localhost" || host.ends_with(".localhost");
+        if plain.is_some() && public_url.starts_with("https://") && !this_machine {
+            return Err(NotSent::PlainHttp);
+        }
+        Ok(Self(origin.to_owned()))
+    }
 }
 
 /// The host, the path to go back to, the router's challenge and the host's origin, if they are a host, a path
 /// on it, a digest and that host's own origin.
-fn checked(ask: &Ask) -> Option<(String, String, String, String)> {
-    let host = ask.host.as_deref()?.to_ascii_lowercase();
-    let path = ask.path.as_deref().filter(|p| p.starts_with('/') && !p.starts_with("//")).unwrap_or("/");
+fn checked(ask: &Ask, public_url: &str) -> Result<(String, LocalPath, String, HostOrigin), NotSent> {
+    let host = ask.host.as_deref().ok_or(NotSent::NotTheHosts)?.to_ascii_lowercase();
+    let path = ask.path.as_deref().and_then(LocalPath::parse).unwrap_or_else(LocalPath::root);
     let challenge = ask.challenge.as_deref().filter(|c| {
         (8..=100).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b':' || b == b'_')
-    })?;
-    let origin = ask.origin.as_deref().filter(|o| is_origin_of(o, &host))?;
-    Some((host.clone(), path.to_owned(), challenge.to_owned(), origin.to_owned()))
+    });
+    let challenge = challenge.ok_or(NotSent::NotTheHosts)?.to_owned();
+    let origin = HostOrigin::parse(ask.origin.as_deref().unwrap_or_default(), &host, public_url)?;
+    Ok((host, path, challenge, origin))
 }
 
-/// Whether `origin` is `host`'s own, over HTTP or HTTPS, on its default port or the one its router answers on.
-fn is_origin_of(origin: &str, host: &str) -> bool {
-    let rest = origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://"));
-    let Some(port) = rest.and_then(|rest| rest.strip_prefix(host)) else { return false };
-    port.is_empty()
-        || port.strip_prefix(':').is_some_and(|port| {
-            !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok()
-        })
+/// This page's own address, asked for a grant to `origin`.
+fn address(host: &str, path: &str, challenge: &str, origin: &str) -> String {
+    format!(
+        "{SIGN_IN_PATH}?host={}&path={}&challenge={}&origin={}",
+        query_value(host),
+        query_value(path),
+        query_value(challenge),
+        query_value(origin)
+    )
+}
+
+/// Nobody is signed in over plain HTTP, but a router behind something that does TLS for it, and that was not told so,
+/// says it is on plain HTTP: whoever is there goes on over HTTPS, to the same host.
+fn over_plain_http(ask: &Ask) -> Response {
+    let Ask { host, path, challenge, origin } = ask;
+    let [host, path, challenge, origin] =
+        [host, path, challenge, origin].map(|said| said.as_deref().unwrap_or_default());
+    let there = address(host, path, challenge, &origin.replacen("http://", "https://", 1));
+    let body = format!(
+        "<p>Nobody is signed in where others on the network could read it. If this address answers over HTTPS too, <a \
+         href=\"{}\">sign in to it over HTTPS</a>. Whoever runs its server sets WEFT_ROUTER_SCHEME=https on its \
+         router, and nobody is asked this again.</p>",
+        escape(&there)
+    );
+    (StatusCode::BAD_REQUEST, page("Not over plain HTTP", &body)).into_response()
 }
 
 /// The project `host` belongs to, whichever team's it is, and which deployment: a preview on the previews domain, or production
 /// on its own host or one of its custom domains. Anything else is none of this control plane's. Scoped hosts are
-/// found by their scope (decision 0195), so two teams' projects of the same name stay apart.
+/// found by their scope (decision 0195), so two teams' projects of the same name stay apart. Anyone may ask, signed in
+/// or not, so each host is looked up by itself, never among every team's.
 async fn project_of<S: Stores>(state: &AppState<S>, host: &str) -> Option<(Project, Environment)> {
     let projects = state.projects();
     if let Some(label) = PreviewLabel::from_host(host, &state.domains.previews) {
@@ -75,14 +126,19 @@ async fn project_of<S: Stores>(state: &AppState<S>, host: &str) -> Option<(Proje
         }
         return None;
     }
-    let domains = state.custom_domains.all().await.ok()?;
-    let (_, id) = domains.into_iter().find(|(domain, _)| domain.to_string() == host)?;
+    let id = state.custom_domains.holder(&CustomDomain::parse(host, &[]).ok()?).await.ok()??;
     projects.by_id(&id).await.ok()?.map(|p| (p, Environment::Production))
 }
 
 /// What to tell someone the policy keeps out, and how they could be let in.
 fn not_allowed(login: &str, host: &str, project: &Project, environment: Environment) -> Response {
-    let how = if project.access == AccessPolicy::default() {
+    let how = if project.access.github_users.contains(login) {
+        format!(
+            "the {login} it is open to is another GitHub account, which had this login before you; someone on the \
+             team can let you in with `weft access deny {0} user:{login}`, then `weft access allow {0} user:{login}`",
+            project.name
+        )
+    } else if project.access == AccessPolicy::default() {
         format!("it is open to the team's members; a member can add you with `weft members add {login}`")
     } else {
         format!("someone on the team can let you in with `weft access allow {} user:{login}`", project.name)
@@ -93,6 +149,22 @@ fn not_allowed(login: &str, host: &str, project: &Project, environment: Environm
         "Not allowed",
         &format!("{login} is not allowed to open {what} ({host}): {how}."),
     )
+}
+
+/// `project`'s policy as it is for `account`: without the login they go by where the policy means somebody else by it,
+/// who had it before them (decision 0219).
+async fn policy_for<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    account: &GitHubAccount,
+) -> AccessPolicy {
+    let mut policy = project.access.clone();
+    if policy.github_users.contains(account.login().as_str())
+        && !state.accounts().is_named(&project.id, account).await.unwrap_or(false)
+    {
+        policy.github_users.remove(account.login().as_str());
+    }
+    policy
 }
 
 pub(super) async fn sign_in<S: Stores>(
@@ -107,12 +179,16 @@ pub(super) async fn sign_in<S: Stores>(
             "GitHub sign-in is not set up on this control plane.",
         );
     }
-    let Some((host, path, challenge, origin)) = checked(&ask) else {
-        return refused(
-            StatusCode::BAD_REQUEST,
-            "Not a preview",
-            "Open the preview's own address to sign in to it.",
-        );
+    let (host, path, challenge, origin) = match checked(&ask, &state.public_url) {
+        Ok(asked) => asked,
+        Err(NotSent::NotTheHosts) => {
+            return refused(
+                StatusCode::BAD_REQUEST,
+                "Not a preview",
+                "Open the preview's own address to sign in to it.",
+            );
+        }
+        Err(NotSent::PlainHttp) => return over_plain_http(&ask),
     };
     let Some((project, environment)) = project_of(&state, &host).await else {
         return refused(
@@ -129,47 +205,48 @@ pub(super) async fn sign_in<S: Stores>(
         );
     }
     let now = state.clock.now();
-    let session = match cookies::read(&headers, SESSION, &state.public_url) {
-        Some(token) => state.accounts().signed_in(token).await.ok().flatten(),
-        None => None,
-    };
+    let session = session(&state, &headers).await;
     // What GitHub said of their organisations and teams counts for one refresh window (decision 0072): past it, the
     // browser goes through GitHub again, which says it afresh, before a grant is signed.
+    let here = address(&host, path.as_str(), &challenge, &origin.0);
     let Some(session) = session.filter(|session| session.fresh(now)) else {
-        let here = format!(
-            "{SIGN_IN_PATH}?host={}&path={}&challenge={}&origin={}",
-            query_value(&host),
-            query_value(&path),
-            query_value(&challenge),
-            query_value(&origin)
-        );
         let to = format!("/v1/auth/github?next={}", query_value(&here));
         return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
     };
-    let login = session.user.login.clone();
-    let member = state.accounts().is_member(&project.team, &login).await.unwrap_or(false);
-    let visitor = Visitor::GitHub(session.user.identity(member));
-    match decide(&project.access, &project.id, environment, &visitor, now) {
+    let account = session.user.account();
+    let login = account.login().clone();
+    let member = state.accounts().is_member(&project.team, &account).await.unwrap_or(false);
+    let policy = policy_for(&state, &project, &account).await;
+    let person = session.user.identity(member);
+    let groups = NamedGroups::by(&policy, &person);
+    let visitor = Visitor::GitHub(person);
+    match decide(&policy, &project.id, environment, &visitor, now) {
         Decision::Allow(_) => {
             let grant = PreviewGrant {
                 host,
                 project: project.id.to_string(),
                 login: login.to_string(),
-                orgs: session.user.orgs.iter().cloned().collect(),
-                teams: session.user.teams.iter().cloned().collect(),
+                github_id: Some(account.id()),
+                groups,
                 issued_at: now.as_millis(),
                 expires_at: session.refresh_by().as_millis(),
                 challenge,
             };
             let token = grant.encode(|json| state.signer.sign(json));
             let to = format!(
-                "{origin}{PREVIEW_AUTH_PATH}?grant={}&path={}",
+                "{}{PREVIEW_AUTH_PATH}?grant={}&path={}",
+                origin.0,
                 query_value(&token),
-                query_value(&path)
+                query_value(path.as_str())
             );
             (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response()
         }
         Decision::Deny(_) | Decision::SignIn => {
+            // Its team has asked them: once they say yes they are on it, and back here.
+            let asked = state.accounts().invited(&account).await.unwrap_or_default();
+            if asked.iter().any(|invitation| invitation.team == project.team) {
+                return (StatusCode::SEE_OTHER, [(header::LOCATION, join::before(&here))]).into_response();
+            }
             log_refusal(&state, &project, &host, login.as_str()).await;
             not_allowed(login.as_str(), &host, &project, environment)
         }
@@ -191,53 +268,11 @@ async fn log_refusal<S: Stores>(state: &AppState<S>, project: &Project, host: &s
             "refused {login} (GitHub) at {host} as they signed in: the project's policy keeps them out"
         ),
     };
-    if let Err(error) = state.logs().record(&project.id, vec![line]).await {
+    if let Err(error) = state.logs().record(&project.id, vec![line], now).await {
         eprintln!("{host}: refusing {login} was not logged: {error}");
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn ask(host: &str, origin: &str, path: &str) -> Ask {
-        Ask {
-            host: Some(host.to_owned()),
-            path: Some(path.to_owned()),
-            challenge: Some("sha256:abcdef0123".to_owned()),
-            origin: Some(origin.to_owned()),
-        }
-    }
-
-    #[test]
-    fn sends_a_grant_only_to_the_hosts_own_origin_and_path() {
-        let fine =
-            ask("main--shop-1757ems0.preview.test", "https://main--shop-1757ems0.preview.test", "/docs");
-        assert!(checked(&fine).is_some());
-        let other_origin = ask("main--shop-1757ems0.preview.test", "https://evil.test", "/");
-        assert!(checked(&other_origin).is_none(), "the grant would go to another host");
-        let off_site = ask(
-            "main--shop-1757ems0.preview.test",
-            "https://main--shop-1757ems0.preview.test",
-            "//evil.test/x",
-        );
-        assert_eq!(checked(&off_site).map(|c| c.1), Some("/".to_owned()));
-    }
-
-    #[test]
-    fn sends_a_grant_back_to_the_port_the_router_answered_on_but_no_other_host() {
-        let host = "main--shop-1757ems0.preview.test";
-        assert!(checked(&ask(host, "http://main--shop-1757ems0.preview.test:8081", "/")).is_some());
-        assert!(checked(&ask(host, "https://main--shop-1757ems0.preview.test:8443", "/")).is_some());
-        for bad in [
-            "http://evil.test:8081",
-            "http://main--shop-1757ems0.preview.test:80x",
-            "http://main--shop-1757ems0.preview.test:",
-            "http://main--shop-1757ems0.preview.test:99999",
-            "http://main--shop-1757ems0.preview.test:8081@evil.test",
-            "http://main--shop-1757ems0.preview.test:8081/x",
-        ] {
-            assert!(checked(&ask(host, bad, "/")).is_none(), "{bad}");
-        }
-    }
-}
+#[path = "preview_sign_in_tests.rs"]
+mod tests;

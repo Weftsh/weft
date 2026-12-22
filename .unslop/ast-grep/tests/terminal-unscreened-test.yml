@@ -1,0 +1,12 @@
+id: terminal-unscreened
+valid:
+  - 'fn f(out: &mut dyn Write) { writeln!(out, "{}", line.text); }'
+  - 'fn f(child: &mut Child) { let output = child.stdout.take(); }'
+  - 'fn f(command: &mut Command) { command.stdout(Stdio::piped()).stderr(Stdio::null()); }'
+  - 'fn f(child: &mut Child) { if let Some(stdout) = child.stdout.take() { BufReader::new(stdout).lines(); } }'
+invalid:
+  - 'fn f(line: &LogLineView) { println!("{}", line.text); }'
+  - 'fn f(error: &ApiError) { eprintln!("error: {}", error.message); }'
+  - 'fn f(line: &str) { std::println!("{line}"); }'
+  - 'fn f(line: &str) { let _ = writeln!(std::io::stdout(), "{line}"); }'
+  - 'fn f(line: &str) { io::stderr().lock().write_all(line.as_bytes()); }'

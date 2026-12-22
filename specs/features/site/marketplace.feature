@@ -1,36 +1,34 @@
 @browser
 Feature: weft.sh Marketplace landing page
-  /marketplace renders every app from the domain catalog (held JSON), with search and category filter.
-  Each catalog app has a /marketplace/<slug> detail page with ops docs and how-to.
-  Weft is open-code / source-available (FSL-1.1-ALv2); examples never use live customer IPs or domains.
+  /marketplace is an index: what an app needs, and each app of the domain's catalog (held JSON) that answers it, a line
+  each. What is true of every app on it is said once, and nothing on it asks for a click that leads nowhere: an app's name leads to /marketplace/<slug>, the
+  plan for it, which says before anything else that it cannot be installed yet.
 
-  Scenario: The marketplace lists every catalog app with status and category
+  Scenario: The marketplace lists what there is for each need, and says once that none can be installed yet
     When a visitor opens "/marketplace"
-    Then the marketplace shows every catalog app from the held JSON
-    And each listed app shows its category badge and availability status
-    And Self-Hosted Neon is Coming soon with BYO-S3 backup highlight and no provision command
-    And every catalog app links to its marketplace detail page
+    Then the marketplace shows every catalog app from the held JSON, under the need it answers
+    And it says once that none can be installed yet, and gives none a button
+    And Postgres is said to be first, with its backups in the visitor's own bucket
+    And each app's name leads to the plan for it, and is the only link beside it
 
-  Scenario: Search and category filter narrow the catalog without sideways scroll
+  Scenario: The whole list is read in a screen and a half
     When a visitor opens the marketplace catalog on a desktop
-    And they search the marketplace for "neon"
-    Then only apps matching "neon" stay visible
-    When they clear the marketplace search and choose category "Cache & Queues"
-    Then only Cache & Queues apps stay visible
-    And the marketplace fits without scrolling sideways at 1280, 768, 414, 390 and 375
-
-  Scenario: Marketplace search works on a phone
+    Then each app takes a line of the list and not a screen of it
     When a visitor opens the marketplace catalog on a phone
-    And they search the marketplace for "svix"
-    Then only apps matching "svix" stay visible
-    And the marketplace fits without scrolling sideways
+    Then each app takes a few lines of the list and not a screen of it
 
-  Scenario: Self-Hosted Neon has a detail page with ops and getting-started docs
+  Scenario: The list fits without sideways scroll
+    When a visitor opens the marketplace catalog on a desktop
+    Then the marketplace fits without scrolling sideways at 1280, 768, 414, 390 and 375
+
+  Scenario: Self-Hosted Neon's page is the plan for it, and says so first
     When a visitor opens "/marketplace/neon"
-    Then the marketplace detail page names "Self-Hosted Neon"
-    And the marketplace detail page says why it fits a boring VPS
-    And the marketplace detail page covers technical detail and getting started
-    And the marketplace detail fits without scrolling sideways at 1280 and 390
+    Then the page names "Self-Hosted Neon" and says beside its name that it cannot be installed yet
+    And it says why to run it on your VPS, what will run there and how it will work
+    And it gives no command to install it
+    And the plan fits without scrolling sideways at 1280, 768, 414, 390 and 375
 
-  Scenario: Every catalog app has a detail page with unique SEO
-    Then every catalog app has a marketplace detail page with its own title and description
+  Scenario: Every catalog app has a page of its own that says it is a plan
+    When a visitor opens each catalog app's page
+    Then each names its app and says beside its name that it cannot be installed yet
+    And each has a title and a description of its own, and the description says it is planned

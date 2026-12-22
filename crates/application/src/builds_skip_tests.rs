@@ -12,7 +12,7 @@ fn pushed(job: &Job) -> bool {
 
 /// Claims the next build on `s1` and reports it `end`.
 fn build(world: &World, end: BuildEnd) -> Revision {
-    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
+    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap();
     block_on(world.builds().report(&job.id, &server("s1"), end, Vec::new(), None, None)).unwrap()
 }
 
@@ -43,7 +43,7 @@ fn a_skipped_push_never_goes_live_and_production_serves_what_it_served() {
 fn takes_a_retried_skipped_report_and_refuses_a_failure_after_it() {
     let world = World::new();
     block_on(world.builds().deploy_push(&project(), "main", COMMIT, GitHubIds::default(), None)).unwrap();
-    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
+    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap();
     let report =
         |end: BuildEnd| block_on(world.builds().report(&job.id, &server("s1"), end, Vec::new(), None, None));
     assert_eq!(report(BuildEnd::Skipped(WHY.to_owned())).unwrap().status, RevisionStatus::Skipped);

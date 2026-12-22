@@ -1,0 +1,66 @@
+# Commands
+
+Every command and tool of this repo. `CLAUDE.md` has the few a change needs; find another here with `grep`.
+
+```sh
+cargo xtask gates          # every gate on every crate: green here means green in CI
+cargo xtask affected       # the gates on what changed since origin/main, as CI runs them: the quick loop
+cargo xtask check          # static checks only, no compiling (seconds): architecture, file sizes, crate map, secrets, the Rust rule pack
+cargo xtask plan --base origin/main   # which of CI's legs a change starts, as ci.yml asks it (decision 0215)
+cargo xtask pre-commit     # formatting, static checks, clippy, and the web lint when a web file is staged: what the git hook runs
+cargo xtask map --write    # rewrite the crate map below from Cargo.toml descriptions and architecture.json
+cargo run -p weft-cli -- reference > skills/weft/reference.md   # after changing an operation: a test holds it
+WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript   # after changing an operation: web/sdk's list of them, held by a test
+WEFT_WRITE=1 cargo nextest run -p weft-contracts openapi   # after changing an operation or what one answers: docs/openapi.json, held by a test
+WEFT_WRITE=1 cargo nextest run -p weft-contracts site_marketplace   # after changing the marketplace catalog: web/site's held JSON for /marketplace
+cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
+cargo xtask coverage       # each gated crate's own tests measured against its layer's floor; name crates to measure only them
+cargo xtask mutants        # the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part; decision 0114)
+cargo xtask fuzz           # every fuzz target under cargo-fuzz, 5 minutes each (`--time s`, or name targets; decision 0117)
+cargo xtask semgrep        # Weft's Semgrep rules against their fixtures, then every file (decision 0119; the gates read only what changed)
+tools/upgrade-test.sh <ref>...   # older releases, oldest first, upgraded to this tree with every app serving (decision 0116)
+tools/load-test.sh         # the PRD's targets on release binaries: router overhead, a wake storm, agent memory (decision 0118)
+tools/cost-test.sh         # the control plane and its Postgres, priced for each of forty busy servers, under the PRD's $0.25 a month (decision 0162)
+cargo xtask build-time --base <commit>   # this tree and the base built clean, one after the other: more than a tenth slower needs a maintainer's sign-off (decision 0163)
+tools/zap-scan.sh          # ZAP on the API, the dashboard and what the router serves; medium risk or more fails it (decision 0120)
+tools/chaos-test.sh        # the control plane down, the bucket out of reach, a partition and a reboot, every app serving (decision 0121)
+tools/timed-test.sh build && sudo tools/timed-test.sh ssh-install   # on a fresh server: installed over SSH in under 2 minutes, `first-live` a Next.js app live in under 5 and a change in under 3 more, `self-host` a first deploy in under 10 (decision 0123)
+tools/vm-test.sh build && tools/vm-test.sh ubuntu-24.04   # a fresh VM of a supported system (ubuntu-26.04, debian-13): SSH install to wake (decision 0124)
+tools/conformance-test.sh   # every folder with a vercel.json in tools/conformance/sources.tsv deployed with no edits, held to deployed.txt (`--part k/n`; decision 0131)
+WEFT_OPENSSH_USER=root WEFT_OPENSSH_PASSWORD="$(cat password-file)" cargo nextest run -p weft-adapter-ssh --features openssh --test-threads 1 openssh   # a port's contract against its real vendor (decision 0125; .github/workflows/vendors.yml)
+cargo nextest run -p weft-domain    # one crate's tests
+INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
+cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
+WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
+git config core.hooksPath .githooks # once per clone: `cargo xtask pre-commit` before each commit, no push to a red main
+tools/pin-actions.sh       # each action the workflows use at its newest release's commit, as they must name it (decision 0215)
+tools/ci-wait.sh           # after every push to main: waits for its CI run; when red, says what failed and exits 1
+WEFT_TOKEN=$(openssl rand -hex 32) cargo run -p weft-control-plane   # the API on 127.0.0.1:4700, data in memory
+WEFT_DATABASE_URL=postgres://weft@127.0.0.1/weft WEFT_SECRET_KEY=$(openssl rand -hex 32) ...   # data in Postgres
+cargo run -p weft-cli -- projects list         # the CLI against it (needs the same WEFT_TOKEN)
+WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_dev WEFT_AGENT_TOKEN=... WEFT_DATA_DIR=/tmp/weft \
+  cargo run -p weft-agent                      # an agent that claims and runs builds (WEFT_GIT_BASE=file://... for local repos)
+WEFT_DATA_DIR=/tmp/weft cargo run -p weft-router   # serves the agent's builds on 127.0.0.1:8080 (send a Host header)
+pnpm --dir web install && pnpm --dir web/site dev    # weft.sh, the marketing site, on localhost:4321 (web/site/README.md)
+pnpm --dir web/dashboard build && WEFT_DASHBOARD_DIR=web/dashboard/out WEFT_TOKEN=... cargo run -p weft-control-plane   # the dashboard at 127.0.0.1:4700
+pnpm --dir web/dashboard test   # its features in Chrome against the real control plane (after the build and `cargo build -p weft-control-plane`)
+pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weft/app, the SDK an app imports (decision 0105)
+pnpm --dir web run lint    # ESLint, Prettier and Unslop's TS packs on every web package; `run format` writes Prettier's layout (decisions 0128, 0129)
+```
+
+Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, `cargo-machete` (decision 0126), `cargo-llvm-cov` and
+the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), `cargo-mutants` for the
+domain's mutation score (decision 0114), `cargo-fuzz` and the nightly toolchain `xtask/src/fuzz.rs` pins for fuzzing
+(decision 0117), ast-grep at the release `.unslop/requirements.txt` pins for the Rust rule pack (`pip install -r
+.unslop/requirements.txt` in a virtualenv, its `bin` on `PATH`; decision 0130), Semgrep at the release `.semgrep/requirements.txt` pins (`python3 -m venv ~/.cache/weft-semgrep &&
+~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, where the gates find it whether or not that folder's `bin` is on `PATH`, as CI does; decision 0119), docker for ZAP's image in `tools/zap-scan.sh` (decision 0120), moto's server for `tools/chaos-test.sh` (`pip install 'moto[server]'`, decision 0121), QEMU (`qemu-system-x86`, or `qemu-system-arm` and `qemu-efi-aarch64` on arm64, and `qemu-utils`) and the musl target for `tools/vm-test.sh` (decision 0124), Java 11+ for TLC,
+and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
+for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
+root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
+app's port (decision 0076), pasta (`passt`) for an image app's network (decision 0077), and CRIU for its snapshot tests (Ubuntu's own package
+from 26.04, CRIU's PPA on 24.04; left out where root lacks the capabilities CRIU needs, decision 0052), and gVisor's
+`runsc` for its tests under gVisor (`with_runsc::`, gVisor's own repository's: Ubuntu 26.04's crashes; left out where it is missing, decision 0107), and
+`sshd` (`openssh-server`) and `ip netns` for the test that a server Weft makes is locked down (decision 0108). `weft-features` runs a build output's function host under Node 18 or
+later (every CI runner has it). The web packages (`web/site`, `web/dashboard`) need Node (pinned in `web/.node-version`),
+pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
+`gates` run skips a gate or crate whose tool is missing and says so; CI never skips.

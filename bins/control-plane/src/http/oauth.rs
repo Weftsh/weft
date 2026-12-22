@@ -1,8 +1,8 @@
 //! The control plane as the authorization server for its own MCP endpoint (decision 0161): what it says about
-//! itself, a client's registration, and the exchange of a code for a token. A client on the person's own machine
-//! registers (nothing is kept: its id carries its name and redirects), the person allows it on the page in
-//! `oauth_consent.rs`, and the code their browser takes back is exchanged here, with the client's PKCE verifier, for
-//! a personal token, as `weft login` gets.
+//! itself, a client's registration, and the exchange of a code for a token. A client, on the person's own machine or an AI
+//! product on the web this control plane knows (decision 0241), registers (nothing is kept: its id carries its name and
+//! redirects), the person lets it in on the page in `oauth_consent.rs`, and the code their browser takes back is exchanged
+//! here, with the client's PKCE verifier, for a token of theirs, kept with the client's name and what it was let do.
 
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -11,11 +11,13 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
-use weft_application::{AccountError, Begun};
+use weft_application::AccountError;
 use weft_domain::oauth::{self, ClientRefused, IssuedCode, McpClient, TokenAsk, TokenRefused};
-use weft_domain::{GitHubLogin, TeamId, base64url};
+use weft_domain::{FULL_SCOPE, GitHubAccount, GitHubLogin, READ_SCOPE, TeamId};
 
+use super::codes;
 use super::pages::form_field;
+use super::personal_tokens::{self, LetIn};
 use crate::state::{AppState, Stores};
 
 /// Where authenticated MCP is served, which a token is for.
@@ -25,10 +27,9 @@ pub(super) const MCP_KEYLESS_PATH: &str = "/v1/mcp/keyless";
 pub(super) const AUTHORIZE_PATH: &str = "/oauth/authorize";
 const TOKEN_PATH: &str = "/oauth/token";
 const REGISTER_PATH: &str = "/oauth/register";
-/// What a code is sealed to: a code is opened for nothing else, and nothing else opens as one.
-pub(super) const CODE_CONTEXT: &str = "mcp-authorization-code";
-/// The idempotency scope a code's nonce is taken under, once.
-const USED_CODES: &str = "oauth-code";
+/// What a client may be granted: to read, or all that its member can do in their team. Which is the person's to say on the
+/// page that asks them, whatever the client asked for, and is said beside the token (RFC 6749, section 5.1).
+const SCOPES: [&str; 2] = [READ_SCOPE, FULL_SCOPE];
 
 /// What a client reads and asks of the control plane to sign in, with no credential but what it carries.
 pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
@@ -107,7 +108,7 @@ async fn protected_resource<S: Stores>(State(state): State<AppState<S>>, headers
         "authorization_servers": [issuer(&state)],
         "bearer_methods_supported": ["header"],
         "resource_name": "Weft",
-        "scopes_supported": [],
+        "scopes_supported": SCOPES,
     }))
     .into_response()
 }
@@ -155,6 +156,7 @@ async fn authorization_server<S: Stores>(State(state): State<AppState<S>>) -> Re
         "grant_types_supported": ["authorization_code"],
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none"],
+        "scopes_supported": SCOPES,
     }))
     .into_response()
 }
@@ -174,8 +176,7 @@ pub(super) fn oauth_error(status: StatusCode, error: &str, description: &str) ->
     (status, [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))], body).into_response()
 }
 
-/// `POST /oauth/register`: a client's id, which carries its name and the redirects on the person's machine it
-/// listed. Nothing is kept, so registering costs nothing and needs no credential.
+/// `POST /oauth/register`: a client's id, which carries its name and those of its redirects a code may go to. Nothing is kept, so registering costs nothing and needs no credential.
 async fn register<S: Stores>(State(state): State<AppState<S>>, body: String) -> Response {
     let Ok(asked) = serde_json::from_str::<Registration>(&body) else {
         return oauth_error(
@@ -187,7 +188,7 @@ async fn register<S: Stores>(State(state): State<AppState<S>>, body: String) -> 
     let redirects: Vec<&str> = asked.redirect_uris.iter().map(String::as_str).collect();
     let client = match McpClient::register(asked.client_name.as_deref(), &redirects) {
         Ok(client) => client,
-        Err(refused @ (ClientRefused::NotLoopback | ClientRefused::Redirects)) => {
+        Err(refused @ (ClientRefused::NoRedirect | ClientRefused::Redirects)) => {
             return oauth_error(StatusCode::BAD_REQUEST, "invalid_redirect_uri", &refused.to_string());
         }
         Err(refused) => {
@@ -208,23 +209,11 @@ async fn register<S: Stores>(State(state): State<AppState<S>>, body: String) -> 
     (StatusCode::CREATED, Json(answer)).into_response()
 }
 
-/// A code as the browser carries it: what it was issued for, sealed, in base64url.
-pub(super) fn sealed<S: Stores>(state: &AppState<S>, code: &IssuedCode) -> String {
-    let text = serde_json::to_string(code).unwrap_or_default();
-    base64url::encode(&state.sealer.seal(&text, CODE_CONTEXT))
-}
-
-/// What a code this control plane sealed was issued for; nothing for anything else.
-fn opened<S: Stores>(state: &AppState<S>, code: &str) -> Option<IssuedCode> {
-    let text = state.sealer.open(&base64url::decode(code)?, CODE_CONTEXT).ok()?;
-    serde_json::from_str(&text).ok()
-}
-
 fn refused(refused: &TokenRefused) -> Response {
     oauth_error(StatusCode::BAD_REQUEST, refused.error(), &refused.to_string())
 }
 
-/// `POST /oauth/token`: a personal token for the member who allowed the client, for the code they were given, once,
+/// `POST /oauth/token`: a token of the member who let the client in, for the code they were given, once,
 /// within its minute, by the client and redirect it was given to, with the verifier whose challenge it carries.
 async fn token<S: Stores>(State(state): State<AppState<S>>, body: String) -> Response {
     let field = |name: &str| form_field(&body, name);
@@ -244,7 +233,8 @@ async fn token<S: Stores>(State(state): State<AppState<S>>, body: String) -> Res
     if let Err(why) = oauth::token_ask(&ask, &allowed_refs) {
         return refused(&why);
     }
-    let Some(issued) = opened(&state, code.as_deref().unwrap_or_default()) else {
+    let opened: Option<IssuedCode> = codes::MCP.open(&state, code.as_deref().unwrap_or_default());
+    let Some(issued) = opened else {
         return refused(&TokenRefused::InvalidGrant("the code is not one this control plane gave"));
     };
     let challenge = weft_adapter_crypto::pkce_challenge(code_verifier.as_deref().unwrap_or_default());
@@ -257,25 +247,35 @@ async fn token<S: Stores>(State(state): State<AppState<S>>, body: String) -> Res
 /// The token for `issued`, if its code has not been exchanged before: a second exchange, even a replay of the first
 /// answer, is refused, so a code seen by anyone else is worth nothing once its client has used it.
 async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> Response {
-    let used = state.idempotency();
-    match used.begin(USED_CODES, &issued.nonce, "exchanged").await {
-        Ok(Begun::Run) => {}
-        Ok(_) => {
+    match codes::MCP.take(state, &issued.nonce).await {
+        Ok(true) => {}
+        Ok(false) => {
             return refused(&TokenRefused::InvalidGrant("the code was exchanged already: sign in again"));
         }
         Err(_) => {
             return oauth_error(StatusCode::SERVICE_UNAVAILABLE, "server_error", "try again in a moment");
         }
     }
-    let (Ok(team), Ok(login)) = (TeamId::parse(&issued.team), GitHubLogin::parse(&issued.login)) else {
+    let (Ok(team), Ok(login), Ok(client)) =
+        (TeamId::parse(&issued.team), GitHubLogin::parse(&issued.login), McpClient::from_id(&issued.client))
+    else {
         return refused(&TokenRefused::InvalidGrant("the code names no member"));
     };
-    let (status, answer) = match state.accounts().issue_token(&team, &login).await {
+    let (Some(redirect), Some(access)) = (client.redirect(&issued.redirect), issued.access()) else {
+        return refused(&TokenRefused::InvalidGrant("the code does not say what the client was let do"));
+    };
+    let let_in = LetIn { client: &client, redirect: &redirect, access: &access };
+    let person = GitHubAccount::new(issued.github_id, login);
+    let (status, answer) = match personal_tokens::for_a_client(state, &team, &person, let_in).await {
         Ok(issued_token) => {
             let seconds =
                 issued_token.expires_at.as_millis().saturating_sub(state.clock.now().as_millis()) / 1000;
-            let body =
-                json!({ "access_token": issued_token.token, "token_type": "Bearer", "expires_in": seconds });
+            let body = json!({
+                "access_token": issued_token.token,
+                "token_type": "Bearer",
+                "expires_in": seconds,
+                "scope": access.oauth_scope(),
+            });
             let no_store = [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))];
             (StatusCode::OK, (StatusCode::OK, no_store, Json(body)).into_response())
         }
@@ -289,10 +289,7 @@ async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> R
             (StatusCode::SERVICE_UNAVAILABLE, failed)
         }
     };
-    // Only that it was used is kept, never the token; a failure of ours gives the code back for a retry.
-    if let Err(error) = used.finish(USED_CODES, &issued.nonce, status.as_u16(), "exchanged").await {
-        eprintln!("oauth: a code's use could not be kept: {error}");
-    }
+    codes::MCP.taken(state, &issued.nonce, status).await;
     answer
 }
 

@@ -2,6 +2,7 @@
 //! build's output (decision 0053), what its apps did by the minute (decision 0054), and whether its production
 //! answers (decision 0055).
 
+use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
@@ -13,6 +14,7 @@ pub(crate) const STREAM: Operation = Operation {
     path: "/v1/projects/{name}/logs",
     cli: &["logs"],
     mcp_tool: "get_logs",
+    effect: Effect::READS.strangers(),
     summary: "Read what a project's processes printed, every process in one stream, with secrets redacted",
     inputs: &[
         PROJECT,
@@ -38,6 +40,7 @@ pub(crate) const WHOLE: Operation = Operation {
     path: "/v1/projects/{name}/logs/whole",
     cli: &["logs", "--whole"],
     mcp_tool: "get_whole_log",
+    effect: Effect::LINKS.outside(),
     summary: "Read every line a project's processes printed that its servers still keep (14 days and 256 MB on each), \
               with secrets redacted: a link to each server that routes one of its apps, read from that server's \
               router, good for five minutes; `weft logs --whole` reads them all and merges their lines by time",
@@ -51,6 +54,7 @@ pub(crate) const BUILD: Operation = Operation {
     path: "/v1/projects/{name}/deployments/{id}/logs",
     cli: &["deployments", "logs"],
     mcp_tool: "get_build_log",
+    effect: Effect::READS.strangers(),
     summary: "Read what a deployment's build printed, with secrets redacted: the newest 2,000 lines of each of a \
               project's 50 newest builds",
     inputs: &[
@@ -78,6 +82,7 @@ pub(crate) const METRICS: Operation = Operation {
     path: "/v1/projects/{name}/metrics",
     cli: &["metrics"],
     mcp_tool: "get_metrics",
+    effect: Effect::READS,
     summary: "Read what a project's apps did by the minute: requests by how they were answered, p50 and p95 \
               latency, bytes sent, CPU and memory, summed across its deployments and servers, kept for a day",
     inputs: &[
@@ -104,6 +109,7 @@ pub(crate) const FULL_METRICS: Operation = Operation {
     path: "/v1/projects/{name}/metrics/full",
     cli: &["metrics", "--full"],
     mcp_tool: "get_full_metrics",
+    effect: Effect::LINKS.outside(),
     summary: "Read a project's full metrics, which its servers keep for 14 days: requests, latency and bytes by \
               the minute, the busiest routes and the slowest requests; a link to each server that routes one of its \
               apps, read from that server's router (add `&minutes=N`, at most 20160), good for five minutes; \
@@ -118,6 +124,7 @@ pub(crate) const UPTIME: Operation = Operation {
     path: "/v1/projects/{name}/uptime",
     cli: &["uptime"],
     mcp_tool: "get_uptime",
+    effect: Effect::READS,
     summary: "Read whether a project's production is up and since when, as Weft's checks from outside find it \
               once a minute: the share of the last day's checks it answered, its outages of the last 30 days and \
               the last hour's checks",

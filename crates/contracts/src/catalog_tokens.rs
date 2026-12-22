@@ -1,6 +1,7 @@
 //! Tokens for agents (decision 0030), listed in `OPERATIONS`: made, listed and revoked by people and the
 //! operator, never by an agent.
 
+use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
 pub(crate) const CREATE: Operation = Operation {
@@ -10,6 +11,7 @@ pub(crate) const CREATE: Operation = Operation {
     path: "/v1/tokens",
     cli: &["tokens", "create"],
     mcp_tool: "create_token",
+    effect: Effect::OPENS.every_time(),
     summary: "Make a token for an agent that reaches one project's previews, or its production too, for some days; shown once",
     inputs: &[
         Input {
@@ -41,6 +43,7 @@ pub(crate) const LIST: Operation = Operation {
     path: "/v1/tokens",
     cli: &["tokens", "list"],
     mcp_tool: "list_tokens",
+    effect: Effect::READS,
     summary: "List the team's tokens: whose each is, what it reaches and when it stops, never the token",
     inputs: &[],
 };
@@ -52,6 +55,7 @@ pub(crate) const REVOKE: Operation = Operation {
     path: "/v1/tokens/{id}",
     cli: &["tokens", "revoke"],
     mcp_tool: "revoke_token",
+    effect: Effect::OVERWRITES,
     summary: "Stop a token on its next request",
     inputs: &[Input {
         name: "id",

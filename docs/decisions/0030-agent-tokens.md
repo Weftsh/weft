@@ -31,7 +31,8 @@ may a token made for an agent do, and how is that held?
     rules, share links, the project's settings, removing a variable (it goes from every environment).
   - Decided by the request: a deploy (`Branch`) is production's when it deploys the production branch; a
     variable set (`Environments`) when it sets production's value; a pull (`Environment`) when it reads
-    production's values; a bypass token (`BypassScope`) when it opens production.
+    production's values; a bypass token, made (`BypassScope`) or revoked (`BypassToken`), when it opens
+    production.
   A dry run needs what the change needs: it shows production's plan and its variables' names.
 - **A refusal is `403 forbidden`** (exit code 4, as a refused token), saying what the token reaches and what
   the request needed, so an agent can tell its person what token to make.
@@ -53,3 +54,35 @@ may a token made for an agent do, and how is that held?
 - Tokens across several named projects, or the whole team, for agents that work on a monorepo: one token per
   project until someone needs more.
 - Personal tokens from `weft login` still do not expire; they last while their person is a member.
+
+## Changed 21 December 2026: one reading of a request
+
+The check in front of every route read a request on its own terms, and the handler behind it on others: a pull's
+`environment` and a set's `environments` were one name to the check, which took whichever it found, and the handler
+passed the other over. A previews token that set a variable with `"environment": "preview"` beside no `environments`
+was let through and set production's value; so did a copy with the names the other way round, and a body sent as a
+JSON list (`["previews-and-production"]`), which serde fills a type from in order and the check could find no name in.
+
+- **A guard decided by the request names the one input it is decided by** (`Guard::Environments("environments")`), an
+  input its own operation takes: a test over the contract holds it (`crates/contracts/src/catalog_tests.rs`), and that
+  every write which says what it touches is guarded by that input or needs production's reach whatever it says.
+- **A request to an operation is read once, before the check** (`bins/control-plane/src/inputs.rs`), and refused
+  with `400 invalid_input` where the check and the handler could read it apart: a field or a query parameter the
+  operation does not take, one sent in the query where the body is read (or the other way round), one said twice in a
+  query, and a body that is no JSON object. The check takes what it needs from that reading. An input it cannot read
+  as text needs production's reach.
+- **Every request type refuses a field it does not know** (`deny_unknown_fields`), and a test asks each operation's
+  own handler what it reads and holds it to the inputs the contract lists. That alone would not do: serde still fills
+  such a type from a list.
+- **Who may notice**: a client of its own making that sent a field Weft never read is told so now, where it was passed
+  over in silence. Weft's CLI, dashboard, MCP server and app SDK send only what the contract lists, and an older one
+  sends fewer names, never others. A newer CLI asking an older control plane for something new is told so as well, once
+  that control plane has this change, where it used to be done without it. What agents and the control plane say to each
+  other stays tolerant (`crates/contracts/src/agent.rs`), as the two change releases at different times.
+
+**Every project a request names is judged, not only its path's.** `env.copy_from` took its source by name in its body,
+where the check did not look, so a token for one project's previews read another project's values by copying them into
+its own. An input that names a project is known by its name in the contract (`Input::names_a_project`, held by a test
+that no input's words speak of another project without it), and the check holds the token to each
+(`bins/control-plane/src/scopes.rs`). A test asks every operation with another project's name in each such input. The
+activity log says which project it was, as the entry's why (`from blog`).

@@ -13,15 +13,23 @@ use russh::client::{self, Handle, Msg};
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use russh::keys::{PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect};
-use weft_ports::{Credential, Ran, Remote, RemoteError, RemoteShell};
+use weft_ports::{Credential, MOST_SAID, Ran, Remote, RemoteError, RemoteShell};
 
-/// How long a server has to answer at all.
+/// How long a server has to answer at all, and then to finish the sign-in.
 const CONNECT_LIMIT: Duration = Duration::from_secs(20);
 
 /// Runs commands on servers over SSH, at any address a server's name resolves to unless held to fewer.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct SshShell {
     allowed: Option<fn(IpAddr) -> bool>,
+    /// `CONNECT_LIMIT`, or less in a test.
+    connect_limit: Duration,
+}
+
+impl Default for SshShell {
+    fn default() -> Self {
+        Self { allowed: None, connect_limit: CONNECT_LIMIT }
+    }
 }
 
 impl SshShell {
@@ -29,7 +37,7 @@ impl SshShell {
     /// connection: the address it connects to is the one that was judged.
     #[must_use]
     pub fn only_to(self, allowed: fn(IpAddr) -> bool) -> Self {
-        Self { allowed: Some(allowed) }
+        Self { allowed: Some(allowed), ..self }
     }
 }
 
@@ -90,16 +98,28 @@ struct Said {
     stderr: Vec<u8>,
 }
 
-/// Everything the command says, until the server closes the channel.
-async fn read(mut reader: ChannelReadHalf, said: &mut Said) {
+impl Said {
+    /// Keeps `more` of one of the two outputs, unless there is no room for it under [`MOST_SAID`].
+    fn hear(&mut self, more: &[u8], error: bool) -> Result<(), RemoteError> {
+        if self.stdout.len() + self.stderr.len() + more.len() > MOST_SAID {
+            return Err(RemoteError::SaidTooMuch);
+        }
+        if error { &mut self.stderr } else { &mut self.stdout }.extend_from_slice(more);
+        Ok(())
+    }
+}
+
+/// Everything the command says, until the server closes the channel or it has said too much.
+async fn read(mut reader: ChannelReadHalf, said: &mut Said) -> Result<(), RemoteError> {
     while let Some(message) = reader.wait().await {
         match message {
-            ChannelMsg::Data { data } => said.stdout.extend_from_slice(&data),
-            ChannelMsg::ExtendedData { data, ext: 1 } => said.stderr.extend_from_slice(&data),
+            ChannelMsg::Data { data } => said.hear(&data, false)?,
+            ChannelMsg::ExtendedData { data, ext: 1 } => said.hear(&data, true)?,
             ChannelMsg::ExitStatus { exit_status } => said.status = Some(exit_status),
             _ => {}
         }
     }
+    Ok(())
 }
 
 async fn exec(
@@ -111,7 +131,13 @@ async fn exec(
     let channel = session.channel_open_session().await.map_err(failed)?;
     let (reader, writer) = channel.split();
     writer.exec(true, command).await.map_err(failed)?;
-    let (written, ()) = tokio::join!(write(&writer, stdin), read(reader, said));
+    let mut written = Ok(());
+    let writing = async {
+        written = write(&writer, stdin).await;
+        Ok(())
+    };
+    // Whatever is still to be written, a command that has said too much is not waited for.
+    tokio::try_join!(writing, read(reader, said))?;
     // A command that exits without reading all of its input has still run: what it said is the answer.
     if said.status.is_none() {
         written?;
@@ -142,16 +168,16 @@ async fn addresses(
 async fn connect(
     remote: &Remote<'_>,
     limit: Duration,
-    allowed: Option<fn(IpAddr) -> bool>,
+    SshShell { allowed, connect_limit }: SshShell,
 ) -> Result<(Handle<Trust>, String), RemoteError> {
     let target = remote.target;
     let seen = Arc::new(Mutex::new(None));
     let trust = Trust { expected: remote.host_key.map(str::to_owned), seen: Arc::clone(&seen) };
     // A connection quiet for longer than the command may run is dead; the wait for the command itself ends first, at
     // `limit`, so a command that said something and then ran out of time is told as that, with what it said.
-    let quiet = limit.saturating_add(CONNECT_LIMIT);
+    let quiet = limit.saturating_add(connect_limit);
     let config = Arc::new(client::Config { inactivity_timeout: Some(quiet), ..client::Config::default() });
-    let reached = tokio::time::timeout(CONNECT_LIMIT, async {
+    let reached = tokio::time::timeout(connect_limit, async {
         let addresses = addresses(remote, allowed).await?;
         Ok(client::connect(config, addresses.as_slice(), trust).await)
     })
@@ -162,7 +188,7 @@ async fn connect(
             "{}:{} did not answer within {} seconds",
             target.host,
             target.port,
-            CONNECT_LIMIT.as_secs()
+            connect_limit.as_secs()
         ))),
         Ok(Err(refused)) => Err(refused),
         Ok(Ok(Err(error))) => match (remote.host_key, found) {
@@ -175,6 +201,24 @@ async fn connect(
     }
 }
 
+/// Signs in as `remote`'s user with its credential, or says the server refused it.
+async fn sign_in(session: &mut Handle<Trust>, remote: &Remote<'_>) -> Result<(), RemoteError> {
+    let target = remote.target;
+    let (user, whom) = (target.user.as_str(), format!("{}@{}", target.user, target.host));
+    let refused = match remote.credential {
+        Credential::Key(seed) => {
+            let key = PrivateKeyWithHashAlg::new(Arc::new(private_key(seed)?), None);
+            let signed_in = session.authenticate_publickey(user, key).await.map_err(failed)?;
+            (!signed_in.success()).then_some(RemoteError::KeyRefused(whom))
+        }
+        Credential::Password(password) => {
+            let signed_in = session.authenticate_password(user, password).await.map_err(failed)?;
+            (!signed_in.success()).then_some(RemoteError::PasswordRefused(whom))
+        }
+    };
+    refused.map_or(Ok(()), Err)
+}
+
 impl RemoteShell for SshShell {
     async fn run(
         &self,
@@ -183,27 +227,21 @@ impl RemoteShell for SshShell {
         stdin: &[u8],
         limit: Duration,
     ) -> Result<Ran, RemoteError> {
-        let (mut session, host_key) = connect(remote, limit, self.allowed).await?;
-        let target = remote.target;
-        let (user, whom) = (target.user.as_str(), format!("{}@{}", target.user, target.host));
-        let refused = match remote.credential {
-            Credential::Key(seed) => {
-                let key = PrivateKeyWithHashAlg::new(Arc::new(private_key(seed)?), None);
-                let signed_in = session.authenticate_publickey(user, key).await.map_err(failed)?;
-                (!signed_in.success()).then_some(RemoteError::KeyRefused(whom))
-            }
-            Credential::Password(password) => {
-                let signed_in = session.authenticate_password(user, password).await.map_err(failed)?;
-                (!signed_in.success()).then_some(RemoteError::PasswordRefused(whom))
-            }
-        };
-        if let Some(refused) = refused {
-            return Err(refused);
-        }
+        let (mut session, host_key) = connect(remote, limit, *self).await?;
+        // The server decides how long the sign-in takes, and may say something all the while, so it is held to a limit
+        // of its own: a quiet connection's would never come.
+        tokio::time::timeout(self.connect_limit, sign_in(&mut session, remote)).await.map_err(|_| {
+            let (target, within) = (remote.target, self.connect_limit.as_secs());
+            RemoteError::Unreachable(format!(
+                "{}:{} did not finish the sign-in within {within} seconds",
+                target.host, target.port
+            ))
+        })??;
         let mut said = Said::default();
         let ran = tokio::time::timeout(limit, exec(&session, command, stdin, &mut said)).await;
         // The answer is already in hand; a server that drops the connection first loses nothing.
-        let _closed = session.disconnect(Disconnect::ByApplication, "", "en").await;
+        let goodbye = session.disconnect(Disconnect::ByApplication, "", "en");
+        let _closed = tokio::time::timeout(self.connect_limit, goodbye).await;
         let Said { status, stdout, stderr } = said;
         let Ok(ran) = ran else {
             return Err(RemoteError::TimedOut { seconds: limit.as_secs(), said: [stdout, stderr].concat() });

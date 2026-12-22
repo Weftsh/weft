@@ -264,11 +264,18 @@ async fn client_errors_takes_an_origin_header_naming_this_control_plane() {
     assert_eq!(status(&app, request).await, StatusCode::NO_CONTENT);
 }
 
-#[test]
-fn a_minute_lets_through_its_count_and_no_more() {
-    let seen = PerMinute::default();
-    let now = Timestamp::from_millis(120_000);
-    assert!((0..3).all(|_| seen.allow(3, now)));
-    assert!(!seen.allow(3, now));
-    assert!(seen.allow(3, Timestamp::from_millis(180_000)));
+#[tokio::test]
+async fn one_visitor_s_errors_leave_another_s_alone() {
+    let app = router(state());
+    let from = |address: &str| {
+        let mut request = posted(r#"{"type":"TypeError","message":"boom"}"#, Some("same-origin"));
+        request.headers_mut().insert("x-forwarded-for", address.parse().unwrap());
+        status(&app, request)
+    };
+    for _ in 0..BROWSER_ERRORS.each {
+        assert_eq!(from("203.0.113.7").await, StatusCode::NO_CONTENT);
+    }
+    assert_eq!(from("203.0.113.7").await, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(from("192.0.2.1, 203.0.113.7").await, StatusCode::TOO_MANY_REQUESTS, "its own word for it");
+    assert_eq!(from("198.51.100.9").await, StatusCode::NO_CONTENT, "another visitor's was refused");
 }

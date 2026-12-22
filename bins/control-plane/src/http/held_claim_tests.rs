@@ -147,7 +147,12 @@ async fn keeps_waiting_through_changes_that_give_it_no_work_and_leave_its_table_
     // Another team's change is not this claim's to hear.
     let theirs = {
         let (login, _) = state.accounts().add_member(&team("team_other"), "octocat").await.unwrap();
-        state.accounts().issue_token(&team("team_other"), &login).await.unwrap().token
+        state
+            .accounts()
+            .issue_token(&team("team_other"), &weft_testkit::github_account(&login))
+            .await
+            .unwrap()
+            .token
     };
     let blog = json!({"name": "blog", "repo": "other/blog"});
     call(&app, Method::POST, "/v1/projects", Some(blog), Some(&theirs)).await;
@@ -193,22 +198,20 @@ async fn a_routing_table_carries_only_its_own_teams_bypass_tokens() {
     let state = state();
     let (app, key) = (router(state.clone()), key_for(&state, "team_default"));
     live_shop(&app, &key).await;
-    let ours = json!({"name": "ci"});
-    call(&app, Method::POST, "/v1/projects/shop/bypass-tokens", Some(ours), Some(TOKEN)).await;
+    call(&app, Method::POST, "/v1/projects/shop/bypass-tokens", Some(json!({})), Some(TOKEN)).await;
     let theirs = {
         let (login, _) = state.accounts().add_member(&team("team_other"), "octocat").await.unwrap();
-        state.accounts().issue_token(&team("team_other"), &login).await.unwrap().token
+        state
+            .accounts()
+            .issue_token(&team("team_other"), &weft_testkit::github_account(&login))
+            .await
+            .unwrap()
+            .token
     };
     let blog = json!({"name": "blog", "repo": "other/blog"});
     call(&app, Method::POST, "/v1/projects", Some(blog), Some(&theirs)).await;
-    let (status, made) = call(
-        &app,
-        Method::POST,
-        "/v1/projects/blog/bypass-tokens",
-        Some(json!({"name": "ci"})),
-        Some(&theirs),
-    )
-    .await;
+    let (status, made) =
+        call(&app, Method::POST, "/v1/projects/blog/bypass-tokens", Some(json!({})), Some(&theirs)).await;
     assert_eq!(status, StatusCode::CREATED, "{made}");
     let (_, table) = routes(&app, &key).await;
     let projects: Vec<&str> =

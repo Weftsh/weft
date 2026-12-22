@@ -184,19 +184,25 @@ Then("every call to action to deploy says the same words, with the no-card line 
   }
 });
 
+// Three tabs side by side: one after another this took 18 to 30 s on GitHub's runner, most of it axe's own work on one
+// processor of four, and ran into its limit there.
 When("a visitor opens each page on a desktop and on a phone", async ({ page }) => {
-  for (const path of PATHS) {
-    const axe: string[] = [];
-    for (const size of [DESKTOP, PHONE]) {
-      await page.setViewportSize(size);
-      await page.goto(path);
-      const { violations } = await new AxeBuilder({ page }).analyze();
+  const found = new Map(PATHS.map((path) => [path, [] as string[]]));
+  const left = PATHS.flatMap((path) => [DESKTOP, PHONE].map((size) => ({ path, size })));
+  const visitor = async (tab: Page) => {
+    for (let next = left.shift(); next; next = left.shift()) {
+      const { path, size } = next;
+      await tab.setViewportSize(size);
+      await tab.goto(path);
+      const { violations } = await new AxeBuilder({ page: tab }).analyze();
       for (const v of violations) {
-        axe.push(`at ${size.width}px, ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+        found.get(path)?.push(`at ${size.width}px, ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
       }
     }
-    state.seen.push({ path, axe });
-  }
+  };
+  const tabs = [page, await page.context().newPage(), await page.context().newPage()];
+  await Promise.all(tabs.map(visitor));
+  for (const [path, axe] of found) state.seen.push({ path, axe });
 });
 
 Then("axe finds nothing wrong on any of them", () => {

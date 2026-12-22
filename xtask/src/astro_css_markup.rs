@@ -93,7 +93,7 @@ pub(super) fn line_of(text: &str, at: usize) -> usize {
     text.get(..at).map_or(1, |before| before.bytes().filter(|b| *b == b'\n').count() + 1)
 }
 
-pub(super) fn ident_at(text: &str, at: usize) -> &str {
+fn ident_at(text: &str, at: usize) -> &str {
     let bytes = text.as_bytes();
     let Some(&first) = bytes.get(at) else {
         return "";
@@ -278,7 +278,7 @@ fn skip_attr_value(markup: &str, at: usize) -> usize {
     at + ident_at(markup, at).len()
 }
 
-pub(super) fn skip_matched(text: &str, at: usize, open: u8, close: u8) -> usize {
+fn skip_matched(text: &str, at: usize, open: u8, close: u8) -> usize {
     let bytes = text.as_bytes();
     if bytes.get(at) != Some(&open) {
         return at;

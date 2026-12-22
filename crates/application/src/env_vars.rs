@@ -4,8 +4,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use weft_domain::{EnvError, EnvName, EnvTarget, ProjectId, Timestamp, check_env_value};
+use weft_domain::{EnvError, EnvName, EnvTarget, ProjectId, ServiceId, Timestamp, check_env_value};
 use weft_ports::{Clock, EnvStore, EnvStoreError, Sealer, StoredEnv};
+
+use crate::env_edit::Opened;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EnvVarError {
@@ -13,8 +15,12 @@ pub enum EnvVarError {
     Invalid(#[from] EnvError),
     #[error("{0} does not open: was WEFT_SECRET_KEY changed? Set it again with `weft env set`")]
     Unreadable(EnvName),
-    #[error("no variable `{0}` for {1}")]
-    Missing(EnvName, EnvTarget),
+    /// Asked by someone held to previews: production's value read, written over or taken away.
+    #[error(
+        "production's `{0}` is not this token's to read, change or remove: it reaches previews alone. Give previews a \
+         value of their own, or ask with a token that reaches production"
+    )]
+    OutOfReach(EnvName),
     #[error("variables are unavailable right now: {0}")]
     Unavailable(String),
 }
@@ -68,36 +74,9 @@ pub(crate) fn context(project: &ProjectId, name: &EnvName) -> String {
 
 impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
     /// Sets `name` to `value` in the environments `targets` names (`production`, `preview`, both
-    /// comma-separated, or empty for both): what was set, and which of those had a value already.
-    /// When `value` is empty and the name already exists, keeps the sealed plaintext and reseals it
-    /// for the named targets (so an edit can change scopes without retyping a secret).
+    /// comma-separated, or empty for both): what was set, and which of those had a value already. An empty one is
+    /// refused: a value that is there already is kept by an `edit`.
     pub async fn set(
-        &self,
-        project: &ProjectId,
-        name: &str,
-        value: &str,
-        targets: &str,
-        write_only: bool,
-    ) -> Result<EnvSet, EnvVarError> {
-        let set = self.would_set(project, name, value, targets, write_only).await?;
-        let plaintext =
-            if value.is_empty() { self.open_any(project, &set.name).await? } else { value.to_owned() };
-        let sealed = self.sealer.seal(&plaintext, &context(project, &set.name));
-        for target in &set.targets {
-            let stored = StoredEnv {
-                name: set.name.clone(),
-                target: *target,
-                sealed: sealed.clone(),
-                write_only: set.write_only,
-                updated_at: self.clock.now(),
-            };
-            self.store.set(project, stored).await?;
-        }
-        Ok(set)
-    }
-
-    /// What `set` would do, refused for whatever `set` would be refused for, and nothing written.
-    pub async fn would_set(
         &self,
         project: &ProjectId,
         name: &str,
@@ -107,30 +86,58 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
     ) -> Result<EnvSet, EnvVarError> {
         let name = EnvName::parse(name)?;
         if value.is_empty() {
-            if self.targets_of(project, &name).await?.is_empty() {
-                return Err(EnvVarError::Invalid(EnvError::EmptyValue));
-            }
-        } else {
-            check_env_value(value)?;
+            return Err(EnvVarError::Invalid(EnvError::EmptyValue));
         }
+        check_env_value(value)?;
         let targets = EnvTarget::parse_list(targets)?;
         let replaced = self.targets_of(project, &name).await?.intersection(&targets).copied().collect();
+        for target in &targets {
+            self.keep(project, &name, &Opened::of(*target, value.to_owned()), write_only).await?;
+        }
         Ok(EnvSet { name, targets, replaced, write_only })
+    }
+
+    /// Keeps a value for the environment it is for, and no other, as the team's own.
+    pub(crate) async fn keep(
+        &self,
+        project: &ProjectId,
+        name: &EnvName,
+        opened: &Opened,
+        write_only: bool,
+    ) -> Result<(), EnvVarError> {
+        Ok(self.store.set(project, self.sealed(project, name, opened, write_only, None)).await?)
+    }
+
+    /// A value sealed to its project and name, for the environment it is for: the one way one is made to be kept.
+    /// `service` is the marketplace service that writes it, none for the team.
+    pub(crate) fn sealed(
+        &self,
+        project: &ProjectId,
+        name: &EnvName,
+        opened: &Opened,
+        write_only: bool,
+        service: Option<&ServiceId>,
+    ) -> StoredEnv {
+        StoredEnv {
+            name: name.clone(),
+            target: opened.target(),
+            sealed: self.sealer.seal(opened.value(), &context(project, name)),
+            write_only,
+            service: service.cloned(),
+            updated_at: self.clock.now(),
+        }
+    }
+
+    /// Opens a value `project` has, for the environment it is for.
+    pub(crate) fn open(&self, project: &ProjectId, stored: &StoredEnv) -> Result<Opened, EnvVarError> {
+        let value = self.sealer.open(&stored.sealed, &context(project, &stored.name));
+        let value = value.map_err(|_| EnvVarError::Unreadable(stored.name.clone()))?;
+        Ok(Opened::of(stored.target, value))
     }
 
     /// Removes `name` from every environment; whether it was set.
     pub async fn unset(&self, project: &ProjectId, name: &str) -> Result<bool, EnvVarError> {
         Ok(self.store.unset(project, &EnvName::parse(name)?).await?)
-    }
-
-    /// Removes `name` from one environment only; whether that environment had it.
-    pub async fn unset_target(
-        &self,
-        project: &ProjectId,
-        name: &str,
-        target: EnvTarget,
-    ) -> Result<bool, EnvVarError> {
-        Ok(self.store.unset_target(project, &EnvName::parse(name)?, target).await?)
     }
 
     /// Whether `unset` would remove anything, refused for whatever `unset` would be, and nothing removed.
@@ -151,19 +158,6 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
             .filter(|s| &s.name == name)
             .map(|s| s.target)
             .collect())
-    }
-
-    async fn open_any(&self, project: &ProjectId, name: &EnvName) -> Result<String, EnvVarError> {
-        let stored = self
-            .store
-            .list(project)
-            .await?
-            .into_iter()
-            .find(|s| &s.name == name)
-            .ok_or_else(|| EnvVarError::Missing(name.clone(), EnvTarget::Production))?;
-        self.sealer
-            .open(&stored.sealed, &context(project, name))
-            .map_err(|_| EnvVarError::Unreadable(name.clone()))
     }
 
     /// Every variable and the environments it has a value for, sorted by name.
@@ -204,11 +198,7 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
     ) -> Result<BTreeMap<String, String>, EnvVarError> {
         let mut values = BTreeMap::new();
         for stored in self.store.list(project).await?.into_iter().filter(|s| s.target == target) {
-            let value = self
-                .sealer
-                .open(&stored.sealed, &context(project, &stored.name))
-                .map_err(|_| EnvVarError::Unreadable(stored.name.clone()))?;
-            values.insert(stored.name.to_string(), value);
+            values.insert(stored.name.to_string(), self.open(project, &stored)?.into_value());
         }
         Ok(values)
     }
@@ -245,23 +235,7 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
                 continue;
             }
             if !dry_run {
-                let plaintext = self
-                    .sealer
-                    .open(&stored.sealed, &context(from, &stored.name))
-                    .map_err(|_| EnvVarError::Unreadable(stored.name.clone()))?;
-                let sealed = self.sealer.seal(&plaintext, &context(into, &stored.name));
-                self.store
-                    .set(
-                        into,
-                        StoredEnv {
-                            name: stored.name.clone(),
-                            target,
-                            sealed,
-                            write_only: stored.write_only,
-                            updated_at: self.clock.now(),
-                        },
-                    )
-                    .await?;
+                self.keep(into, &stored.name, &self.open(from, &stored)?, stored.write_only).await?;
             }
             if had {
                 overwritten.push(stored.name);

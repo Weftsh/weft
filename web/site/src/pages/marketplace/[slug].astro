@@ -48,12 +48,8 @@ const jsonLd = {
           {MARKETPLACE.detail.back}
         </a>
       </p>
-      <div class="mkt-badges mkt-hero-badges">
-        <span class="mkt-badge">{app.category_label}</span>
-        <span class={`mkt-badge status-${app.status}`}>{app.status_label}</span>
-        {app.recommended && <span class="mkt-badge recommended">{MARKETPLACE.recommended}</span>}
-      </div>
       <h1 id="app-title">{app.name}</h1>
+      <p class="mkt-soon">{MARKETPLACE.detail.soon}</p>
     </div>
     <div class="hero-body">
       <div class="hero-copy">
@@ -65,16 +61,9 @@ const jsonLd = {
             {MARKETPLACE.detail.techLink}
           </a>
         </div>
-        <p class="price-line">
-          {NO_CARD}
-          {app.provision && (
-            <>
-              . {MARKETPLACE.provisionHint} <code>{app.provision}</code>
-            </>
-          )}
-        </p>
+        <p class="price-line">{NO_CARD}</p>
       </div>
-      {isNeon ? <MarketplaceNeon /> : <MarketplaceWiring app={app} detail={detail} />}
+      {isNeon ? <MarketplaceNeon /> : <MarketplaceWiring detail={detail} />}
     </div>
   </section>
 
@@ -115,14 +104,14 @@ const jsonLd = {
         <dd>
           {detail.technical.env}
           {app.exports.length > 0 && (
-            <span class="mkt-wiring mkt-wiring-block">
+            <span class="mkt-wiring">
               {app.exports.map((exp) => (
                 <code title={exp.summary}>{exp.name}</code>
               ))}
             </span>
           )}
           {app.config.length > 0 && (
-            <span class="mkt-wiring mkt-wiring-block">
+            <span class="mkt-wiring">
               {app.config.map((field) => (
                 <code>
                   {field.key}
@@ -158,8 +147,6 @@ const jsonLd = {
       </p>
     </div>
   </section>
-
-  <p class="wrap mkt-note">{MARKETPLACE.openCode}</p>
 
   <FinalCta title={MARKETPLACE.finalTitle} note={NO_CARD} />
 </Base>

@@ -1,14 +1,14 @@
 //! `github-app.feature`: Weft's GitHub App, in memory, against the real control plane, the CLI and a browser that
 //! signs in at a GitHub in memory; servers played through the agent API with their team's own key.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use cucumber::{given, then, when};
 use weft_adapter_fakes::FakeGitHubApp;
 use weft_application::ServerKeys;
 use weft_contracts::{AgentHello, AssignedJob, Claimed, Work};
-use weft_domain::{AccountKind, GitHubLogin, RepoRef, ServerId, TeamId};
+use weft_domain::{AccountKind, GitHubLogin, GitHubUser, RepoRef, ServerId, TeamId};
 
 use super::projects::{start_control_plane, weft};
 use super::push::deliver_event;
@@ -105,13 +105,21 @@ fn the_page_says(world: &mut Weft, text: String) {
     assert!(page.body.contains(&text), "{}: {}", page.status, page.body);
 }
 
-/// The team `login` acts for, and a token of theirs for the CLI.
+/// The team `login` acts for, their own when they were on none as they signed in, and a token of theirs for the CLI.
 async fn member(world: &Weft, login: &str) -> (TeamId, String) {
     let accounts = world.control_plane.as_ref().expect("the control plane is not running").accounts();
-    let login = GitHubLogin::parse(login).unwrap();
-    let team = accounts.team_of(&login, None).await.unwrap().expect("open sign-up gives everyone a team");
-    let token = accounts.issue_token(&team, &login).await.unwrap().token;
-    (team, token)
+    let person = GitHubUser {
+        id: github_id(login),
+        login: GitHubLogin::parse(login).unwrap(),
+        name: None,
+        orgs: BTreeSet::new(),
+        teams: BTreeSet::new(),
+        admin_of: BTreeSet::new(),
+        created_at: None,
+    };
+    let on = accounts.team_of(&person).await.unwrap().expect("open sign-up gives everyone a team");
+    let token = accounts.issue_token(&on.team, &person.account()).await.unwrap().token;
+    (on.team, token)
 }
 
 async fn repos_of(world: &mut Weft, login: &str) -> String {
@@ -132,6 +140,14 @@ async fn the_cli_lists(world: &mut Weft, first: String, second: String) {
 async fn no_repositories(world: &mut Weft, login: String) {
     let listed = repos_of(world, &login).await;
     assert!(listed.contains("reads none"), "{listed}");
+}
+
+#[then(regex = r#"^(\S+)'s team's activity log says once that (\S+) "([^"]+)"$"#)]
+async fn activity_says_once(world: &mut Weft, login: String, by: String, what: String) {
+    let (_, token) = member(world, &login).await;
+    let outcome = weft(world, "weft activity", &token).await;
+    let said = outcome.stdout.lines().filter(|line| line.contains(&by) && line.contains(&what)).count();
+    assert_eq!(said, 1, "{}{}", outcome.stdout, outcome.stderr);
 }
 
 async fn a_project(world: &mut Weft, login: &str, name: &str, repo: &str) {
@@ -164,26 +180,28 @@ async fn the_server_claims(world: &mut Weft, name: String) {
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
     let (server, key) = app(world).server.clone().expect("no server is connected");
     let hello = AgentHello {
-        server,
-        version: Some("0.1.0".to_owned()),
+        server: server.into(),
+        version: Some("0.1.0".into()),
         memory_mb: None,
         cpus: None,
         address: None,
         folder: None,
-        missing: Vec::new(),
+        missing: Vec::new().into(),
         wait_seconds: None,
         routes: None,
         updates_itself: false,
         router_down: false,
         edge_ready: false,
         went_back: None,
-        moves: Vec::new(),
+        moves: Vec::new().into(),
         runs: false,
         builds_ahead: false,
         spreads: false,
         plain_processes: false,
         router_key: None,
         bucket_away: None,
+        router_version: None,
+        routes_unread: None,
     };
     let url = format!("{}/v1/agent/claim", world.api.clone().unwrap());
     let body = tokio::task::spawn_blocking(move || {

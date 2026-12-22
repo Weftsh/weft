@@ -1,0 +1,90 @@
+use serde_json::json;
+
+use super::*;
+use crate::AgentLogLine;
+
+#[test]
+fn what_an_agent_says_of_itself_is_cut_as_it_is_read() {
+    let long = "é".repeat(100_000);
+    let hello: AgentHello = serde_json::from_value(json!({
+        "server": "srv_a", "version": long, "folder": long, "router_key": long, "bucket_away": long,
+        "went_back": { "version": long, "why": long }, "routes_unread": long, "router_version": long,
+    }))
+    .unwrap();
+    let went_back = hello.went_back.as_ref().unwrap();
+    for (said, most) in [
+        (hello.version.as_deref(), 64),
+        (hello.folder.as_deref(), 64),
+        (hello.router_key.as_deref(), 128),
+        (hello.bucket_away.as_deref(), 300),
+        (hello.routes_unread.as_deref(), 300),
+        (hello.router_version.as_deref(), 64),
+        (Some(&*went_back.version), 64),
+        (Some(&*went_back.why), 300),
+    ] {
+        assert_eq!(said.unwrap().chars().count(), most);
+    }
+}
+
+#[test]
+fn what_an_agent_honestly_says_is_read_as_it_said_it() {
+    let key = format!("ed25519:{}", "0f".repeat(32));
+    let said = json!({
+        "server": "srv_a", "version": "0.1.9", "folder": "0f0e0d0c0b0a09080706050403020100", "router_key": key,
+        "went_back": { "version": "v0.2.0-rc.1", "why": "it did not call in within 60 s" },
+        "bucket_away": "the store refused to write: the credentials lack that permission",
+    });
+    let hello: AgentHello = serde_json::from_value(said.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&hello).unwrap(), said);
+}
+
+/// A failed build says the end of what its command printed, 4 KB at most, so its lines and its last word are kept.
+#[test]
+fn why_a_build_failed_keeps_its_lines_and_is_cut_past_any_agents_own() {
+    let read = |detail: &str| {
+        let report = json!({ "server": "srv_a", "succeeded": false, "detail": detail });
+        serde_json::from_value::<Report>(report).unwrap().detail.unwrap()
+    };
+    let honest = format!("`npm run build` exited with code 1:\n{}\nError: no index.js", "line\n".repeat(800));
+    assert_eq!(read(&honest), honest);
+    assert_eq!(read(&"x".repeat(1_000_000)).len(), 8192);
+}
+
+#[test]
+fn a_log_lines_process_and_revision_are_cut_as_they_are_read() {
+    let long = "w".repeat(100_000);
+    let line = json!({ "project": "prj_1", "revision": long, "process": long, "at": 1, "text": "ready" });
+    let line: AgentLogLine = serde_json::from_value(line).unwrap();
+    assert_eq!((line.revision.len(), line.process.len()), (200, 200));
+}
+
+/// What a newer control plane may say to an agent a release behind it: one new word costs what it is about, and never
+/// the message it came in.
+#[test]
+fn a_word_of_a_later_release_costs_what_it_is_about_and_not_the_whole_message() {
+    let table: RoutingTable = serde_json::from_value(json!({ "routes": [
+        { "host": "shop.weft.app", "project": "prj_1", "revision": "rev_1", "environment": "canary" },
+        { "host": "blog.weft.app", "project": "prj_2", "revision": "rev_2", "environment": "production",
+          "moving": { "part": "mirrored", "id": "mov_1", "from": "203.0.113.7" } },
+        { "host": "wiki.weft.app", "project": "prj_3", "revision": "rev_3", "environment": "production" },
+    ] }))
+    .unwrap();
+    let read: Vec<_> = table.routes.iter().map(|r| (r.environment, r.moving.as_ref())).collect();
+    let (live, unknown) = (RouteEnvironment::Production, crate::RouteMove::Unknown);
+    assert_eq!(read, [(RouteEnvironment::Unknown, None), (live, Some(&unknown)), (live, None)]);
+    assert!(!unknown.runs_here() && !unknown.serves_here(), "it may run on another server by now");
+    let written = serde_json::to_value(&table).unwrap();
+    assert_eq!(
+        serde_json::from_value::<RoutingTable>(written).unwrap(),
+        table,
+        "and reads back from routes.json"
+    );
+
+    let claimed: Claimed = serde_json::from_value(json!({
+        "job": { "id": "job_1", "work": { "kind": "export", "bucket": "acme" }, "lease_seconds": 60 },
+        "update": { "action": "restart", "after": 5 },
+    }))
+    .unwrap();
+    assert_eq!(claimed.job.map(|job| (job.id, job.work)), Some(("job_1".to_owned(), Work::Unknown)));
+    assert_eq!(claimed.update, Some(crate::Update::Unknown));
+}

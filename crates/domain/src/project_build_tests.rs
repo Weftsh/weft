@@ -56,7 +56,7 @@ fn refuses_a_command_of_more_than_one_line_or_too_long() {
 fn fills_what_the_repository_left_unset_and_names_what_it_set_otherwise() {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     spec.build.build_command = Some("npm run build".to_owned());
-    spec.build.output_directory = Some("dist".to_owned());
+    spec.build.output_directory = Some("dist".into());
     spec.fill_from_project(&settings(&[
         (BuildSetting::Install, "pnpm install"),
         (BuildSetting::Build, "exit 1"),
@@ -65,7 +65,7 @@ fn fills_what_the_repository_left_unset_and_names_what_it_set_otherwise() {
     ]));
     assert_eq!(spec.build.install_command.as_deref(), Some("pnpm install"));
     assert_eq!(spec.build.build_command.as_deref(), Some("npm run build"));
-    assert_eq!(spec.build.output_directory.as_deref(), Some("dist"));
+    assert_eq!(spec.build.output_directory, Some("dist".into()));
     assert_eq!(spec.build.dev_command.as_deref(), Some("pnpm dev"));
     let said: Vec<(&str, &str, &str)> =
         spec.warnings.iter().map(|w| (w.file.as_str(), w.key.as_str(), w.message.as_str())).collect();
@@ -170,4 +170,15 @@ fn refuses_invalid_or_empty_node_versions() {
         build.set(BuildSetting::Node, ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
         assert_eq!(build.node_version.as_deref(), Some(ok));
     }
+}
+
+#[test]
+fn settings_nobody_can_read_name_a_dockerfile_no_repository_has_until_they_are_set_again() {
+    let mut build = ProjectBuild::unreadable();
+    assert!(!build.is_empty() && !build.dockerfile_disabled());
+    let path = build.custom_dockerfile().unwrap().to_owned();
+    build.set(BuildSetting::Dockerfile, &path).unwrap();
+    assert_eq!(build, ProjectBuild::unreadable(), "kept and read back as any path is");
+    build.set(BuildSetting::Dockerfile, "").unwrap();
+    assert!(build.is_empty());
 }

@@ -86,3 +86,30 @@ async fn answers_a_file_the_browser_has_with_304() {
         fetch(&app, "/guide", &[("accept-encoding", "gzip"), ("if-none-match", &tag)]).await;
     assert_eq!((status, gunzip(&body)), (StatusCode::OK, newer));
 }
+
+/// A large file held whole for each visitor who asks for it would let a few hundred slow ones take the server's memory.
+#[tokio::test]
+async fn sends_a_large_file_as_it_is_read_and_never_holds_it_whole() {
+    let dir = data();
+    let video: Vec<u8> = (0..1_000_000u32).map(|at| u8::try_from(at % 253).unwrap()).collect();
+    std::fs::write(dir.path().join("builds/prj_1/rev_1/dist/video.mp4"), &video).unwrap();
+    let app = router(Arc::new(RouterState::new(dir.path())));
+    let request = |method| {
+        let request = Request::builder().method(method).uri("/video.mp4").header("host", "shop.weft.test");
+        app.clone().oneshot(request.body(Body::empty()).unwrap())
+    };
+    let response = request("GET").await.unwrap();
+    assert_eq!(response.headers()["content-length"], "1000000");
+    let (mut body, mut sent, mut largest) = (response.into_body(), Vec::new(), 0);
+    while let Some(piece) = body.frame().await {
+        let piece = piece.unwrap().into_data().unwrap();
+        largest = largest.max(piece.len());
+        sent.extend_from_slice(&piece);
+    }
+    assert!(sent == video, "every byte, in order");
+    assert!(largest <= 64 * 1024, "held {largest} bytes of it at once");
+    // `HEAD` says how long it is, and sends none of it.
+    let head = request("HEAD").await.unwrap();
+    assert_eq!(head.headers()["content-length"], "1000000");
+    assert!(head.into_body().collect().await.unwrap().to_bytes().is_empty());
+}

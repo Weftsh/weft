@@ -77,7 +77,7 @@ fn a_rebuild_that_fails_on_the_target_cancels_the_move_it_was_for() {
     let docs = world.drain("srv_1").unwrap().moving.unwrap().id;
     let failed = |on: &str, project: &str, environment| {
         let project = ProjectId::parse(project).unwrap();
-        block_on(world.moving().stage_failed(&server(on), &project, environment, "npm ci failed")).unwrap()
+        block_on(world.moving().stage_failed(&server(on), &project, &[environment], "npm ci failed")).unwrap()
     };
     assert!(!failed("srv_1", "docs", EnvTarget::Production), "srv_1 is the server docs leaves");
     assert!(!failed("srv_2", "docs", EnvTarget::Preview), "docs's previews are not moving");

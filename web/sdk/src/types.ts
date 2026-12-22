@@ -5,6 +5,7 @@
 
 import type { AccessAnswers } from "./access-types.ts";
 import type { AlertAddressAdded, AlertAddressRemoved, AlertAddressView, AlertSettingsView } from "./alert-types.ts";
+import type { WebhookAnswers } from "./webhook-types.ts";
 import type { AppKeyAnswers } from "./app-key-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
 import type { ReferralView } from "./referral-types.ts";
@@ -18,6 +19,7 @@ import type { Network, NetworkDeleted, ProjectDeleted } from "./network-types.ts
 import type { Freeze, ProjectBuild, Takedown } from "./project-types.ts";
 import type { RouterLink } from "./router-link.ts";
 import type {
+  BucketKeyHeld,
   Cloud,
   CloudSizes,
   CloudServerMade,
@@ -31,11 +33,13 @@ import type {
   ServerInstalled,
   ServerUndrained,
 } from "./server-types.ts";
+import type { StoragePolicy, StorageStatus } from "./storage-types.ts";
 import type { Timeline } from "./timeline-types.ts";
 import type { OperationId } from "./operations.ts";
 
 export type { Timeline, TimelineStep } from "./timeline-types.ts";
 export type { Freeze, ProjectBuild, Takedown } from "./project-types.ts";
+export type { BucketUnanswered, StoragePolicy, StorageStatus, StorageView } from "./storage-types.ts";
 
 /** `ProjectView` */
 export interface Project {
@@ -95,6 +99,8 @@ export interface Running {
   readonly crons?: readonly Cron[];
   /** The Node and package manager its build ran on, which its apps run on too (decision 0090); absent for an image. */
   readonly toolchain?: Toolchain;
+  /** Nothing of it answers visitors: it runs only workers or crons, and its address answers 404 (decision 0206). */
+  readonly no_site?: boolean;
 }
 
 /** `Cron`: a schedule, and a path it calls with GET or a command it runs in a copy of production's build (decision 0095). */
@@ -161,7 +167,7 @@ export interface Deployment {
   readonly app?: AppView;
   /** On production spread across the team's servers: its home first, then each spread (decision 0178). */
   readonly runs_on?: readonly RunsOn[];
-  /** A live multi-step timeline of this deploy (decision 0194). */
+  /** A live multi-step timeline of this deploy (decision 0224). */
   readonly timeline?: Timeline;
 }
 
@@ -208,6 +214,8 @@ export interface LogView {
 export interface WhoAmI {
   readonly login?: string;
   readonly operator: boolean;
+  /** The team the request acts for. */
+  readonly team?: string;
   /** True when this control plane bills each team for its plan (decision 0087). */
   readonly bills?: boolean;
   /** True when this control plane mails alerts (decision 0100). */
@@ -218,6 +226,8 @@ export interface WhoAmI {
 export interface Member {
   readonly login: string;
   readonly added_at: number;
+  /** Who asked them onto the team, while they have not said yes: until then they are not on it. */
+  readonly invited_by?: string;
 }
 
 /** `ActivityView` */
@@ -230,7 +240,8 @@ export interface Activity {
 }
 
 /** `TokenView`: whose a token is, what it reaches and when it stops, never the token. An agent's has a `name`, a
- * `project`, a `reach` (`previews` or `production`) and an `expires_at`; a person's own (`weft login`) has none. */
+ * `project`, a `reach` (`previews` or `production`) and an `expires_at`; a person's own (`weft login`) has none, and
+ * one an MCP client holds has the `client`'s name, as it gave it. */
 export interface Token {
   readonly id: string;
   readonly name?: string;
@@ -239,6 +250,11 @@ export interface Token {
   readonly reach?: string;
   readonly created_at: number;
   readonly expires_at?: number;
+  readonly client?: string;
+  /** What an MCP client was let do: `full`, all its person may, or `read`, to read alone. */
+  readonly access?: string;
+  /** The projects one that only reads may read, by their names now; absent when it reads every one. */
+  readonly reads?: readonly string[];
 }
 
 /** `TokenCreated`: the token, this once, and what it is. */
@@ -261,41 +277,7 @@ export interface ImportReport {
   readonly switch?: readonly Domain[];
 }
 
-/** `StorageView`: the team's bucket, never its secret. An empty `prefix` is the whole bucket. */
-export interface StorageView {
-  readonly endpoint: string;
-  readonly region: string;
-  readonly bucket: string;
-  readonly prefix: string;
-  readonly access_key_id: string;
-  readonly connected_at: number;
-}
-
-/** `StorageStatus`: the team's bucket, or none (each server keeps its builds on its own disk), and the servers it has
- * stopped answering (decision 0169): the bucket is degraded while any is listed. */
-export interface StorageStatus {
-  readonly bucket: StorageView | null;
-  readonly degraded: readonly BucketUnanswered[];
-}
-
-/** `BucketUnanswered`: a server the team's bucket has stopped answering, since when (milliseconds since the epoch, by
- * the control plane's clock) and why, as its last call to the bucket failed. */
-export interface BucketUnanswered {
-  readonly server: string;
-  readonly since: number;
-  readonly for_seconds: number;
-  readonly why: string;
-}
-
-/** `StoragePolicy`: the least-privilege IAM policy for the bucket's key, and the same key on other providers. */
-export interface StoragePolicy {
-  readonly bucket: string;
-  readonly prefix: string;
-  readonly iam: string;
-  readonly elsewhere: readonly string[];
-}
-
-interface Known extends AccessAnswers, AppKeyAnswers, MarketplaceAnswers {
+interface Known extends AccessAnswers, AppKeyAnswers, MarketplaceAnswers, WebhookAnswers {
   "projects.list": readonly Project[];
   "projects.get": Project;
   "projects.create": Project;
@@ -322,7 +304,7 @@ interface Known extends AccessAnswers, AppKeyAnswers, MarketplaceAnswers {
   "jobs.list": JobList;
   "auth.whoami": WhoAmI;
   "members.list": { readonly members: readonly Member[] };
-  "members.add": { readonly login: string; readonly added: boolean };
+  "members.add": { readonly login: string; readonly added: boolean; readonly join_at?: string };
   "members.remove": { readonly login: string; readonly removed: boolean };
   "tokens.list": readonly Token[];
   "tokens.create": TokenMade;
@@ -344,12 +326,18 @@ interface Known extends AccessAnswers, AppKeyAnswers, MarketplaceAnswers {
   "edge.enable": Edge;
   "edge.disable": Edge;
   "servers.create": CloudServerMade;
-  "servers.destroy": { readonly id: string; readonly provider: string; readonly repoint?: readonly Domain[] };
+  "servers.destroy": {
+    readonly id: string;
+    readonly provider: string;
+    readonly repoint?: readonly Domain[];
+    readonly bucket_key?: BucketKeyHeld;
+  };
   "servers.remove": {
     readonly id: string;
     readonly taken_off: boolean;
     readonly left?: string;
     readonly repoint?: readonly Domain[];
+    readonly bucket_key?: BucketKeyHeld;
   };
   "servers.drain": ServerDrained;
   "servers.undrain": ServerUndrained;

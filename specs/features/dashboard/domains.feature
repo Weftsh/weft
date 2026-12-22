@@ -96,3 +96,5 @@ Feature: The dashboard: a project's custom domains
     And "doms-read.example" checks say DNS "No record for it yet" and HTTPS "once DNS points at production"
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+    When I start removing "a-rather-long-subdomain.of-a-long-domain.doms.example"
+    Then the dialog holds its words and its buttons, on a phone and on a desktop

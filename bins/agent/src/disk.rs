@@ -4,12 +4,13 @@
 //! took it is sent at once, and every five minutes all of it, so the control plane's word on it stays fresh.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use weft_contracts::{AppDiskWrites, RoutingTable, Upstreams};
 use weft_domain::{DeploySpec, DiskWrites, ImageConfig};
+use weft_folders::{Folder, Kind, Next};
 
 use crate::Agent;
 
@@ -65,11 +66,7 @@ impl DiskWatch {
         });
         let apps = apps.filter_map(|(key, (_, writes))| {
             let (project, revision) = key.split_once('/')?;
-            Some(AppDiskWrites {
-                project: project.to_owned(),
-                revision: revision.to_owned(),
-                writes: writes.clone(),
-            })
+            Some(AppDiskWrites { project: project.into(), revision: revision.into(), writes: writes.clone() })
         });
         ToSend { apps: apps.collect(), all }
     }
@@ -113,9 +110,10 @@ pub(crate) fn measure(builds: &Path, revision: &str) -> Option<DiskWrites> {
     let since = std::fs::metadata(&kept).and_then(|file| file.modified()).ok()?;
     let spec = std::fs::read(&kept).ok().and_then(|bytes| serde_json::from_slice::<DeploySpec>(&bytes).ok());
     let image = spec.is_some_and(|spec| spec.image.is_some());
-    let folder = builds.join(revision);
-    let root = if image { folder.join(ImageConfig::ROOTFS) } else { folder };
+    let root = Folder::open(&builds.join(revision))
+        .and_then(|build| build.folder(if image { ImageConfig::ROOTFS } else { "" }));
     let mut writes = DiskWrites::default();
+    let Ok(root) = root else { return Some(writes) };
     walk(
         &root,
         since,
@@ -131,36 +129,33 @@ pub(crate) fn measure(builds: &Path, revision: &str) -> Option<DiskWrites> {
 /// Counts each file under `root` changed after `since`, with its names under `root` and its size, in the folders
 /// `looks_in` takes, following no link, looking at no more than `most` entries.
 pub(crate) fn walk(
-    root: &Path,
+    root: &Folder,
     since: SystemTime,
     most: usize,
     looks_in: impl Fn(&[&str]) -> bool,
     mut count: impl FnMut(&[&str], u64),
 ) {
+    let since = since.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let since = (i64::try_from(since.as_secs()).unwrap_or(i64::MAX), since.subsec_nanos());
     let mut left = most;
-    let mut folders: Vec<(PathBuf, Vec<String>)> = vec![(root.to_path_buf(), Vec::new())];
-    while let Some((folder, names)) = folders.pop() {
-        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
-        for entry in entries.flatten() {
-            let Some(rest) = left.checked_sub(1) else { return };
-            left = rest;
-            // Neither the kind nor the metadata of a directory entry follows a link.
-            let Ok(kind) = entry.file_type() else { continue };
-            let mut path = names.clone();
-            path.push(entry.file_name().to_string_lossy().into_owned());
-            let parts: Vec<&str> = path.iter().map(String::as_str).collect();
-            if kind.is_dir() {
-                if looks_in(&parts) {
-                    folders.push((entry.path(), path));
-                }
-            } else if kind.is_file() {
-                let Ok(file) = entry.metadata() else { continue };
-                if file.modified().is_ok_and(|at| at > since) {
-                    count(&parts, file.len());
+    let looked = root.look(|entry| {
+        let Some(rest) = left.checked_sub(1) else { return Ok(Next::Stop) };
+        left = rest;
+        let path = entry.path().to_string_lossy();
+        let parts: Vec<&str> = path.split('/').collect();
+        match entry.kind() {
+            Kind::Folder if !looks_in(&parts) => return Ok(Next::Past),
+            Kind::File => {
+                if let Some(meta) = entry.meta().ok().filter(|meta| meta.modified > since) {
+                    count(&parts, meta.size);
                 }
             }
+            _ => {}
         }
-    }
+        Ok(Next::In)
+    });
+    // What could not be looked at counts for nothing, and the next walk is a minute away.
+    drop(looked);
 }
 
 #[cfg(test)]

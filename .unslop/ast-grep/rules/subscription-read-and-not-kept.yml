@@ -1,0 +1,27 @@
+id: subscription-read-and-not-kept
+language: Rust
+severity: error
+message: What Stripe says of a subscription is read here and part of it thrown away
+note: |
+  An event from Stripe may never arrive, so every reading of a team's subscription is a chance to learn that its plan
+  moved: a function that reads one (`BillingProvider::subscription`) hands the whole of it to `self.keep`, which stores what
+  changed and says it, under the team's billing lock (decision 0087). A reading that only asks whose a subscription is,
+  before that team's lock can be taken, takes `// ast-grep-ignore: subscription-read-and-not-kept` on the line before,
+  with why.
+files:
+  - crates/application/src/**/*.rs
+ignores:
+  - crates/application/src/**/*_tests.rs
+rule:
+  all:
+    - pattern: $STRIPE.subscription($$$ID)
+    - not:
+        inside:
+          kind: function_item
+          stopBy: end
+          has:
+            pattern: self.keep($$$ARGS)
+            stopBy: end
+constraints:
+  STRIPE:
+    regex: ^(self\.)?stripe$

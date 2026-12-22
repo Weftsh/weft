@@ -14,10 +14,9 @@ use weft_contracts::{
     AccessView, ChangeAccess, CreateShareLink, ErrorCode, LONGEST_SHARE_DAYS, ProtectProduction, SHARE_PATH,
     SetPrivate, ShareLink, ShareLinkView,
 };
-use weft_domain::{BranchLabel, Caller, Grantee, Project, preview_host};
+use weft_domain::{BranchLabel, Caller, GitHubLogin, Grantee, Project, preview_host};
 
 use super::Team;
-use super::agent::unavailable;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
@@ -56,6 +55,15 @@ async fn allow<S: Stores>(
 ) -> Result<Json<AccessView>, Failure> {
     let Json(input) = body?;
     let who = Grantee::parse(&input.who).map_err(weft_application::ProjectError::from)?;
+    // A login the policy starts to name means whoever has it now, not who it meant the last time it was named.
+    if let Grantee::User(login) = &who
+        && let Ok(login) = GitHubLogin::parse(login)
+    {
+        let project = state.projects().get(&team, &name).await?;
+        if !project.access.github_users.contains(login.as_str()) {
+            state.accounts().forget_named(&project.id, &login).await?;
+        }
+    }
     let project = state
         .projects()
         .change_access(&team, &name, |policy| {
@@ -72,7 +80,17 @@ async fn deny<S: Stores>(
     body: Result<Json<ChangeAccess>, JsonRejection>,
 ) -> Result<Json<AccessView>, Failure> {
     let Json(input) = body?;
-    let who = Grantee::parse(&input.who).map_err(weft_application::ProjectError::from)?;
+    let who = match Grantee::parse(&input.who) {
+        Ok(who) => who,
+        // Words of a later release's, which no person can name otherwise, are taken off as the policy holds them.
+        Err(wrong) => state
+            .projects()
+            .get(&team, &name)
+            .await?
+            .access
+            .unread_named(&input.who)
+            .ok_or(weft_application::ProjectError::from(wrong))?,
+    };
     let project = state
         .projects()
         .change_access(&team, &name, |policy| {
@@ -106,8 +124,8 @@ async fn protect_production<S: Stores>(
 }
 
 /// `access.private` (decision 0167): no public address, so no visitor reaches the project, only the projects in a
-/// network with it; or its address back. Refused while it has custom domains, which a private project cannot keep;
-/// a domain added as it is made private is never routed, as routers leave a private project's domains out.
+/// network with it, and it spreads no more; or its address back. Refused while it has custom domains, which a private
+/// project cannot keep; a domain added as it is made private is never routed, as routers leave its domains out.
 async fn private<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
@@ -136,6 +154,11 @@ async fn private<S: Stores>(
             policy.private = private;
         })
         .await?;
+    if private {
+        // It runs on its home alone from here on, so its spreads give their servers' memory back. One this misses (made as
+        // the policy changed, or in a store that does not answer now) the moves loop ends.
+        let _ = state.moving(&team).end_unrouted_spreads(&*state.reports).await;
+    }
     Ok(Json(view(&project)))
 }
 
@@ -180,8 +203,7 @@ async fn share<S: Stores>(
     );
     // Kept before it is signed, so no link is ever out that the team cannot see or revoke (decision 0186).
     let lasts = Duration::from_secs(days * 24 * 3600);
-    let record =
-        state.share_links().make(&project.id, &branch, &caller.named(), lasts).await.map_err(unavailable)?;
+    let record = state.share_links().make(&project.id, &branch, &caller.named(), lasts).await?;
     let link = ShareLink {
         kind: ShareLink::KIND.to_owned(),
         project: project.id.to_string(),

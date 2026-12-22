@@ -7,8 +7,9 @@ it.
 
 ## Install the CLI
 
-The `weft` command installs from a release on Linux or macOS, x86-64 or arm64, checked against the release's
-`SHA256SUMS` and put in `/usr/local/bin`, or `~/.local/bin` (decision 0060):
+The `weft` command installs from a release on Linux (x86-64 or arm64) or Apple Silicon macOS, checked against the
+release's `SHA256SUMS` and Weft's signature on it, and put in `/usr/local/bin`, or `~/.local/bin` (decisions 0060 and
+0189). It says so where no `openssl` can check the signature, as on macOS without Homebrew's `openssl@3`:
 
 ```sh
 curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh
@@ -36,7 +37,10 @@ time, and a server that presents another later is sent nothing. `weft servers in
 root@<host> bash` does the same by hand. `weft servers remove <id>` takes a server back out of the team: refused while
 an app runs on it, it takes Weft off the server over SSH with the `weft-uninstall` every install leaves there, forgets
 the server's SSH key and refuses its agent's key from then on; a server it cannot reach is removed all the same, and
-the answer says to run `sudo weft-uninstall` there (decision 0063). `weft servers rotate-key <id>` replaces the key
+the answer says to run `sudo weft-uninstall` there (decision 0063). Where the team has a bucket, the answer also names
+the bucket's key the server was handed, which goes on working: if you no longer trust the server, make a new key and
+connect the bucket again with it ([a secret has leaked](self-hosting.md#a-secret-has-leaked)).
+`weft servers rotate-key <id>` replaces the key
 Weft holds for a server: the new one goes on and is checked before the old one comes off, so Weft is never locked out,
 and the server's other keys are left as they were. `weft servers revoke-key <id>` forgets it and takes it off the
 server; the agent carries on over its own connection, and rotating afterwards makes a key to add by hand. A server that
@@ -105,7 +109,9 @@ once it has it, so the servers that run apps stay calm while builds run. A build
 naming the build server, and the app's server builds nothing; with no build server online, or no bucket, the app's
 server builds it itself (decision 0094). It also shows where each server is reached: its agent reports the address its route to the
 control plane leaves from, which on most servers is their public one, or `WEFT_PUBLIC_ADDRESS` on a server
-behind NAT. That is where Weft points the names of the apps it serves (decision 0050).
+behind NAT: add `WEFT_PUBLIC_ADDRESS=<its public address>` to `/etc/weft/agent.env` there and run `systemctl restart
+weft-agent`, once, as installing Weft on it again keeps that line. That is where Weft points the names of the apps it
+serves (decision 0050).
 
 ### Servers in your own cloud account
 
@@ -114,8 +120,11 @@ To let Weft create servers in your own cloud account instead (decision 0021):
 `DIGITALOCEAN_TOKEN`, `vultr` with `VULTR_API_KEY`; the token can also be piped in), then
 `weft servers create hetzner`. The server installs Weft on its first boot with cloud-init, no SSH, and shows as
 `provisioning` until its agent calls; `weft servers destroy <id>` removes it. Weft never runs more than the
-account's limit, and lists and removes only servers it made. Unless you pick another, Weft makes servers of 2 vCPUs and about 4 GB (`cx22` on Hetzner,
-`s-2vcpu-4gb` on DigitalOcean, `vc2-2c-4gb` on Vultr). To pick another size, see what the provider offers in the
+account's limit, and lists and removes only servers it made. When the token is about to run out, connect again with a
+new one of the same account (on Hetzner, the same project): one that does not see the servers Weft made there is
+refused, as Weft would take them for gone while you are billed for them. If they are gone, or you will remove them
+yourself, add `--leave-servers` (in the dashboard, Connect all the same). Unless you pick another, Weft makes servers
+of 2 vCPUs and about 4 GB (`cx22` on Hetzner, `s-2vcpu-4gb` on DigitalOcean, `vc2-2c-4gb` on Vultr). To pick another size, see what the provider offers in the
 region with `weft clouds sizes-for hetzner --region fsn1` (with the token, before connecting) or
 `weft clouds sizes hetzner` (once connected), and connect with `--size <size>`, or change a connected account's with
 `weft clouds size hetzner <size>`: the servers made after are of it, and those already made keep theirs. On the
@@ -143,8 +152,8 @@ and a refused region is answered with the regions it does have. Give Weft the na
   project, so a project of its own keeps Weft out of everything else.
 - **Vultr**: an API key of an organization user kept for Weft, whose policy allows `compute.instance.Create`,
   `compute.instance.Read`, `compute.instance.List`, `compute.instance.Delete` and `account.plan.List`, and for an
-  edge address `network.reservedip.Create`, `Read`, `Update` and `Delete`. Give it an expiration date, and connect
-  again with a new key before it runs out.
+  edge address `network.reservedip.Create`, `Read`, `List`, `Update` and `Delete`. Give it an expiration date, and
+  connect again with a new key before it runs out.
 
 ### Scaling
 
@@ -176,13 +185,15 @@ there once it has called in. Some server always keeps room for one more producti
 headroom rather than on a booting server. Agents say how many processors they have (`WEFT_CPUS` on the agent says
 otherwise). `weft activity` says what it did and why, with the
 figures, beside every change people made, under who made it (decision 0029). `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to
-you). When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers
+you). In either, a server whose agent never calls in is not removed for you: `weft activity` and a mail say that it is
+billed, and how to remove it. When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers
 first, one at a time (decision 0071), unless one fits nowhere or is a production that a custom domain reaches by
 that server's address, which only you can point elsewhere; then it is kept, and `weft activity` says why. `weft
 servers drain <server>` moves a server's apps off by hand (`weft servers undrain` stops it, letting the move under
 way finish), and `weft servers destroy` refuses a server that still runs any. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
 is given up on and destroyed, and a server whose creation went unanswered keeps its place under the limit until
-the provider is asked what it holds, so nothing is billed unseen or made twice (decision 0038).
+the provider is asked what it holds, within ten minutes, so nothing is billed unseen or made twice (decision 0038);
+until then `weft servers destroy` says it cannot tell yet, and asks you to try again.
 
 ### A busy production on several servers
 
@@ -205,7 +216,8 @@ Once every server the production runs on is quiet again, and its requests are no
 ("shop's production leaves srv_2"): the names stop pointing at it, it serves whatever still reaches it for ten
 minutes, and then it stops. `weft servers drain` ends a server's spreads the same way. The autoscaler waits five
 minutes after each change before the next, so a spread and its end never flap. Previews and private projects never
-spread, and a server whose agent is from before spreads gets none until it is updated.
+spread (making a project private ends its spreads), and a server whose agent is from before spreads gets none until it
+is updated.
 
 ### One address for every app (edge mode)
 
@@ -219,7 +231,8 @@ a PROXY header naming the visitor, so that app's firewall and access log see who
 servers (above) is passed to each server serving it in turn, connection by connection, and an edge server that runs it
 answers its own turns. `weft edge` says who
 holds it; `weft edge disable` points every name back at its own server and gives the address back two minutes
-later, and the account cannot be disconnected until it has. The Servers page in the dashboard does the same.
+later, and the account cannot be disconnected until it has. The provider then gives that address to another customer, so
+`weft edge disable` lists each custom domain whose A record may be it, with the record to make instead. The Servers page in the dashboard does the same.
 
 ## Deploying
 
@@ -237,36 +250,49 @@ say (decision 0068). Every open pull request gets one comment with its preview's
 edited as builds finish (decision 0032): written by the team's installation of Weft's GitHub App ([self-hosting](self-hosting.md#github-sign-in-the-github-app-and-webhooks)) with a token
 for that one repository (decision 0092), or, for a repository no installation of the team covers, with
 `WEFT_GITHUB_TOKEN` when the control plane has it (a fine-grained token with "Pull requests: write" on the
-repositories). Once a preview is routed, the server that built it requests its front page
+repositories; where anyone may sign up, it comments for the operator's own team alone).
+Once a preview is routed, the server that built it requests its front page
 through its router and takes a screenshot of it in headless Chrome, and the comment shows both; the deployment
 keeps how it answered (decision 0084). `WEFT_SCREENSHOT_IMAGE` on the agent names another Chrome image, or none
 when empty.
+
+A project has at most 100 deploys and one-off commands waiting for a server or running at once (decision 0184). One more
+is refused, saying so, until one of them ends; a push past it deploys nothing, which the team's activity says.
 
 ### From your own machine
 
 On your own machine, `weft link shop` ties a folder to a project (or `weft link` finds it from the git remote), so
 `weft deploy`, `weft logs` and `weft env list` there need no name, and `weft dev` runs the app with the project's
 preview variables at `http://<branch>--shop.localhost`, the command a deploy would find (`devCommand` or the
-framework's `dev` script) (decision 0033).
+framework's `dev` script) (decision 0033). Variables that would steer the programs on your machine before the app
+starts, such as `NODE_OPTIONS`, are left out and named: `weft dev --allow-env NODE_OPTIONS` lets one through.
 
 `weft deploy shop --folder .` deploys a folder as it is on this machine, committed or not, a git checkout or not
 (decision 0096): what `git add -A` would commit, or outside git everything but `.git`, `node_modules`, `.weft` and
-`.env` files, at most 100 MB packed. It goes straight to the team's bucket by a URL the control plane signs, or,
-for a team with no bucket, to the control plane, which holds it only until its build has ended; the server that
-builds it checks it against what was packed before unpacking it. Add `--branch feature/login` for a preview, or
-`--dry-run` to see what it would deploy and send nothing. A folder deploy has no commit, so it is never built again
-from source on another server: with a bucket its build is kept there, as every build is.
+`.env` files, at most 100 MB packed; in a checkout git cannot read, it stops and says why. It goes straight to the
+team's bucket by a URL the control plane signs, or, for a team with no bucket, to the control plane, which holds it
+only until its build has ended, and at most 20 folders of a team at once (500 MB of them); the server that builds it
+checks it against what was packed before unpacking it. Add `--branch feature/login` for a preview, or `--dry-run` to
+see what it would deploy and send nothing. A folder deploy has no commit to build again, so for now only the server it
+was first deployed on runs it, with a bucket or without.
 
 ### Going back
 
 `weft deployments list shop` lists a project's deployments, production's marked. `weft rollback shop` puts production
 back on the deployment it served before, and `weft promote shop <id>` on any that is ready; the project's
-Deployments tab in the dashboard does both. Neither builds anything: production serves that deployment's build, with
-the variables it was built with. After a rollback, production stays put: builds of the production branch that finish
-wait, and none goes live until someone promotes a deployment, which lets the next ones go live by themselves again
-(decision 0040). A server that has no build of the deployment builds it again from the same commit (decision 0036).
-Both need a token that reaches production. What to do when something else goes wrong, Weft itself included, is in
-[self-hosting](self-hosting.md#when-something-goes-wrong).
+Deployments tab in the dashboard does both. Neither builds anything where the server still has that deployment's build:
+production serves it within seconds, with the variables it was built with. After a rollback, production stays put: builds
+of the production branch that finish wait, and none goes live until someone promotes a deployment, which lets the next
+ones go live by themselves again (decision 0040). Both need a token that reaches production. What to do when something
+else goes wrong, Weft itself included, is in [self-hosting](self-hosting.md#when-something-goes-wrong).
+
+A server may no longer have the build: one short of disk removes those that nothing is routed to. It then takes the build
+from the team's bucket or builds it again from the same commit, once any build already running there has ended, and
+until that is done it goes on serving the deployment it served before (decision 0036). So visitors still get the one
+you left for as long as the build takes, and while it fails, which is tried again every ten minutes; a line in the
+project's log says which deployment they get. A deployment made from a folder has no commit to build again, so only the
+server it was first deployed on runs it: where production runs on another, deploy the folder to production in place of
+promoting its preview, which that server never gets.
 
 ### Builds: frameworks, Node and the build cache
 
@@ -276,7 +302,9 @@ any of Vercel's static-site generators, or a Node server with a `start` script),
 framework's preset, as Vercel does. The static-site generators are Vercel's, found in Vercel's order: Gatsby, Hexo, Eleventy,
 Docusaurus, Preact, Dojo, Ember, Vue, Scully, Angular, Ionic, Polymer, Svelte, Create React App, Gridsome, UmiJS, Sapper,
 Saber, Stencil, Brunch, VitePress, VuePress, Parcel, Sanity and Storybook. Each builds with the `build` script, or its
-own command where there is none (Storybook always with `storybook build`), and is served from its framework's folder; for
+own command where there is none (Storybook always with `storybook build`), and is served from its framework's folder (an
+`outputDirectory` of yours names another: `dist`, `./dist` and `/dist` are all the project's `dist`, as on Vercel, and one
+outside the project stops the deploy); for
 Docusaurus, Angular and Polymer, that is the folder in it the build leaves, as on Vercel (decision 0145). They route as
 Vercel's presets do, too (decision 0146): a single-page app's every path that no file, function or rewrite of yours takes
 is its `index.html` (a Create React App's missing `/static/` file stays a 404), and its hashed files carry the preset's
@@ -325,7 +353,7 @@ one), or the dashboard's Settings tab under "Builds with". They are used where t
 framework's preset fills what both leave unset; a setting the file overrides is named in the deployment's warnings,
 and a Dockerfile, which says how its app is built and run, uses none of them. Each build reads them as it starts, as
 it reads the project's variables, and `weft dev` runs the project's dev command where the repository names none
-(decision 0098).
+(decision 0098), once you have accepted it for your machine with `weft dev --accept-command`.
 
 The server needs no Node of its own: the agent fetches the one each repository asks for (decision 0090). It reads
 a project's Node version override when set, else `engines.node`, else `.nvmrc`, else `.node-version` (`20.x`,
@@ -362,7 +390,9 @@ and Gatsby) finds them in the next build (decision 0156).
 
 A repository can instead say all of it in one file of Weft's own, `platform.json` (decision 0061): vercel.json's
 keys that Weft applies, said the same way, and a Procfile's processes as `processes` (`web` takes HTTP traffic,
-`release` runs before a revision takes traffic, any other name is a worker). It comes first: a `vercel.json` or
+`release` runs before a revision takes traffic, any other name is a worker). A deploy that runs only workers, or commands on
+a schedule, has no website: its address answers 404, and nothing of the repository is served. To serve files beside
+them, name their folder in `outputDirectory` (`.` for the project's own). It comes first: a `vercel.json` or
 Procfile beside it is named on the deploy as not used. Every key is checked against its schema
 (`skills/weft/platform.schema.json`, served at `https://weft.sh/schema/platform.json` for `$schema`), so a key
 Weft does not know stops the deploy and names where it is, where in `vercel.json` it would be a warning. It is
@@ -376,7 +406,8 @@ destination says none of its parameters hands them on in its query (`/blog/:slug
 `/post.html?slug=hello`), and the visitor's query goes over the destination's (decision 0153). A rewrite's or redirect's
 `env` lists the project's variables its destination fills where it says `$NAME` (`"destination": "$API_ORIGIN/:path*"`,
 `"env": ["API_ORIGIN"]`), each environment's own value; a name it does not list is left as written, and the router is
-given only the variables some route lists (decision 0154).
+given only the variables some route lists (decision 0154). A rewrite's destination is a path of the app's own, from its
+root (`/docs/intro`): one written any other way (`index.html`) is read from there too, with a warning.
 
 A build that leaves `.vercel/output` (Vercel's Build Output API v3, which SvelteKit's `adapter-vercel` and
 `adapter-auto` write, Astro's `@astrojs/vercel`, and Nitro and Nuxt when their config names Vercel's preset) is
@@ -387,9 +418,19 @@ functions run in that host too, under Node, until workerd does (decision 0027), 
 Middleware, as Next.js writes it, runs before the routes go on: it can redirect, refuse, rewrite, or let the
 request on with headers and cookies of its own (decision 0048). Each function is held to its `maxDuration`, from
 vercel.json's `functions` (`api/*.js`, `app/api/**/*`) or its own `.vc-config.json`: a request it runs past is
-answered 504 (decision 0067). A function with a `.prerender-config.json` (SvelteKit's, Astro's and Nuxt's ISR,
+answered 504 (decision 0067). What functions are sent is held in memory they all share, so the bodies they read whole may
+hold a quarter of it between them: one request may carry 112 MB in production and 56 in a preview, and a larger one is
+answered 413; one that comes while others hold the room is answered 503 and may try again, and a request under 1 MB is
+let in beside them. A body that stops coming, or comes slower than 256 KB a second, is answered 408 when others need the
+room it holds. `"functions": { "api/upload.ts": { "maxBodySize": 200 } }` in `platform.json` says another number of MB
+for the functions it names, and a body its function takes as a stream (`request.body`, `req.pipe`) counts for nothing
+(decision 0233). An answer a function streams from a `Response` is made as its visitor takes it, and goes on
+to its end when they leave, so that what it does there is done, for as long as its `maxDuration`, or 5 minutes where it
+has none (decision 0023). Then, or as soon as they leave where the function's `functions` entry says
+`"supportsCancellation": true`, `request.signal` aborts and the stream is cancelled. A function with a `.prerender-config.json` (SvelteKit's, Astro's
+and Nuxt's ISR,
 Gatsby's deferred pages) has its answers kept by the router, as Vercel keeps them (decision 0148): a page is rendered
-once (each page of a route by the query its route adds, as SvelteKit's `?__pathname=`), answered again until its
+once for each path and query it is asked by (SvelteKit's routes add a `?__pathname=`), answered again until its
 `expiration`, and rendered again behind the stale page after that, one render at a time; its `bypassToken` skips the cache as a `__prerender_bypass` cookie and renders the page again now as an
 `x-prerender-revalidate` header; every answer says how it was found in `x-vercel-cache` (`HIT`, `STALE`, `MISS`,
 `PRERENDER`, `BYPASS`, `REVALIDATED`). The kept pages go to the team's bucket with its other caches. A route's
@@ -407,29 +448,32 @@ variables (decision 0154).
 A project made for Vercel can keep its server code as functions in `api/`, one file each, and deploy with no
 configuration (decision 0135): `api/hello.js` answers `/api/hello`, and `api/users/[id].ts` answers `/api/users/42`
 with `id=42` in its query, beside the site's own files. Each runs in the same host as a build output's functions, on
-the Node the repository asks for, called as Vercel calls it: a default export with Node's `req` and `res` and Vercel's
-helpers (`req.query`, `req.cookies`, `req.body`, `res.status`, `res.send`, `res.json`, `res.redirect`; turn them off
-with `NODEJS_HELPERS=0`), or web-standard handlers (`export function GET(request)`, or `fetch`), or an edge function
-(`export const config = { runtime: 'edge' }`). vercel.json's `functions` gives each its `maxDuration`. Files in a
-folder, or with a name, that starts with `_` or `.` are not functions, so `api/_lib/db.js` is for them to import.
-Nothing in `api/`, nor `package.json`, the lockfiles or `README.md`, is ever served as a file. Two functions that would
-answer the same path (`api/user.js` and `api/user.ts`) stop the deploy, in Vercel's words. Weft runs the Node ones:
-a Go, Python, Ruby or Rust function is named on the deploy and answers 404 (run such an app from its Dockerfile).
-Beside a server made for Vercel (an Express, Hono, Fastify, Koa, H3, Elysia or NestJS app), and beside the Node server
-of Next.js, Nuxt, Nitro, SvelteKit (`adapter-node`) or Astro (`@astrojs/node`), the functions run in the server's own
-process, on Node or Bun as the server does, and answer their paths, with every other path left to the server, as on
-Vercel (decisions 0136, 0137). The rest of `/api` is answered 404, as Vercel answers it, so a Nuxt or SvelteKit app's
-own routes under `/api` are not reached while `api/` holds functions; Next.js alone keeps its own API routes there. A
-framework's server has them loaded before it starts, through `NODE_OPTIONS` (`--import`, from Node 18.18 and 20.6) and
-`BUN_OPTIONS`, after any options the app sets itself. A server Vercel leaves `api/` to (a plain `server.js`, Remix,
-React Router) keeps it, and so does an app with a Procfile, with `api/` named on the deploy as not run.
+the Node the repository asks for, called as Vercel calls it: a default export with Node's `req` and `res` and
+Vercel's helpers (`req.query`, `req.cookies`, `req.body`, `res.status`, `res.send`, `res.json`, `res.redirect`; turn
+them off with `NODEJS_HELPERS=0`), or web-standard handlers (`export function GET(request)`, or `fetch`), or an edge
+function (`export const config = { runtime: 'edge' }`). vercel.json's `functions` gives each its `maxDuration` and
+its `supportsCancellation`, as above. Files in a folder, or with a name, that starts with `_` or `.` are not
+functions, so `api/_lib/db.js` is for them to import. Nothing in `api/`, nor `package.json`, the lockfiles or
+`README.md`, is ever served as a file. Two functions that would answer the same path (`api/user.js` and
+`api/user.ts`) stop the deploy, in Vercel's words. Weft runs the Node ones: a Go, Python, Ruby or Rust function is
+named on the deploy and answers 404 (run such an app from its Dockerfile). Beside a server made for Vercel (an
+Express, Hono, Fastify, Koa, H3, Elysia or NestJS app), and beside the Node server of Next.js, Nuxt, Nitro, SvelteKit
+(`adapter-node`) or Astro (`@astrojs/node`), the functions run in the server's own process, on Node or Bun as the
+server does, and answer their paths, with every other path left to the server, as on Vercel (decisions 0136, 0137).
+The rest of `/api` is answered 404, as Vercel answers it, so a Nuxt or SvelteKit app's own routes under `/api` are
+not reached while `api/` holds functions; Next.js alone keeps its own API routes there. A framework's server has them
+loaded before it starts, through `NODE_OPTIONS` (`--import`, from Node 18.18 and 20.6) and `BUN_OPTIONS`, after any
+options the app sets itself. A server Vercel leaves `api/` to (a plain `server.js`, Remix, React Router) keeps it,
+and so does an app with a Procfile, with `api/` named on the deploy as not run.
 
 ### Procfiles and Dockerfiles
 
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,
 the deploy goes live only when it listens there, and the router passes it every request its files do not
-answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. A
-process that crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
+answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. It runs
+once for each deployment, where it is first built: a server that builds the deployment again (a move, a rollback)
+does not run it, so a file it writes beside the app is not there; write files in the build command. A process that
+crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
 crashing; a minute up and it is forgiven. Each process runs in a container of its own (runc, decision 0047): it sees the system's
 programs, its language runtime and its own build, read-only but for the build, and nothing else of the server (not
 the agent's token, not another app), as `nobody` or the build's owner, held to its memory (512 MB in production,
@@ -485,9 +529,15 @@ and given to builds and apps (decision 0006):
 ```sh
 weft env set hello DATABASE_URL postgres://...     # or pipe the value in, out of shell history
 weft env set hello DATABASE_URL x --dry-run        # what it would replace and deploy again; nothing changes
+weft env set hello SIGNING_KEY "-----BEGIN ..."    # a value may start with a dash; no error prints it back
+weft env set hello DATABASE_URL "" --environment production --only   # keep production's value, remove previews'
 weft env list hello                                # names and environments, never values
-weft env pull hello --environment preview > .env
+weft env pull hello --environment preview > .env   # for Next.js, Vite or a shell to read
 ```
+
+With an empty value, each environment named keeps the value it has, and one that has none takes the other's (a token held
+to previews is refused production's). `--only` takes the variable away from the environment not named, as unticking it
+in the dashboard's Edit does.
 
 A deploy keeps the values it was built with, so `env set` and `env unset` deploy again what each environment they
 touch runs, at the same commit (decision 0109): production, and the preview of each branch deployed in the last 14
@@ -532,7 +582,8 @@ stands as a visitor finds it (decision 0098): waiting for its record, pointing s
 here with its certificate not served yet, live, or through Cloudflare (see [Firewall and rate limits](#firewall-and-rate-limits)). The control plane asks DNS as a visitor's machine does (the first
 nameserver in `/etc/resolv.conf`, or `WEFT_DOMAIN_RESOLVER`, such as `1.1.1.1:53`), then asks HTTPS of production's
 own address with the domain's name (port 443, or `WEFT_DOMAIN_HTTPS_PORT`), never of an address the domain's owner
-chose. A domain belongs to one project, and the platform's own domains are never a project's to claim.
+chose. A domain belongs to one project, and the platform's own domains are never a project's to claim. A project has a
+hundred at most.
 
 A domain one of your team's projects has is moved by removing it there first. When a project of another team has
 added your domain, adding it is refused with the record that proves it is yours: TXT at `_weft.<domain>`, holding
@@ -542,7 +593,9 @@ domain again: it moves to your project, and the team it left reads in its activi
 
 An installed server's router serves HTTPS on port 443 (`WEFT_ROUTER_TLS_LISTEN`) with certificates it gets
 itself from Let's Encrypt, answering the HTTP-01 challenge on port 80, for every host whose build it has; it
-renews them 30 days before they run out, and sends plain HTTP to HTTPS once a host has one (decision 0018). Every
+renews them 30 days before they run out, and sends plain HTTP to HTTPS once a host has one (decision 0018). A domain
+whose DNS still leads to another server is asked for within half a minute of it leading here, and once an hour until then
+(decision 0210); `weft servers diagnose` says what each host waits for. Every
 answer over HTTPS tells the browser to come back to that name over HTTPS alone for two years,
 `Strict-Transport-Security: max-age=63072000`, as Vercel does, unless the deploy's `headers` or the app set the header
 themselves: that is how a project adds `includeSubDomains; preload`, or `max-age=0` to have browsers forget it
@@ -562,17 +615,24 @@ is sent to sign in, and the router lets in the team's members (decision 0014): i
 from a grant the control plane signed for that preview and that browser, and the members in its latest routing
 table, so removing a member closes their previews within seconds. CI and coding agents open previews with a
 bypass token (decision 0009): `weft bypass create hello` prints one, once; send it in the
-`x-weft-protection-bypass` header. Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS.
+`x-weft-protection-bypass` header of requests to the preview, and nowhere else. For a browser, send it once with
+`x-weft-set-bypass-cookie: true` and open pages with the cookie that comes back (Playwright: one
+`context.request.get` with both headers); never set it in Playwright's `extraHTTPHeaders`, which send it to every
+host a page loads from. A project has a hundred at most: a script that makes one for each run revokes it at its end
+(`weft bypass revoke`). Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS: a control plane reached over HTTPS
+signs nobody in to a preview served over plain HTTP, except on `localhost` and names under it.
 
 Each project says who else may open its previews (decision 0019): `weft access allow shop org:acme` (or
 `team:acme/design`, `user:octocat`), `weft access deny shop team-members`, and `weft access protect-production
-shop on` to ask for sign-in on production and its custom domains too. `weft access show shop` shows the policy;
+shop on` to ask for sign-in on production and its custom domains too. `user:octocat` is the GitHub account that first
+signs in under that login, so nobody who takes the login later is let in. `weft access show shop` shows the policy;
 routers check it on every request. For a reviewer without GitHub, `weft access allow shop share-links` and then
 `weft share shop --branch feature/login --days 3` prints a link to that preview that stops working when it runs
 out; denying `share-links` stops every link at once (decision 0020). `weft share` names the new link's id;
 `weft share-links list shop` shows each link that has not run out (its branch, who made it, until when, and who
 revoked it), the project's logs name the link each visitor came in by, and `weft share-links revoke shop shl_…` stops
-that one alone, within seconds, in browsers that already opened it too (decision 0186). In the dashboard, Manage
+that one alone, within seconds, in browsers that already opened it too (decision 0186). What they have open is closed
+with it: a WebSocket, a stream of events, or any answer still arriving that gave no length. In the dashboard, Manage
 beside Share links on the project's Access tab lists the same links, revokes one once its id is typed, and makes new
 ones.
 
@@ -581,10 +641,21 @@ The app is told who opened it (decision 0059). A request the router let in by Gi
 EdDSA by a key of the server's own; every app process is given its public half as a JWK in `WEFT_IDENTITY_KEY`, so
 with `jose`: `jwtVerify(header, await importJWK(JSON.parse(process.env.WEFT_IDENTITY_KEY)), { issuer: "weft",
 audience: host })`. A share link, a bypass token or a production that asks nobody names nobody, and the header a
-visitor sends is dropped on every request, so the one an app reads is its server's or none. Who was let in and who
-was not is in the project's logs from the process `access`, a line a minute for each person or credential and address
-(`allowed octocat (GitHub) from 203.0.113.9 at feature-login--shop.preview.weft.sh: 14 requests`), and never a path:
-`weft logs shop`, its MCP tool and the dashboard show them with the app's own lines.
+visitor sends is dropped on every request, so the one an app reads is its server's or none. In a build that leaves
+`.vercel/output`, its functions are told, its middleware is not, and a prerendered page, kept for everyone, only
+where its `allowHeader` lists `x-weft-identity`. Who was let in and who was not is in the project's logs from the
+process `access`, a line a minute for each person or credential and address (`allowed octocat (GitHub) from
+203.0.113.9 at feature-login--shop.preview.weft.sh: 14 requests`), and never a path: `weft logs shop`, its MCP tool
+and the dashboard show them with the app's own lines.
+
+What else a request says of its visitor is the router's word too. The address that asked is in `x-forwarded-for`,
+`x-real-ip` and `x-vercel-forwarded-for`, the host, scheme and port in `x-forwarded-host`, `x-forwarded-proto` and
+`x-forwarded-port`, each in place of whatever the visitor wrote there. Headers only a platform or a proxy would say
+reach your app from nobody else: Vercel's (`x-vercel-ip-country` and the rest, which Weft does not set, as it does not
+know where an address is), Next.js's own `x-middleware-*`, `forwarded`, any other `x-forwarded-*` unless a proxy the
+server trusts sent it (`WEFT_TRUSTED_PROXIES`), and Cloudflare's `cf-*` unless Cloudflare did. Nor does a build's route
+or middleware ever see a bypass token, a share link or a visitor's sign-in. A connection switches to a WebSocket and to
+no other protocol, and a request that names no host, or two, is refused with a 400.
 
 ## Freezing idle apps
 
@@ -622,13 +693,15 @@ kept with its deployment, the newest 2,000 lines of each of a project's 50 newes
 the dashboard, which follows a build while it runs.
 
 The control plane keeps a project's newest 5,000 lines and each build's 2,000; its servers keep all of them, 14 days
-and 256 MB a project on each (decision 0085). `weft logs shop --whole` reads every line from each server that routes
-one of the project's apps, through a link the control plane signs for five minutes, and prints them merged by time,
-so `| grep` works as on one machine; `--json` prints the links, MCP's `get_whole_log` gives them to agents, and the
-dashboard's Logs tab opens them in a tab of their own. Each server's router answers its own part, at
-`/.weft/logs?grant=…` on a host it routes, to that link alone. Where a server's names do not resolve to it yet,
-`WEFT_LINKS_VIA=http://203.0.113.9:8080` has the CLI read each link through that address, with the link's host as
-its `Host`.
+and 256 MB a project on each (decision 0085). Lines an app prints faster than they are sent, or while the control
+plane is away, wait on the server, 256 MB of them for each process: past that the oldest go, and a line in the log
+says how much. `weft logs shop --whole` reads every line from each server that routes one of the project's apps,
+through a link the control plane signs for five minutes, and prints them merged by time, so `| grep` works as on one
+machine; what waits its turn is kept in your machine's temporary folder until the command ends; `--json` prints the
+links, MCP's `get_whole_log` gives them to agents, and the dashboard's Logs tab opens them in a tab of their own. Each
+server's router answers its own part, at `/.weft/logs?grant=…` on a host it routes, to that link alone. Where a
+server's names do not resolve to it yet, `WEFT_LINKS_VIA=http://203.0.113.9:8080` has the CLI read each link through
+that address, with the link's host as its `Host`.
 
 What each app did is counted by the minute where it runs (decision 0054): the router counts every request by how
 it was answered, how long the answer took and the bytes it sent, the agent adds the CPU and memory the app's
@@ -654,7 +727,8 @@ plane that shares a machine or a private network with its servers sends every ch
 
 Alerts reach a team by email once the control plane has an SMTP relay ([self-hosting](self-hosting.md#alerts-by-email)):
 `weft alerts add ops@example.com`, or the Team page's Alerts tab, and the address is used once someone presses Confirm in
-the mail sent there. Without a relay, alerts are in the activity log (`weft activity`).
+the mail sent there (named again, it is mailed another every ten minutes at most, and four a day). Without a relay,
+alerts are in the activity log (`weft activity`).
 
 ## Commands, crons, jobs and files
 
@@ -721,10 +795,13 @@ outside Weft with a person's or an agent's token.
 ## Images
 
 A `vercel.json` with `images` gets Vercel's image optimisation from the router (decision 0022):
-`/_vercel/image?url=/photo.png&w=640&q=75` answers the deployment's own image resized to one of its `sizes`, in
-WebP for browsers that take it, kept so each is made once. Images from the hosts its `remotePatterns` or
-`domains` allow are fetched once per deploy and optimised the same way, never from a private or local address
-whatever the patterns say (decision 0026).
+`/_vercel/image?url=/photo.png&w=640&q=75` answers the deployment's own image resized to one of its `sizes`, in WebP
+for browsers that take it, kept so each is made once. An image your redirects or middleware keep from a visitor is
+kept from them here too. Images from the hosts its `remotePatterns` or `domains` allow are fetched once per deploy
+and optimised the same way, never from a private or local address whatever the patterns say (decision 0026).
+A server makes a few images at a time, so a rush of them never takes its apps' processors or memory: past ten
+seconds' wait, your own image is sent as large as it is, and one from another host is answered `503` for the browser
+to ask again. It keeps a gigabyte of them, the oldest let go first.
 
 ## Firewall and rate limits
 
@@ -735,6 +812,10 @@ remove shop <range>` takes a rule away and `weft firewall show shop` shows them.
 over the limit 429 with `Retry-After`, before sign-in, routes or a wake. The visitor is the connection's address;
 a router behind a proxy names it with `WEFT_TRUSTED_PROXIES=10.0.0.0/8` (ranges, comma-separated) to read the
 proxy's `X-Forwarded-For`. The server's own crons pass with a key the agent keeps beside the builds.
+
+One address may also hold 8,192 connections to a server open at once, a WebSocket among them, so nobody uses up what
+every visitor needs; the next is closed (decision 0204). A proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare and the team's
+other servers are not held to it.
 
 Behind Cloudflare's proxy, `weft firewall cloudflare shop on` serves the project's custom domains to Cloudflare's
 addresses alone (anyone else gets 403) and believes Cloudflare's `CF-Connecting-IP` about who each visitor is, so the
@@ -801,7 +882,9 @@ weft storage show                                       # the place and the key'
 ```
 
 Each server then keeps every build it makes in the bucket, and a server that lacks one (a new disk, an app moved
-to it) takes it from there instead of building again; variables stay with the control plane. The apps' image and page
+to it) takes it from there instead of building again; variables stay with the control plane. A server runs, or builds
+from, only what the control plane sealed for the app's own servers: anything else it finds there it leaves, says so in
+the deployment's log, and builds the commit again. The apps' image and page
 caches go there too, once a minute (the router's optimised images, and Next.js's optimised images, fetch cache and the
 pages it renders again), and come back with the build, so an image is made once and a page rendered again before a
 move is the page served after it (decision 0106). A control plane checks
@@ -818,11 +901,12 @@ it answering again.
 
 A browser signed in with GitHub uses the API with its session, as the dashboard does (decision 0042): a member's
 session acts for their team, a change it asks for must come from the control plane's own pages (another site's
-is refused with 403), and `POST /v1/auth/sign-out` ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
+is refused with 403), it is not given variables' values (`weft env pull` reads them, with a token), and
+`POST /v1/auth/sign-out` ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
 dashboard's built files (`pnpm --dir web/dashboard build` makes `web/dashboard/out`) and the control plane serves
 them at every path the API does not answer: a member signs in with GitHub and sees and makes their team's
 projects, through the same operations as the CLI and MCP. Someone signed in but on no team is told who can add
-them.
+them, or, where sign-up is open and a team has asked them, asked whether to join it.
 
 A coding agent gets a token of its own, which reaches one project, its previews only unless you say production
 too, for 30 days unless you say otherwise (decision 0030): `weft tokens create --name claude --project shop`
@@ -830,7 +914,7 @@ prints it once (`--reach production`, `--days 7`). With it the agent can deploy 
 variables and make preview bypass tokens; deploying the production branch, rolling back or touching another
 project is refused with exit code 4. `weft tokens list` shows what each token reaches and until when, `weft
 tokens revoke <id>` stops one at once, and `weft activity` names the agent token behind every change, and behind
-every request refused, with why (once a minute for each token and operation; decision 0190).
+every request refused, with why (once a minute for each token and operation, five in all; decision 0190).
 
 Any write can be sent again safely with an idempotency key (decision 0031): `weft deploy shop --idempotency-key
 deploy-42` run twice deploys once and answers the same both times; MCP tools take `idempotency_key`, and the API
@@ -840,9 +924,26 @@ Coding agents get the same operations as MCP tools, two ways (decision 0161). Th
 `/v1/mcp`: `claude mcp add --transport http weft https://<control plane>/v1/mcp` in Claude Code, or the same address in
 any MCP client that speaks HTTP. The first time it connects, the client opens your browser on the control plane, you
 sign in with GitHub if you have not, and a page asks whether that program, by the name it gave and the port on your
-computer it listens on, may act as you. Allow it and the client is handed a token of its own for 90 days, listed with
-your other tokens, which stops working the moment you leave the team. A client that cannot sign in (CI, an agent given
-an agent token) sends `Authorization: Bearer <token>` instead. Or run `weft mcp` as a stdio MCP server, with
+computer it listens on, may be let in, and to do what: read every project, read those you tick, or do everything you
+can. Allow it and the client is handed a token of its own for 90 days, listed with your other tokens by the client's
+name and what it may do, which stops working the moment you leave the team or revoke it; `weft activity` says when you
+let it in, and names it beside you in every change it makes. For an agent that deploys one project, make an agent token
+(`weft tokens create`) and have the client send it instead, as a client that cannot sign in does (CI, say):
+`Authorization: Bearer <token>`.
+
+Claude on the web connects the same way (decision 0241): add a custom connector with the address
+`https://mcp.weft.sh/v1/mcp`, or your own control plane's `/v1/mcp` over HTTPS. The page then says that claude.ai asks,
+and has reading chosen already. A client that reads sees your projects, deployments, build logs, logs, metrics and uptime.
+It is offered no tool that changes anything, is refused every other call, and is never shown a variable, not even its name.
+
+A client that speaks MCP's newest revision (2026-07-28) gets more at the same address (decision 0238). Where it can put
+a question to you, it asks before a call that cannot be taken back, such as deleting a project, and shows what the call
+was given. A secret the call leaves out, a variable's value for one, is asked for on the dashboard and not in the chat.
+`deploy` and `run_command` can answer with a task the client asks after while the build or the command goes on, and a
+chat that shows MCP Apps can show your deployments and your servers. The questions are a help to you and hold no agent
+back, as its client answers them in your name: what an agent may do is its token's.
+
+Or run `weft mcp` as a stdio MCP server, with
 `WEFT_API_URL` and `WEFT_TOKEN` in its environment, for a client that starts commands. The agent skill in
 `skills/weft/SKILL.md` (copy the folder into `.claude/skills/` in a project, or `~/.claude/skills/`) teaches
 an agent the loop: deploy a branch, wait for it, read why it failed, fix, redeploy, and test the preview with

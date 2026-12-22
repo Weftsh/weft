@@ -1,0 +1,36 @@
+//! What another control plane commits between two reads of the stores one after the other: a test says it, and it
+//! happens once, right after the next read of where apps are placed or spread.
+
+use std::fmt;
+use std::sync::Mutex;
+
+use crate::lock;
+use crate::servers::MemoryServers;
+
+type Change = Box<dyn FnOnce(&MemoryServers) + Send>;
+
+#[derive(Default)]
+pub(crate) struct Between(Mutex<Option<Change>>);
+
+impl fmt::Debug for Between {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if lock(&self.0).is_some() { "Between(waiting)" } else { "Between(nothing)" })
+    }
+}
+
+impl MemoryServers {
+    /// Has `change` happen right after the next read of placements or spreads, before that read's caller makes
+    /// another.
+    pub fn after_the_next_read(&self, change: impl FnOnce(&Self) + Send + 'static) {
+        *lock(&self.10.0) = Some(Box::new(change));
+    }
+
+    /// `read`, once whatever a test has happen after it has happened.
+    pub(crate) fn then_changed<T>(&self, read: T) -> T {
+        let change = lock(&self.10.0).take();
+        if let Some(change) = change {
+            change(self);
+        }
+        read
+    }
+}

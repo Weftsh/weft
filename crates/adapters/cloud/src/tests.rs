@@ -13,6 +13,9 @@ use weft_testkit::compute_provider::Account;
 
 use super::*;
 
+#[path = "tests_pages.rs"]
+mod pages;
+
 #[path = "tests_prices.rs"]
 mod prices;
 
@@ -131,7 +134,7 @@ mod on_digitalocean {
             let (account, servers) = stand_in(make()).await;
             let left = account.create(1, "").await;
             let address = account.create_address().await;
-            account.provider.route_address(&account.token, &address.id, &left.id).await.unwrap();
+            account.provider.route_address(&account.token, &address.id, left.id.as_str()).await.unwrap();
             let untold = NewMachine {
                 name: "x",
                 region: "fra1",
@@ -277,4 +280,26 @@ mod on_vultr {
             assert!(regions("none").await.unwrap().is_empty());
         });
     }
+}
+
+/// Weft finds an address whose answer was lost by its name, and takes none of an account's for its own where the provider
+/// names none (`CloudKind::names_addresses`).
+#[test]
+fn every_provider_but_digitalocean_says_what_an_address_was_named() {
+    async fn named(provider: impl ComputeProvider) -> (Option<String>, Option<String>) {
+        let made = provider.create_address("provider-token", "fra1", "weft-edge-1").await.unwrap();
+        (provider.addresses("provider-token").await.unwrap().remove(0).label, made.label)
+    }
+    run(async {
+        let name = Some("weft-edge-1".to_owned());
+        let servers = Servers::default;
+        let hetzner = Hetzner::at(&serve(addresses::hetzner(servers())).await);
+        assert_eq!(named(hetzner).await, (name.clone(), name.clone()));
+        let vultr = Vultr::at(&serve(addresses::vultr(servers())).await);
+        assert_eq!(named(vultr).await, (name.clone(), name));
+        let digitalocean = DigitalOcean::at(&serve(addresses::digitalocean(servers())).await);
+        assert_eq!(named(digitalocean).await, (None, None));
+        let naming = weft_domain::CloudKind::ALL.iter().filter(|kind| kind.names_addresses()).count();
+        assert_eq!(naming, 2);
+    });
 }

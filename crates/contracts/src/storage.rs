@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// `storage.connect`'s input. The secret is read from `AWS_SECRET_ACCESS_KEY` by the CLI, never from a flag.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ConnectStorage {
     pub endpoint: String,
     pub region: String,
@@ -71,6 +72,10 @@ pub struct StoragePolicy {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AgentStorage {
     pub bucket: Option<AgentBucket>,
+    /// The public keys (`ed25519:<hex>`) whose seals count (`seals`, decision 0227): this control plane's, and,
+    /// while its secret key changes, the one before or after it. None from a control plane that seals nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -86,7 +91,10 @@ pub struct AgentBucket {
 impl std::fmt::Debug for AgentStorage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let bucket = self.bucket.as_ref().map(|b| (&b.endpoint, &b.bucket, &b.prefix));
-        f.debug_struct("AgentStorage").field("bucket", &bucket).finish_non_exhaustive()
+        f.debug_struct("AgentStorage")
+            .field("bucket", &bucket)
+            .field("keys", &self.keys)
+            .finish_non_exhaustive()
     }
 }
 

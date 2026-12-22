@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use weft_domain::reputation::Threat;
-use weft_ports::{ReputationError, UrlReputation};
+use weft_ports::{MOST_ANSWER, ReputationError, UrlReputation, text_at_most};
 
 /// Google's own Web Risk API.
 pub const API: &str = "https://webrisk.googleapis.com";
@@ -68,7 +68,8 @@ impl Inner {
         // ureq's own error names the host it could not reach, never a header.
         let mut response = sent.map_err(|e| ReputationError::Unavailable(e.to_string()))?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER)
+            .map_err(|e| ReputationError::Unavailable(e.to_string()))?;
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         match status {
             200..=299 => Ok(threats(&body)),

@@ -26,6 +26,12 @@ GitHub again?
 - **A grant runs out when its session's reading does**: its expiry is `refresh_by()`, not the end of the session.
   The router still decides every request alone, from the grant, with no call out; when the grant runs out it sends
   the browser to `/v1/auth/preview` as it always has, and that is the refresh.
+- **What is open when a grant runs out stays open** (added 21 December 2026). A WebSocket, or an answer that does not
+  say its length, a stream of events among them (decision 0186), is judged again as the routing table changes, by the
+  policy and members as they are then and the grant as it was when it let the request in: a grant is renewed only by a
+  page load, so closing at its hour would cut a page that sits open. So someone removed from a GitHub organisation
+  keeps what they have open until they close it; someone removed from the Weft team, or turned away by a changed
+  policy, is cut off within seconds.
 - **The control-plane session keeps its 12 hours** for the dashboard, the CLI's browser sign-in and the API, where
   what counts is membership of the Weft team, checked on every request. Only what is read from GitHub expires
   hourly.

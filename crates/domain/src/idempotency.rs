@@ -3,8 +3,46 @@
 
 use std::time::Duration;
 
+use crate::{Caller, TeamId};
+
 /// How long a key's answer is kept: a retry within this replays it, one after runs as a new request.
 pub const KEY_KEPT_FOR: Duration = Duration::from_secs(24 * 3600);
+
+/// Whose idempotency keys a request's are: one caller's, on one team. It is made from both, so neither is left out: a
+/// person on two teams is one caller, whose key on one says nothing of a request for the other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdempotencyScope(String);
+
+impl IdempotencyScope {
+    pub fn of(team: &TeamId, caller: &Caller) -> Self {
+        Self(match caller {
+            Caller::Member(_) => format!("{team}/{}", caller.identity()),
+            // One team's alone already: the operator's, a token's, or an app's, which names its team.
+            Caller::Operator | Caller::Agent { .. } | Caller::Reader { .. } | Caller::App(_) => {
+                caller.identity()
+            }
+        })
+    }
+
+    /// The codes an MCP client signs in with (decision 0161), each used once whoever sends it.
+    pub fn used_codes() -> Self {
+        Self("oauth-code".to_owned())
+    }
+
+    /// The codes `weft login` signs in with (decision 0013), used once in the same way.
+    pub fn used_cli_codes() -> Self {
+        Self("cli-code".to_owned())
+    }
+
+    /// What a person said yes to of an MCP client's (decision 0238), each yes used once in the same way.
+    pub fn used_confirms() -> Self {
+        Self("mcp-yes".to_owned())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 /// Why a key was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -23,6 +61,20 @@ pub fn check_idempotency_key(key: &str) -> Result<(), IdempotencyKeyError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_person_s_keys_on_two_teams_are_kept_apart_as_two_people_s_are() {
+        let member = |login| Caller::Member(crate::GitHubLogin::parse(login).unwrap());
+        let of = |team, caller: &Caller| IdempotencyScope::of(&TeamId::parse(team).unwrap(), caller);
+        let (ada, bob) = (member("ada"), member("bob"));
+        assert_eq!(of("team_a", &ada), of("team_a", &ada));
+        assert_ne!(of("team_a", &ada), of("team_b", &ada));
+        assert_ne!(of("team_a", &ada), of("team_a", &bob));
+        assert_ne!(of("team_a", &ada), of("team_a", &Caller::Operator));
+        assert_ne!(IdempotencyScope::used_codes(), IdempotencyScope::used_cli_codes());
+        assert_ne!(IdempotencyScope::used_codes(), IdempotencyScope::used_confirms());
+        assert_ne!(IdempotencyScope::used_cli_codes(), IdempotencyScope::used_confirms());
+    }
 
     #[test]
     fn takes_a_uuid_and_refuses_what_a_header_could_not_carry_whole() {

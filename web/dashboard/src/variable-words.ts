@@ -14,7 +14,13 @@ function listed(items: readonly string[]): string {
 
 /** What setting a variable did: where it applies, and what was deployed again so it takes effect, or why not. */
 export function afterSet(changed: EnvChanged): string {
-  const where = listed(changed.environments.map((environment) => PLACES[environment] ?? environment));
+  const places = (environments: readonly string[]) =>
+    listed(environments.map((environment) => PLACES[environment] ?? environment));
+  const where = places(changed.environments);
+  const gone = changed.removed_from ?? [];
+  if (gone.length === 0 && changed.unchanged?.length === changed.environments.length) {
+    return `${changed.name} is as it was: it keeps its value for ${where}.`;
+  }
   const again = (changed.redeploys ?? []).map((redeploy) =>
     redeploy.environment === "production" ? "production" : `the preview of ${redeploy.branch}`,
   );
@@ -25,7 +31,8 @@ export function afterSet(changed: EnvChanged): string {
       : kept.length > 0
         ? undefined
         : "It applies from the next deploy.";
-  return [`Set ${changed.name} for ${where}.`, then, ...kept].filter((part) => part !== undefined).join(" ");
+  const removed = gone.length > 0 ? ` and removed it from ${places(gone)}` : "";
+  return [`Set ${changed.name} for ${where}${removed}.`, then, ...kept].filter((part) => part !== undefined).join(" ");
 }
 
 /** Where a variable applies, in one phrase: both is the usual case, and "only" marks the exception. */

@@ -8,12 +8,12 @@ use weft_adapter_postgres::PgStores;
 use weft_application::Autoscaling;
 use weft_ports::AppKeyStore;
 use weft_ports::{
-    AbuseStore, AccountStore, ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore,
-    BillingStore, BypassStore, ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore,
-    DomainStore, EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, JobQueue,
-    KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
-    ProjectStore, ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
-    SpreadStore, StorageStore, UploadStore, UptimeStore,
+    ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore, BypassStore,
+    ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore, EnvStore,
+    HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions,
+    KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore, ProjectStore,
+    ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
+    StorageStore, TellsOfServers, TellsOfTakedowns, TellsOfUptime, UploadStore, WebhookStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
@@ -28,12 +28,13 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
         + SealedValues
         + KeyedServers
         + InstallKeyStore
+        + TellsOfServers<Self::Activity>
         + 'static;
     type Env: EnvStore + SealedValues + 'static;
     type Logs: LogStore + 'static;
     type Domains: DomainStore + 'static;
     type Bypass: BypassStore + 'static;
-    type Accounts: AccountStore + 'static;
+    type Accounts: InvitationStore + 'static;
     type Clouds: CloudStore + SealedValues + 'static;
     type Activity: ActivityStore + AlertStore + 'static;
     type Idempotency: IdempotencyStore + SealedValues + 'static;
@@ -42,7 +43,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     /// What each app did by the minute (decision 0054).
     type Metrics: MetricStore + 'static;
     /// Each production's uptime checks, standing and outages (decision 0055).
-    type Uptime: UptimeStore + 'static;
+    type Uptime: TellsOfUptime<Self::Activity> + 'static;
     /// Each project's background jobs and their deliveries (decision 0057).
     type BackgroundJobs: BackgroundJobStore + 'static;
     /// The agent rollout every control plane on the store shares (decision 0069).
@@ -54,7 +55,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     /// Each team's daily allowance of projects and servers (decision 0088).
     type Allowances: AllowanceStore + 'static;
     /// Reports of abuse and the projects taken down (decision 0089).
-    type Abuse: AbuseStore + 'static;
+    type Abuse: TellsOfTakedowns<Self::Activity> + 'static;
     /// Folders uploaded to deploy (decision 0096).
     type Uploads: UploadStore + 'static;
     /// What each server last said of the apps it serves (decision 0097).
@@ -62,7 +63,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     /// Each team's private networks (decision 0167).
     type Networks: NetworkStore + 'static;
     /// Marketplace services and BYO-S3 backups (decision 0214).
-    type Marketplace: MarketplaceStore + 'static;
+    type Marketplace: MarketplaceStore + SealedValues + 'static;
     /// A record of each share link made, and who revoked one (decision 0186).
     type ShareLinks: ShareLinkStore + 'static;
     /// How many times each project's production key was rotated, and what each revision was given (decision 0187).
@@ -71,6 +72,8 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     type Referrals: ReferralStore + 'static;
     /// Server Hygiene & Patch Status reports (decision 0212).
     type Hygiene: HygieneStore + 'static;
+    /// Outbound Standard Webhooks (decision 0209).
+    type Webhooks: WebhookStore + SealedValues + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -107,6 +110,7 @@ impl Stores for InMemory {
     type AppKeys = weft_adapter_fakes::MemoryAppKeys;
     type Referrals = weft_adapter_fakes::MemoryReferrals;
     type Hygiene = weft_adapter_fakes::MemoryHygiene;
+    type Webhooks = weft_adapter_fakes::MemoryWebhooks;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -144,6 +148,7 @@ impl Stores for Postgres {
     type AppKeys = PgStores;
     type Referrals = PgStores;
     type Hygiene = PgStores;
+    type Webhooks = PgStores;
 }
 
 /// The autoscaler over this control plane's stores.
@@ -215,4 +220,5 @@ pub type StoreSet<S> = (
     <S as Stores>::AppKeys,
     <S as Stores>::Referrals,
     <S as Stores>::Hygiene,
+    <S as Stores>::Webhooks,
 );

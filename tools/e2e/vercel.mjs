@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A Vercel stand-in for the dashboard's browser tests and the flows in docs/e2e.md: the three calls Weft makes to
 // Vercel's REST API when importing a project (the project, its variables decrypted, its domains). Every token sees
-// the same two projects, by name or id; a token that starts with `bad` is refused, as Vercel refuses one it does not
+// the same two projects, by name or id; a token that starts with `bad-` is refused, as Vercel refuses one it does not
 // know, with 403. `storefront` is linked to `acme/shop` and has a bit of everything an import meets: a setting made
 // in Vercel's dashboard, variables for production and previews, one kept sensitive, one for development only, a
 // `.vercel.app` address, a custom domain and a domain for one branch. `loose` is linked to no repository. Never for
@@ -42,7 +42,7 @@ const refuse = (res, status, code, message) => send(res, status, { error: { code
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://stand-in");
   const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
-  if (!token || token.startsWith("bad")) return refuse(res, 403, "forbidden", "Not authorized");
+  if (!token || token.startsWith("bad-")) return refuse(res, 403, "forbidden", "Not authorized");
   const call = url.pathname.match(/^\/v(9|10)\/projects\/([^/]+)(\/env|\/domains)?$/);
   if (req.method !== "GET" || !call) return refuse(res, 404, "not_found", "Not found");
   const [, version, id, part] = call;

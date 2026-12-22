@@ -11,14 +11,14 @@ use axum::extract::Request;
 use axum::http::HeaderValue;
 use axum::response::Response;
 use weft_adapter_crypto::ed25519_spki;
+use weft_contracts::LOCAL_KEY_HEADER;
 
 use crate::crossing::Hopped;
 use crate::firewall::Visitor;
 use crate::forward::Sender;
-use crate::hop::{HOP_CALLER, HOP_PROTO, HOP_VISITOR};
 use crate::https::Secure;
+use crate::names::{HOP_CALLER, HOP_PROTO, HOP_VISITOR};
 use crate::peers;
-use crate::proxy::Via;
 use crate::state::RouterState;
 
 /// A connection to another of the team's routers, for visitors' requests.
@@ -48,9 +48,10 @@ pub(crate) async fn connect(
 }
 
 /// `request` for `host` sent on `connected` whole, with who sent it: in `HOP_VISITOR` and `HOP_PROTO` over the
-/// channel. Whatever the visitor wrote in those, or as a caller, is taken off first.
+/// channel. Whatever the visitor wrote in those, or as a caller, is taken off first; and a server's own key, which only
+/// that server's router reads, goes nowhere else.
 pub(crate) async fn send_on(connected: Connected, host: &str, mut request: Request) -> Response {
-    for name in [HOP_VISITOR, HOP_PROTO, HOP_CALLER] {
+    for name in [HOP_VISITOR, HOP_PROTO, HOP_CALLER, LOCAL_KEY_HEADER] {
         request.headers_mut().remove(name);
     }
     if connected.channel {
@@ -62,7 +63,7 @@ pub(crate) async fn send_on(connected: Connected, host: &str, mut request: Reque
         let proto = HeaderValue::from_static(if secure { "https" } else { "http" });
         request.headers_mut().insert(HOP_PROTO, proto);
     }
-    crate::moving::send_on(Via::Router(connected.sender), host, request).await
+    crate::moving::send_on(connected.sender, host, request).await
 }
 
 /// A visitor's request another of the team's routers sent over the channel, as this router takes it.

@@ -106,3 +106,5 @@ Feature: weft.sh: what every page of the marketing site promises
     And the page says "What Weft does not claim"
     And the page says "0-day protection"
     And the page says "POST /v1/agent/hygiene"
+    And its sample of a server's hygiene is one the API could answer
+    And its terminal prints the line "weft servers list" prints of that sample

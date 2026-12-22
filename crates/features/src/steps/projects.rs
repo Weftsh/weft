@@ -7,7 +7,7 @@ use weft_adapter_fakes::{
     MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
 use weft_contracts::OPERATIONS;
-use weft_control_plane::{AppState, Config, InMemory};
+use weft_control_plane::{AppState, Config, InMemory, StoreSet};
 
 use crate::world::{AGENT_TOKEN, Outcome, TOKEN, WEBHOOK_SECRET, Weft};
 
@@ -26,13 +26,60 @@ async fn the_control_plane_is_open_to_sign_up(world: &mut Weft) {
     start_control_plane(world, true, true).await;
 }
 
-fn memory_stores() -> weft_control_plane::StoreSet<InMemory> {
+pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool) {
+    let listener = super::down::listener();
+    let address = listener.local_addr().unwrap();
+    let mut config = config(address, open_sign_up);
+    config.abuse = world.abuse;
+    if let Some(release) = &world.release {
+        config.release_version.clone_from(release);
+        let published = super::taking::Published::new();
+        config.releases_url = published.url();
+        world.published = Some(published);
+    }
+    let clock = std::sync::Arc::new(ManualClock::at(1_000));
+    world.clock = Some(std::sync::Arc::clone(&clock));
+    // The real HMAC, so the scenarios sign deliveries exactly as GitHub does.
+    let mut state = AppState::<InMemory>::new(
+        in_memory_stores(),
+        SequentialIds::default(),
+        clock,
+        TestSealer::default(),
+        &config,
+    )
+    .with_github_webhook(weft_adapter_crypto::HmacSha256::new(WEBHOOK_SECRET));
+    let vercel = std::sync::Arc::new(weft_adapter_fakes::FakeHost::default());
+    world.vercel = Some(std::sync::Arc::clone(&vercel));
+    state = state.with_importer(vercel);
+    // Pull requests on a GitHub in memory, which the scenarios open and read the comments of: commented with the
+    // operator's token, or, with Weft's GitHub App, with its installations' tokens alone (decision 0092).
+    let pull_requests = std::sync::Arc::new(weft_adapter_fakes::FakePullRequests::default());
+    world.pull_requests = Some(std::sync::Arc::clone(&pull_requests));
+    if world.github_app.is_none() {
+        state = state.with_pull_requests(pull_requests);
+    }
+    state = with_clouds_and_shell(world, state);
+    if sign_in {
+        let github = std::sync::Arc::new(weft_adapter_fakes::FakeGitHub::default());
+        world.github = Some(std::sync::Arc::clone(&github));
+        state = state.with_github(github);
+    }
+    let state = with_hosted_parts(world, state);
+    world.serving = Some(super::down::serve(listener, state.clone()));
+    world.api = Some(format!("http://{address}"));
+    world.control_plane = Some(Box::new(state));
+}
+
+/// Every in-memory store the features control plane holds, including outbound webhooks (decision 0209).
+fn in_memory_stores() -> StoreSet<InMemory> {
+    let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
+    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env);
     (
-        MemoryProjects::default(),
+        projects,
         MemoryDeployments::default(),
         MemoryJobs::default(),
         MemoryServers::default(),
-        MemoryEnv::default(),
+        env,
         MemoryLogs::default(),
         MemoryDomains::default(),
         MemoryBypass::default(),
@@ -52,69 +99,24 @@ fn memory_stores() -> weft_control_plane::StoreSet<InMemory> {
         weft_adapter_fakes::MemoryUploads::default(),
         weft_adapter_fakes::MemoryAppStates::default(),
         weft_adapter_fakes::MemoryNetworks::default(),
-        weft_adapter_fakes::MemoryMarketplace::default(),
+        marketplace,
         weft_adapter_fakes::MemoryShareLinks::default(),
         weft_adapter_fakes::MemoryAppKeys::default(),
         weft_adapter_fakes::MemoryReferrals::default(),
         weft_adapter_fakes::MemoryHygiene::default(),
+        weft_adapter_fakes::MemoryWebhooks::default(),
     )
 }
 
-pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool) {
-    let listener = super::down::listener();
-    let address = listener.local_addr().unwrap();
-    let mut config = config(address, open_sign_up);
-    config.abuse = world.abuse;
-    if let Some(release) = &world.release {
-        config.release_version.clone_from(release);
-        let published = super::taking::Published::new();
-        config.releases_url = published.url();
-        world.published = Some(published);
-    }
-    let clock = std::sync::Arc::new(ManualClock::at(1_000));
-    world.clock = Some(std::sync::Arc::clone(&clock));
-    // The real HMAC, so the scenarios sign deliveries exactly as GitHub does.
-    let mut state = AppState::<InMemory>::new(
-        memory_stores(),
-        SequentialIds::default(),
-        clock,
-        TestSealer::default(),
-        &config,
-    )
-    .with_github_webhook(weft_adapter_crypto::HmacSha256::new(WEBHOOK_SECRET));
-    let vercel = std::sync::Arc::new(weft_adapter_fakes::FakeHost::default());
-    world.vercel = Some(std::sync::Arc::clone(&vercel));
-    state = state.with_importer(vercel);
-    // Pull requests on a GitHub in memory, which the scenarios open and read the comments of: commented with the
-    // operator's token, or, with Weft's GitHub App, with its installations' tokens alone (decision 0092).
-    let pull_requests = std::sync::Arc::new(weft_adapter_fakes::FakePullRequests::default());
-    world.pull_requests = Some(std::sync::Arc::clone(&pull_requests));
-    if world.github_app.is_none() {
-        state = state.with_pull_requests(pull_requests);
-    }
-    state = with_cloud(world, state);
-    // Keys the in-memory servers can check, so a scenario can add Weft's key to one.
-    state.ssh_keys = std::sync::Arc::new(weft_adapter_fakes::TestSshKeys::default());
-    let ssh = weft_adapter_fakes::FakeServers::default();
-    world.ssh = Some(ssh.clone());
-    state = state.with_shell(ssh);
-    if sign_in {
-        let github = std::sync::Arc::new(weft_adapter_fakes::FakeGitHub::default());
-        world.github = Some(std::sync::Arc::clone(&github));
-        state = state.with_github(github);
-    }
-    let state = with_hosted_parts(world, state);
-    world.serving = Some(super::down::serve(listener, state.clone()));
-    world.api = Some(format!("http://{address}"));
-    world.control_plane = Some(Box::new(state));
-}
-
-/// Every cloud is one account in memory, which the token `provider-token` may use (decision 0171).
-fn with_cloud(world: &mut Weft, mut state: AppState<InMemory>) -> AppState<InMemory> {
+/// Cloud accounts and SSH for the features control plane.
+fn with_clouds_and_shell(world: &mut Weft, mut state: AppState<InMemory>) -> AppState<InMemory> {
+    // Every cloud is one account in memory, which the token `provider-token` may use, offering each provider's size
+    // in some of that provider's own regions (decision 0171).
     let cloud = weft_adapter_fakes::FakeCloud::for_token("provider-token")
         .offering(weft_domain::CloudKind::DigitalOcean.size(), &["ams3", "fra1", "nyc1"])
         .offering(weft_domain::CloudKind::Hetzner.size(), &["fsn1", "hel1", "nbg1"])
         .offering(weft_domain::CloudKind::Vultr.size(), &["ams", "ewr", "fra"])
+        // Sizes a team may pick instead, each where the provider has it.
         .offering("cx32", &["fsn1", "hel1", "nbg1"])
         .offering("cx42", &["nbg1"])
         .offering("s-4vcpu-8gb", &["ams3", "fra1", "nyc1"])
@@ -124,7 +126,11 @@ fn with_cloud(world: &mut Weft, mut state: AppState<InMemory>) -> AppState<InMem
     for kind in weft_domain::CloudKind::ALL {
         state = state.with_cloud(kind, std::sync::Arc::clone(&cloud));
     }
-    state
+    // Keys the in-memory servers can check, so a scenario can add Weft's key to one.
+    state.ssh_keys = std::sync::Arc::new(weft_adapter_fakes::TestSshKeys::default());
+    let ssh = weft_adapter_fakes::FakeServers::default();
+    world.ssh = Some(ssh.clone());
+    state.with_shell(ssh)
 }
 
 /// What a scenario may hold of the control plane's outside world beyond the basics: Weft's GitHub App, Stripe, Web

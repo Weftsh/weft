@@ -4,19 +4,23 @@
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get, post, put};
-use axum::{Json, Router};
-use serde::Deserialize;
-use weft_application::marketplace::{CatalogItem, ShownService};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Extension, Json, Router};
+use serde::Serialize;
+use weft_application::marketplace::{CatalogItem, Rewired, ShownService};
 use weft_contracts::{
-    LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView, MarketplaceCatalogItem,
-    MarketplaceServiceDeleted, MarketplaceServiceView, ProvisionMarketplaceService,
-    RestoreMarketplaceService,
+    DeleteMarketplaceService, LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView,
+    MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
+    MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService, UnlinkMarketplaceService,
 };
-use weft_domain::marketplace::BackupRecord;
+use weft_domain::TeamId;
+use weft_domain::marketplace::{BackupRecord, BackupState};
 
 use super::Team;
+use super::env::{Again, redeploy};
 use super::failure::Failure;
+use crate::analytics::{DryRun, removal};
 use crate::state::{AppState, Stores};
 
 /// The eleven operations' routes, merged into the API's under its token and idempotency checks.
@@ -25,8 +29,7 @@ pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
         .route("/v1/marketplace/catalog", get(catalog::<S>))
         .route("/v1/marketplace/services", get(list::<S>).post(provision::<S>))
         .route("/v1/marketplace/services/{service}", get(show::<S>).delete(remove::<S>))
-        .route("/v1/marketplace/services/{service}/links", post(link::<S>))
-        .route("/v1/marketplace/services/{service}/links/{project}", delete(unlink::<S>))
+        .route("/v1/marketplace/services/{service}/links/{project}", put(link::<S>).delete(unlink::<S>))
         .route("/v1/marketplace/services/{service}/backup", put(backup_config::<S>))
         .route("/v1/marketplace/services/{service}/backups", get(backups::<S>).post(backup::<S>))
         .route("/v1/marketplace/services/{service}/restore", post(restore::<S>))
@@ -63,15 +66,22 @@ pub(crate) fn view(shown: &ShownService) -> MarketplaceServiceView {
 }
 
 pub(crate) fn backup_view(record: &BackupRecord) -> MarketplaceBackupView {
+    let (bytes, finished_at, detail) = match &record.state {
+        BackupState::Pending => (None, None, None),
+        BackupState::Complete { dump, at } => (Some(dump.bytes), Some(at.as_millis()), None),
+        BackupState::Failed { why, at } => (None, Some(at.as_millis()), Some(why.clone())),
+    };
     MarketplaceBackupView {
         id: record.id.to_string(),
         service: record.service.to_string(),
+        service_name: record.service_name.to_string(),
+        bucket: record.place.bucket.clone(),
         object_key: record.object_key.clone(),
-        status: record.status.as_str().to_owned(),
-        bytes: record.bytes,
+        status: record.state.as_str().to_owned(),
+        bytes,
         created_at: record.created_at.as_millis(),
-        finished_at: record.finished_at.map(|t| t.as_millis()),
-        detail: record.detail.clone(),
+        finished_at,
+        detail,
     }
 }
 
@@ -109,37 +119,82 @@ async fn remove<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(service): Path<String>,
-) -> Result<Json<MarketplaceServiceDeleted>, Failure> {
-    let deleted = state.marketplace().delete(&team, &service).await?;
-    Ok(Json(MarketplaceServiceDeleted { service, deleted }))
+    query: Result<Query<DeleteMarketplaceService>, QueryRejection>,
+) -> Result<Response, Failure> {
+    let Query(query) = query?;
+    let taken = state.marketplace().delete(&team, &service, query.dry_run).await?;
+    let there = taken.is_some();
+    let mut answer = MarketplaceServiceDeleted {
+        service,
+        deleted: there,
+        projects: Vec::new(),
+        dry_run: query.dry_run,
+        redeploys: Vec::new(),
+        kept: Vec::new(),
+    };
+    for (project, changed) in taken.unwrap_or_default() {
+        if !query.no_redeploy {
+            let again = redeploy(&state, &team, &project, &changed, query.dry_run).await;
+            answer.redeploys.extend(again.redeploys);
+            answer.kept.extend(again.kept.into_iter().map(|why| format!("{}: {why}", project.name)));
+        }
+        let environments = changed.iter().map(ToString::to_string).collect();
+        answer.projects.push(MarketplaceLetGo { project: project.name.to_string(), environments });
+    }
+    Ok(if query.dry_run { answered(true, answer) } else { removal(there, answer) })
 }
 
 async fn link<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
-    Path(service): Path<String>,
+    Path((service, project)): Path<(String, String)>,
     body: Result<Json<LinkMarketplaceService>, JsonRejection>,
-) -> Result<Json<MarketplaceServiceView>, Failure> {
+) -> Result<Response, Failure> {
     let Json(input) = body?;
-    let environment = input.environment.as_deref().unwrap_or("both");
-    Ok(Json(view(&state.marketplace().link(&team, &service, &input.project, environment).await?)))
-}
-
-#[derive(Debug, Deserialize)]
-struct UnlinkQuery {
-    #[serde(default)]
-    environment: Option<String>,
+    let environment = input.environment.as_deref();
+    let linked = state.marketplace().link(&team, &service, &project, environment, input.dry_run).await?;
+    rewired(&state, &team, linked, input.dry_run, input.no_redeploy).await
 }
 
 async fn unlink<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path((service, project)): Path<(String, String)>,
-    query: Result<Query<UnlinkQuery>, QueryRejection>,
-) -> Result<Json<MarketplaceServiceView>, Failure> {
+    query: Result<Query<UnlinkMarketplaceService>, QueryRejection>,
+) -> Result<Response, Failure> {
     let Query(query) = query?;
-    let environment = query.environment.as_deref().unwrap_or("both");
-    Ok(Json(view(&state.marketplace().unlink(&team, &service, &project, environment).await?)))
+    let environment = query.environment.as_deref();
+    let left = state.marketplace().unlink(&team, &service, &project, environment, query.dry_run).await?;
+    rewired(&state, &team, left, query.dry_run, query.no_redeploy).await
+}
+
+/// Deploys again what runs in the environments a link or an unlink changed (decision 0109), and says what it did.
+async fn rewired<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    did: Rewired,
+    dry_run: bool,
+    no_redeploy: bool,
+) -> Result<Response, Failure> {
+    let again = if no_redeploy {
+        Again::default()
+    } else {
+        redeploy(state, team, &did.project, &did.changed, dry_run).await
+    };
+    let answer = MarketplaceRewired {
+        service: view(&did.service),
+        project: did.project.name.to_string(),
+        environments: did.changed.iter().map(ToString::to_string).collect(),
+        dry_run,
+        redeploys: again.redeploys,
+        kept: again.kept,
+    };
+    Ok(answered(dry_run, answer))
+}
+
+/// A dry run's answer is marked, so the audit trail writes it down as not done.
+fn answered(dry_run: bool, answer: impl Serialize) -> Response {
+    if dry_run { (Extension(DryRun), Json(answer)).into_response() } else { Json(answer).into_response() }
 }
 
 async fn backup_config<S: Stores>(
@@ -153,6 +208,7 @@ async fn backup_config<S: Stores>(
         &state
             .marketplace()
             .configure_backup(
+                &state.buckets,
                 &team,
                 &service,
                 weft_application::ConfigureBackup {

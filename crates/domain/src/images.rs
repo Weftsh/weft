@@ -51,6 +51,9 @@ pub const DEFAULT_SIZES: [u32; 8] = [640, 750, 828, 1080, 1200, 1920, 2048, 3840
 /// Vercel's quality when a request names none.
 pub const DEFAULT_QUALITY: u8 = 75;
 
+/// The longest `url` a request may name, as in Next.js, in bytes: it is matched against every remote pattern.
+pub const LONGEST_URL: usize = 3_072;
+
 /// Where the image comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageSource {
@@ -72,6 +75,8 @@ pub struct ImageRequest {
 pub enum ImageRequestError {
     #[error("url is required, as a path in this deployment: /_vercel/image?url=/photo.png&w=640&q=75")]
     NoUrl,
+    #[error("url is longer than {LONGEST_URL} characters")]
+    LongUrl,
     #[error("url is not one this deployment's images.remotePatterns or images.domains allow")]
     NotAllowed,
     #[error("w must be one of this deployment's image sizes: {0}")]
@@ -88,6 +93,9 @@ pub fn image_request(
     quality: Option<&str>,
 ) -> Result<ImageRequest, ImageRequestError> {
     let url = url.filter(|u| !u.is_empty()).ok_or(ImageRequestError::NoUrl)?;
+    if url.len() > LONGEST_URL {
+        return Err(ImageRequestError::LongUrl);
+    }
     let source = if url.contains("://") {
         let remote = RemoteUrl::parse(url).ok_or(ImageRequestError::NotAllowed)?;
         if !settings.remote.iter().any(|pattern| pattern.matches(&remote)) {
@@ -115,11 +123,11 @@ pub fn image_request(
     Ok(ImageRequest { source, width, quality })
 }
 
-/// The format to answer in: WebP when the deployment allows it and the browser takes it, the image's own
-/// format otherwise.
-pub fn answer_format(settings: &ImageSettings, accept: &str, source: ImageFormat) -> ImageFormat {
+/// Whether to answer in WebP, as when the deployment allows it and the browser takes it; else in the image's own
+/// format.
+pub fn answers_in_webp(settings: &ImageSettings, accept: &str) -> bool {
     let allows_webp = settings.formats.is_empty() || settings.formats.iter().any(|f| f == "image/webp");
-    if allows_webp && accept.contains("image/webp") { ImageFormat::Webp } else { source }
+    allows_webp && accept.contains("image/webp")
 }
 
 #[cfg(test)]
@@ -132,6 +140,19 @@ mod tests {
             formats: formats.iter().map(|f| (*f).to_owned()).collect(),
             ..ImageSettings::default()
         }
+    }
+
+    #[test]
+    fn takes_a_url_as_long_as_a_signed_one_and_none_longer_than_next_js_does() {
+        let mut settings = settings(&[640], &[]);
+        settings.remote.push(crate::RemotePattern::domain("cdn.example.com"));
+        let ask = |length: usize| {
+            let url = format!("https://cdn.example.com/a.png?signature={}", "a".repeat(length));
+            image_request(&settings, Some(&url[..length]), Some("640"), None)
+        };
+        assert!(ask(3_072).is_ok());
+        let refused = ask(3_073).unwrap_err();
+        assert_eq!(refused.to_string(), "url is longer than 3072 characters");
     }
 
     #[test]
@@ -179,10 +200,9 @@ mod tests {
     #[test]
     fn answers_in_webp_only_to_a_browser_that_takes_it() {
         let both = settings(&[], &["image/webp"]);
-        assert_eq!(answer_format(&both, "image/avif,image/webp,*/*", ImageFormat::Jpeg), ImageFormat::Webp);
-        assert_eq!(answer_format(&both, "image/png,*/*", ImageFormat::Jpeg), ImageFormat::Jpeg);
-        let none = settings(&[], &["image/avif"]);
-        assert_eq!(answer_format(&none, "image/webp", ImageFormat::Png), ImageFormat::Png);
+        assert!(answers_in_webp(&both, "image/avif,image/webp,*/*"));
+        assert!(!answers_in_webp(&both, "image/png,*/*"));
+        assert!(!answers_in_webp(&settings(&[], &["image/avif"]), "image/webp"));
     }
 
     #[test]

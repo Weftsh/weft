@@ -1,32 +1,37 @@
 ---
-// Patch-status terminal: seven read-only probes as the agent would report them.
+// Patch-status terminal: the seven checks as the agent reads them, then the line `weft servers list` prints of them.
+import { HYGIENE_SAMPLE as sample } from "../content-hygiene";
+
 const lines = [
-  { ok: true, text: "security_updates_pending", note: "2" },
-  { ok: true, text: "unattended_upgrades", note: "active" },
-  { ok: false, text: "reboot_required", note: "true" },
-  { ok: true, text: "ssh_password_auth", note: "false" },
-  { ok: true, text: "firewall_active", note: "true" },
-  { ok: true, text: "tls_cert_expires_in_days", note: "47" },
-  { ok: true, text: "version_drift", note: "false" },
-];
+  { ok: false, name: "security_updates_pending" },
+  { ok: true, name: "unattended_upgrades" },
+  { ok: false, name: "reboot_required" },
+  { ok: true, name: "ssh_password_auth" },
+  { ok: true, name: "firewall_active" },
+  { ok: true, name: "tls_cert_expires_in_days" },
+  { ok: true, name: "version_drift" },
+] as const;
 ---
 
 <figure class="hygiene-term">
   <figcaption>Idle house-keeping · seven file probes</figcaption>
   <div class="log" role="img" aria-label="Example hygiene probe output">
-    <p class="prompt" style="--i:0">
-      $ weft servers list
-    </p>
     {lines.map((line, i) => (
-      <p style={`--i:${i + 1}`}>
+      <p style={`--i:${i}`}>
         <span class="tick" aria-hidden="true">
           {line.ok ? "✓" : "!"}
         </span>
-        <span>{line.text}</span>
-        <span class="note">{line.note}</span>
+        <span>{line.name}</span>
+        <span class="note">{String(sample[line.name])}</span>
       </p>
     ))}
-    <p class="live" style={`--i:${lines.length + 1}`}>
+    <p class="prompt asked" style={`--i:${lines.length}`}>
+      $ weft servers list
+    </p>
+    <p style={`--i:${lines.length + 1}`}>
+      hygiene {sample.standing}: {sample.summary}
+    </p>
+    <p class="live" style={`--i:${lines.length + 2}`}>
       Visibility only · you keep root
     </p>
   </div>
@@ -78,6 +83,10 @@ const lines = [
 
   .hygiene-term .prompt {
     color: var(--muted);
+  }
+
+  .hygiene-term .asked {
+    margin-top: 10px;
   }
 
   .hygiene-term .tick {

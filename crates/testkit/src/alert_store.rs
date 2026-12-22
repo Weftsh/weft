@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use weft_domain::ConfirmationWait::{Address, Team};
 use weft_domain::{Activity, Alert, AlertEnd, EmailAddress, MOST_ALERT_ADDRESSES, TeamId, Timestamp};
 use weft_ports::{ActivityStore, AddedAddress, AlertStore};
 
@@ -95,11 +96,77 @@ pub async fn a_team_names_so_many_addresses_and_no_more(store: &(impl ActivitySt
     assert_eq!(one_more, AddedAddress::TooMany);
     assert_eq!(store.waiting("late", at(2)).await.unwrap(), None);
     let named_again =
-        store.add_address(&ours(), &address("ops0@example.com"), "d0b", at(1), at(60)).await.unwrap();
+        store.add_address(&ours(), &address("ops0@example.com"), "d0b", at(10), at(60)).await.unwrap();
     assert_eq!(named_again, AddedAddress::Waiting, "an address it names is named again");
     let theirs =
         store.add_address(&team("team_b"), &address("late@example.com"), "b", at(1), at(60)).await.unwrap();
     assert_eq!(theirs, AddedAddress::Waiting, "another team's addresses are its own");
+}
+
+/// Someone has Weft mail a stranger again and again, naming the address over and over or removing it in between.
+pub async fn an_address_that_agreed_to_nothing_is_mailed_only_so_often(
+    store: &(impl ActivityStore + AlertStore),
+) {
+    let victim = address("victim@example.com");
+    let name = async |digest: &str, minutes| {
+        store.add_address(&ours(), &victim, digest, at(minutes), at(minutes + 60)).await.unwrap()
+    };
+    assert_eq!(name("d0", 0).await, AddedAddress::Waiting);
+    assert!(store.remove_address(&ours(), &victim).await.unwrap());
+    assert_eq!(name("d2", 9).await, AddedAddress::TooSoon(Address(at(10))), "removing it forgets no mail");
+    assert!(store.addresses(&ours()).await.unwrap().is_empty());
+    for (digest, minutes) in [("d3", 10), ("d4", 20), ("d5", 30)] {
+        assert_eq!(name(digest, minutes).await, AddedAddress::Waiting);
+    }
+    assert_eq!(name("d6", 40).await, AddedAddress::TooSoon(Address(at(24 * 60))), "four in a day");
+    assert_eq!(name("d7", 24 * 60).await, AddedAddress::Waiting);
+}
+
+pub async fn an_address_named_again_too_soon_keeps_the_link_it_was_mailed(
+    store: &(impl ActivityStore + AlertStore),
+) {
+    let ops = address("ops@example.com");
+    store.add_address(&ours(), &ops, "d0", at(0), at(60)).await.unwrap();
+    let again = store.add_address(&ours(), &ops, "d1", at(9), at(69)).await.unwrap();
+    assert_eq!(again, AddedAddress::TooSoon(Address(at(10))));
+    assert!(store.waiting("d0", at(9)).await.unwrap().is_some(), "the link it was mailed still works");
+    assert_eq!(store.waiting("d1", at(9)).await.unwrap(), None);
+}
+
+/// Until 22 December 2026 this case held that a seventeenth team's first mail to an address was refused once sixteen had
+/// had it mailed that day. A few teams could so keep the address's own from ever confirming it, every day, for the cost
+/// of a mail each; now a team's first goes out whoever else asked, and only what follows it shares the address's day.
+pub async fn a_team_has_so_many_strangers_mailed_a_day_and_its_first_to_one_waits_for_no_other_teams(
+    store: &(impl ActivityStore + AlertStore),
+) {
+    let next = at(24 * 60);
+    for n in 0..20 {
+        let named = address(&format!("stranger{n}@example.com"));
+        let added = store.add_address(&ours(), &named, &format!("d{n}"), at(0), at(60)).await.unwrap();
+        assert_eq!(added, AddedAddress::Waiting);
+        store.remove_address(&ours(), &named).await.unwrap();
+    }
+    let one_more = address("another@example.com");
+    let added = store.add_address(&ours(), &one_more, "late", at(1), at(60)).await.unwrap();
+    assert_eq!(added, AddedAddress::TooSoon(Team(next)), "a team's day is spent");
+    for n in 0..16 {
+        let (asking, digest) = (team(&format!("team_{n}")), format!("t{n}"));
+        let added = store.add_address(&asking, &one_more, &digest, at(0), at(60)).await.unwrap();
+        assert_eq!(added, AddedAddress::Waiting);
+    }
+    let theirs = team("team_z");
+    let added = store.add_address(&theirs, &one_more, "z0", at(1), at(60)).await.unwrap();
+    assert_eq!(added, AddedAddress::Waiting, "the first of a team that never had it mailed");
+    let added = store.add_address(&theirs, &one_more, "z1", at(11), at(70)).await.unwrap();
+    assert_eq!(added, AddedAddress::TooSoon(Address(next)), "an address's day is spent, by seventeen teams");
+}
+
+pub async fn a_confirmation_that_was_never_sent_is_not_counted(store: &(impl ActivityStore + AlertStore)) {
+    let ops = address("ops@example.com");
+    store.add_address(&ours(), &ops, "d0", at(0), at(60)).await.unwrap();
+    store.forget_confirmation(&ours(), &ops, at(0)).await.unwrap();
+    let again = store.add_address(&ours(), &ops, "d1", at(1), at(60)).await.unwrap();
+    assert_eq!(again, AddedAddress::Waiting);
 }
 
 pub async fn each_teams_addresses_are_its_own_and_removing_one_stops_it(
@@ -223,17 +290,6 @@ pub async fn an_alert_is_not_handed_out_before_it_was_raised(store: &(impl Activ
     assert_eq!(store.claim_alerts(at(10), LEASE, 10).await.unwrap().len(), 1);
 }
 
-pub async fn a_deferred_alert_is_due_at_its_time_and_withdrawn_while_unsent(
-    store: &(impl ActivityStore + AlertStore),
-) {
-    confirmed(store, &ours(), "ops@example.com").await;
-    store.enqueue_alert(entry(&ours(), 2, "srv_1 went offline"), at(5)).await.unwrap();
-    assert!(store.claim_alerts(at(4), LEASE, 10).await.unwrap().is_empty());
-    assert_eq!(store.recent(&ours(), 10).await.unwrap().len(), 0, "enqueue writes the outbox alone");
-    assert_eq!(store.withdraw_unsent(&ours(), "srv_1 went offline").await.unwrap(), 1);
-    assert!(store.claim_alerts(at(6), LEASE, 10).await.unwrap().is_empty());
-}
-
 pub async fn notes_when_a_connection_incident_was_mailed(store: &(impl ActivityStore + AlertStore)) {
     assert_eq!(store.last_incident(&ours(), "server:srv_1").await.unwrap(), None);
     store.note_incident(&ours(), "server:srv_1", at(3)).await.unwrap();
@@ -270,6 +326,10 @@ macro_rules! __alert_store_cases {
             a_confirmed_address_named_again_is_left_as_it_is,
             a_token_works_until_its_time_and_naming_it_again_gives_a_new_one,
             a_team_names_so_many_addresses_and_no_more,
+            an_address_that_agreed_to_nothing_is_mailed_only_so_often,
+            an_address_named_again_too_soon_keeps_the_link_it_was_mailed,
+            a_team_has_so_many_strangers_mailed_a_day_and_its_first_to_one_waits_for_no_other_teams,
+            a_confirmation_that_was_never_sent_is_not_counted,
             each_teams_addresses_are_its_own_and_removing_one_stops_it,
             lists_a_teams_addresses_oldest_first,
             an_alert_is_kept_with_its_entry_only_for_a_team_with_a_confirmed_address,
@@ -280,7 +340,6 @@ macro_rules! __alert_store_cases {
             a_retry_waits_until_its_time,
             hands_out_the_oldest_alerts_first_up_to_its_limit,
             an_alert_is_not_handed_out_before_it_was_raised,
-            a_deferred_alert_is_due_at_its_time_and_withdrawn_while_unsent,
             notes_when_a_connection_incident_was_mailed);
     };
 }

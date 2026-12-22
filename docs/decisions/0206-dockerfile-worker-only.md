@@ -27,6 +27,17 @@ wait sixty seconds for a port that will never open?
   `app_states`). Uptime probes skip a project whose `worker_only` is on, so production is not mailed "down" for
   a 503 on a hostname nothing serves. Custom domains and the production URL remain on the project for naming;
   visitors still get the router's "no app" answer until a later deploy adds a web process again.
+  Changed 21 December 2026: the router worked out for itself which folder a deploy's address serves, and had no answer of
+  its own for one with no web process. What a deploy serves is now one decision in the domain (`DeploySpec::serves`, `crates/domain/src/serves.rs`)
+  that the router and "what's running" both follow: a deploy that runs only workers, or whose configuration is a
+  Dockerfile or a Procfile with no `web`, serves nothing, and its address answers 404, "No app is deployed at" that
+  host, by every method. Its own redirects still answer. The checkout itself is served only for a repository that is
+  nothing but files, or whose configuration names the project's own folder (`"outputDirectory": "."`), which is how a
+  site is kept beside a worker. The router decides on each request, so a deployment already made is held to it once its
+  server has this release.
+  Changed 22 December 2026: a cron that runs a command (decision 0095) runs a program of the repository's own, as a
+  worker does, so a repository with one and no process is not nothing but files: it serves nothing unless it names its
+  folder. A cron that asks for a path runs nothing itself, and a site with one is served as before.
 - **Surfaces.** Settings, CLI (`--worker-only on|off`), and `projects.update` / `ProjectView` use the same
   `on`/`off` shape as auto-deploy and branch previews. `weft projects get`, deployments' "what runs", and the
   dashboard Settings row say when a project is worker-only.

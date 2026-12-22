@@ -3,7 +3,7 @@
 // draws (decision 0042, "Fast by construction"). A page's components read for themselves all the same: a preload
 // that misses only costs a read.
 
-import { isTab, isTeamTab } from "./links.ts";
+import { type Asked, askedAt } from "./asked.ts";
 import {
   Access,
   Activity,
@@ -21,16 +21,17 @@ import {
   TeamStorage,
   Tokens,
   Variables,
+  Webhooks,
 } from "./tab-code.ts";
-import { metricsRead, periodOf } from "./metrics-periods.ts";
+import { metricsRead } from "./metrics-periods.ts";
 import { preload } from "./use-operation.ts";
 
-function project(name: string, asked: string | null, hours: string | null): void {
+function project(name: string, { tab, period }: Asked): void {
   preload("projects.get", { name });
   preload("uptime.get", { name });
   // Whether it has a Jobs tab.
   preload("jobs.list", { name });
-  switch (isTab(asked) ? asked : "deployments") {
+  switch (tab) {
     case "deployments":
       preload("deployments.list", { name });
       break;
@@ -46,7 +47,7 @@ function project(name: string, asked: string | null, hours: string | null): void
       Logs.preload();
       break;
     case "metrics":
-      if (!periodOf(hours).fromServers) preload("metrics.get", metricsRead(name, hours));
+      if (!period.fromServers) preload("metrics.get", metricsRead(name, period));
       Metrics.preload();
       break;
     case "jobs":
@@ -64,8 +65,8 @@ function project(name: string, asked: string | null, hours: string | null): void
   }
 }
 
-function team(asked: string | null): void {
-  switch (isTeamTab(asked) ? asked : "members") {
+function team({ teamTab }: Asked): void {
+  switch (teamTab) {
     case "members":
       preload("members.list", {});
       Members.preload();
@@ -75,6 +76,15 @@ function team(asked: string | null): void {
       preload("projects.list", {});
       Tokens.preload();
       break;
+    case "webhooks":
+      preload("webhooks.list", {});
+      Webhooks.preload();
+      break;
+    case "alerts":
+    case "plan":
+    case "referrals":
+      // The team page loads these, and only where the control plane mails or bills.
+      break;
     case "activity":
       preload("activity.list", {});
       Activity.preload();
@@ -83,6 +93,10 @@ function team(asked: string | null): void {
       preload("storage.show", {});
       TeamStorage.preload();
       break;
+    default: {
+      const unreachable: never = teamTab;
+      return unreachable;
+    }
   }
 }
 
@@ -108,20 +122,20 @@ export function tabsOf(url: URL): void {
   } else if (url.pathname === "/team/") {
     Members.preload();
     Tokens.preload();
+    Webhooks.preload();
     Activity.preload();
   }
 }
 
 /** Starts the reads of the dashboard page at `url`; nothing for any other address. */
 export function preloadFor(url: URL): void {
-  const query = url.searchParams;
+  const asked = askedAt(url);
   switch (url.pathname) {
     case "/":
       preload("projects.list", {});
       break;
     case "/project/": {
-      const name = query.get("name");
-      if (name) project(name, query.get("tab"), query.get("hours"));
+      if (asked.name) project(asked.name, asked);
       break;
     }
     case "/servers/":
@@ -139,7 +153,7 @@ export function preloadFor(url: URL): void {
       preload("projects.list", {});
       break;
     case "/team/":
-      team(query.get("tab"));
+      team(asked);
       break;
   }
 }

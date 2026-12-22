@@ -28,6 +28,20 @@ engine should read them, and what happens to a pattern none can read?
   runs where its matcher may have meant to leave it off, rather than a page it guards being served without it.
   The deploy says so ("so its middleware runs on every path"). Any other route the router cannot read is still
   left out and named on the deploy.
+- **Every pattern is matched against one spelling of the path.** (Changed 21 December 2026.) A visitor may write
+  `/admin` as `/%61dmin`, `//admin`, `/x/../admin` or `/\admin`. Patterns were matched against the path as it was
+  written and files found by decoded names, so the two could read one request differently. The domain's
+  `CanonicalPath` is the path as a browser sends it: one slash between names, `.` and `..` resolved, what a browser
+  writes as itself so written, every other byte as `%` and two upper-case digits. Redirects, rewrites, header rules, a
+  build output's routes, middleware, files and functions all read that; what a pattern itself writes encoded
+  (`%5Bid%5D`, `caf%c3%a9`) is read in the same spelling, and so is a character it matches as itself where a path writes
+  it encoded: `^/100%$` matches `/100%`, whose one spelling is `/100%25` (22 December 2026). What a character class lists
+  is matched as it is written, and a `%` whose digits the pattern matches itself (`%[0-9A-F]{2}`) is a byte's. A slash
+  inside a name (`%2F`) stays part of the name. What a route captures is filled as the visitor wrote it, so `/tags/a%26b`
+  into a query stays `a%26b`, and an app or a function is sent the visitor's own path, as on Vercel, but for its `.`,
+  `..` and backslashes, resolved as the request comes in: an app may take `/admin/../x` for a page under `/admin`, past
+  the rules in front of it, which read `/x`. `cleanUrls`' and
+  `trailingSlash`' redirects lead to the canonical path, which starts with one slash, so each is on the site.
 
 Checked by tests on the route Next.js 14 writes for a matcher (its pages call the middleware; `/_next/static/`
 and `/favicon.ico` do not), on a look-behind with named captures, and on `/((?!api/).*)`; by the build output

@@ -7,14 +7,14 @@
 import { call, type Project } from "@weft/sdk";
 import { Confirm } from "@weft/ui";
 
+import { leaveDeleted, tabStorage } from "./just-deleted.ts";
 import { Setting } from "./setting.tsx";
 
 export function DeleteProject({ project }: { project: Project }) {
   const name = project.name;
   const remove = async () => {
-    const gone = await call("projects.delete", { name });
-    const domains = gone.domains.length > 0 ? `&domains=${encodeURIComponent(gone.domains.join(","))}` : "";
-    window.location.assign(`/?deleted=${encodeURIComponent(gone.name)}${domains}`);
+    leaveDeleted(tabStorage(), await call("projects.delete", { name }));
+    window.location.assign("/");
   };
   return (
     <Setting
@@ -25,7 +25,7 @@ export function DeleteProject({ project }: { project: Project }) {
           verb="Delete"
           subject={name}
           title={`Delete ${name}?`}
-          consequence={`${name}'s deployments, variables, custom domains, logs and the rest are deleted, its apps stop within seconds, and its servers get their memory back. This cannot be undone.`}
+          consequence={`${name}'s deployments, variables, custom domains, logs and the rest are deleted, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there. This cannot be undone.`}
           action={remove}
         />
       }

@@ -1,4 +1,4 @@
-//! The control plane's loops beside its API: the autoscaler, the moves, each server's standing, alerts, uptime and
+//! The control plane's loops beside its API: the autoscaler, the moves, each server's standing, alerts, webhooks, uptime and
 //! the rest. Each runs for the life of the process, so one that ends has failed, by a panic most likely, and the
 //! control plane then stops, for what runs it (systemd, a container's restart policy) to start it again. Before, each
 //! was a `tokio::spawn` nobody held: one that panicked ended alone, and the API served on with, say, no server ever
@@ -28,6 +28,9 @@ impl Loops {
     /// loop is started where its publisher is chosen.
     pub fn of<S: Stores>(state: &AppState<S>, probe: HttpProbe) -> Self {
         let mut loops = Self::default();
+        if let Some(hearing) = state.changes.hearing() {
+            loops.start("other control planes' changes", hearing);
+        }
         loops.start("autoscaler", crate::autoscaler::run(state.clone()));
         if state.plan().is_some() {
             loops.start("billing", crate::billing::run(state.clone()));
@@ -35,11 +38,13 @@ impl Loops {
         loops.start("edge", crate::edge::run(state.clone()));
         loops.start("background jobs' upkeep", crate::job_upkeep::run(state.clone()));
         loops.start("uploads' sweep", crate::upload_sweep::run(state.clone()));
+        loops.start("deleted projects' sweep", crate::left_behind::run(state.clone()));
         loops.start("moves", crate::moving::run(state.clone()));
         loops.start("servers' standing", crate::offline::run(state.clone(), probe.direct()));
         if state.mails() {
             loops.start("alerts", crate::alerts::run(state.clone()));
         }
+        loops.start("webhooks", crate::hooks::run(state.clone()));
         loops.start("failover", crate::failover::run(state.clone(), probe.direct()));
         loops.start("uptime", crate::uptime::run(state.clone(), probe));
         if state.reputation.is_some() {
@@ -73,6 +78,15 @@ impl Loops {
     }
 }
 
+/// Runs `work` on the side of the request that asked for it: something that ends by itself in moments (an event sent, a
+/// comment written), which nobody waits for and whose failure is its own. What is meant to last is one of the `Loops`:
+/// this is the one place the control plane starts a task nobody holds (`.unslop/ast-grep/rules/task-nobody-holds.yml`).
+pub(crate) fn aside(work: impl Future<Output = ()> + Send + 'static) {
+    // Held by nobody, as said above.
+    // ast-grep-ignore: task-nobody-holds
+    tokio::spawn(work);
+}
+
 fn failed(error: JoinError) -> String {
     match error.try_into_panic() {
         Ok(panic) => format!("panicked: {}", said(panic.as_ref())),
@@ -88,9 +102,14 @@ fn said(panic: &(dyn Any + Send)) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::Duration;
 
+    use weft_domain::TeamId;
+    use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
+
     use super::Loops;
+    use crate::changes::Changes;
 
     async fn steady() {
         std::future::pending::<()>().await;
@@ -119,6 +138,35 @@ mod tests {
         loops.start("edge", async {});
         let ended = tokio::time::timeout(Duration::from_secs(10), loops.first_ended()).await;
         assert_eq!(ended.as_deref(), Ok("the edge loop ended"));
+    }
+
+    /// The listener was a task its adapter started and nobody held: it ended, and claims held here heard of nothing
+    /// made on another control plane.
+    #[tokio::test]
+    async fn the_change_feeds_listener_is_handed_over_once_and_its_end_is_seen() {
+        /// A feed whose listener fails, as one does on a full disk when it says that Postgres went away.
+        struct Failing;
+        impl ChangeFeed for Failing {
+            async fn announce(&self, _: Option<&TeamId>) -> Result<(), ChangeFeedError> {
+                Ok(())
+            }
+            async fn listen(
+                &self,
+                _: Arc<dyn Fn(Heard) + Send + Sync>,
+            ) -> Result<Listening, ChangeFeedError> {
+                Ok(Box::pin(async { panic!("failed printing to stderr") }))
+            }
+        }
+        let changes = Changes::shared(Failing).await.unwrap();
+        let mut loops = Loops::default();
+        loops
+            .start("other control planes' changes", changes.hearing().expect("a shared feed has a listener"));
+        assert!(changes.hearing().is_none(), "one loop runs it");
+        let ended = tokio::time::timeout(Duration::from_secs(10), loops.first_ended()).await;
+        assert_eq!(
+            ended.as_deref(),
+            Ok("the other control planes' changes loop panicked: failed printing to stderr")
+        );
     }
 
     #[tokio::test]

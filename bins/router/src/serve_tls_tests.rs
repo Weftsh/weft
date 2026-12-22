@@ -24,7 +24,7 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 /// A static site for `shop.example.com`, and a host no public authority would issue for.
 pub(crate) fn site() -> TempDir {
     let dir = TempDir::new("router-tls");
-    let routes = json!({"routes": [
+    let routes = json!({"addresses": ["95.217.0.50"], "routes": [
         {"host": "shop.example.com", "project": "prj_1", "revision": "rev_1", "environment": "production"},
         {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"}
     ]});
@@ -32,7 +32,7 @@ pub(crate) fn site() -> TempDir {
     std::fs::create_dir_all(dir.path().join("builds/prj_1/rev_1")).unwrap();
     std::fs::write(dir.path().join("builds/prj_1/rev_1/index.html"), "<h1>Shop</h1>").unwrap();
     let spec = json!({
-        "source": "Procfile", "build": {"output_directory": null, "env": {}}, "services": [],
+        "source": "Detected", "build": {"output_directory": null, "env": {}}, "services": [],
         "redirects": [], "rewrites": [], "headers": [],
         "url_style": {"clean_urls": false, "trailing_slash": null},
         "crons": [], "functions": [], "images": null,
@@ -48,10 +48,9 @@ pub(crate) fn state(
     authority: impl CertificateAuthority + 'static,
     clock: &Arc<ManualClock>,
 ) -> Arc<RouterState> {
-    // Test hosts like `shop.example.com` are not in real DNS; AlwaysResolves keeps ACME tests on what they test.
-    let certificates = Arc::new(
-        Certificates::load(dir.path().join("certs"), authority).with_dns(crate::tls::AlwaysResolves),
-    );
+    // Test hosts like `shop.example.com` are not in real DNS: each leads to this server's address in `site`.
+    let dns = crate::tls::SwitchableDns::pointing_at(&[std::net::IpAddr::from([95, 217, 0, 50])]);
+    let certificates = Arc::new(Certificates::load(dir.path().join("certs"), authority).with_dns(dns));
     Arc::new(RouterState::new(dir.path()).with_clock(Arc::clone(clock)).with_tls(certificates))
 }
 

@@ -135,6 +135,7 @@ pub async fn keeps_what_a_revision_runs(store: &impl DeploymentStore) {
         functions: vec!["api/hello".to_owned()],
         workers: vec![Worker { name: "emails".to_owned(), command: "python3 emails.py".to_owned() }],
         crons: vec![Cron::path("/api/nightly", "0 3 * * *")],
+        no_site: true,
     };
     store.set_running(&project("prj_a"), &rev("rev_1"), running.clone()).await.unwrap();
     let found = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
@@ -175,6 +176,19 @@ pub async fn keeps_a_rollback_holding_until_something_is_promoted(store: &impl D
     let stored = store.alias(&p).await.unwrap();
     assert_eq!((stored.current(), stored.rolled_back()), (Some(&rev("rev_1")), true));
     assert_eq!(stored, alias, "the alias comes back whole");
+}
+
+pub async fn keeps_what_a_person_passed_over_until_they_promote_again(store: &impl DeploymentStore) {
+    let p = project("prj_1");
+    let mut alias = ProductionAlias::default();
+    alias.promote(&rev("rev_1"), RevisionStatus::Ready, 0).unwrap();
+    let alias = alias.passing_over([rev("rev_3"), rev("rev_2")]);
+    store.save_alias(&p, &alias, 0).await.unwrap();
+    let mut stored = store.alias(&p).await.unwrap();
+    assert_eq!(stored, alias, "the alias comes back whole");
+    stored.promote(&rev("rev_2"), RevisionStatus::Ready, 1).unwrap();
+    store.save_alias(&p, &stored, 1).await.unwrap();
+    assert!(store.alias(&p).await.unwrap().passed_over().is_empty());
 }
 
 pub async fn keeps_each_projects_alias_apart(store: &impl DeploymentStore) {
@@ -281,6 +295,34 @@ pub async fn keeps_what_github_said_of_a_revision(store: &impl DeploymentStore) 
     assert_eq!(listed.iter().map(|r| r.github.is_some()).collect::<Vec<_>>(), [false, true]);
 }
 
+/// What a build's configuration and its last lines say, and the message of its commit.
+pub async fn takes_text_whatever_a_program_put_in_it(store: &impl DeploymentStore) {
+    let (shop, id, said) = (project("prj_a"), rev("rev_1"), || Some(crate::HOSTILE.to_owned()));
+    let commit_message = None;
+    let made = Revision { commit_message, ..revision("rev_1", "prj_a", RevisionStatus::Building, 1) };
+    store.add_revision(made).await.unwrap();
+    let warnings = vec![crate::HOSTILE.to_owned()];
+    store.set_status(&shop, &id, RevisionStatus::Failed, said(), warnings, None, said()).await.unwrap();
+    let found = store.revision(&shop, &id).await.unwrap().unwrap();
+    assert_eq!(found.failure.as_deref(), Some(crate::HOSTILE_KEPT));
+    assert_eq!(found.warnings, [crate::HOSTILE_KEPT]);
+    assert_eq!(found.commit_message.as_deref(), Some(crate::HOSTILE_KEPT));
+    let pushed =
+        Revision { commit_message: said(), ..revision("rev_2", "prj_a", RevisionStatus::Building, 2) };
+    store.add_revision(pushed).await.unwrap();
+    let pushed = store.revision(&shop, &rev("rev_2")).await.unwrap().unwrap();
+    assert_eq!(pushed.commit_message.as_deref(), Some(crate::HOSTILE_KEPT));
+}
+
+pub async fn says_which_of_the_revisions_named_are_a_projects(store: &impl DeploymentStore) {
+    for (id, of) in [("rev_1", "prj_a"), ("rev_2", "prj_a"), ("rev_3", "prj_b")] {
+        store.add_revision(revision(id, of, RevisionStatus::Ready, 1)).await.unwrap();
+    }
+    let named = ["rev_1", "rev_3", "rev_9"].map(rev).into();
+    assert_eq!(store.known(&project("prj_a"), &named).await.unwrap(), [rev("rev_1")].into());
+    assert!(store.known(&project("prj_a"), &std::collections::BTreeSet::new()).await.unwrap().is_empty());
+}
+
 #[macro_export]
 macro_rules! deployment_store_contract {
     (async $make:expr, $run:path) => {
@@ -289,12 +331,15 @@ macro_rules! deployment_store_contract {
             use super::*;
             $crate::__contract_cases!(deployment_store; async $make, $run; lists_a_projects_revisions_newest_first,
                 records_how_a_build_finished,
+                takes_text_whatever_a_program_put_in_it,
+                says_which_of_the_revisions_named_are_a_projects,
                 keeps_what_a_revision_runs,
                 keeps_how_a_previews_smoke_test_went,
                 keeps_what_github_said_of_a_revision,
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,
+                keeps_what_a_person_passed_over_until_they_promote_again,
                 keeps_each_projects_alias_apart,
                 says_where_many_projects_stand_at_once,
                 routes_the_newest_ready_build_of_each_branch);
@@ -306,12 +351,15 @@ macro_rules! deployment_store_contract {
             use super::*;
             $crate::__contract_cases!(deployment_store; sync $make; lists_a_projects_revisions_newest_first,
                 records_how_a_build_finished,
+                takes_text_whatever_a_program_put_in_it,
+                says_which_of_the_revisions_named_are_a_projects,
                 keeps_what_a_revision_runs,
                 keeps_how_a_previews_smoke_test_went,
                 keeps_what_github_said_of_a_revision,
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,
+                keeps_what_a_person_passed_over_until_they_promote_again,
                 keeps_each_projects_alias_apart,
                 says_where_many_projects_stand_at_once,
                 routes_the_newest_ready_build_of_each_branch);

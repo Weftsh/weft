@@ -1,0 +1,40 @@
+id: variable-in-derived-debug
+language: Rust
+severity: error
+message: A type that derives Debug holds a variable's value, or the key that opens an export of them
+note: |
+  A project's variables are its secrets, and `value`, `values` and `key` are too common a name to look for elsewhere:
+  this reads the variables' own wire types and commands alone. Write the type's Debug by hand and leave the value
+  out, or give the field a type whose Debug hides it, as `secret-in-derived-debug` says (decision 0119).
+files:
+  - crates/contracts/src/env.rs
+  - bins/cli/src/args_project.rs
+utils:
+  derives-debug:
+    any:
+      - kind: struct_item
+      - kind: enum_item
+    follows:
+      kind: attribute_item
+      regex: derive\([^)]*\bDebug\b
+      stopBy:
+        not:
+          any:
+            - kind: attribute_item
+            - kind: line_comment
+            - kind: block_comment
+rule:
+  kind: field_declaration
+  all:
+    - any:
+        - has: { field: name, regex: ^values?$ }
+        # An export's key; a command's `key` is the variable's name.
+        - all:
+            - has: { field: name, regex: ^key$ }
+            - not: { inside: { kind: enum_item, stopBy: end } }
+    - has:
+        field: type
+        regex: \b(String|str|u8)\b
+  inside:
+    matches: derives-debug
+    stopBy: end

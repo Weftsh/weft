@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
-use crate::state::RouterState;
+use crate::state::{RouterState, all_written};
 
 /// How long the requests in flight have to finish once the router is asked to stop: no new connection is taken
 /// meanwhile, so it is short, and a stream still open after it is cut.
@@ -55,12 +55,16 @@ impl RouterState {
     /// server, the one in progress too, as are who it let in and refused in that minute, for the agent to send. The
     /// next router reads the counts, and adds what it counts and logs to them.
     pub fn stopped(&self, at_ms: u64) -> std::io::Result<()> {
-        self.report_load(at_ms)?;
-        for (minute, lines) in self.access.every() {
-            crate::access::write(self.data_dir(), minute, &lines)?;
-        }
+        // Each is written whatever became of the others: nothing here has another turn.
+        let report = self.report_load(at_ms);
         let now = self.clock.now().as_millis();
-        self.meter.keep_all(self.data_dir(), now)
+        let access = self.access.write_every(self.data_dir(), now);
+        let minutes = self.meter.keep_all(self.data_dir(), now);
+        all_written([
+            ("the last load report", report),
+            ("the access log", access),
+            ("the minutes it counted", minutes),
+        ])
     }
 
     /// Carries the counts on from the last load report on the server, in place of the one read as it started: for a

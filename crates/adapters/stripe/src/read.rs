@@ -1,7 +1,9 @@
-//! Stripe's objects read into the port's types: a price's tiers, a checkout session, a subscription. A field Stripe
-//! leaves out or sends as `null` reads as absent, never as an error, so a newer API's extra fields change nothing.
+//! Stripe's objects read into the port's types: a price's tiers, a checkout session, a subscription. A newer API's extra
+//! fields change nothing. What Weft acts on is never made up: an answer without it is refused by the field's name, so
+//! what was stored before stands and the webhook is sent again. A default would decide money (decision 0087).
 
 use serde_json::Value;
+use weft_domain::billing::is_over;
 use weft_domain::{Discount, PriceTiers, TeamId, Tier, Timestamp};
 use weft_ports::{BillingError, CheckoutSession, CheckoutState, Subscription};
 
@@ -12,8 +14,9 @@ fn text(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::to_owned)
 }
 
-fn id(value: &Value) -> Result<String, BillingError> {
-    text(value, "id").ok_or_else(|| BillingError::Refused("Stripe answered without an id".to_owned()))
+/// What Stripe always sends of `what` and Weft acts on.
+fn required<T>(found: Option<T>, what: &str, field: &str) -> Result<T, BillingError> {
+    found.ok_or_else(|| BillingError::Refused(format!("Stripe answered {what} without its {field}")))
 }
 
 /// A field that is an id, or the object it names when expanded.
@@ -29,70 +32,135 @@ fn team(value: Option<&Value>) -> Option<TeamId> {
     value.and_then(Value::as_str).and_then(|t| TeamId::parse(t).ok())
 }
 
-pub(crate) fn price(value: &Value) -> PriceTiers {
-    let tiers = value
-        .get("tiers")
-        .and_then(Value::as_array)
-        .map(|tiers| {
-            tiers
-                .iter()
-                .map(|tier| Tier {
-                    up_to: tier.get("up_to").and_then(Value::as_u64),
-                    // ast-grep-ignore: json-as-unwrap-or — Stripe tier fields are optional; 0 means unused
-                    flat_cents: tier.get("flat_amount").and_then(Value::as_u64).unwrap_or(0),
-                    // ast-grep-ignore: json-as-unwrap-or — Stripe tier fields are optional; 0 means unused
-                    unit_cents: tier.get("unit_amount").and_then(Value::as_u64).unwrap_or(0),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    PriceTiers {
-        currency: text(value, "currency").unwrap_or_default(),
-        // ast-grep-ignore: json-as-unwrap-or — Stripe one-off prices have no recurring.interval
-        interval: value.pointer("/recurring/interval").and_then(Value::as_str).unwrap_or_default().to_owned(),
-        graduated: text(value, "billing_scheme").as_deref() == Some("tiered")
-            && text(value, "tiers_mode").as_deref() == Some("graduated"),
-        tiers,
+/// A tier's amount in whole cents: Stripe sends none for a tier that has none, and one in fractions of a cent only as a
+/// decimal, which is no price of Weft's.
+fn cents(tier: &Value, key: &str) -> Result<u64, BillingError> {
+    match (tier.get(key).and_then(Value::as_u64), text(tier, &format!("{key}_decimal"))) {
+        (Some(cents), _) => Ok(cents),
+        (None, None) => Ok(0),
+        (None, Some(decimal)) => Err(BillingError::Refused(format!(
+            "a tier's {key} is {decimal} cents, not a whole number of them"
+        ))),
     }
 }
 
-pub(crate) fn checkout(value: &Value) -> Result<CheckoutSession, BillingError> {
-    let state = match text(value, "status").as_deref() {
-        Some("complete") => CheckoutState::Complete,
-        Some("expired") => CheckoutState::Expired,
-        _ => CheckoutState::Open,
-    };
-    Ok(CheckoutSession {
-        id: id(value)?,
-        url: text(value, "url").filter(|_| state == CheckoutState::Open),
-        state,
-        team: team(value.get("client_reference_id")),
-        subscription: id_of(value, "subscription"),
-        customer: id_of(value, "customer"),
+/// A price as Stripe holds it. One that lacks a field the plan has (a price paid once has no `recurring`, one at one
+/// amount no tiers) reads as what the plan never is, so `is_the_plan` says no to it.
+pub(crate) fn price(value: &Value) -> Result<PriceTiers, BillingError> {
+    let is = |path: &str, wanted: &str| value.pointer(path).and_then(Value::as_str) == Some(wanted);
+    let mut tiers = Vec::new();
+    for tier in value.get("tiers").and_then(Value::as_array).into_iter().flatten() {
+        tiers.push(Tier {
+            up_to: tier.get("up_to").and_then(Value::as_u64),
+            flat_cents: cents(tier, "flat_amount")?,
+            unit_cents: cents(tier, "unit_amount")?,
+        });
+    }
+    Ok(PriceTiers {
+        // ast-grep-ignore: stripe-field-read-with-a-default -- no currency is not the plan's.
+        currency: text(value, "currency").unwrap_or_default(),
+        // ast-grep-ignore: stripe-field-read-with-a-default, json-as-unwrap-or -- nor is no interval.
+        interval: value.pointer("/recurring/interval").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        // ast-grep-ignore: stripe-field-read-with-a-default, json-as-unwrap-or -- nor every 0 months.
+        interval_count: value.pointer("/recurring/interval_count").and_then(Value::as_u64).unwrap_or(0),
+        licensed: is("/recurring/usage_type", "licensed"),
+        graduated: is("/billing_scheme", "tiered") && is("/tiers_mode", "graduated"),
+        tiers,
     })
 }
 
-pub(crate) fn subscription(value: &Value) -> Result<Subscription, BillingError> {
-    let item = value.pointer("/items/data/0");
+/// A checkout session. Weft's are in subscription mode and carry their team; one of the operator's own, for a payment
+/// made once, is complete with no subscription, and is not judged by what Weft's hold.
+pub(crate) fn checkout(value: &Value) -> Result<CheckoutSession, BillingError> {
+    let id = required(text(value, "id"), "a checkout session", "id")?;
+    let what = format!("checkout session {id}");
+    let team = team(value.get("client_reference_id"));
+    let ours = team.is_some() && !matches!(text(value, "mode").as_deref(), Some("payment" | "setup"));
+    let state = match text(value, "status").as_deref() {
+        Some("open") => CheckoutState::Open,
+        Some("complete") => CheckoutState::Complete,
+        Some("expired") => CheckoutState::Expired,
+        _ if !ours => return Err(BillingError::NotOurs(what)),
+        Some(new) => {
+            return Err(BillingError::Refused(format!("{what} is {new:?}, which Weft does not know")));
+        }
+        None => return required(None, &what, "status"),
+    };
+    let subscription = id_of(value, "subscription");
+    // Paid, and nothing says for what: taken for one that was not paid, a second would be made beside it.
+    if ours && state == CheckoutState::Complete {
+        required(subscription.as_ref(), &what, "subscription")?;
+    }
+    Ok(CheckoutSession {
+        url: text(value, "url").filter(|_| state == CheckoutState::Open),
+        state,
+        team,
+        subscription,
+        customer: id_of(value, "customer"),
+        id,
+    })
+}
+
+/// A subscription, whose plan is at `plan_price`. The team comes first: what the operator sells besides Weft in the same
+/// account has none, and is `NotOurs` rather than refused where it is not what Weft's plans are, or Stripe would send its
+/// events again for days.
+pub(crate) fn subscription(value: &Value, plan_price: &str) -> Result<Subscription, BillingError> {
+    let id = required(text(value, "id"), "a subscription", "id")?;
+    let team = team(value.pointer(&format!("/metadata/{TEAM_KEY}")));
+    let what = format!("subscription {id}");
+    let made_for_no_team = team.is_none();
+    whole(value, plan_price, &what, (id, team))
+        .map_err(|why| if made_for_no_team { BillingError::NotOurs(what) } else { why })
+}
+
+/// The subscription with all Weft acts on.
+fn whole(
+    value: &Value,
+    plan_price: &str,
+    what: &str,
+    (id, team): (String, Option<TeamId>),
+) -> Result<Subscription, BillingError> {
+    let status = required(text(value, "status"), what, "status")?;
+    let item = plan_item(value, plan_price);
     // From the API version pinned (2025-03-31) the period is the item's; before it, the subscription's.
     let period_end = item
         .and_then(|i| i.get("current_period_end"))
         .or_else(|| value.get("current_period_end"))
         .and_then(Value::as_u64)
         .map(|seconds| Timestamp::from_millis(seconds.saturating_mul(1000)));
+    let followed = item.and_then(|i| Some((text(i, "id")?, i.get("quantity").and_then(Value::as_u64)?)));
+    let (item, quantity) = match followed {
+        Some((item, quantity)) => (Some(item), quantity),
+        // Nothing is followed on one that is over: its end is what counts, and is never held up by an item.
+        None if is_over(&status) => (None, 0),
+        None => {
+            return required(None, what, &format!("item at {plan_price}, with an id and a quantity"));
+        }
+    };
     Ok(Subscription {
-        id: id(value)?,
-        customer: id_of(value, "customer").unwrap_or_default(),
-        status: text(value, "status").unwrap_or_default(),
-        item: item.and_then(|i| text(i, "id")),
-        // ast-grep-ignore: json-as-unwrap-or — Stripe subscription quantity defaults to 0 when absent
-        quantity: item.and_then(|i| i.get("quantity")).and_then(Value::as_u64).unwrap_or(0),
+        customer: required(id_of(value, "customer"), what, "customer")?,
+        status,
+        item,
+        quantity,
         period_end,
-        // ast-grep-ignore: json-as-unwrap-or — Stripe cancel_at_period_end defaults false when absent
-        ends_at_period_end: value.get("cancel_at_period_end").and_then(Value::as_bool).unwrap_or(false),
-        team: team(value.pointer(&format!("/metadata/{TEAM_KEY}"))),
+        ends_at_period_end: required(
+            value.get("cancel_at_period_end").and_then(Value::as_bool),
+            what,
+            "cancel_at_period_end",
+        )?,
+        team,
         discounts: discounts(value),
+        id,
     })
+}
+
+/// The item whose quantity follows the team's servers: the only one, whatever its price, as an operator who moves to a
+/// new price leaves teams on the one before; or, beside others the operator added in Stripe, the one at the plan's.
+fn plan_item<'a>(value: &'a Value, plan_price: &str) -> Option<&'a Value> {
+    match value.pointer("/items/data").and_then(Value::as_array)?.as_slice() {
+        [only] => Some(only),
+        several => several.iter().find(|item| id_of(item, "price").as_deref() == Some(plan_price)),
+    }
 }
 
 /// A percent as Stripe writes it (80, 12.5), in hundredths of a percent.
@@ -121,6 +189,7 @@ fn discount(value: &Value) -> Option<Discount> {
         percent_off,
         amount_off,
         currency: text(coupon, "currency"),
+        // ast-grep-ignore: stripe-field-read-with-a-default -- shown to a person, and decides nothing.
         duration: text(coupon, "duration").unwrap_or_default(),
         duration_in_months: coupon.get("duration_in_months").and_then(Value::as_u64),
         ends_at: value
@@ -133,6 +202,7 @@ fn discount(value: &Value) -> Option<Discount> {
 /// The discounts on a subscription: its `discounts` array (the API from 2025 on), or the legacy `discount` object
 /// when the array is absent or empty, and each item's own discounts.
 fn discounts(value: &Value) -> Vec<Discount> {
+    // ast-grep-ignore: stripe-field-read-with-a-default -- a subscription may have no discounts.
     let mut found: Vec<Discount> = value
         .get("discounts")
         .and_then(Value::as_array)
@@ -185,75 +255,18 @@ pub(crate) fn promotion_code(value: &Value) -> Result<PromotionCode, BillingErro
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn reads_a_graduated_price_as_stripe_writes_it() {
-        let read = price(&json!({
-            "id": "price_1", "currency": "usd", "billing_scheme": "tiered", "tiers_mode": "graduated",
-            "recurring": { "interval": "month", "usage_type": "licensed" },
-            "tiers": [
-                { "up_to": 2, "flat_amount": 500, "unit_amount": 0, "flat_amount_decimal": "500" },
-                { "up_to": null, "flat_amount": null, "unit_amount": 300 }
-            ]
-        }));
-        assert!(read.is_the_plan(), "{read:?}");
-        assert!(
-            !price(&json!({ "currency": "usd", "billing_scheme": "per_unit", "unit_amount": 500 }))
-                .is_the_plan()
-        );
-    }
-
-    #[test]
-    fn reads_the_period_from_the_item_or_the_subscription() {
-        let item = subscription(&json!({
-            "id": "sub_1", "customer": "cus_1", "status": "active", "cancel_at_period_end": true,
-            "metadata": { "weft_team": "team_acme" },
-            "items": { "data": [{ "id": "si_1", "quantity": 3, "current_period_end": 1_767_225_600 }] }
-        }))
-        .unwrap();
-        assert_eq!(item.period_end, Some(Timestamp::from_millis(1_767_225_600_000)));
-        assert_eq!((item.item.as_deref(), item.quantity, item.ends_at_period_end), (Some("si_1"), 3, true));
-        assert_eq!(item.team, Some(TeamId::parse("team_acme").unwrap()));
-        let older = subscription(&json!({
-            "id": "sub_1", "customer": { "id": "cus_1" }, "status": "past_due", "current_period_end": 10,
-            "items": { "data": [{ "id": "si_1", "quantity": 1 }] }
-        }))
-        .unwrap();
-        assert_eq!(
-            (older.period_end, older.customer.as_str()),
-            (Some(Timestamp::from_millis(10_000)), "cus_1")
-        );
-        assert_eq!(older.team, None, "made by something else");
-    }
-
-    #[test]
-    fn a_session_that_is_over_gives_no_link() {
-        let done = checkout(&json!({
-            "id": "cs_1", "status": "complete", "url": "https://checkout.stripe.com/c/pay/cs_1",
-            "client_reference_id": "team_acme", "subscription": "sub_1", "customer": "cus_1"
-        }))
-        .unwrap();
-        assert_eq!((done.state, done.url), (CheckoutState::Complete, None));
-        assert_eq!(done.subscription.as_deref(), Some("sub_1"));
-        let open =
-            checkout(&json!({ "id": "cs_2", "status": "open", "url": "https://checkout.stripe.com/x" }))
-                .unwrap();
-        assert_eq!(
-            (open.state, open.url.as_deref()),
-            (CheckoutState::Open, Some("https://checkout.stripe.com/x"))
-        );
-    }
-}
+#[path = "read_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 mod discount_tests {
     use serde_json::json;
 
     use super::*;
+
+    fn subscription(value: &Value) -> Result<Subscription, BillingError> {
+        super::subscription(value, "price_plan")
+    }
 
     fn coupon(percent: f64, duration: &str) -> Value {
         json!({ "id": "c_1", "object": "coupon", "name": "Early 25 (80% off forever)",
@@ -263,7 +276,7 @@ mod discount_tests {
 
     fn base(extra: &Value) -> Value {
         let mut sub = json!({
-            "id": "sub_1", "customer": "cus_1", "status": "active",
+            "id": "sub_1", "customer": "cus_1", "status": "active", "cancel_at_period_end": false,
             "items": { "data": [{ "id": "si_1", "quantity": 2, "discounts": [] }] }
         });
         for (k, v) in extra.as_object().unwrap() {

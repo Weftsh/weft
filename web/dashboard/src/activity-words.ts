@@ -4,9 +4,10 @@
 // holds that, and the reads that hand out a secret have theirs too. Entries the autoscaler writes are sentences
 // already and pass through.
 
-// `ROUTES`, not `OPERATIONS`: the log needs each route, not each summary. And `OPERATOR_ROUTES`, read only here: what
-// the operator's token did is logged too, though no page ever sends it.
-import { OPERATOR_ROUTES, ROUTES, type OperationId } from "@weft/sdk";
+// `ROUTES`, not `OPERATIONS`: the log needs each route, not each summary. And `OPERATOR_ROUTES` and `TOKEN_ROUTES`,
+// read only here: what the operator's token did, and the secrets a token read, are logged too, though no page ever
+// sends either.
+import { decoded, OPERATOR_ROUTES, ROUTES, TOKEN_ROUTES, type OperationId } from "@weft/sdk";
 
 type Named = Readonly<Record<string, string>>;
 
@@ -22,11 +23,11 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "networks.previews_reach_production": (p) => `changed what previews in the network ${p.network} reach`,
   "marketplace.provision": () => "provisioned a marketplace service",
   "marketplace.delete": (p) => `deleted the marketplace service ${p.service}`,
-  "marketplace.link": (p) => `linked a project to the marketplace service ${p.service}`,
+  "marketplace.link": (p) => `linked ${p.project} to the marketplace service ${p.service}`,
   "marketplace.unlink": (p) => `unlinked ${p.project} from the marketplace service ${p.service}`,
-  "marketplace.backup_config": (p) => `configured BYO-S3 backup for ${p.service}`,
-  "marketplace.backup": (p) => `started a backup of ${p.service}`,
-  "marketplace.restore": (p) => `restored ${p.service} from a BYO-S3 backup`,
+  "marketplace.backup_config": (p) => `changed where ${p.service} is backed up`,
+  "marketplace.backup": (p) => `asked for a backup of ${p.service}`,
+  "marketplace.restore": (p) => `asked for ${p.service} to be restored from a backup`,
   "share.create": (p) => `made a share link for ${p.name}`,
   "share_links.revoke": (p) => `revoked a share link of ${p.name}`,
   "firewall.block": (p) => `blocked addresses from ${p.name}`,
@@ -87,6 +88,11 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "alerts.add": () => "named an address for the team's alerts",
   "alerts.remove": (p) => `stopped mailing alerts to ${p.address}`,
   "alerts.settings.update": () => "changed the team's uptime mail defaults",
+  "webhooks.create": () => "named an endpoint for the team's events",
+  "webhooks.update": (p) => `changed the webhook ${p.id}`,
+  "webhooks.delete": (p) => `removed the webhook ${p.id}`,
+  "webhooks.rotate": (p) => `rotated the signing secret of ${p.id}`,
+  "webhooks.test": (p) => `queued a test delivery to ${p.id}`,
   "agents.halt": () => "halted the agent rollout",
   "abuse.takedown": (p) => `took ${p.project} down`,
   "abuse.restore": (p) => `put ${p.project} back`,
@@ -102,7 +108,7 @@ export function named(route: string, path: string): Named | undefined {
   for (const [i, part] of want.entries()) {
     const value = got[i] ?? "";
     const placeholder = /^\{(\w+)\}$/.exec(part)?.[1];
-    if (placeholder) found[placeholder] = decodeURIComponent(value);
+    if (placeholder) found[placeholder] = decoded(value);
     else if (part !== value) return undefined;
   }
   return found;
@@ -111,6 +117,7 @@ export function named(route: string, path: string): Named | undefined {
 const EVERY_ROUTE: { readonly [Id in OperationId]: readonly [string, string, ...string[]] } = {
   ...ROUTES,
   ...OPERATOR_ROUTES,
+  ...TOKEN_ROUTES,
 };
 
 function isOperation(id: string): id is OperationId {

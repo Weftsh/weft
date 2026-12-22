@@ -1,0 +1,24 @@
+id: task-nobody-holds
+valid:
+  - 'fn of() -> Loops { let mut loops = Loops::default(); loops.start("edge", crate::edge::run(state.clone())); loops }'
+  - 'async fn all() { let mut checks = JoinSet::new(); checks.spawn(check()); while checks.join_next().await.is_some() {} }'
+  - 'async fn ask() { tokio::task::spawn_blocking(move || api.call()).await?; }'
+  - 'fn event() { crate::loops::aside(async move { analytics.capture(event).await; }); }'
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn serve(app: Router) { tokio::spawn(async move { axum::serve(listener, app).await }); }
+    }
+invalid:
+  # The two there were, as they were (`crates/adapters/nameserver/src/serve.rs`, `crates/adapters/postgres/src/changes.rs`).
+  - |
+    async fn serve_within(&self, listen: SocketAddr) -> io::Result<Serving> {
+        let tasks = vec![tokio::spawn(datagrams(self.clone(), udp)), tokio::spawn(connections(self.clone(), tcp))];
+        Ok(Serving { address, tasks })
+    }
+  - |
+    async fn listen(&self) -> Result<(), ChangeFeedError> {
+        tokio::spawn(async move { loop { deliver(listener.try_recv().await); } });
+        Ok(())
+    }
+  - 'fn run() { std::thread::spawn(move || loop { sweep(); }); }'

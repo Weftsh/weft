@@ -138,7 +138,7 @@ fn says_what_still_runs_as_written_where_bun_is_asked_of_another_app() {
 
     let mut files = server(None, None, Some(1));
     files.services = Vec::new();
-    files.build.output_directory = Some("dist".to_owned());
+    files.build.output_directory = Some("dist".into());
     let mut spec = deployed(None, files);
     assert!(spec.warnings.is_empty(), "nothing is said before api/ is read: its functions may run on Bun");
     spec.settle_bun();

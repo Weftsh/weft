@@ -7,15 +7,15 @@ export const HYGIENE = {
   lead: "weft-agent runs seven read-only, file-only probes during idle house-keeping. Nothing shells out to apt, systemctl, sshd or ufw. Nothing blocks a deploy. The report shows up in the dashboard, the CLI and MCP.",
   probesTitle: "Seven read-only host probes",
   probesLead:
-    "Each check reads files on the host and degrades to unknown when a file is missing. Collection runs only while the agent is idle — never from sync, claim or post-build.",
+    "Each check reads files on the host. One whose file is missing, stale or closed to the agent is said to be unknown, by name. Collection runs only while the agent is idle — never from sync, claim or post-build.",
   probes: [
     {
       title: "Pending OS & security updates",
-      body: "Reads Ubuntu's update-notifier file at /var/lib/update-notifier/updates-available.",
+      body: "Reads the counts Ubuntu's update-notifier keeps at /var/lib/update-notifier/updates-available, while apt's package lists are at most three days old. Debian keeps no such file, so patch status is unknown there.",
     },
     {
       title: "Automatic security patching config",
-      body: "Reads unattended-upgrades apt configuration files for whether automatic security updates are on.",
+      body: "Reads apt's configuration, and whether unattended-upgrades and its timer are in place, for whether updates install by themselves.",
     },
     {
       title: "Reboot-required status",
@@ -23,11 +23,11 @@ export const HYGIENE = {
     },
     {
       title: "SSH posture",
-      body: "Parses sshd_config for posture such as root login and password authentication.",
+      body: "Reads sshd_config and the files it includes, in the order sshd does, for whether anyone can sign in with a password.",
     },
     {
       title: "Firewall posture",
-      body: "Parses ufw.conf for whether the firewall is enabled or disabled.",
+      body: "Reads whether ufw is enabled, or Weft's own firewall table is configured. It reads the files, not the rules the kernel has loaded.",
     },
     {
       title: "TLS certificate expiry",
@@ -44,7 +44,7 @@ export const HYGIENE = {
   surfaces: [
     {
       title: "Dashboard",
-      body: "Each server row carries a Server Hygiene & Patch Status card with standing and the facts that need attention.",
+      body: "Each server row carries a Server Hygiene & Patch Status card: its standing, what needs attention, and what could not be read.",
     },
     {
       title: "CLI",
@@ -60,9 +60,9 @@ export const HYGIENE = {
     "You keep root. You own your server's security. Weft gives clean visibility into basic host hygiene — nothing more.",
   checks: [
     "Pending OS and security updates from update-notifier",
-    "Whether unattended-upgrades is configured",
+    "Whether unattended-upgrades is on",
     "Whether a reboot is required",
-    "SSH and firewall posture from their config files",
+    "Whether SSH takes passwords and a firewall is configured, from their files",
     "TLS certificate days remaining",
     "Weft agent and runtime version drift",
   ],
@@ -96,11 +96,11 @@ export const HYGIENE = {
     },
     {
       q: "Does Weft install updates for me?",
-      a: "No. Weft reads whether unattended-upgrades is configured and whether updates are pending. You decide what to install on your server.",
+      a: "Not on a server you bring: Weft reads whether unattended-upgrades is on and whether updates are pending, and you decide what to install. A server Weft makes in your cloud account starts with unattended-upgrades on.",
     },
     {
       q: "What if a probe file is missing?",
-      a: "That check is reported as unknown. The rest of the report still lands. Nothing invents a green status.",
+      a: "That check is reported as unknown, by name, and the rest of the report still lands. A server reads ok only once patch status, unattended-upgrades, SSH passwords and firewall are all known and good.",
     },
   ],
   final: "See posture on the servers you already own",
@@ -109,4 +109,22 @@ export const HYGIENE = {
     docs: "Read the Weft guide →",
     move: "Moving from Vercel? →",
   },
+} as const;
+
+/** One server's hygiene as `servers.list` answers it (`HygieneView` in docs/openapi.json, which a scenario holds it to). */
+export const HYGIENE_SAMPLE = {
+  checked_at: 1734825600000,
+  standing: "attention",
+  summary: "2 security updates, reboot required",
+  security_updates_pending: 2,
+  updates_pending: 5,
+  reboot_required: true,
+  unattended_upgrades: "active",
+  ssh_password_auth: false,
+  firewall_active: true,
+  tls_cert_expires_in_days: 47,
+  agent_version: "0.2.0",
+  runtime_version: "0.2.0",
+  target_version: "0.2.0",
+  version_drift: false,
 } as const;

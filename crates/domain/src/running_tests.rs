@@ -9,7 +9,7 @@ fn service(name: &str, command: &str, kind: ServiceKind) -> Service {
 #[test]
 fn says_the_router_serves_the_files_of_a_site_with_no_process() {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
-    spec.build.output_directory = Some("out".to_owned());
+    spec.build.output_directory = Some("out".into());
     let running = Running::of(&spec);
     assert_eq!(running.site, Site::Files { directory: Some("out".to_owned()) });
     assert!(running.functions.is_empty() && running.workers.is_empty() && running.crons.is_empty());
@@ -50,7 +50,7 @@ fn says_a_build_output_serves_with_its_functions() {
 #[test]
 fn says_the_router_serves_the_files_of_a_site_whose_functions_are_in_api() {
     let mut spec = DeploySpec::empty(ConfigKind::Detected);
-    spec.build.output_directory = Some("dist".to_owned());
+    spec.build.output_directory = Some("dist".into());
     spec.services.push(service("web", crate::API_HOST_COMMAND, ServiceKind::Web));
     let files = ["api/hello.ts".to_owned(), "api/users/[id].js".to_owned()];
     spec.api = crate::api_functions::find(&files).ok().flatten().map(|found| found.api);
@@ -88,6 +88,7 @@ fn holds_what_an_agent_says_to_what_a_deployment_keeps() {
         functions: vec![long.clone(); RUNNING_LIST_LIMIT + 5],
         workers: vec![Worker { name: long.clone(), command: long.clone() }],
         crons: vec![Cron::path(long.clone(), long)],
+        no_site: false,
     }
     .bounded();
     let Site::Server { command, .. } = &running.site else { panic!("still a server") };
@@ -107,6 +108,7 @@ fn says_on_the_wire_what_kind_of_site_it_is() {
         functions: Vec::new(),
         workers: Vec::new(),
         crons: Vec::new(),
+        no_site: false,
     };
     assert_eq!(serde_json::to_value(&running).unwrap(), serde_json::json!({ "site": { "kind": "output" } }));
     let files = serde_json::json!({ "site": { "kind": "files", "directory": "out" }, "crons": [] });
@@ -132,4 +134,22 @@ fn says_which_node_its_build_ran_on_and_none_for_an_image() {
     assert_eq!(json["toolchain"], said);
     spec.build.dockerfile = Some("Dockerfile".to_owned());
     assert_eq!(Running::of(&spec).toolchain, None, "an image runs on what it holds");
+}
+
+#[test]
+fn says_when_nothing_of_it_answers_visitors() {
+    let mut image = DeploySpec::empty(ConfigKind::Dockerfile);
+    image.build.dockerfile = Some("Dockerfile".to_owned());
+    image.services = vec![service("worker", "node jobs.js", ServiceKind::Worker)];
+    let running = Running::of(&image);
+    assert!(running.no_site && running.site == Site::Image { dockerfile: "Dockerfile".to_owned() });
+    let said = serde_json::to_value(&running).unwrap();
+    assert_eq!(said.get("no_site"), Some(&serde_json::Value::Bool(true)));
+    assert_eq!(serde_json::from_value::<Running>(said).unwrap(), running);
+
+    let site = Running::of(&DeploySpec::empty(ConfigKind::Detected));
+    assert!(
+        !site.no_site && serde_json::to_value(&site).unwrap().get("no_site").is_none(),
+        "left out for a site"
+    );
 }

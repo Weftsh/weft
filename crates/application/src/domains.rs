@@ -2,7 +2,7 @@
 //! holds moves to the team that proves in DNS that it is its own (decision 0182).
 
 use weft_domain::domain_proof::{self, ProofRecord};
-use weft_domain::{Activity, CustomDomain, DomainError, Project};
+use weft_domain::{Activity, CustomDomain, DomainError, MOST_DOMAINS, Project};
 use weft_ports::{
     ActivityStore, Clock, DomainResolver, DomainStore, DomainStoreError, MessageAuth, ProjectStore,
 };
@@ -31,6 +31,10 @@ pub enum DomainsError {
         record.value
     )]
     ProofUnread { domain: CustomDomain, record: Box<ProofRecord>, why: String },
+    #[error(
+        "{0} has {MOST_DOMAINS} domains, the most a project may have: remove one it no longer needs first"
+    )]
+    TooMany(String),
     #[error("{0} is private: it has no public address, so it can have no domain")]
     Private(String),
     #[error("domains are unavailable right now: {0}")]
@@ -39,6 +43,14 @@ pub enum DomainsError {
 
 fn unavailable(error: impl std::fmt::Display) -> DomainsError {
     DomainsError::Unavailable(error.to_string())
+}
+
+/// Why `project` could not be given a domain that is nobody else's.
+fn not_kept(project: &Project, error: DomainStoreError) -> DomainsError {
+    match error {
+        DomainStoreError::TooMany => DomainsError::TooMany(project.name.to_string()),
+        other => unavailable(other),
+    }
 }
 
 /// The ports domain use cases need, and the platform's own domains, which no project may claim.
@@ -79,7 +91,7 @@ where
             let holder = match self.domains.add(&project.id, &domain).await {
                 Ok(()) => return Ok(domain),
                 Err(DomainStoreError::Taken { project: holder, .. }) => holder,
-                Err(DomainStoreError::Unavailable(detail)) => return Err(DomainsError::Unavailable(detail)),
+                Err(error) => return Err(not_kept(project, error)),
             };
             if holder == project.id {
                 return Err(DomainsError::Taken { domain, owner: project.name.to_string() });
@@ -93,7 +105,7 @@ where
                 self.prove(project, &domain).await?;
                 proven = true;
             }
-            if self.domains.move_to(&domain, &holder, &project.id).await.map_err(unavailable)? {
+            if self.domains.move_to(&domain, &holder, &project.id).await.map_err(|e| not_kept(project, e))? {
                 self.tell_it_left(held_by.as_ref(), &domain, project).await?;
                 return Ok(domain);
             }

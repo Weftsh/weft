@@ -66,6 +66,11 @@ switch, and where do Vercel's dashboard settings go?
   development command, each set or not. They are used where the repository's own configuration leaves the same setting
   unset, and the framework's preset fills what both leave unset (decision 0011): `vercel.json` (or `platform.json`)
   wins over the project's settings, as on Vercel, where a `vercel.json` key overrides the dashboard's.
+  Changed 21 December 2026: the output directory a deploy follows, from here, a configuration or a preset, is read once,
+  as a folder of the project's (`OutputDirectory`). A configuration may write it as Vercel lets it (`./dist`, `dist/`,
+  `/dist`); one that leaves the project (`../dist`), is in `.git`, or has a backslash or a control character stops the
+  deploy and says so. A deploy kept with such a spelling is read the same way: `./dist` serves `dist`, and `../dist`
+  serves nothing.
 - **The importer carries Vercel's dashboard settings into them** (`buildCommand`, `installCommand`, `outputDirectory`,
   `devCommand`) and says so, instead of naming them as a `vercel.json` edit. Vercel's `framework` setting stays a
   warning: Weft detects the framework from the repository (decision 0011), so nothing is lost when detection agrees.
@@ -91,6 +96,23 @@ switch, and where do Vercel's dashboard settings go?
 
 - A check reflects the control plane's resolver and network. A resolver that caches an old answer says `elsewhere` for
   as long as it caches it, as visitors' resolvers do; `WEFT_DOMAIN_RESOLVER` points the check at another.
-- Listing domains waits for the checks: five seconds at most for a project whose domains' DNS does not answer.
+- Listing domains waits for the checks: five seconds at most for a project whose domains' DNS does not answer, and four times that for one with a
+  hundred (32 are checked together, see below).
 - Decision 0064's "Apps do not move between servers yet" is out of date: moves came with decision 0071, and a drain
   names each domain on an A record that has to change.
+
+## Changed 21 December 2026: a settings' dev command is asked about before it runs on a person's machine
+
+`weft dev` runs the project's own dev command, where the repository names none, only once the person has said yes to it
+with `--accept-command` (decision 0033, changed the same day). In a build the settings' commands run as before, in the
+build's container.
+
+## Changed 21 December 2026: a project has at most a hundred domains, and 32 are checked together
+
+Nothing counted a project's domains, and reading them checked every one at the same moment, with sockets every team
+shares. A project now has at most 100 (`weft_domain::MOST_DOMAINS`), counted in the store as one is added or moved to
+it, under a lock for the project, so two adds racing for the last place give it to one; a project already over it
+keeps what it has. A team's domains are checked 32 together at most, and every team's 256, so what one team has
+checked is never what another waits for (`bins/control-plane/src/side_by_side.rs`, `team_turns.rs`); productions'
+uptime checks take turns the same way (decision 0055). A check is let go of once it is too old to answer with.
+ast-grep's `fan-out-without-a-most` refuses a `JoinSet`, or a spawn in a loop, anywhere else in the control plane.

@@ -1,6 +1,8 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
-use weft_contracts::{ApiError, LogLineView, MemberList, ServerConnected, ServerInstalled};
+use weft_contracts::{
+    ApiError, LogLineView, MemberAdded, MemberList, MemberView, ServerConnected, ServerInstalled,
+};
 
 use crate::Done;
 use crate::tables::{deployments, servers, table};
@@ -13,12 +15,20 @@ fn people(done: &Done) -> String {
         Done::LoggedOut(false) => "There was no token for this control plane to forget.".to_owned(),
         Done::WhoAmI(who, now) => match (&who.agent, &who.login) {
             (Some(agent), _) => crate::tokens::agent(who, agent, *now),
-            (None, Some(login)) => format!("{login} (a member of this team)"),
+            // Which team, where the control plane says: someone may be on several, and acts for the first they joined.
+            (None, Some(login)) => match &who.team {
+                Some(team) => format!("{login} (a member of the team {team})"),
+                None => format!("{login} (a member of this team)"),
+            },
             (None, None) => "the operator's token (WEFT_TOKEN)".to_owned(),
         },
         Done::TokenCreated(created, now) => crate::tokens::created(created, *now),
         Done::Tokens(list, now) => crate::tokens::listed(list, *now),
         Done::TokenRevoked(revoked) => crate::tokens::revoked(revoked),
+        Done::MemberAdded(MemberAdded { login, added, join_at: Some(at) }) => {
+            let asked = if *added { "is asked" } else { "has been asked, and has not said yes yet," };
+            format!("{login} {asked} onto your team: they are on it once they say yes at {at}")
+        }
         Done::MemberAdded(added) if added.added => {
             format!("Added {}: they can sign in with GitHub, use the API and open previews.", added.login)
         }
@@ -39,6 +49,8 @@ fn access_and_clouds(done: &Done) -> String {
         Done::Firewall(view, said) => crate::firewall::shown(view, said.as_deref()),
         Done::Networks(done) => crate::networks::text(done),
         Done::Marketplace(done) => crate::marketplace::text(done),
+        Done::Webhooks(done) => crate::webhooks::text(done),
+        Done::Alerts(done) => crate::alerts::text(done),
         Done::Jobs(done, now) => crate::jobs::text(done, *now),
         Done::Blobs(done, now) => crate::blobs::text(done, *now),
         Done::Shared(project, link) => crate::access::shared(project, link, crate::now_millis()),
@@ -87,7 +99,8 @@ fn domains_and_bypass(done: &Done) -> String {
         Done::BypassCreated(project, created) => format!(
             "{}\nA bypass token for {project}'s {}, shown this once: keep it in your CI's secrets. It opens \
              them within seconds, once each server's router has it.\nSend it in the \
-             x-weft-protection-bypass header; add x-weft-set-bypass-cookie: true to keep it in a browser.\n  id    {}",
+             x-weft-protection-bypass header, to them alone. For a browser, send it once with \
+             x-weft-set-bypass-cookie: true and open pages with the cookie that comes back.\n  id    {}",
             created.token, created.scope, created.id
         ),
         Done::BypassList(project, list) if list.tokens.is_empty() => {
@@ -138,13 +151,21 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::MemberRemoved(_) => people(done),
         Done::Imported(report) => crate::import_words::imported(report),
         Done::ServerConnected(server) => connected(server),
-        // Only the script, so it can be piped into a shell on the server.
         Done::InstallScript(install) => install.script.trim_end().to_owned(),
         Done::Installed(installed) => installed_on(installed),
+        Done::Edge(_)
+        | Done::Abuse(_)
+        | Done::Billing(_)
+        | Done::Referrals(_)
+        | Done::ShareLinks(_)
+        | Done::AppKey(_)
+        | Done::Diagnosis(_) => platform(done),
         Done::Access(_)
         | Done::Firewall(..)
         | Done::Networks(_)
         | Done::Marketplace(_)
+        | Done::Webhooks(_)
+        | Done::Alerts(_)
         | Done::Jobs(..)
         | Done::Blobs(..)
         | Done::Shared(..)
@@ -173,18 +194,30 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::BypassCreated(..)
         | Done::BypassList(..)
         | Done::BypassRevoked(..) => domains_and_bypass(done),
+        Done::Storage(..) | Done::StoragePolicy(_) | Done::Rollout(..) | Done::SecretKey(_) => kept(done),
+    }
+}
+
+fn kept(done: &Done) -> String {
+    match done {
         Done::Storage(said, status) => crate::storage::text(*said, status),
         Done::StoragePolicy(policy) => crate::storage::policy_text(policy),
         Done::Rollout(view, now) => crate::agents::text(view, *now),
         Done::SecretKey(view) => crate::secret_key::text(view),
+        _ => unreachable!("kept arms only"),
+    }
+}
+
+fn platform(done: &Done) -> String {
+    match done {
         Done::Edge(done) => crate::edge::text(done),
         Done::Abuse(done) => crate::abuse::text(done),
         Done::Billing(done) => crate::billing::text(done),
         Done::Referrals(done) => crate::referrals::text(done),
-        Done::Alerts(done) => crate::alerts::text(done),
         Done::ShareLinks(done) => crate::share_links::text(done, crate::now_millis()),
         Done::AppKey(done) => crate::app_key::text(done, crate::now_millis()),
         Done::Diagnosis(diagnosis) => crate::diagnose::text(diagnosis),
+        _ => unreachable!("platform arms only"),
     }
 }
 
@@ -273,6 +306,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Billing(done) => crate::billing::json(done),
         Done::Referrals(done) => crate::referrals::json(done),
         Done::Alerts(done) => crate::alerts::json(done),
+        Done::Webhooks(done) => crate::webhooks::json(done),
         Done::ShareLinks(done) => crate::share_links::json(done),
         Done::AppKey(done) => crate::app_key::json(done),
         Done::GitHubRepos(listed) => serde_json::to_string_pretty(listed),
@@ -328,7 +362,11 @@ fn members(list: &MemberList) -> String {
     if list.members.is_empty() {
         return "No members yet. Add one by GitHub login with `weft members add <login>`.".to_owned();
     }
-    list.members.iter().map(|m| m.login.clone()).collect::<Vec<_>>().join("\n")
+    let shown = |member: &MemberView| match &member.invited_by {
+        Some(by) => format!("{} (asked by {by}, not on the team yet)", member.login),
+        None => member.login.clone(),
+    };
+    list.members.iter().map(shown).collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]
@@ -339,7 +377,7 @@ mod tests;
 fn deleted(gone: &weft_contracts::ProjectDeleted) -> String {
     let mut lines = vec![format!(
         "Deleted {}. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers \
-         get their memory back.",
+         get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.",
         gone.name
     )];
     for domain in &gone.domains {

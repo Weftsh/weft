@@ -1,74 +1,43 @@
-//! enrich_tls: an `active` word wins over a stale wait/refusal; live domains keep their detail.
+//! What several servers say of one host comes to one answer.
 
-use weft_contracts::DomainView;
-use weft_domain::{HostTls, ServerApps, ServerId, Timestamp};
+use weft_domain::{HostTls, SaidTls, Timestamp};
 
-use super::{apply_problems, problems_for};
+use super::troubles_in;
 
-fn word(server: &str, tls: Vec<HostTls>) -> ServerApps {
-    ServerApps {
-        server: ServerId::parse(server).unwrap(),
-        at: Timestamp::from_millis(1),
-        apps: Vec::new(),
-        tls,
-    }
+const NOW: Timestamp = Timestamp::from_millis(9_000_000_000);
+const HOST: &str = "api.example.com";
+
+fn said(state: &str, detail: Option<&str>, not_after: Option<u64>) -> HostTls {
+    let detail = detail.map(str::to_owned);
+    HostTls::held(SaidTls { host: HOST.into(), state: state.into(), detail, not_after, ..SaidTls::default() })
+        .unwrap()
 }
 
-fn wait(host: &str, detail: &str) -> HostTls {
-    HostTls {
-        host: host.into(),
-        state: "waiting_dns".into(),
-        detail: Some(detail.into()),
-        not_after: None,
-        failures: None,
-        retry_at: Some(20_000),
-        observed: vec!["198.51.100.10".into()],
-        expected: vec!["203.0.113.50".into()],
-    }
-}
-
-fn active(host: &str) -> HostTls {
-    HostTls {
-        host: host.into(),
-        state: "active".into(),
-        detail: None,
-        not_after: Some(9_999_999_999),
-        failures: None,
-        retry_at: None,
-        observed: Vec::new(),
-        expected: Vec::new(),
-    }
+fn why(said: &[HostTls]) -> Option<String> {
+    troubles_in(said, NOW).remove(HOST)
 }
 
 #[test]
-fn problems_for_ignores_waiting_dns_when_another_word_reports_active() {
-    let words = vec![
-        word("srv_1", vec![wait("api.example.com", "api.example.com: waiting for DNS")]),
-        word("srv_2", vec![active("api.example.com")]),
-    ];
-    assert!(problems_for(&words).is_empty(), "active on one server drops the other's wait");
+fn a_wait_is_ignored_while_another_server_serves_a_certificate_in_force() {
+    let waiting = said("waiting_dns", Some("waiting for DNS"), None);
+    let active = said("active", None, Some(9_999_999_999));
+    assert_eq!(why(&[waiting, active]), None, "active on one server drops the other's wait");
 }
 
 #[test]
-fn problems_for_keeps_a_wait_when_no_server_reports_active() {
-    let words = vec![word("srv_1", vec![wait("api.example.com", "still pointing elsewhere")])];
-    let problems = problems_for(&words);
-    assert_eq!(problems.get("api.example.com").map(String::as_str), Some("still pointing elsewhere"));
+fn a_wait_is_said_while_no_server_serves_a_certificate() {
+    let waiting = said("waiting_dns", Some("still pointing elsewhere"), None);
+    assert_eq!(why(&[waiting]).as_deref(), Some("still pointing elsewhere"));
 }
 
 #[test]
-fn apply_problems_skips_domains_already_live() {
-    let problems = std::collections::BTreeMap::from([(
-        "api.example.com".to_owned(),
-        "stale wait that must not overwrite live".to_owned(),
-    )]);
-    let mut domains = vec![DomainView {
-        domain: "api.example.com".into(),
-        url: "https://api.example.com".into(),
-        records: Vec::new(),
-        status: Some("live".into()),
-        status_detail: Some("serving".into()),
-    }];
-    apply_problems(&mut domains, &problems);
-    assert_eq!(domains[0].status_detail.as_deref(), Some("serving"));
+fn a_certificate_that_ran_out_does_not_say_that_all_is_well() {
+    let ran_out = said("active", None, Some(NOW.as_millis()));
+    let waiting = said("waiting_dns", Some("still pointing elsewhere"), None);
+    assert_eq!(
+        why(&[ran_out.clone(), waiting]).as_deref(),
+        Some("api.example.com: its certificate ran out on 1970-04-15T04:00:00.000Z")
+    );
+    let refused = said("active", Some("rateLimited"), Some(NOW.as_millis()));
+    assert_eq!(why(&[refused, ran_out]).as_deref(), Some("rateLimited"));
 }

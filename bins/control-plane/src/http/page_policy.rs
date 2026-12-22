@@ -1,12 +1,14 @@
-//! The Content-Security-Policy of every page the control plane serves (decision 0120): the page's own inline scripts
-//! and styles, each named by its SHA-256, and nothing else inline, so a script slipped into a page does not run.
-//! The dashboard's static export puts six inline scripts on every page (Next's), which rules out `'unsafe-inline'`
-//! and a fixed list of hashes: each page's are read from the page as it is served. Its requests go to the API here
-//! and to the routers of the team's servers, over HTTPS at an app's name on Weft's domains (decision 0085).
+//! The Content-Security-Policy of every page the control plane serves (decision 0120), so a script slipped into a page
+//! does not run. A page it writes itself has one that is the same whatever the page says: no script at all. A page of
+//! the dashboard's, a file on its disk, has six inline scripts of Next's, which rules out `'unsafe-inline'` and a fixed
+//! list of hashes: its own inline scripts and styles are each named by their SHA-256, read from the file and from
+//! nothing else, as [`OnDisk`] holds; a policy read from a page as it is answered would name a script somebody slipped
+//! into it too. The dashboard's requests go to the API here and to the routers of the team's servers, over HTTPS at an
+//! app's name on Weft's domains (decision 0085).
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
-use axum::body::{Body, to_bytes};
 use axum::extract::State;
 use axum::http::{HeaderValue, header};
 use axum::response::Response;
@@ -14,27 +16,43 @@ use weft_contracts::Domains;
 
 use crate::state::{AppState, Stores};
 
-/// What a file that is not a page may do when opened on its own (an SVG, say): nothing, and never in a frame.
+/// What a file that is not a page may do when opened on its own (an SVG, say), and a page that came with no policy:
+/// nothing, and never in a frame.
 pub(super) const NOT_A_PAGE: &str = "default-src 'none'; frame-ancestors 'none'";
 
-/// The largest page whose policy is read from it; anything larger is no page of ours and runs nothing inline.
-const LARGEST_PAGE: usize = 1 << 20;
-
-/// The policy of the page `html`: its own inline scripts and styles, and nothing else of its own kind, reading from
-/// here and from the routers that serve apps on `domains`.
-pub(super) fn of(html: &str, domains: &Domains) -> HeaderValue {
-    policy(html, domains, "")
+/// The policy of a page the control plane writes with `style`: that style, its forms sent here and on to `forms_to`,
+/// and nothing else.
+pub(super) fn written(style: &str, forms_to: &[String]) -> HeaderValue {
+    let forms_to: String = forms_to.iter().map(|origin| format!(" {origin}")).collect();
+    let style = weft_adapter_crypto::csp_hash(style);
+    let policy = format!(
+        "default-src 'none'; style-src '{style}'; img-src 'self'; base-uri 'none'; form-action 'self'{forms_to}; \
+         frame-ancestors 'none'"
+    );
+    HeaderValue::from_str(&policy).unwrap_or(HeaderValue::from_static(NOT_A_PAGE))
 }
 
-/// The policy of a page whose form sends the browser on to a program on the person's own computer, `origin` (as
-/// `http://127.0.0.1:4810`): as `of`, and its forms may go there too. Browsers hold a form's redirects to
-/// `form-action` as well as its first request, so the CLI's sign-in page answered by a 303 to the CLI needs it.
-pub(super) fn sending_forms_to(html: &str, domains: &Domains, origin: &str) -> HeaderValue {
-    policy(html, domains, &format!(" {origin}"))
+/// A page of the dashboard's as it is on disk: what a policy's hashes are made from, and no other text is.
+pub(super) struct OnDisk(Vec<u8>);
+
+impl OnDisk {
+    pub(super) async fn read(file: &Path) -> Option<Self> {
+        tokio::fs::read(file).await.ok().map(Self)
+    }
+
+    /// The page's policy: its own inline scripts and styles, and nothing else inline, reading from here and from the
+    /// routers that serve apps on `domains`.
+    pub(super) fn policy(&self, domains: &Domains) -> HeaderValue {
+        std::str::from_utf8(&self.0)
+            .map_or(HeaderValue::from_static(NOT_A_PAGE), |html| of_inline(&Inline::read(html), domains))
+    }
+
+    pub(super) fn into_bytes(self) -> Vec<u8> {
+        self.0
+    }
 }
 
-fn policy(html: &str, domains: &Domains, forms_to: &str) -> HeaderValue {
-    let inline = Inline::read(html);
+fn of_inline(inline: &Inline, domains: &Domains) -> HeaderValue {
     let named = |texts: &BTreeSet<String>| {
         texts.iter().map(|text| format!(" '{}'", weft_adapter_crypto::csp_hash(text))).collect::<String>()
     };
@@ -42,7 +60,7 @@ fn policy(html: &str, domains: &Domains, forms_to: &str) -> HeaderValue {
     let styles: BTreeSet<String> = inline.styles.union(&inline.style_attributes).cloned().collect();
     let policy = format!(
         "default-src 'self'; script-src 'self'{scripts}; style-src 'self'{attributes}{styles}; connect-src 'self' \
-         https://*.{platform} https://*.{previews}; object-src 'none'; base-uri 'none'; form-action 'self'{forms_to}; \
+         https://*.{platform} https://*.{previews}; object-src 'none'; base-uri 'none'; form-action 'self'; \
          frame-ancestors 'none'",
         scripts = named(&inline.scripts),
         styles = named(&styles),
@@ -58,31 +76,22 @@ fn policy(html: &str, domains: &Domains, forms_to: &str) -> HeaderValue {
 pub(super) const TRANSPORT_SECURITY: &str = "max-age=63072000";
 
 /// Every answer says what it is, never to be sniffed as something else, and, where browsers reach this control plane
-/// over HTTPS (`WEFT_PUBLIC_URL`), to come back over HTTPS alone; a page with no policy of its own (the sign-in,
-/// report and confirmation pages) is given one read from it.
-pub(super) async fn guard<S: Stores>(State(state): State<AppState<S>>, response: Response) -> Response {
-    let (mut parts, body) = response.into_parts();
-    parts.headers.entry(header::X_CONTENT_TYPE_OPTIONS).or_insert(HeaderValue::from_static("nosniff"));
+/// over HTTPS (`WEFT_PUBLIC_URL`), to come back over HTTPS alone. One that does not say how long it may be kept is kept
+/// nowhere: it may hold a token, a team's variables or a server's install key, and a browser's disk and a proxy in
+/// front both outlive the session that read it. A page that came with no policy runs nothing.
+pub(super) async fn guard<S: Stores>(State(state): State<AppState<S>>, mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.entry(header::X_CONTENT_TYPE_OPTIONS).or_insert(HeaderValue::from_static("nosniff"));
+    headers.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store"));
     if state.public_url.starts_with("https://") {
         let strict = HeaderValue::from_static(TRANSPORT_SECURITY);
-        parts.headers.entry(header::STRICT_TRANSPORT_SECURITY).or_insert(strict);
+        headers.entry(header::STRICT_TRANSPORT_SECURITY).or_insert(strict);
     }
-    let page = parts
-        .headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|kind| kind.starts_with("text/html"));
-    if !page || parts.headers.contains_key(header::CONTENT_SECURITY_POLICY) {
-        return Response::from_parts(parts, body);
+    let kind = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    if kind.starts_with("text/html") {
+        headers.entry(header::CONTENT_SECURITY_POLICY).or_insert(HeaderValue::from_static(NOT_A_PAGE));
     }
-    let Ok(bytes) = to_bytes(body, LARGEST_PAGE).await else {
-        parts.headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(NOT_A_PAGE));
-        return Response::from_parts(parts, Body::empty());
-    };
-    let policy = std::str::from_utf8(&bytes)
-        .map_or(HeaderValue::from_static(NOT_A_PAGE), |html| of(html, &state.domains));
-    parts.headers.insert(header::CONTENT_SECURITY_POLICY, policy);
-    Response::from_parts(parts, Body::from(bytes))
+    response
 }
 
 /// What a page runs or applies inline: the text of its `<script>` elements with no `src`, of its `<style>`

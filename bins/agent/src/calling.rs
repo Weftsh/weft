@@ -29,17 +29,15 @@ impl Apps {
         if let Err(why) = self.callers.name(projects) {
             problems.push(why);
         }
-        let running: BTreeSet<String> = self
-            .runtime
-            .processes()
-            .into_iter()
-            .filter_map(|(id, _)| split_id(&id).map(|(_, revision, _)| revision.to_owned()))
-            .collect();
+        // Not told what runs, it takes no port back: an app may be calling through it.
+        let running: Option<BTreeSet<String>> = self.listed().map(|all| {
+            let revision = |id: &str| split_id(id).map(|(_, revision, _)| revision.to_owned());
+            all.iter().filter_map(|(id, _)| revision(id)).collect()
+        });
         let routed: BTreeSet<&str> =
             routed.iter().filter_map(|key| key.rsplit_once('/').map(|(_, revision)| revision)).collect();
-        if let Err(why) =
-            self.callers.keep_only(|revision| running.contains(revision) || routed.contains(revision))
-        {
+        let runs = |revision: &str| running.as_ref().is_none_or(|running| running.contains(revision));
+        if let Err(why) = self.callers.keep_only(|revision| runs(revision) || routed.contains(revision)) {
             problems.push(why);
         }
         let taken = self.ports_in_use();

@@ -1,0 +1,8 @@
+id: digest-of-what-was-not-issued
+valid:
+  - 'fn f(&self) { let digest = self.tokens.digest(&token); }'
+  - 'fn f(&self) { self.store.session(&self.tokens.digest(token)); }'
+  - 'fn f(&self) { let kept = self.fingerprints.sign(&asked); }'
+invalid:
+  - 'fn f() { let asked = format!("{} {}\n{}", parts.method, parts.uri.path(), body); state.tokens.digest(&asked) }'
+  - 'fn f(&self) { self.store.keep(&self.tokens.digest(&input.value)); }'

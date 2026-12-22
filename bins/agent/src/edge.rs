@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use weft_contracts::{EdgeRole, RouterLoad};
+use weft_domain::SaidVersion;
 
 /// The program `weft-edge.service` runs, which the install script puts here: the sign that the unit is installed.
 pub(crate) const TOOL: &str = "/usr/local/lib/weft/edge-addresses";
@@ -19,10 +20,18 @@ const ROUTER_QUIET_MS: u64 = 15_000;
 /// nor the agent's own start (`started_ms`) is within 15 s. A router started with the agent, as at boot, has that
 /// long to write its first report before it counts as down.
 pub(crate) fn router_down(data_dir: &Path, started_ms: u64, now_ms: u64) -> bool {
-    let load = std::fs::read(data_dir.join("load.json")).ok();
-    let load: Option<RouterLoad> = load.and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    let seen = load.map_or(0, |load| load.at).max(started_ms);
+    let seen = last_report(data_dir).map_or(0, |load| load.at).max(started_ms);
     now_ms.saturating_sub(seen) > ROUTER_QUIET_MS
+}
+
+/// The release of the router beside the agent in `data_dir`, as its last report says (decision 0115): one that could not
+/// move to the agent's release reports on by its own.
+pub(crate) fn router_version(data_dir: &Path) -> Option<SaidVersion> {
+    last_report(data_dir)?.version
+}
+
+fn last_report(data_dir: &Path) -> Option<RouterLoad> {
+    serde_json::from_slice(&std::fs::read(data_dir.join("load.json")).ok()?).ok()
 }
 
 /// Whether the unit that adds an edge address to the server is installed, its program at `tool`.
@@ -59,6 +68,21 @@ mod tests {
 
     fn held(dir: &TempDir) -> String {
         std::fs::read_to_string(dir.path().join("edge/addresses")).unwrap()
+    }
+
+    /// Its router could not move to the agent's release, and says so in every report: the agent passes it on, and says
+    /// nothing for a router of a release that does not say, or whose report it cannot read.
+    #[test]
+    fn says_the_release_its_router_last_said_it_is() {
+        let dir = TempDir::new("agent-router-version");
+        for (report, said) in [
+            (r#"{"generation": 1, "at": 1000000, "version": "0.1.8"}"#, Some("0.1.8")),
+            (r#"{"generation": 1, "at": 1000000}"#, None),
+            ("half a rep", None),
+        ] {
+            std::fs::write(dir.path().join("load.json"), report).unwrap();
+            assert_eq!(router_version(dir.path()).as_deref(), said, "{report}");
+        }
     }
 
     #[test]
