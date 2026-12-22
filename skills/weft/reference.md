@@ -1544,7 +1544,7 @@ List the team's outbound webhooks: each HTTPS address and the events it receives
 
 ## `weft webhooks create`
 
-Name an HTTPS address that receives Standard Webhooks when a deploy ends or a server goes offline. The signing secret is shown once, in this answer.
+Name an HTTPS address that receives Standard Webhooks when a deploy starts or ends, or a server goes offline or needs attention. The signing secret is shown once, in this answer.
 
 - HTTP: `POST /v1/hooks`
 - MCP tool: `create_webhook`
@@ -1553,7 +1553,7 @@ Name an HTTPS address that receives Standard Webhooks when a deploy ends or a se
 | Input | | What it is |
 | --- | --- | --- |
 | `url` | required | The HTTPS address to POST events to, with no username or password and not a private or local address |
-| `events` | required | Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert, backup.completed |
+| `events` | required | Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert |
 
 ## `weft webhooks show`
 
@@ -1608,7 +1608,7 @@ Replace an outbound webhook's signing secret. The new secret is shown once, and 
 
 ## `weft webhooks test`
 
-Queue a test delivery to an outbound webhook. It is deploy.succeeded when no event is named.
+Queue a test delivery to an outbound webhook. It is of the first event the webhook asked for when none is named.
 
 - HTTP: `POST /v1/hooks/{id}/test`
 - MCP tool: `test_webhook`
@@ -1617,7 +1617,7 @@ Queue a test delivery to an outbound webhook. It is deploy.succeeded when no eve
 | Input | | What it is |
 | --- | --- | --- |
 | `id` | required | The webhook's id, from `weft webhooks` |
-| `event` | optional | The event to send; deploy.succeeded when left out |
+| `event` | optional | The event to send; the first the webhook asked for when left out |
 
 ## `weft webhooks deliveries`
 

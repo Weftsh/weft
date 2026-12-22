@@ -12,7 +12,18 @@ pub enum WebhookUrlError {
          or local address"
     )]
     Refused(String),
+    #[error(
+        "`{0}` cannot be sent to: its path and its query hold {LONGEST} characters each at most, and no space, double \
+         quote, backtick or angle bracket (write a space as %20)"
+    )]
+    Unsendable(String),
 }
+
+/// The most a path, and a query, may hold: what a receiver's own address has, with room for a token in either.
+const LONGEST: usize = 2048;
+
+/// The most of a refused address its refusal says.
+const MOST_SAID: usize = 200;
 
 /// An absolute `https` URL a webhook may POST to. Host may be a DNS name or a public IP literal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,7 +39,7 @@ pub struct WebhookUrl {
 
 impl WebhookUrl {
     pub fn parse(text: &str) -> Result<Self, WebhookUrlError> {
-        let refused = || WebhookUrlError::Refused(text.escape_debug().to_string());
+        let refused = || WebhookUrlError::Refused(said(text));
         let (scheme, rest) = text.split_once("://").ok_or_else(refused)?;
         if !scheme.eq_ignore_ascii_case("https") {
             return Err(refused());
@@ -56,8 +67,11 @@ impl WebhookUrl {
             None => (tail, None),
         };
         let path = if path.is_empty() { "/".to_owned() } else { path.to_owned() };
-        if path.len() > 2048 {
-            return Err(refused());
+        let sendable = |part: &str, but: char| {
+            part.len() <= LONGEST && !part.contains(but) && !part.chars().any(never_in_a_request)
+        };
+        if !sendable(&path, '`') || !query.as_deref().is_none_or(|query| sendable(query, '"')) {
+            return Err(WebhookUrlError::Unsendable(said(text)));
         }
         Ok(Self { host, port, path, query })
     }
@@ -78,6 +92,21 @@ impl fmt::Display for WebhookUrl {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.to_url())
     }
+}
+
+/// Characters no HTTP request's address may hold, beside a backtick in its path and a double quote in its query: an
+/// address with one could be kept, and never sent to.
+fn never_in_a_request(c: char) -> bool {
+    c.is_ascii_control() || matches!(c, ' ' | '<' | '>')
+}
+
+/// `text` as its refusal says it: without what stands before an `@`, a username and password, and cut short.
+fn said(text: &str) -> String {
+    let shown: String = match text.rsplit_once('@') {
+        Some((_, after)) => format!("...@{after}"),
+        None => text.to_owned(),
+    };
+    shown.chars().take(MOST_SAID).flat_map(char::escape_debug).collect()
 }
 
 /// Host and optional port from an authority. Bracketed IPv6 (`[addr]` or `[addr]:port`) is explicit.
@@ -145,5 +174,39 @@ mod tests {
         ] {
             assert!(WebhookUrl::parse(refused).is_err(), "{refused}");
         }
+    }
+
+    /// A query had no limit, so one address could be as long as a request's whole body, kept and read again with every
+    /// delivery.
+    #[test]
+    fn holds_the_path_and_the_query_to_a_length() {
+        let long = "a".repeat(LONGEST);
+        assert!(
+            WebhookUrl::parse(&format!("https://hooks.example.com/x?token={}", "a".repeat(1_000))).is_ok()
+        );
+        assert!(WebhookUrl::parse(&format!("https://hooks.example.com/x?{long}")).is_ok());
+        assert!(WebhookUrl::parse(&format!("https://hooks.example.com/x?{long}a")).is_err());
+        assert!(WebhookUrl::parse(&format!("https://hooks.example.com/{long}")).is_err());
+    }
+
+    /// Both were told to use https and a public address, which they had.
+    #[test]
+    fn a_refusal_of_what_no_request_can_carry_says_so() {
+        for text in [format!("/{}", "a".repeat(LONGEST)), "/x?a=\"b".to_owned(), "/a b".to_owned()] {
+            let refused =
+                WebhookUrl::parse(&format!("https://hooks.example.com{text}")).unwrap_err().to_string();
+            assert!(refused.contains("2048 characters") && refused.contains("double quote"), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_says_no_username_or_password_and_not_the_whole_of_a_long_address() {
+        let refused =
+            WebhookUrl::parse("https://shop:hunter2@hooks.example.com/weft").unwrap_err().to_string();
+        assert!(refused.contains("hooks.example.com/weft") && !refused.contains("hunter2"), "{refused}");
+        assert!(!refused.contains("shop:"), "{refused}");
+        let long =
+            WebhookUrl::parse(&format!("http://hooks.example.com/{}", "a".repeat(100_000))).unwrap_err();
+        assert!(long.to_string().len() < 500);
     }
 }

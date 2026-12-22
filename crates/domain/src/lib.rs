@@ -395,8 +395,8 @@ pub use vercel_routes::{HighRedirect, HighRewrite, RefusedSource, Transformed, t
 pub use version_range::{Range, RangeError, Version};
 pub use wake::{AppMode, IllegalModeChange, ModeEvent, next_mode, should_freeze};
 pub use webhook_events::{
-    MOST_WEBHOOKS, WEBHOOK_DELIVERIES_KEPT, WEBHOOK_GIVE_UP_AFTER, WEBHOOK_LEASE, WEBHOOK_POST_WITHIN,
-    WebhookEventType, webhook_retry_after,
+    MOST_WEBHOOK_DELIVERIES_WAITING, MOST_WEBHOOKS, WEBHOOK_DELIVERIES_KEPT, WEBHOOK_GIVE_UP_AFTER,
+    WEBHOOK_LEASE, WEBHOOK_POST_WITHIN, WebhookEventRefused, WebhookEventType, webhook_retry_after,
 };
 pub use webhook_sign::{
     WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, msg_id_fits, signed_content,
@@ -404,6 +404,6 @@ pub use webhook_sign::{
 };
 pub use webhook_url::{WebhookUrl, WebhookUrlError};
 pub use webhooks::{
-    WebhookDelivery, WebhookDeliveryEnd, WebhookDeliveryStatus, WebhookEndpoint, WebhookEndpointId,
-    event_payload,
+    WebhookChange, WebhookDelivery, WebhookDeliveryEnd, WebhookDeliveryStatus, WebhookEndpoint,
+    WebhookEndpointId, event_payload,
 };

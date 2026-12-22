@@ -178,3 +178,6 @@ fn rotate_secret_replaces_the_sealed_secret() {
 
 #[path = "webhooks_deliver_tests.rs"]
 mod deliver;
+
+#[path = "webhooks_outbox_tests.rs"]
+mod outbox;

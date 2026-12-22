@@ -173,7 +173,11 @@ fn a_build_server_that_goes_quiet_is_tried_again_then_the_deploy_fails() {
     world.wait(31);
     world.calls_in("srv_app", "prod,preview", false);
     world.calls_in("srv_build", "build", true);
-    assert_eq!(world.asks("srv_app").job, None, "the prebuild ran out, and its job is closed");
+    let asked = world.asks("srv_app");
+    assert_eq!(asked.job, None, "the prebuild ran out, and its job is closed");
+    let told =
+        asked.ended.0.iter().all(|ended| ended.id == revision && ended.status == RevisionStatus::Failed);
+    assert!(told && !asked.ended.0.is_empty(), "whoever asked is told what failed: {:?}", asked.ended);
     let found = world.revision(&revision);
     assert_eq!(found.status, RevisionStatus::Failed);
     assert_eq!(found.failure.as_deref(), Some("the build server stopped responding on every attempt"));

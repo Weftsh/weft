@@ -2,9 +2,11 @@
 //! use case, the loop that sends due deliveries every half minute, and the places a lifecycle event is queued.
 //!
 //! `deploy.started` is queued when a deploy is handed to a server (`http::agent::claim_one`). `deploy.succeeded`
-//! and `deploy.failed` are queued when that deploy's build is reported (`http::agent::report`, and the claim
-//! that fails before it starts because its variables will not open). `server.offline` is queued when a server
-//! is told offline (`offline::look_at_every_server`). A rebuild, a prebuild and a run queue nothing.
+//! and `deploy.failed` are queued by `deploy_ended`, wherever a deploy ends: its build reported or past its time
+//! limit (`http::agent`), its variables not opening or its prebuild failed as it is claimed, and its server quiet on
+//! every attempt, as whoever looks next finds (a claim, a run being read, this loop). `server.offline` is queued by
+//! `servers_offline`, from what the store holds, after each look at the servers and each failover that told a team, and
+//! `server.hygiene_alert` as a server's report is kept (`http::hygiene`). A rebuild and a run queue nothing. An event is queued once for each endpoint however often it is told (decision 0236).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -13,14 +15,25 @@ use std::time::Duration;
 
 use weft_adapter_crypto::StandardWebhooks;
 use weft_adapter_fetch::HttpWebhooks;
-use weft_application::{DeliveryPass, Webhooks, WebhooksError};
-use weft_domain::{ProjectId, Revision, RevisionStatus, ServerId, TeamId, WebhookEventType};
-use weft_ports::{Clock, Ids, Sealer, WebhookPostError, WebhookPoster, WebhookSigner};
+use weft_application::{DeliveryPass, Ended, Webhooks, WebhooksError};
+use weft_domain::{
+    HYGIENE_FRESH_MS, JobId, Project, Revision, RevisionStatus, ServerId, TeamId, Timestamp, WebhookEventType,
+};
+use weft_ports::{
+    Clock, Ids, JobQueue, ProjectStore, Sealer, ServerStore, WebhookPostError, WebhookPoster, WebhookSigner,
+};
 
 use crate::state::{AppState, Stores};
 
 /// How often the outbox is looked at: a delivery is attempted within half a minute of being due.
 pub const EVERY: Duration = Duration::from_secs(30);
+
+/// How many passes one look makes at most, while each is full: what is due goes out at once, and a look still ends.
+const MOST_PASSES: usize = 10;
+
+/// How long after a server's last call a look that did not tell its team still queues `server.offline`: the one that did
+/// tell them may have stopped, or its store failed, before it queued any.
+const OUTAGE_IS_NEWS: Duration = Duration::from_secs(60 * 60);
 
 /// The poster, behind one object-safe trait. [`WebhookPoster`] is not object-safe.
 pub trait PostWebhook: Send + Sync {
@@ -70,7 +83,7 @@ impl<S: Stores> AppState<S> {
 #[derive(Clone)]
 pub(crate) struct Sending {
     /// POSTs signed deliveries to public addresses only.
-    poster: Arc<dyn PostWebhook>,
+    pub(crate) poster: Arc<dyn PostWebhook>,
     /// Signs them (`whsec_` secrets).
     signer: Arc<dyn WebhookSigner>,
 }
@@ -106,15 +119,33 @@ impl PostWebhook for PosterDown {
     }
 }
 
-/// One pass over the outbox.
+/// Sends what is due, a pass after another while each is full.
 pub async fn send<S: Stores>(state: &AppState<S>) -> Result<DeliveryPass, WebhooksError> {
-    state.hooks().deliver().await
+    let mut sent = DeliveryPass::default();
+    for _ in 0..MOST_PASSES {
+        let pass = state.hooks().deliver().await?;
+        sent = sent.and(&pass);
+        if !pass.is_full() {
+            break;
+        }
+    }
+    Ok(sent)
+}
+
+/// Fails the deploys whose server went quiet on every attempt, and tells their teams' webhooks: with one server in
+/// the pool, and that one quiet, no claim comes to find them.
+pub(crate) async fn fail_quiet_deploys<S: Stores>(state: &AppState<S>) {
+    match state.builds().expire().await {
+        Ok(ended) => deploys_ended(state, ended).await,
+        Err(error) => eprintln!("webhooks: {error}"),
+    }
 }
 
 /// Sends due deliveries every `EVERY` until the process stops.
 pub async fn run<S: Stores>(state: AppState<S>) {
     loop {
         tokio::time::sleep(EVERY).await;
+        fail_quiet_deploys(&state).await;
         match send(&state).await {
             Ok(pass) => {
                 if let Some(said) = said(&pass) {
@@ -126,72 +157,107 @@ pub async fn run<S: Stores>(state: AppState<S>) {
     }
 }
 
-/// Queues `event` for the team's endpoints that subscribe to it. A failure is logged and does not fail the caller.
-pub(crate) async fn note<S: Stores>(
+/// Queues `event`, which happened to `about`, for the team's endpoints that subscribe to it. A failure is logged and does
+/// not fail the caller.
+async fn note<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     event: WebhookEventType,
+    about: &str,
     data_json: &str,
 ) {
-    if let Err(error) = state.hooks().emit(team, event, data_json).await {
+    if let Err(error) = state.hooks().emit(team, event, about, data_json).await {
         eprintln!("webhooks: {event}: {error}");
     }
 }
 
-/// `server.offline` for `server`.
-pub(crate) async fn server_went_offline<S: Stores>(state: &AppState<S>, team: &TeamId, server: &ServerId) {
-    let data = serde_json::json!({ "server": server.as_str() }).to_string();
-    note(state, team, WebhookEventType::ServerOffline, &data).await;
+/// `server.offline` for each server the store holds as offline that `told` names, its team told just now, or that went
+/// offline in the last hour. Read from the store rather than passed on, since a failover tells a team before any look
+/// does, and what told them may have failed on the way: an outage has one id, so asking again queues it once.
+pub(crate) async fn servers_offline<S: Stores>(state: &AppState<S>, told: &[ServerId]) {
+    let event = WebhookEventType::ServerOffline;
+    let now = state.clock.now();
+    let fleet = match state.servers.fleet(Timestamp::from_millis(0)).await {
+        Ok(fleet) => fleet,
+        Err(error) => return eprintln!("webhooks: {event}: {error}"),
+    };
+    for server in &fleet {
+        let Some(since) = server.offline_since else { continue };
+        if told.contains(&server.id) || now.since(since) <= OUTAGE_IS_NEWS {
+            let data = serde_json::json!({ "server": server.id.as_str() }).to_string();
+            let about = format!("{}_{}", server.id, since.as_millis());
+            note(state, &server.team, event, &about, &data).await;
+        }
+    }
 }
 
-/// `deploy.started` for a deploy just handed to a server.
-pub(crate) async fn deploy_started<S: Stores>(
+/// `server.hygiene_alert` for `server`, which its last report left needing attention, and has since `since`. Asked with
+/// every such report while that is recent, so one whose event was lost on the way is made up for by the next: a turn has
+/// one id, and is queued once. Version drift is no part of it: moving the agent to a new release is Weft's own to do.
+pub(crate) async fn server_needs_attention<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
-    project: &str,
+    server: &ServerId,
+    since: Timestamp,
+) {
+    if state.clock.now().since(since) <= Duration::from_millis(HYGIENE_FRESH_MS) {
+        let data = serde_json::json!({ "server": server.as_str() }).to_string();
+        let about = format!("{server}_{}", since.as_millis());
+        note(state, team, WebhookEventType::ServerHygieneAlert, &about, &data).await;
+    }
+}
+
+/// `deploy.started` for a deploy of `project` just handed to a server.
+pub(crate) async fn deploy_started<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
     deployment: &str,
     branch: &str,
     environment: &str,
 ) {
-    note(
-        state,
-        team,
-        WebhookEventType::DeployStarted,
-        &deploy_data(project, deployment, branch, environment),
-    )
-    .await;
+    let data = deploy_data(project.name.as_str(), deployment, branch, environment);
+    note(state, &project.team, WebhookEventType::DeployStarted, deployment, &data).await;
 }
 
-/// `deploy.succeeded` or `deploy.failed` when `deploy` is a deploy's own build and the revision has finished.
-/// A rebuild, a prebuild still building, and a skipped push queue nothing.
-pub(crate) async fn deploy_reported<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-    deploy: bool,
-    revision: &Revision,
-) {
-    if !deploy {
-        return;
-    }
+/// `deploy.succeeded` or `deploy.failed` once the deploy `revision` has ended; one still building or skipped queues
+/// nothing.
+pub(crate) async fn deploy_ended<S: Stores>(state: &AppState<S>, revision: &Revision) {
     let event = match revision.status {
         RevisionStatus::Ready => WebhookEventType::DeploySucceeded,
         RevisionStatus::Failed => WebhookEventType::DeployFailed,
         RevisionStatus::Building | RevisionStatus::Skipped => return,
     };
-    let name = project_name(state, team, &revision.project).await;
-    let data = deploy_data(&name, revision.id.as_str(), &revision.branch, revision.environment.as_str());
-    note(state, team, event, &data).await;
+    let project = match state.projects.by_id(&revision.project).await {
+        Ok(Some(project)) => project,
+        Ok(None) => return,
+        Err(error) => return eprintln!("webhooks: {event}: {error}"),
+    };
+    let deployment = revision.id.as_str();
+    let environment = revision.environment.as_str();
+    let data = deploy_data(project.name.as_str(), deployment, &revision.branch, environment);
+    note(state, &project.team, event, deployment, &data).await;
 }
 
-async fn project_name<S: Stores>(state: &AppState<S>, team: &TeamId, project: &ProjectId) -> String {
-    let Ok(projects) = state.projects().list(team).await else {
-        return project.as_str().to_owned();
-    };
-    projects
-        .into_iter()
-        .find(|found| &found.id == project)
-        .map(|found| found.name.as_str().to_owned())
-        .unwrap_or_else(|| project.as_str().to_owned())
+/// `deploy_ended` for each of `ended`, of whichever team, and then the queue lets go of their builds: a control plane that
+/// stops before that leaves them to the next look, which tells their teams once all the same, by the message's id.
+pub(crate) async fn deploys_ended<S: Stores>(state: &AppState<S>, ended: Ended) {
+    for revision in &ended.0 {
+        deploy_ended(state, revision).await;
+    }
+    if let Err(error) = state.builds().let_go(&ended).await {
+        eprintln!("webhooks: {error}");
+    }
+}
+
+/// `deploy_ended` for the deploy whose build `job` was just ended at its time limit, a prebuild's included.
+pub(crate) async fn build_ended<S: Stores>(state: &AppState<S>, job: &JobId) {
+    let Ok(Some(job)) = state.jobs.get(job).await else { return };
+    if !job.kind.is_deploy() && !job.kind.is_ahead() {
+        return;
+    }
+    if let Ok(Some(revision)) = state.deployments().get(job.kind.app().0, job.kind.revision()).await {
+        deploy_ended(state, &revision).await;
+    }
 }
 
 fn deploy_data(project: &str, deployment: &str, branch: &str, environment: &str) -> String {
@@ -217,7 +283,7 @@ fn said(pass: &DeliveryPass) -> Option<String> {
         parts.push(format!("{gave_up} given up"));
     }
     if *let_go > 0 {
-        parts.push(format!("{let_go} let go of as their lease ran short"));
+        parts.push(format!("{let_go} let go of, their end not kept"));
     }
     (!parts.is_empty()).then(|| parts.join("; "))
 }

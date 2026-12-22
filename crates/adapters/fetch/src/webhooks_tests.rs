@@ -28,6 +28,9 @@ fn serve() -> String {
                 (302, Vec::new())
             } else if path.starts_with("/big") {
                 (200, vec![b'y'; 70 * 1024])
+            } else if path.starts_with("/cut") {
+                let _ = stream.write_all(b"HTTP/1.1 200 X\r\nContent-Length: 10\r\n\r\nabc");
+                continue;
             } else {
                 (204, Vec::new())
             };
@@ -77,4 +80,43 @@ fn a_two_hundred_with_a_body_past_the_limit_still_succeeds() {
         let failed = poster.post(&format!("{base}/fail-big"), &[], b"{}").await;
         assert_eq!(failed, Err(WebhookPostError::Http(500)), "a chatty 500 still names its status");
     });
+}
+
+/// It read as a delivery that failed, and was sent again until a day was up, to a receiver that had taken it.
+#[test]
+fn an_answer_that_took_the_event_counts_though_its_body_never_ends() {
+    run(async {
+        let base = serve();
+        let poster = HttpWebhooks::trusting(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]).unwrap();
+        assert_eq!(poster.post(&format!("{base}/cut"), &[], b"{}").await, Ok(200));
+    });
+}
+
+/// The control plane's own network has names of its own: a delivery's error said which exist.
+#[test]
+fn a_name_found_nowhere_reads_as_one_found_at_a_private_address() {
+    run(async {
+        let poster = HttpWebhooks::new().unwrap();
+        let mut said = Vec::new();
+        for url in ["http://localhost/hook", "http://no..such/hook"] {
+            said.push(poster.post(url, &[], b"{}").await.unwrap_err().to_string());
+        }
+        assert_eq!(said[0], said[1]);
+    });
+}
+
+/// An address the client refuses to build a request for was kept all the same, its deliveries failing for a day each.
+#[test]
+fn every_address_a_team_may_keep_is_one_a_request_can_be_sent_to() {
+    let mut kept = 0;
+    for byte in 0..=u8::MAX {
+        for part in ["a/", "a?"] {
+            let url = format!("https://hooks.example.com/{part}{}z", char::from(byte));
+            if let Ok(url) = weft_domain::WebhookUrl::parse(&url) {
+                assert!(hyper::Uri::try_from(url.to_url()).is_ok(), "{url} is kept, and never sent to");
+                kept += 1;
+            }
+        }
+    }
+    assert!(kept > 300, "{kept} of 512 kept: the characters an address may hold are not refused");
 }
