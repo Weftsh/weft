@@ -13,6 +13,7 @@ use weft_testkit::TempDir;
 
 use super::Buildah;
 use super::store::Store;
+use super::wall::Behind;
 
 /// What the image with a shell is called in the tests' Dockerfiles.
 const BASE: &str = "localhost/base";
@@ -20,9 +21,9 @@ const BASE: &str = "localhost/base";
 /// The production of the project most of these tests build.
 pub(crate) const SHOP: ImageCache<'static> = ImageCache::Project("prj_shop", CacheKind::Production);
 
-/// bash as an image's `sh`, with `sleep` and `setsid`, and the libraries they load, in the folder `$1`.
+/// bash as an image's `sh`, with `sleep`, `setsid` and `ln`, and the libraries they load, in the folder `$1`.
 const SHELL: &str = r#"set -eu; mkdir -p "$1/bin"
-for program in bash:sh sleep:sleep setsid:setsid; do
+for program in bash:sh sleep:sleep setsid:setsid ln:ln; do
   from=$(command -v "${program%:*}"); cp -L "$from" "$1/bin/${program#*:}"
   for library in $(ldd "$from" | grep -o '/[^ ]*'); do
     mkdir -p "$1$(dirname "$library")"; cp -L "$library" "$1$library"
@@ -94,12 +95,14 @@ impl Own {
         own
     }
 
-    /// With the program `program` makes, given the test's folder, in buildah's place.
+    /// With the program `program` makes, given a folder for it, in buildah's place.
     pub(crate) fn with_program(what: &str, program: impl Fn(&Path) -> PathBuf) -> Self {
         let dir = TempDir::new(&format!("buildah-{what}"));
         let data = dir.path().join("data");
         std::fs::create_dir(&data).unwrap();
-        Self { buildah: Buildah::with_program(program(dir.path()), &data), dir, data, base: None }
+        let programs = dir.path().join("bin");
+        std::fs::create_dir(&programs).unwrap();
+        Self { buildah: Buildah::with_program(program(&programs), &data), dir, data, base: None }
     }
 
     /// With a wrapper that runs `first`, shell, and then buildah as it was asked to.
@@ -115,7 +118,7 @@ impl Own {
     pub(crate) fn with_registries(what: &str, images: &[&str]) -> Self {
         let own = Self::wrapped(what, REGISTRIES);
         for image in images {
-            let context = own.dir.path().join("registry").join(image);
+            let context = own.programs().join("registry").join(image);
             std::fs::create_dir_all(&context).unwrap();
             std::fs::write(context.join("who"), image).unwrap();
             std::fs::write(context.join("Dockerfile"), "FROM scratch\nCOPY who /who\n").unwrap();
@@ -127,6 +130,11 @@ impl Own {
     pub(crate) fn over(mut self, data: PathBuf) -> Self {
         self.buildah = Buildah::with_program(self.buildah.program, &data);
         Self { data, ..self }
+    }
+
+    /// Where the program in buildah's place is, with what it reads.
+    pub(crate) fn programs(&self) -> PathBuf {
+        self.dir.path().join("bin")
     }
 
     pub(crate) fn data(&self) -> PathBuf {
@@ -147,9 +155,11 @@ impl Own {
         assert!(shell.status.success(), "{}", String::from_utf8_lossy(&shell.stderr));
         std::fs::write(context.join("Dockerfile"), "FROM scratch\nCOPY root /\n").unwrap();
         let base = self.buildah.stores.base(BASE).unwrap();
-        let made = self
-            .buildah
-            .command(&base)
+        let (program, entry) = Behind::entry(super::is_root(), &self.buildah.program);
+        let made = super::command_for(program)
+            .args(entry)
+            .arg(&self.buildah.program)
+            .args(base.args())
             .args(["build", "--quiet", "--tag", BASE])
             .arg(&context)
             .output()
@@ -162,8 +172,7 @@ impl Own {
 
     /// What buildah prints when it is run on `cache`'s store with `args`.
     pub(crate) fn run(&self, cache: ImageCache<'_>, args: &[&str]) -> String {
-        let out = self.buildah.command(&self.store(cache)).args(args).output().unwrap();
-        String::from_utf8_lossy(&out.stdout).into_owned()
+        self.buildah.ask(&self.store(cache), args).unwrap().1
     }
 
     /// The folder `name` of the data folder, holding `files`: a checkout to build.

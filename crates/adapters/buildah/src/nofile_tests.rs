@@ -9,10 +9,11 @@ fn every_build_passes_ulimit_nofile_clamped_to_the_host() {
     let n = nofile::for_host().expect(
         "host hard nofile must be known so buildah gets --ulimit (raise the agent limit, or set a finite hard RLIMIT_NOFILE)",
     );
-    let own = Own::wrapped("nofile", "printf '%s\\n' \"$*\" >>\"${0%/*}/argv.log\"");
+    let own = Own::wrapped("nofile", "case \"$*\" in --root*' build '*) printf '%s\\n' \"$*\";; esac");
     let checkout = own.checkout("shop", &[("Dockerfile", "FROM scratch\nCOPY hi /hi\n"), ("hi", "hi\n")]);
-    own.build(&checkout).config.unwrap();
-    let said = std::fs::read_to_string(own.dir.path().join("argv.log")).unwrap();
+    let built = own.build(&checkout);
+    built.config.unwrap();
+    let said = built.log;
     let expected = format!("--ulimit {}", nofile::arg(n));
     assert!(said.lines().any(|line| line.contains(&expected)), "buildah was not given {expected}: {said}");
     assert_eq!(nofile::argv(), Some(["--ulimit".to_owned(), nofile::arg(n)]));

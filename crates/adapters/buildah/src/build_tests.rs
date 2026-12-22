@@ -154,11 +154,13 @@ fn is_given_no_image_another_projects_dockerfile_named_whose_name_ends_like_one_
     };
     let others = ImageCache::Project("prj_other", CacheKind::Production);
     assert_eq!(build(&format!("FROM {theirs}\nCOPY Dockerfile /\n"), others).file("who"), theirs);
-    let mount = "RUN --mount=type=bind,from=node:22,target=/node read -r who </node/who; echo $who >/who";
-    let mut found = vec![mount, "COPY --from=node:22 /who /who"];
-    found.retain(|step| build(&format!("FROM localhost/base\n{step}\n"), SHOP).config.is_ok());
+    let mount = "RUN --mount=type=bind,from=node:22,target=/node read -r who </node/who; echo -n $who >/who";
+    for step in [mount, "COPY --from=node:22 /who /who"] {
+        let built = build(&format!("FROM localhost/base\n{step}\n"), SHOP);
+        assert_eq!(built.file("who"), official, "{}", built.log);
+    }
     let built = build("FROM node:22\nCOPY Dockerfile /\n", SHOP);
-    assert_eq!((built.file("who").as_str(), found), (official, vec![]), "{}", built.log);
+    assert_eq!(built.file("who"), official, "{}", built.log);
 }
 
 /// buildah stops at a layer made on an image it is not given, whatever the Dockerfile says by now: a project's last build
@@ -191,7 +193,7 @@ fn marks_a_base_image_it_pulled_and_leaves_one_it_could_not_to_the_build() {
         "bases",
         "case \"$*\" in --root*' pull --retry 0 '*) exit $(cat \"${0%/*}/pull\");; esac",
     );
-    let answer = |status: &str| std::fs::write(own.dir.path().join("pull"), status).unwrap();
+    let answer = |status: &str| std::fs::write(own.programs().join("pull"), status).unwrap();
     let (log, store) = (own.dir.path().join("log"), own.store(SHOP));
     let pull = |store: &Store| {
         own.buildah.pull(store, "ghcr.io/acme/base:1", Duration::from_secs(60), &log).unwrap();

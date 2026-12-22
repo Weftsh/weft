@@ -103,13 +103,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
 - A Dockerfile's build has a network and a view of the disk of its own (decision 0220): like an app, it reaches the
-  internet and not the server's own ports, its other apps or its cloud's metadata service. A project's production and its
+  internet and not the server's own ports, its other apps or its cloud's metadata service, and it finds the server's
+  programs, read-only, and its own project's files, and no sign-in to a registry. A project's production and its
   previews each keep their own layers and `RUN --mount=type=cache` folders on the server. A base image is still pulled
   once for the server, and a build is given those its own project's Dockerfiles name: by no name does it find one that
   another project's brought there, nor production's build one that a preview's did. So a branch cannot change what
-  production's next build starts from. Each project's first build after the upgrade starts with nothing cached, once.
-  On a server whose agent Weft's script did not install, clear the store every project shared, once, as that agent's
-  user: `buildah rmi --all` (docs/self-hosting.md).
+  production's next build starts from. An image a private registry keeps still builds as before, but for one for another
+  platform than the server's or named in a way Weft does not read (decision 0220). Each project's first build after the
+  upgrade starts with nothing cached, once. On a server whose agent Weft's script did not install, clear the store every
+  project shared, once, as that agent's user: `buildah rmi --all` (docs/self-hosting.md).
 - A project's Dockerfile path may not end in `.in`, a name buildah puts through a preprocessor first; the setting says so
   when it is refused.
 - A Dockerfile or an ignore file larger than 32 MB fails the deploy, which says so.

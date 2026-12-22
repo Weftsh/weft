@@ -1,7 +1,7 @@
 //! A server as Weft's install leaves it: the home of the agent's user is its data folder (`install.rs`), which the wall
 //! hides from what it runs.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -20,6 +20,11 @@ const SETTINGS: &str = r#"[aliases]
 location = "own.example"
 blocked = true
 "#;
+
+/// Prints what buildah finds of the user's sign-ins as it pulls an image that takes one.
+const SIGNS_IN: &str = r#"case "$*" in --root*' pull '*'/private:1')
+  cat "$HOME/.docker/config.json" "$HOME/.config/containers/auth.json"; exit 1;;
+esac"#;
 
 #[test]
 fn builds_where_the_home_of_the_agents_user_is_the_data_folder() {
@@ -41,7 +46,7 @@ fn builds_where_the_home_of_the_agents_user_is_the_data_folder() {
         return;
     }
     let home = PathBuf::from(std::env::var_os("HOME").unwrap());
-    let own = Own::new("installed").over(home.clone()).with_base();
+    let own = Own::wrapped("installed", SIGNS_IN).over(home.clone()).with_base();
     // Where the agent before this version kept every project's images, and what the user's settings say of registries.
     let (shared, settings) =
         (home.join(".local/share/containers/storage"), home.join(".config/containers/registries.conf.d"));
@@ -58,4 +63,32 @@ fn builds_where_the_home_of_the_agents_user_is_the_data_folder() {
     own.buildah.prune_unused();
     assert!(!shared.exists(), "no build reads it any more");
     assert!(own.build(&checkout).log.contains("Using cache"), "the project's own stays");
+    only_a_pull_finds_a_sign_in(&own, &home);
+}
+
+/// Whoever may push a branch could else sign in to the registry as the one who runs the server.
+fn only_a_pull_finds_a_sign_in(own: &Own, home: &Path) {
+    let files = [
+        (".docker/config.json", "docker-s3cr3t"),
+        (".config/containers/auth.json", "auth-s3cr3t"),
+        (".config/containers/certs.d/own.example/client.key", "key-s3cr3t"),
+        (".config/containers/registries.conf.d/plain", "plain"),
+    ];
+    let look = files.map(|(name, text)| {
+        let path = home.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, format!("{text}\n")).unwrap();
+        format!("read -r l </s{} && echo $l >>/found", path.display())
+    });
+    let step = format!(
+        "RUN --mount=type=cache,id=../../../../../../../../../../../..,target=/s {}; :",
+        look.join("; ")
+    );
+    let dockerfile = format!("FROM localhost/base\n{step}\n");
+    let built = own.build(&own.checkout("signs-in", &[("Dockerfile", &dockerfile)]));
+    assert_eq!(built.file("found"), "{}\n{}\nplain\n", "{}", built.log);
+    let log = home.join("log");
+    own.buildah.pull(&own.store(SHOP), "own.example/private:1", Duration::from_secs(60), &log).unwrap();
+    let said = std::fs::read_to_string(&log).unwrap();
+    assert!(said.contains("docker-s3cr3t") && said.contains("auth-s3cr3t"), "{said}");
 }

@@ -19,20 +19,42 @@ and buildah that hands a step the network it asks for. The wall is raised around
   (`weft_domain::container_network`): pasta joins it to the server's, so the internet, the server's DNS and a proxy on
   its loopback are reached as before; the server's loopback and what no container may reach (0179) are refused in it
   before buildah starts. buildah is told `--network=host`: the wall's network is the host's as far as it knows.
-- **Mounts of the build's own**, in which the agent's data folder holds only what the build is given: its checkout, the
-  folder its image goes to, its stores and the user's registry settings.
+- **A root of the build's own**, with what is named below in it and nothing else of the server. buildah does not hold a
+  step to the folder of the cache it mounts, so what buildah itself does not see is what holds, whatever a Dockerfile
+  asks for.
+- **No sign-in to a registry.** Only a pull is given those, and no step runs in one (below).
 - **A Dockerfile that is always called `Dockerfile`**, a copy in a folder of the run's own: by what a file is called
   buildah decides how to read it. A link out of the project is refused, and a Dockerfile path that ends in `.in` is
   refused as it is set. The agent makes the copy, so one larger than 32 MB, or that is no file, is refused too.
 - **No wall, no build.** Where pasta cannot make the network the build fails and says so. An app from a Dockerfile runs
   only where runc and pasta do (0077), so no server that ran one loses it.
 
+**What a build finds in its root**, and so what a step may come by:
+
+| It may read | It may change |
+| --- | --- |
+| The server's programs (`/usr`, `/bin`, `/lib`) and settings (`/etc`, without `/etc/weft`), as the agent's user may | The store of its project's production, or that of its previews: `store/`, `run/` and `tmp/`, where the cache mounts are |
+| `/sys` and `/proc/sys` | Its checkout, and the folder its image goes to |
+| The stores of the base images it starts from | An empty `/tmp`, `/var/tmp`, `/run`, `/dev/shm` and home of its own |
+| How registries are reached, with each sign-in and client key blank | A few devices (`null`, `zero`, `full`, `random`, `urandom`, `tty`, `fuse`) |
+| Its Dockerfile and build arguments | `/proc` of its own processes, and its own cgroup |
+
+What it reads is mounted read-only, each mount inside too. Not there at all: any other project's store or this one's of
+the other kind, a store's lock and what Weft notes of it, other builds' folders in `/tmp`, the agent's data folder and
+settings, homes, `/var`, `/run`, other users' processes. Two things stay as wide as the agent's user has them. An agent
+run as root, which Weft's install does not make, shows a step what root reads in `/etc`. And where the agent has no
+cgroup v2 of its own to make a build's in (cgroup v1, or a unit with no `Delegate`), a step finds the server's cgroups,
+to change those its user may.
+
+What buildah is asked of a store after a build (`inspect`, the prune) runs in such a root too, with no network: the
+store's files are the steps' to write, and buildah does as they say.
+
 **Each project's production and its previews have a store of their own**, `image-builds/<project>.<kind>` in the agent's
 data folder: layers, the images a Dockerfile may name, and cache mounts, which buildah keeps in `TMPDIR` by their target
 alone. They are apart as the build cache is (0079), and warm from one build to the next as before.
 
 **Each base image has a store of its own**, `image-builds/base/<name>`, by the name a Dockerfile gives it. It is pulled
-once for the server, and the builds that read it never write it. buildah takes a short name for whichever image it has
+once for the server, and is mounted read-only for the builds that read it: only its pull writes it. buildah takes a short name for whichever image it has
 whose name ends in it, before it asks a registry, in a `FROM`, a `COPY --from` and a step's mount alike, so what a build
 is given decides what its names mean:
 
@@ -41,9 +63,13 @@ is given decides what its names mean:
 - **Nothing but what the registry has by a name ever goes in that name's store.** The pull runs on that store alone, so
   buildah has no other image to take for it either.
 - **No reading of a Dockerfile decides what is safe.** One that Weft reads otherwise than buildah does gets a store it
-  has no use for, or none. What has none (an archive in the checkout, which says itself what it is called, an image that
-  is only copied from, a base image that could not be pulled) the build brings into its project's own store, or fails to
-  (`crates/adapters/buildah/src/bases.rs`).
+  has no use for, or none. What has none (an archive in the checkout, which says itself what it is called, an image for
+  another platform than the server's, a name put together in a way Weft does not read) the build brings into its
+  project's own store, or fails to (`crates/adapters/buildah/src/bases.rs`).
+- **An image a registry gives only to who signs in is had by the pull**, which has the user's sign-ins (`~/.docker`,
+  `~/.config/containers`, `$XDG_RUNTIME_DIR/containers`) and runs nothing of the project's. So an image that a `COPY
+  --from` or a mount names, and one with `--platform` as the server's own, are pulled so too. What the build has to bring
+  itself, as above, it now asks for as anyone: a private one of those fails, as the registry says.
 - **Which base images a store reads is kept in it** until a prune leaves nothing made from them. buildah stops at a layer
   whose base image it is not given, whatever the Dockerfile says by then, so a project that moves to another base image
   needs both for a build.
@@ -91,16 +117,25 @@ A store no build has used for 30 days is removed whole.
   from another image from one deploy to the next.
 - **buildah's `id=` on every cache mount, by project**: Weft would have to rewrite Dockerfiles, and one line it read
   otherwise than buildah would open it again.
+- **Refusing a Dockerfile whose cache `id` holds a `/` or `..`**, as a second lock: a path is what an honest one holds (the
+  default is the target's), a variable is put in after Weft has read it, and a base image's `ONBUILD` brings steps that no
+  Dockerfile shows. It would refuse honest builds and miss the others.
+- **Hiding folder by folder** (the agent's data folder, `/tmp`): what nobody thought to hide is in sight.
+- **A read-only base store alone**: a step would still read what the agent's user can.
 
 ## Held by
 
 `crates/adapters/buildah/src/wall_tests.rs`, from inside real builds: a step that asks for the host's network reaches
 neither a page on the server's loopback nor the metadata addresses, an `ADD` and a `FROM` of the loopback are not
-fetched, another project's image cannot be named by its path, and nothing starts where the wall does not stand.
+fetched, another project's image cannot be named by its path, a build finds no cgroup but its own, and nothing starts
+where the wall does not stand. `reach_tests.rs`: with every shape of mount that asks for more than its own folder, a step
+changes no base image another project starts from, finds nothing of another build, of production or of the server, and
+every mount it could write is its own.
 `build_tests.rs`: a Dockerfile reads no file but its project's, and a project's caches are its own and warm; a short name
 in a `FROM`, a `COPY --from` or a mount never finds an image another project's Dockerfile named, or a preview's; a base
 image is pulled once for the server; and a project builds on after it moves to another. `installed_tests.rs`: all of it
-where the home of the agent's user is its data folder, as Weft's install has it.
+where the home of the agent's user is its data folder, as Weft's install has it, where a step finds the registries'
+settings without the sign-ins, and a pull finds both.
 `capped_tests.rs`: every controller a build is given has a hard limit, buildah starts one cgroup down, and what a gone
 agent left is stopped. `prune_tests.rs`: a build stopped at its time leaves nothing running, not even a step in a
 session of its own. The `ImageBuilder` contract: no builder reads what another project's or kind's builds left.

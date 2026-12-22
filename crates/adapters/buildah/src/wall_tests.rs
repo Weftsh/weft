@@ -95,25 +95,80 @@ fn no_image_of_another_project_can_be_named_by_its_path() {
     }
 }
 
-/// Where the wall cannot be raised whole nothing is run: here the data folder to hide is not there to be hidden.
+/// Where the wall cannot be raised whole nothing is run: here a folder the program is given is not there.
 #[test]
 fn starts_nothing_where_the_wall_does_not_stand() {
     let dir = TempDir::new("buildah-no-wall");
     let own = PrivateDir::in_folder(dir.path(), "own").unwrap();
-    let wall = Behind {
-        data: &dir.path().join("missing"),
-        seen: &[],
+    let mut wall = Behind {
+        reads: Vec::new(),
+        blank: Vec::new(),
+        writes: vec![dir.path().to_owned()],
         own: &own,
         tmp: dir.path(),
         cwd: dir.path(),
-        log: &dir.path().join("log"),
     };
     let root = super::super::is_root();
     let (program, entry) = Behind::entry(root, Path::new("buildah"));
-    let mut command = Command::new(program);
     let started = dir.path().join("started");
-    wall.raise(&mut command, (root, entry), Path::new("touch"), &[started.clone().into()]).unwrap();
+    let starts = |wall: &Behind<'_>| {
+        let mut command = Command::new(program);
+        let touch = (Path::new("touch"), &[started.clone().into()][..]);
+        wall.raise(&mut command, (root, entry), touch, &dir.path().join("log")).unwrap();
+        let out = command.output().unwrap();
+        (
+            out.status.success(),
+            wall.stood(),
+            started.exists(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    wall.reads.push(dir.path().join("missing"));
+    let (succeeded, stood, ran, said) = starts(&wall);
+    assert!(!succeeded && !stood && !ran, "{said}");
+    wall.reads.clear();
+    std::fs::remove_dir(own.join("root")).unwrap();
+    let (succeeded, stood, ran, said) = starts(&wall);
+    assert!(succeeded && stood && ran, "{said}");
+}
+
+/// Puts itself in the cgroup `$2`, with the server's cgroups the ones at `$1`, and becomes the rest.
+const IN_A_CGROUP: &str = r#"set -eu; echo $$ >"$2/cgroup.procs"
+[ "$1" = /sys/fs/cgroup ] || mount --bind "$1" /sys/fs/cgroup; shift 2; exec "$@""#;
+
+/// By a cgroup, all that runs in it is stopped: an app, another project's build. Left out, loudly, where this machine
+/// lets no test make one (GitHub's runners); a server's agent is always handed some.
+#[test]
+fn a_build_finds_no_cgroup_but_its_own() {
+    let root = super::super::is_root();
+    let all = ["/sys/fs/cgroup", "/sys/fs/cgroup/unified"].map(Path::new);
+    let all = all.into_iter().find(|at| at.join("cgroup.controllers").exists());
+    let own = std::fs::read_to_string("/proc/self/cgroup").unwrap();
+    let own = own.lines().find_map(|line| line.strip_prefix("0::/")).unwrap_or_default();
+    let build = all.map(|all| (all, all.join(own).join(format!("weft-wall-{}", std::process::id()))));
+    let made = build.filter(|(_, build)| std::fs::create_dir_all(build.join("buildah")).is_ok());
+    let Some((all, build)) = made else {
+        eprintln!(
+            "buildah wall_tests: no cgroup v2 a test may add to here; what a build finds of them not tried"
+        );
+        return;
+    };
+    let dir = TempDir::new("buildah-cgroup");
+    let (own, log) = (PrivateDir::in_folder(dir.path(), "own").unwrap(), dir.path().join("log"));
+    let writes = vec![dir.path().to_owned()];
+    let (tmp, cwd) = (dir.path(), dir.path());
+    let wall = Behind { reads: Vec::new(), blank: Vec::new(), writes, own: &own, tmp, cwd };
+    let mut command = Command::new(if root { "unshare" } else { "sh" });
+    command.args(["--mount", "--", "sh"].into_iter().filter(|_| root)).args(["-c", IN_A_CGROUP, "sh"]);
+    let (program, entry) = Behind::entry(root, Path::new("buildah"));
+    command.args([all, &build.join("buildah"), program]);
+    let look = "echo /sys/fs/cgroup/*/; while read -r line; do echo $line; done </proc/self/cgroup";
+    wall.raise(&mut command, (root, entry), (Path::new("sh"), &["-c".into(), look.into()]), &log).unwrap();
     let out = command.output().unwrap();
-    assert!(!out.status.success() && !wall.stood(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(!started.exists());
+    let _ = std::fs::remove_dir(build.join("buildah")).and_then(|()| std::fs::remove_dir(build));
+    let said = std::fs::read_to_string(&log).unwrap_or_default();
+    let lines: Vec<&str> = said.lines().collect();
+    let found = (lines.first().copied(), lines.iter().rfind(|line| line.starts_with("0::")).copied());
+    let stood = (Some("/sys/fs/cgroup/buildah/"), Some("0::/buildah"));
+    assert_eq!(found, stood, "{said}{}", String::from_utf8_lossy(&out.stderr));
 }

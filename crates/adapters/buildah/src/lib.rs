@@ -2,9 +2,10 @@
 //! layers kept in a store of the project's own under its tag so the next build reuses them, and the image's
 //! filesystem exported to the folder runc runs it from; `buildah inspect` then says how the image runs.
 //!
-//! buildah is run behind a wall (`wall`): a network, mounts and processes of the build's own, so that nothing a
-//! Dockerfile says (an `ADD` or a `FROM` that buildah itself fetches, a step that asks for the host's network) reaches
-//! the server's loopback, its cloud's metadata service or the agent's files. And each project's production and its
+//! buildah is run behind a wall (`wall`): a network, a root and processes of the build's own, so that nothing a
+//! Dockerfile says (an `ADD` or a `FROM` that buildah itself fetches, a step that asks for the host's network, a mount
+//! that asks for more than its folder) reaches the server's loopback, its cloud's metadata service, the agent's files or
+//! another project's. And each project's production and its
 //! previews keep their layers and cache mounts apart (`store`), and share the images they name to start from (`bases`).
 //!
 //! The export is staged in a fresh folder beside the checkout and moved into place (the revision's
@@ -31,12 +32,13 @@ mod staged;
 mod store;
 mod wall;
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Deserialize;
 use weft_domain::ImageConfig;
+use weft_os::PrivateDir;
 use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder};
 
 use self::store::{Store, Stores};
@@ -99,32 +101,44 @@ impl Buildah {
         command_for(&self.program).arg("--version").output().is_ok_and(|out| out.status.success())
     }
 
-    /// buildah on `store`, for what needs no network. As root, in mounts of its own: it mounts its store's folder,
-    /// which would stay mounted on the server.
-    fn command(&self, store: &Store) -> Command {
-        let mut command = if is_root() {
-            let (program, entry) = Behind::entry(true, &self.program);
-            let mut command = command_for(program);
-            command.args(entry).arg(&self.program);
-            command
-        } else {
-            command_for(&self.program)
-        };
-        command.args(store.args());
-        command
+    /// What buildah says when it is asked `args` of `store`, which takes no network, and whether it did as it was
+    /// asked: why not, where it did not. Behind the wall as a build is, but for the network.
+    fn ask<A: AsRef<OsStr>>(&self, store: &Store, args: &[A]) -> Result<(bool, String), String> {
+        let own = build::private().map_err(|e| e.to_string())?;
+        let args: Vec<OsString> =
+            store.args().into_iter().chain(args.iter().map(|arg| arg.as_ref().to_owned())).collect();
+        let (program, entry) = Behind::entry(is_root(), &self.program);
+        let mut command = command_for(program);
+        let tmp = store.tmp();
+        let wall = self.behind(store, &own, &tmp, Path::new("/"), false);
+        wall.close(&mut command, entry, (&self.program, &args)).map_err(|e| e.to_string())?;
+        prune::run(command)
+    }
+
+    /// What buildah is given for whatever it does on `store`: the folders it works in, the base images that starts
+    /// from, and how registries are reached; `signing_in`, also who signs in to them as whom.
+    fn behind<'a>(
+        &self,
+        store: &Store,
+        own: &'a PrivateDir,
+        tmp: &'a Path,
+        cwd: &'a Path,
+        signing_in: bool,
+    ) -> Behind<'a> {
+        let mut reads: Vec<PathBuf> = store.bases().iter().map(Store::root).collect();
+        reads.extend(registries::settings(signing_in));
+        let blank = if signing_in { Vec::new() } else { registries::sign_ins() };
+        Behind { reads, blank, writes: store.folders().to_vec(), own, tmp, cwd }
     }
 
     fn inspect(&self, store: &Store, tag: &str) -> Result<ImageConfig, ImageBuildError> {
-        let out = self
-            .command(store)
-            .args(["inspect", "--type", "image", tag])
-            .output()
-            .map_err(|e| ImageBuildError::Unavailable(format!("buildah inspect: {e}")))?;
-        if !out.status.success() {
-            let why = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-            return Err(ImageBuildError::Failed(format!("the built image could not be read: {why}")));
+        let (read, said) = self
+            .ask(store, &["inspect", "--type", "image", tag])
+            .map_err(|why| ImageBuildError::Unavailable(format!("buildah inspect: {why}")))?;
+        if !read {
+            return Err(ImageBuildError::Failed(format!("the built image could not be read: {said}")));
         }
-        let image: Inspected = serde_json::from_slice(&out.stdout).map_err(|e| {
+        let image: Inspected = serde_json::from_str(&said).map_err(|e| {
             ImageBuildError::Failed(format!("buildah described the image in a way Weft cannot read: {e}"))
         })?;
         Ok(image.oci.config.into())
@@ -213,6 +227,10 @@ mod prune_tests;
 #[cfg(test)]
 #[path = "installed_tests.rs"]
 mod installed_tests;
+
+#[cfg(test)]
+#[path = "reach_tests.rs"]
+mod reach_tests;
 
 #[cfg(test)]
 #[path = "context_tests.rs"]

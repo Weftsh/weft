@@ -26,11 +26,36 @@ fn user_config_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|home| PathBuf::from(home).join(".config"))
 }
 
-/// The folders of the agent user's own buildah reads: how each registry is reached, and who signs in to it as whom.
-pub(crate) fn settings() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
-    let folders = [user_config_dir().map(|dir| dir.join("containers")), home.map(|dir| dir.join(".docker"))];
-    folders.into_iter().flatten().filter_map(|dir| dir.canonicalize().ok()).collect()
+/// Where every user's buildah reads the certificates of registries, with the key some take a sign-in from.
+const CERTIFICATES: [&str; 2] = ["/etc/containers/certs.d", "/etc/docker/certs.d"];
+
+/// The folders of the agent user's own buildah reads. All of them say how each registry is reached; `signing_in`, also
+/// who signs in to it as whom (containers-auth.json(5)).
+pub(crate) fn settings(signing_in: bool) -> Vec<PathBuf> {
+    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let mut folders = vec![user_config_dir().map(|dir| dir.join("containers"))];
+    if signing_in {
+        folders.push(set("HOME").map(|home| home.join(".docker")));
+        folders.push(set("XDG_RUNTIME_DIR").map(|dir| dir.join("containers")));
+        folders.push(Some(PathBuf::from(format!("/run/containers/{}", rustix::process::geteuid().as_raw()))));
+    }
+    folders.into_iter().flatten().filter(|dir| dir.is_dir()).collect()
+}
+
+/// The files that hold a sign-in where buildah finds how a registry is reached.
+pub(crate) fn sign_ins() -> Vec<PathBuf> {
+    let user = user_config_dir().map(|dir| dir.join("containers"));
+    let mut files: Vec<PathBuf> = user.iter().map(|dir| dir.join("auth.json")).collect();
+    let certificates = user.map(|dir| dir.join("certs.d")).into_iter().chain(CERTIFICATES.map(PathBuf::from));
+    for registry in certificates.flat_map(|dir| within(&dir)) {
+        files.extend(within(&registry).into_iter().filter(|file| file.extension() == Some("key".as_ref())));
+    }
+    files.retain(|file| file.is_file());
+    files
+}
+
+fn within(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()).collect()
 }
 
 fn has_unqualified_search(path: &Path) -> bool {

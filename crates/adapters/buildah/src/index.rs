@@ -2,11 +2,11 @@
 //! tell.
 
 use std::collections::BTreeMap;
-use std::io::ErrorKind;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use super::build::read_file;
 use super::store::Store;
 
 /// What buildah says a store holds, in the store's own index files.
@@ -65,10 +65,10 @@ fn entries<T: DeserializeOwned>(store: &Store, what: &str) -> Option<Vec<T>> {
         if !folder.file_name().to_string_lossy().ends_with(&format!("-{what}")) {
             continue;
         }
-        match std::fs::read(folder.path().join(format!("{what}.json"))) {
-            Ok(text) => all.extend(serde_json::from_slice::<Vec<T>>(&text).ok()?),
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(_) => return None,
+        let list = folder.path().join(format!("{what}.json"));
+        // A build's step may have written it.
+        if list.symlink_metadata().is_ok() {
+            all.extend(serde_json::from_slice::<Vec<T>>(&read_file(&list).ok()?).ok()?);
         }
     }
     Some(all)

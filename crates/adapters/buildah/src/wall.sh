@@ -1,31 +1,79 @@
-# What runs behind the wall before a program of buildah's does (wall.rs), as root of the namespaces pasta made: a
-# network, mounts and processes of the build's own. Nothing here comes from the project: every value is an argument.
+# What runs behind the wall before a program of buildah's does (wall.rs), as root of the namespaces it was given: mounts
+# of its own and, for a build, a network and processes. Nothing here comes from the project: every value is an argument.
 #
-#   $1  the script that refuses what no container may reach (weft_domain::container_network)
-#   $2  a folder of this run's own, with resolv.conf; `up` is made in it once the wall stands
-#   $3  the agent's data folder: hidden, but for what is named below
-#   $4  the program's TMPDIR        $5  the folder it runs in        $6  the log it is to print to
-#   $7  how many paths in the data folder stay in sight, which come next; then the program and its arguments
+#   $1  the script that refuses what no container may reach (weft_domain::container_network); none for a program that
+#       is given no network
+#   $2  a folder of this run's own, out of the program's sight, with `reads` and `writes`, the mounts of the root the
+#       program gets, as fstab(5) has them, and for a build resolv.conf; `up` is written to in it once the wall stands
+#   $3  the program's TMPDIR        $4  the folder it runs in
+#   $5  the log it is to print to; none for what it is started with; then the program and its arguments
 set -eu
-refusing=$1 own=$2 data=$3 tmp=$4 cwd=$5 log=$6 kept=$7
-shift 7
-sh -c "$refusing"
-[ ! -e /etc/resolv.conf ] || mount --bind "$own/resolv.conf" /etc/resolv.conf
+refusing=$1 own=$2 tmp=$3 cwd=$4 log=$5
+shift 5
+[ -z "$refusing" ] || sh -c "$refusing"
 # Opened here, by its path: pasta's AppArmor profile (Ubuntu 26.04) takes away an open file it may not write itself.
-exec 4>>"$log"
-# An image can be named by the path of the store or the folder that holds it: the agent's key, other projects' stores
-# and checkouts are not there to be named.
-mkdir "$own/data"
-mount -t tmpfs -o mode=0755 tmpfs "$own/data"
-while [ "$kept" -gt 0 ]; do
-  mkdir -p "$own/data/$1"
-  mount --rbind "$data/$1" "$own/data/$1"
-  shift
-  kept=$((kept - 1))
+exec 3>"$own/up"
+[ -z "$log" ] || exec 4>>"$log"
+
+# The program's root is one of its own, with what is named and nothing else: a step comes by any folder buildah sees,
+# through what it asks of a mount, and what is not there cannot be come by.
+root=$own/root
+mkdir "$root"
+mount --make-rprivate /
+mount -t tmpfs -o mode=0755,size=64m tmpfs "$root"
+mkdir -p "$root/old" "$root/run" "$root/dev/shm" "$root/tmp" "$root/var/tmp" "$root${HOME:-}" "$root${XDG_RUNTIME_DIR:-}"
+chmod 1777 "$root/dev/shm" "$root/tmp" "$root/var/tmp"
+links=
+for link in /bin /sbin /lib /lib32 /lib64 /libx32 /dev/fd /dev/stdin /dev/stdout /dev/stderr; do
+  [ ! -L "$link" ] || links="$links $link"
 done
-mount --rbind "$own/data" "$data"
+[ -z "$links" ] || cp -P --parents $links "$root"
+for device in null zero full random urandom tty fuse; do
+  [ ! -e "/dev/$device" ] || : >"$root/dev/$device"
+done
+mount --all --fstab "$own/reads"
+# Read-only, with what is mounted inside: a mount is made so one at a time.
+while read -r _ _ _ _ at options _; do
+  case $options,$at in
+    rw,*"$root/sys/fs/cgroup"*) ;;
+    rw,*"$root/sys/"*) mount -o remount,bind,ro "$at" 2>/dev/null || : ;;
+    rw,*"$root/"*) mount -o remount,bind,ro "$(printf %b "$at")" ;;
+  esac
+done </proc/self/mountinfo
+mount --all --fstab "$own/writes"
+
+if [ -f "$own/resolv.conf" ] && [ -e /etc/resolv.conf ]; then
+  # Where it is a link, it leads to a folder of the server's that is not there.
+  names=$(readlink -m /etc/resolv.conf)
+  if [ -e "$root$names" ]; then
+    mount -o bind,ro "$own/resolv.conf" "$root$names"
+  else
+    mkdir -p "$root${names%/*}"
+    cp "$own/resolv.conf" "$root$names"
+  fi
+fi
+if [ -f "${SSL_CERT_FILE:-}" ]; then
+  cp "$SSL_CERT_FILE" "$root/run/roots.pem"
+  export SSL_CERT_FILE=/run/roots.pem
+fi
+
+# Of the server's cgroups, only the build's (capped_cgroup.rs), which its steps' are made in: by the others, apps and
+# other builds are stopped. Where buildah has none of its own, they are what the agent's user may do with them.
+group=$(sed -n 's|^0::\(/.*\)/buildah$|/sys/fs/cgroup\1|p' /proc/self/cgroup)
+if [ -n "$group" ] && [ -w "$group/cgroup.procs" ]; then
+  mount --bind "$group" "$root/sys/fs/cgroup"
+  # The one a process is in as it makes a cgroup namespace is the top of it.
+  echo $$ >"$group/cgroup.procs"
+  set -- unshare --cgroup sh -c 'echo $$ >/sys/fs/cgroup/buildah/cgroup.procs && exec "$@"' weft-build "$@"
+fi
+
+cd "$root"
+pivot_root . old
+umount -l /old
 # Set here: a program AppArmor starts with its environment cleaned (`Ux`, as pasta's profile does) loses it.
 export TMPDIR="$tmp"
 cd "$cwd"
-: >"$own/up"
+echo >&3
+exec 3>&-
+[ -n "$log" ] || exec "$@"
 exec "$@" >&4 2>&4 4>&-

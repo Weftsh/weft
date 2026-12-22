@@ -10,9 +10,9 @@ fn keeps_weft_image_out_of_the_docker_build_context() {
     // buildah's last argument is the context; refuse if that folder already holds `.weft-image`.
     let own = Own::wrapped(
         "no-weft-image",
-        "case \" $* \" in *' build '*)\n\
+        "case \"$*\" in --root*' build '*)\n\
            for ctx; do :; done\n\
-           echo asked >>\"${0%/*}/asked\"\n\
+           echo the wrapper looked\n\
            if [ -e \"$ctx/.weft-image\" ]; then\n\
              echo \"weft-image leaked into build context: $ctx/.weft-image\" >&2\n\
              exit 42\n\
@@ -24,7 +24,7 @@ fn keeps_weft_image_out_of_the_docker_build_context() {
     let rootfs = checkout.join(".weft-image/rootfs");
     let built = own.build_as(&checkout, With { rootfs: Some(&rootfs), ..With::default() });
     let config = built.config.expect("buildah must not see .weft-image in the context");
-    assert!(own.dir.path().join("asked").exists(), "the wrapper looked");
+    assert!(built.log.contains("the wrapper looked"), "{}", built.log);
     assert_eq!(config.args(), ["/hello.txt"]);
     assert_eq!(std::fs::read_to_string(rootfs.join("hello.txt")).unwrap(), "hi\n");
     assert!(

@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use weft_os::PrivateDir;
 
 use super::Buildah;
+use super::build::read_file;
 use super::index::Index;
 use super::store::{Held, Store, UNUSED_FOR};
 use super::wall::Behind;
@@ -57,9 +58,8 @@ impl Buildah {
         let containers = self.containers(store);
         let mut none_left = containers.as_ref().is_some_and(Vec::is_empty);
         if let Some(left) = containers.filter(|left| !left.is_empty()) {
-            let mut rm = self.command(store);
-            rm.arg("rm").args(&left);
-            match run(rm) {
+            let rm: Vec<String> = [vec!["rm".to_owned()], left.clone()].concat();
+            match self.ask(store, &rm) {
                 Ok((true, _)) => {
                     eprintln!("buildah: removed {} working container(s) a stopped build left", left.len());
                     none_left = true;
@@ -67,9 +67,7 @@ impl Buildah {
                 Ok((false, why)) | Err(why) => eprintln!("buildah: working containers not removed: {why}"),
             }
         }
-        let mut rmi = self.command(store);
-        rmi.args(["rmi", "--prune"]);
-        match run(rmi) {
+        match self.ask(store, &["rmi", "--prune"]) {
             Ok((true, said)) => {
                 let removed = said.lines().filter(|line| line.trim().len() == 64).count();
                 if removed > 0 {
@@ -86,9 +84,7 @@ impl Buildah {
 
     /// The working containers in `store`; none where they cannot be listed.
     fn containers(&self, store: &Store) -> Option<Vec<String>> {
-        let mut list = self.command(store);
-        list.args(["containers", "--quiet", "--noheading"]);
-        let (ok, said) = run(list).ok()?;
+        let (ok, said) = self.ask(store, &["containers", "--quiet", "--noheading"]).ok()?;
         ok.then(|| said.lines().map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect())
     }
 
@@ -146,14 +142,14 @@ fn leave_bases(store: &Store, alone: &Held) {
     }
 }
 
-/// Runs `command` within `LIMIT`, answering whether it succeeded and what it printed (both streams). Its output
-/// goes to a file of its own, so a prune that removes a great many images never fills a pipe and waits on it.
-fn run(mut command: Command) -> Result<(bool, String), String> {
+/// Runs `command` within `LIMIT`, answering whether it succeeded, and what it said where it did and why not where it did
+/// not. Its output goes to files of its own, so a prune that removes a great many images never fills a pipe and waits
+/// on it.
+pub(crate) fn run(mut command: Command) -> Result<(bool, String), String> {
     let scratch = PrivateDir::new("weft-buildah-prune").map_err(|e| e.to_string())?;
-    let said = scratch.join("said");
-    let log = std::fs::File::create(&said).map_err(|e| e.to_string())?;
-    let errors = log.try_clone().map_err(|e| e.to_string())?;
-    command.stdin(Stdio::null()).stdout(log).stderr(errors);
+    let (said, errors) = (scratch.join("said"), scratch.join("errors"));
+    let file = |path: &Path| std::fs::File::create(path).map_err(|e| e.to_string());
+    command.stdin(Stdio::null()).stdout(file(&said)?).stderr(file(&errors)?);
     let mut child = command.spawn().map_err(|e| e.to_string())?;
     let started = Instant::now();
     let status = loop {
@@ -168,6 +164,7 @@ fn run(mut command: Command) -> Result<(bool, String), String> {
             Err(e) => return Err(e.to_string()),
         }
     };
-    let said = std::fs::read_to_string(&said).unwrap_or_default();
-    Ok((status.success(), said.trim().to_owned()))
+    let printed = if status.success() { said } else { errors };
+    let printed = read_file(&printed).map_err(|why| format!("what it printed{why}"))?;
+    Ok((status.success(), String::from_utf8_lossy(&printed).trim().to_owned()))
 }

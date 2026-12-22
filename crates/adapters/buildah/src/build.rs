@@ -20,8 +20,12 @@ struct Task<'a> {
     /// The line its log starts with.
     label: String,
     args: Vec<OsString>,
-    /// What of the data folder it sees beside the settings buildah reads.
-    seen: Vec<PathBuf>,
+    /// The folders it reads and those it changes, beside what buildah is given for its store and the one it runs in.
+    reads: Vec<PathBuf>,
+    writes: Vec<PathBuf>,
+    /// Whether it is told who signs in to a registry as whom. Not where a step of the project's runs, which sees what
+    /// buildah does.
+    signs_in: bool,
     tmp: PathBuf,
     cwd: &'a Path,
     timeout: Duration,
@@ -82,7 +86,9 @@ impl Buildah {
             Task {
                 label: format!("buildah build --file {} {}", build.dockerfile, build.context.display()),
                 args,
-                seen: store.bases().iter().map(|base| base.dir().to_owned()).chain([rootfs]).collect(),
+                reads: vec![own.path().to_owned()],
+                writes: vec![rootfs],
+                signs_in: false,
                 tmp: store.tmp(),
                 cwd: &context,
                 timeout: left(),
@@ -122,7 +128,9 @@ impl Buildah {
                 Task {
                     label: format!("buildah pull {image}"),
                     args: ["pull", "--retry", "0", image].map(OsString::from).to_vec(),
-                    seen: Vec::new(),
+                    reads: Vec::new(),
+                    writes: Vec::new(),
+                    signs_in: true,
                     tmp: tmp.path().to_owned(),
                     cwd: tmp.path(),
                     timeout,
@@ -141,17 +149,17 @@ impl Buildah {
     /// (decision 0194).
     fn behind_the_wall(&self, store: &Store, task: Task<'_>) -> Result<run::Outcome, ImageBuildError> {
         let own = private()?;
-        let mut seen = task.seen;
-        seen.extend([store.dir().to_owned(), task.cwd.to_owned()]);
-        seen.extend(registries::settings());
-        let wall =
-            Behind { data: &self.data, seen: &seen, own: &own, tmp: &task.tmp, cwd: task.cwd, log: task.log };
+        let mut wall = self.behind(store, &own, &task.tmp, task.cwd, task.signs_in);
+        wall.reads.extend(task.reads);
+        wall.writes.extend(task.writes);
+        wall.writes.push(task.cwd.to_owned());
         let args: Vec<OsString> = store.args().into_iter().chain(task.args).collect();
         let root = super::is_root();
         let (program, entry) = Behind::entry(root, &self.program);
         let capped::Wrapped { mut command, cgroup, .. } = capped::command(program, &capped::Caps::for_host());
         command.env_clear().envs(super::environment());
-        wall.raise(&mut command, (root, entry), &self.program, &args).map_err(unavailable("its network"))?;
+        wall.raise(&mut command, (root, entry), (&self.program, &args), task.log)
+            .map_err(unavailable("its network"))?;
         let errors = own.join("errors");
         let stop = || cgroup.iter().for_each(capped::BuildCgroup::kill);
         let printed = run::Printed { log: task.log, errors: &errors };
@@ -177,7 +185,7 @@ fn unavailable(what: &'static str) -> impl Fn(std::io::Error) -> ImageBuildError
 
 /// A folder of a run's own, out of the data folder: `/tmp` whatever `TMPDIR` says, as pasta may read nowhere else
 /// under Ubuntu's AppArmor profile.
-fn private() -> Result<PrivateDir, ImageBuildError> {
+pub(crate) fn private() -> Result<PrivateDir, ImageBuildError> {
     PrivateDir::in_folder(Path::new("/tmp"), "weft-buildah").map_err(unavailable("a folder for the build"))
 }
 
@@ -207,7 +215,7 @@ fn hand_over_dockerfile(context: &Path, name: &str, own: &PrivateDir) -> Result<
 
 /// What the file at `path` holds, or what to say of it after its name. The agent reads it, outside the build's memory
 /// limit, after the project's own commands ran: they may have left a file of any size, or a pipe nobody writes to.
-fn read_file(path: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn read_file(path: &Path) -> Result<Vec<u8>, String> {
     let said = |error: std::io::Error| format!(": {error}");
     let wait_for_nothing = OFlags::NONBLOCK.bits().cast_signed();
     let file =

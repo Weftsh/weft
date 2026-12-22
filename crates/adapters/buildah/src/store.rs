@@ -108,7 +108,7 @@ fn folders(dir: &Path) -> Vec<PathBuf> {
 impl Store {
     fn make(&self) -> std::io::Result<()> {
         folder(&self.dir)?;
-        [self.root(), self.run(), self.tmp()].iter().try_for_each(|dir| folder(dir))
+        self.folders().iter().try_for_each(|dir| folder(dir))
     }
 
     pub(crate) fn dir(&self) -> &Path {
@@ -122,6 +122,11 @@ impl Store {
 
     fn run(&self) -> PathBuf {
         self.dir.join("run")
+    }
+
+    /// The folders of it that buildah works in; what Weft notes of it, beside them, is none of buildah's.
+    pub(crate) fn folders(&self) -> [PathBuf; 3] {
+        [self.root(), self.run(), self.tmp()]
     }
 
     /// The `TMPDIR` of the programs that use it, with the cache mounts in it.
