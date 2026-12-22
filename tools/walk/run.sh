@@ -21,7 +21,9 @@ stop() { # <tree>: everything the walk started, and nothing else
   # Agents and routers go before the apps they would start again; down.sh does the rest.
   "$tree/tools/e2e/down.sh"
   runuser -u postgres -- "$(ls -d /usr/lib/postgresql/*/bin | tail -1)/pg_ctl" -D /tmp/weft-e2e-pg/data -m fast -w -s stop 2>/dev/null
-  sleep 0.5
+  # An agent finishes what it holds first, and would write its folder anew once that is moved away.
+  for _ in $(seq 100); do pgrep -f "$tree/target/debug/weft-" > /dev/null || break; sleep 0.2; done
+  pkill -KILL -f "$tree/target/debug/weft-" 2>/dev/null; sleep 0.5
   # An app from an image, or one started as down.sh read the list, outlives its container's state.
   for id in $(pgrep -f "^runc .*$WEFT_E2E/" 2>/dev/null); do kill "$id" 2>/dev/null; done
   # The network of each app still up when its agent went: pasta names no folder, but began in the walk's (pasta.sh).
