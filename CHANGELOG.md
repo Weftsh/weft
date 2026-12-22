@@ -117,6 +117,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - While an app moves between servers its crons run on one of the two, not on both; and on an edge server that is home
   to an app spread across several, none of its cron or job calls is lost to another server.
 - A day of a project's metrics takes at most 64 MB of a server's disk, whatever a visitor sends as a request's method.
+- A team can name HTTPS endpoints that receive Standard Webhooks when a deploy starts, succeeds or fails,
+  or when a server goes offline: `weft webhooks create --url https://… --event deploy.succeeded`. The
+  signing secret is shown once, at create and when it is rotated (`weft webhooks rotate`). A private or
+  local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
+  what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
+  added or its secret is rotated, and the list afterwards has no secret (decision 0209).
 
 ## 0.1.9 (2026-12-21)
 

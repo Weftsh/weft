@@ -1,13 +1,14 @@
-//! The five kinds of sealed value, each written, read and removed through the store port that keeps it, for the
+//! Each kind of sealed value, written, read and removed through the store port that keeps it, for the
 //! `SealedValues` contract (`crate::sealed_values`).
 
 use weft_domain::{
     BucketPlace, CloudAccount, CloudKind, ConnectionKey, EnvName, EnvTarget, MonthlyPrice, ProjectId,
     ScalingMode, ServerConnection, ServerId, SshTarget, StorageConnection, TeamId, Timestamp,
+    WebhookEndpoint, WebhookEndpointId, WebhookEventType, WebhookUrl,
 };
 use weft_ports::{
     CloudStore, EnvStore, IdempotencyStore, SealedKind, SealedValues, ServerStore, StorageStore, StoredEnv,
-    Taken,
+    Taken, WebhookStore,
 };
 
 /// One kind of sealed value, `n` naming one value of it, written and read as its own store does.
@@ -237,4 +238,53 @@ impl<S: IdempotencyStore + SealedValues> Kind for Answers<'_, S> {
 
 fn taken_at(n: u8) -> Timestamp {
     Timestamp::from_millis(50 + u64::from(n))
+}
+
+/// A webhook endpoint's signing secret (decision 0209).
+#[derive(Debug)]
+pub struct WebhookSecrets<'a, S>(pub &'a S);
+
+impl<S: WebhookStore + SealedValues> Kind for WebhookSecrets<'_, S> {
+    type Store = S;
+    const KIND: SealedKind = SealedKind::WebhookSecrets;
+
+    fn store(&self) -> &S {
+        self.0
+    }
+
+    async fn put(&self, n: u8, sealed: &[u8]) {
+        let id = WebhookEndpointId::parse(&format!("whook_{n}")).unwrap();
+        let team = team(n);
+        if self.0.get(&team, &id).await.unwrap().is_some() {
+            assert!(self.0.set_secret(&team, &id, sealed, Timestamp::from_millis(9)).await.unwrap());
+            return;
+        }
+        self.0
+            .create(&WebhookEndpoint {
+                id,
+                team,
+                url: WebhookUrl::parse("https://hooks.example.com/weft").unwrap(),
+                events: vec![WebhookEventType::DeploySucceeded],
+                enabled: true,
+                sealed_secret: sealed.to_vec(),
+                created_at: Timestamp::from_millis(7),
+                updated_at: Timestamp::from_millis(7),
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn read(&self, n: u8) -> Option<(Vec<u8>, String)> {
+        let id = WebhookEndpointId::parse(&format!("whook_{n}")).unwrap();
+        let endpoint = self.0.get(&team(n), &id).await.unwrap()?;
+        Some((
+            endpoint.sealed_secret,
+            format!("{} {} {:?}", endpoint.url.to_url(), endpoint.enabled, endpoint.updated_at),
+        ))
+    }
+
+    async fn remove(&self, n: u8) {
+        let id = WebhookEndpointId::parse(&format!("whook_{n}")).unwrap();
+        self.0.delete(&team(n), &id).await.unwrap();
+    }
 }
