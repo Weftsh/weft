@@ -2,6 +2,7 @@
 //! only move the production alias between them.
 
 use crate::alias::RevisionStatus;
+use crate::env::EnvTarget;
 use crate::ids::{ProjectId, RevisionId};
 use crate::time::Timestamp;
 
@@ -13,7 +14,7 @@ pub struct Revision {
     pub branch: String,
     /// Production's or a preview, decided once, when it was deployed, from its project's production branch
     /// then; its variables, its placement and whether it goes live follow from this (decision 0065).
-    pub environment: crate::env::EnvTarget,
+    pub environment: EnvTarget,
     /// The commit, when known (a deploy from a folder has none).
     pub commit: Option<String>,
     /// The commit's whole message, when known (a push's `head_commit.message`, or what git said once a server
@@ -33,6 +34,17 @@ pub struct Revision {
     /// What GitHub said of it, when a push made it or it deploys again a commit a push did (decision 0142).
     pub github: Option<crate::github_ids::GitHubIds>,
     pub created_at: Timestamp,
+}
+
+impl Revision {
+    /// The apps it runs as while production serves `live`, the one it was deployed as first: that one, whose
+    /// variables it has and which its branch's name reaches, and production, while production serves it, whatever it
+    /// was made as (a promoted preview, `specs/tla/Promotion.tla`). Where any of them is placed, it runs.
+    pub fn runs_as(&self, live: Option<&RevisionId>) -> impl Iterator<Item = EnvTarget> + use<> {
+        let own = self.environment;
+        let promoted = live == Some(&self.id) && own != EnvTarget::Production;
+        std::iter::once(own).chain(promoted.then_some(EnvTarget::Production))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

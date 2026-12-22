@@ -41,6 +41,11 @@ fn only_the_plan_is_the_plan() {
     assert!(!PriceTiers { currency: "eur".to_owned(), ..PriceTiers::plan() }.is_the_plan());
     assert!(!PriceTiers { interval: "year".to_owned(), ..PriceTiers::plan() }.is_the_plan());
     assert!(!PriceTiers { graduated: false, ..PriceTiers::plan() }.is_the_plan());
+    assert!(!PriceTiers { interval_count: 3, ..PriceTiers::plan() }.is_the_plan(), "every three months");
+    assert!(
+        !PriceTiers { licensed: false, ..PriceTiers::plan() }.is_the_plan(),
+        "by usage, which nobody reports"
+    );
     let mut dearer = PriceTiers::plan();
     dearer.tiers[1].unit_cents = 400;
     assert!(!dearer.is_the_plan());
@@ -51,12 +56,15 @@ fn only_the_plan_is_the_plan() {
 
 #[test]
 fn reads_stripes_statuses_as_decision_0087_says() {
-    assert_eq!(PlanStanding::from_stripe("active"), PlanStanding::Active);
-    assert_eq!(PlanStanding::from_stripe("trialing"), PlanStanding::Active);
-    assert_eq!(PlanStanding::from_stripe("past_due"), PlanStanding::PastDue);
-    assert_eq!(PlanStanding::from_stripe("incomplete"), PlanStanding::Incomplete);
-    for lapsed in ["unpaid", "canceled", "incomplete_expired", "paused", "a_status_stripe_adds_later"] {
-        assert_eq!(PlanStanding::from_stripe(lapsed), PlanStanding::Lapsed, "{lapsed}");
+    assert_eq!(PlanStanding::from_stripe("active"), Some(PlanStanding::Active));
+    assert_eq!(PlanStanding::from_stripe("trialing"), Some(PlanStanding::Active));
+    assert_eq!(PlanStanding::from_stripe("past_due"), Some(PlanStanding::PastDue));
+    assert_eq!(PlanStanding::from_stripe("incomplete"), Some(PlanStanding::Incomplete));
+    for lapsed in ["unpaid", "canceled", "incomplete_expired", "paused"] {
+        assert_eq!(PlanStanding::from_stripe(lapsed), Some(PlanStanding::Lapsed), "{lapsed}");
+    }
+    for unknown in ["a_status_stripe_adds_later", ""] {
+        assert_eq!(PlanStanding::from_stripe(unknown), None, "{unknown:?} is not a reason to stop a plan");
     }
     assert!(PlanStanding::Active.is_on() && PlanStanding::PastDue.is_on());
     assert!(
@@ -89,13 +97,30 @@ fn no_card_until_the_first_app_is_live() {
 }
 
 #[test]
+fn a_deploy_accepted_goes_on_while_no_other_app_is_live_or_on_the_plan() {
+    let app =
+        |branch: &str| BranchApp { project: ProjectId::parse("prj_1").unwrap(), branch: branch.to_owned() };
+    let (main, login) = (app("main"), app("login"));
+    let live = [main.clone()];
+    for off in [PlanStanding::None, PlanStanding::Incomplete, PlanStanding::Lapsed] {
+        assert_eq!(may_go_on(off, &[], &login), Ok(()), "{off:?}: nothing is live");
+        assert_eq!(may_go_on(off, &live, &main), Ok(()), "{off:?}: the app that is live");
+        assert!(may_go_on(off, &live, &login).is_err(), "{off:?}: another");
+    }
+    assert_eq!(may_go_on(PlanStanding::None, &live, &login), Err(NeedsPlan::FirstAppLive));
+    assert_eq!(may_go_on(PlanStanding::Lapsed, &live, &login), Err(NeedsPlan::Lapsed));
+    assert_eq!(may_go_on(PlanStanding::PastDue, &live, &login), Ok(()));
+}
+
+#[test]
 fn two_servers_without_a_card_and_any_number_on_the_plan() {
-    assert_eq!(may_add_server(PlanStanding::None, 0), Ok(()));
-    assert_eq!(may_add_server(PlanStanding::None, 1), Ok(()));
-    assert_eq!(may_add_server(PlanStanding::None, 2), Err(NeedsPlan::ThirdServer));
-    assert_eq!(may_add_server(PlanStanding::Active, 40), Ok(()));
-    assert_eq!(may_add_server(PlanStanding::PastDue, 40), Ok(()));
-    assert_eq!(may_add_server(PlanStanding::Lapsed, 0), Err(NeedsPlan::Lapsed));
+    for standing in [PlanStanding::None, PlanStanding::Incomplete] {
+        let cap = server_cap(standing).unwrap();
+        assert_eq!((cap.one_more(0), cap.one_more(1)), (Ok(()), Ok(())), "{standing:?}");
+        assert_eq!(cap.one_more(2), Err(NeedsPlan::ThirdServer), "{standing:?}");
+    }
+    assert_eq!((server_cap(PlanStanding::Active), server_cap(PlanStanding::PastDue)), (None, None));
+    assert_eq!(server_cap(PlanStanding::Lapsed).unwrap().one_more(0), Err(NeedsPlan::Lapsed));
 }
 
 #[test]
@@ -111,9 +136,9 @@ fn says_what_to_do_in_the_words_the_scenarios_hold() {
 }
 
 #[test]
-fn only_a_plan_paying_would_bring_back_is_cancelled_before_another() {
-    assert!(comes_back_when_paid("unpaid"));
-    assert!(comes_back_when_paid("paused"));
-    assert!(!comes_back_when_paid("canceled"));
-    assert!(!comes_back_when_paid("incomplete_expired"));
+fn any_plan_that_has_not_ended_for_good_is_cancelled_before_another() {
+    assert!(is_over("canceled") && is_over("incomplete_expired"));
+    for alive in ["unpaid", "paused", "incomplete", "past_due", "active", "a_status_stripe_adds_later"] {
+        assert!(!is_over(alive), "{alive}");
+    }
 }

@@ -31,6 +31,8 @@ and what makes it safe and easy for an agent in a browser to drive?
   one whose person is on no team with `403`, naming them and the `weft members add` that would let them in, so
   the dashboard can tell the two apart. Signing out (`POST /v1/auth/sign-out`) ends the session in the
   store and clears the cookie; like signing in, it is a browser page, not an API operation.
+  *Changed 21 December 2026:* the `Origin` check goes round every route the control plane has, its own pages' included,
+  and no longer each on its own (`auth::hold_sessions_to_own_pages`), so a route added later has it too.
 - **One more client of the contract.** The dashboard calls the API only through `web/sdk`, whose list of
   operations (id, method, path, inputs) is generated from `weft_contracts::OPERATIONS` and held to it by a test.
   So the dashboard cannot have an action the CLI and MCP lack: a new button starts as an operation in the

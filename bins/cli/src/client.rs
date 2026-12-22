@@ -4,6 +4,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use weft_contracts::{ApiError, ErrorCode, IDEMPOTENCY_KEY_HEADER, Method, Operation};
+use weft_ports::{MOST_ANSWER, text_at_most};
+
+/// How long one call may take, a folder's archive sent whole on a slow link among them: a control plane that stops
+/// answering ends the command rather than holding a script for good.
+const CALL_WITHIN: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 pub(crate) struct Client {
     base: String,
@@ -21,7 +26,11 @@ impl std::fmt::Debug for Client {
 
 impl Client {
     pub(crate) fn new(base: &str, token: &str) -> Self {
-        let agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(CALL_WITHIN))
+            .build()
+            .into();
         Self {
             base: base.trim_end_matches('/').to_owned(),
             token: token.to_owned(),
@@ -56,6 +65,15 @@ impl Client {
         body: &B,
     ) -> Result<T, ApiError> {
         self.send(Method::Post, path, body, None)
+    }
+
+    /// A `POST` with no token, from someone who has none yet.
+    pub(crate) fn post_signed_out<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, ApiError> {
+        self.read(self.agent.post(&self.url(path)).send_json(body))
     }
 
     /// A `PUT` of `archive` whole, a folder's (decision 0096), with no idempotency key: the control plane takes one
@@ -132,8 +150,8 @@ impl Client {
             )
         })?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().map_err(|error| {
-            ApiError::new(ErrorCode::Unavailable, format!("the response was cut off: {error}"))
+        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER).map_err(|error| {
+            ApiError::new(ErrorCode::Unavailable, format!("the response could not be read: {error}"))
         })?;
         if (200..300).contains(&status) {
             return serde_json::from_str(&text).map_err(|error| {

@@ -1,0 +1,20 @@
+id: address-made-from-text
+valid:
+  - 'fn f(path: &str, upstream: &str) -> Option<Uri> { OriginForm::new(path)?.at(upstream) }'
+  - 'fn f(request: &Request) -> &str { request.uri().path() }'
+  - 'mod tests { fn query(text: &str) -> Uri { Uri::try_from(format!("/x?{text}")).unwrap() } }'
+  - 'fn f(text: &str) -> Option<Uri> { let port: u16 = text.parse().ok()?; address_at(port) }'
+  - 'fn f(listen: &str) { let at: SocketAddr = listen.parse()?; let second: [u8; 8] = second.try_into()?; }'
+  - 'fn f(mut request: Request) { *request.uri_mut() = path.unwrap_or_default(); }'
+invalid:
+  - 'fn f() { let uri = match &via { Via::App(_, upstream) => format!("http://{upstream}{path_and_query}").parse::<Uri>(), Via::Router(_) => path_and_query.parse::<Uri>() }; }'
+  - 'fn f() { let uri = format!("http://{upstream}{path}").parse::<axum::http::Uri>()?; }'
+  - 'fn f() { let uri = Uri::try_from(format!("http://{upstream}{path}"))?; }'
+  - 'fn f() { let uri = axum::http::Uri::builder().scheme("http"); }'
+  - 'fn f() { let request = Request::builder().uri(format!("http://{upstream}{path}")).body(body)?; }'
+  - 'fn f() { let uri: Uri = format!("http://{upstream}{path}").parse()?; }'
+  - 'fn f() { let uri: Uri = text.try_into()?; }'
+  - 'fn f() { let Ok(uri): Result<axum::http::Uri, _> = format!("http://{upstream}{path}").parse() else { return }; }'
+  - 'fn f(mut request: Request) { *request.uri_mut() = format!("http://{upstream}{path}").parse()?; }'
+  - 'fn at(upstream: &str, path: &str) -> Option<Uri> { format!("http://{upstream}{path}").parse().ok() }'
+  - 'fn at(upstream: &str, path: &str) -> Option<Uri> { let uri = format!("http://{upstream}{path}").parse().ok()?; Some(uri) }'

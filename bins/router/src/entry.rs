@@ -10,10 +10,10 @@
 
 use axum::extract::Request;
 use axum::http::header::{self, HeaderMap, HeaderValue};
-use axum::http::uri::Scheme;
+use axum::http::uri::{PathAndQuery, Scheme};
 use axum::http::{Method, StatusCode, Uri};
 use axum::response::Response;
-use weft_domain::RequestHost;
+use weft_domain::{CanonicalPath, RequestHost};
 
 use crate::names;
 use crate::proxy::plain as text;
@@ -29,7 +29,8 @@ pub(crate) const WEBSOCKET: &str = "websocket";
 pub(crate) struct WebSocket;
 
 /// The host `request` is for, its name in lower case, once the request says that alone: its `Host` is written as it
-/// was read, its request line names a path, and nothing of its connection's is left on it. Else why it is refused.
+/// was read, its request line names a path that steps nowhere, and nothing of its connection's is left on it. Else why
+/// it is refused.
 pub(crate) fn enter(request: &mut Request) -> Result<String, Response> {
     if request.method() == Method::CONNECT {
         return Err(text(StatusCode::METHOD_NOT_ALLOWED, "This server is no proxy: it takes no CONNECT."));
@@ -46,6 +47,13 @@ pub(crate) fn enter(request: &mut Request) -> Result<String, Response> {
     if request.uri().authority().is_some() {
         let path = request.uri().path_and_query().cloned().map(Uri::from);
         *request.uri_mut() = path.unwrap_or_default();
+    }
+    if let Some(path) = CanonicalPath::stepped(request.uri().path()) {
+        let query = request.uri().query().map(|query| format!("?{query}")).unwrap_or_default();
+        let Ok(path) = PathAndQuery::try_from(path + &query) else {
+            return Err(text(StatusCode::BAD_REQUEST, "This request's path cannot be read."));
+        };
+        *request.uri_mut() = Uri::from(path);
     }
     let websocket = request.method() == Method::GET && asks_for_a_websocket(request.headers());
     // A name the router reads or says is never one of the connection's: what a proxy it trusts says of the visitor

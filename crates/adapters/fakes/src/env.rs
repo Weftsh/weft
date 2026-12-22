@@ -1,14 +1,18 @@
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use weft_domain::{EnvName, EnvTarget, ProjectId};
 use weft_ports::{EnvStore, EnvStoreError, StoredEnv};
 
 use crate::lock;
 
-#[derive(Debug, Default)]
+/// Each value by the project, the name and the environment it is for.
+pub(crate) type EnvValues = BTreeMap<(ProjectId, EnvName, EnvTarget), StoredEnv>;
+
+/// Every clone is the same store: `MemoryMarketplace` writes what a link does in the one the variables are read from.
+#[derive(Debug, Clone, Default)]
 pub struct MemoryEnv {
-    pub(crate) values: Mutex<BTreeMap<(ProjectId, EnvName, EnvTarget), StoredEnv>>,
+    pub(crate) values: Arc<Mutex<EnvValues>>,
 }
 
 impl EnvStore for MemoryEnv {

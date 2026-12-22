@@ -1,48 +1,171 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
-use weft_domain::{ApiToken, GitHubLogin, Member, SignedIn, TeamId, Timestamp};
-use weft_ports::{AccountStore, AccountStoreError};
+use weft_domain::{
+    ApiToken, GitHubAccount, GitHubLogin, Invitation, Member, Membership, ProjectId, SignedIn, TeamId,
+    Timestamp,
+};
+use weft_ports::{AccountStore, AccountStoreError, Removal};
 
 use crate::lock;
 
-/// Members, sessions and tokens in memory.
+#[path = "invitations.rs"]
+mod invitations;
+
+type Members = BTreeMap<(TeamId, GitHubLogin), Member>;
+type Invitations = BTreeMap<(TeamId, GitHubLogin), Invitation>;
+
+/// Members, sessions and tokens in memory. What takes more than one of its locks takes them in the order they are
+/// here.
 #[derive(Debug, Default)]
 pub struct MemoryAccounts {
-    members: Mutex<BTreeMap<(TeamId, GitHubLogin), Member>>,
     sessions: Mutex<BTreeMap<String, SignedIn>>,
+    members: Mutex<Members>,
+    invitations: Mutex<Invitations>,
     tokens: Mutex<BTreeMap<String, ApiToken>>,
+    founded: Mutex<BTreeSet<TeamId>>,
+    named: Mutex<BTreeMap<(ProjectId, GitHubLogin), u64>>,
+}
+
+/// The teams `account` is on, the one it joined first first.
+fn on_teams(members: &Members, account: &GitHubAccount) -> Vec<Membership> {
+    let mut found: Vec<(&TeamId, &Member)> =
+        members.iter().filter(|(_, m)| m.is(account)).map(|((team, _), m)| (team, m)).collect();
+    found.sort_by(|a, b| (a.1.added_at, a.0).cmp(&(b.1.added_at, b.0)));
+    found.into_iter().map(|(team, m)| Membership { team: team.clone(), login: m.login.clone() }).collect()
+}
+
+/// Lists `account` under the login it has now wherever it is listed under one it had, with the tokens it made there,
+/// and makes it the member of any team that added its login and has not seen it yet.
+fn recognise(members: &mut Members, tokens: &mut BTreeMap<String, ApiToken>, account: &GitHubAccount) {
+    let id = Some(account.id());
+    let before: Vec<(TeamId, GitHubLogin)> = members
+        .iter()
+        .filter(|((_, l), m)| m.github_id == id && l != account.login())
+        .map(|(k, _)| k.clone())
+        .collect();
+    for (team, old) in before {
+        let now = (team.clone(), account.login().clone());
+        // Somebody else's, who has not signed in since they lost the login: theirs stays, and so does this one.
+        if members.get(&now).is_some_and(|other| other.github_id.is_some()) {
+            continue;
+        }
+        let Some(member) = members.remove(&(team.clone(), old.clone())) else { continue };
+        members.insert(now, Member { login: account.login().clone(), ..member });
+        for token in tokens.values_mut().filter(|t| t.team == team && t.login.as_ref() == Some(&old)) {
+            token.login = Some(account.login().clone());
+        }
+    }
+    let seen: Vec<TeamId> =
+        members.iter().filter(|(_, m)| m.github_id == id).map(|((team, _), _)| team.clone()).collect();
+    for ((team, login), member) in members.iter_mut() {
+        if login == account.login() && member.github_id.is_none() && !seen.contains(team) {
+            member.github_id = id;
+        }
+    }
+}
+
+/// Whether `team` lists `login`, or the account whose number is `id` under another.
+fn lists(members: &Members, team: &TeamId, login: &GitHubLogin, id: Option<u64>) -> bool {
+    let there = |m: &Member| id.is_some() && m.github_id == id;
+    members.iter().any(|((of, name), m)| of == team && (name == login || there(m)))
+}
+
+impl MemoryAccounts {
+    /// The account whose session under `login` still works at `at`, if one does.
+    fn signed_in_as(&self, login: &GitHubLogin, at: Timestamp) -> Option<u64> {
+        let sessions = lock(&self.sessions);
+        let theirs = sessions.values().filter(|s| s.user.login == *login && at < s.until);
+        theirs.max_by_key(|s| s.until).map(|s| s.user.id)
+    }
+
+    fn remove(&self, members: &mut Members, team: &TeamId, login: &GitHubLogin) -> bool {
+        let key = (team.clone(), login.clone());
+        let asked = lock(&self.invitations).remove(&key).is_some();
+        lock(&self.tokens).retain(|_, token| token.team != *team || token.login.as_ref() != Some(login));
+        members.remove(&key).is_some() || asked
+    }
 }
 
 impl AccountStore for MemoryAccounts {
     async fn add_member(&self, team: &TeamId, member: Member) -> Result<bool, AccountStoreError> {
+        let known = self.signed_in_as(&member.login, member.added_at);
         let mut members = lock(&self.members);
         let key = (team.clone(), member.login.clone());
-        if members.contains_key(&key) {
+        lock(&self.invitations).remove(&key);
+        if lists(&members, team, &member.login, known) {
             return Ok(false);
         }
-        members.insert(key, member);
+        members.insert(key, Member { github_id: known, ..member });
         Ok(true)
     }
 
     async fn remove_member(&self, team: &TeamId, login: &GitHubLogin) -> Result<bool, AccountStoreError> {
-        Ok(lock(&self.members).remove(&(team.clone(), login.clone())).is_some())
+        Ok(self.remove(&mut lock(&self.members), team, login))
+    }
+
+    async fn remove_unless_last(
+        &self,
+        team: &TeamId,
+        login: &GitHubLogin,
+    ) -> Result<Removal, AccountStoreError> {
+        let mut members = lock(&self.members);
+        if members.keys().filter(|(of, _)| of == team).map(|(_, name)| name).eq([login]) {
+            return Ok(Removal::Last);
+        }
+        Ok(if self.remove(&mut members, team, login) { Removal::Done } else { Removal::NotThere })
     }
 
     async fn members(&self, team: &TeamId) -> Result<Vec<Member>, AccountStoreError> {
         Ok(lock(&self.members).iter().filter(|((t, _), _)| t == team).map(|(_, m)| m.clone()).collect())
     }
 
-    async fn teams_of(&self, login: &GitHubLogin) -> Result<Vec<TeamId>, AccountStoreError> {
-        let members = lock(&self.members);
-        let mut teams: Vec<(&Member, &TeamId)> =
-            members.iter().filter(|((_, l), _)| l == login).map(|((team, _), m)| (m, team)).collect();
-        teams.sort_by(|a, b| (a.0.added_at, a.1).cmp(&(b.0.added_at, b.1)));
-        Ok(teams.into_iter().map(|(_, team)| team.clone()).collect())
+    async fn memberships(&self, account: &GitHubAccount) -> Result<Vec<Membership>, AccountStoreError> {
+        Ok(on_teams(&lock(&self.members), account))
+    }
+
+    async fn found_team(
+        &self,
+        founder: &GitHubAccount,
+        fresh: TeamId,
+        at: Timestamp,
+    ) -> Result<Membership, AccountStoreError> {
+        let mut members = lock(&self.members);
+        if let Some(first) = on_teams(&members, founder).into_iter().next() {
+            return Ok(first);
+        }
+        let own = TeamId::own(founder.login());
+        let team = if lock(&self.founded).insert(own.clone()) { own } else { fresh };
+        let login = founder.login().clone();
+        let member = Member { login: login.clone(), github_id: Some(founder.id()), added_at: at };
+        members.insert((team.clone(), login.clone()), member);
+        Ok(Membership { team, login })
+    }
+
+    async fn is_named(
+        &self,
+        project: &ProjectId,
+        account: &GitHubAccount,
+    ) -> Result<bool, AccountStoreError> {
+        let mut named = lock(&self.named);
+        let key = (project.clone(), account.login().clone());
+        Ok(*named.entry(key).or_insert_with(|| account.id()) == account.id())
+    }
+
+    async fn forget_named(&self, project: &ProjectId, login: &GitHubLogin) -> Result<(), AccountStoreError> {
+        lock(&self.named).remove(&(project.clone(), login.clone()));
+        Ok(())
     }
 
     async fn start_session(&self, digest: &str, signed_in: SignedIn) -> Result<(), AccountStoreError> {
-        lock(&self.sessions).insert(digest.to_owned(), signed_in);
+        let mut sessions = lock(&self.sessions);
+        let account = signed_in.user.account();
+        let mut members = lock(&self.members);
+        for invitation in lock(&self.invitations).values_mut().filter(|i| i.is_for(&account)) {
+            invitation.github_id = Some(account.id());
+        }
+        recognise(&mut members, &mut lock(&self.tokens), &account);
+        sessions.insert(digest.to_owned(), signed_in);
         Ok(())
     }
 
@@ -62,9 +185,14 @@ impl AccountStore for MemoryAccounts {
         Ok(u64::try_from(before - sessions.len()).unwrap_or(u64::MAX))
     }
 
-    async fn add_token(&self, token: ApiToken) -> Result<(), AccountStoreError> {
+    async fn add_token(&self, token: ApiToken) -> Result<bool, AccountStoreError> {
+        let members = lock(&self.members);
+        let of_nobody = |login: &GitHubLogin| !members.contains_key(&(token.team.clone(), login.clone()));
+        if token.login.as_ref().is_some_and(of_nobody) {
+            return Ok(false);
+        }
         lock(&self.tokens).insert(token.digest.clone(), token);
-        Ok(())
+        Ok(true)
     }
 
     async fn token(&self, digest: &str) -> Result<Option<ApiToken>, AccountStoreError> {
@@ -95,6 +223,11 @@ impl MemoryAccounts {
             !(&token.team == team && of_project)
         });
     }
+
+    /// Forgets who the project's policy meant by each login it named, for deleting it.
+    pub fn forget_named_in(&self, project: &ProjectId) {
+        lock(&self.named).retain(|(of, _), _| of != project);
+    }
 }
 
 #[cfg(test)]
@@ -102,4 +235,5 @@ mod tests {
     use super::*;
 
     weft_testkit::account_store_contract!((MemoryAccounts::default(), ()));
+    weft_testkit::invitation_store_contract!((MemoryAccounts::default(), ()));
 }

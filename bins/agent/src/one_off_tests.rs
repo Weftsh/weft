@@ -198,3 +198,24 @@ fn an_agent_that_starts_removes_the_copies_a_run_left_when_the_last_one_stopped_
     let (outcome, _, _) = ran(&agent, "true");
     assert_eq!(outcome, Ok(()), "and runs go on as before");
 }
+
+#[test]
+fn a_runs_copy_holds_nothing_from_where_a_link_the_app_swapped_in_leads() {
+    let dir = TempDir::new("agent-run-swapped");
+    let copy = dir.path().join("runs/run_1");
+    crate::archive_pack::tests::never_reads_through_a_swapped_link(dir.path(), |build| {
+        super::copy_build(build, &copy).unwrap();
+        copy.clone()
+    });
+}
+
+#[test]
+fn an_agent_that_starts_removes_a_runs_copy_however_deep_the_app_made_it() {
+    let data = TempDir::new("agent-run-deep");
+    std::fs::create_dir(data.path().join("runs")).unwrap();
+    weft_testkit::deep_tree(&data.path().join("runs/run_1"), 2_200);
+    let folder = data.path().to_path_buf();
+    let small = std::thread::Builder::new().stack_size(128 << 10);
+    small.spawn(move || super::clear_runs(&folder)).unwrap().join().unwrap();
+    assert_eq!(std::fs::read_dir(data.path().join("runs")).unwrap().count(), 0);
+}

@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use weft_domain::AppLimits;
+use weft_folders::Folder;
 use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, ProcessSpec};
 
 use crate::cli::{self, Engine, Oci, quote};
@@ -109,13 +110,19 @@ impl BuildContainers {
             oci,
             dir,
         };
-        for id in runner.oci.list().unwrap_or_default().into_keys() {
-            drop(runner.oci.call(&["delete", "--force", &id]));
+        match runner.oci.list_at_start() {
+            Ok(left) => {
+                for id in left.into_keys() {
+                    drop(runner.oci.call(&["delete", "--force", &id]));
+                }
+            }
+            // One left by the agent before runs on, holding what it holds: no reason to build outside containers.
+            Err(why) => eprintln!("a build the agent before this one left may still run: {why}"),
         }
         for folder in ["bundles", "scratch"] {
             for left in std::fs::read_dir(runner.dir.join(folder))?.flatten() {
                 network::disconnect(&left.path());
-                drop(std::fs::remove_dir_all(left.path()));
+                drop(weft_folders::remove(&left.path()));
             }
         }
         Ok(runner)
@@ -131,7 +138,7 @@ impl BuildContainers {
     /// all. Answers why not when they cannot.
     pub fn check(&self) -> Result<(), String> {
         let checkout = self.dir.join("check");
-        drop(std::fs::remove_dir_all(&checkout));
+        drop(weft_folders::remove(&checkout));
         std::fs::create_dir_all(&checkout)
             .and_then(|()| std::fs::set_permissions(&checkout, std::fs::Permissions::from_mode(0o755)))
             .map_err(|e| format!("cannot make its folder: {e}"))?;
@@ -151,7 +158,7 @@ impl BuildContainers {
             reach: &[],
         };
         let ran = self.run(&spec);
-        drop(std::fs::remove_dir_all(&checkout));
+        drop(weft_folders::remove(&checkout));
         match ran {
             Ok(outcome) if outcome.succeeded && outcome.output_tail == "weft-check" => Ok(()),
             Ok(outcome) => Err(crate::check::unheard(&self.oci.engine, "build", &outcome.output_tail)),
@@ -278,8 +285,8 @@ impl CommandRunner for BuildContainers {
         if let Some(group) = group.filter(|_| self.oci.makes_no_cgroup()) {
             crate::limits::remove(&group);
         }
-        drop(std::fs::remove_dir_all(&bundle));
-        drop(std::fs::remove_dir_all(&scratch));
+        drop(weft_folders::remove(&bundle));
+        drop(weft_folders::remove(&scratch));
         let outcome = ran?;
         Ok(if timed_out {
             CommandOutcome { succeeded: false, exit_code: None, timed_out: true, ..outcome }
@@ -346,27 +353,10 @@ pub(crate) fn hand_to_its_app(spec: &ProcessSpec, build: &Path, root: bool) -> s
 }
 
 /// Gives `checkout` and everything in it to `user`, unless it is theirs already (a fresh clone is the agent's, and
-/// the walk changes the checkout itself last). A link is changed itself and never followed: a repository's link to
-/// a file of the server's gives the build nothing of it.
+/// the checkout itself is given last). A link is changed itself and never followed: a repository's link to a file of the
+/// server's gives the build nothing of it.
 fn own(checkout: &Path, user: (u32, u32)) -> std::io::Result<()> {
-    let top = std::fs::symlink_metadata(checkout)?;
-    if (top.uid(), top.gid()) == user {
-        return Ok(());
-    }
-    give(checkout, user)
-}
-
-fn give(path: &Path, user: (u32, u32)) -> std::io::Result<()> {
-    let meta = std::fs::symlink_metadata(path)?;
-    if meta.is_dir() {
-        for entry in std::fs::read_dir(path)? {
-            give(&entry?.path(), user)?;
-        }
-    }
-    if (meta.uid(), meta.gid()) != user {
-        std::os::unix::fs::lchown(path, Some(user.0), Some(user.1))?;
-    }
-    Ok(())
+    Folder::open(checkout)?.give(user)
 }
 
 #[cfg(test)]

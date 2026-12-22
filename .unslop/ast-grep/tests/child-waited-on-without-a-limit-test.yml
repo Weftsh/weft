@@ -1,0 +1,27 @@
+id: child-waited-on-without-a-limit
+valid:
+  - 'fn fetch(&self) { weft_os::output_within(self.git().arg("fetch"), WITHIN)?; }'
+  - 'fn reload() { weft_os::status_within(Command::new("systemctl").arg("daemon-reload"), QUICK)?; }'
+  - 'fn stop(child: &mut Child) { weft_os::wait_within(child, GRACE)?; }'
+  - 'fn ended(child: &mut Child) -> bool { matches!(child.try_wait(), Ok(Some(_))) }'
+  - 'fn told(response: &Response) -> u16 { response.status().as_u16() }'
+  - 'fn retry(&self) { match self.call() { Ok(held) if held.status() == StatusCode::TOO_MANY_REQUESTS => {} _ => {} } }'
+  - 'fn took(answer: &Response) -> bool { answer.status().is_success() }'
+  - 'fn found(&self) { if self.client.get(url).call()?.status() != 200 { return Err(url); } }'
+  - 'fn asked(response: &Response) { match response.status() { StatusCode::NOT_FOUND => {} _ => {} } }'
+  - 'fn sums(reply: Response) { let status = reply.status(); }'
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn makes_a_pipe() { assert!(Command::new("mkfifo").arg("pipe").status().unwrap().success()); }
+    }
+invalid:
+  - 'fn fetch(&self) { let output = command.args(["fetch", "--depth", "1"]).arg(url).output()?; }'
+  - 'fn version(&self) { Command::new(program).arg("--version").output().ok()?; }'
+  - 'fn reload() { match Command::new("systemctl").arg("daemon-reload").status() { Ok(_) => {} Err(_) => {} } }'
+  - 'fn kill(mut command: Command) { drop(command.status()); }'
+  - 'fn stop(child: &mut Child) { child.kill()?; child.wait()?; }'
+  - 'fn read(child: Child) { child.wait_with_output()?; }'
+  - 'fn restore(&self) { let mut restore = Command::new("runc"); restore.arg("restore"); let ran = restore.status(); }'
+  - 'fn listed(&self) { let ran = self.runc().status(); }'
+  - 'fn checkpoint(&self) -> bool { self.runc().status().is_ok_and(|status| status.success()) }'

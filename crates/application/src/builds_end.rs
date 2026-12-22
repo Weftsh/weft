@@ -1,0 +1,126 @@
+//! A build's end, in two stores: its job's in the queue, then its deployment's (`specs/tla/Deploys.tla`). The queue
+//! holds the job as untold until both are kept and the team is told, so what a control plane that stopped or a store
+//! that failed left undone is carried on by the server's retried report, or by the next look at the queue, its server
+//! gone too.
+
+use weft_domain::{Job, JobState, Revision, RevisionStatus, ServerId};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
+
+use super::{BuildError, Builds};
+use crate::Ended;
+use crate::deployments::DeployError;
+use crate::free_gate::PlanGate;
+use crate::traced_jobs::{Traced, span};
+
+impl<
+    Q: JobQueue,
+    D: DeploymentStore,
+    S: ServerStore + MoveStore + SpreadStore,
+    I: Ids + ?Sized,
+    C: Clock + ?Sized,
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
+{
+    /// Has the queue let go of a deploy's build that ended: no other job is held.
+    async fn told(&self, job: &Job) -> Result<(), BuildError> {
+        if job.kind.is_deploy() {
+            Traced(self.jobs).told(&job.id).await?;
+        }
+        Ok(())
+    }
+
+    /// Fails the builds whose last attempt ran out of lease, carries on those that ended earlier with nobody told, and
+    /// returns the deployments that ended with them. Each is held until its team is told (`let_go`): the queue hands it
+    /// out again.
+    pub async fn expire(&self) -> Result<Ended, BuildError> {
+        let (queue, now) = (Traced(self.jobs), self.clock.now());
+        let mut over = queue.expire(now).await?;
+        over.extend(queue.untold(now).await?);
+        let mut ended = Ended::default();
+        // A rebuild that ran out fails nothing: the deployment stands, and the server asks again.
+        for job in over.iter().filter(|job| job.kind.only_for().is_none()) {
+            self.carry_on(job, &mut ended).await;
+        }
+        Ok(ended)
+    }
+
+    /// Has the queue let go of the builds `ended` holds, whose teams are told.
+    pub async fn let_go(&self, ended: &Ended) -> Result<(), BuildError> {
+        for job in &ended.1 {
+            Traced(self.jobs).told(job).await?;
+        }
+        Ok(())
+    }
+
+    /// Ends a deploy that waits with nothing of it built, failed for `why`, as one of `ended`. Whether it did: another of
+    /// the team's servers may have taken it since, or its project may be deleted. A claim that fails after it loses
+    /// nothing: the queue hands it out again (`expire`).
+    pub(crate) async fn refuse(
+        &self,
+        server: &ServerId,
+        job: &Job,
+        why: String,
+        ended: &mut Ended,
+    ) -> Result<bool, BuildError> {
+        let (queue, now) = (Traced(self.jobs), self.clock.now());
+        let this = |candidate: &Job| candidate.id == job.id;
+        let of = std::slice::from_ref(job.kind.app().0);
+        let Some(held) = queue.claim(server, of, now, self.policy.lease, &this).await? else {
+            return Ok(false);
+        };
+        let failed = queue.finish(&held.id, server, now, Err(why)).await?;
+        let Some(revision) = self.ended_with(&failed).await? else { return Ok(false) };
+        ended.add(&failed, revision);
+        Ok(true)
+    }
+
+    /// Ends the deployment of a build that ended with nobody told of it, and adds it to `ended`. One that cannot be
+    /// ended now holds up no other, and no server's claim: the queue hands it out again.
+    pub(crate) async fn carry_on(&self, job: &Job, ended: &mut Ended) {
+        match self.ended_with(job).await {
+            Ok(Some(revision)) => ended.add(job, revision),
+            Ok(None) => {}
+            Err(error) => {
+                span(job).in_scope(
+                    || tracing::warn!(%error, "its deployment is not ended yet: it is tried again"),
+                );
+            }
+        }
+    }
+
+    /// The deployment that ended with `job`, as far as the queue alone can say how: failed, or ready, and production's
+    /// as its report would have left it (decision 0040). One that is gone, or that ended some other way, has nothing
+    /// left to end, and the queue lets go of it.
+    async fn ended_with(&self, job: &Job) -> Result<Option<Revision>, BuildError> {
+        if job.kind.is_deploy() && job.lease.state == JobState::Succeeded {
+            let stands = self.deployments().get(job.kind.app().0, job.kind.revision()).await?;
+            if stands.is_some_and(|revision| revision.status == RevisionStatus::Building) {
+                return self.build_again(job).await;
+            }
+        }
+        let stands = match self.apply(job, None, Vec::new(), None, None).await {
+            Ok(revision) => Some(revision),
+            Err(BuildError::Deploy(DeployError::UnknownRevision(_) | DeployError::Status(_))) => None,
+            Err(error) => return Err(error),
+        };
+        let ended = stands.filter(|revision| {
+            let live = revision.status == RevisionStatus::Ready && job.kind.is_deploy();
+            live || revision.status == RevisionStatus::Failed
+        });
+        if ended.is_none() {
+            self.told(job).await?;
+        }
+        Ok(ended)
+    }
+
+    /// Has a build made again whose deployment never heard of its end: the queue knows that it succeeded, and nothing
+    /// of what its server found, whether it built the deploy or skipped it included, so nobody can say that it is
+    /// ready. Once it may be tried no more it fails, and its deployment with it.
+    async fn build_again(&self, job: &Job) -> Result<Option<Revision>, BuildError> {
+        let job = Traced(self.jobs).build_again(&job.id, self.clock.now()).await?;
+        if job.lease.state == JobState::Queued {
+            return Ok(None);
+        }
+        Ok(Some(self.apply(&job, None, Vec::new(), None, None).await?))
+    }
+}

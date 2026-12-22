@@ -31,6 +31,10 @@ impl Bound {
             SealedAt::BucketSecret { team, place, access_key } => {
                 now(crate::storage::secret_context(team, place, access_key))
             }
+            SealedAt::ServicePassword { service, .. } => now(crate::marketplace::password_context(service)),
+            SealedAt::BackupSecret { service, team, place, access_key } => {
+                now(crate::marketplace::backup_secret_context(service, team, place, access_key))
+            }
             SealedAt::Answer { scope, key } => now(crate::idempotency::context(scope, key)),
             SealedAt::WebhookSecret { team, endpoint } => match WebhookEndpointId::parse(endpoint) {
                 Ok(id) => now(crate::webhooks::secret_context(team, &id)),

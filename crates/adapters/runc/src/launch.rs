@@ -6,12 +6,13 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use weft_os::{output, status_within};
 use weft_ports::ProcessSpec;
 
 use crate::config::{self, Launch, NOBODY, fingerprint};
 use crate::isolation::{self, Joined};
 use crate::runtime::RuncRuntime;
-use crate::{held_to, limits, log, network};
+use crate::{cli, held_to, limits, network};
 
 impl RuncRuntime {
     /// Makes the container and starts it, detached.
@@ -36,8 +37,7 @@ impl RuncRuntime {
         let rootfs = self.bundle(&spec.id).join("rootfs");
         // A network an earlier container under this id kept goes with its bundle, never left running unnamed.
         network::disconnect(&self.bundle(&spec.id));
-        std::fs::remove_dir_all(self.bundle(&spec.id))
-            .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+        weft_folders::remove(&self.bundle(&spec.id))
             .and_then(|()| std::fs::create_dir_all(&rootfs))
             // The container's `/`: one anyone may pass through, whatever the agent's umask made it.
             .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))
@@ -59,15 +59,11 @@ impl RuncRuntime {
             .map_err(|e| format!("cannot prepare its container: {e}"))?;
         let errors = log.try_clone().map_err(|e| e.to_string())?;
         let program = self.oci.engine.program();
-        let ran = self
-            .run_command(spec, joined)
-            .stdout(log)
-            .stderr(errors)
-            .status()
+        let ran = status_within(self.run_command(spec, joined).stdout(log).stderr(errors), cli::MAKING)
             .map_err(|e| format!("cannot run {program}: {e}"))?;
         if !ran.success() {
             drop(self.call(["delete", "--force", &spec.id]));
-            let said = log::tail(&self.log(&spec.id));
+            let said = output::tail(&self.log(&spec.id));
             return Err(if said.is_empty() { format!("{program} exited with {ran}") } else { said });
         }
         Ok(())

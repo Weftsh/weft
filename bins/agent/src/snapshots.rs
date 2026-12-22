@@ -53,7 +53,7 @@ impl Snapshots {
             _ => Ok(()),
         };
         gone(std::fs::remove_file(self.record(id)))?;
-        gone(std::fs::remove_dir_all(self.image(id)))
+        gone(weft_folders::remove(&self.image(id)))
     }
 
     /// Records that a process's image is whole, with the port it listened on, written whole or not at all.
@@ -112,7 +112,7 @@ impl Snapshots {
             let name = entry.file_name().to_string_lossy().into_owned();
             let image = entry.path().is_dir();
             let leftover = if image { !recorded.contains(&name) } else { name.ends_with(".tmp") };
-            if leftover && let Err(e) = remove(&entry.path()) {
+            if leftover && let Err(e) = weft_folders::remove(&entry.path()) {
                 problems.push(format!("cannot remove {}: {e}", entry.path().display()));
             }
             // An image with no record: a checkpoint cut short, whose snapshot the runtime may have finished.
@@ -122,10 +122,6 @@ impl Snapshots {
         }
         problems
     }
-}
-
-fn remove(path: &Path) -> std::io::Result<()> {
-    if path.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) }
 }
 
 #[cfg(test)]

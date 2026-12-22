@@ -12,7 +12,7 @@ use weft_contracts::AgentBucket;
 use weft_domain::{BucketArea, ObjectKey};
 
 use crate::Agent;
-use crate::shelf::Shelf;
+use crate::shelf::{Held, Shelf};
 
 const MINUTE_MS: u64 = 60_000;
 
@@ -148,8 +148,8 @@ impl Shelf for Watched {
         self.watch.saw(Kind::Write, self.shelf.put(key, bytes))
     }
 
-    fn get(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, String> {
-        self.watch.saw(Kind::Read, self.shelf.get(key))
+    fn get(&self, key: &ObjectKey, most: u64) -> Result<Held, String> {
+        self.watch.saw(Kind::Read, self.shelf.get(key, most))
     }
 
     fn delete(&self, key: &ObjectKey) -> Result<(), String> {
@@ -166,7 +166,7 @@ impl Shelf for Watched {
 pub(crate) fn probe(bucket: &dyn Shelf, server: &str) {
     let Ok(key) = ObjectKey::new(BucketArea::Cache, &format!("weft-probe-{server}")) else { return };
     let _ = bucket.put(&key, b"weft".to_vec());
-    let _ = bucket.get(&key);
+    let _ = bucket.get(&key, 4);
     let _ = bucket.delete(&key);
     let _ = bucket.list(key.as_str());
 }
@@ -179,7 +179,7 @@ impl Agent {
         }
         let Ok(Some(bucket)) = self.bucket_now() else { return };
         let server = self.config.server.as_str().to_owned();
-        std::thread::spawn(move || probe(&*bucket, &server));
+        std::thread::spawn(move || bucket.probe(&server));
     }
 }
 

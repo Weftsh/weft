@@ -7,7 +7,7 @@ mod read;
 use std::sync::Arc;
 
 use weft_domain::{PriceTiers, TeamId};
-use weft_ports::{BillingError, BillingProvider, CheckoutSession, NewCheckout, Subscription};
+use weft_ports::{BillingError, BillingProvider, CheckoutSession, CheckoutState, NewCheckout, Subscription};
 
 use api::{Api, Call, blocking};
 use read::TEAM_KEY;
@@ -24,14 +24,14 @@ pub struct Stripe {
 }
 
 impl Stripe {
-    /// Stripe, called with the operator's secret key.
-    pub fn new(key: &str) -> Self {
-        Self::at(API, key)
+    /// Stripe, called with the operator's secret key; `plan_price` is the price its teams' plans are at.
+    pub fn new(key: &str, plan_price: &str) -> Self {
+        Self::at(API, key, plan_price)
     }
 
     /// The same, at the API at `base` (a stand-in, in tests and hand runs).
-    pub fn at(base: &str, key: &str) -> Self {
-        Self { api: Arc::new(Api::at(base, key)) }
+    pub fn at(base: &str, key: &str, plan_price: &str) -> Self {
+        Self { api: Arc::new(Api::at(base, key, plan_price)) }
     }
 
     async fn call<T: Send + 'static>(
@@ -52,14 +52,22 @@ fn segment(id: &str) -> Result<&str, BillingError> {
     }
 }
 
+/// The active promotion code a person knows as `code`.
+fn promotion(api: &Api, code: &str) -> Result<read::PromotionCode, BillingError> {
+    let query = [("code", code), ("active", "true"), ("limit", "1"), ("expand[]", "data.coupon")];
+    read::promotion_code(&api.call(Call::Get(&query), "/v1/promotion_codes", "promotion code")?)
+}
+
 impl BillingProvider for Stripe {
     async fn price(&self, id: &str) -> Result<PriceTiers, BillingError> {
         let path = format!("/v1/prices/{}", segment(id)?);
         let what = format!("price {id}");
-        self.call(move |api| {
-            api.call(Call::Get(&[("expand[]", "tiers")]), &path, &what).map(|p| read::price(&p))
-        })
-        .await
+        self.call(move |api| read::price(&api.call(Call::Get(&[("expand[]", "tiers")]), &path, &what)?)).await
+    }
+
+    async fn takes_code(&self, code: &str) -> Result<(), BillingError> {
+        let code = code.trim().to_owned();
+        self.call(move |api| promotion(api, &code).map(|_| ())).await
     }
 
     async fn start_checkout(&self, checkout: &NewCheckout) -> Result<CheckoutSession, BillingError> {
@@ -70,12 +78,7 @@ impl BillingProvider for Stripe {
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(|code| {
-                    let query =
-                        [("code", code), ("active", "true"), ("limit", "1"), ("expand[]", "data.coupon")];
-                    let listed = api.call(Call::Get(&query), "/v1/promotion_codes", "promotion code")?;
-                    read::promotion_code(&listed)
-                })
+                .map(|code| promotion(api, code))
                 .transpose()?;
             let team = checkout.team.as_str();
             let quantity = checkout.quantity.to_string();
@@ -104,7 +107,7 @@ impl BillingProvider for Stripe {
             if let Some(customer) = &checkout.customer {
                 form.push(("customer", customer.as_str()));
             }
-            read::checkout(&api.call(Call::Post(&form), "/v1/checkout/sessions", "price")?)
+            read::checkout(&api.call(Call::Post(&form), "/v1/checkout/sessions", "such price")?)
         })
         .await
     }
@@ -115,10 +118,28 @@ impl BillingProvider for Stripe {
         self.call(move |api| read::checkout(&api.call(Call::Get(&[]), &path, &what)?)).await
     }
 
+    /// Stripe refuses to end a session that is over: that refusal is answered with what became of it instead.
+    async fn expire_checkout(&self, id: &str) -> Result<CheckoutSession, BillingError> {
+        let path = format!("/v1/checkout/sessions/{}", segment(id)?);
+        let what = format!("checkout session {id}");
+        self.call(move |api| match api.call(Call::Post(&[]), &format!("{path}/expire"), &what) {
+            Ok(ended) => read::checkout(&ended),
+            Err(BillingError::Refused(why)) => {
+                let now = read::checkout(&api.call(Call::Get(&[]), &path, &what)?)?;
+                if now.state == CheckoutState::Open { Err(BillingError::Refused(why)) } else { Ok(now) }
+            }
+            Err(error) => Err(error),
+        })
+        .await
+    }
+
     async fn subscription(&self, id: &str) -> Result<Subscription, BillingError> {
         let path = format!("/v1/subscriptions/{}", segment(id)?);
         let what = format!("subscription {id}");
-        self.call(move |api| read::subscription(&api.call(Call::Get(&EXPAND_DISCOUNTS), &path, &what)?)).await
+        self.call(move |api| {
+            read::subscription(&api.call(Call::Get(&EXPAND_DISCOUNTS), &path, &what)?, &api.plan_price)
+        })
+        .await
     }
 
     async fn set_quantity(
@@ -139,7 +160,7 @@ impl BillingProvider for Stripe {
                 EXPAND_DISCOUNTS[0],
                 EXPAND_DISCOUNTS[1],
             ];
-            read::subscription(&api.call(Call::Post(&form), &path, &what)?)
+            read::subscription(&api.call(Call::Post(&form), &path, &what)?, &api.plan_price)
         })
         .await
     }
@@ -150,7 +171,8 @@ impl BillingProvider for Stripe {
             segment(subscription)?
         );
         let what = format!("subscription {subscription}");
-        self.call(move |api| read::subscription(&api.call(Call::Delete, &path, &what)?)).await
+        self.call(move |api| read::subscription(&api.call(Call::Delete, &path, &what)?, &api.plan_price))
+            .await
     }
 
     async fn portal(&self, customer: &str, return_url: &str) -> Result<String, BillingError> {
@@ -169,15 +191,19 @@ impl BillingProvider for Stripe {
         .await
     }
 
-    async fn ensure_customer(&self, team: &TeamId, customer: Option<&str>) -> Result<String, BillingError> {
-        if let Some(id) = customer.filter(|c| !c.is_empty()) {
-            return Ok(id.to_owned());
-        }
+    async fn make_customer(&self, team: &TeamId, gone: Option<&str>) -> Result<String, BillingError> {
         let team = team.as_str().to_owned();
+        // One customer for a team, however often it is asked for one: a credit on another would never be spent. Stripe
+        // answers a key with what it first made for a day, deleted since or not, so the next one has a key of its own.
+        let key = match gone {
+            None => format!("weft-customer-{team}"),
+            Some(gone) => format!("weft-customer-{team}-after-{}", segment(gone)?),
+        };
         self.call(move |api| {
             let metadata = format!("metadata[{TEAM_KEY}]");
             let form = [(metadata.as_str(), team.as_str())];
-            let made = api.call(Call::Post(&form), "/v1/customers", "customer")?;
+            let made =
+                api.call(Call::PostIdempotent { form: &form, key: &key }, "/v1/customers", "customer")?;
             made.get("id")
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned)
@@ -201,8 +227,15 @@ impl BillingProvider for Stripe {
             let path = format!("/v1/customers/{customer}/balance_transactions");
             let form =
                 [("amount", amount.as_str()), ("currency", "usd"), ("description", description.as_str())];
-            let what = format!("customer {customer} balance");
-            let made = api.call(Call::PostIdempotent { form: &form, key: &idempotency_key }, &path, &what)?;
+            let made = api
+                .call(Call::PostIdempotent { form: &form, key: &idempotency_key }, &path, "customer")
+                .map_err(|error| match error {
+                    // The path names the customer and nothing else.
+                    BillingError::NotFound(_) => {
+                        BillingError::NoCustomer(format!("No such customer: '{customer}'"))
+                    }
+                    error => error,
+                })?;
             made.get("id")
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned)

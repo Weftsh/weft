@@ -1,0 +1,24 @@
+id: datagram-from-anyone-unfuzzed
+language: Rust
+severity: error
+message: Datagrams from anyone are read here, and nothing says which fuzz target holds what goes back
+note: |
+  The address a datagram says it is from is its sender's word alone, so what goes back is held to about the size of what
+  was asked (decision 0050, which said so of Weft's name server and was wrong until a target held it). A server that
+  takes them
+  (`recv_from`, which hands over who sent each; a client connects its socket and uses `recv`) has a target in
+  `crates/fuzz` that holds the size of what it sends back, named in a comment above
+  `// ast-grep-ignore: datagram-from-anyone-unfuzzed` on the line before.
+files:
+  - bins/**/*.rs
+  - crates/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests/**"
+  - crates/testkit/**
+  - crates/features/**
+rule:
+  any:
+    - pattern: $SOCKET.recv_from($$$ARGS)
+    - pattern: $SOCKET.recv_buf_from($$$ARGS)
+    - pattern: $SOCKET.try_recv_from($$$ARGS)

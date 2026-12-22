@@ -5,6 +5,7 @@ set -euo pipefail
 
 SITE_URL="${SITE_URL:-https://weft.sh}"
 APP_URL="${APP_URL:-https://app.weft.sh}"
+MCP_URL="${MCP_URL:-https://mcp.weft.sh}"
 POSTHOG_HOST="${POSTHOG_HOST:-https://us.i.posthog.com}"
 EXPECTED_SHA="${EXPECTED_SHA:-}"
 DEPLOYED_FILE="${DEPLOYED_FILE:-/var/lib/weft-deploy/deployed}"
@@ -32,10 +33,25 @@ fetch_200() {
   return 1
 }
 
+# Asks, and again while nothing answers (000) or a proxy says that nothing does: a deploy is put back for a wrong answer,
+# never for one request lost on its way. Writes the answer to OUT, its headers to $tmp_dir/headers, and prints its status.
+# Every check asks through here or fetch_200 (`cargo xtask check` holds it to that).
+status_of() {
+  local out=$1 code=""
+  shift
+  for _ in $(seq 1 "$RETRIES"); do
+    code=$(curl -sS --max-time 15 -o "$out" -D "$tmp_dir/headers" -w '%{http_code}' "$@" || true)
+    case "$code" in
+      '' | 000 | 502 | 503 | 504) sleep "$SLEEP_SECS" ;;
+      *) break ;;
+    esac
+  done
+  printf '%s' "$code"
+}
+
 check_post_rejected() {
   local url=$1 code
-  code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
-    -X POST -H 'content-type: application/json' -d '{}' "$url" || true)
+  code=$(status_of /dev/null -X POST -H 'content-type: application/json' -d '{}' "$url")
   if [ "$code" = 401 ] || [ "$code" = 403 ]; then
     echo "ok: POST $url (signed-out) -> $code"
     return 0
@@ -55,7 +71,7 @@ check_assets() {
   while IFS= read -r asset; do
     [ -z "$asset" ] && continue
     local code
-    code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "${base}${asset}" || true)
+    code=$(status_of /dev/null "${base}${asset}")
     if [ "$code" != 200 ]; then
       echo "FAIL: GET ${base}${asset} returned $code" >&2
       return 1
@@ -80,7 +96,7 @@ check_site_posthog() {
         *) continue ;;
       esac
       name=$(basename "$asset")
-      code=$(curl -sS --max-time 10 -o "$js_dir/$name" -w '%{http_code}' "${SITE_URL}${asset}" || true)
+      code=$(status_of "$js_dir/$name" "${SITE_URL}${asset}")
       if [ "$code" != 200 ]; then
         echo "FAIL: GET ${SITE_URL}${asset} returned $code" >&2
         return 1
@@ -119,7 +135,8 @@ check_site_posthog() {
   fi
   echo "ok: analytics bundle has product:\"weft\" and surface:\"site\""
 
-  csp=$(curl -sSI --max-time 10 "$SITE_URL/" | tr -d '\r' | awk 'BEGIN{IGNORECASE=1} /^content-security-policy:/{sub(/^[^:]*:[[:space:]]*/,""); print}')
+  code=$(status_of /dev/null -I "$SITE_URL/")
+  csp=$(tr -d '\r' < "$tmp_dir/headers" | awk 'BEGIN{IGNORECASE=1} /^content-security-policy:/{sub(/^[^:]*:[[:space:]]*/,""); print}')
   if [ -n "$csp" ]; then
     if echo "$csp" | grep -Eqi 'connect-src|default-src'; then
       if ! echo "$csp" | grep -Fq 'us.i.posthog.com' || ! echo "$csp" | grep -Fq 'us-assets.i.posthog.com'; then
@@ -131,20 +148,46 @@ check_site_posthog() {
   fi
   echo "ok: no Content-Security-Policy on ${SITE_URL} blocks us.i.posthog.com / us-assets.i.posthog.com"
 
-  flags_code=$(curl -sS --max-time 15 -o "$tmp_dir/posthog-flags.json" -w '%{http_code}' \
+  # PostHog's own answer: a few tries, as nothing here is put back because it is slow.
+  flags_code=$(RETRIES=3 status_of "$tmp_dir/posthog-flags.json" \
     -X POST -H 'content-type: application/json' \
     -d "{\"token\":\"$key\",\"distinct_id\":\"weft-deploy-verify\",\"groups\":{}}" \
-    "${POSTHOG_HOST}/flags/?v=2" || true)
+    "${POSTHOG_HOST}/flags/?v=2")
   if [ "$flags_code" = 401 ]; then
     echo "FAIL: PostHog /flags/?v=2 returned 401 for the baked public key" >&2
     return 1
   fi
-  echo "ok: PostHog /flags/?v=2 accepted the baked key (HTTP $flags_code)"
+  echo "ok: PostHog /flags/?v=2 did not refuse the baked key (HTTP $flags_code)"
 }
 
 fetch_200 "${APP_URL}/healthz" "$tmp_dir/healthz" ok
 fetch_200 "${APP_URL}/" "$tmp_dir/app.html"
 fetch_200 "${APP_URL}/v1/openapi.json" "$tmp_dir/openapi.json"
+
+# An MCP client told to connect to mcp.weft.sh signs in only where that name says it is itself (RFC 9728, section 3.3):
+# the control plane once called itself app.weft.sh there, and none could.
+check_mcp_sign_in() {
+  local base=$1 at="$1/.well-known/oauth-protected-resource/v1/mcp" code
+  fetch_200 "$at" "$tmp_dir/mcp-resource.json"
+  if ! grep -qF "\"resource\":\"$base/v1/mcp\"" "$tmp_dir/mcp-resource.json"; then
+    echo "FAIL: $at names another resource than $base/v1/mcp: no MCP client can sign in there" >&2
+    head -c 400 "$tmp_dir/mcp-resource.json" >&2 || true
+    return 1
+  fi
+  code=$(status_of /dev/null -X POST -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' "$base/v1/mcp")
+  if [ "$code" != 401 ]; then
+    echo "FAIL: POST $base/v1/mcp with no token returned $code (expected 401)" >&2
+    return 1
+  fi
+  if ! grep -qiF "resource_metadata=\"$at\"" "$tmp_dir/headers"; then
+    echo "FAIL: POST $base/v1/mcp with no token does not name $at" >&2
+    head -n 12 "$tmp_dir/headers" >&2
+    return 1
+  fi
+  echo "ok: an MCP client can sign in at $base/v1/mcp"
+}
+check_mcp_sign_in "$APP_URL"
+check_mcp_sign_in "$MCP_URL"
 
 fetch_200 "${SITE_URL}/" "$tmp_dir/site.html"
 if ! grep -q "${APP_URL}/v1/auth/github" "$tmp_dir/site.html"; then
@@ -176,9 +219,9 @@ check_post_rejected "${APP_URL}/v1/client-errors"
 # Keyless tools on weft.sh are proxied by Caddy to weft-control-plane (not static files / Vercel Edge).
 check_tools_api() {
   local path=$1 payload=$2 code
-  code=$(curl -sS --max-time 15 -o "$tmp_dir/tools-body.json" -w '%{http_code}' \
+  code=$(status_of "$tmp_dir/tools-body.json" \
     -X POST -H 'content-type: application/json' -H 'x-weft-tool-source: agent-api' \
-    -d "$payload" "${SITE_URL}${path}" || true)
+    -d "$payload" "${SITE_URL}${path}")
   if [ "$code" != 200 ]; then
     echo "FAIL: POST ${SITE_URL}${path} returned $code (expected 200 from weft-control-plane via Caddy)" >&2
     head -c 400 "$tmp_dir/tools-body.json" >&2 || true
@@ -201,9 +244,9 @@ check_referral_redirect() {
   local code=smoke-check
   local url="${SITE_URL}/r/${code}"
   local headers status location
-  headers=$(curl -sS --max-time 10 -D - -o /dev/null --max-redirs 0 "$url" || true)
-  status=$(printf '%s' "$headers" | tr -d '\r' | awk 'BEGIN{IGNORECASE=1} NR==1{print $2; exit}')
-  location=$(printf '%s' "$headers" | tr -d '\r' | awk 'BEGIN{IGNORECASE=1} /^location:/{sub(/^[^:]*:[[:space:]]*/,""); print; exit}')
+  status=$(status_of /dev/null --max-redirs 0 "$url")
+  headers=$(tr -d '\r' < "$tmp_dir/headers" 2>/dev/null || true)
+  location=$(printf '%s' "$headers" | awk 'BEGIN{IGNORECASE=1} /^location:/{sub(/^[^:]*:[[:space:]]*/,""); print; exit}')
   if [ "$status" != "302" ]; then
     echo "FAIL: GET $url returned HTTP $status (expected 302 Location: /?ref=${code})" >&2
     printf '%s\n' "$headers" | head -n 20 >&2 || true

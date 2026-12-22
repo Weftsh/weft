@@ -71,3 +71,11 @@ for everyone, so one visitor used up the rate of all.
 - **Caddy 2.8 or later** on weft.sh: an older one demands the header from every connection. The Caddyfile names
   `fallback_policy`, which an older one does not know, so `install.sh` refuses it as it validates it, with nothing
   swapped.
+
+## Changed 21 December 2026: an answer stays small whatever was sent
+
+The checker names each key by its path, and a file may give one long name to thousands of keys: 64 KB of `vercel.json`
+was answered with 149 MB. A name is now shown to 200 characters and each list holds 200 notes, the last of which says
+that there are more; the grade and the counts are still of every key. A deploy's warnings are held the same way, to the
+50 the control plane keeps (`weft_domain::ConfigWarning`), and the deploy files' fuzz target holds both to it for any
+file (decision 0117).

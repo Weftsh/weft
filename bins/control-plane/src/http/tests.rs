@@ -49,12 +49,14 @@ pub(crate) fn state() -> State {
         abuse: Default::default(),
         github_urls: crate::config::GitHubUrls::github_com(),
     };
+    let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
+    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env);
     let stores = (
-        MemoryProjects::default(),
+        projects,
         MemoryDeployments::default(),
         MemoryJobs::default(),
         MemoryServers::default(),
-        MemoryEnv::default(),
+        env,
         MemoryLogs::default(),
         MemoryDomains::default(),
         MemoryBypass::default(),
@@ -74,7 +76,7 @@ pub(crate) fn state() -> State {
         weft_adapter_fakes::MemoryUploads::default(),
         weft_adapter_fakes::MemoryAppStates::default(),
         weft_adapter_fakes::MemoryNetworks::default(),
-        weft_adapter_fakes::MemoryMarketplace::default(),
+        marketplace,
         weft_adapter_fakes::MemoryShareLinks::default(),
         weft_adapter_fakes::MemoryAppKeys::default(),
         weft_adapter_fakes::MemoryReferrals::default(),
@@ -128,7 +130,7 @@ pub(super) fn held_to_the_document(method: &Method, path: &str, status: StatusCo
     }
 }
 
-pub(super) async fn authed(
+pub(crate) async fn authed(
     app: &Router,
     method: Method,
     path: &str,
@@ -362,12 +364,13 @@ async fn tells_routers_which_build_serves_each_host() {
 #[tokio::test]
 async fn lists_the_servers_whose_agents_called() {
     let app = app();
-    agent(&app, "/v1/agent/claim", json!({"server": "srv_1", "version": "0.3.0", "memory_mb": 3936})).await;
+    let hello = json!({"server": "srv_1", "version": "0.3.0", "memory_mb": 3936, "router_version": "0.2.9"});
+    agent(&app, "/v1/agent/claim", hello).await;
     let (status, servers) = authed(&app, Method::GET, "/v1/servers", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         servers,
-        json!([{"id": "srv_1", "agent_version": "0.3.0", "status": "online", "first_seen": 1000, "last_seen": 1000,
+        json!([{"id": "srv_1", "agent_version": "0.3.0", "router_version": "0.2.9", "status": "online", "first_seen": 1000, "last_seen": 1000,
             "memory_mb": 3936, "reserved_mb": 0, "labels": ["build", "preview", "prod"],
             "room": {"productions": 7, "previews": 15}}])
     );

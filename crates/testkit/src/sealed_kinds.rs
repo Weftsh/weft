@@ -1,9 +1,9 @@
-//! Each kind of sealed value, written, read and removed through the store port that keeps it, for the
+//! The kinds of sealed value, each written, read and removed through the store port that keeps it, for the
 //! `SealedValues` contract (`crate::sealed_values`).
 
 use weft_domain::{
     BucketPlace, CloudAccount, CloudKind, ConnectionKey, EnvName, EnvTarget, MonthlyPrice, ProjectId,
-    ScalingMode, ServerConnection, ServerId, SshTarget, StorageConnection, TeamId, Timestamp,
+    ScalingMode, ServerConnection, ServerId, SshTarget, StorageConnection, TeamId, Timestamp, WebhookChange,
     WebhookEndpoint, WebhookEndpointId, WebhookEventType, WebhookUrl,
 };
 use weft_ports::{
@@ -11,11 +11,18 @@ use weft_ports::{
     Taken, WebhookStore,
 };
 
+pub use crate::sealed_services::{BackupSecrets, ServicePasswords};
+
 /// One kind of sealed value, `n` naming one value of it, written and read as its own store does.
 #[allow(async_fn_in_trait)]
 pub trait Kind {
     type Store: SealedValues;
     const KIND: SealedKind;
+    /// The kinds a value of this one is always kept with.
+    const BESIDE: &'static [SealedKind] = &[];
+
+    /// Whether its store changes the rest of a value's row on its own, as `update_metadata` does.
+    const HAS_METADATA_UPDATE: bool = false;
 
     fn store(&self) -> &Self::Store;
 
@@ -25,9 +32,14 @@ pub trait Kind {
     async fn read(&self, n: u8) -> Option<(Vec<u8>, String)>;
 
     async fn remove(&self, n: u8);
+
+    /// Changes something of value `n` that is no secret, as a person does who read it before it was sealed again.
+    async fn update_metadata(&self, _n: u8) {
+        assert!(!Self::HAS_METADATA_UPDATE, "{} must implement update_metadata", Self::KIND.as_str());
+    }
 }
 
-fn team(n: u8) -> TeamId {
+pub(crate) fn team(n: u8) -> TeamId {
     TeamId::parse(&format!("team_{n}")).unwrap()
 }
 
@@ -50,6 +62,7 @@ impl<S: EnvStore + SealedValues> Kind for Variables<'_, S> {
             target: EnvTarget::Preview,
             sealed: sealed.to_vec(),
             write_only: false,
+            service: None,
             updated_at: Timestamp::from_millis(7),
         };
         self.0.set(&ProjectId::parse("prj_shop").unwrap(), value).await.unwrap();
@@ -78,6 +91,7 @@ fn server(n: u8) -> ServerId {
 impl<S: ServerStore + SealedValues> Kind for SshKeys<'_, S> {
     type Store = S;
     const KIND: SealedKind = SealedKind::SshKeys;
+    const HAS_METADATA_UPDATE: bool = true;
 
     fn store(&self) -> &S {
         self.0
@@ -103,7 +117,7 @@ impl<S: ServerStore + SealedValues> Kind for SshKeys<'_, S> {
                     host_key: None,
                     created_at: Timestamp::from_millis(7),
                 };
-                self.0.connect(connection).await.unwrap();
+                self.0.connect(connection, None).await.unwrap().unwrap();
             }
         }
     }
@@ -117,6 +131,10 @@ impl<S: ServerStore + SealedValues> Kind for SshKeys<'_, S> {
     async fn remove(&self, n: u8) {
         self.0.disconnect(&team(1), &server(n)).await.unwrap();
     }
+
+    async fn update_metadata(&self, n: u8) {
+        self.0.pin_host_key(&server(n), "ssh-ed25519 AAAAhost").await.unwrap();
+    }
 }
 
 /// Teams' cloud tokens.
@@ -126,6 +144,7 @@ pub struct CloudTokens<'a, S>(pub &'a S);
 impl<S: CloudStore + SealedValues> Kind for CloudTokens<'_, S> {
     type Store = S;
     const KIND: SealedKind = SealedKind::CloudTokens;
+    const HAS_METADATA_UPDATE: bool = true;
 
     fn store(&self) -> &S {
         self.0
@@ -158,6 +177,10 @@ impl<S: CloudStore + SealedValues> Kind for CloudTokens<'_, S> {
 
     async fn remove(&self, n: u8) {
         self.0.disconnect(&team(n), CloudKind::Hetzner).await.unwrap();
+    }
+
+    async fn update_metadata(&self, n: u8) {
+        assert!(self.0.set_scaling(&team(n), CloudKind::Hetzner, ScalingMode::Off).await.unwrap());
     }
 }
 
@@ -247,6 +270,7 @@ pub struct WebhookSecrets<'a, S>(pub &'a S);
 impl<S: WebhookStore + SealedValues> Kind for WebhookSecrets<'_, S> {
     type Store = S;
     const KIND: SealedKind = SealedKind::WebhookSecrets;
+    const HAS_METADATA_UPDATE: bool = true;
 
     fn store(&self) -> &S {
         self.0
@@ -286,5 +310,15 @@ impl<S: WebhookStore + SealedValues> Kind for WebhookSecrets<'_, S> {
     async fn remove(&self, n: u8) {
         let id = WebhookEndpointId::parse(&format!("whook_{n}")).unwrap();
         self.0.delete(&team(n), &id).await.unwrap();
+    }
+
+    async fn update_metadata(&self, n: u8) {
+        let id = WebhookEndpointId::parse(&format!("whook_{n}")).unwrap();
+        let change = WebhookChange {
+            url: Some(WebhookUrl::parse("https://hooks.example.com/metadata").unwrap()),
+            events: None,
+            enabled: Some(false),
+        };
+        assert!(self.0.change(&team(n), &id, &change, Timestamp::from_millis(42)).await.unwrap().is_some());
     }
 }

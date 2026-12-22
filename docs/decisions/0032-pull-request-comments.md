@@ -44,3 +44,20 @@ acceptance list says "A push to a branch creates a protected preview and comment
   tokens per repository. The port stays; the adapter gains a way to get its token. Done in decision 0092: each
   team's installation comments with a token for one repository, and `WEFT_GITHUB_TOKEN` is the fallback.
 - Comments on pull requests in GitLab or Bitbucket: other adapters of the same port.
+
+## Changed 21 December 2026: words from outside are never markup, and the marker names the project
+
+The comment was made with `format!`, so a branch's name, a build's failure and what the server said of a preview were
+read as Markdown, in the name of Weft's bot. And the marker held a project's name, which two teams may share, so one team's update could edit
+the other's comment on a repository both build.
+
+- **A comment is a `Markdown`** (`crates/domain/src/markdown.rs`), made only from words written in Weft's code, links
+  to addresses Weft made, and code spans of everything else. A code span is one line, 500 characters at most, fenced
+  by more backticks than it holds. A table is written by `Markdown::table` alone, which escapes a `|` in a cell so that
+  none ends early, and nowhere else, where the backslash would show. Property tests read what comes out as GitHub does.
+- **The marker holds the project's id**: `<!-- weft:preview <project> <id> -->`. A comment made before is taken over
+  once, by the first project of that name to bring its own up to date. The release before looks for the old marker and
+  finds no comment under the new one: a control plane still on it during a rollout, or gone back to it, adds a second
+  comment to a pull request it brings up to date. This release then edits the first it finds, and the other stays as it
+  was last written until someone deletes it. Taken as it is: it is one stale comment on a pull request open across the
+  change, and looking for more to delete would ask GitHub to remove what a person may have quoted.

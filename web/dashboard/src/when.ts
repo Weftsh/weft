@@ -28,6 +28,16 @@ export function at(millis: number): string {
   return new Date(millis).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
 }
 
+/**
+ * The time as a program reads it, for a `<time>`'s `dateTime`, or nothing for one no `Date` holds. Only here may
+ * `toISOString` be called, which throws for such a time: a server says its lines' times, and one no `Date` held kept
+ * the page from drawing (`cargo xtask check` holds it).
+ */
+export function iso(millis: number): string | undefined {
+  const date = new Date(millis);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
 /** The time of day, to the second, for a log line: "14:03:07". `timeZone` is the browser's unless given. */
 export function clock(millis: number, timeZone?: string): string {
   return new Date(millis).toLocaleTimeString("en-GB", { hour12: false, timeZone });

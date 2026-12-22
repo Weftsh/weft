@@ -1,0 +1,21 @@
+id: mail-sent-uncounted
+language: Rust
+severity: error
+message: Weft mails somebody, and nothing here says how often a caller can have it do so
+note: |
+  A mail goes out in the operator's name, to an address a caller may only have named. Count it first, by who asked and
+  by who it reaches (`ConfirmationsSent`, `mails_since`), and say above it what holds the count, with
+  `// ast-grep-ignore: mail-sent-uncounted` (decision 0100).
+files:
+  - crates/application/src/**/*.rs
+  - bins/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests.rs"
+  - "**/tests/**"
+rule:
+  any:
+    - pattern: mailer.send($MAIL)
+    - pattern: self.mailer.send($MAIL)
+    - pattern: state.mailer.send($MAIL)
+    - pattern: Mailer::send($WITH, $MAIL)

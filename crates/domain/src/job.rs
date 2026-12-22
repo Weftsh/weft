@@ -2,7 +2,8 @@
 //!
 //! An agent claims a job for a lease and renews it while it works. A lease that runs out puts the job back
 //! for another agent, until it has been tried `max_attempts` times. Only the agent holding the current lease
-//! can renew or finish a job, so an agent that went quiet and came back cannot report over its successor.
+//! can renew or finish a job, so an agent that went quiet and came back cannot report over its successor, and once the
+//! job has finished only the agent that finished it is told so, to retry a report whose answer it never got.
 //! `specs/tla/JobLease.tla` models agents claiming, renewing, finishing and going quiet at once.
 
 use std::time::Duration;
@@ -11,6 +12,7 @@ use crate::env::EnvTarget;
 use crate::ids::{JobId, ProjectId, RevisionId, ServerId};
 use crate::project::{RepoRef, RootDirectory};
 use crate::run::RunCommand;
+use crate::text::without_nul;
 use crate::time::Timestamp;
 
 /// What a job asks an agent to do.
@@ -68,8 +70,21 @@ pub const STOPPED_RESPONDING: &str = "the server stopped responding on every att
 /// Why a job failed when its renewals were used up: the agent was still calling, the build just took too long.
 pub const RAN_TOO_LONG: &str = "the job ran longer than its time limit";
 
+/// Why a build fails that ended well with its server's report of it lost, once it may be tried no more
+/// (`Lease::again`).
+pub const REPORT_LOST: &str =
+    "the server's report of this build was lost, and it was tried as often as it may be: deploy it again";
+
 /// How long a rebuild that gave up waits before it is asked for again: a round of the clock.
 pub const REBUILD_ROUND: Duration = Duration::from_secs(600);
+
+/// The most deploys and runs of one project that wait for a server, or run, at once. One more is refused until one of
+/// them has ended, so a team whose servers are away never queues without end on a control plane it shares.
+pub const MOST_WAITING_JOBS: usize = 100;
+
+/// How long after a job was made the server that did it may still keep what it made (`Job::is_by`): what a build
+/// keeps for the next one is sent once it is reported, in turn behind other uploads.
+pub const KEEPS_WITHIN: Duration = Duration::from_secs(24 * 60 * 60);
 
 impl Rebuild {
     /// The round of the clock `now` falls in.
@@ -139,6 +154,12 @@ impl JobKind {
         }
     }
 
+    /// Whether a person, a program or a push asked for the job, and so may ask for any number
+    /// (`MOST_WAITING_JOBS`): a deploy or a run. A rebuild or a prebuild is Weft's own, one for what needs it.
+    pub const fn is_asked_for(&self) -> bool {
+        self.is_deploy() || self.is_run()
+    }
+
     pub const fn is_run(&self) -> bool {
         matches!(self, Self::Run { .. })
     }
@@ -175,6 +196,20 @@ pub struct Job {
     pub created_at: Timestamp,
 }
 
+impl Job {
+    /// Whether `server` does this job, holding its lease, or did it: the job succeeded under its lease, made no longer
+    /// than `KEEPS_WITHIN` ago.
+    pub fn is_by(&self, server: &ServerId, now: Timestamp) -> bool {
+        match &self.lease.state {
+            JobState::Leased { server: holder, until } => holder == server && now < *until,
+            JobState::Succeeded => {
+                self.lease.ended_by.as_ref() == Some(server) && now < self.created_at.plus(KEEPS_WITHIN)
+            }
+            JobState::Queued | JobState::Failed { .. } => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobState {
     Queued,
@@ -192,6 +227,9 @@ pub struct Lease {
     /// Renewals in the current attempt; capped, so a hung job cannot hold its lease for ever.
     pub renewals: u32,
     pub max_renewals: u32,
+    /// The server whose lease the job ended under, once it has: the only one whose report of it may be a retry. None
+    /// until then, and for a job that ended before this was kept.
+    pub ended_by: Option<ServerId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -208,7 +246,7 @@ pub enum LeaseError {
 
 impl Lease {
     pub const fn new(max_attempts: u32, max_renewals: u32) -> Self {
-        Self { state: JobState::Queued, attempts: 0, max_attempts, renewals: 0, max_renewals }
+        Self { state: JobState::Queued, attempts: 0, max_attempts, renewals: 0, max_renewals, ended_by: None }
     }
 
     /// Whether `claim` would succeed at `now`: queued, or leased to someone whose lease has run out.
@@ -248,10 +286,25 @@ impl Lease {
         outcome: Result<(), String>,
     ) -> Result<(), LeaseError> {
         self.check_holder(server, now)?;
+        self.ended_by = Some(server.clone());
         self.state = match outcome {
             Ok(()) => JobState::Succeeded,
-            Err(reason) => JobState::Failed { reason },
+            Err(reason) => JobState::Failed { reason: without_nul(reason) },
         };
+        Ok(())
+    }
+
+    /// A job that succeeded waits for a server again, what it did having been lost on the way; or fails, once it may be
+    /// tried no more. Any other is refused.
+    pub fn again(&mut self) -> Result<(), LeaseError> {
+        if self.state != JobState::Succeeded {
+            return Err(LeaseError::NotClaimable);
+        }
+        if self.attempts < self.max_attempts {
+            (self.state, self.ended_by) = (JobState::Queued, None);
+        } else {
+            self.state = JobState::Failed { reason: REPORT_LOST.to_owned() };
+        }
         Ok(())
     }
 
@@ -274,17 +327,22 @@ impl Lease {
 
     /// Fails a job whose last allowed attempt ran out of lease. Returns whether it did.
     pub fn expire(&mut self, now: Timestamp) -> bool {
-        let out_of_attempts = self.ran_out(now);
-        if out_of_attempts {
-            self.state = JobState::Failed { reason: STOPPED_RESPONDING.to_owned() };
+        if !self.ran_out(now) {
+            return false;
         }
-        out_of_attempts
+        let failed = JobState::Failed { reason: STOPPED_RESPONDING.to_owned() };
+        if let JobState::Leased { server, .. } = std::mem::replace(&mut self.state, failed) {
+            self.ended_by = Some(server);
+        }
+        true
     }
 
     fn check_holder(&self, server: &ServerId, now: Timestamp) -> Result<(), LeaseError> {
         match &self.state {
             JobState::Leased { server: holder, until } if holder == server && now < *until => Ok(()),
-            JobState::Succeeded | JobState::Failed { .. } => Err(LeaseError::Finished),
+            JobState::Succeeded | JobState::Failed { .. } if self.ended_by.as_ref() == Some(server) => {
+                Err(LeaseError::Finished)
+            }
             _ => Err(LeaseError::NotHolder),
         }
     }

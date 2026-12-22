@@ -31,9 +31,11 @@ fn eventually(mut condition: impl FnMut() -> bool) {
 }
 
 fn exited(runtime: &ProcessRuntime, id: &str) -> Option<(Option<i32>, String)> {
-    runtime.processes().into_iter().find(|(found, _)| found == id).and_then(|(_, status)| match status {
-        ProcessStatus::Exited { code, output_tail } => Some((code, output_tail)),
-        ProcessStatus::Running => None,
+    runtime.processes().unwrap().into_iter().find(|(found, _)| found == id).and_then(|(_, status)| {
+        match status {
+            ProcessStatus::Exited { code, output_tail } => Some((code, output_tail)),
+            ProcessStatus::Running => None,
+        }
     })
 }
 
@@ -114,7 +116,7 @@ fn starts_again_a_process_that_exited() {
     runtime.start(&spec("p.r.web", "exit 1", &dir)).unwrap();
     eventually(|| exited(&runtime, "p.r.web").is_some());
     runtime.start(&spec("p.r.web", "sleep 60", &dir)).unwrap();
-    assert_eq!(runtime.processes(), [("p.r.web".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [("p.r.web".to_owned(), ProcessStatus::Running)]);
 }
 
 #[test]
@@ -124,6 +126,35 @@ fn stops_everything_a_process_started() {
     eventually(|| alive("p.r.web"));
     runtime.stop("p.r.web").unwrap();
     eventually(|| !alive("p.r.web"));
+}
+
+/// What is kept in the runtime's folder.
+fn kept(dir: &TempDir) -> Vec<String> {
+    let files = std::fs::read_dir(dir.path().join("run")).unwrap().flatten();
+    let mut names: Vec<String> = files.map(|file| file.file_name().into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn keeps_nothing_of_a_process_once_it_is_stopped_nor_of_one_no_runtime_took_over() {
+    let (first, dir) = runtime();
+    for id in ["p.r.stopped", "p.r.kept", "p.r.gone"] {
+        first.start(&spec(id, "echo up; exec sleep 60", &dir)).unwrap();
+    }
+    eventually(|| first.output_tail("p.r.stopped") == "up" && first.output_tail("p.r.kept") == "up");
+    first.stop("p.r.stopped").unwrap();
+    assert_eq!(kept(&dir), ["p.r.gone.log", "p.r.gone.pid", "p.r.kept.log", "p.r.kept.pid"]);
+    // One ends while no agent runs, and one left its output here before outputs went with their process.
+    let gone: u32 = recorded(&dir, "p.r.gone").parse().unwrap();
+    first.hand_over();
+    signal_group(gone, Signal::KILL);
+    eventually(|| !ours(gone, "p.r.gone"));
+    drop(first);
+    std::fs::write(dir.path().join("run/p.r.older.log"), "left").unwrap();
+    let next = ProcessRuntime::new(dir.path().join("run")).unwrap();
+    assert_eq!(kept(&dir), ["p.r.kept.log", "p.r.kept.pid"], "only what runs is kept");
+    assert_eq!(next.output_tail("p.r.kept"), "up", "with what it printed for the agent before");
 }
 
 #[test]
@@ -153,7 +184,7 @@ fn hands_its_processes_over_to_the_next_runtime_which_keeps_the_same_ones() {
     drop(first);
     assert!(alive("p.r.handed"), "a process handed over outlives its runtime");
     let second = ProcessRuntime::new(dir.path().join("run")).unwrap();
-    assert_eq!(second.processes(), [("p.r.handed".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(second.processes().unwrap(), [("p.r.handed".to_owned(), ProcessStatus::Running)]);
     second.start(&web).unwrap();
     assert_eq!(recorded(&dir, "p.r.handed"), group, "the same process, not a new one");
     second.stop("p.r.handed").unwrap();
@@ -187,7 +218,7 @@ fn takes_over_the_processes_of_a_runtime_that_died_and_stops_them_when_dropped()
     std::mem::forget(first);
     let second = ProcessRuntime::new(dir.path().join("run")).unwrap();
     assert!(alive("p.r.left"));
-    assert_eq!(second.processes(), [("p.r.left".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(second.processes().unwrap(), [("p.r.left".to_owned(), ProcessStatus::Running)]);
     drop(second);
     eventually(|| !alive("p.r.left"));
 }

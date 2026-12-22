@@ -1,10 +1,12 @@
 //! `https.feature`: the router's HTTPS, with a client that trusts only the test authority's root.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use cucumber::{then, when};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::task::JoinHandle;
 
 use crate::world::Weft;
 
@@ -19,23 +21,33 @@ const ANSWERED_WITHIN: Duration = Duration::from_secs(60);
 
 /// `GET /` for `host` on the server's HTTPS listener, trusting only the test authority.
 pub(super) async fn https_get(world: &Weft, host: &str) -> String {
-    let mut got = Vec::new();
-    let mut stage = "no TCP connection";
-    match tokio::time::timeout(ANSWERED_WITHIN, get(world, host, &mut got, &mut stage)).await {
-        Ok(()) => String::from_utf8(got).expect("the answer is not UTF-8"),
-        Err(_) => panic!(
-            "GET https://{host}/ had {stage} after {} s; read so far: {:?}",
-            ANSWERED_WITHIN.as_secs(),
-            String::from_utf8_lossy(&got)
-        ),
-    }
+    let authority = world.authority.as_ref().expect("the server does not serve HTTPS");
+    let asked = ask(world.https.unwrap(), authority.root_pem(), host.to_owned()).await;
+    asked.unwrap_or_else(|died| std::panic::resume_unwind(died.into_panic()))
 }
 
-/// The request `https_get` makes, saying in `stage` how far it got and keeping in `got` what it has read.
-async fn get(world: &Weft, host: &str, got: &mut Vec<u8>, stage: &mut &'static str) {
-    let authority = world.authority.as_ref().expect("the server does not serve HTTPS");
+/// The request on a task of its own, never on the thread that polls every scenario: while another scenario's step kept
+/// that one busy, the router's limit on a handshake (10 s) ran out on this request (CI run 51062250512).
+fn ask(address: SocketAddr, root: String, host: String) -> JoinHandle<String> {
+    tokio::spawn(async move {
+        let mut got = Vec::new();
+        let mut stage = "no TCP connection";
+        let answered = get(address, &root, &host, &mut got, &mut stage);
+        match tokio::time::timeout(ANSWERED_WITHIN, answered).await {
+            Ok(()) => String::from_utf8(got).expect("the answer is not UTF-8"),
+            Err(_) => panic!(
+                "GET https://{host}/ had {stage} after {} s; read so far: {:?}",
+                ANSWERED_WITHIN.as_secs(),
+                String::from_utf8_lossy(&got)
+            ),
+        }
+    })
+}
+
+/// The request `ask` makes, saying in `stage` how far it got and keeping in `got` what it has read.
+async fn get(address: SocketAddr, root: &str, host: &str, got: &mut Vec<u8>, stage: &mut &'static str) {
     let mut roots = rustls::RootCertStore::empty();
-    for cert in rustls::pki_types::pem::PemObject::pem_slice_iter(authority.root_pem().as_bytes()) {
+    for cert in rustls::pki_types::pem::PemObject::pem_slice_iter(root.as_bytes()) {
         roots.add(cert.unwrap()).unwrap();
     }
     let provider = Arc::new(rustls::crypto::ring::default_provider());
@@ -44,7 +56,7 @@ async fn get(world: &Weft, host: &str, got: &mut Vec<u8>, stage: &mut &'static s
         .unwrap()
         .with_root_certificates(roots)
         .with_no_client_auth();
-    let stream = tokio::net::TcpStream::connect(world.https.unwrap()).await.unwrap();
+    let stream = tokio::net::TcpStream::connect(address).await.unwrap();
     *stage = "no TLS handshake";
     let name = rustls::pki_types::ServerName::try_from(host.to_owned()).unwrap();
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));

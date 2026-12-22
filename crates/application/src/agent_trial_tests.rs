@@ -60,6 +60,20 @@ fn a_release_that_called_in_is_left_alone() {
 }
 
 #[test]
+fn a_trial_of_a_release_that_never_became_current_counts_no_start_against_the_one_that_runs() {
+    let dir = taken();
+    // The power went after the agent noted the trial of 1.4.0 and before `current` moved to it.
+    std::fs::remove_file(dir.path().join("current")).unwrap();
+    std::os::unix::fs::symlink("1.3.0", dir.path().join("current")).unwrap();
+    for _ in 0..5 {
+        assert_eq!(start(dir.path()), "");
+    }
+    assert_eq!(link(dir.path(), "current"), Some("1.3.0".into()));
+    assert!(!dir.path().join("trial").exists() && !dir.path().join("went-back").exists());
+    assert_eq!(link(dir.path(), "previous"), Some("1.3.0".into()), "nothing was gone back from");
+}
+
+#[test]
 fn with_nothing_to_go_back_to_it_still_says_the_release_did_not_run() {
     let dir = taken();
     std::fs::remove_file(dir.path().join("previous")).unwrap();

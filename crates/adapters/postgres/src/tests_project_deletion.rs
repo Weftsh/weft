@@ -1,12 +1,25 @@
 //! Deleting a project on Postgres (decision 0193): it and every row kept for it go, in one transaction, and nothing
 //! of another project does.
 
-use weft_domain::{ProjectSlug, TeamId};
-use weft_ports::ProjectStore;
+use weft_domain::abuse::{Takedown, TakenDownBy};
+use weft_domain::{ProjectId, ProjectSlug, TeamId, Timestamp};
+use weft_ports::{AbuseStore, ProjectStore, TellsOfTakedowns, UploadStore};
+use weft_testkit::tells_of_servers::word;
 
 use super::{fresh, run};
 use crate::PgStores;
-use crate::project_deletion::BY_ID;
+use crate::project_deletion::{BY_ID, Deletion};
+
+/// When the tests delete: any later than the rows they fill, made at 1.
+const NOW: Timestamp = Timestamp::from_millis(1_800_000_000_000);
+
+fn team() -> TeamId {
+    TeamId::parse("team_default").unwrap()
+}
+
+fn named(name: &str) -> ProjectSlug {
+    ProjectSlug::parse(name).unwrap()
+}
 
 /// One row for `project` (`prj_...`) in every table that keeps rows of a project, and an agent token for `name`.
 async fn fill(stores: &PgStores, project: &str, name: &str) {
@@ -32,7 +45,7 @@ async fn fill(stores: &PgStores, project: &str, name: &str) {
         "INSERT INTO moves (id, team, project, environment, from_server, to_server, memory_mb, phase, cause, \
          booked_at, changed_at) VALUES ('mov_' || $1, 'team_default', $1, 'production', 'srv_1', 'srv_2', 512, 'done', 'drain', 1, 1)",
         "INSERT INTO disk_writes (project, revision, server, writes, at) VALUES ($1, 'rev_' || $1, 'srv_1', '{}', 1)",
-        "INSERT INTO uploads (id, team, project, bytes, sha256, place, created_at) VALUES ('upl_' || $1, 'team_default', $1, 1, 's', 'bucket', 1)",
+        "INSERT INTO uploads (id, team, project, bytes, sha256, place, created_at) VALUES ('upl_' || $1, 'team_default', $1, 1, 's', 'control-plane', 1)",
         "INSERT INTO app_state_words (server, team, at) VALUES ('srv_1', 'team_default', 1) ON CONFLICT DO NOTHING",
         "INSERT INTO app_states (server, project, revision, awake) VALUES ('srv_1', $1, 'rev_' || $1, 'running')",
         "INSERT INTO networks (team, name) VALUES ('team_default', 'pair') ON CONFLICT DO NOTHING",
@@ -41,11 +54,12 @@ async fn fill(stores: &PgStores, project: &str, name: &str) {
         "INSERT INTO share_links (id, project, branch, made_by, made_at, expires_at) VALUES ('shl_' || $1, $1, 'main', 'octocat', 1, 2)",
         "INSERT INTO app_key_rotations (project, generation, rotated_by, rotated_at) VALUES ($1, 1, 'octocat', 1)",
         "INSERT INTO app_key_given (project, revision, generation) VALUES ($1, 'rev_' || $1, 1)",
+        "INSERT INTO named_accounts (project, login, github_id) VALUES ($1, 'octocat', 7)",
         "INSERT INTO abuse_reports (id, url, host, project, team, reason, details, reporter, times, first_at, last_at, \
-         state) VALUES ('abr_' || $1, 'https://x', 'x', $1, 'team_default', 'spam', '', 'r', 1, 1, 1, 'open')",
+         state) VALUES ('abr_' || $1, 'https://x', 'x', $1, 'team_default', 'spam', '', 'someone', 1, 1, 1, 'open')",
         "INSERT INTO takedowns (project, down, cleared, taken_by, reason, taken_at) VALUES ($1, false, true, 'op', 'spam', 1)",
         "INSERT INTO marketplace_services (id, team, name, template, status, sealed_password, created_at) \
-         VALUES ('svc_' || $1, 'team_default', 'db-' || $2, 'neon', 'running', '\\x00', 1)",
+         VALUES ('svc_' || $1, 'team_default', 'db-' || $1, 'neon', 'running', '\\x00', 1)",
         "INSERT INTO marketplace_links (service, project, target) VALUES ('svc_' || $1, $1, 'production')",
     ];
     for statement in statements {
@@ -97,7 +111,7 @@ const COUNTS: &[(&str, &str)] = &[
     ("share_links", "SELECT count(*) FROM share_links WHERE project = $1"),
     ("app_key_rotations", "SELECT count(*) FROM app_key_rotations WHERE project = $1"),
     ("app_key_given", "SELECT count(*) FROM app_key_given WHERE project = $1"),
-    ("abuse_reports", "SELECT count(*) FROM abuse_reports WHERE project = $1"),
+    ("named_accounts", "SELECT count(*) FROM named_accounts WHERE project = $1"),
     ("takedowns", "SELECT count(*) FROM takedowns WHERE project = $1"),
     ("marketplace_links", "SELECT count(*) FROM marketplace_links WHERE project = $1"),
     ("api_tokens", "SELECT count(*) FROM api_tokens WHERE agent_project = $1"),
@@ -136,7 +150,7 @@ const TABLES: &[&str] = &[
     "share_links",
     "app_key_rotations",
     "app_key_given",
-    "abuse_reports",
+    "named_accounts",
     "takedowns",
     "marketplace_links",
     "api_tokens",
@@ -150,23 +164,102 @@ fn deleting_a_project_takes_every_row_kept_for_it_and_nothing_of_another() {
         project(&stores, "prj_blog", "blog").await;
         fill(&stores, "prj_shop", "shop").await;
         fill(&stores, "prj_blog", "blog").await;
-        let team = TeamId::parse("team_default").unwrap();
-        let gone = stores.delete_project(&team, &ProjectSlug::parse("shop").unwrap()).await.unwrap();
-        assert_eq!(gone.expect("shop was there").domains, vec!["shop.example.com".to_owned()]);
+        let gone = stores.delete_project(&team(), &named("shop"), NOW).await.unwrap();
+        assert_eq!(gone, Deletion::Gone { domains: vec!["shop.example.com".to_owned()] });
         for table in TABLES {
             assert_eq!(kept(&stores, table, "prj_shop", "shop").await, 0, "{table} still keeps rows of shop");
             assert_eq!(kept(&stores, table, "prj_blog", "blog").await, 1, "{table} lost rows of blog");
         }
-        assert!(stores.by_id(&weft_domain::ProjectId::parse("prj_shop").unwrap()).await.unwrap().is_none());
-        assert!(stores.by_id(&weft_domain::ProjectId::parse("prj_blog").unwrap()).await.unwrap().is_some());
+        assert!(stores.by_id(&ProjectId::parse("prj_shop").unwrap()).await.unwrap().is_none());
+        assert!(stores.by_id(&ProjectId::parse("prj_blog").unwrap()).await.unwrap().is_some());
         // Deleting it again, or another team's, finds nothing.
-        assert!(stores.delete_project(&team, &ProjectSlug::parse("shop").unwrap()).await.unwrap().is_none());
+        assert_eq!(stores.delete_project(&team(), &named("shop"), NOW).await.unwrap(), Deletion::NoProject);
         let other = TeamId::parse("team_other").unwrap();
-        assert!(stores.delete_project(&other, &ProjectSlug::parse("blog").unwrap()).await.unwrap().is_none());
+        assert_eq!(stores.delete_project(&other, &named("blog"), NOW).await.unwrap(), Deletion::NoProject);
     });
 }
 
-/// Every table with a column naming a project is one deletion clears: a new such table fails here until it is.
+/// An archive in the team's bucket is found by its upload's record alone, so that outlives the project until the sweep has
+/// removed both.
+#[test]
+fn keeps_the_record_of_a_folder_sent_to_the_teams_bucket_for_the_sweep() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        project(&stores, "prj_shop", "shop").await;
+        sqlx::query(
+            "INSERT INTO uploads (id, team, project, bytes, sha256, place, deployed, created_at) \
+             VALUES ('upl_1', 'team_default', 'prj_shop', 1, 's', 'bucket', 'rev_1', 1)",
+        )
+        .execute(&stores.pool)
+        .await
+        .unwrap();
+        let gone = stores.delete_project(&team(), &named("shop"), NOW).await.unwrap();
+        assert!(matches!(gone, Deletion::Gone { .. }));
+        stores.clear_left_behind(NOW).await.unwrap();
+        let undeployed_for_an_hour = Timestamp::from_millis(2);
+        let left = stores.due(undeployed_for_an_hour, Timestamp::from_millis(0), 10, 10).await.unwrap();
+        assert_eq!(left.iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), ["upl_1"]);
+        assert_eq!(left[0].deployed, None, "due an hour after it was made, not a day");
+    });
+}
+
+/// A deploy, a variable or a domain asked for just before the deletion is written just after it: nothing refuses the
+/// row, so the pass finds it. Each table is filled again, as if every request under way wrote one.
+#[test]
+fn what_is_written_for_a_project_as_it_goes_is_deleted_by_the_next_pass() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        project(&stores, "prj_shop", "shop").await;
+        project(&stores, "prj_blog", "blog").await;
+        fill(&stores, "prj_blog", "blog").await;
+        stores.delete_project(&team(), &named("shop"), NOW).await.unwrap();
+        fill(&stores, "prj_shop", "shop").await;
+        stores.clear_left_behind(Timestamp::from_millis(NOW.as_millis() + 1000)).await.unwrap();
+        for table in TABLES {
+            assert_eq!(kept(&stores, table, "prj_shop", "shop").await, 0, "{table} still keeps rows of shop");
+            assert_eq!(kept(&stores, table, "prj_blog", "blog").await, 1, "{table} lost rows of blog");
+        }
+        // A new project of the name has agent tokens of its own, which no later pass takes for the old one's.
+        project(&stores, "prj_shop2", "shop").await;
+        fill(&stores, "prj_shop2", "shop").await;
+        stores.clear_left_behind(NOW).await.unwrap();
+        assert_eq!(kept(&stores, "api_tokens", "prj_shop2", "shop").await, 1);
+    });
+}
+
+/// Deleting a project is no way out of a takedown: made again under its name, it would be live in a minute, with
+/// nothing against it.
+#[test]
+fn a_project_taken_down_is_deleted_only_once_it_is_put_back_and_its_reports_stay() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        project(&stores, "prj_shop", "shop").await;
+        fill(&stores, "prj_shop", "shop").await;
+        let shop = ProjectId::parse("prj_shop").unwrap();
+        let reason = "Phishing".to_owned();
+        let takedown = Takedown { project: shop.clone(), by: TakenDownBy::Check, reason, at: NOW };
+        stores.take_down(&takedown).await.unwrap();
+        assert_eq!(stores.delete_project(&team(), &named("shop"), NOW).await.unwrap(), Deletion::TakenDown);
+        assert_eq!(stores.taken_down().await.unwrap(), [takedown]);
+        stores.restore(&stores, &shop, &word(2, "put it back")).await.unwrap();
+        sqlx::query("UPDATE abuse_reports SET state = 'open'").execute(&stores.pool).await.unwrap();
+        assert!(matches!(
+            stores.delete_project(&team(), &named("shop"), NOW).await.unwrap(),
+            Deletion::Gone { .. }
+        ));
+        stores.clear_left_behind(NOW).await.unwrap();
+        let reports = stores.open_reports().await.unwrap();
+        assert_eq!(reports.len(), 1, "the operator's record of it stays");
+        assert_eq!(reports[0].deleted_as, Some(named("shop")));
+    });
+}
+
+/// Tables that name a project whose rows are not the team's to delete with it, and whose they are.
+const NOT_THE_TEAMS: &[(&str, &str)] =
+    &[("abuse_reports", "the operator's record of what the app was reported for (decision 0089)")];
+
+/// Every table with a column naming a project is one deletion clears, or is somebody else's: a new such table fails
+/// here until it is.
 #[test]
 fn every_table_that_names_a_project_is_cleared_when_it_is_deleted() {
     run(async {
@@ -182,6 +275,7 @@ fn every_table_that_names_a_project_is_cleared_when_it_is_deleted() {
             .iter()
             .map(|statement| statement.split_whitespace().nth(2).unwrap())
             .chain(["api_tokens"])
+            .chain(NOT_THE_TEAMS.iter().map(|(table, _)| *table))
             .collect();
         for (table,) in named {
             assert!(

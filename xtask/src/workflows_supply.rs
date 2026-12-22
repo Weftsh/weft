@@ -22,7 +22,7 @@ const WRITES: &[(&str, &str, &str)] = &[
     ("release.yml", "publish", "contents"),
     ("release.yml", "publish", "id-token"),
     ("release.yml", "publish", "attestations"),
-    // Re-signs SHA256SUMS and uploads the Apple Silicon CLI onto the Linux release (decision 0216).
+    // Adds the Apple Silicon CLI, with signed sums of its own, to the Linux release (decision 0216).
     ("release.yml", "publish-macos", "contents"),
     ("release.yml", "publish-macos", "id-token"),
     ("release.yml", "publish-macos", "attestations"),

@@ -1,4 +1,6 @@
-//! The crate map in CLAUDE.md, generated from the workspace so it cannot drift from the code.
+//! The crate map in CLAUDE.md, generated from the workspace so it cannot drift from the code: a few words a crate, as
+//! every call of every agent reads it. `cargo xtask map` prints the whole of it, each description and what depends on
+//! what.
 
 use std::path::Path;
 
@@ -10,11 +12,11 @@ const START: &str = "<!-- weft:crates:start -->";
 const END: &str = "<!-- weft:crates:end -->";
 
 pub(crate) fn run(root: &Path, write: bool) -> Result {
-    let table = render(root)?;
     if !write {
-        print!("{table}");
+        print!("{}", whole(root)?);
         return Ok(());
     }
+    let table = short(root)?;
     let path = root.join("CLAUDE.md");
     let current = std::fs::read_to_string(&path)?;
     let updated = replace_block(&current, &table)?;
@@ -28,7 +30,7 @@ pub(crate) fn run(root: &Path, write: bool) -> Result {
 /// An error when the map in CLAUDE.md is not what the workspace says today.
 pub(crate) fn check_fresh(root: &Path) -> Result {
     let current = std::fs::read_to_string(root.join("CLAUDE.md"))?;
-    let expected = replace_block(&current, &render(root)?)?;
+    let expected = replace_block(&current, &short(root)?)?;
     if expected == current {
         Ok(())
     } else {
@@ -36,10 +38,34 @@ pub(crate) fn check_fresh(root: &Path) -> Result {
     }
 }
 
-fn render(root: &Path) -> Result<String> {
-    let architecture = Architecture::load(root)?;
+fn packages(root: &Path) -> Result<Vec<Package>> {
     let mut packages = metadata::workspace_packages(root)?;
     packages.sort_by(|a, b| a.dir.cmp(&b.dir));
+    Ok(packages)
+}
+
+/// A line a crate: where it is, and its description up to where it goes into detail.
+fn short(root: &Path) -> Result<String> {
+    let mut list = String::new();
+    for package in packages(root)? {
+        let description = package.description.as_deref().unwrap_or("(no description in Cargo.toml)");
+        list.push_str(&format!("- `{}`: {}\n", package.dir, head(description)));
+    }
+    list.push_str(
+        "\nWritten by `cargo xtask map --write`; `cargo xtask map | grep <crate>` says more of one.\n",
+    );
+    Ok(list)
+}
+
+/// A description up to its first detail: what comes before a colon, a semicolon, a bracket or a comma.
+fn head(description: &str) -> &str {
+    let end = [" (", ": ", "; ", ", ", ". "].iter().filter_map(|mark| description.find(mark)).min();
+    end.and_then(|end| description.get(..end)).unwrap_or(description)
+}
+
+fn whole(root: &Path) -> Result<String> {
+    let architecture = Architecture::load(root)?;
+    let packages = packages(root)?;
     let mut table = String::from("| Crate | Layer | What it is | Depends on |\n| --- | --- | --- | --- |\n");
     for package in &packages {
         table.push_str(&row(
@@ -48,9 +74,6 @@ fn render(root: &Path) -> Result<String> {
             &packages,
         ));
     }
-    table.push_str(
-        "\nGenerated from `cargo metadata` and `architecture.json` by `cargo xtask map --write`; a crate's line is the `description` in its `Cargo.toml`.\n",
-    );
     Ok(table)
 }
 
@@ -76,4 +99,24 @@ fn replace_block(text: &str, table: &str) -> Result<String> {
         return Err("CLAUDE.md: crate map markers are out of order".into());
     }
     Ok(format!("{before}\n{table}{after}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_what_a_crate_is_and_leaves_what_it_does_to_the_whole_map() {
+        for (description, short) in [
+            (
+                "The agent on each customer server: dials out to the control plane, claims",
+                "The agent on each customer server",
+            ),
+            ("CertificateAuthority over ACME (instant-acme): certificates", "CertificateAuthority over ACME"),
+            ("ConfigSource for vercel.json, honoured key by key", "ConfigSource for vercel.json"),
+            ("The gate runner", "The gate runner"),
+        ] {
+            assert_eq!(head(description), short);
+        }
+    }
 }

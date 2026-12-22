@@ -10,6 +10,12 @@
 (*                                                                         *)
 (* Naive = TRUE: the control plane accepts a report from any agent that    *)
 (* was working on the job, without checking it still holds a live lease.   *)
+(*                                                                         *)
+(* An agent whose report was taken may never hear so, and sends it again.  *)
+(* A finished job takes such a retry, applying what it says again, from    *)
+(* the agent it ended under alone. AnyOnceFinished = TRUE: from any agent  *)
+(* that was working on it, as the code did while a finished job did not    *)
+(* say whose it was.                                                       *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -18,7 +24,8 @@ CONSTANTS
     MaxAttempts,
     MaxRenewals,
     LeaseTicks,     \* a lease's length, in ticks
-    Naive
+    Naive,
+    AnyOnceFinished
 
 VARIABLES
     state,      \* "queued", "leased", "succeeded" or "failed"
@@ -28,9 +35,10 @@ VARIABLES
     renewals,   \* renewals in the current attempt
     working,    \* servers that believe they are working on the job
     cut,        \* servers that cannot reach the control plane
-    accepted    \* reports the control plane has accepted
+    accepted,   \* reports the control plane has accepted
+    applied     \* servers whose word on the finished job was applied
 
-vars == <<state, holder, left, attempts, renewals, working, cut, accepted>>
+vars == <<state, holder, left, attempts, renewals, working, cut, accepted, applied>>
 
 None == "none"
 
@@ -46,6 +54,7 @@ Init ==
     /\ working = {}
     /\ cut = {}
     /\ accepted = 0
+    /\ applied = {}
 
 Claim(s) ==
     /\ Claimable
@@ -56,7 +65,7 @@ Claim(s) ==
     /\ attempts' = attempts + 1
     /\ renewals' = 0
     /\ working' = working \cup {s}
-    /\ UNCHANGED <<cut, accepted>>
+    /\ UNCHANGED <<cut, accepted, applied>>
 
 Renew(s) ==
     /\ s \in working
@@ -65,24 +74,30 @@ Renew(s) ==
     /\ renewals < MaxRenewals
     /\ left' = LeaseTicks
     /\ renewals' = renewals + 1
-    /\ UNCHANGED <<state, holder, attempts, working, cut, accepted>>
+    /\ UNCHANGED <<state, holder, attempts, working, cut, accepted, applied>>
 
-\* The agent reports; the control plane accepts only from the live holder (or, naively, from anyone working).
-Finish(s, ok) ==
+Settled == state \in {"succeeded", "failed"}
+
+\* The agent reports; the control plane accepts only from the live holder (or, naively, from anyone working). One that
+\* never hears the answer still believes it is working, and reports again. `holder` stays once the job has ended.
+Finish(s, ok, heard) ==
     /\ s \in working
     /\ s \notin cut
-    /\ working' = working \ {s}
+    /\ working' = IF heard THEN working \ {s} ELSE working
     /\ IF LiveHolder(s) \/ (Naive /\ state # "queued")
        THEN /\ state' = IF ok THEN "succeeded" ELSE "failed"
             /\ accepted' = accepted + 1
-       ELSE UNCHANGED <<state, accepted>>
+            /\ applied' = applied \cup {s}
+       ELSE /\ UNCHANGED <<state, accepted>>
+            /\ applied' = IF Settled /\ ok = (state = "succeeded") /\ (holder = s \/ AnyOnceFinished)
+                          THEN applied \cup {s} ELSE applied
     /\ UNCHANGED <<holder, left, attempts, renewals, cut>>
 
 Tick ==
     /\ state = "leased"
     /\ left > 0
     /\ left' = left - 1
-    /\ UNCHANGED <<state, holder, attempts, renewals, working, cut, accepted>>
+    /\ UNCHANGED <<state, holder, attempts, renewals, working, cut, accepted, applied>>
 
 \* The last attempt's lease ran out: the job fails rather than wait for ever.
 Expire ==
@@ -90,31 +105,30 @@ Expire ==
     /\ left = 0
     /\ attempts >= MaxAttempts
     /\ state' = "failed"
-    /\ UNCHANGED <<holder, left, attempts, renewals, working, cut, accepted>>
+    /\ UNCHANGED <<holder, left, attempts, renewals, working, cut, accepted, applied>>
 
 Crash(s) ==
     /\ s \in working
     /\ working' = working \ {s}
     /\ cut' = cut \ {s}
-    /\ UNCHANGED <<state, holder, left, attempts, renewals, accepted>>
+    /\ UNCHANGED <<state, holder, left, attempts, renewals, accepted, applied>>
 
 LoseNetwork(s) ==
     /\ s \in working \ cut
     /\ cut' = cut \cup {s}
-    /\ UNCHANGED <<state, holder, left, attempts, renewals, working, accepted>>
+    /\ UNCHANGED <<state, holder, left, attempts, renewals, working, accepted, applied>>
 
 Reconnect(s) ==
     /\ s \in cut
     /\ cut' = cut \ {s}
-    /\ UNCHANGED <<state, holder, left, attempts, renewals, working, accepted>>
+    /\ UNCHANGED <<state, holder, left, attempts, renewals, working, accepted, applied>>
 
-Settled == state \in {"succeeded", "failed"}
 \* Nothing left to happen: a place to rest, not a deadlock.
 Rest == Settled /\ working = {} /\ UNCHANGED vars
 
 Next ==
     \/ \E s \in Servers : Claim(s) \/ Renew(s) \/ Crash(s) \/ LoseNetwork(s) \/ Reconnect(s)
-    \/ \E s \in Servers, ok \in BOOLEAN : Finish(s, ok)
+    \/ \E s \in Servers, ok, heard \in BOOLEAN : Finish(s, ok, heard)
     \/ Tick \/ Expire \/ Rest
 
 Spec ==
@@ -136,6 +150,7 @@ TypeOK ==
     /\ renewals \in 0..MaxRenewals
     /\ working \subseteq Servers
     /\ cut \subseteq working
+    /\ applied \subseteq Servers
 
 \* The job is never tried more often than allowed.
 AttemptsWithinLimit == attempts <= MaxAttempts
@@ -143,11 +158,15 @@ AttemptsWithinLimit == attempts <= MaxAttempts
 \* A job's outcome is accepted once: a server that lost its lease cannot report over its successor.
 AcceptedOnce == accepted <= 1
 
+\* What is known of a finished job is one server's word: what it runs on, its warnings, the commit it built.
+OneServersWord == Cardinality(applied) <= 1
+
 \* Never two servers at work on the job at once: what a run needs (decision 0083), which allows one attempt. A build,
 \* tried again when its server goes quiet, does not hold it: the quiet server may still be at work.
 NeverRunTwice == Cardinality(working) <= 1
 
-\* A finished job stays finished.
+\* A finished job stays finished, whatever the agents do. The control plane alone puts back one that succeeded, when what
+\* it built never reached it (Lease::again; Deploys.tla).
 FinishedStays == [][Settled => UNCHANGED state]_vars
 
 \* Every job ends: succeeded, or failed after its attempts ran out.

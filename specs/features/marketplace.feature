@@ -1,8 +1,7 @@
 Feature: Marketplace catalog, Self-Hosted Neon, and BYO-S3 backup
-  A team browses curated marketplace templates. Self-Hosted Neon is Coming soon until Phase 2 wires the
-  agent runtime and live BYO-S3 backup; Phase 1 ships the catalog, schema, API/CLI/MCP/SDK/dashboard, and
-  BYO-S3 backup config contracts (decision 0214). Coming Soon templates cannot be provisioned. Weft is
-  open-code / source-available under FSL-1.1-ALv2.
+  A team browses curated marketplace templates. Everything in the catalog, Self-Hosted Neon too, is Coming soon until a
+  server can run it, and cannot be provisioned before (decision 0214). Weft is open-code / source-available under
+  FSL-1.1-ALv2.
 
   Background:
     Given the control plane is running

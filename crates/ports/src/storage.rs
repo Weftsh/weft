@@ -37,6 +37,13 @@ pub trait StorageStore: Send + Sync {
 pub trait Buckets: Send + Sync {
     type Store: BlobStore + Send + Sync + 'static;
 
-    /// `Err` says why the place cannot be addressed at all.
-    fn open(&self, place: &BucketPlace, access_key: &str, secret: &str) -> Result<Self::Store, String>;
+    /// `Err` says why the place cannot be addressed at all. `team` is whose bucket it is: calls to a place a team named
+    /// are counted as that team's, so one that answers nothing holds up no other's.
+    fn open(
+        &self,
+        team: &TeamId,
+        place: &BucketPlace,
+        access_key: &str,
+        secret: &str,
+    ) -> Result<Self::Store, String>;
 }

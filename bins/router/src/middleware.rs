@@ -12,6 +12,7 @@
 
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
+use weft_domain::CanonicalPath;
 
 use crate::admitted::Admitted;
 use crate::names::{
@@ -41,7 +42,8 @@ pub(crate) enum Said {
 }
 
 /// Calls `function` with `request` as the visitor sent it, but with no body, which stays for where the request
-/// goes next; the request's headers are changed as the middleware asks.
+/// goes next, and with its path in the one spelling the build's routes and files are read by (`CanonicalPath`): what
+/// it guards is what the router then serves. The request's headers are changed as the middleware asks.
 pub(crate) async fn call(target: &Target<'_>, function: &str, request: &mut Admitted) -> Said {
     let Ok(name) = HeaderValue::try_from(function) else {
         return Said::Answered(text(
@@ -51,7 +53,7 @@ pub(crate) async fn call(target: &Target<'_>, function: &str, request: &mut Admi
     };
     let uri = request.uri().clone();
     let asked = request.head().request(request.method().clone(), uri.clone()).calling(name);
-    let answer = target.to_app(uri.path(), uri.query(), asked).await;
+    let answer = target.to_app(CanonicalPath::of(uri.path()).as_str(), uri.query(), asked).await;
     let headers = answer.headers();
     let rewrite = headers.get(MIDDLEWARE_REWRITE).and_then(|v| v.to_str().ok()).map(str::to_owned);
     if rewrite.is_none() && headers.get(MIDDLEWARE_NEXT).is_none() {
@@ -87,6 +89,7 @@ fn without_its_own(mut answer: Response) -> Response {
 
 /// The path and query `to` names, when it is a path or a URL on `host`.
 fn on_this_site(to: &str, host: &str) -> Option<String> {
+    // nosemgrep: path-checked-by-hand -- the app's own word for one of its paths, never a browser's `Location`.
     if to.starts_with('/') && !to.starts_with("//") {
         return Some(to.to_owned());
     }

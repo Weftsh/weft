@@ -4,22 +4,13 @@
 // events it receives and whether it is on. The signing secret is shown once, when an endpoint is added and when
 // its secret is rotated, and never in the list.
 
-import { call, type WebhookCreated, type WebhookDeliveryView, type WebhookView } from "@weft/sdk";
+import { WEBHOOK_EVENTS, call, type WebhookCreated, type WebhookDeliveryView, type WebhookView } from "@weft/sdk";
 import { Badge, Button, Card, CheckboxField, Command, Confirm, Notice, TextField, Words, type Tone } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { Reveal } from "./reveal.tsx";
 import { asApiError, useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
-
-const EVENTS = [
-  "deploy.started",
-  "deploy.succeeded",
-  "deploy.failed",
-  "server.offline",
-  "server.hygiene_alert",
-  "backup.completed",
-] as const;
 
 function deliveryTone(status: string): Tone {
   if (status === "succeeded") return "good";
@@ -85,7 +76,7 @@ function AddEndpoint({ onCreated }: { onCreated: (made: WebhookCreated) => void 
       <fieldset className="grid gap-2">
         <legend className="text-sm font-medium">Events</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-2">
-          {EVENTS.map((name) => (
+          {WEBHOOK_EVENTS.map((name) => (
             <CheckboxField key={name} name="events" value={name} label={name} />
           ))}
         </div>

@@ -35,13 +35,14 @@ CONSTANTS
     Unordered,  \* TRUE: the router sends a wake before its freeze is answered
     Unfenced,   \* TRUE: the agent acts on commands of a router boot that is gone
     MaxAgentBoots, \* how many times the agent may start (1: it never restarts)
-    Deaf        \* TRUE: the router takes `unheard` as `stale`, and never says hello again
+    Deaf,       \* TRUE: the router takes `unheard` as `stale`, and never says hello again
+    Leaky       \* TRUE: a request whose visitor leaves while it is held stays counted as held
 
 VARIABLES
     mode,      \* the router's view of the app: "starting", "open", "frozen" or "waking"
     busy,      \* the router has a command out that is not answered yet
     boot,      \* the router's current boot
-    req,       \* req[r]: "new", "held", "forwarded", "inapp", "served" or "retry"
+    req,       \* req[r]: "new", "held", "forwarded", "inapp", "served", "retry" or "gone"
     pending,   \* commands sent and not yet taken by the agent: <<kind, boot>>
     heard,     \* the newest boot the agent has answered a hello from since it started; 0: none
     frozen,    \* the agent's record, on disk, that the app is frozen
@@ -77,7 +78,7 @@ TypeOK ==
     /\ mode \in Modes
     /\ busy \in BOOLEAN
     /\ boot \in 1..MaxBoots
-    /\ req \in [Requests -> {"new", "held", "forwarded", "inapp", "served", "retry"}]
+    /\ req \in [Requests -> {"new", "held", "forwarded", "inapp", "served", "retry", "gone"}]
     /\ pending \subseteq (Kinds \X (1..MaxBoots))
     /\ heard \in 0..MaxBoots
     /\ frozen \in BOOLEAN
@@ -99,6 +100,9 @@ Init ==
 
 InFlight == {r \in Requests : req[r] \in {"forwarded", "inapp"}}
 Held == {r \in Requests : req[r] = "held"}
+
+\* The requests the router counts as held, which is what it decides by.
+Counted == Held \cup {r \in Requests : Leaky /\ req[r] = "gone"}
 
 \* Held requests go to the app once it is open.
 Release(open) == [r \in Requests |-> IF req[r] = "held" /\ open THEN "forwarded" ELSE req[r]]
@@ -133,6 +137,12 @@ GiveUp(r) ==
     /\ req' = [req EXCEPT ![r] = "retry"]
     /\ UNCHANGED <<mode, busy, boot, pending, heard, frozen, proc, again, agentBoot>>
 
+\* The visitor of a held request leaves (a tab closed while the app wakes), and the request with them.
+Leave(r) ==
+    /\ req[r] = "held"
+    /\ req' = [req EXCEPT ![r] = "gone"]
+    /\ UNCHANGED <<mode, busy, boot, pending, heard, frozen, proc, again, agentBoot>>
+
 (***************************************************************************)
 (* The router's commands                                                    *)
 (***************************************************************************)
@@ -143,7 +153,7 @@ Freeze ==
     /\ mode = "open"
     /\ ~busy
     /\ InFlight = {}
-    /\ Held = {}
+    /\ Counted = {}
     /\ GoMode("Idle", "frozen")
     /\ busy' = TRUE
     /\ pending' = pending \cup {<<"freeze", boot>>}
@@ -279,7 +289,7 @@ IdleTimer ==
     /\ UNCHANGED <<mode, busy, boot, req, pending, heard, again, agentBoot>>
 
 Next ==
-    \/ \E r \in Requests : Arrive(r) \/ Accept(r) \/ Finish(r) \/ GiveUp(r)
+    \/ \E r \in Requests : Arrive(r) \/ Accept(r) \/ Finish(r) \/ GiveUp(r) \/ Leave(r)
     \/ Freeze \/ Wake \/ Restart
     \/ \E b \in 1..MaxBoots : AgentHello(b) \/ AgentFreeze(b) \/ AgentWake(b)
     \/ AgentRestart \/ Reconcile \/ IdleTimer
@@ -303,8 +313,12 @@ NoneDropped == \A r \in Requests : req[r] \in {"forwarded", "inapp"} => proc = "
 \* A frozen app stays stopped until it is woken: freezing frees its memory.
 FrozenStaysDown == frozen => proc = "down"
 
-\* Every held request is served or gets a retryable error.
-HeldAnswered == \A r \in Requests : req[r] = "held" ~> req[r] \in {"served", "retry"}
+\* An open app with no request held or in flight may be frozen, whatever became of the requests before: one counted for
+\* ever keeps the app's memory for as long as the router runs.
+IdleMayFreeze == (~Naive /\ mode = "open" /\ ~busy /\ InFlight = {} /\ Held = {}) => ENABLED Freeze
+
+\* Every held request is served or gets a retryable error, unless its visitor leaves first.
+HeldAnswered == \A r \in Requests : req[r] = "held" ~> req[r] \in {"served", "retry", "gone"}
 
 \* A command the router sends an agent that has restarted is carried out in the end: the agent comes to hear
 \* the router again, rather than refusing everything it asks until the router restarts.

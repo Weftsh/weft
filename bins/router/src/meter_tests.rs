@@ -252,3 +252,56 @@ fn never_forgets_a_minute_it_has_not_kept_however_late_its_report_reads_the_cloc
     meter.keep_ended(dir.path(), later).unwrap();
     assert_eq!(read(&meter), 4, "read from its file");
 }
+
+/// Each of a project's requests in its files, by the minute they were counted in.
+fn in_files(dir: &Path, project: &str) -> Vec<(u64, u64)> {
+    let project = weft_domain::ProjectId::parse(project).unwrap();
+    let kept = crate::kept_metrics::read(dir, &project, 0);
+    kept.iter().map(|m| ((m.minute - TWO) / MINUTE_MS, m.all.totals.requests)).collect()
+}
+
+/// What was handed over to be written was marked kept before it was: one folder that took no file, or a disk full for
+/// a moment, lost that minute of every project after it.
+#[test]
+fn a_minute_that_cannot_be_written_is_written_later_and_keeps_no_other_projects_from_its_file() {
+    let dir = weft_testkit::TempDir::new("metrics-unwritten");
+    let meter = Meter::after(Vec::new());
+    for app in ["prj_a/rev_1", "prj_b/rev_2"] {
+        meter.answered(app, &home(), TWO, 200, 10);
+        meter.answered(app, &home(), TWO + MINUTE_MS, 200, 10);
+    }
+    let day = TWO - TWO % (24 * 60 * MINUTE_MS);
+    let in_the_way = dir.path().join(format!("metrics/prj_a/{day}.jsonl"));
+    std::fs::create_dir_all(&in_the_way).unwrap();
+    let why = meter.keep_ended(dir.path(), TWO + 2 * MINUTE_MS).unwrap_err();
+    assert!(why.to_string().contains("prj_a"), "{why}");
+    assert_eq!(in_files(dir.path(), "prj_b"), [(0, 1)], "another project's minute has its own file");
+    let project = weft_domain::ProjectId::parse("prj_a").unwrap();
+    assert_eq!(meter.read_kept(dir.path(), &project, 0).len(), 2, "read from memory until it is written");
+
+    std::fs::remove_dir(&in_the_way).unwrap();
+    meter.keep_ended(dir.path(), TWO + 2 * MINUTE_MS + 1_000).unwrap();
+    assert!(in_files(dir.path(), "prj_a").is_empty(), "tried once a minute, not once a second");
+    meter.keep_ended(dir.path(), TWO + 3 * MINUTE_MS).unwrap();
+    assert_eq!(in_files(dir.path(), "prj_a"), [(0, 1), (1, 1)], "each once");
+    assert_eq!(in_files(dir.path(), "prj_b"), [(0, 1), (1, 1)]);
+}
+
+/// Holding on to what the disk does not take is held to a quarter of an hour: the router's memory is not the disk.
+#[test]
+fn lets_go_of_the_oldest_minutes_of_a_disk_that_takes_nothing() {
+    let dir = weft_testkit::TempDir::new("metrics-full");
+    std::fs::write(dir.path().join("metrics"), "in the way").unwrap();
+    let meter = Meter::after(Vec::new());
+    for minute in 0..20 {
+        let now = TWO + minute * MINUTE_MS;
+        meter.answered("prj_a/rev_1", &home(), now, 200, 10);
+        let kept = meter.keep_ended(dir.path(), now);
+        assert_eq!(kept.is_err(), minute >= 2, "{kept:?}");
+        assert_eq!(kept.is_err_and(|why| why.to_string().contains("are lost")), minute >= 15);
+    }
+    std::fs::remove_file(dir.path().join("metrics")).unwrap();
+    meter.keep_all(dir.path(), TWO + 20 * MINUTE_MS).unwrap();
+    let minutes: Vec<u64> = in_files(dir.path(), "prj_a").iter().map(|(minute, _)| *minute).collect();
+    assert_eq!(minutes, (5..20).collect::<Vec<u64>>(), "the last quarter of an hour");
+}

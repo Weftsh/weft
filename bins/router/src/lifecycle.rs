@@ -135,6 +135,23 @@ impl std::fmt::Debug for Lifecycle {
     }
 }
 
+/// A request held for an app that is not open yet: while one is, the app is not frozen. It counts until dropped, as
+/// a visitor who leaves while the app wakes takes the request with them, wherever it waits.
+struct Holding {
+    lifecycle: Arc<Lifecycle>,
+    key: String,
+    /// How many of the app's wakes had failed when it came: one more, and its own has.
+    failures: u64,
+}
+
+impl Drop for Holding {
+    fn drop(&mut self) {
+        if let Some(app) = self.lifecycle.lock().apps.get_mut(&self.key) {
+            app.held = app.held.saturating_sub(1);
+        }
+    }
+}
+
 /// A request in flight to an app: while one is, the app is not frozen.
 pub(crate) struct InFlight {
     lifecycle: Arc<Lifecycle>,
@@ -197,6 +214,11 @@ impl Lifecycle {
             .collect()
     }
 
+    /// Lets go of the apps not among `revisions`, but for any in use or with a freeze or wake on its way.
+    pub(crate) fn keep_only(&self, revisions: &crate::rounds::Revisions) {
+        self.lock().apps.retain(|key, a| a.busy || a.in_flight > 0 || a.held > 0 || revisions.keep(key));
+    }
+
     /// Says hello until the agent answers, then opens what is not frozen.
     pub async fn hello(&self) {
         loop {
@@ -250,7 +272,9 @@ impl Lifecycle {
         wait: Duration,
     ) -> Admission {
         let deadline = tokio::time::Instant::now() + wait;
-        let mut seen_failures = None;
+        // Dropped once `apps` is let go of, which its drop takes: an app opening has the request in flight before it is
+        // no longer held, and never neither.
+        let mut holding: Option<Holding> = None;
         loop {
             let changed = self.changed.notified();
             tokio::pin!(changed);
@@ -259,15 +283,12 @@ impl Lifecycle {
                 let mut apps = self.lock();
                 let app = apps.app(key, clock.now());
                 app.last_request = clock.now();
-                let holding = seen_failures.is_some();
                 if app.mode == AppMode::Open {
                     app.in_flight += 1;
-                    app.held = app.held.saturating_sub(usize::from(holding));
                     let (lifecycle, key, clock) = (Arc::clone(self), key.to_owned(), Arc::clone(clock));
                     return Admission::Go(InFlight { lifecycle, key, clock, visit: true });
                 }
-                if seen_failures.is_some_and(|seen| app.failures > seen) {
-                    app.held = app.held.saturating_sub(1);
+                if holding.as_ref().is_some_and(|held| app.failures > held.failures) {
                     return Admission::Failed(app.failure.clone());
                 }
                 if app.mode == AppMode::Frozen && !app.busy {
@@ -275,15 +296,13 @@ impl Lifecycle {
                     app.busy = true;
                     tokio::spawn(Arc::clone(self).wake(key.to_owned()));
                 }
-                if !holding {
+                if holding.is_none() {
                     app.held += 1;
-                    seen_failures = Some(app.failures);
+                    let failures = app.failures;
+                    holding = Some(Holding { lifecycle: Arc::clone(self), key: key.to_owned(), failures });
                 }
             }
             if tokio::time::timeout_at(deadline, changed).await.is_err() {
-                if let Some(app) = self.lock().apps.get_mut(key) {
-                    app.held = app.held.saturating_sub(1);
-                }
                 return Admission::StillWaking;
             }
         }

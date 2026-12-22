@@ -41,7 +41,7 @@ fn build_lines(build: &weft_domain::ProjectBuild) -> String {
         ("node", BuildSetting::Node),
     ]
     .into_iter()
-    .map(|(label, setting)| format!("\n  {label:<8}{}", build.get(setting).unwrap_or(THEIRS)))
+    .map(|(label, setting)| format!("\n  {label:<7} {}", build.get(setting).unwrap_or(THEIRS)))
     .collect()
 }
 

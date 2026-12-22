@@ -1,0 +1,8 @@
+id: servers-asked-in-turn
+valid:
+  - 'async fn f() { let asks = turns.into_iter().map(|server| async move { (server, ask_router(probe, server).await) }); together(MOST_ASKED, asks).await }'
+  - 'async fn f() { for (server, answered) in ask_routers(self.probe, holding).await { act(server, answered).await?; } }'
+  - 'async fn f() { let found = probe.check(&url).await; }'
+invalid:
+  - 'async fn f() { for server in quiet { let holds = held(server); if holds && let Err(unanswered) = ask_router(self.probe, server).await { passed.push(self.fail_over(server, &fleet, now, &unanswered).await?); } } }'
+  - 'async fn f() { for url in urls { found.push(self.probe.check(&url).await); } }'

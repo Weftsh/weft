@@ -25,7 +25,7 @@ pub(crate) const CHECKOUT: Operation = Operation {
     mcp_tool: "start_checkout",
     effect: Effect::ADDS.outside(),
     summary: "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, \
-              prorated. Asked again, the same link",
+              prorated. Asked again, the same link; with a promotion code, a new one, and the link before closes",
     inputs: &[Input {
         name: "promo_code",
         summary: "Optional Stripe promotion code; only a 100% off forever code skips collecting a card",

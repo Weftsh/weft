@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use weft_domain::{EnvError, EnvName, EnvTarget, ProjectId, Timestamp, check_env_value};
+use weft_domain::{EnvError, EnvName, EnvTarget, ProjectId, ServiceId, Timestamp, check_env_value};
 use weft_ports::{Clock, EnvStore, EnvStoreError, Sealer, StoredEnv};
 
 use crate::env_edit::Opened;
@@ -97,7 +97,7 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
         Ok(EnvSet { name, targets, replaced, write_only })
     }
 
-    /// Seals a value and keeps it for the environment it is for, and no other: the one way a value is written.
+    /// Keeps a value for the environment it is for, and no other, as the team's own.
     pub(crate) async fn keep(
         &self,
         project: &ProjectId,
@@ -105,14 +105,27 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
         opened: &Opened,
         write_only: bool,
     ) -> Result<(), EnvVarError> {
-        let stored = StoredEnv {
+        Ok(self.store.set(project, self.sealed(project, name, opened, write_only, None)).await?)
+    }
+
+    /// A value sealed to its project and name, for the environment it is for: the one way one is made to be kept.
+    /// `service` is the marketplace service that writes it, none for the team.
+    pub(crate) fn sealed(
+        &self,
+        project: &ProjectId,
+        name: &EnvName,
+        opened: &Opened,
+        write_only: bool,
+        service: Option<&ServiceId>,
+    ) -> StoredEnv {
+        StoredEnv {
             name: name.clone(),
             target: opened.target(),
             sealed: self.sealer.seal(opened.value(), &context(project, name)),
             write_only,
+            service: service.cloned(),
             updated_at: self.clock.now(),
-        };
-        Ok(self.store.set(project, stored).await?)
+        }
     }
 
     /// Opens a value `project` has, for the environment it is for.
@@ -125,16 +138,6 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
     /// Removes `name` from every environment; whether it was set.
     pub async fn unset(&self, project: &ProjectId, name: &str) -> Result<bool, EnvVarError> {
         Ok(self.store.unset(project, &EnvName::parse(name)?).await?)
-    }
-
-    /// Removes `name` from one environment only; whether that environment had it.
-    pub async fn unset_target(
-        &self,
-        project: &ProjectId,
-        name: &str,
-        target: EnvTarget,
-    ) -> Result<bool, EnvVarError> {
-        Ok(self.store.unset_target(project, &EnvName::parse(name)?, target).await?)
     }
 
     /// Whether `unset` would remove anything, refused for whatever `unset` would be, and nothing removed.

@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
+use std::task::Poll;
 use std::time::Duration;
 
 use weft_adapter_fakes::{
@@ -19,11 +20,20 @@ use crate::moving::Moving;
 struct Routers {
     answering: Mutex<BTreeSet<String>>,
     asked: Mutex<Vec<String>>,
+    /// How many must be asked before any answers or gives up: all of them, where they are asked side by side.
+    together: Mutex<usize>,
 }
 
 impl UptimeProbe for Routers {
     async fn check(&self, url: &str) -> Found {
         self.asked.lock().unwrap().push(url.to_owned());
+        let (mut polls, together) = (0, *self.together.lock().unwrap());
+        std::future::poll_fn(|_| {
+            polls += 1;
+            assert!(polls < 1_000, "each router is asked only once the one before it is given up on");
+            if self.asked.lock().unwrap().len() < together { Poll::Pending } else { Poll::Ready(()) }
+        })
+        .await;
         if self.answering.lock().unwrap().contains(url) {
             Found::Answered { status: 404, took_ms: 4 }
         } else {
@@ -89,7 +99,7 @@ impl World {
     }
 
     fn pass(&self) -> Vec<FailedOver> {
-        block_on(self.failing_over().pass()).unwrap()
+        block_on(self.failing_over().pass(core::future::ready)).unwrap()
     }
 
     /// One of the team's servers with 1 GB, reached at `address` when it has one, calling in now.
@@ -384,3 +394,6 @@ mod spreads;
 
 #[path = "failover_told_tests.rs"]
 mod told;
+
+#[path = "failover_together_tests.rs"]
+mod together;

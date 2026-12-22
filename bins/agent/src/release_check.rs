@@ -2,13 +2,12 @@
 //! over its bytes), and the archive for this server's kind must have the SHA-256 that `SHA256SUMS` lists for it; only
 //! then is anything unpacked, and only `weft-agent` and `weft-router`, wherever an archive says to put them.
 
-use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use flate2::read::GzDecoder;
 use weft_adapter_crypto::{Ed25519Check, sha256_hex};
-use weft_ports::SignatureCheck;
+use weft_ports::{SignatureCheck, read_at_most};
 
 /// The most any file of a release may be: an agent and a router, with room to grow.
 const MOST_BYTES: u64 = 256 * 1024 * 1024;
@@ -55,11 +54,9 @@ pub fn listed(sums: &[u8], name: &str) -> Option<String> {
 /// A file of a release: from a folder on this server (`file://`) or over HTTP(S), up to `MOST_BYTES`. What arrives
 /// is checked against Weft's signature before anything uses it, so where it comes from need not be trusted.
 fn fetch(url: &str) -> Result<Vec<u8>, String> {
-    let bytes = if let Some(path) = url.strip_prefix("file://") {
+    if let Some(path) = url.strip_prefix("file://") {
         let file = std::fs::File::open(path).map_err(|e| format!("cannot read {url}: {e}"))?;
-        let mut bytes = Vec::new();
-        file.take(MOST_BYTES + 1).read_to_end(&mut bytes).map_err(|e| format!("cannot read {url}: {e}"))?;
-        bytes
+        read_at_most(file, MOST_BYTES).map_err(|e| format!("cannot read {url}: {e}"))
     } else if url.starts_with("https://") || url.starts_with("http://") {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
@@ -70,15 +67,11 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
         if response.status() != 200 {
             return Err(format!("{url} answered {}", response.status()));
         }
-        let body = response.body_mut().with_config().limit(MOST_BYTES + 1).read_to_vec();
-        body.map_err(|e| format!("cannot fetch {url}: {e}"))?
+        read_at_most(response.body_mut().as_reader(), MOST_BYTES)
+            .map_err(|e| format!("cannot fetch {url}: {e}"))
     } else {
-        return Err(format!("releases come from file://, https:// or http:// addresses, not {url}"));
-    };
-    if bytes.len() as u64 > MOST_BYTES {
-        return Err(format!("{url} is larger than any release"));
+        Err(format!("releases come from file://, https:// or http:// addresses, not {url}"))
     }
-    Ok(bytes)
 }
 
 /// Unpacks the agent and the router from `archive` into `into`, a new folder, each executable; an archive without

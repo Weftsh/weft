@@ -1,10 +1,10 @@
 //! The audit trail (decisions 0029 and 0190): every change, by whom, as the operation and the path it named; a dry
-//! run of one, written down as not done; a read that hands out a secret; and a request refused, with why, written
-//! down as refused once a minute for each caller and operation, and for a caller at most `REFUSALS_EACH` of them, then
-//! a word that there were more, so a script that loops cannot bury the log. Never a body, so never a variable's value.
-//! A trail that cannot be written is logged: the request itself stands.
+//! run of one, or a removal of what was not there, written down as not done; a read that hands out a secret; and a
+//! request refused, with why, written down as refused once a minute for each caller and operation, and for a caller at
+//! most `REFUSALS_EACH` of them, then a word that there were more, so a script that loops cannot bury the log. Never a
+//! body, so never a variable's value. A trail that cannot be written is logged: the request itself stands.
 
-use weft_domain::{Activity, Caller, RateLimit, TeamId, Through};
+use weft_domain::{Activity, Caller, GitHubLogin, RateLimit, TeamId, Through};
 use weft_ports::ActivityStore;
 
 use crate::state::{AppState, Stores};
@@ -21,8 +21,9 @@ pub(crate) struct AlsoNamed(pub(crate) String);
 
 /// What a request did, as the audit trail writes it.
 pub(crate) enum Done {
-    /// A change, or a dry run of one, and the projects it named beside its path's.
-    Change { dry_run: bool, also: String },
+    /// A change, or why it was `not` one (a dry run, a removal of what was not there), and the projects it named beside its
+    /// path's.
+    Change { not: Option<&'static str>, also: String },
     /// A read that handed out a secret (`weft_contracts::secrets`): every other read reveals nothing a member cannot
     /// see, and is not written down.
     SecretRead,
@@ -52,10 +53,8 @@ const MORE_REFUSED: &str = "asked for more (refused)";
 pub(crate) async fn write<S: Stores>(state: &AppState<S>, asked: &Asked<'_>, done: Done) {
     let Asked { team, caller, through, operation, path } = asked;
     let (what, why, done) = match done {
-        Done::Change { dry_run: true, also } => {
-            (format!("{operation} {path} (dry run, not done)"), also, false)
-        }
-        Done::Change { dry_run: false, also } => (format!("{operation} {path}"), also, true),
+        Done::Change { not: Some(why), also } => (format!("{operation} {path} ({why})"), also, false),
+        Done::Change { not: None, also } => (format!("{operation} {path}"), also, true),
         Done::SecretRead => (format!("{operation} {path}"), String::new(), true),
         Done::Refused(why) => {
             let key = format!("{team}\n{}", caller.identity());
@@ -80,7 +79,25 @@ pub(crate) async fn write<S: Stores>(state: &AppState<S>, asked: &Asked<'_>, don
         Some(through) => format!("{}, through {through}", caller.named()),
         None => caller.named(),
     };
-    let entry = Activity { team: (*team).clone(), at: state.clock.now(), by, what, why, done };
+    record(state, Activity { team: (*team).clone(), at: state.clock.now(), by, what, why, done }).await;
+}
+
+/// Writes down what `login` did on a page of this control plane's rather than by an operation of the contract, which no
+/// layer sees: a token made for them, a team joined, an installation of the GitHub App connected. `what` follows their
+/// name, as in "octocat joined the team", and holds no secret.
+pub(crate) async fn on_a_page<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    login: &GitHubLogin,
+    what: String,
+) {
+    let by = Caller::Member(login.clone()).named();
+    let entry =
+        Activity { team: team.clone(), at: state.clock.now(), by, what, why: String::new(), done: true };
+    record(state, entry).await;
+}
+
+async fn record<S: Stores>(state: &AppState<S>, entry: Activity) {
     if let Err(error) = state.activity.record(entry).await {
         eprintln!("audit trail: {error}");
     }

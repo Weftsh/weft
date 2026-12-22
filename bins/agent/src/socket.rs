@@ -11,21 +11,28 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::thread::JoinHandle;
 
 use weft_contracts::{AgentAnswer, AgentCommand};
 
 use crate::apps::Apps;
 use crate::client::Client;
+use crate::lasting::lasting;
 
 /// The longest command line read: an app's key and a boot are short.
 const LONGEST_COMMAND: u64 = 4096;
 
-/// Listens at `path` (replacing a socket an earlier agent left) on a thread of its own.
+/// Listens at `path` (replacing a socket an earlier agent left) on a thread of its own, which has `ended` say so
+/// should it end: no idle app would be frozen, nor a frozen one woken, by an agent that ran on without it.
 /// The listener holds the apps weakly: it blocks in `accept` for as long as the process lives, and must not
 /// keep the apps, and the runtime that stops their processes when dropped, alive after the agent is gone.
-pub(crate) fn listen(apps: &Arc<Apps>, client: Client, path: &Path) -> std::io::Result<JoinHandle<()>> {
+pub(crate) fn listen(
+    apps: &Arc<Apps>,
+    client: Client,
+    path: &Path,
+    ended: impl FnOnce() + Send + 'static,
+) -> std::io::Result<JoinHandle<()>> {
     if path.exists() {
         std::fs::remove_file(path)?;
     }
@@ -37,25 +44,33 @@ pub(crate) fn listen(apps: &Arc<Apps>, client: Client, path: &Path) -> std::io::
     std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
     let boot = Arc::new(RwLock::new(None::<String>));
     let apps = Arc::downgrade(apps);
-    Ok(std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let Some(apps) = apps.upgrade() else { return };
-            let (boot, client) = (Arc::clone(&boot), client.clone());
-            std::thread::spawn(move || serve(&apps, &boot, &client, stream));
+    let held = Weak::clone(&apps);
+    let answer: weft_os::Answer = Arc::new(move |stream| {
+        if let Some(apps) = apps.upgrade() {
+            serve(&apps, &boot, &client, stream);
         }
-    }))
+    });
+    let listen = move || {
+        let refuse = |stream: &UnixStream, reason| say(stream, &AgentAnswer::Failed { reason });
+        weft_os::answer_each(&listener, &|| held.strong_count() > 0, &answer, &refuse);
+    };
+    lasting("weft-socket", listen, ended)
 }
 
-fn serve(apps: &Apps, boot: &RwLock<Option<String>>, client: &Client, mut stream: UnixStream) {
+fn serve(apps: &Apps, boot: &RwLock<Option<String>>, client: &Client, stream: &UnixStream) {
     let mut line = String::new();
-    let read = BufReader::new((&stream).take(LONGEST_COMMAND)).read_line(&mut line);
+    let read = BufReader::new(stream.take(LONGEST_COMMAND)).read_line(&mut line);
     let answer = match read.ok().and_then(|_| serde_json::from_str::<AgentCommand>(&line).ok()) {
         Some(AgentCommand::Publish { name, value }) => said(client.publish_challenge(&name, &value)),
         Some(AgentCommand::TakeBack { name, value }) => said(client.take_back_challenge(&name, &value)),
         Some(command) => carry_out(apps, boot, command),
         None => AgentAnswer::Failed { reason: "not a command".to_owned() },
     };
-    if let Ok(mut text) = serde_json::to_string(&answer) {
+    say(stream, &answer);
+}
+
+fn say(mut stream: &UnixStream, answer: &AgentAnswer) {
+    if let Ok(mut text) = serde_json::to_string(answer) {
         text.push('\n');
         // A router that went away does not need the answer: what was done is on disk.
         let _gone = stream.write_all(text.as_bytes());

@@ -1,7 +1,8 @@
 //! A browser, as far as signing in needs one: it keeps each host's cookies, follows redirects itself, sends its
 //! forms with their page's `Origin`, and stands in for the person at GitHub (the scenario's fake GitHub hands out
-//! the code), on the CLI's confirm page (it presses the button) and on the page that lets an MCP client in (it
-//! allows it, or says no when told to).
+//! the code), on the page of a team that asked them onto it (it joins the first), on the CLI's confirm page (it presses
+//! the button) and on the page that lets an MCP client in (it allows it, or says no when told to). It holds a form to its
+//! page's `form-action`, as Chrome does, wherever the answers send it on.
 
 use std::collections::BTreeMap;
 
@@ -26,6 +27,84 @@ pub(crate) struct Browser {
     resolve: BTreeMap<String, String>,
     /// What the person answers a program that asks to be let in: `allow` or `deny` (decision 0161).
     lets_programs_in: &'static str,
+    /// And what they let it do (decision 0241).
+    lets: Lets,
+    /// The page that asked them, as it was shown last.
+    pub(crate) asked_on: Option<String>,
+}
+
+/// What a person lets a program do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Lets {
+    /// What the page has chosen already.
+    AsOffered,
+    Everything,
+    /// To read these projects alone, ticked by their names.
+    Read(Vec<String>),
+}
+
+impl Lets {
+    /// What the page's form sends once the person has chosen: the value of a radio button, and of each box they ticked.
+    fn fields(&self, body: &str) -> String {
+        let value = |input: &str| {
+            input.split_once("value=\"").and_then(|(_, rest)| rest.split('"').next()).unwrap().to_owned()
+        };
+        let inputs = || body.split("<input ").skip(1);
+        match self {
+            Self::AsOffered => {
+                let chosen =
+                    inputs().find(|input| input.contains("type=\"radio\"") && input.contains(" checked"));
+                format!("&access={}", value(chosen.expect("the page has nothing chosen")))
+            }
+            Self::Everything => "&access=full".to_owned(),
+            Self::Read(names) => {
+                let ticked = names.iter().map(|name| {
+                    let label = format!("<span>{name}</span>");
+                    let input =
+                        inputs().find(|input| input.contains("type=\"checkbox\"") && input.contains(&label));
+                    format!("&project={}", encode(&value(input.expect("the page offers no such project"))))
+                });
+                format!("&access=some{}", ticked.collect::<String>())
+            }
+        }
+    }
+}
+
+/// The page where someone asked onto a team says yes.
+const JOIN: &str = "/v1/auth/join";
+
+/// What one request was answered.
+struct Answer {
+    status: u16,
+    location: Option<String>,
+    body: String,
+    /// The page's `Refresh`, by which it goes on by itself.
+    refresh: Option<String>,
+    csp: String,
+}
+
+/// A form sent from a page, until the browser shows the next one.
+struct Form {
+    page: String,
+    /// The page's Content-Security-Policy.
+    csp: String,
+    /// What the form sends, until it has.
+    fields: Option<String>,
+}
+
+impl Form {
+    /// Fails where a browser would stay on the page and say nothing: it holds a form's redirects to `form-action`, as it
+    /// holds the form's own address, all the way to the next page it shows.
+    fn may_go_on_to(&self, to: &str) {
+        let allowed = self.csp.split(';').find_map(|part| part.trim().strip_prefix("form-action "));
+        let Some(allowed) = allowed else { return };
+        let (here, there) = (origin(&self.page), origin(to));
+        let may = allowed.split(' ').any(|source| match source {
+            "'self'" => here == there,
+            source => source == there,
+        });
+        assert!(may, "a browser does not send the form of {} on to {to}: form-action {allowed}", self.page);
+    }
 }
 
 /// Who signs in when the browser reaches GitHub.
@@ -64,6 +143,24 @@ fn query(url: &str, name: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// `scheme://host:port` of `url`.
+fn origin(url: &str) -> String {
+    let scheme = url.split_once("://").map_or("http", |(scheme, _)| scheme);
+    format!("{scheme}://{}", host(url))
+}
+
+/// `to`, an address or a path, as met on the page `from`.
+fn absolute(from: &str, to: &str) -> String {
+    if to.starts_with('/') { format!("{}{to}", origin(from)) } else { to.to_owned() }
+}
+
+/// GitHub's own page at `url`: `person` signs in, and is sent back with a code.
+fn back_from_github(url: &str, person: &AtGitHub<'_>) -> String {
+    let code = person.github.sign_in_as(person.id, person.login, person.orgs, &[]).unwrap();
+    let back = query(url, "redirect_uri").unwrap();
+    format!("{back}?code={code}&state={}", encode(&query(url, "state").unwrap()))
+}
+
 /// A page's hidden inputs as the form sends them.
 fn hidden_fields(body: &str) -> String {
     let unescape = |text: &str| {
@@ -92,12 +189,25 @@ fn encode(text: &str) -> String {
 impl Browser {
     pub(crate) fn new() -> Self {
         let http = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into();
-        Self { http, cookies: BTreeMap::new(), resolve: BTreeMap::new(), lets_programs_in: "allow" }
+        Self {
+            http,
+            cookies: BTreeMap::new(),
+            resolve: BTreeMap::new(),
+            lets_programs_in: "allow",
+            lets: Lets::AsOffered,
+            asked_on: None,
+        }
     }
 
     /// The person says no to a program that asks to be let in.
     pub(crate) fn saying_no(mut self) -> Self {
         self.lets_programs_in = "deny";
+        self
+    }
+
+    /// The person lets a program that asks do what `lets` says.
+    pub(crate) fn letting(mut self, lets: Lets) -> Self {
+        self.lets = lets;
         self
     }
 
@@ -141,18 +251,17 @@ impl Browser {
         }
     }
 
-    /// One request, without following a redirect: the status, the `Location`, the body.
-    fn send(&mut self, method: &str, url: &str, form: Option<&str>) -> (u16, Option<String>, String) {
+    /// One request, without following a redirect.
+    fn send(&mut self, method: &str, url: &str, form: Option<&str>) -> Answer {
         let cookie = self.cookie_header(url);
-        // A browser names the page a form was sent from: each form here is its own site's.
-        let origin = url.split_once("://").map(|(scheme, rest)| format!("{scheme}://{}", host(rest)));
         let (address, host) = self.target(url);
         let mut response = if method == "POST" {
             let mut request = self
                 .http
                 .post(&address)
                 .header("content-type", "application/x-www-form-urlencoded")
-                .header("origin", origin.unwrap_or_default());
+                // A browser names the page a form was sent from: each form here is its own site's.
+                .header("origin", origin(url));
             if let Some(cookie) = &cookie {
                 request = request.header("cookie", cookie);
             }
@@ -171,9 +280,11 @@ impl Browser {
             request.call().unwrap()
         };
         self.keep_cookies(url, &response);
-        let location = response.headers().get("location").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let said = |name: &str| response.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let (location, refresh) = (said("location"), said("refresh"));
+        let csp = said("content-security-policy").unwrap_or_default();
         let body = response.body_mut().read_to_string().unwrap_or_default();
-        (response.status().as_u16(), location, body)
+        Answer { status: response.status().as_u16(), location, body, refresh, csp }
     }
 
     /// Opens `url` and follows where it leads, signing in at GitHub as `person` and confirming the CLI's
@@ -189,30 +300,25 @@ impl Browser {
         person: Option<&AtGitHub<'_>>,
         stop: impl Fn(&str) -> bool,
     ) -> Page {
-        let (mut method, mut url, mut form) = ("GET", url.to_owned(), None::<String>);
+        let (mut url, mut form) = (url.to_owned(), None::<Form>);
         let mut via_github = false;
         for _ in 0..20 {
             if stop(&url) {
                 return Page { url, status: 0, body: String::new(), via_github };
             }
-            let (status, location, body) = self.send(method, &url, form.as_deref());
+            let sent = form.as_ref().and_then(|form| form.fields.as_deref());
+            let method = if sent.is_some() { "POST" } else { "GET" };
+            let Answer { status, location, body, refresh, csp } = self.send(method, &url, sent);
             if let Some(location) = location.filter(|_| (300..400).contains(&status)) {
-                let next = if location.starts_with('/') {
-                    format!(
-                        "{}{location}",
-                        url.split_once("://").map(|(s, r)| format!("{s}://{}", host(r))).unwrap_or_default()
-                    )
-                } else {
-                    location
-                };
-                (method, form) = ("GET", None);
+                let next = absolute(&url, &location);
+                if let Some(form) = &mut form {
+                    form.may_go_on_to(&next);
+                    form.fields = None;
+                }
                 url = match (host(&next).as_str(), person) {
                     ("github.test", Some(person)) => {
                         via_github = true;
-                        let code =
-                            person.github.sign_in_as(person.id, person.login, person.orgs, &[]).unwrap();
-                        let back = query(&next, "redirect_uri").unwrap();
-                        format!("{back}?code={code}&state={}", encode(&query(&next, "state").unwrap()))
+                        back_from_github(&next, person)
                     }
                     // Nobody is there to sign in: the browser waits on GitHub's page.
                     ("github.test", None) => {
@@ -223,22 +329,16 @@ impl Browser {
                 };
                 continue;
             }
-            if status == 200 && body.contains("action=\"/v1/auth/cli\"") {
-                let field = |name: &str| {
-                    let marker = format!("name=\"{name}\" value=\"");
-                    body.split_once(&marker)
-                        .and_then(|(_, rest)| rest.split_once('"'))
-                        .map(|(v, _)| v.to_owned())
-                };
-                form = Some(format!("port={}&state={}", field("port").unwrap(), field("state").unwrap()));
-                method = "POST";
-                url = format!("{}/v1/auth/cli", url.split_once("/v1/").unwrap().0);
+            if let Some((to, fields)) = self.pressed(status, &body) {
+                let to = absolute(&url, to);
+                let pressed = Form { page: url, csp, fields: Some(fields) };
+                pressed.may_go_on_to(&to);
+                (url, form) = (to, Some(pressed));
                 continue;
             }
-            if status == 200 && body.contains("action=\"/oauth/authorize\"") {
-                form = Some(format!("{}&decision={}", hidden_fields(&body), self.lets_programs_in));
-                method = "POST";
-                url = format!("{}/oauth/authorize", url.split_once("/oauth/").unwrap().0);
+            // A page that goes on by itself is a page all the same: no form's redirects reach past it.
+            if let Some((_, next)) = refresh.as_deref().and_then(|refresh| refresh.split_once("url=")) {
+                (url, form) = (absolute(&url, next), None);
                 continue;
             }
             return Page { url, status, body, via_github };
@@ -246,24 +346,40 @@ impl Browser {
         panic!("more than 20 redirects from {url}");
     }
 
+    /// Where the page `body` sends its form once the person has pressed its button, and what it sends.
+    fn pressed(&mut self, status: u16, body: &str) -> Option<(&'static str, String)> {
+        let has = |page: &str, to: &str| page.contains(&format!("action=\"{to}\""));
+        if status != 200 {
+            return None;
+        }
+        if has(body, "/v1/auth/cli") {
+            return Some(("/v1/auth/cli", hidden_fields(body)));
+        }
+        if let Some((first, _)) = body.split_once("</form>").filter(|(first, _)| has(first, JOIN)) {
+            return Some((JOIN, hidden_fields(first)));
+        }
+        if !has(body, "/oauth/authorize") {
+            return None;
+        }
+        self.asked_on = Some(body.to_owned());
+        let (decision, access) = (self.lets_programs_in, self.lets.fields(body));
+        Some(("/oauth/authorize", format!("{}{access}&decision={decision}", hidden_fields(body))))
+    }
+
     /// Takes another browser's GitHub round trip as its own: the code arrives here, with none of its cookies.
     pub(crate) fn arrive(&mut self, url: &str) -> Page {
-        let (status, _, body) = self.send("GET", url, None);
+        let Answer { status, body, .. } = self.send("GET", url, None);
         Page { url: url.to_owned(), status, body, via_github: false }
     }
 
     /// Sends a page's form to `url`, as pressing its button does, without following where it leads.
     pub(crate) fn submit(&mut self, url: &str, form: &str) -> Page {
-        let (status, _, body) = self.send("POST", url, Some(form));
+        let Answer { status, body, .. } = self.send("POST", url, Some(form));
         Page { url: url.to_owned(), status, body, via_github: false }
     }
 
     /// Starts signing in and stops where GitHub would take over: the address GitHub would send it back to.
     pub(crate) fn start_at_github(&mut self, url: &str, person: &AtGitHub<'_>) -> String {
-        let (_, location, _) = self.send("GET", url, None);
-        let at_github = location.unwrap();
-        let code = person.github.sign_in_as(person.id, person.login, person.orgs, &[]).unwrap();
-        let back = query(&at_github, "redirect_uri").unwrap();
-        format!("{back}?code={code}&state={}", encode(&query(&at_github, "state").unwrap()))
+        back_from_github(&self.send("GET", url, None).location.unwrap(), person)
     }
 }

@@ -3,6 +3,9 @@ use weft_contracts::{DeploymentStatus, DeploymentView, EnvValues, FreezeView, Pr
 use super::*;
 use crate::done::Changed;
 
+#[path = "output_servers_tests.rs"]
+mod servers;
+
 fn project(name: &str) -> ProjectView {
     ProjectView {
         id: format!("prj_{name}"),
@@ -32,6 +35,15 @@ fn project(name: &str) -> ProjectView {
         newest: None,
         taken_down: None,
     }
+}
+
+#[test]
+fn prints_each_build_setting_a_space_from_its_name_however_long_that_is() {
+    let mut shop = project("shop");
+    shop.build.set(weft_domain::BuildSetting::Dockerfile, "docker/web").unwrap();
+    shop.build.set(weft_domain::BuildSetting::Node, "22").unwrap();
+    let shown = text(&Done::Project(shop));
+    assert!(shown.contains("\n  dockerfile docker/web\n") && shown.contains("\n  node    22"), "{shown}");
 }
 
 #[test]
@@ -246,110 +258,28 @@ fn writes_a_dotenv_file_quoting_only_what_needs_it() {
         "# weft env pull shop --environment production\n\
          DATABASE_URL=postgres://u:p@db:5432/shop?sslmode=require\n\
          GREETING=\"hello world\"\n\
-         TRICKY=\"say \\\"hi\\\"\\nthen \\$HOME\\\\\""
+         TRICKY=\"say \\\"hi\\\"\nthen \\$HOME\\\\\""
     );
 }
 
 #[test]
-fn says_what_a_drain_began_and_each_record_to_change_by_hand_last() {
-    use weft_contracts::{DomainRecord, DomainView, MoveView, ServerDrained};
-    let moving = MoveView {
-        id: "mov_1".to_owned(),
-        app: "shop".to_owned(),
-        from: "srv_1".to_owned(),
-        to: "srv_2".to_owned(),
-        phase: "booked".to_owned(),
+fn says_where_someone_asked_onto_the_team_says_yes_and_who_has_not_yet() {
+    let added = |added, join_at: Option<&str>| {
+        text(&Done::MemberAdded(MemberAdded {
+            login: "bob".to_owned(),
+            added,
+            join_at: join_at.map(str::to_owned),
+        }))
     };
-    let record = DomainRecord {
-        kind: "A".to_owned(),
-        name: "@".to_owned(),
-        zone: "example.com".to_owned(),
-        value: "203.0.113.2".to_owned(),
-    };
-    let domain = |records| DomainView {
-        domain: "example.com".to_owned(),
-        url: "https://example.com".to_owned(),
-        records,
-        status: None,
-        status_detail: None,
-    };
-    let drained = ServerDrained {
-        id: "srv_1".to_owned(),
-        apps: 1,
-        moving: Some(moving),
-        repoint: vec![domain(vec![record])],
-    };
-    assert_eq!(
-        text(&Done::ServerDrained(drained.clone())),
-        "Moving shop from srv_1 to srv_2.\npoint example.com's A record at srv_2's address, 203.0.113.2"
-    );
-    let no_address = ServerDrained { repoint: vec![domain(Vec::new())], ..drained.clone() };
-    assert!(text(&Done::ServerDrained(no_address)).ends_with("which its agent has not said yet"));
-    let more = ServerDrained { apps: 3, repoint: Vec::new(), ..drained.clone() };
-    assert_eq!(
-        text(&Done::ServerDrained(more)),
-        "Moving shop from srv_1 to srv_2: srv_1 is draining, and its other 2 apps move after it, one at a time."
-    );
-    let two = ServerDrained { apps: 2, repoint: Vec::new(), ..drained.clone() };
-    assert_eq!(
-        text(&Done::ServerDrained(two)),
-        "Moving shop from srv_1 to srv_2: srv_1 is draining, and its other app moves after it."
-    );
-    let empty = ServerDrained { apps: 0, moving: None, repoint: Vec::new(), ..drained };
-    assert_eq!(text(&Done::ServerDrained(empty)), "srv_1 is draining, and runs no apps.");
-}
-
-#[test]
-fn says_a_server_takes_apps_again_and_which_move_goes_on() {
-    use weft_contracts::{MoveView, ServerUndrained};
-    let moving = MoveView {
-        id: "mov_1".to_owned(),
-        app: "shop's production".to_owned(),
-        from: "srv_1".to_owned(),
-        to: "srv_2".to_owned(),
-        phase: "staged".to_owned(),
-    };
-    let undrained = ServerUndrained { id: "srv_1".to_owned(), was_draining: true, moving: Some(moving) };
-    assert_eq!(
-        text(&Done::ServerUndrained(undrained.clone())),
-        "srv_1 takes apps again. shop's production still moves to srv_2, as it had begun to; nothing more moves off \
-         srv_1."
-    );
-    let idle = ServerUndrained { moving: None, ..undrained.clone() };
-    assert_eq!(
-        text(&Done::ServerUndrained(idle)),
-        "srv_1 takes apps again. The apps already moved off it stay moved."
-    );
-    let active = ServerUndrained { was_draining: false, moving: None, ..undrained };
-    assert_eq!(text(&Done::ServerUndrained(active)), "srv_1 was not draining: it takes apps.");
-}
-
-#[test]
-fn says_which_domain_still_pointed_at_a_server_removed_or_destroyed_last() {
-    use weft_contracts::{CloudServerDestroyed, DomainRecord, DomainView, ServerRemoved};
-    let record = DomainRecord {
-        kind: "A".to_owned(),
-        name: "@".to_owned(),
-        zone: "example.com".to_owned(),
-        value: "203.0.113.2".to_owned(),
-    };
-    let domain = DomainView {
-        domain: "example.com".to_owned(),
-        url: "https://example.com".to_owned(),
-        records: vec![record],
-        status: None,
-        status_detail: None,
-    };
-    let removed =
-        ServerRemoved { id: "srv_1".to_owned(), taken_off: true, left: None, repoint: vec![domain.clone()] };
-    assert_eq!(
-        text(&Done::ServerRemoved(removed)),
-        "Removed srv_1 and took Weft off it.\nexample.com still pointed at srv_1: point its A record at 203.0.113.2"
-    );
-    let gone =
-        CloudServerDestroyed { id: "srv_2".to_owned(), provider: "hetzner".to_owned(), repoint: Vec::new() };
-    assert_eq!(text(&Done::CloudServerDestroyed(gone.clone())), "Destroyed srv_2 in hetzner.");
-    let unsaid = DomainView { records: Vec::new(), ..domain };
-    let pointed = CloudServerDestroyed { repoint: vec![unsaid], ..gone };
-    assert!(text(&Done::CloudServerDestroyed(pointed)).ends_with("whose agent has not said its address yet"));
+    let at = Some("https://cp.weft.test/v1/auth/join");
+    let on = "onto your team: they are on it once they say yes at https://cp.weft.test/v1/auth/join";
+    assert_eq!(added(true, at), format!("bob is asked {on}"));
+    assert_eq!(added(false, at), format!("bob has been asked, and has not said yes yet, {on}"));
+    assert_eq!(added(false, None), "bob is a member already.");
+    // A control plane from before there was asking says neither, and everyone it lists is on the team.
+    let listed: MemberList = serde_json::from_str(
+        r#"{"members":[{"login":"alice","added_at":1},{"login":"bob","added_at":2,"invited_by":"alice"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(text(&Done::Members(listed)), "alice\nbob (asked by alice, not on the team yet)");
 }

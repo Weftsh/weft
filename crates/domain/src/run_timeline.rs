@@ -1,4 +1,4 @@
-//! A live multi-step run timeline driven only by real status and progress events (decision 0194): no fake
+//! A live multi-step run timeline driven only by real status and progress events (decision 0224): no fake
 //! percentages. Deploy steps follow the agent's phases; provision steps follow a server's standing.
 
 #[path = "run_timeline_build.rs"]

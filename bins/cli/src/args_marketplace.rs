@@ -16,27 +16,40 @@ pub enum MarketplaceCommand {
         /// The marketplace service's name
         service: String,
     },
-    /// Provision an Available marketplace template on the team
+    /// Provision an Available marketplace template on the team (Coming soon: nothing can be provisioned yet)
     Provision {
-        /// Catalog id, such as neon once Phase 2 marks it Available
+        /// Catalog id of a template the catalog lists as available
         template: String,
         /// Lowercase letters, digits and hyphens, up to 30
         name: String,
     },
-    /// Delete a marketplace service and its backup config records
+    /// Delete a marketplace service, but not its backups, which another service of its template can be restored from
     Delete {
         /// The marketplace service's name
         service: String,
+        /// Say what would change, and change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Change the variables only: what runs keeps its values until its next deploy
+        #[arg(long)]
+        no_redeploy: bool,
     },
-    /// Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL)
+    /// Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL), never in place of one the
+    /// project has (Coming soon: nothing can be provisioned yet)
     Link {
         /// The marketplace service's name
         service: String,
         /// A project's name
         project: String,
-        /// production, preview, or both (default both)
+        /// production, preview, or both [default: production, as a preview would share its data]
         #[arg(long)]
         environment: Option<String>,
+        /// Say what would change, and change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Change the variables only: what runs keeps its values until its next deploy
+        #[arg(long)]
+        no_redeploy: bool,
     },
     /// Unlink a project and remove the env vars this service injected
     Unlink {
@@ -44,23 +57,29 @@ pub enum MarketplaceCommand {
         service: String,
         /// A project's name
         project: String,
-        /// production, preview, or both (default both)
+        /// production, preview, or both [default: wherever it is linked]
         #[arg(long)]
         environment: Option<String>,
+        /// Say what would change, and change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Change the variables only: what runs keeps its values until its next deploy
+        #[arg(long)]
+        no_redeploy: bool,
     },
-    /// Configure BYO-S3 backup credentials for a stateful marketplace service
+    /// Configure BYO-S3 backup credentials for a stateful marketplace service (Coming soon: nothing can be provisioned yet)
     BackupConfig(BackupConfigArgs),
-    /// Start an on-demand backup to the service's BYO-S3 bucket
+    /// Start an on-demand backup to the service's BYO-S3 bucket (Coming soon: nothing can be provisioned yet)
     Backup {
         /// The marketplace service's name
         service: String,
     },
-    /// List backups for a marketplace service (newest first)
+    /// List a marketplace service's backups, and those that deleted services of its template left (newest first)
     Backups {
         /// The marketplace service's name
         service: String,
     },
-    /// One-click restore a marketplace service from a completed BYO-S3 backup
+    /// Restore a marketplace service from a completed backup in its bucket, in place of what it holds (Coming soon: nothing can be provisioned yet)
     Restore {
         /// The marketplace service's name
         service: String,

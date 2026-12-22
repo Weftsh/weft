@@ -1,5 +1,5 @@
 // Pure mapping for the Live Run Timeline card: mirrors weft-domain `run_timeline` and the wire
-// `TimelineView` (decision 0194). Parses `weft:progress` log lines; never invents percentage bars.
+// `TimelineView` (decision 0224). Parses `weft:progress` log lines; never invents percentage bars.
 
 import type { Timeline } from "@weft/sdk";
 

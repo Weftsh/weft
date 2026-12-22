@@ -78,7 +78,7 @@ fn spreads_nothing_for_a_team_that_turned_its_autoscaler_off() {
 fn leaves_a_private_production_alone_on_its_busy_server() {
     let (world, shop) = busy_shop(ScalingMode::On);
     let private = AccessPolicy { private: true, ..AccessPolicy::default() };
-    block_on(world.projects.set_access(&shop, &private)).unwrap();
+    block_on(weft_testkit::with_access(&world.projects, &shop, &private)).unwrap();
     assert_eq!(
         world.tick(),
         None,

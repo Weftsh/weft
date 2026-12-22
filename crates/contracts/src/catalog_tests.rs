@@ -73,7 +73,9 @@ fn an_input_that_names_a_project_is_known_for_one() {
         for input in op.inputs.iter().filter(|input| !(op.in_path("name") && input.name == "name")) {
             // One in the person's Vercel account is none of Weft's.
             let says = input.summary.to_lowercase().replace("the vercel project's", "");
-            let names_one = ["project's name", "the one project"].iter().any(|words| says.contains(words));
+            let names_one = ["project's name", "the one project", "the project: its address"]
+                .iter()
+                .any(|words| says.contains(words));
             // A project not made yet is nobody's: only a team's own operations make one.
             let makes_one = input.name == "name" && op.guard == Guard::Team;
             assert!(
@@ -115,5 +117,34 @@ fn a_write_that_says_what_it_touches_is_guarded_by_it_or_needs_production() {
                 input.name
             );
         }
+    }
+}
+
+/// An environment left out is one nobody chose, and previews are any branch's: a write that itself decides the value (a
+/// service's address and password) reaches production alone then. `env.set` may mean both, as whoever asks gives the value.
+#[test]
+fn a_write_reaches_both_environments_unasked_only_with_a_value_its_caller_gave() {
+    let gives_the_value = ["env.set"];
+    for op in OPERATIONS.iter().filter(|op| op.method != Method::Get) {
+        let environments = |input: &&Input| input.name.starts_with("environment") && !input.required;
+        for input in op.inputs.iter().filter(environments) {
+            let default = input.summary.split_once("(default").map(|(_, default)| default);
+            let default =
+                default.unwrap_or_else(|| panic!("{}: say what `{}` is left out", op.id, input.name));
+            assert!(!default.contains("both") || gives_the_value.contains(&op.id), "{}: {default}", op.id);
+        }
+    }
+}
+
+/// An agent chooses an operation by its summary. These spoke of databases to be had while every one was refused; the day
+/// a template can be provisioned, they stop saying that none can.
+#[test]
+fn a_marketplace_operation_that_needs_a_service_says_whether_there_can_be_one() {
+    use weft_domain::marketplace::{TemplateStatus, catalog};
+    let none = !catalog().iter().any(|entry| entry.status == TemplateStatus::Available);
+    for id in ["provision", "link", "backup_config", "backup", "restore"] {
+        let id = format!("marketplace.{id}");
+        let op = OPERATIONS.iter().find(|op| op.id == id).unwrap_or_else(|| panic!("no {id}"));
+        assert_eq!(op.summary.contains("Coming soon"), none, "{id}: {}", op.summary);
     }
 }

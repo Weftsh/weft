@@ -1,12 +1,15 @@
 //! Each team's billing on Postgres (decision 0087). A row per team, replaced whole on each save. A team's billing
 //! lock is a transaction-scoped advisory lock of its own, held by a transaction kept open until it is given back
 //! (`specs/tla/PlanStanding.tla`, `specs/tla/Checkout.tla`): one whose connection is lost lets go of it with the
-//! connection.
+//! connection. `locks` holds it, and bounds who waits for it.
+
+use std::time::Duration;
 
 use weft_domain::{Discount, PlanStanding, TeamBilling, TeamId};
-use weft_ports::{BillingStore, BillingStoreError};
+use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::locks::{Locks, NotHad, PgLock};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns billing is read from, in `BillingRow`'s order.
 macro_rules! billing_columns {
@@ -27,8 +30,6 @@ type BillingRow = (
     Option<String>,
     String,
 );
-
-type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
 fn unavailable(e: impl std::fmt::Display) -> BillingStoreError {
     BillingStoreError::Unavailable(e.to_string())
@@ -63,13 +64,21 @@ fn billing(
     })
 }
 
-/// The team's billing lock, held: the transaction that holds it.
-pub struct PgBillingLock(Tx);
+/// How long one waits for a team's billing lock before it is told to ask again: well within an agent's own limit on a
+/// call, and within what is left of a job's lease as it is reported.
+const WITHIN: Duration = Duration::from_secs(10);
 
-impl std::fmt::Debug for PgBillingLock {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PgBillingLock").finish_non_exhaustive()
-    }
+/// The team's billing lock, held: whose it is, and the lock.
+#[derive(Debug)]
+pub struct PgBillingLock(TeamId, PgLock);
+
+/// The team's billing lock, by `locks`' connections.
+async fn take(locks: &Locks, team: &TeamId) -> Result<PgBillingLock, BillingStoreError> {
+    let had = locks.take_among(&format!("billing:{team}"), MOST_WAIT_FOR_BILLING, WITHIN).await;
+    had.map(|lock| PgBillingLock(team.clone(), lock)).map_err(|not_had| match not_had {
+        NotHad::Busy => BillingStoreError::Busy,
+        NotHad::Failed(why) => unavailable(why),
+    })
 }
 
 impl BillingStore for PgStores {
@@ -94,7 +103,7 @@ impl BillingStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(billing).collect()
+        Ok(readable(rows, billing))
     }
 
     async fn billing_for_customer(&self, customer: &str) -> Result<Option<TeamBilling>, BillingStoreError> {
@@ -107,7 +116,10 @@ impl BillingStore for PgStores {
         row.map(billing).transpose()
     }
 
-    async fn save_billing(&self, b: &TeamBilling) -> Result<(), BillingStoreError> {
+    async fn save_billing(&self, held: &PgBillingLock, b: &TeamBilling) -> Result<(), BillingStoreError> {
+        if held.0 != b.team {
+            return Err(unavailable("another team's billing lock is held"));
+        }
         sqlx::query(concat!(
             "INSERT INTO billing (",
             billing_columns!(),
@@ -132,18 +144,14 @@ impl BillingStore for PgStores {
     }
 
     async fn lock_billing(&self, team: &TeamId) -> Result<PgBillingLock, BillingStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('billing:' || $1, 0))")
-            .bind(team.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        Ok(PgBillingLock(tx))
+        take(&self.locks, team).await
     }
 
-    /// A rollback that cannot be sent leaves the connection to be closed, which lets go of the lock as well: there
-    /// is nothing to tell.
+    async fn lock_billing_for_a_deploy(&self, team: &TeamId) -> Result<PgBillingLock, BillingStoreError> {
+        take(&self.deploy_locks, team).await
+    }
+
     async fn unlock_billing(&self, held: PgBillingLock) {
-        let _ = held.0.rollback().await;
+        held.1.give_back().await;
     }
 }

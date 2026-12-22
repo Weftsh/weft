@@ -176,17 +176,6 @@ fn self_host_is_read_whole_before_any_of_it_runs() {
 }
 
 #[test]
-fn self_host_checks_the_release_before_installing_any_of_it() {
-    let script = std::fs::read_to_string(SELF_HOST).unwrap();
-    let release = &script[in_self_host(&script, "install_release() {")..];
-    let checked = in_self_host(release, "check_download \"$tmp\" \"$file\"");
-    assert!(checked < in_self_host(release, "tar -xzf"), "checked before it is unpacked");
-    assert!(checked < in_self_host(release, "install -m 0755"), "checked before it is installed");
-    assert!(script.contains("[ \"$actual\" = \"$expected\" ] || fail"), "a mismatch is refused");
-    assert!(script.contains("[ -n \"$expected\" ] || fail"), "so is a file the sums do not list");
-}
-
-#[test]
 fn self_host_keeps_its_secrets_off_command_lines_and_out_of_other_hands() {
     let script = std::fs::read_to_string(SELF_HOST).unwrap();
     let settings = &script[in_self_host(&script, "write_settings() {")..];
@@ -392,3 +381,6 @@ fn a_release_waits_on_the_conformance_upgrade_and_load_suites() {
 
 #[path = "self_host_tests.rs"]
 mod self_host_tests;
+
+#[path = "install_signature_tests.rs"]
+mod install_signature_tests;

@@ -1,0 +1,30 @@
+# Testing standards
+
+Each kind of test has one job. Prove a thing at the lowest level that can prove it.
+
+| Level | What it proves | Where it lives | Runs |
+| --- | --- | --- | --- |
+| Formal | No interleaving breaks an invariant | `specs/tla`, checked by TLC | Every CI run (seconds) |
+| Spec conformance | Code transition tables equal the model's | Tests in `domain` that read `specs/tla` | Every CI run |
+| Unit | One module's logic | `#[cfg(test)]` beside the code | Every CI run |
+| Property | Invariants over generated inputs (parsing, state machines, placement) | `proptest` beside the code | Every CI run |
+| Snapshot | What the CLI prints and the API answers, word for word (insta, decision 0122) | `crates/features/src/snapshots.rs`, held in `src/snapshots/` | Every CI run that can affect them |
+| Contract | Every adapter of a port behaves the same | Suites in `crates/testkit`, run once per adapter | Fakes and Postgres every affected run; other real vendors on demand |
+| Behaviour | A user promise holds | `specs/features/*.feature`, steps in `crates/features` (cucumber-rs; Playwright for UI) | Every CI run that can affect them, against the real control plane and CLI with fakes behind them |
+| Integration | SSH install → agent → build → route → freeze → wake on real VMs | The VM matrix, `tools/vm-test.sh` (decision 0124) | On demand, then before release |
+
+- **Test through the public interface**: a crate's `lib.rs` exports, an HTTP route, the CLI.
+- **No vendor in a test.** Use the fakes. Real S3, SSH and cloud APIs run only in the on-demand contract job.
+  Postgres is the one exception (decision 0004): its adapter runs the same contracts on a throwaway local
+  server, because the guarantees the models need are its locks.
+- **A new adapter passes the port's contract unchanged**: one line, `weft_testkit::object_store_contract!(make())`,
+  generates a `#[test]` per case. If the contract must change, it changes for every
+  adapter in the same commit.
+- **A bug fix starts with a test that fails for the bug's reason.**
+- **Name a test for what the thing does**, in plain words: `refuses_a_preview_for_someone_outside_the_org`.
+- **Time and ids are injected** (a `Clock` port, an id generator). No sleeps; wait on a condition.
+- **Never skip, delete, `#[ignore]` or loosen a test to get green.** `@pending` marks a scenario whose surface
+  does not exist yet, and nothing else.
+- **A security claim needs a test that tries the attack**: the forged header, the other tenant's token, the
+  revoked session.
+- **Doc examples are not run** (`doctest = false` keeps CI fast); put examples in tests.

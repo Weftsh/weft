@@ -37,6 +37,15 @@ impl World {
         block_on(self.servers.place(placement)).unwrap();
         made
     }
+
+    /// Makes prj_1 the team's project, with a custom domain that reaches it by an address alone. Gives both.
+    fn pinned(&self) -> (ProjectId, CustomDomain) {
+        let project = weft_testkit::project_store::project("prj_1", self.team.as_str(), "shop");
+        let (id, apex) = (project.id.clone(), CustomDomain::parse("shop.example", &[]).unwrap());
+        block_on(self.projects.create(project)).unwrap();
+        block_on(self.domains.add(&id, &apex)).unwrap();
+        (id, apex)
+    }
 }
 
 #[test]
@@ -66,8 +75,7 @@ fn drains_a_server_it_made_that_runs_apps_by_moving_them_to_the_others() {
 fn keeps_a_server_whose_production_a_custom_domain_on_its_address_pins() {
     let world = World::new(4096, "2", ScalingMode::On);
     let made = world.made_running_an_app();
-    let apex = CustomDomain::parse("shop.example", &[]).unwrap();
-    block_on(world.domains.add(&ProjectId::parse("prj_1").unwrap(), &apex)).unwrap();
+    world.pinned();
     assert_eq!(world.tick(), None, "nothing it may move off");
     assert_eq!(world.standing(&made.id), Standing::Active);
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
@@ -97,9 +105,7 @@ fn destroys_no_server_an_app_has_moved_off_until_its_move_is_over() {
 fn keeps_a_server_that_still_forwards_a_custom_domain_on_its_address() {
     let world = World::new(4096, "2", ScalingMode::On);
     let made = world.made_running_an_app();
-    let apex = CustomDomain::parse("shop.example", &[]).unwrap();
-    let project = ProjectId::parse("prj_1").unwrap();
-    block_on(world.domains.add(&project, &apex)).unwrap();
+    let (project, apex) = world.pinned();
     let step = world.drained_by(&made.id, MoveCause::Drain);
     for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start, MoveEvent::End] {
         assert!(step(event));

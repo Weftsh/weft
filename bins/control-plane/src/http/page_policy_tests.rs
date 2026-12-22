@@ -1,12 +1,15 @@
 //! Each page's policy names exactly its own inline scripts and styles: these try a script slipped into a comment, an
 //! attribute that only looks like `src`, a page served compressed, and pages with no policy of their own.
 
+use axum::extract::State;
 use axum::http::{Method, StatusCode, header};
+use axum::response::{Html, IntoResponse};
 
-use super::{Inline, NOT_A_PAGE, TRANSPORT_SECURITY, of, sending_forms_to};
+use super::{Inline, NOT_A_PAGE, OnDisk, TRANSPORT_SECURITY, guard};
+use crate::http::pages::{Page, page};
 use crate::http::router;
 use crate::http::session_tests::send;
-use crate::http::tests::state;
+use crate::http::tests::{TOKEN, state};
 
 const ALERT: &str = "'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='";
 const NEXT: &str = "'sha256-MtNathcL7FFo76nJ83KzxKslrQM9BY73dB09RyHWaLo='";
@@ -16,7 +19,7 @@ const SEGOE: &str = "'sha256-1K6ehTZJOz8LJC5stLUXYxhQZSGcP1+qeB0OLv22rDk='";
 fn policy(html: &str) -> String {
     let domains =
         weft_contracts::Domains { platform: "weft.test".into(), previews: "preview.weft.test".into() };
-    of(html, &domains).to_str().unwrap().to_owned()
+    OnDisk(html.into()).policy(&domains).to_str().unwrap().to_owned()
 }
 
 fn set(texts: &[&str]) -> std::collections::BTreeSet<String> {
@@ -39,15 +42,50 @@ fn names_each_inline_script_and_style_by_its_hash_and_nothing_inline_else() {
     );
 }
 
+/// A page somebody forgot to escape a value in: a policy read from the page as it is answered would name that script's
+/// hash, and the browser would run it.
+#[tokio::test]
+async fn runs_no_script_slipped_into_a_page_the_control_plane_writes() {
+    let slipped = "<p>Signed in as <script>alert(1)</script></p>";
+    let written = guard(State(state()), page("Signed in", slipped).into_response()).await;
+    let policy = written.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    assert!(policy.starts_with("default-src 'none'; style-src 'sha256-"), "{policy}");
+    assert!(
+        !policy.contains(ALERT) && !policy.contains("script-src") && !policy.contains("unsafe"),
+        "{policy}"
+    );
+    assert_eq!(policy, page_policy_of(page("Anything", "else")), "the same whatever the page says");
+    let bare = guard(State(state()), Html(slipped).into_response()).await;
+    assert_eq!(bare.headers()[header::CONTENT_SECURITY_POLICY], NOT_A_PAGE, "nor on a page with no policy");
+}
+
+fn page_policy_of(page: Page) -> String {
+    page.into_response().headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_owned()
+}
+
 #[test]
 fn a_page_sending_its_form_to_a_program_here_may_send_it_there_and_nowhere_else() {
-    let domains =
-        weft_contracts::Domains { platform: "weft.test".into(), previews: "preview.weft.test".into() };
-    let html = "<!doctype html><style>body{color:red}</style><form method=post action=/v1/auth/cli></form>";
-    let sending = sending_forms_to(html, &domains, "http://127.0.0.1:50123").to_str().unwrap().to_owned();
-    let plain = policy(html);
-    assert_eq!(sending, plain.replace("form-action 'self';", "form-action 'self' http://127.0.0.1:50123;"));
+    let form = || page("Sign in the CLI", "<form method=post action=/v1/auth/cli></form>");
+    let plain = page_policy_of(form());
     assert!(plain.contains("form-action 'self'; "), "{plain}");
+    let sending = page_policy_of(form().sending_forms_to(vec!["http://127.0.0.1:50123".to_owned()]));
+    assert_eq!(sending, plain.replace("form-action 'self';", "form-action 'self' http://127.0.0.1:50123;"));
+}
+
+/// An answer may hold a token, a team's variables or a server's install key: nothing keeps it unless it says it may be
+/// kept, as the dashboard's files and the OpenAPI document do.
+#[tokio::test]
+async fn an_answer_that_does_not_say_it_may_be_kept_is_kept_nowhere() {
+    let app = router(state());
+    let operator = format!("Bearer {TOKEN}");
+    for path in
+        ["/v1/projects", "/v1/servers/srv_1/install-script", "/v1/projects/shop/env/values/preview", "/"]
+    {
+        let answer = send(&app, Method::GET, path, &[(header::AUTHORIZATION, &operator)], None).await;
+        assert_eq!(answer.header(header::CACHE_CONTROL), "no-store", "{path}: {}", answer.status);
+    }
+    let document = send(&app, Method::GET, weft_contracts::openapi::OPENAPI_ROUTE, &[], None).await;
+    assert_eq!(document.header(header::CACHE_CONTROL), "public, max-age=300");
 }
 
 #[test]
@@ -135,7 +173,7 @@ async fn the_control_planes_own_pages_apply_only_their_own_style() {
     let home = send(&app, Method::GET, "/", &[], None).await;
     assert_eq!(home.status, StatusCode::OK);
     let policy = home.header(header::CONTENT_SECURITY_POLICY);
-    assert!(policy.contains("script-src 'self'; style-src 'self' 'sha256-"), "{policy}");
+    assert!(policy.starts_with("default-src 'none'; style-src 'sha256-"), "{policy}");
     assert!(!policy.contains("unsafe"), "{policy}");
     assert_eq!(home.header(header::X_CONTENT_TYPE_OPTIONS), "nosniff");
     let cli = send(&app, Method::GET, "/v1/auth/cli", &[], None).await;

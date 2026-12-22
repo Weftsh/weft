@@ -8,7 +8,7 @@ use weft_domain::{
     AccessPolicy, ProductionAlias, Project, ProjectSlug, RepoRef, Revision, RevisionId, RevisionStatus,
     TeamId, production_host, project_scope,
 };
-use weft_ports::ReputationError;
+use weft_ports::{AbuseStore, ActivityStore, ReputationError};
 use weft_testkit::block_on;
 
 use super::*;
@@ -133,6 +133,24 @@ fn takes_down_at_once_a_production_web_risk_lists_and_says_why() {
     assert_eq!((logged[0].by.as_str(), logged[0].what.as_str()), (REPUTATION_CHECK, "took shop down"));
 }
 
+/// `TakedownMC.must-fail-split`: taken down first and told after, the app was down and its team never heard why.
+#[test]
+fn takes_down_and_tells_of_a_listed_app_at_the_next_pass_when_this_one_could_not_tell() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "shop", true);
+    world.reputation.list(&production_url("prj_shop", "shop"), &[Threat::Malware]);
+    let team = TeamId::parse("team_a").unwrap();
+    let mut checked = BTreeMap::new();
+    world.activity.fail_next_word();
+    let failed = block_on(world.check().run(&mut checked)).unwrap_err();
+    assert!(matches!(failed, AbuseError::Unavailable(_)), "{failed:?}");
+    assert_eq!(block_on(world.store.takedown_of(&shop)).unwrap(), None);
+    assert!(block_on(world.activity.recent(&team, 5)).unwrap().is_empty());
+    assert_eq!(world.run(&mut checked).taken_down.len(), 1, "asked about again at once, not a day later");
+    let logged = block_on(world.activity.recent(&team, 5)).unwrap();
+    assert_eq!(logged.iter().map(|e| e.what.as_str()).collect::<Vec<_>>(), ["took shop down"]);
+}
+
 #[test]
 fn asks_about_a_new_app_every_half_hour_and_an_old_one_once_a_day() {
     let world = World::default();
@@ -158,7 +176,8 @@ fn never_takes_down_again_a_project_the_operator_put_back() {
     world.reputation.list(&production_url("prj_shop", "shop"), &[Threat::Malware]);
     let mut checked = BTreeMap::new();
     assert_eq!(world.run(&mut checked).taken_down.len(), 1);
-    assert!(block_on(world.store.restore(&shop)).unwrap());
+    let back = weft_testkit::tells_of_servers::word(1, "put shop back");
+    assert!(block_on(world.store.restore(&world.activity, &shop, &back)).unwrap());
     world.clock.advance(DAY);
     let pass = world.run(&mut checked);
     assert_eq!((pass.asked.len(), pass.taken_down.len()), (1, 0));

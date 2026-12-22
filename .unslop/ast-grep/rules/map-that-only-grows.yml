@@ -1,0 +1,38 @@
+id: map-that-only-grows
+language: Rust
+severity: error
+message: A map the control plane keeps for as long as it runs is only ever added to
+note: |
+  What a caller names becomes a key (a domain, a server, a team, an address), so a map nothing is taken out of grows
+  until the process is stopped: the custom-domain checks held every name anyone ever asked about, none of them used
+  again after twenty seconds. Let go of what is too old to be used where the map is written (`retain`, as
+  `DomainChecking::keep` does), take entries out as they end, or replace the whole map each pass. One whose keys are few
+  and fixed takes `// ast-grep-ignore: map-that-only-grows` on a line of its own above, with what they are above that.
+  It looks for anything taken out in the file at all: a second map there is for whoever reviews it.
+files:
+  - bins/control-plane/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests*.rs"
+rule:
+  any:
+    - kind: field_declaration
+      has: { field: type, regex: '(Mutex|RwLock)<\s*(Hash|BTree)(Map|Set)<' }
+    - kind: ordered_field_declaration_list
+      regex: '(Mutex|RwLock)<\s*(Hash|BTree)(Map|Set)<'
+    - kind: static_item
+      has: { field: type, regex: '(Mutex|RwLock)<\s*(Hash|BTree)(Map|Set)<' }
+  inside:
+    kind: source_file
+    stopBy: end
+    not:
+      has:
+        stopBy: end
+        any:
+          - pattern: $MAP.retain($$$HOW)
+          - pattern: $MAP.remove($$$WHICH)
+          - pattern: $MAP.clear()
+          - pattern: $MAP.pop_first()
+          # The whole map put in place of the last.
+          - kind: assignment_expression
+            has: { field: left, regex: '^\*.*\.(lock|write)\(\)' }

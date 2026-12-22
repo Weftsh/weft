@@ -1,0 +1,18 @@
+id: cli-gives-a-program-variables
+valid:
+  - 'fn f(port: u16) { Command::new("node").env("PORT", port.to_string()).spawn(); }'
+  - |
+    fn start(command: &str, config: &BTreeMap<String, String>, variables: &LocalEnv) {
+        Command::new("sh").arg("-c").arg(command).envs(config).envs(variables.given()).spawn();
+    }
+invalid:
+  # As `weft dev` started the app until 21 December 2026.
+  - |
+    fn dev(command: &str, folder: &Path, values: EnvValues) {
+        let child = Command::new("sh")
+            .arg("-c")
+            .arg(command)
+            .current_dir(folder)
+            .envs(&values.values)
+            .spawn();
+    }

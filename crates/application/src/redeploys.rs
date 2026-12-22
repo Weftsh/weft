@@ -7,6 +7,7 @@ use weft_domain::{EnvTarget, Project, Revision};
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
+use crate::free_gate::PlanGate;
 
 /// What a change deployed again: each deploy with the revision made for it, and what it left on the old values.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -21,7 +22,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// What a change to the variables of `targets` would deploy again, deploying nothing.
     pub async fn would_redeploy(

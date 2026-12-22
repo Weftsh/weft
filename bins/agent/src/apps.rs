@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -27,6 +28,8 @@ use weft_ports::{Clock, ProcessStatus, Runtime};
 mod app_set;
 #[path = "build_logs.rs"]
 pub(crate) mod build_logs;
+#[path = "building.rs"]
+mod building;
 #[path = "caller_ports.rs"]
 mod caller_ports;
 #[path = "calling.rs"]
@@ -40,6 +43,8 @@ mod env_files;
 mod filled;
 #[path = "freezing.rs"]
 mod freezing;
+#[path = "last_words.rs"]
+mod last_words;
 #[path = "limits.rs"]
 mod limits;
 #[path = "minutes.rs"]
@@ -81,6 +86,8 @@ pub(crate) struct Apps {
     down: Mutex<BTreeSet<String>>,
     /// How far each process's output has been sent to the control plane.
     sent: Mutex<BTreeMap<String, u64>>,
+    /// Which output of each process's that is of.
+    outputs: last_words::Outputs,
     clock: Box<dyn Clock + Send + Sync>,
     /// Processes that crashed lately: when each last started, how many crashes in a row, and when it may
     /// start again.
@@ -108,12 +115,16 @@ pub(crate) struct Apps {
     held: Held,
     /// The builds whose logs are being sent.
     pub(crate) build_logs: build_logs::BuildLogs,
+    /// Whether the runtime could not tell what runs when it was last asked (`listed`).
+    unlisted: AtomicBool,
     /// What each app did by the minute, and what of it was sent (decision 0054).
     minutes: Mutex<minutes::Ledger>,
     /// Keeps apps.json, one save at a time.
     keeper: remembered::Keeper,
     /// The apps a move keeps from running here (`moved`).
     held_back: Mutex<BTreeSet<String>>,
+    /// The revision a job builds here, which no routing table names yet (`building`).
+    building: Mutex<Option<String>>,
     /// What provides the runtime each app's build ran on (decision 0090); none: apps use the server's own.
     toolchains: Option<Arc<dyn weft_ports::Toolchains>>,
     /// The ports each revision's calls to its team's other apps reach the router on (decision 0167).
@@ -144,6 +155,7 @@ impl Apps {
             listening: Mutex::new(remembered.listening),
             down: Mutex::default(),
             sent: Mutex::new(remembered.sent),
+            outputs: last_words::Outputs::default(),
             replicas: Mutex::new(remembered.replicas),
             retiring: Mutex::default(),
             published: Mutex::default(),
@@ -153,9 +165,11 @@ impl Apps {
             crashes: Mutex::default(),
             notes: Notes::default(),
             build_logs: build_logs::BuildLogs::default(),
+            unlisted: AtomicBool::new(false),
             minutes: Mutex::default(),
             keeper: remembered::Keeper::default(),
             held_back: Mutex::default(),
+            building: Mutex::default(),
             toolchains: None,
         }
     }
@@ -204,7 +218,7 @@ impl Apps {
     /// replaces runs, so a rolling deploy meets the same load with the same capacity.
     /// `production` says whose limits they are held to until the routing table says; a spread runs its web alone.
     /// `progress` is the build's log, when this launch is part of a build job: health and cutover markers go there
-    /// (decision 0194).
+    /// (decision 0224).
     pub(crate) fn launch(
         &self,
         (project, revision): (&str, &str),
@@ -240,14 +254,15 @@ impl Apps {
         self.write_upstreams().map(|_| ())
     }
 
-    /// Runs what the routing table points at and nothing else, leaving frozen and stopped apps so. Returns what
-    /// went wrong, for the log; a process that cannot start is tried again next time.
-    pub(crate) fn reconcile(&self, table: &RoutingTable) -> Vec<String> {
-        let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+    /// Runs what the routing table points at and nothing else, leaving frozen and stopped apps, and the revision
+    /// being built, as they are. Returns what went wrong, for the log; a process that cannot start is tried again next
+    /// time. Its caller holds `changes` (`keep_routed`).
+    fn reconcile(&self, table: &RoutingTable) -> Vec<String> {
         let routed: BTreeSet<(&str, &str)> =
             table.every_route().map(|r| (r.project.as_str(), r.revision.as_str())).collect();
         let mut problems = Vec::new();
-        let keys = routed.iter().map(|(project, revision)| Upstreams::key(project, revision)).collect();
+        let keys = routed.iter().map(|(project, revision)| Upstreams::key(project, revision));
+        let keys = keys.chain(self.being_built()).collect();
         for kept in [&self.frozen, &self.filled] {
             if let Err(reason) = kept.keep_only(&keys) {
                 problems.push(reason);
@@ -265,7 +280,10 @@ impl Apps {
             .filter(|(project, revision)| {
                 !self.is_frozen(project, revision) && !self.is_stopped(project, revision)
             })
-            .filter(|(project, revision)| !held_back.contains(&Upstreams::key(project, revision)))
+            .filter(|(project, revision)| {
+                let key = Upstreams::key(project, revision);
+                !held_back.contains(&key) && !self.builds(&key)
+            })
             .filter_map(|(project, revision)| Some((project, revision, self.spec(project, revision)?)))
             .collect();
         self.hold_back(held_back);
@@ -281,14 +299,15 @@ impl Apps {
             wanted_processes(specs.iter().map(|(p, r, spec)| (*p, *r, spec)), |p, r| self.replicas_of(p, r));
         // A spread's crons, workers and jobs run at its home (decision 0178).
         spreads::web_alone(&mut wanted, &spread_here(table));
-        let actual = self.runtime.processes();
+        // Not told what runs, nothing is taken for gone: each app runs on, and is sent to, as it was.
+        let Some(actual) = self.listed() else { return problems };
         // What went is no longer sent to, while it starts again below.
         if self.follow_running(&actual)
             && let Err(reason) = self.write_upstreams()
         {
             problems.push(reason);
         }
-        let plan = plan_processes(&wanted, &actual);
+        let plan = plan_processes(&wanted, &self.beside_the_build(&actual));
         let raised = self.held.follow(table, &keys);
         for process in wanted.iter().filter(|w| !plan.start.contains(&w.id)) {
             let key = Upstreams::key(&process.project, &process.revision);
@@ -342,15 +361,6 @@ impl Apps {
         };
         if let Err(reason) = self.keeper.save(&self.data_dir, snapshot) {
             eprintln!("{reason}");
-        }
-    }
-
-    fn stop(&self, id: &str) {
-        self.listening().remove(id);
-        self.down().remove(id);
-        self.retiring_now().remove(id);
-        if let Err(error) = self.runtime.stop(id) {
-            eprintln!("{error}");
         }
     }
 

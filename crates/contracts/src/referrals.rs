@@ -11,8 +11,12 @@ pub struct ReferralView {
     pub link: String,
     /// Signups attributed to this code.
     pub signed_up: u64,
-    /// Those whose first paid invoice credited a free month.
+    /// Those whose first paid invoice credited this person.
     pub converted: u64,
-    /// Free months earned (one per converted referral).
+    /// Whole months at the plan's base price that the credit earned comes to.
     pub free_months: u64,
+    /// The credit earned, in cents: for each converted referral what their first paid invoice collected, up to one
+    /// month at the plan's base price.
+    #[serde(default)]
+    pub earned_cents: u64,
 }

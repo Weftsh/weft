@@ -4,7 +4,7 @@
 // quoted value each): find a zone by name, list a zone's records (filtered by comment, type and name, in pages), make
 // a record, remove one. It answers in Cloudflare's envelope, with its error codes. Every token
 // sees the zones named in WEFT_E2E_CF_ZONES (comma-separated; `weft.localhost` by default); a token that starts
-// with `bad` is refused with 403, as Cloudflare refuses one it does not know. Each zone starts with a record of
+// with `bad-` is refused with 403, as Cloudflare refuses one it does not know. Each zone starts with a record of
 // its owner's (`www`), which Weft must leave alone. GET /__records shows every record, one per line, for a
 // person to read; it is not Cloudflare's. Never for production: point a control plane at it with
 //   WEFT_CLOUDFLARE_TOKEN=stand-in WEFT_CLOUDFLARE_API_URL=http://127.0.0.1:4704/client/v4
@@ -51,7 +51,7 @@ const server = http.createServer(async (req, res) => {
     return res.end(records.map(line).join("\n") + "\n");
   }
   const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
-  if (!token || token.startsWith("bad")) return fail(res, 403, 10000, "Authentication error");
+  if (!token || token.startsWith("bad-")) return fail(res, 403, 10000, "Authentication error");
   const q = url.searchParams;
   if (req.method === "GET" && url.pathname === "/client/v4/zones") {
     return ok(res, zones.filter((zone) => !q.get("name") || zone.name === q.get("name")));
@@ -64,7 +64,7 @@ const server = http.createServer(async (req, res) => {
     const matching = records.filter(
       (r) =>
         r.zone === zone.id &&
-        (!q.has("comment.exact") || r.comment === q.get("comment.exact")) &&
+        (!q.has("comment.startswith") || (r.comment ?? "").startsWith(q.get("comment.startswith"))) &&
         (!q.has("type") || r.type === q.get("type")) &&
         (!q.has("name.exact") || r.name === q.get("name.exact")),
     );

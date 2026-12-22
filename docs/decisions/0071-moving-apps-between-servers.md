@@ -57,11 +57,21 @@ while the app's names still point at the server it is leaving?
      switch.
 - **A move that never switches** within 45 minutes of its booking (`SWITCH_DEADLINE`: room for a build on the
   target and the hand-over) is cancelled, as is one whose target stops calling in before the switch.
+- **A move no agent takes through.** Changed 21 December 2026 (`UnroutedMoves.tla`). An agent sees a move by the routes
+  its table names, and an app with no deployment that worked, or one the operator took down, has none: its move waited
+  out the 45 minutes, which stopped the drain, so a server that held such an app could be neither drained nor removed by
+  the autoscaler; one taken down after the switch kept both servers from every other move for good. Nothing of such an
+  app runs, so the control plane takes its move to the end itself at its next turn, waiting only for a build that is
+  under way. One whose only build is on the server it leaves (it came from a folder, and the team has no bucket) stays,
+  as it does when the target cannot stage it. And a target that has not said the app runs there 15 minutes after the
+  switch (`START_DEADLINE`), as when it crashes at every start, is waited for no longer: the app is placed there, the
+  activity log says it has not started, and the move goes on to its end.
 - **On the wire.** Each route of a moving app in a server's routing table says that server's part in the move, by
   its phase: `arriving` (booked or staged: get the build, run nothing), `leaving` (staged: hold, stop, report),
   `arrived` (switched: run it, holding what comes first) or `forwarding` with the target's address (from the switch
   until the move is done). A target's table also names the servers forwarding to it (`forwarders`) through their
-  windows. An agent says how far it got (`staged`, `stopped`, `running`) with every claim until its table moves on;
+  windows. An agent says how far it got (`staged`, `stopped`, `running`) with every claim until its table moves on,
+  and with the renewals of a job's lease while one runs (decision 0043, changed 21 December 2026);
   the control plane takes each step once, from the one server it is for. A stage fails when the target's build of the
   app again fails. Every control plane takes a turn over the moves each half minute: it cancels,
   ends and books them as above, each step a compare-and-set, so two at once never take a step twice.
@@ -82,6 +92,13 @@ while the app's names still point at the server it is leaving?
   crosses in plain HTTP, and carried the visitor's cookies when a browser asked for one.
 - **A frozen app moves frozen.** It has no process to stop, so it is handed over at once, and the next request wakes
   it on the target. Its snapshot stays behind and is removed by the leaving agent's reconcile loop.
+- **Production and a preview promoted to it** are one revision with two placements, each moved by a move of its own.
+  Changed 22 December 2026 (`SharedMoves.tla`). The agent took one route's part for the whole revision's: as the previews
+  left, production's workers were stopped and its web process was not started again once it ended, and the move, which
+  waited for the router to send the revision nothing, never got further, so the drain stood still for the 45 minutes;
+  where production left first, its visitors were held as long. A server runs a revision once for every route of it, so
+  it runs on while any of them runs there, and the leaving one is said to have stopped once the router says it holds that
+  move's requests (`holding` in `load.json`). The last to leave stops the processes, as any app does.
 - **Its crons run on one server at a time.** The server an app leaves runs production's crons until the switch, and the
   one it moved to from then on. Changed 21 December 2026: both did, since both route the app while it moves, and for as
   long as the old server forwards a custom domain a cron that runs a command ran it twice. The two servers read the

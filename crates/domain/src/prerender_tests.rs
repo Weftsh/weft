@@ -11,6 +11,11 @@ fn keeps_an_answer_by_the_whole_query_sorted_when_no_parameters_are_listed() {
     assert_eq!(prerender.query_key(Some("a=1&b=2")), prerender.query_key(Some("b=2&a=1")));
     assert_eq!(prerender.query_key(None), "");
     assert_eq!(prerender.query_key(Some("&&")), "");
+    assert_eq!(
+        prerender.query_key(Some("tag=b&page=1&tag=a")),
+        "page=1&tag=b&tag=a",
+        "one name's, as they came"
+    );
 }
 
 #[test]
@@ -25,12 +30,17 @@ fn keeps_an_answer_by_the_listed_parameters_alone() {
 #[test]
 fn gives_the_function_no_query_unless_the_config_passes_it() {
     let kept = Prerender { allow_query: Some(vec!["__pathname".to_owned()]), ..config() };
-    assert_eq!(kept.query_passed(Some("__pathname=/blog&utm=x")), None);
+    assert_eq!(kept.query_passed("__pathname=/blog"), None);
     let passed = Prerender { pass_query: true, ..kept };
-    assert_eq!(passed.query_passed(Some("utm=x&__pathname=/blog")).as_deref(), Some("__pathname=/blog"));
-    assert_eq!(passed.query_passed(Some("utm=x")), None);
+    let asked = |query| passed.query_key(Some(query));
+    assert_eq!(passed.query_passed(&asked("utm=x&__pathname=/blog")), Some("__pathname=/blog"));
+    assert_eq!(passed.query_passed(&asked("utm=x")), None);
     let whole = Prerender { pass_query: true, ..config() };
-    assert_eq!(whole.query_passed(Some("b=2&a=1")).as_deref(), Some("b=2&a=1"));
+    assert_eq!(
+        whole.query_passed(&whole.query_key(Some("b=2&a=1"))),
+        Some("a=1&b=2"),
+        "the query it is kept by"
+    );
 }
 
 #[test]

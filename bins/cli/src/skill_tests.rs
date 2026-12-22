@@ -3,21 +3,25 @@
 
 use clap::Parser;
 use weft_contracts::OPERATIONS;
+use weft_contracts::mcp_skills::SKILLS;
 
 use crate::Cli;
 
 const SKILL: &str = include_str!("../../../skills/weft/SKILL.md");
 
-/// Every `weft …` written in backticks.
-fn commands() -> Vec<&'static str> {
-    SKILL.split('`').skip(1).step_by(2).filter(|quoted| quoted.starts_with("weft ")).collect()
+/// Every `weft …` written in backticks in `text`.
+fn commands(text: &'static str) -> Vec<&'static str> {
+    text.split('`').skip(1).step_by(2).filter(|quoted| quoted.starts_with("weft ")).collect()
 }
 
 #[test]
 fn shows_only_commands_this_cli_takes() {
-    let shown = commands();
+    let shown = commands(SKILL);
     assert!(shown.len() > 10, "{shown:?}");
-    for command in shown {
+    // Those the control plane's own MCP server hands an agent too (decision 0238).
+    let served: Vec<_> = SKILLS.iter().flat_map(|skill| commands(skill.body)).collect();
+    assert!(served.len() >= 3, "{served:?}");
+    for command in shown.into_iter().chain(served) {
         let words = command.split_whitespace().map(|word| match word {
             // A placeholder stands for what the agent fills in.
             "<id>" => "rev_123",

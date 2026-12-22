@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use weft_domain::{DiskWrites, ProjectId};
 use weft_ports::{DiskWriteStore, DiskWriteStoreError};
 
-use crate::PgStores;
+use crate::{PgStores, readable};
 
 fn unavailable(error: impl std::fmt::Display) -> DiskWriteStoreError {
     DiskWriteStoreError::Unavailable(error.to_string())
@@ -70,8 +70,10 @@ impl DiskWriteStore for PgStores {
         .await
         .map_err(unavailable)?;
         let mut read: BTreeMap<String, DiskWrites> = BTreeMap::new();
-        for (revision, writes) in rows {
-            let measure: DiskWrites = serde_json::from_str(&writes).map_err(unavailable)?;
+        let measured = readable(rows, |(revision, writes)| {
+            serde_json::from_str::<DiskWrites>(&writes).map(|writes| (revision, writes))
+        });
+        for (revision, measure) in measured {
             let merged = read.remove(&revision).unwrap_or_default().merged(measure);
             read.insert(revision, merged);
         }

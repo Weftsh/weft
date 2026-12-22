@@ -98,7 +98,7 @@ async fn a_non_edge_server_gets_the_team_edge_ip_in_routing_table_addresses() {
     for (i, memory_mb) in [1024u64, 2048, 4096].into_iter().enumerate() {
         let (_, made) = authed(&app, Method::POST, "/v1/clouds/hetzner/servers", None).await;
         let id = made["id"].as_str().unwrap().to_owned();
-        let address = format!("203.0.113.{}", i + 1);
+        let address = format!("95.217.0.{}", i + 1);
         let hello = json!({"server": id, "memory_mb": memory_mb, "edge_ready": true, "address": address});
         assert_eq!(agent(&app, "/v1/agent/claim", hello).await.0, StatusCode::OK);
         ids.push(id);
@@ -114,10 +114,25 @@ async fn a_non_edge_server_gets_the_team_edge_ip_in_routing_table_addresses() {
         table["addresses"].as_array().unwrap().iter().filter_map(|a| a.as_str()).collect();
     assert!(
         addresses.contains(&"95.217.0.50"),
-        "non-edge server must receive the team edge IP for ACME points_here: {table}"
+        "non-edge server must receive the team edge IP for ACME: {table}"
     );
     assert!(
-        addresses.contains(&"203.0.113.1"),
+        addresses.contains(&"95.217.0.1"),
         "non-edge server still carries its own public address: {table}"
     );
+}
+
+#[tokio::test]
+async fn a_server_that_reports_a_private_address_gets_no_acme_addresses() {
+    use super::super::tests::{AGENT_TOKEN, call};
+
+    let app = router(state());
+    for (address, given) in [("10.0.0.5", None), ("95.217.0.7", Some(json!(["95.217.0.7"])))] {
+        let hello = json!({"server": "srv_1", "memory_mb": 2048, "address": address});
+        assert_eq!(agent(&app, "/v1/agent/claim", hello).await.0, StatusCode::OK);
+        let path = "/v1/agent/routes?server=srv_1";
+        let (_, table) = call(&app, Method::GET, path, None, Some(AGENT_TOKEN)).await;
+        // Public DNS never names an address behind NAT, so a router told it would hold every name against it.
+        assert_eq!(table.get("addresses"), given.as_ref(), "{address}: {table}");
+    }
 }

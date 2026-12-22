@@ -9,6 +9,9 @@ use weft_domain::{
 };
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
 
+pub use crate::project_settings::makes_each_change_to_the_settings_that_stand;
+use crate::project_settings::{with_access, with_build, with_freeze};
+
 pub fn project(id: &str, team: &str, name: &str) -> Project {
     Project {
         id: ProjectId::parse(id).unwrap(),
@@ -76,8 +79,7 @@ pub async fn finds_each_teams_project_by_scope(store: &impl ProjectStore) {
     assert_ne!(scope_a, scope_b);
     assert_eq!(store.by_scope(&scope_a).await.unwrap(), Some(shop.clone()));
     assert_eq!(store.by_scope(&scope_b).await.unwrap(), Some(theirs));
-    assert_eq!(store.named(&slug("shop")).await.unwrap().map(|p| p.id), Some(shop.id.clone()));
-    assert_eq!(store.named(&slug("blog")).await.unwrap(), None);
+    assert_eq!(store.by_scope("zzzzzzzz").await.unwrap(), None);
     assert_eq!(store.by_id(&shop.id).await.unwrap(), Some(shop));
     assert_eq!(store.by_id(&ProjectId::parse("prj_3").unwrap()).await.unwrap(), None);
 }
@@ -155,12 +157,12 @@ pub async fn keeps_who_may_open_a_project(store: &impl ProjectStore) {
         Grantee::User("octocat".to_owned()),
     ];
     let policy = AccessPolicy::from_grantees(&grantees, true);
-    assert!(store.set_access(&shop.id, &policy).await.unwrap());
+    assert!(with_access(store, &shop.id, &policy).await.unwrap());
     let found = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
     assert_eq!(found.access, policy, "team members out, three in, production protected");
-    assert!(!store.set_access(&ProjectId::parse("prj_9").unwrap(), &policy).await.unwrap());
+    assert!(!with_access(store, &ProjectId::parse("prj_9").unwrap(), &policy).await.unwrap());
     let private = AccessPolicy { private: true, ..policy };
-    assert!(store.set_access(&shop.id, &private).await.unwrap());
+    assert!(with_access(store, &shop.id, &private).await.unwrap());
     let found = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
     assert_eq!(found.access, private, "kept private");
     assert!(store.list(&team("team_a")).await.unwrap()[0].access.private, "listed private too");
@@ -209,13 +211,13 @@ pub async fn keeps_when_a_projects_apps_freeze(store: &impl ProjectStore) {
     let found = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
     assert_eq!(found.freeze, shop.freeze, "kept as created");
     let policy = FreezePolicy { previews: FreezeAfter::Never, production: FreezeAfter::Minutes(10_080) };
-    assert!(store.set_freeze(&shop.id, policy).await.unwrap());
+    assert!(with_freeze(store, &shop.id, policy).await.unwrap());
     assert_eq!(store.by_id(&shop.id).await.unwrap().unwrap().freeze, policy);
-    assert!(store.set_freeze(&shop.id, FreezePolicy::default()).await.unwrap());
+    assert!(with_freeze(store, &shop.id, FreezePolicy::default()).await.unwrap());
     let back = store.list(&team("team_a")).await.unwrap();
     assert_eq!(back[0].freeze, FreezePolicy::default(), "back to the platform's default");
     assert_eq!(back[0].access, AccessPolicy::default(), "and nothing else changed");
-    assert!(!store.set_freeze(&ProjectId::parse("prj_9").unwrap(), policy).await.unwrap());
+    assert!(!with_freeze(store, &ProjectId::parse("prj_9").unwrap(), policy).await.unwrap());
 }
 
 pub async fn keeps_a_projects_build_settings(store: &impl ProjectStore) {
@@ -231,13 +233,13 @@ pub async fn keeps_a_projects_build_settings(store: &impl ProjectStore) {
         dev_command: Some("pnpm dev --port $PORT".to_owned()),
         ..weft_domain::ProjectBuild::default()
     };
-    assert!(store.set_build(&shop.id, &build).await.unwrap());
+    assert!(with_build(store, &shop.id, &build).await.unwrap());
     let kept = store.by_id(&shop.id).await.unwrap().unwrap();
     assert_eq!(kept.build, build, "in place of what it had: its build command is gone");
-    assert!(store.set_build(&shop.id, &weft_domain::ProjectBuild::default()).await.unwrap());
+    assert!(with_build(store, &shop.id, &weft_domain::ProjectBuild::default()).await.unwrap());
     let back = store.list(&team("team_a")).await.unwrap();
     assert!(back.iter().all(|p| p.build.is_empty()), "none set, and blog's never was: {back:?}");
-    assert!(!store.set_build(&ProjectId::parse("prj_9").unwrap(), &build).await.unwrap());
+    assert!(!with_build(store, &ProjectId::parse("prj_9").unwrap(), &build).await.unwrap());
 }
 
 pub async fn keeps_the_vercel_project_a_project_was_imported_from(store: &impl ProjectStore) {
@@ -348,7 +350,7 @@ macro_rules! project_store_contract {
                 lists_every_teams_projects_sorted_by_name,
                 changes_a_projects_root_directory,
                 keeps_a_projects_production_branch,
-                keeps_who_may_open_a_project,
+                keeps_who_may_open_a_project, makes_each_change_to_the_settings_that_stand,
                 keeps_whether_branch_previews_deploy,
                 keeps_whether_auto_deploy_runs,
                 keeps_whether_a_dockerfile_project_is_worker_only,
@@ -373,7 +375,7 @@ macro_rules! project_store_contract {
                 lists_every_teams_projects_sorted_by_name,
                 changes_a_projects_root_directory,
                 keeps_a_projects_production_branch,
-                keeps_who_may_open_a_project,
+                keeps_who_may_open_a_project, makes_each_change_to_the_settings_that_stand,
                 keeps_whether_branch_previews_deploy,
                 keeps_whether_auto_deploy_runs,
                 keeps_whether_a_dockerfile_project_is_worker_only,

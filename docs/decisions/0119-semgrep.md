@@ -81,3 +81,13 @@ did. Which static checks run, on what, and with which rules?
   file) with the unused local-disk object store that did the same throughout.
 - A new rule lands with its fixture, and with the code it finds fixed or excused, in the same commit.
 - ZAP, the dynamic half of the suite, and the pentest before general availability are not this decision's.
+
+## Changed 21 December 2026: ast-grep finds the derived `Debug` that Semgrep's rule cannot see
+
+Semgrep's `secret-in-derived-debug` matches a struct whose derive is a list of plain names. It never sees a derive that
+holds a path, as every wire type's does (`utoipa::ToSchema`), a field of an enum's variant, or a plural
+(`tokens: BTreeMap<String, String>`), and eight types that hold a token or a variable's value passed under it. It stays,
+and the Rust rule pack (decision 0130), which matches the syntax tree and runs before every commit, now holds the rest
+in two rules: one of the same name, for text or bytes under a secret's name in any struct or variant that derives
+`Debug`, and `variable-in-derived-debug`, for `value`, `values` and `key` in the variables' own wire types and commands,
+names too common to look for elsewhere. The eight have a `Debug` of their own that leaves the secret out.

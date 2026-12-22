@@ -2,7 +2,6 @@
 //! on its `PORT` before the router is told where it is.
 
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use weft_adapter_crypto::IdentityKey;
@@ -45,7 +44,7 @@ impl Apps {
         self.start_reporting(process, None)
     }
 
-    /// As `start`, and when `progress` is set, writes health wait markers into that build log (decision 0194).
+    /// As `start`, and when `progress` is set, writes health wait markers into that build log (decision 0224).
     pub(super) fn start_reporting(
         &self,
         process: &WantedProcess,
@@ -123,8 +122,9 @@ impl Apps {
     /// Starts `process` on `port`, if a web process; a started process begins a new output.
     fn spawn(&self, process: &WantedProcess, port: Option<u16>) -> Result<(), String> {
         let spec = self.process_spec(process, port)?;
+        self.keep_last_words(&process.id);
         self.runtime.start(&spec).map_err(|e| e.to_string())?;
-        self.sent.lock().unwrap_or_else(PoisonError::into_inner).remove(&process.id);
+        self.begins_output(&process.id);
         Ok(())
     }
 
@@ -219,7 +219,10 @@ impl Apps {
             crate::work::say(log, "weft:progress step=health sub=Waiting for worker to stay up");
         }
         loop {
-            let status = self.runtime.processes().into_iter().find(|(found, _)| found == id);
+            // Not told what runs, it asks again: a worker that serves is not stopped for a listing that failed.
+            let listed = self.runtime.processes();
+            let told = listed.is_ok();
+            let status = listed.into_iter().flatten().find(|(found, _)| found == id);
             match status.as_ref().map(|(_, status)| status) {
                 Some(ProcessStatus::Exited { code, output_tail }) => {
                     let code = code.map_or_else(String::new, |code| format!(" with code {code}"));
@@ -228,7 +231,7 @@ impl Apps {
                     )));
                 }
                 Some(ProcessStatus::Running) if started.elapsed() >= settle => return Ok(()),
-                None if started.elapsed() >= settle => {
+                None if told && started.elapsed() >= settle => {
                     return Err(NotServing::Failed(
                         "the worker process was never seen running after start".to_owned(),
                     ));
@@ -236,7 +239,9 @@ impl Apps {
                 Some(ProcessStatus::Running) | None => {}
             }
             if started.elapsed() >= self.start_timeout {
-                return Ok(());
+                let untold =
+                    || NotServing::Failed("the runtime could not tell whether the worker runs".to_owned());
+                return if told { Ok(()) } else { Err(untold()) };
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -270,7 +275,8 @@ impl Apps {
                 }
                 Some(false) | None => {}
             }
-            let exited = self.runtime.processes().into_iter().find_map(|(found, status)| match status {
+            let mut listed = self.runtime.processes().into_iter().flatten();
+            let exited = listed.find_map(|(found, status)| match status {
                 ProcessStatus::Exited { code, output_tail } if found == id => Some((code, output_tail)),
                 _ => None,
             });
