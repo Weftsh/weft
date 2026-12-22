@@ -17,6 +17,7 @@ const NAMES: &[&str] = &[
     "BASHOPTS",
     "BASH_ENV",
     "CDPATH",
+    "COMSPEC",
     "GLOBIGNORE",
     "HOME",
     "IFS",
@@ -25,15 +26,18 @@ const NAMES: &[&str] = &[
     "PS4",
     "SHELL",
     "SHELLOPTS",
+    "TMPDIR",
     "ZDOTDIR",
     // The C library, and what it loads.
     "GCONV_PATH",
     "GLIBC_TUNABLES",
     "HOSTALIASES",
+    "LOCALDOMAIN",
     "LOCPATH",
     "MALLOC_TRACE",
     "NLSPATH",
     "RESOLV_HOST_CONF",
+    "RES_OPTIONS",
     // Whom programs trust and where their traffic goes.
     "ALL_PROXY",
     "CURL_CA_BUNDLE",
@@ -124,7 +128,8 @@ const NAMES: &[&str] = &[
 ];
 
 /// Beginnings that are one program's own, in capitals. The loader's (`ld.so`) are each spelled out, as LaunchDarkly's
-/// names start with `LD_` too.
+/// names start with `LD_` too. No variable may start with `WEFT_` (`EnvName`): it is here as well, since a `weft` that
+/// the dev script starts sends the person's token to where `WEFT_API_URL` says.
 const BEGINNINGS: &[&str] = &[
     "BUNDLE_",
     "BUN_",
@@ -169,6 +174,8 @@ const BEGINNINGS: &[&str] = &[
     "TS_NODE_",
     "TURBO_",
     "UV_",
+    "WEFT_",
+    "XDEBUG_",
     "XDG_",
     "YARN_",
 ];
@@ -196,9 +203,10 @@ const IN_A_PAGE: &[&str] = &["BUN_PUBLIC_", "NX_PUBLIC_"];
 /// Whether a variable speaks to the programs that start an app, before the app does.
 fn steers(name: &str, value: &str) -> bool {
     let name = name.to_ascii_uppercase();
-    // Many apps are told where they run by `ENV=preview`. A shell reads it for a file to run, which a word is not.
-    if name == "ENV" {
-        return value.contains(['/', '$', '`']);
+    // Many apps are told where they run by `ENV=preview`, and some how a model answers by `TEMP=0.7`. A shell reads the
+    // one for a file to run, and programs the other for the folder they keep files in: a word is neither.
+    if matches!(name.as_str(), "ENV" | "TEMP" | "TMP") {
+        return value.contains(['/', '\\', '$', '`']);
     }
     let starts_as_one_of =
         |beginnings: &[&str]| beginnings.iter().any(|beginning| name.starts_with(beginning));
@@ -283,6 +291,13 @@ mod tests {
             "TURBO_API",
             "https_proxy",
             "BROWSER",
+            "WEFT_API_URL",
+            "XDEBUG_CONFIG",
+            "XDEBUG_MODE",
+            "COMSPEC",
+            "LOCALDOMAIN",
+            "RES_OPTIONS",
+            "TMPDIR",
         ] {
             let left = cleared(&[(name, "x"), ("API_URL", "y")], &[]);
             assert_eq!(left.left_out(), [name]);
@@ -322,6 +337,15 @@ mod tests {
         assert!(passes("ENV", "preview"));
         for file in ["/tmp/x", "./x", "$(touch x)", "`x`"] {
             assert!(!passes("ENV", file), "{file}");
+        }
+    }
+
+    #[test]
+    fn gives_temp_where_it_is_a_word_and_not_where_it_names_a_folder() {
+        for name in ["TEMP", "TMP"] {
+            assert!(passes(name, "0.7"), "{name}");
+            assert!(!passes(name, "/srv/theirs"), "{name}");
+            assert!(!passes(name, r"\\theirs.example\share"), "{name}");
         }
     }
 

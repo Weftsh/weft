@@ -56,9 +56,11 @@ machine.
 
 - **What steers the programs that start an app is left out, and named.** `weft_domain::LocalEnv` keeps back the names
   the common shells, runtimes, package managers and build tools document that they read for themselves
-  (`crates/domain/src/local_env.rs`); the app gets every other variable. `weft dev` prints which it left out, that
+  (`crates/domain/src/local_env.rs`), where the machine looks names up (`LOCALDOMAIN`, `RES_OPTIONS`) and where programs
+  keep files (`TMPDIR`) among them; the app gets every other variable. `weft dev` prints which it left out, that
   `weft env pull` reads them, and `--allow-env NAME`, which gives the app one on purpose. A name set in the person's
-  own shell is theirs, as before. The list is of programs' names, so a new program's new name is let in until it is
+  own shell is theirs, as before. `ENV`, `TMP` and `TEMP` are left out where they name a path and given where they are a
+  word (`ENV=preview`, `TEMP=0.7`). The list is of programs' names, so a new program's new name is let in until it is
   added: a list of names to let in would leave out most apps' own.
 - **A dev command the project's settings name is asked about once.** The checkout's own command is the code the person
   is about to run anyway. The settings' one (decision 0098), used where the checkout names none, can be changed from
