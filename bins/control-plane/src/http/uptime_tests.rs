@@ -160,7 +160,7 @@ async fn shows_the_last_hours_checks_and_counts_the_whole_day() {
 }
 
 #[tokio::test]
-async fn reads_no_uptime_of_a_project_not_on_the_team() {
+async fn reads_no_uptime_of_another_teams_project() {
     let plane = plane(true).await;
     let ours = member_of(&plane.state, TeamId::first().as_str(), "octocat").await;
     let theirs = member_of(&plane.state, "team_other", "hubot").await;
