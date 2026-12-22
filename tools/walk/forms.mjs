@@ -11,11 +11,16 @@ export async function reveal(page, name) {
     await page.waitForTimeout(300);
   }
 }
-/** Types what is about to go and presses the button that takes it away. */
-export async function removing(page, verb, subject, sure = `${verb} ${subject}`) {
+/** Opens the dialog that asks whether something is to go. */
+export async function asked(page, verb, subject) {
   await page.getByRole("button", { name: `${verb} ${subject}`, exact: true }).first().click();
   const dialog = page.getByRole("alertdialog");
   await dialog.waitFor();
+  return dialog;
+}
+/** Types what is about to go and presses the button that takes it away. */
+export async function removing(page, verb, subject, sure = `${verb} ${subject}`) {
+  const dialog = await asked(page, verb, subject);
   const button = dialog.getByRole("button", { name: sure, exact: true });
   check(await button.isDisabled(), `"${verb} ${subject}" is open before its name is typed`);
   write(`(browser) the dialog says: ${(await dialog.innerText()).replace(/\s+/g, " ")}`);

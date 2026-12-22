@@ -30,9 +30,11 @@ export class Agent {
   /** A tool called, what it answered written down. */
   async call(name, args = {}) {
     const said = await this.ask("tools/call", { name, arguments: args });
-    const text = said.result?.content?.map((c) => c.text).join("\n") ?? JSON.stringify(said.error);
+    // What it answered is the first part; a second says that others wrote some of it (decision 0213).
+    const parts = said.result?.content?.map((c) => c.text) ?? [JSON.stringify(said.error)];
+    const text = parts.join("\n");
     write(`mcp> ${name} ${JSON.stringify(args)}\nmcp< ${said.result?.isError ? "an error" : "answered"}\n${shownBody(text, 8000)}`);
-    return { error: Boolean(said.result?.isError || said.error), text, json: () => JSON.parse(text) };
+    return { error: Boolean(said.result?.isError || said.error), text, parts, json: () => JSON.parse(parts[0]) };
   }
   stop = () => this.child.kill();
 }

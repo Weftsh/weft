@@ -54,14 +54,17 @@ export async function address(project, { token, as } = {}) {
 }
 /** Makes a repository `acme/<name>` with these files (`{ link: "to" }` for a link), as a bare one the agent clones; answers its working folder. */
 export async function repo(name, files, { branch = "main", message = "v1" } = {}) {
-  const work = `${E}/work/${name}`;
-  fs.rmSync(work, { recursive: true, force: true });
-  fs.rmSync(`${E}/git/acme/${name}.git`, { recursive: true, force: true });
+  const [work, bare, was] = [`${E}/work/${name}`, `${E}/git/acme/${name}.git`, `${E}/work/${name}.was`];
+  for (const at of [work, was]) fs.rmSync(at, { recursive: true, force: true });
+  if (fs.existsSync(bare)) fs.renameSync(bare, was);
   fs.mkdirSync(work, { recursive: true });
   await git(work, "init", "-q", "-b", branch);
   put(work, files);
   await commit(work, message);
-  await git(work, "clone", "-q", "--bare", work, `${E}/git/acme/${name}.git`);
+  await git(work, "clone", "-q", "--bare", work, bare);
+  // As GitHub has it: a commit that no branch leads to any more is still there for who names it.
+  await git(bare, "config", "uploadpack.allowAnySHA1InWant", "true");
+  if (fs.existsSync(was)) await git(bare, "fetch", "-q", was, "+refs/*:refs/was/*");
   return work;
 }
 export function put(folder, files) {

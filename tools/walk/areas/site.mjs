@@ -160,6 +160,7 @@ await step("/_vercel/image resizes a picture the site holds, to the sizes and fo
   equal(webp.bytes.subarray(8, 12).toString(), "WEBP", "the picture's own first bytes");
   equal((await visit(host, "/_vercel/image?url=%2Fphoto.png&w=65&q=75")).status, 400, "a width images.sizes does not list");
   equal((await visit(host, "/_vercel/image?url=%2Fmissing.png&w=64&q=75")).status, 404, "a picture that is not there");
+  equal((await visit(host, `/_vercel/image?url=%2F${"a".repeat(3072)}.png&w=64&q=75`)).status, 400, "an address longer than any picture's");
 });
 await step("/_vercel/image fetches no remote picture its patterns do not allow, and none at a private address", async () => {
   for (const url of ["https://evil.example.net/a.png", "http://127.0.0.1:4700/healthz", "http://169.254.169.254/latest/meta-data/", "//evil.example.net/a.png"]) {

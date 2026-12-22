@@ -2,7 +2,7 @@
 // they added, and the forms. On a team of its own with a server of its own, so nothing else walked shows in it.
 import { address, also, api, area, built, check, CP, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
-import { removing, reveal } from "../forms.mjs";
+import { asked, removing, reveal } from "../forms.mjs";
 import { furnish, pages } from "../furnished.mjs";
 
 area("dashboard", "The dashboard, page by page and form by form");
@@ -83,7 +83,7 @@ await step("a button, a field and a box to tick look like what they are: apart f
   const looks = await page.evaluate(() => {
     const seen = (style, side) => ({ filled: !/^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor), edged: parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== "none", ...side });
     const named = (selector, name) => [...document.querySelectorAll(selector)].find((el) => (el.getAttribute("aria-label") ?? el.labels?.[0]?.innerText ?? el.innerText ?? "").trim() === name);
-    const box = named("[role=checkbox], input[type=checkbox]", "Previews");
+    const box = [...document.querySelectorAll("[role=checkbox]")].find((el) => el.closest("label")?.innerText.includes("Previews"));
     return {
       "Save variable": seen(getComputedStyle(named("button", "Save variable"))),
       Name: seen(getComputedStyle(named("input", "Name"))),
@@ -112,8 +112,9 @@ await step("a branch is deployed from the page, its build followed live, then pr
   await page.getByRole("button", { name: "Deploy", exact: true }).click();
   const newest = await until("the deploy to be made", async () => { const [d] = await mine("/v1/projects/gallery/deployments"); return d?.branch === "second" && d; });
   await built("gallery", { id: newest.id, token: own.token });
+  // Ready, then, once its server has said so, what its app does (decision 0097).
   const newestRow = page.getByRole("list", { name: "Deployments" }).getByRole("listitem").first();
-  await until("the page to say it is ready", async () => /Ready/i.test(await newestRow.innerText()), { timeout: 30_000 }).catch(async (late) => { await shot(page, "form-branch-late"); throw new Error(`${late.message}; it says: ${await newestRow.innerText()}`); });
+  await until("the page to say it is ready", async () => /Ready|Running|Idle/.test(await newestRow.innerText()), { timeout: 30_000 }).catch(async (late) => { await shot(page, "form-branch-late"); throw new Error(`${late.message}; it says: ${await newestRow.innerText()}`); });
   await shot(page, "form-branch-deployed");
   await page.getByRole("list", { name: "Deployments" }).getByRole("listitem").first().getByRole("button", { name: /^Promote/ }).click();
   await until("the branch to be in production", async () => (await visitor(gallery)).text.includes("gallery v1"), { timeout: 40_000 });
@@ -163,12 +164,29 @@ await step("a project is made from the form, deployed at once, and deleted once 
   await until("easel to answer", async () => (await e.visit(easel)).text.includes("easel"), { timeout: 40_000 });
   await settled(page);
   await shot(page, "form-first-deploy");
+  await own.weft("domains add easel easel.walk.example", { code: 0 });
   await go("/project/?name=easel&tab=settings");
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await asked(page, "Delete", "easel");
+    await shot(page, `form-delete-project-${width}`, { fullPage: false });
+    if (width === 375) await page.keyboard.press("Escape");
+  }
+  await page.keyboard.press("Escape");
   await removing(page, "Delete", "easel");
   await until("easel to be gone", async () => !(await mine("/v1/projects")).some((p) => p.name === "easel"));
   await until("the router to stop serving it", async () => (await e.visit(easel)).status === 404, { timeout: 40_000 });
   await settled(page);
-  await shot(page, "form-project-deleted");
+  const word = await page.getByText("Deleted easel.").first().innerText();
+  write(word);
+  includes(word, "easel.walk.example pointed at it", "what it says of its domain");
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await shot(page, `form-project-deleted-${width}`);
+  }
+  await page.reload();
+  await settled(page);
+  equal(await page.getByText("Deleted easel.").count(), 0, "times it is said once more");
 }, { timeout: 170_000 });
 await step("a wrong name is refused in the form, in words, with nothing made", async () => {
   await go("/");

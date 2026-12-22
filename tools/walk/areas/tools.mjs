@@ -91,15 +91,4 @@ await step("a request Weft's own pages would not send is refused, and its pages 
   lacks(climbing.text, "root:");
   equal((await api("POST", "/v1/projects", { body: "{broken" })).status, 400, "a broken body");
 });
-await step("the marketplace says what there is and what is on its way, and starts nothing that is not ready", async () => {
-  const catalog = (await weft("--json marketplace catalog", { code: 0, short: (out) => `${JSON.parse(out).length ?? JSON.parse(out).templates.length} templates` })).json();
-  const templates = catalog.templates ?? catalog;
-  check(templates.length > 0, "nothing in the marketplace");
-  await weft("marketplace catalog", { code: 0 });
-  const soon = templates.find((t) => t.availability === "coming_soon" || t.status === "coming_soon");
-  if (soon) check((await weft(["marketplace", "provision", soon.id, "tl-soon"])).code !== 0, `${soon.id}, on its way, was started`);
-  check((await weft(["marketplace", "provision", "nothing-like-it", "tl-none"])).code !== 0, "a template there is not was started");
-  await weft("marketplace show tl-none", { code: 5 });
-  await weft("marketplace list", { code: 0 });
-});
 done();

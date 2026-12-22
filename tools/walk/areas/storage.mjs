@@ -95,6 +95,7 @@ await step("a build is kept in the team's bucket, with nothing secret in it", as
   await until("album to answer on the team's server", async () => (await d.visit(album)).status === 200, { timeout: 60_000 });
   includes((await d.visit(album, "/a")).text, "album v1 /a");
   const [image] = await until("the build in the bucket", async () => { const all = await keys("weft/images/"); return all.length > 0 && all; });
+  await until("what the build keeps for the next one in the bucket", async () => (await keys("weft/cache/")).length === 1, { timeout: 60_000 });
   equal((await ask(`${S3}/${bucket}/${image}`)).status, 403, "a stranger reading the archive");
   const archive = await ask(signed(`${S3}/${bucket}/${image}`), { short: () => "an archive" });
   fs.writeFileSync(`${SCRATCH}/image.tar.gz`, archive.bytes);

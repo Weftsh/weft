@@ -1,0 +1,220 @@
+// Weft put on a server, as a person does it: by the release before and then this one, by the script a control plane
+// writes, by self-host.sh and by install.sh; what a release that is not Weft's leaves behind; and an agent that moves
+// itself to the next release.
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { area, ask, check, done, E, equal, includes, lacks, quietly, repo, run, SCRATCH, step, until, weft, write } from "../lib.mjs";
+import { HERE_TO_IT, Machine, released, RELEASES, THERE } from "../machine.mjs";
+import { ownControl, PROGRAM } from "../own-control.mjs";
+
+area("installs", "Installing Weft on a server, and moving it to the next release");
+const [PORT, WWW] = [4797, 4798];
+const www = `http://${HERE_TO_IT}:${WWW}`;
+const { start, op } = ownControl(PORT);
+const database = "weft_walk_installs";
+const psql = (sql, db = "postgres") => quietly(() => run("psql", ["-qAt", `postgres://weft@127.0.0.1:55432/${db}`, "-c", sql])).then((ran) => ran.out.trim());
+const there = new Machine("server");
+let stop = async () => {};
+let id;
+
+/** The control plane, from `version`'s programs, naming `named` to its servers, its data kept between them. */
+async function control(named, version = "0.2.0") {
+  await stop();
+  const program = version ? `${RELEASES}/bin/${version}/weft-control-plane` : PROGRAM;
+  stop = await start("installs", {
+    WEFT_LISTEN: `0.0.0.0:${PORT}`, WEFT_PUBLIC_URL: `http://${HERE_TO_IT}:${PORT}`, WEFT_DATABASE_URL: `postgres://weft@127.0.0.1:55432/${database}`,
+    WEFT_RELEASES_URL: www, WEFT_RELEASE_VERSION: named,
+  }, program);
+}
+/** Runs the install script the control plane writes for the server, there. */
+async function install({ code, ...rest } = {}) {
+  const script = await quietly(() => op(["servers", "install-script", id], { code: 0 }));
+  const ran = await there.sh("bash -s", { stdin: script.out, shown: `weft servers install-script ${id} | bash`, timeout: 170_000, short: (out) => out.split("\n").filter((l) => /^Weft/.test(l)).join("\n"), ...rest });
+  if (code !== undefined) equal(ran.code, code, `the install (${ran.all.trim().split("\n").slice(-3).join(" | ").slice(0, 400)})`);
+  return ran;
+}
+const mine = async () => {
+  const list = (await op(["--json", "servers", "list"], { code: 0 })).json();
+  return (list.servers ?? list).find((s) => s.id === id);
+};
+const running = (version) => until(`the server to be online on ${version}`, async () => {
+  const one = await mine();
+  return (one?.online ?? one?.status === "online") && (one.agent_version ?? one.agent?.version ?? one.version) === version && one;
+}, { timeout: 90_000, every: 1000 });
+const layout = () => there.sh("cd /var/lib/weft/releases && stat -c '%U %a %n' . * && readlink current previous; ls -A | grep '^\\.' ; true");
+let host;
+const app = () => ask(`http://${host}/`, { to: `${THERE}:80` });
+
+await step("a server is made to install on, and the releases are served", async () => {
+  released();
+  await there.start();
+  http.createServer((q, r) => {
+    const file = path.join(RELEASES, "www", path.normalize(new URL(q.url, www).pathname));
+    fs.readFile(file, (error, bytes) => (error ? r.writeHead(404).end() : r.end(bytes)));
+  }).listen(WWW, HERE_TO_IT).unref();
+  await psql(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+  await psql(`CREATE DATABASE ${database}`);
+  await repo("in-site", { "vercel.json": { outputDirectory: "public" }, "public/index.html": "installed\n" });
+});
+const ready = fs.existsSync(`${there.at}/pid`);
+const from = ready && fs.existsSync(`${RELEASES}/www/v0.1.0`) ? "0.1.0" : "0.2.0";
+await step("the release before is installed by the script its own control plane wrote, and serves an app", async () => {
+  released();
+  await control(from, from);
+  id = (await op(["--json", "servers", "connect", THERE], { code: 0 })).json();
+  id = id.id ?? id.server?.id;
+  await install({ code: 0 });
+  await until("the server to be online", async () => { const one = await mine(); return one?.online ?? one?.status === "online"; });
+  // The stand-in for GitHub, which a server's own settings name.
+  await there.sh(`echo WEFT_GIT_BASE=http://${HERE_TO_IT}:4701 >> /etc/weft/agent.env; was=$(cat /run/weft-systemctl/weft-agent.main); systemctl restart weft-agent; for p in $was; do while kill -0 $p 2>/dev/null && ! grep -q '^State:.Z' /proc/$p/status; do sleep 0.2; done; done`, { shown: "the stand-in for GitHub named in /etc/weft/agent.env, and the agent restarted" });
+  await op("projects create in-site --repo acme/in-site", { code: 0 });
+  await op("deploy in-site", { code: 0 });
+  await until("the deployment to be ready", async () => /ready|production/.test((await op("deployments list in-site")).out), { timeout: 60_000 });
+  host = new URL((await op("--json projects get in-site", { code: 0 })).json().url).host;
+  await until("the app to answer there", async () => (await app()).status === 200);
+  includes((await app()).text, "installed");
+  await layout();
+});
+await step("this release installed over it: the app answers all the while, and the releases are the weft user's", async () => {
+  released();
+  await control("0.2.0");
+  let [asked, missed, on] = [0, [], true];
+  const asking = quietly(async () => {
+    while (on) {
+      const got = await app().catch((error) => ({ status: String(error.message ?? error) }));
+      asked += 1;
+      if (got.status !== 200) missed.push(got.status);
+      await new Promise((yes) => setTimeout(yes, 100));
+    }
+  });
+  await install({ code: 0 });
+  await running("0.2.0");
+  on = false;
+  await asking;
+  check(asked > 20, `it was asked ${asked} times only`);
+  write(`asked all along, it missed ${missed.length}`);
+  // A router from a release that could not hand itself over is started again: a moment, as every install before it.
+  check(missed.length < 30, `${missed.length} of ${asked} visitors were not answered: ${[...new Set(missed)].join(", ")}`);
+  const said = await layout();
+  lacks(said.out, /^root/m, "what stands in the releases' folder");
+  await there.sh("ps -eo user:20,args | grep -E '/weft-(agent|router)|weft-runtime' | grep -v grep | sort -u; stat -c '%U:%G %a %n' /etc/weft /etc/weft/*");
+});
+await step("a release signed with another key, one whose archive was swapped, and one with no signature install nothing", async () => {
+  released();
+  for (const [version, words] of [["0.2.2", "is not signed with Weft's release key: nothing was installed"], ["0.2.3", "nothing was installed"], ["0.2.4", "has no SHA256SUMS.sig"]]) {
+    await control(version);
+    includes((await install({ code: 1 })).all, words, version);
+  }
+  const said = await layout();
+  lacks(said.out, /0\.2\.[234]/, "the releases");
+  equal((await app()).status, 200, "the app, still");
+});
+await step("an agent told of a release that is not Weft's stays on its own, and the rollout stops and says why", async () => {
+  released();
+  await control("0.2.2");
+  const halted = await until("the rollout to halt", async () => { const ran = await op("agents rollout"); return /halted/.test(ran.out) && ran; }, { timeout: 90_000 });
+  await op("agents rollout");
+  includes(halted.out, "not signed with Weft's release key");
+  await control("0.2.0");
+  await running("0.2.0");
+});
+await step("where a link leads out of the releases folder, an install stops, and root writes nothing at its end", async () => {
+  released();
+  await there.sh("mkdir -m 0755 /srv/theirs && mv /var/lib/weft/releases /var/lib/weft/kept && ln -s /srv/theirs /var/lib/weft/releases && chown -h weft: /var/lib/weft/releases");
+  const ran = await install();
+  check(ran.code !== 0, "it installed through the link");
+  includes(ran.all, "Permission denied");
+  equal((await there.sh("find /srv/theirs -mindepth 1")).out, "", "what root wrote there");
+  await there.sh("rm /var/lib/weft/releases && mv /var/lib/weft/kept /var/lib/weft/releases && systemctl start weft-agent");
+  await install({ code: 0 });
+  await running("0.2.0");
+});
+await step("the agent moves itself to the next release, keeping the one before, and no visitor is refused", async () => {
+  released();
+  await control("0.2.1");
+  let [asked, missed, on] = [0, [], true];
+  const asking = quietly(async () => {
+    while (on) {
+      const got = await app().catch((error) => ({ status: String(error.message ?? error) }));
+      asked += 1;
+      if (got.status !== 200) missed.push(got.status);
+      await new Promise((yes) => setTimeout(yes, 100));
+    }
+  });
+  await running("0.2.1");
+  await until("the router to follow", async () => /weft-router$/m.test((await there.sh("readlink /proc/[0-9]*/exe | grep 0.2.1/weft-router")).out), { timeout: 60_000 });
+  on = false;
+  await asking;
+  write(`asked all along, it missed ${missed.length}`);
+  equal(missed.length, 0, `visitors not answered of ${asked} (${[...new Set(missed)].join(", ")})`);
+  await layout();
+  await op("agents rollout");
+});
+await step("a control plane built without Weft's release key says so as it starts, and in the script it writes", async () => {
+  released();
+  await control("0.2.0", "plain");
+  const log = fs.readFileSync(`${E}/walk/cp-installs.log`, "utf8");
+  includes(log, /WEFT_RELEASE_PUBLIC_KEY|release key/, "what it says as it starts");
+  write(log.split("\n").filter((l) => /release key|RELEASE_PUBLIC_KEY/.test(l)).slice(0, 3).join("\n"));
+  const script = await quietly(() => op(["servers", "install-script", id], { code: 0 }));
+  includes(script.out, "this script was made without Weft's release key", "the script");
+});
+await step("uninstalled, nothing of Weft's is left there but what is said", async () => {
+  released();
+  await there.sh("weft-uninstall < /dev/null", { timeout: 100_000 });
+  const left = await there.sh("ls -d /var/lib/weft /etc/weft /usr/local/lib/weft /usr/local/bin/weft* /etc/systemd/system/weft-*.service; id weft; pgrep -af 'weft-(agent|router)'; true");
+  lacks(left.out, /weft/, "what is left");
+  await stop();
+});
+const hosted = { WEFT_ADDRESS: THERE, WEFT_DATABASE_URL: `postgres://weft@${HERE_TO_IT}:55432/weft_walk_selfhost`, WEFT_RELEASES_URL: www };
+const selfHost = (version, more = {}) => there.sh(`curl -fsSL ${www}/v${version}/self-host.sh | ${more.change ?? "cat"} | bash`, { env: { ...hosted, ...more.env }, timeout: 170_000 });
+await step("self-host.sh installs nothing from a release that is not signed by the key it came with, or without one", async () => {
+  released();
+  await psql("DROP DATABASE IF EXISTS weft_walk_selfhost WITH (FORCE)");
+  await psql("CREATE DATABASE weft_walk_selfhost");
+  const lost = `sed 's/${fs.readFileSync(`${RELEASES}/weft.pub`, "utf8").trim()}/@WEFT_RELEASE_PUBLIC_KEY@/'`;
+  for (const [version, words, more] of [["0.2.2", "is not signed with Weft's release key: nothing was installed"], ["0.2.3", "nothing was installed"], ["0.2.4", "has no SHA256SUMS.sig"], ["0.2.0", "without Weft's release key", { change: lost }], ["0.2.0", "is not signed with Weft's release key", { env: { WEFT_RELEASE_PUBLIC_KEY: "00".repeat(32) } }]]) {
+    const ran = await selfHost(version, more);
+    check(ran.code !== 0, `${version} was installed`);
+    includes(ran.all, words, version);
+  }
+  equal((await there.sh("ls /usr/local/bin/weft-control-plane /var/lib/weft 2>/dev/null; true")).out, "", "what was installed");
+});
+await step("self-host.sh puts a control plane, an agent and a router there, which answer; run again, it keeps the token and the data", async () => {
+  released();
+  equal((await selfHost("0.2.0")).code, 0, "self-host.sh");
+  const token = (await quietly(() => there.sh("cat /etc/weft/token"))).out.trim();
+  const base = `http://${THERE}:4700`;
+  const own = (args) => weft(args, { token, as: "its owner", api: base, env: { NO_PROXY: THERE, no_proxy: THERE } });
+  equal((await ask(`${base}/`)).status, 200, "its dashboard");
+  await there.sh("stat -c '%U:%G %a %n' /etc/weft /etc/weft/*; ps -eo user:20,comm | grep weft | sort -u");
+  await until("its own server to be online", async () => /online/.test((await own("servers list")).out), { timeout: 60_000 });
+  await own("servers list");
+  await own("projects create kept --repo acme/in-site");
+  equal((await selfHost("0.2.1")).code, 0, "self-host.sh again");
+  equal((await quietly(() => there.sh("cat /etc/weft/token"))).out.trim(), token, "the token, after");
+  await until("it to answer again", async () => (await own("projects list")).code === 0);
+  includes((await own("projects list")).out, "kept");
+  await there.sh("weft-uninstall < /dev/null; stat -c '%U:%G %a %n' /etc/weft /etc/weft/*", { timeout: 100_000 });
+  equal((await ask(`${base}/`)).status, 200, "its control plane, once this server is no longer one of its");
+});
+await step("install.sh puts weft in a folder of the person's, from a release signed by the key it came with alone", async () => {
+  released();
+  const home = `${SCRATCH}/installs-home`;
+  fs.rmSync(home, { recursive: true, force: true });
+  const cli = (version, env = {}, change = "cat") => run("sh", ["-c", `curl -fsSL ${www}/v${version}/install.sh | ${change} | sh`], { env: { HOME: home, WEFT_RELEASES_URL: www, WEFT_INSTALL_DIR: `${home}/bin`, NO_PROXY: "*", no_proxy: "*", ...env }, shown: `curl -fsSL ${www}/v${version}/install.sh | ${change.slice(0, 5) === "cat" ? "" : "(its key lost) | "}sh` });
+  for (const [version, words] of [["0.2.2", "not signed"], ["0.2.3", "nothing was installed"], ["0.2.4", "SHA256SUMS.sig"]]) {
+    const ran = await cli(version);
+    check(ran.code !== 0, `${version} was installed`);
+    includes(ran.all, words, version);
+  }
+  const lost = await cli("0.2.0", {}, `sed 's/${fs.readFileSync(`${RELEASES}/weft.pub`, "utf8").trim()}/@WEFT_RELEASE_PUBLIC_KEY@/'`);
+  check(lost.code !== 0, "a script that lost its key installed");
+  equal(fs.existsSync(`${home}/bin/weft`), false, "whether weft is there");
+  equal((await cli("0.2.0")).code, 0, "install.sh");
+  includes((await run(`${home}/bin/weft`, ["--version"])).out, "0.2.0");
+});
+await stop();
+if (ready) await quietly(() => there.stop());
+done();

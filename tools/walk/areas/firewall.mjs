@@ -1,5 +1,5 @@
 // Each project's firewall and rate limit, for visitors behind a proxy the router trusts (127.0.0.1 here).
-import { address, area, check, deploy, done, equal, includes, repo, serves, step, until, visit, weft } from "../lib.mjs";
+import { address, area, check, deploy, done, equal, includes, quietly, repo, serves, step, until, visit, weft } from "../lib.mjs";
 
 area("firewall", "Addresses a project lets in, refuses and holds to a rate");
 // The one address the router takes a visitor's address from, as a load balancer's (walk.sh).
@@ -45,12 +45,14 @@ await step("a rule that is no address is refused, and a rule taken away no longe
 });
 await step("each address is held to its rate, told when to come back, and another address is not held for it", async () => {
   await weft("firewall limit gate 3 --per 60", { code: 0 });
-  const met = await until("the limit to be held", async () => {
+  const five = async (visitor) => {
     const answers = [];
-    const visitor = `198.51.100.${100 + Math.floor(Math.random() * 100)}`;
     for (let i = 0; i < 5; i += 1) answers.push(await from(visitor));
-    return answers.some((a) => a.status === 429) && answers;
-  }, { timeout: 30_000 });
+    return answers;
+  };
+  // Another address says when the router has the limit: one that had asked before it would have sent some uncounted.
+  await quietly(() => until("the limit to be held", async () => (await five("198.51.100.99")).some((a) => a.status === 429), { timeout: 30_000 }));
+  const met = await five("198.51.100.100");
   equal(met.map((a) => a.status), [200, 200, 200, 429, 429], "five requests at three a minute");
   const wait = Number(met[4].headers["retry-after"]);
   check(wait > 0 && wait <= 60, `Retry-After is ${met[4].headers["retry-after"]}`);

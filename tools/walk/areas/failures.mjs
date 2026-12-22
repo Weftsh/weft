@@ -41,7 +41,7 @@ await step("a server that fails is mailed about, its app starts on the team's ot
   write(log.split("\n").filter((l) => /went offline|again on/.test(l)).join("\n"));
   // Mailed once it has been quiet four minutes (decision 0196), so that an upgrade or a blip mails nobody.
   await mail(address, (m) => m.subject.includes("offline"), { timeout: 300_000 });
-  h.agent().router();
+  await h.router().starts();
   await mail(address, (m) => /back online/.test(m.subject), { timeout: 100_000 });
 }, { timeout: 480_000 });
 await step("a server that runs apps is not removed; one that runs none is, and its key opens nothing then", async () => {

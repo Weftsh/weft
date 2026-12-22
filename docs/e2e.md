@@ -42,6 +42,60 @@ flow makes with `POST :4708/_stand-in/records`, and HTTPS on :8443, where srv_a'
 (`$WEFT_E2E/ca`, which the control plane trusts in place of the system's roots) and starts the router again to serve
 it, as its ACME client would have.
 
+## The walk
+
+`tools/walk.sh` is the way to run the flows below that a machine alone can run: it starts the stack from nothing, goes
+through the app as people, their agents, their apps' visitors and a browser do, and compares every answer with the one
+recorded for it. A difference is a change somebody should have meant.
+
+```sh
+sudo tools/walk.sh                       # every area, compared with tools/walk/recorded; exit 0: every answer is as recorded
+sudo WALK_ONLY=shop tools/walk.sh        # one area, or some: WALK_ONLY="shop previews"
+sudo tools/walk.sh record                # after a change that means to answer otherwise: records them, to read with git diff
+tools/walk.sh calls shop | head -1       # the recorded calls as lines of JSON, each whole enough to send again
+sudo WALK_KEEP=1 WALK_ONLY=shop tools/walk.sh; sudo tools/walk.sh --stop   # leaves the stack up to look at, then stops it
+WALK_TREE=../weft-before WALK_OUT=/tmp/before tools/walk.sh; tools/walk.sh compare /tmp/before target/walk   # two trees
+```
+
+It takes fifteen to twenty-five minutes on four processors, by what else they do, one area one to six, and needs root,
+runc, buildah, Postgres, `pasta`, and what `gates` needs for the web; built first: the four debug binaries
+(`cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli`) and the dashboard
+(`pnpm --dir web/dashboard build`). It builds the marketing site when `web/site/dist` is missing, installs moto in
+`~/.cache/weft-walk` once, and makes Chrome's image for previews' screenshots, kept in `~/.cache/weft-walk/images` or the
+folder `WALK_IMAGES` names (`tools/e2e/chrome-image.sh`; without it, their steps say so). On a machine shared with other
+work, `WALK_PATIENCE=3` waits longer before it says something did not happen. It stops what it started when it ends.
+
+Each area is a file in `tools/walk/areas` with projects, people and servers of its own, and its recording a file in
+`tools/walk/recorded`: what was sent (a request with its host, headers and body; a command as it is typed) and what came
+back, step by step, each step ending in `ok`, `known` (broken on main, and why), or `not-here` with what it would take.
+What a run makes up is written as what it is: `<token>`, `rev_<id>`, `<time>`, `<scope>`. No secret reaches a recording:
+`node --test tools/walk/*.test.mjs`, which the walk runs first, tries every kind Weft makes, and reads the recordings.
+Screens are kept in `target/walk/shots`, at 1280 and 375 wide, to be looked at.
+
+| Area | What it walks | Flows |
+| --- | --- | --- |
+| `people`, `scopes`, `limits`, `intake` | signing in, teams, members and tokens; what an agent's token reaches; rates, sign-up's rules, the hosted plan; what one caller may take of the control plane | 17, 21, 75, 76, 185, 194, 196 |
+| `site`, `serves`, `kinds`, `links`, `folders` | a static site, what an address serves and what it never does, every kind of build, builds that hold links, a folder deployed | 1, 27, 43, 48, 51, 64, 82, 83, 86, 107, 112 |
+| `shop`, `freeze`, `held` | a server in production: requests, logs, jobs, crons, commands, metrics, its key; idle apps, and a visitor who leaves as one wakes; connections closed when access is taken back | 2, 30, 33, 34, 36, 71, 73, 87, 189 |
+| `previews`, `env`, `laptop` | previews and who is let in, pushes, rollbacks; variables, a move from Vercel; `weft link`, `weft dev` and `weft deploy --folder` on a person's machine | 3, 4, 6, 13, 20, 38, 39, 72, 98, 187 |
+| `domains`, `certificates`, `firewall`, `networks` | domains with certificates and their proof, when each is asked for and what stops one; who may ask an app, private projects | 5, 35, 47, 85, 90, 91, 142, 144, 183 |
+| `servers`, `failures`, `places`, `drains`, `hygiene` | servers connected, drained, failed and removed, and the mail about it; promotions and moves between them; how well each is kept | 9, 19, 56, 69, 89, 167, 177 |
+| `clouds`, `machines` | servers made in a cloud account, and removed at every moment of their lives, at three providers' stand-ins | 160, 181 |
+| `trees`, `walls` | the folders a build and an app write, the disk's floor; what a Dockerfile's build reaches, keeps and leaves | 180, 186 |
+| `installs` | the install script, `self-host.sh` and `install.sh` on a server of its own, over the release before, and from releases whose signature is wrong; an agent moving to the next release | 163, 193 |
+| `storage` | a team's own bucket: files, builds kept and taken back | 24, 25, 37 |
+| `mcp`, `clients`, `webhooks`, `market`, `abuse`, `tools` | an agent over `weft mcp`, clients that sign in to the control plane's own MCP, a team's webhooks, the marketplace, reports and takedowns, the keyless tools and the API's document | 10, 77, 99, 141 |
+| `dashboard`, `buttons`, `website` | every page, form and button, by mouse and by keyboard, and weft.sh | 18, 44, 152, 153, 188 |
+
+`installs` takes a server of its own files, processes and network, which `tools/walk/machine.sh` makes on this machine
+(systemd stood in for by `tools/e2e/systemctl`), and two releases to put on it, made once for a tree by
+`tools/walk/releases.sh <tree> <folder> [<the four programs of the release before>]` and named with `WALK_RELEASES`;
+without them its steps say so. Three addresses of 95.217.0.0/24 stand for public ones: this machine's own for as long
+as a walk runs, so that nothing sent to them leaves it.
+
+What takes another machine, a public name or real time stays a flow run by hand: an install over SSH (11, 41, 42), an
+upgrade with the suites' own releases (101, 102), load (103), snapshots (31), edge mode (74).
+
 ## The flows
 
 | # | Flow | Last run | Result |

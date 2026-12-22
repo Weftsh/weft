@@ -15,12 +15,16 @@ const RULES = [
   [/SHA256:[A-Za-z0-9+/=]{20,}/g, "SHA256:<fingerprint>"],
   [/-----BEGIN ([A-Z ]+)-----[\s\S]*?-----END \1-----/g, "<pem $1>"],
   [/([?&](?:grant|link|token|state|code|code_challenge|code_verifier|X-Amz-[A-Za-z-]+|sig|nonce)=)[^&\s"'<>)]+/g, "$1<value>"],
+  // The same in an address that is itself part of another.
+  [/\b((?:state|code|code_challenge|code_verifier)%(?:25)*3D)[A-Za-z0-9_-]+/g, "$1<value>"],
   [/\beyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+){0,2}/g, "<jwt>"],
   // Hashes, before a time is looked for: one may end in what reads as one (`...5s=`).
   [/\b[0-9a-f]{40,64}\b/g, "<hash>"],
   // Ids: a prefix, then what is made up for each.
-  [/\b(dep|rev|prj|job|bgj|srv|run|shl|byp|tok|bpt|up|upl|upd|req|net|usr|ses|evt|mov|rpt|rep|acc|cld|del|crn|img|abr|abuse|key|team|ins|msg|wmc|req|ntw|dom|cert|fbk|fb|pat|agt|atk|apt|whook)_(?!default|a\b|b\b|c\b|browser|dev)(?:[a-z0-9]{16}|(?=[a-z0-9]*\d)[a-z0-9]{8,})\b/g, "$1_<id>"],
+  [/\b(dep|rev|prj|job|bgj|srv|run|shl|byp|tok|bpt|up|upl|upd|req|net|usr|ses|evt|mov|rpt|rep|acc|cld|del|crn|img|abr|abuse|key|team|ins|msg|wmc|req|ntw|dom|cert|fbk|fb|pat|agt|atk|apt|whook)_(?!(?:default|browser|dev|a|b|c)\b)(?:[a-z0-9]{16}|(?=[a-z0-9]*\d)[a-z0-9]{8,})\b/g, "$1_<id>"],
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "<uuid>"],
+  // The eight characters of a project's id in its free host (decision 0195): seven digits and an `s` are no time.
+  [/-[a-z0-9]{8}(?=\.(?:preview\.)?weft\.localhost)/g, "-<scope>"],
   // Times.
   [/\b\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?( ?UTC|Z|[+-]\d\d:?\d\d)?/g, "<time>"],
   [/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT/g, "<time>"],
@@ -41,8 +45,6 @@ const RULES = [
   [/\b\d+(\.\d+)?\s?(ms|µs)\b/g, "<n> ms"],
   [/\b\d+(\.\d+)?\s?s\b/g, "<n> s"],
   [/\b\d+(\.\d+)? seconds?\b/g, "<n> seconds"],
-  // The eight characters of a project's id in its free host (decision 0195).
-  [/-[a-z0-9]{8}(?=\.(?:preview\.)?weft\.localhost)/g, "-<scope>"],
   [/("(?:seq|next)": ?)\d+/g, "$1<n>"],
   // What an archive packs to, whose bytes hold the time of each file.
   [/\b(Packed \d+ files?) \([^)]*\)/g, "$1 (<size>)"],

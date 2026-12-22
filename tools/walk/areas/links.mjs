@@ -58,7 +58,7 @@ await step("a build output: static files, a function, functions that are links t
   equal(await look(host, "/same"), [200, "rendered true /same with a word kept once"], "a function that is a link to another");
   for (const at of ["/ahead", "/late"]) {
     const got = await visit(host, at);
-    equal([got.status, got.text.trim()], [200, "<h1>rendered ahead</h1>"], at);
+    equal([got.status, got.text.trim(), got.headers["x-vercel-cache"]], [200, "<h1>rendered ahead</h1>", "PRERENDER"], at);
   }
 });
 await step("a build output of functions alone, with no static/ beside them: they answer, and so do the pages rendered ahead", async () => {
@@ -71,6 +71,13 @@ await step("a build output of functions alone, with no static/ beside them: they
   equal(await look(host, "/same"), [200, "rendered true /same with a word kept once"], "a function");
   equal(await look(host, "/ahead"), [200, "<h1>rendered ahead</h1>"], "a page rendered ahead");
   equal(await look(host, "/late"), [200, "<h1>rendered ahead</h1>"], "a page rendered ahead, its file a link");
+});
+await step("a build output whose functions/ leads back to a folder above it fails its own deploy, saying so, and the next one builds", async () => {
+  await repo("again", { "vercel.json": builds, ...inside({ "config.json": config([{ handle: "filesystem" }]), ...functions, "functions/again": { link: ".." }, "static/index.html": "<h1>again</h1>\n" }) });
+  await weft("projects create again --repo acme/again", { code: 0 });
+  const one = await deploy("again", [], { status: "failed" });
+  write(`failed: ${one.error}`);
+  equal((await deploy("output")).status, "ready", "another project's next deploy");
 });
 await step("a static site whose folder is a link to the one its build made, with files, folders and pictures that are links", async () => {
   await repo("linked", {

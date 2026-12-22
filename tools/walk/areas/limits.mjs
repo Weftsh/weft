@@ -1,39 +1,15 @@
 // A control plane's own settings: who may sign up, how fast anyone may ask, what a team may add in a day, addresses it
 // will not reach, and the hosted plan. Each on a control plane of its own (:4790, data in memory), beside the stack's.
 import crypto from "node:crypto";
-import fs from "node:fs";
-import { spawn } from "node:child_process";
-import { api, area, ask, check, done, E, equal, includes, quietly, run, step, TREE, until, weft, write } from "../lib.mjs";
+import { api, area, ask, check, done, E, equal, includes, quietly, run, step, TREE, until, write } from "../lib.mjs";
+import { beside, ownControl, PROGRAM } from "../own-control.mjs";
 import { Person } from "../team.mjs";
 
 area("limits", "A control plane's limits, sign-up rules and the hosted plan");
-const AT = "http://127.0.0.1:4790";
+const { at: AT, token, settings, start: control, op } = ownControl(4790);
 const STRIPE = "http://127.0.0.1:4706";
-const token = crypto.randomBytes(32).toString("hex");
-const settings = {
-  WEFT_TOKEN: token, WEFT_LISTEN: "127.0.0.1:4790", WEFT_PUBLIC_URL: AT, WEFT_SECRET_KEY: crypto.randomBytes(32).toString("hex"),
-  WEFT_GITHUB_URL: "http://127.0.0.1:4701", WEFT_GITHUB_API_URL: "http://127.0.0.1:4701", WEFT_GITHUB_CLIENT_ID: "stand-in", WEFT_GITHUB_CLIENT_SECRET: "stand-in",
-  WEFT_HETZNER_API_URL: "http://127.0.0.1:4702", WEFT_DIGITALOCEAN_API_URL: "http://127.0.0.1:4702", WEFT_VULTR_API_URL: "http://127.0.0.1:4702", WEFT_VERCEL_API_URL: "http://127.0.0.1:4703",
-};
-// Only what each control plane is given: none of the stack's own settings.
-const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^WEFT_(?!E2E)/.test(k)));
-const program = `${TREE}/target/debug/weft-control-plane`;
-const started = [];
-async function control(name, env) {
-  const out = fs.openSync(`${E}/walk/cp-${name}.log`, "w");
-  const child = spawn(program, [], { cwd: E, env: { ...clean, ...settings, ...env }, stdio: ["ignore", out, out] });
-  fs.writeFileSync(`${E}/walk/pids/cp-${name}`, String(child.pid));
-  started.push(child);
-  await until(`the ${name} control plane to answer`, async () => (await ask(`${AT}/healthz`)).status === 200, { timeout: 20_000, every: 100 });
-  return async () => {
-    child.kill();
-    await until("it to stop", async () => child.exitCode !== null || child.signalCode !== null, { timeout: 20_000, every: 100 });
-  };
-}
-process.on("exit", () => started.forEach((c) => c.kill()));
-const op = (args, options = {}) => weft(args, { token, api: AT, ...options });
 const refuses = async (env, words) => {
-  const ran = await run(program, [], { cwd: E, env: { ...Object.fromEntries(Object.keys(process.env).filter((k) => /^WEFT_(?!E2E)/.test(k)).map((k) => [k, ""])), ...settings, ...env }, shown: `weft-control-plane (${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(" ")})`, timeout: 8000 });
+  const ran = await run(PROGRAM, [], { cwd: E, env: { ...Object.fromEntries(Object.keys(process.env).filter((k) => /^WEFT_(?!E2E)/.test(k)).map((k) => [k, ""])), ...settings, ...env }, shown: `weft-control-plane (${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(" ")})`, timeout: 8000 });
   equal(ran.code, 1, `starting with ${JSON.stringify(env)}`);
   includes(ran.all, words);
 };
@@ -95,9 +71,7 @@ await stop();
 const pay = new Person("li-pay");
 await step("open to sign-up with rules, a GitHub account made today gets no team of its own; one of 2011 does", async () => {
   const secret = `whsec_${crypto.randomBytes(16).toString("hex")}`;
-  const stripe = spawn("node", [`${TREE}/tools/e2e/stripe.mjs`, "4706", `${AT}/v1/webhooks/stripe`], { env: { ...clean, STRIPE_WEBHOOK_SECRET: secret }, stdio: "ignore" });
-  started.push(stripe);
-  fs.writeFileSync(`${E}/walk/pids/stripe`, String(stripe.pid));
+  beside("stripe", "node", [`${TREE}/tools/e2e/stripe.mjs`, "4706", `${AT}/v1/webhooks/stripe`], { STRIPE_WEBHOOK_SECRET: secret });
   await until("Stripe's stand-in", async () => (await ask(`${STRIPE}/`)).status > 0, { timeout: 10_000, every: 100 });
   stop = await control("hosted", {
     WEFT_OPEN_SIGN_UP: "1", WEFT_SIGN_UP_MIN_ACCOUNT_DAYS: "30", WEFT_PROJECTS_PER_DAY: "2", WEFT_SERVERS_PER_DAY: "1",

@@ -1,9 +1,12 @@
 // An idle app freezes, and wakes for the next visitor; replicas, and an app that asks for more than there is.
+import net from "node:net";
 import { address, area, check, deploy, deployments, done, equal, includes, repo, serves, sleep, step, together, until, visit, weft, write } from "../lib.mjs";
 
 area("freeze", "Idle apps freeze and wake");
 const app = `const boot = Date.now();
-require("node:http").createServer((q, r) => { r.setHeader("content-type", "text/plain"); r.end("nap v1 " + q.url + " pid"); }).listen(process.env.PORT);`;
+module.exports = require("node:http").createServer((q, r) => { r.setHeader("content-type", "text/plain"); r.end("nap v1 " + q.url + " pid"); });
+// Two seconds to start, in which a visitor may leave.
+setTimeout(() => module.exports.listen(process.env.PORT), 2000);`;
 await step("a project says when its production and previews freeze, and refuses a time that is none", async () => {
   await repo("nap", { "server.js": app, "package.json": { name: "nap", scripts: { start: "node server.js" } } });
   await weft("projects create nap --repo acme/nap", { code: 0 });
@@ -19,6 +22,17 @@ await step("an app nobody visits for its minute is frozen", async () => {
   await until("nap to freeze", async () => /frozen|asleep|sleep/i.test((await weft("deployments list nap")).out), { timeout: 140_000, every: 3000 });
   await weft("deployments list nap", { code: 0 });
 }, { timeout: 200_000 });
+const frozen = async () => /frozen|asleep|sleep/i.test((await weft("deployments list nap")).out);
+await step("a visitor who leaves while it wakes does not keep it up: it is frozen again after its minute", async () => {
+  const socket = net.connect(8080, "127.0.0.1");
+  await new Promise((yes) => socket.once("connect", yes));
+  socket.write(`GET /gone HTTP/1.1\r\nhost: ${nap}\r\n\r\n`);
+  await sleep(400);
+  socket.destroy();
+  await until("nap to be said awake", async () => !(await frozen()), { timeout: 30_000, every: 1000 });
+  await until("nap to freeze again", frozen, { timeout: 140_000, every: 3000 });
+  write("woken for a visitor who had gone, it froze again");
+}, { timeout: 240_000 });
 await step("its next visitor wakes it and is answered, not turned away; so are twenty who come at once", async () => {
   const from = Date.now();
   const answers = await together(Array.from({ length: 20 }, (_, i) => () => visit(nap, `/wake/${i}`)));

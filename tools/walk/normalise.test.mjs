@@ -80,11 +80,13 @@ test("an id or a commit is one whatever its letters: one of forty has no digit i
 test("ids, times and hashes are written as what they are", () => {
   for (const [said, kept] of [
     ["rev_k3vq9x2m7d4ha8nf of prj_k3vq9x2m7d4ha8nf on srv_k3vq9x2m7d4ha8nf", "rev_<id> of prj_<id> on srv_<id>"],
+    ["rev_devjz7wueub3i6zy is on srv_dev", "rev_<id> is on srv_dev"],
     ["whook_k3vq9x2m7d4ha8nf sent msg_k3vq9x2m7d4ha8nf", "whook_<id> sent msg_<id>"],
     ["at 2026-12-22T01:02:03.456Z, 3 minutes ago", "at <time>, <ago>"],
     ["Tue, 22 Dec 2026 01:02:03 GMT", "<time>"],
     ["built in 12.4s", "built in <n> s"],
     ["https://main--shop-k3vq9x2m.preview.weft.localhost/", "https://main--shop-<scope>.preview.weft.localhost/"],
+    ["https://shop-2424508s.weft.localhost/", "https://shop-<scope>.weft.localhost/"],
     ["acme/shop@1a2b3c4", "acme/shop@<commit>"],
     ["127.0.0.1:41234 answered, 127.0.0.1:8080 did not", "127.0.0.1:<port> answered, 127.0.0.1:8080 did not"],
     ["Max-Age=599; retry-after: 41", "Max-Age=<n>; retry-after: <n>"],

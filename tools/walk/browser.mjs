@@ -29,6 +29,11 @@ export async function person({ width = 1280, height = 900 } = {}) {
 export function watch(page) {
   page.met = [];
   page.saved = [];
+  // What the page asked for and waits on: `networkidle` is said once for a page, not for what it asks for later, such as
+  // the code of a dialog the first time it opens.
+  page.waits = new Map();
+  page.on("request", (r) => page.waits.set(r, Date.now()));
+  for (const end of ["requestfinished", "requestfailed"]) page.on(end, (r) => page.waits.delete(r));
   page.on("download", (file) => page.saved.push(file.suggestedFilename()));
   page.on("console", (m) => m.type() === "error" && page.met.push(`console: ${m.text().slice(0, 300)} (${m.location()?.url ?? ""})`));
   page.on("pageerror", (e) => page.met.push(`page error: ${String(e).slice(0, 300)}`));
@@ -51,6 +56,8 @@ export async function signIn(page, login, at = "http://127.0.0.1:4700/") {
   await github(page, login);
   await page.getByRole("button", { name: "Sign out" }).first().waitFor();
   await settled(page);
+  // The page asks who is there before anybody is, which is answered 401 as it should be.
+  page.met = page.met.filter((m) => !/\b401\b/.test(m));
   write(`(browser) signed in as ${login} at ${new URL(page.url()).pathname}`);
 }
 /** Waits until the page has drawn what it asked for. */
@@ -61,15 +68,16 @@ export async function settled(page) {
   await page.waitForTimeout(150);
   await still(page);
 }
-/** Waits until what the page says has stood still a moment, its times ago left out, and nothing is on its way. */
+/** Waits until what the page says has stood still a moment, its times ago left out, and nothing is on its way to it. */
 export async function still(page) {
+  // A request held open for what comes next (a build followed live) is waited on for a moment alone.
+  const waiting = () => [...page.waits.values()].some((since) => Date.now() - since < 4000);
   let last;
-  for (let i = 0; i < 40; i += 1) {
+  for (let i = 0; i < 50; i += 1) {
     const said = await page.evaluate(() => `${document.body.innerText.replace(/\d+|just now/g, "")} ${document.querySelectorAll("button, summary, input").length}`);
-    if (said === last && !/^\s*Loading|…$/m.test(said)) return;
+    if (said === last && !waiting() && !/^\s*Loading|…$/m.test(said)) return;
     last = said;
     await page.waitForTimeout(200);
-    await page.waitForLoadState("networkidle").catch(() => {});
   }
 }
 export const words = async (page) => (await page.locator("body").innerText()).replace(/\s+\n/g, "\n").replace(/[ \t]+/g, " ");

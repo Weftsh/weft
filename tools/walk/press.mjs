@@ -1,6 +1,6 @@
 // Pressing a button of the dashboard and saying what it does, by mouse or by keyboard. Every write the page then sends is
 // caught in the browser, written down and answered with a refusal, so a button can be pressed again and nothing goes.
-import { CP } from "./lib.mjs";
+import { CP, normalise } from "./lib.mjs";
 import { settled, still } from "./browser.mjs";
 
 const BUTTONS = "button, summary, [role=button], [role=switch], input[type=checkbox], input[type=radio]";
@@ -74,10 +74,14 @@ const dialogs = async (page) => {
   return undefined;
 };
 const flat = (text) => text.replace(/\s+/g, " ").trim();
-/** A line with how long ago a thing was left out: it goes on by itself. */
-const timeless = (line) => flat(line).replace(/\b(just now|(\d+|a|an) (second|minute|hour)s? ago)/g, "<ago>");
+/** A line as a recording has it: its clock and how long ago a thing was go on by themselves, and are no news. */
+const timeless = (line) => normalise(flat(line));
+/** What tells a button from the others of its page, whatever the clock in its name says by now. */
+const named = (b) => `${timeless(b.name)} ${b.nth}`;
+/** What the page says for a moment and takes back: that it copied is known from what it copied. */
+const passing = (line) => /^Copied\.?$/.test(line);
 /** What a page says that it did not before, a line each. */
-const news = (before, after) => after.split("\n").map(timeless).filter((line) => line && !before.has(line));
+const news = (before, after) => after.split("\n").map(timeless).filter((line) => line && !passing(line) && !before.has(line));
 const lines = async (page) => (await page.locator("body").innerText()).split("\n").map(timeless);
 
 /** Opens `at` (a page of the dashboard, or a whole address) afresh, presses `button`, and answers what came of it, in lines. */
@@ -93,9 +97,9 @@ export async function pressed(page, writes, at, button, how) {
   const wait = async () => (await page.waitForTimeout(150), await still(page));
   await open();
   const there = await buttons(page);
-  const now = there.find((b) => b.name === button.name && b.nth === button.nth);
+  const now = there.find((b) => named(b) === named(button));
   if (!now) return ["is not there on a second look"];
-  const [before, names] = [new Set(await lines(page)), new Set(there.map((b) => `${b.name} ${b.nth}`))];
+  const [before, names] = [new Set(await lines(page)), new Set(there.map(named))];
   const from = page.url();
   try {
     // A form's own button needs its form filled in first.
@@ -136,10 +140,10 @@ export async function pressed(page, writes, at, button, how) {
   if (copied) said.push(`copies ${flat(copied).slice(0, 600)}`);
   if (page.saved.length) said.push(`downloads ${page.saved.join(", ")}`);
   if (writes.length) said.push(`sends ${writes.join("; ")}`);
-  const opened = (await buttons(page)).filter((b) => !names.has(`${b.name} ${b.nth}`));
+  const opened = (await buttons(page)).filter((b) => !names.has(named(b)));
   if (button.choice) said.push(`is ${await page.locator(BUTTONS).nth(now.at).evaluate((el) => (el.checked ?? el.getAttribute("aria-checked") === "true") ? "ticked" : "not ticked").catch(() => "gone")} now`);
   const now_ = await lines(page);
-  const gone = [...before].filter((line) => line && !now_.includes(line));
+  const gone = [...before].filter((line) => line && !passing(line) && !now_.includes(line));
   if (gone.length) said.push(`takes away: ${gone.join(" / ").slice(0, 300)}`);
   const fresh = news(before, now_.join("\n"));
   if (fresh.length) said.push(`shows: ${fresh.join(" / ").slice(0, 900)}`);
@@ -148,7 +152,7 @@ export async function pressed(page, writes, at, button, how) {
     if (/^(cancel|close|copy)/i.test(next.name) || new URL(page.url()).pathname !== new URL(from).pathname) continue;
     writes.length = 0;
     await fill(page, "main form");
-    const again = (await buttons(page)).find((b) => b.name === next.name && b.nth === next.nth);
+    const again = (await buttons(page)).find((b) => named(b) === named(next));
     if (!again) continue;
     if (again.off) {
       said.push(`  in it, "${next.name}" stays off with the fields filled in`);
@@ -181,7 +185,7 @@ export async function every(name, at, opened, wanted = () => true) {
   const [mouse, keyboard] = ways;
   const said = [name];
   mouse.results.forEach(({ button, said: by }) => {
-    const other = keyboard.results.find((r) => r.button.name === button.name && r.button.nth === button.nth)?.said ?? ["is not there"];
+    const other = keyboard.results.find((r) => named(r.button) === named(button))?.said ?? ["is not there"];
     said.push(`  "${button.name}"${button.nth > 1 ? ` (${button.nth})` : ""}${button.agent ? ` [a person's: ${button.agent}]` : ""}`);
     said.push(...by.map((line) => `    ${line}`));
     if (other.join("\n") === by.join("\n")) said.push("    and the same by keyboard");

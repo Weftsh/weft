@@ -9,8 +9,13 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 export WEFT_E2E=${WEFT_E2E:-/tmp/weft-e2e}
+# Addresses Weft takes for public ones: a server's, a webhook's receiver's, and one a name points at with nothing there.
+# Weft refuses every address kept for tests or documents, so these are of the block its tests take for servers
+# (95.217.0.0/24), which others have. This machine's own for as long as the walk runs, so that nothing sent to them
+# leaves it: given before anything starts, and taken away once everything has stopped.
+PUBLIC="95.217.0.14 95.217.0.15 95.217.0.99"
 stop() { # <tree>: everything the walk started, and nothing else
-  local tree=$1 pid
+  local tree=$1 pid address
   for f in "$WEFT_E2E"/walk/pids/*; do [ -f "$f" ] && pid=$(cat "$f") && [ -n "$pid" ] && kill "$pid" 2>/dev/null; done
   pkill -f "$tree/tools/e2e/acme.mjs" 2>/dev/null
   # Agents and routers go before the apps they would start again; down.sh does the rest.
@@ -19,6 +24,8 @@ stop() { # <tree>: everything the walk started, and nothing else
   sleep 0.5
   # An app from an image, or one started as down.sh read the list, outlives its container's state.
   for id in $(pgrep -f "^(runc|pasta) .*$WEFT_E2E/" 2>/dev/null); do kill "$id" 2>/dev/null; done
+  for address in $PUBLIC; do ip address del "$address/32" dev lo 2>/dev/null; done
+  find /sys/fs/cgroup/*/walk-* -depth -type d -exec rmdir {} + 2>/dev/null
   # Out of the way at once, then removed: hundreds of thousands of small files, which take a busy disk minutes.
   local gone; gone=$(mktemp -d "$WEFT_E2E.gone.XXXXXX")
   mv "$WEFT_E2E" /tmp/weft-e2e-pg "$gone/" 2>/dev/null
@@ -42,8 +49,16 @@ if [ ! -d "$TREE/web/site/dist" ]; then
 fi
 MOTO=${WALK_MOTO:-$HOME/.cache/weft-walk/moto}
 [ -x "$MOTO/bin/moto_server" ] || { say "installing moto in $MOTO"; mkdir -p "$(dirname "$MOTO")"; python3 -m venv "$MOTO" && "$MOTO/bin/pip" install -q 'moto[server]' || exit 2; }
-buildah images -q localhost/weft-try-cft:158 >/dev/null 2>&1 || { say "making Chrome's stand-in image"; sh "$TREE/tools/e2e/chrome-image.sh" || echo "no screenshot image: previews' screenshots will say so"; }
-buildah images -q docker.io/library/node:22-alpine >/dev/null 2>&1 || buildah pull -q docker.io/library/node:22-alpine >/dev/null || echo "no node:22-alpine: the Dockerfile app will fail"
+# The picture of a preview takes Chrome, in an image made here once and kept: where every agent finds images, or, once
+# each agent keeps its own (decision 0220), in the folder of the only one whose previews are looked at.
+KEPT=${WALK_IMAGES:-$HOME/.cache/weft-walk/images}
+chrome() { say "making Chrome's stand-in image"; sh "$TREE/tools/e2e/chrome-image.sh" "$KEPT" > /dev/null || echo "no screenshot image: previews' screenshots will say so"; }
+if grep -q image-builds "$TREE/tools/e2e/chrome-image.sh"; then
+  [ -s "$KEPT/image-builds/base/store/overlay-images/images.json" ] || chrome
+else
+  buildah images -q localhost/weft-try-cft:158 >/dev/null 2>&1 || chrome
+  buildah images -q docker.io/library/node:22-alpine >/dev/null 2>&1 || buildah pull -q docker.io/library/node:22-alpine >/dev/null || echo "no node:22-alpine: the Dockerfile app will fail"
+fi
 
 # ---- the stack, from nothing ---------------------------------------------------------------------------------------
 rm -rf "$OUT"/{raw,norm,shots,results,stack,said} "$OUT/steps.txt"; mkdir -p "$OUT"/{raw,norm,shots,results,stack,said}
@@ -51,6 +66,7 @@ rm -rf "$OUT"/{raw,norm,shots,results,stack,said} "$OUT/steps.txt"; mkdir -p "$O
 [ -f "$WEFT_E2E/walk/tree" ] && stop "$(cat "$WEFT_E2E/walk/tree")" later >/dev/null 2>&1
 stop "$TREE" later >/dev/null 2>&1
 mkdir -p "$WEFT_E2E/walk/pids"; echo "$TREE" > "$WEFT_E2E/walk/tree"; chmod 0711 "$WEFT_E2E"
+for address in $PUBLIC; do ip address add "$address/32" dev lo || { echo "no $address on this machine's loopback: it takes root and iproute2"; exit 2; }; done
 export NODE_PATH=${NODE_PATH:-$(npm root -g)}
 # This sandbox's own settings reach nothing Weft runs: no made-up cloud keys, and both the proxy's and Mozilla's roots.
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY GH_TOKEN GITHUB_TOKEN
@@ -59,6 +75,7 @@ cat /usr/share/ca-certificates/mozilla/*.crt /root/.ccr/ca-bundle.crt > "$WEFT_E
 # A machine shared with other work may have under a tenth of its disk free, below which an agent builds nothing.
 export WEFT_DISK_FLOOR=${WEFT_DISK_FLOOR:-1}
 umask 022
+[ ! -d "$KEPT/image-builds" ] || { mkdir -p "$WEFT_E2E/data-a" && cp -a "$KEPT/image-builds" "$WEFT_E2E/data-a/"; }
 "$TREE/tools/e2e/repos.sh" > "$OUT/stack/repos.log" 2>&1 || { cat "$OUT/stack/repos.log"; exit 2; }
 (cd "$WEFT_E2E" && exec "$MOTO/bin/moto_server" -H 127.0.0.1 -p 5056) > "$OUT/stack/moto.log" 2>&1 & echo $! > "$WEFT_E2E/walk/pids/moto"
 up() {
@@ -91,10 +108,10 @@ done
 # A machine shared with other work is slow: every wait is WALK_PATIENCE times what a quiet one needs.
 export WALK_PATIENCE=${WALK_PATIENCE:-2}; AREA_LIMIT=$((540 * WALK_PATIENCE))
 # Areas in a wave run side by side, each with projects and people of its own; the next wave starts when all have ended.
-FIRST="people site shop previews env folders kinds links servers domains storage mcp tools networks firewall freeze limits website"
+FIRST="people scopes site serves shop previews env folders kinds links servers domains storage mcp clients tools networks firewall freeze limits market hygiene laptop held website"
 SECOND="abuse clouds dashboard"
 # Beside both, since what it waits for takes minutes.
-LONG="failures buttons webhooks"
+LONG="failures buttons webhooks intake certificates machines walls trees places drains installs"
 wanted() { [ -z "${WALK_ONLY:-}" ] || case " $WALK_ONLY " in *" $1 "*) true ;; *) false ;; esac; }
 wave() {
   local pids=() names=() i

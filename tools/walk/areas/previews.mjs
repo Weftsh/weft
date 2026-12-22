@@ -215,7 +215,7 @@ await step("the access log says who was let in and who was not, and never a path
     return ["allowed a bypass token", "allowed share link", "allowed pv-member (GitHub)", "refused a bypass token"].every((w) => out.some((l) => l.includes(w))) && out;
   }, { timeout: 90_000, every: 2000 });
   lacks(line.join("\n"), "/who", "the access lines");
-  write([...new Set(line.map((l) => l.replace(/^.* access +/, "").replace(/: \d+ requests?$/, "").replace(/share link shl_\w+/, "share link shl_<id>")))].sort().join("\n"));
+  write([...new Set(line.map((l) => l.replace(/^.* access +/, "").replace(/: \d+ requests?$/, "").replace(/share link shl_\w+/, "share link shl_<id>").replace(/rev_\w+/, "rev_<id>")))].sort().join("\n"));
 }, { timeout: 100_000 });
 await close();
 done();

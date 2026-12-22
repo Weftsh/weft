@@ -1,0 +1,135 @@
+// A server Weft made in a cloud account, removed at every moment of its life: whatever happens, the provider holds no
+// machine that Weft has forgotten, and Weft lists none that the provider has not. At each provider's stand-in.
+import { api, area, ask, check, deploy, done, equal, includes, quietly, run, sleep, step, together, until, write } from "../lib.mjs";
+import { newcomer, Server } from "../team.mjs";
+
+area("machines", "Servers in a cloud account, removed at every moment of their lives");
+const AT = "http://127.0.0.1:4702";
+const CLOUDS = [
+  { kind: "hetzner", region: "fsn1", env: "HCLOUD_TOKEN", list: "/v1/servers", held: "servers" },
+  { kind: "digitalocean", region: "nyc1", env: "DIGITALOCEAN_TOKEN", list: "/v2/droplets", held: "droplets" },
+  { kind: "vultr", region: "ewr", env: "VULTR_API_KEY", list: "/v2/instances", held: "instances" },
+];
+const token = (cloud) => `walk-${cloud.kind}-machines`;
+const asked = (cloud, at, options = {}) => quietly(() => ask(`${AT}${at}`, { headers: { authorization: `Bearer ${token(cloud)}`, "content-type": "application/json" }, ...options }));
+/** What the provider holds in the account, and the servers Weft lists there. */
+const machines = async (cloud) => (await asked(cloud, `${cloud.list}?per_page=10`)).json()[cloud.held];
+const next = (cloud, what) => asked(cloud, "/stand-in/next", { method: "POST", body: JSON.stringify(what) });
+let eli;
+const listed = async (cloud) => {
+  const said = (await quietly(() => eli.weft("--json clouds list", { code: 0 }))).json();
+  return (said.clouds ?? said).find((c) => c.provider === cloud.kind)?.servers ?? [];
+};
+const none = async (cloud) => {
+  equal((await machines(cloud)).length, 0, `machines left at ${cloud.kind}`);
+  equal((await listed(cloud)).length, 0, `servers Weft lists in ${cloud.kind}`);
+  write(`${cloud.kind} holds no machine, and Weft lists none there`);
+};
+const make = async (cloud) => {
+  const made = (await eli.weft(["--json", "servers", "create", cloud.kind], { code: 0 })).json();
+  return made.id ?? made.server?.id ?? JSON.stringify(made).match(/srv_\w+/)[0];
+};
+/** Turns the clock for a server that is being made: its reservation was `minutes` ago. */
+const earlier = (id, minutes) =>
+  quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:55432/postgres", "-c", `UPDATE cloud_servers SET created_at = created_at - ${minutes * 60_000} WHERE id = '${id}'`])).then((ran) => equal(ran.code, 0, `psql: ${ran.all.slice(0, 200)}`));
+
+await step("an account of each provider's is connected, with nothing made by itself", async () => {
+  eli = await newcomer("mc-eli");
+  for (const cloud of CLOUDS) {
+    await eli.weft(["clouds", "connect", cloud.kind, "--region", cloud.region, "--max-servers", "3"], { env: { [cloud.env]: token(cloud) }, code: 0 });
+    await eli.weft(["clouds", "scaling", cloud.kind, "off"], { code: 0 });
+  }
+  // One may have been added between the two, at the autoscaler's look.
+  await sleep(1000);
+  for (const cloud of CLOUDS) for (const s of (await listed(cloud))) await quietly(() => eli.weft(["servers", "destroy", s]));
+  for (const cloud of CLOUDS) await none(cloud);
+});
+for (const cloud of CLOUDS) {
+  await step(`${cloud.kind}: a server still booting is removed once, whoever asks and however often, and its machine goes with it`, async () => {
+    const [one, two] = [await make(cloud), await make(cloud)];
+    equal((await machines(cloud)).length, 2, "machines made");
+    await eli.weft(["servers", "destroy", one], { code: 0 });
+    await eli.weft(["servers", "destroy", one], { code: 5 });
+    equal((await machines(cloud)).length, 1, "machines left");
+    // Three at once: one of them removes it, and none says it could not for a reason of Weft's own.
+    const at = await together([1, 2, 3].map(() => () => quietly(() => eli.weft(["servers", "destroy", two]))));
+    const codes = at.map((a) => a.code).sort();
+    check(codes.includes(0) && codes.every((c) => [0, 5, 6].includes(c)), `three at once ended ${codes}: ${at.map((a) => a.all).join(" | ").slice(0, 400)}`);
+    write("three who remove the other at once: it is gone, and nobody is told otherwise");
+    await none(cloud);
+  });
+  await step(`${cloud.kind}: a provider that refuses to remove one is heard, the server stays listed, and goes when asked again`, async () => {
+    const id = await make(cloud);
+    await next(cloud, { destroy: "refused" });
+    const refused = await eli.weft(["servers", "destroy", id]);
+    check(refused.code !== 0, "it said the server was destroyed");
+    equal([(await machines(cloud)).length, (await listed(cloud)).length], [1, 1], "the machine, and the server Weft lists");
+    await eli.weft(["servers", "destroy", id], { code: 0 });
+    await none(cloud);
+  });
+  await step(`${cloud.kind}: one whose making was never answered is not forgotten: its removal waits until the provider has been asked`, async () => {
+    await next(cloud, { create: "lost" });
+    const lost = await eli.weft(["servers", "create", cloud.kind]);
+    check(lost.code !== 0, "it said the server was made");
+    equal((await machines(cloud)).length, 1, "machines at the provider");
+    const id = /srv_\w+/.exec(lost.all)?.[0] ?? (await listed(cloud))[0];
+    check(id, "no server named to remove");
+    const wait = await eli.weft(["servers", "destroy", id]);
+    check(wait.code !== 0, "it said the server was destroyed, with its machine still at the provider");
+    includes(wait.all, `${cloud.kind} has not said yet whether it made ${id}, so Weft cannot remove it: try again in 10 min`);
+    equal((await machines(cloud)).length, 1, "machines at the provider");
+    await earlier(id, 11);
+    await until("Weft to ask the provider what it holds", async () => (await quietly(() => eli.weft("activity"))).all.includes(id) && (await quietly(() => eli.weft(["servers", "destroy", id]))).code === 0, { timeout: 75_000, every: 3000 });
+    write("(ten minutes later, by the reservation's own time) Weft finds it at the provider at its next look, and it is removed");
+    await none(cloud);
+  }, { timeout: 200_000 });
+}
+await step("one that a person removes at the provider's own is gone from Weft too, when asked", async () => {
+  const [cloud] = CLOUDS;
+  const id = await make(cloud);
+  const [machine] = await machines(cloud);
+  equal((await asked(cloud, `${cloud.list}/${machine.id}`, { method: "DELETE" })).status, 200, "removed at the provider");
+  await eli.weft(["servers", "destroy", id], { code: 0 });
+  await none(cloud);
+});
+let up;
+await step("a server that has called in and runs an app is not removed; once it runs none it is, machine and key with it", async () => {
+  const [cloud] = CLOUDS;
+  const id = await make(cloud);
+  const [machine] = await machines(cloud);
+  // What its first boot is handed, as only this stand-in tells: read here and never written down.
+  const boot = (await asked(cloud, `/stand-in/servers/${machine.id}/user-data`)).text;
+  const key = /WEFT_AGENT_TOKEN=['"]?([^\s'"$\\]{20,})/.exec(boot)?.[1];
+  check(key, "no agent's key in what its first boot is given");
+  up = await new Server({ id, key, name: "r", address: "127.0.0.18" }).router().starts();
+  await until("it to call in", async () => /online/.test((await quietly(() => eli.weft("servers list"))).out), { timeout: 30_000 });
+  await eli.weft("projects create mc-app --repo acme/shop", { code: 0 });
+  await deploy("mc-app", [], { token: eli.token, as: "mc-eli" });
+  const refused = await eli.weft(["servers", "destroy", id]);
+  check(refused.code !== 0, "it was destroyed with an app on it");
+  equal((await machines(cloud)).length, 1, "machines");
+  await eli.weft("projects delete mc-app --yes").then(async (ran) => ran.code === 0 || (await eli.weft("projects delete mc-app", { code: 0 })));
+  await until("it to be removed", async () => (await eli.weft(["servers", "destroy", id])).code === 0, { timeout: 30_000, every: 2000 });
+  await none(cloud);
+  await until("its agent's calls to be refused", async () => /was removed from its team/.test(up.said().split("\n").slice(-6).join("\n")), { timeout: 30_000 });
+  await up.stop();
+}, { timeout: 200_000 });
+await step("the autoscaler, switched on while one is removed, ends with as many machines as Weft lists", async () => {
+  const [cloud] = CLOUDS;
+  const id = await make(cloud);
+  await eli.weft(["clouds", "scaling", cloud.kind, "on"]);
+  await eli.weft(["servers", "destroy", id], { code: 0 });
+  // Its looks come every half minute: three of them, with one removed in between.
+  await sleep(35_000);
+  const [first] = (await listed(cloud));
+  if (first) await quietly(() => eli.weft(["servers", "destroy", first]));
+  await sleep(35_000);
+  await eli.weft(["clouds", "scaling", cloud.kind, "off"], { code: 0 });
+  await sleep(1000);
+  const [there, here] = [(await machines(cloud)).length, (await listed(cloud)).length];
+  equal(there, here, "machines at the provider, and servers Weft lists");
+  for (const s of (await listed(cloud))) await quietly(() => eli.weft(["servers", "destroy", s], { code: 0 }));
+  await none(cloud);
+  for (const one of CLOUDS) await eli.weft(["clouds", "disconnect", one.kind], { code: 0 });
+}, { timeout: 180_000 });
+done();

@@ -54,7 +54,7 @@ export class Person {
     const page = await this.open(url, options);
     if (!page.url.startsWith(`${GITHUB}/login/oauth/authorize`)) return page;
     const { fields } = form(page.text);
-    return this.open(`${GITHUB}/login/oauth/approve?${new URLSearchParams({ ...fields, login: this.login })}`);
+    return this.open(`${GITHUB}/login/oauth/approve?${new URLSearchParams({ ...fields, login: this.login })}`, options.short ? { short: options.short } : {});
   }
   signIn = () => quietly(() => this.through(`${CP}/v1/auth/github?next=%2F`));
   /** A call of the dashboard's: with their session, from the control plane's own pages. */
@@ -95,18 +95,49 @@ export async function newcomer(login) {
   return person;
 }
 
+/** A made-up host's folder `at` over this machine's: its files beside those here, each folder in it in place of the one here. */
+const laid = (host, at) => [
+  `mount -t overlay overlay -o "lowerdir=${host}/${at}:/${at}" "/${at}"`,
+  ...fs.readdirSync(`${host}/${at}`, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => `mount --bind "${host}/${at}/${one.name}" "/${at}/${one.name}"`),
+];
+/**
+ * Cgroups that are `name`'s alone over this machine's (v1's, a hierarchy each): two servers here that both run one
+ * deployment, as while it is promoted or moved, would else make one cgroup between them, which runc refuses.
+ */
+const cgroupsOf = (name) => (fs.existsSync("/sys/fs/cgroup/cgroup.controllers") ? [] : fs.readdirSync("/sys/fs/cgroup").filter((one) => !["systemd", "unified"].includes(one)).map((one) => `/sys/fs/cgroup/${one}`))
+  .flatMap((at) => [`mkdir -p "${at}/walk-${name}"`, ...(at.endsWith("cpuset") ? [`cat "${at}/cpuset.cpus" > "${at}/walk-${name}/cpuset.cpus"`, `cat "${at}/cpuset.mems" > "${at}/walk-${name}/cpuset.mems"`] : []), `mount --bind "${at}/walk-${name}" "${at}"`]);
 /** A program of a server's, started as systemd would, its output in the stack's folder. */
-function start(program, env, log) {
+function start(program, env, log, { dns, host, cgroups } = {}) {
   const out = fs.openSync(`${E}/${log}`, "a");
-  const child = spawn("sh", ["-c", `umask 022; exec "${TREE}/target/debug/${program}"`], { cwd: E, env: { ...process.env, ...env }, detached: true, stdio: ["ignore", out, out] });
+  const begin = `umask 022; exec "${TREE}/target/debug/${program}"`;
+  // With name servers of its own, or a host's files of its own, in a view of this machine's files that is its alone.
+  const own = `${E}/walk/resolv-${log}`;
+  if (dns) fs.writeFileSync(own, `nameserver ${dns}\noptions timeout:2 attempts:3\n`);
+  const view = [
+    ...(cgroups ? cgroupsOf(cgroups) : []),
+    ...(dns ? [`mount --bind "${own}" /etc/resolv.conf`] : []),
+    ...(host ? ["etc", "run", "usr/bin", "var/lib"].filter((at) => fs.existsSync(`${host}/${at}`)).flatMap((at) => laid(host, at)) : []),
+  ];
+  const [command, args] = view.length > 0 ? ["unshare", ["--mount", "--propagation", "private", "sh", "-c", `set -e; ${view.join("; ")}; ${begin}`]] : ["sh", ["-c", begin]];
+  const child = spawn(command, args, { cwd: E, env: { ...process.env, ...env }, detached: true, stdio: ["ignore", out, out] });
   child.unref();
   fs.writeFileSync(`${E}/walk/pids/${log}`, String(child.pid));
   return child;
 }
 const gone = (child) => child.exitCode !== null || child.signalCode !== null;
+/** One agent of the walk's starts at a time: each tries a container called weft-check first, and cgroups are one here. */
+async function alone(fn) {
+  const at = `${E}/walk/starting`;
+  await until("the other agents to have started", async () => { fs.mkdirSync(at); return true; }, { timeout: 60_000, every: 50 });
+  try {
+    return await fn();
+  } finally {
+    fs.rmdirSync(at);
+  }
+}
 export class Server {
-  constructor({ id, key, name, address, memory = 8192, acme }) {
-    Object.assign(this, { id, key, name, address, memory, acme, data: `${E}/data-${name}` });
+  constructor({ id, key, name, address, memory = 8192, acme, internet, host, cgroups, env = {} }) {
+    Object.assign(this, { id, key, name, address, memory, acme, internet, host, cgroups, env, data: `${E}/data-${name}` });
     fs.mkdirSync(this.data, { recursive: true });
     fs.chmodSync(this.data, 0o711);
   }
@@ -114,15 +145,25 @@ export class Server {
     this.key = key;
     this.running = start("weft-agent", {
       WEFT_CONTROL_PLANE: CP, WEFT_SERVER_ID: this.id, WEFT_AGENT_TOKEN: key, WEFT_DATA_DIR: this.data, WEFT_GIT_BASE: GITHUB,
-      WEFT_MEMORY_MB: String(this.memory), WEFT_SCREENSHOT_IMAGE: "localhost/weft-try-cft:158", WEFT_ROUTER_URL: `http://${this.address}:8080`, WEFT_PUBLIC_ADDRESS: this.address, WEFT_TOKEN: "",
-    }, `agent-${this.name}.log`);
+      WEFT_MEMORY_MB: String(this.memory), WEFT_SCREENSHOT_IMAGE: "", WEFT_ROUTER_URL: `http://${this.address}:8080`, WEFT_PUBLIC_ADDRESS: this.address, WEFT_TOKEN: "",
+      // Its own router is never asked through a proxy to the internet, which this sandbox has.
+      ...Object.fromEntries(["NO_PROXY", "no_proxy"].map((name) => [name, `${process.env[name] ?? "127.0.0.1,localhost"},${this.address}`])), ...this.env,
+    }, `agent-${this.name}.log`, { host: this.host, cgroups: this.cgroups && this.name });
     return this;
   }
+  /** Its agent, started and past its own looks at what this machine can do. */
+  starts = () => alone(async () => {
+    this.agent();
+    await until(`${this.name}'s agent to say how apps run`, async () => /^builds run/m.test(this.said()), { timeout: 40_000, every: 50 });
+    check(!/apps run as plain processes/.test(this.said()), `${this.name}'s agent makes no containers: ${/^apps run.*/m.exec(this.said())}`);
+    return this;
+  });
   router() {
     this.routing = start("weft-router", {
-      WEFT_DATA_DIR: this.data, WEFT_ROUTER_LISTEN: `${this.address}:8080`, WEFT_ROUTER_TLS_LISTEN: `${this.address}:8443`, WEFT_ROUTER_SCHEME: this.acme ? "https" : "http",
-      WEFT_ACME_DIRECTORY: this.acme ?? "http://127.0.0.1:9/directory", ...(this.acme ? { WEFT_ACME_ROOT: `${E}/ca/ca.pem` } : {}), WEFT_TRUSTED_PROXIES: "127.0.0.9/32", WEFT_TOKEN: "",
-    }, `router-${this.name}.log`);
+      WEFT_DATA_DIR: this.data, WEFT_ROUTER_LISTEN: `${this.address}:8080`, WEFT_ROUTER_TLS_LISTEN: `${this.address}:8443`, WEFT_ROUTER_SCHEME: this.acme || this.internet ? "https" : "http",
+      WEFT_ACME_DIRECTORY: this.acme ?? this.internet?.acme ?? "http://127.0.0.1:9/directory",
+      ...(this.acme ? { WEFT_ACME_ROOT: `${E}/ca/ca.pem` } : {}), ...(this.internet ? { SSL_CERT_FILE: `${E}/ca/ca.pem` } : { WEFT_TRUSTED_PROXIES: "127.0.0.9/32" }), WEFT_TOKEN: "",
+    }, `router-${this.name}.log`, { dns: this.internet?.dns });
     return this;
   }
   async stop(which = ["running", "routing"], signal = "SIGTERM") {
@@ -140,22 +181,28 @@ export class Server {
     const ids = (await quietly(() => run("runc", ["--root", state, "list", "-q"]))).out.split("\n").filter(Boolean);
     for (const id of ids) await quietly(() => run("runc", ["--root", state, "delete", "--force", id]));
   }
+  /** What its agent (or its router) has printed. */
+  said = (which = "agent") => fs.readFileSync(`${E}/${which}-${this.name}.log`, "utf8");
   /** The key the agent holds now: its own, once it has traded the install's for one. */
   held = () => fs.readFileSync(`${this.data}/server-key`, "utf8").trim();
   /** A visitor of this server's. */
   visit = (host, at = "/", options = {}) => ask(`http://${host}${at}`, { to: `${this.address}:8080`, ...options });
 }
-/** A certificate for `host` from the stack's throwaway authority, where a router keeps those the ACME client got it. */
-async function certify(data, host) {
+/** A key and a certificate for `host` from the stack's throwaway authority, good for 30 days. */
+export async function certificate(host) {
   const at = `${SCRATCH}/cert-${host}`;
   fs.mkdirSync(at, { recursive: true });
   fs.writeFileSync(`${at}/ext`, `subjectAltName=DNS:${host}\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n`);
   const openssl = (...args) => quietly(() => run("openssl", args, { cwd: at }));
   await openssl("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-subj", `/CN=${host}`, "-keyout", "key.pem", "-out", "req.pem");
   await openssl("x509", "-req", "-in", "req.pem", "-CA", `${E}/ca/ca.pem`, "-CAkey", `${E}/ca/ca.key`, "-CAcreateserial", "-days", "30", "-extfile", "ext", "-out", "cert.pem");
-  const read = (name) => fs.readFileSync(`${at}/${name}`, "utf8");
+  return { cert: fs.readFileSync(`${at}/cert.pem`, "utf8"), key: fs.readFileSync(`${at}/key.pem`, "utf8") };
+}
+/** One for `host` where a router keeps those the ACME client got it. */
+async function certify(data, host) {
+  const { cert, key } = await certificate(host);
   fs.mkdirSync(`${data}/certs`, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(`${data}/certs/${host}.json`, JSON.stringify({ chain_pem: read("cert.pem"), key_pem: read("key.pem"), not_after: Date.now() + 29 * 86_400_000 }), { mode: 0o600 });
+  fs.writeFileSync(`${data}/certs/${host}.json`, JSON.stringify({ chain_pem: cert, key_pem: key, not_after: Date.now() + 29 * 86_400_000 }), { mode: 0o600 });
 }
 /** An install script in short: how long it is, and the lines that hold what was made for this server. */
 export const settings = (script) => `a script of ${script.split("\n").length > 100 ? "over a hundred" : script.split("\n").length} lines that sets\n${script.split("\n").filter((l) => /^\s*(export )?WEFT_[A-Z_]+=/.test(l)).slice(0, 14).join("\n")}`;
@@ -166,16 +213,22 @@ export async function installKey(person, id) {
   check(key, "no key of its own in the install script");
   return { key, script: script.out };
 }
-/** Connects a server for `person` and starts its agent and router from its install script's key. */
-export async function server(person, { name, address, memory, acme, certified = [] }) {
+/**
+ * Connects a server for `person` and starts its agent and router from its install script's key.
+ * `acme`: a directory whose authority is known to be a test's, which is asked for any name whatever DNS says. `internet`:
+ * `{ acme, dns }`, an authority taken for a public one, and the name server at `dns`, port 53, that this server asks.
+ * `env`: more of its agent's settings. `cgroups`: of its own, for one that will run what another here runs too. `host`: a folder whose `etc`, `run`, `usr/bin` and `var/lib` its agent finds laid over this machine's (`laid`).
+ */
+export async function server(person, { name, address, memory, acme, internet, host, cgroups, env, certified = [] }) {
   const connected = await person.weft(["--json", "servers", "connect", address, "--user", "deploy", "--port", "2222"], { code: 0 });
   const said = connected.json();
   const id = said.id ?? said.server?.id;
   check(id, `no id in ${connected.out.slice(0, 300)}`);
   const { key, script } = await installKey(person, id);
-  const made = new Server({ id, key, name, address, memory, acme });
+  const made = new Server({ id, key, name, address, memory, acme, internet, host, cgroups, env });
   for (const host of certified) await certify(made.data, host);
-  made.agent().router();
+  made.router();
+  await made.starts();
   made.script = script;
   await until(`${name} to call in`, async () => {
     const list = (await person.weft(["--json", "servers", "list"], { code: 0 })).json();

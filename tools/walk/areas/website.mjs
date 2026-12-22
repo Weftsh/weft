@@ -76,6 +76,27 @@ await step("the tools work in the browser: savings, a vercel.json, a server's si
   equal(own(page), [], "errors in the browser");
   await page.context().close();
 });
+await step("the marketplace page finds an app by its name and by its category, and says when there is none, on a desktop and a phone", async () => {
+  for (const [width, height] of [[1280, 900], [375, 800]]) {
+    const page = await person({ width, height });
+    await page.goto(`${AT}/marketplace`);
+    const shown = async () => (await page.locator("[data-marketplace-app]").evaluateAll((cards) => cards.filter((c) => c.checkVisibility()).map((c) => c.id))).join(" ");
+    const told = async (what) => write(`${width}: ${what}: ${await shown()} (${(await page.locator("[data-marketplace-count]").innerText()).trim()})`);
+    await told("all of it");
+    await page.getByRole("searchbox").fill("neon");
+    includes(await shown(), "neon");
+    await told("neon");
+    await page.getByRole("searchbox").fill("no such app");
+    equal([await shown(), await page.locator("[data-marketplace-empty]").isVisible()], ["", true], "apps shown for a name there is not, and that it says so");
+    await page.getByRole("searchbox").fill("");
+    await page.locator("[data-marketplace-category]").selectOption({ label: "Cache & Queues" });
+    await told("Cache & Queues");
+    equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
+    await shot(page, `site-${width}-marketplace-by-category`);
+    equal(own(page), [], "errors in the browser");
+    await page.context().close();
+  }
+});
 await step("every button of the tools' pages, by mouse and by keyboard: what it asks, shows, copies and saves", async () => {
   const opened = async () => ({ page: await person(), writes: [] });
   const tools = PAGES.filter((at) => /^\/tools\/./.test(at));

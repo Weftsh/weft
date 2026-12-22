@@ -1,10 +1,11 @@
 // Outbound webhooks (decision 0209): an address of a team's that Weft tells of its deploys and servers, from the CLI,
 // from an agent over MCP and from the Team page's Webhooks tab. Its secret is shown once, and nobody outside the team
 // sees or changes it.
-import { api, area, check, deploy, done, equal, includes, lacks, notHere, put, commit, push, repo, step, until, write } from "../lib.mjs";
+import { api, area, check, deploy, done, equal, includes, lacks, put, commit, push, repo, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { removing, reveal } from "../forms.mjs";
 import { agentWith } from "../over-mcp.mjs";
+import { receiver, signedWith, TOLD } from "../receiver.mjs";
 import { newcomer, server } from "../team.mjs";
 
 area("webhooks", "Webhooks of a team's own: named, shown once, tested, delivered, rotated, removed");
@@ -49,12 +50,51 @@ await step("a test is queued and tried, and a name that leads inside a network i
   await ann.weft(["webhooks", "test", first], { code: 0 });
   await ann.weft(["webhooks", "test", first, "--event", "server.offline"], { code: 0 });
   await ann.weft(["webhooks", "test", first, "--event", "deploy.sneezed"], { code: 3 });
-  const tried = await until("both to be tried", async () => { const list = await deliveries(first); return list.length === 2 && list.every((d) => d.tries > 0) && list; }, { timeout: OUTBOX, every: 1500 });
+  const tried = await until("both to be tried", async () => { const list = await deliveries(first); return list.length === 2 && list.every((d) => d.tries > 0 && d.last_error) && list; }, { timeout: OUTBOX, every: 1500 });
   for (const one of tried) includes(one.last_error ?? "", "private", `why ${one.event} was not delivered`);
   await ann.weft(["webhooks", "deliveries", first], { code: 0 });
 });
-await step("a delivery reaches an address on the internet, signed with the secret", async () => {
-  notHere("the control plane posts to public addresses alone, with no setting that lets it post to this machine, which has none; crates/adapters/fetch/src/webhooks_tests.rs holds it");
+const hook = async (path, ...asked) => {
+  const made = await ann.weft(["webhooks", "create", "--url", `${TOLD}${path}`, ...asked.flatMap((event) => ["--event", event])], { code: 0 });
+  return { id: /whook_\w+/.exec(made.out)[0], secret: shown(made.out) };
+};
+let [told, ok] = [];
+await step("a delivery reaches an address on the internet, signed as Standard Webhooks says; one refused is sent again, and one sent elsewhere or kept waiting is not taken", async () => {
+  told = await receiver({
+    "/flaky": (_, r, before) => r.writeHead(before === 0 ? 503 : 200).end("later"),
+    "/moved": (_, r) => r.writeHead(307, { location: `${TOLD}/elsewhere` }).end(),
+    "/slow": () => {},
+  });
+  ok = await hook("/ok", "deploy.succeeded");
+  const others = { flaky: await hook("/flaky", "deploy.failed"), moved: await hook("/moved", "deploy.failed"), slow: await hook("/slow", "deploy.failed") };
+  for (const { id } of [ok, ...Object.values(others)]) await ann.weft(["webhooks", "test", id], { code: 0 });
+  const one = await until("it to arrive", async () => told.to("/ok")[0], { timeout: OUTBOX, every: 500 });
+  write(`it was sent ${one.method} ${one.path} with ${Object.keys(one.headers).filter((k) => /^(webhook-|content-type|user-agent)/.test(k)).sort().join(", ")}:`);
+  write(`  ${one.body}`);
+  check(signedWith(one, ok.secret), "it is not signed with the secret shown");
+  check(!signedWith(one, others.flaky.secret) && !signedWith({ ...one, body: `${one.body} ` }, ok.secret), "another secret, or another body, is taken for signed too");
+  check(Math.abs(Number(one.headers["webhook-timestamp"]) * 1000 - one.at) < 60_000, `its time is ${one.headers["webhook-timestamp"]}`);
+  equal(JSON.parse(one.body).type, "deploy.succeeded", "its type");
+  const delivered = await until("it to be said delivered", async () => (await deliveries(ok.id)).find((d) => d.status === "succeeded" && d.delivered_at), { timeout: 20_000 });
+  write(`weft webhooks deliveries says: ${JSON.stringify({ event: delivered.event, status: delivered.status, tries: delivered.tries, code: delivered.last_status_code })}`);
+  const again = await until("the one refused to be sent again", async () => told.to("/flaky").length > 1 && told.to("/flaky"), { timeout: 130_000, every: 1000 });
+  equal(again[0].headers["webhook-id"] === again[1].headers["webhook-id"], true, "both tries have one id, by which a receiver knows them");
+  check(again.every((r) => signedWith(r, others.flaky.secret)) && again[1].at - again[0].at > 55_000, `sent again after ${again[1].at - again[0].at} ms`);
+  for (const [name, { id }] of Object.entries(others)) {
+    const [d] = await until(`${name} to be tried`, async () => { const list = await deliveries(id); return list[0].tries >= (name === "flaky" ? 2 : 1) && list[0].status !== "delivering" && list; }, { timeout: 60_000, every: 1000 });
+    write(`${name}: ${d.status}${d.last_error ? `, ${d.last_error}` : ""}`);
+    equal(d.status, name === "flaky" ? "succeeded" : "failed", `what is said of ${name}`);
+  }
+  equal(told.to("/elsewhere").length, 0, "requests at where /moved sends them");
+  await ann.weft(["webhooks", "deliveries", others.flaky.id], { code: 0 });
+  for (const { id } of Object.values(others)) await ann.weft(["webhooks", "delete", id], { code: 0 });
+}, { timeout: 260_000 });
+await step("once its secret is changed, what is sent is signed with the new one and no more with the old", async () => {
+  const now = shown((await ann.weft(["webhooks", "rotate", ok.id], { code: 0 })).out);
+  const before = told.to("/ok").length;
+  await ann.weft(["webhooks", "test", ok.id], { code: 0 });
+  const one = await until("it to arrive", async () => told.to("/ok")[before], { timeout: OUTBOX, every: 500 });
+  equal([signedWith(one, now), signedWith(one, ok.secret)], [true, false], "signed with the new secret, and with the old");
 });
 await step("a deploy that starts, one that succeeds and one that fails are each told of", async () => {
   machine = await server(ann, { name: "k", address: "127.0.0.11" });
@@ -62,7 +102,12 @@ await step("a deploy that starts, one that succeeds and one that fails are each 
   await ann.weft("projects create hooked --repo acme/hooked", { code: 0 });
   const mine = { token: ann.token, as: "wh-ann" };
   const second = /whook_\w+/.exec((await ann.weft(["webhooks", "create", "--url", "https://hooks.walk.example/deploys", "--event", "deploy.started", "--event", "deploy.succeeded", "--event", "deploy.failed"], { code: 0 })).out)[0];
+  const before = told.to("/ok").length;
   await deploy("hooked", [], mine);
+  const real = await until("the deploy to be told of over HTTPS", async () => told.to("/ok")[before], { timeout: OUTBOX, every: 500 });
+  write(`of a real deploy it was sent: ${real.body}`);
+  equal(JSON.parse(real.body).type, "deploy.succeeded", "its type");
+  await ann.weft(["webhooks", "delete", ok.id], { code: 0 });
   equal(events(await deliveries(second)), ["deploy.started", "deploy.succeeded"], "what it is told of a deploy that succeeds");
   put(work, { "package.json": { name: "hooked", scripts: { build: "exit 3" } } });
   await commit(work, "A build that fails");
@@ -111,7 +156,7 @@ await step("an agent signed in as its person does all of it over MCP", async () 
     never((await agent.call("list_webhooks")).text, "list_webhooks");
     never((await agent.call("get_webhook", { id })).text, "get_webhook");
     equal((await agent.call("test_webhook", { id })).json().event, "deploy.succeeded", "the event a test sends");
-    await until("it to be tried", async () => (await deliveries(id)).some((d) => d.tries > 0), { timeout: OUTBOX, every: 1500 });
+    await until("it to be tried", async () => (await deliveries(id)).some((d) => d.tries > 0 && d.last_error), { timeout: OUTBOX, every: 1500 });
     includes((await agent.call("list_webhook_deliveries", { id })).text, "private");
     equal((await agent.call("update_webhook", { id, enabled: "off" })).json().enabled, false, "enabled");
     shown((await agent.call("rotate_webhook_secret", { id })).text);
@@ -171,12 +216,13 @@ await step("a server that goes offline is told of", async () => {
   const told = await until("server.offline to be queued", async () => { const list = await deliveries(first); return list.length > before && list; }, { timeout: 200_000, every: 3000 });
   equal(told[0].event, "server.offline", "the newest delivery");
 }, { timeout: 220_000 });
-await step("removed, it is gone, and removing it again changes nothing", async () => {
+await step("removed, it is gone, and there is none to remove again", async () => {
   await ann.weft(["webhooks", "delete", first], { code: 0 });
-  await ann.weft(["webhooks", "delete", first], { code: 0 });
+  await ann.weft(["webhooks", "delete", first], { code: 5 });
   await ann.weft(["webhooks", "deliveries", first], { code: 5 });
   await ann.weft("webhooks", { code: 0 });
 });
 await close();
 await machine?.die();
+told?.stop();
 done();
