@@ -2,7 +2,7 @@
 # Enable once per clone: git config core.hooksPath .githooks
 #
 # Before a push to main, refuses while main's last finished CI run failed, so nothing else lands on a red main
-# (CLAUDE.md, "Standing instructions"). The push that fixes it, or reverts the change that broke it, says so:
+# (docs/working/rules.md, "Standing instructions"). The push that fixes it, or reverts the change that broke it, says so:
 #
 #   WEFT_FIXES_MAIN=1 git push origin HEAD:main
 #

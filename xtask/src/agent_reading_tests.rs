@@ -28,12 +28,27 @@ fn refuses_a_guide_that_sends_its_reader_to_nothing() {
     let guide = "When it fails: `tools/known.sh <word>...`, then `docs/solutions/`, `docs/decisions/*` and docs/gone.md.";
     let missing = leads_nowhere(guide, |path| path != "docs/gone.md");
     assert_eq!(missing, ["CLAUDE.md sends its reader to docs/gone.md, which is not there"]);
+    for path in ["REVIEWS.md", "web/gone", "xtask/src/gone.rs"] {
+        assert_eq!(leads_nowhere(&format!("Read '{path}'."), |_| false).len(), 1, "{path}");
+    }
+}
+
+#[test]
+fn refuses_a_file_read_whole_beside_the_guide() {
+    let whole = leads_nowhere("The rest: @docs/working/known-fixes.md", |_| true);
+    assert!(matches!(whole.as_slice(), [one] if one.contains("read whole beside it")), "{whole:?}");
+    assert!(leads_nowhere("`@weft/ui`, someone@weft.sh", |_| false).is_empty());
 }
 
 #[test]
 fn refuses_an_agent_with_every_tool_or_a_long_brief() {
     let every = "---\nname: fix\ndescription: Fixes.\n---\n\nFix it.\n";
     assert_eq!(found(".claude/agents/fix.md", every).len(), 1);
+    assert_eq!(
+        found(".claude/agents/fix.md", &format!("{every}tools: Bash\n")).len(),
+        1,
+        "said in the brief alone"
+    );
     let few = "---\nname: fix\ntools: Bash, Read\n---\n\nFix it.\n";
     assert!(found(".claude/agents/fix.md", few).is_empty());
     assert_eq!(found(".claude/agents/fix.md", &format!("{few}{}", "Read on. ".repeat(300))).len(), 1);

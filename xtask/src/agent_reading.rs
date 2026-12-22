@@ -25,7 +25,7 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
         if file == "CLAUDE.md" {
             problems.extend(leads_nowhere(&text, |path| root.join(path).exists()));
         }
-        if file.starts_with(".claude/agents/") && !text.lines().any(|line| line.starts_with("tools: ")) {
+        if file.starts_with(".claude/agents/") && !names_its_tools(&text) {
             problems.push(format!("{file}: no `tools:` line, so it starts with every tool there is"));
         }
     }
@@ -43,16 +43,46 @@ fn most(file: &str) -> Option<usize> {
     (number >= DECISIONS_FROM).then_some(DECISION)
 }
 
-/// Each file or folder of this repository the guide sends its reader to that is not there.
+/// Whether an agent's settings, between its first two `---`, say which tools it has.
+fn names_its_tools(agent: &str) -> bool {
+    let mut lines = agent.lines();
+    lines.next() == Some("---")
+        && lines.take_while(|line| *line != "---").any(|line| line.starts_with("tools: "))
+}
+
+/// Each file or folder of this repository the guide sends its reader to that is not there, and each it would have read
+/// whole beside it (`@docs/guide.md`), past the most it may hold.
 fn leads_nowhere(guide: &str, there: impl Fn(&str) -> bool) -> Vec<String> {
-    let folders = ["docs/", "tools/", "specs/", ".claude/", ".githooks", "skills/"];
-    guide
-        .split(|c: char| c.is_whitespace() || "`(),;|:".contains(c))
-        .filter(|word| folders.iter().any(|folder| word.starts_with(folder)) && !word.contains(['<', '*']))
-        .map(|word| word.trim_end_matches('.'))
-        .filter(|path| !there(path))
-        .map(|path| format!("CLAUDE.md sends its reader to {path}, which is not there"))
-        .collect()
+    let folders = [
+        "bins/",
+        "crates/",
+        "docs/",
+        "install/",
+        "skills/",
+        "specs/",
+        "tools/",
+        "web/",
+        "xtask/",
+        ".claude/",
+        ".github/",
+        ".githooks",
+        ".semgrep/",
+        ".unslop/",
+    ];
+    let leads = |word: &str| folders.iter().any(|folder| word.starts_with(folder)) || word.ends_with(".md");
+    let words = guide.split(|c: char| c.is_whitespace() || "`'\"(),;|:".contains(c));
+    let words = words.map(|word| word.trim_end_matches('.')).filter(|word| !word.contains(['<', '*']));
+    let mut problems = Vec::new();
+    for word in words {
+        if word.strip_prefix('@').is_some_and(leads) {
+            problems.push(format!(
+                "CLAUDE.md has {word} read whole beside it: name the file, and when to read it"
+            ));
+        } else if leads(word) && !there(word) {
+            problems.push(format!("CLAUDE.md sends its reader to {word}, which is not there"));
+        }
+    }
+    problems
 }
 
 #[cfg(test)]

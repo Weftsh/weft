@@ -2,10 +2,13 @@
 
 Weft Deploy (weft.sh) is a Vercel-simple app platform on servers people bring: any Linux box over SSH, storage in their own
 S3. Sign in with GitHub, connect a server, pick a repo, get a URL; every branch gets a protected preview; idle apps freeze.
-The hosted version runs only the control plane. Rust, with the dashboard and weft.sh in TypeScript under `web/`.
+The hosted version runs only the control plane. Rust, with the dashboard and weft.sh in TypeScript under `web/`. The product
+spec is the PRD ("App Platform PRD"): where it and the code disagree, say so and ask. A question it leaves open is answered
+in a decision (`docs/decisions/`), never silently in code.
 
 This file is read on every call of every agent, so it holds what every change needs and nothing else (`cargo xtask check`
-refuses it over 10,000 bytes, decision 0240). Everything else is one `grep` away.
+refuses it over 10,000 bytes, decision 0240). Everything else is one `grep` away. A new line here takes the place of one
+that fewer changes need, which moves to `docs/working/rules.md`.
 
 ## Where things are
 
@@ -27,7 +30,7 @@ refuses it over 10,000 bytes, decision 0240). Everything else is one `grep` away
 ```sh
 cargo xtask check                     # static checks, seconds
 cargo nextest run -p <crate> <name>   # the tests of what you changed
-cargo xtask affected                  # every gate a change reaches, as CI runs them
+cargo xtask affected                  # every gate a change reaches, as CI runs them: green before you push
 WEFT_FEATURE=<file> cargo nextest run -p weft-features   # one feature file
 cargo xtask map --write               # after a crate or its description changed
 cargo run -p weft-cli -- reference > skills/weft/reference.md   # after an operation changed, with the next line
@@ -46,11 +49,12 @@ with 120,000 tokens, and half of what was written to the cache was written again
 - **Look, then read.** `grep -n` first, then the function (`sed -n`), never a whole file over 200 lines. Never read whole:
   `CHANGELOG.md`, `docs/e2e.md`, `docs/threat-model.md`, `docs/openapi.json`, `docs/working/known-fixes.md`, a lockfile.
 - **Say little out loud.** Pipe a build or a test through `tail` or `grep`; `git diff --stat` before `git diff`.
-- **One change, one session, one small pull request**, merged the same day. A long branch is paid for at every merge.
+- **One change, one session, one small pull request**, merged as soon as it may be. A long branch is paid for at every
+  merge.
 - **Do it yourself** unless the work is truly apart. An agent gets a brief of a few lines and the files that matter, and
-  is one of `.claude/agents/` (`fix`, `review`, `walk`), never a general one. One review, on the diff alone.
-- **Never wait inside an agent.** After five minutes its context is paid for again: start the build in the background or
-  push and let CI compile, end the turn, and be woken.
+  is one of `.claude/agents/` (`fix`, `review`, `walk`) where one fits. A review reads the diff, once, and what came after it.
+- **Never wait inside an agent.** After five minutes its context is paid for again: start the build or the gates in the
+  background, end the turn, and be woken.
 
 ## Standing instructions
 

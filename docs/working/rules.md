@@ -11,6 +11,15 @@ line in `CLAUDE.md` under "Standing instructions", their words and the date here
 asked, and do not ask whether to. If you are not sure it was said before, write it down anyway; a rule
 nobody needed costs one line.
 
+`CLAUDE.md` has a ceiling (decision 0240). At it, the line that fewer changes need moves here to make room.
+
+## Spending few tokens
+
+"This repo is a heavy token usage repo... I want you to be ruthless without compromising quality and find a way to cut token
+usage by 100x on this repo for building and maintaining it." (Said 22 December 2026.) What was measured, and what each line
+under this heading in `CLAUDE.md` answers, is decision 0240. None of it takes away a gate, a review or a walk: they are run
+once each, on what changed, by an agent that begins small.
+
 ## Stuck, then solved: write it down
 
 When something blocks you for more than two attempts (a build or link error, a flaky test, a tool that

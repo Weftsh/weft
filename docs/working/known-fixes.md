@@ -1,5 +1,7 @@
 # Known fixes
 
+A comment in the code that says `CLAUDE.md`, "Known fixes" means this file: they stood there until 22 December 2026.
+
 Symptom, then fix, one entry each. Never read it whole: `tools/known.sh <word>...` prints the entries that hold every word.
 A new one goes at the end, under 600 characters; what takes more goes to `docs/solutions/<slug>.md`, linked from its entry.
 
