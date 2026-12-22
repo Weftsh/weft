@@ -70,10 +70,12 @@ export function Confirm({
           "rounded-lg border border-border bg-card p-6 text-foreground shadow-lg",
         )}
       >
-        <div className="grid gap-3">
-          <AlertDialogTitle className="text-lg font-semibold">{title}</AlertDialogTitle>
-          {details ? <div className="text-sm text-muted-foreground">{details}</div> : null}
-          <AlertDialogDescription className="text-sm text-muted-foreground">{consequence}</AlertDialogDescription>
+        <div className="grid min-w-0 gap-3">
+          <AlertDialogTitle className="break-words text-lg font-semibold">{title}</AlertDialogTitle>
+          {details ? <div className="break-words text-sm text-muted-foreground">{details}</div> : null}
+          <AlertDialogDescription className="break-words text-sm text-muted-foreground">
+            {consequence}
+          </AlertDialogDescription>
         </div>
         <Field className="grid gap-1.5">
           <FieldLabel className="text-sm font-medium">

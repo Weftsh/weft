@@ -31,7 +31,7 @@ export function Command({
   }
   return (
     <figure className="grid min-w-0 gap-2">
-      <figcaption className="text-sm">{caption}</figcaption>
+      <figcaption className="break-words text-sm">{caption}</figcaption>
       {/* Focusable, so a keyboard can scroll a long script. */}
       <pre
         {...(secret ? { "data-agent-hidden": "" } : {})}
