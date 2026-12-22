@@ -17,18 +17,22 @@ pub(crate) use ci::trusts_a_forks_run;
 /// What two workflows say that must agree.
 pub(super) use steps::deploys_what_ci_passes;
 
+#[path = "workflows_release.rs"]
+mod release;
+
 /// Problems in one workflow file beyond the pnpm-outside-web rule.
 pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     if name == "ci.yml" || name == "ci.yaml" {
         found.extend(ci::problems(text, &jobs(text)));
     }
+    found.extend(release::release_problems(name, text));
     found.extend(npm::npm_oidc_problems(text));
     found.extend(supply::problems(name, text));
     found
 }
 
-/// Re-export for fixture tests beside this module.
+/// Re-exports for fixture tests beside this module.
 #[cfg(test)]
 pub(super) use npm::npm_oidc_problems;
 
@@ -44,11 +48,13 @@ pub(super) struct Job {
     pub(super) name: String,
     pub(super) line: usize,
     if_condition: Option<String>,
-    needs: Vec<String>,
+    pub(super) needs: Vec<String>,
+    /// `runs-on` values (expressions kept as written).
+    pub(super) runs_on: Vec<String>,
     pub(super) id_token_write: bool,
     pub(super) env: Vec<(String, String)>,
     /// The whole job body (for `needs.<job>.result` searches).
-    body: String,
+    pub(super) body: String,
     pub(super) steps: Vec<JobStep>,
 }
 
@@ -190,6 +196,7 @@ fn apply_job_key(job: &mut Job, trimmed: &str, indent_cols: usize, body: &mut Bo
     match key {
         "if" => job.if_condition = Some(strip_outer_yaml_quotes(value).to_owned()),
         "needs" => job.needs = parse_needs(value, &mut body.at, body.lines, indent_cols),
+        "runs-on" => job.runs_on.push(unquote(value)),
         "steps" => {
             body.in_steps = true;
             body.steps_indent = indent_cols;
