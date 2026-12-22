@@ -3,7 +3,7 @@
 //! `fuzz/artifacts/<target>/`; each such input becomes a seed (`crates/fuzz/seeds/<target>/`), which every affected
 //! run then runs, and the bug it found is fixed with a test that fails for its reason.
 //!
-//! Minutes per target, not seconds: this runs by hand or in the on-demand workflow (`.github/workflows/heavy.yml`),
+//! Minutes per target, not seconds: this runs by hand or in the heavy suites (`.github/workflows/heavy.yml`),
 //! never on a push.
 
 use std::path::Path;
