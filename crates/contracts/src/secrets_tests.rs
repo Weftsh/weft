@@ -26,6 +26,15 @@ const NO_SECRET: &[(&str, &str)] = &[
     ("WebhookSecretRotated.secret", "made by the request itself, and shown this once"),
 ];
 
+/// Inputs an operation takes that read like a secret and are none, each with why.
+const NO_SECRET_INPUT: &[(&str, &str)] = &[
+    ("env.copy_from.keys", "the names of variables"),
+    ("env.set.key", "a variable's name: `value` is the secret"),
+    ("env.unset.key", "a variable's name"),
+    ("marketplace.backup_config.access_key", "names a bucket's key: `secret` is what goes with it"),
+    ("storage.connect.access_key_id", "names a bucket's key: `secret_access_key` is what goes with it"),
+];
+
 /// Whether a field's name reads like a secret's: one of its words is a word for one.
 fn reads_like_a_secret(field: &str) -> bool {
     let words = ["token", "key", "secret", "password", "passphrase", "credential", "value", "script"];
@@ -72,5 +81,32 @@ fn every_operation_that_hands_out_a_secret_is_in_the_contract_and_named_by_what_
         if let (Some(op), ToASession::Refused { instead }) = (op, out.to_a_session) {
             assert_eq!(format!("weft {}", op.cli.join(" ")), instead);
         }
+    }
+}
+
+/// What a person is shown of a call before it is made leaves its secrets out (decision 0238), so an input that is one is
+/// said to be.
+#[test]
+fn every_input_that_reads_like_a_secret_is_said_to_be_one_or_why_not() {
+    let mut unsaid = BTreeSet::new();
+    let mut explained = BTreeSet::new();
+    for op in OPERATIONS {
+        for input in op.inputs.iter().filter(|input| reads_like_a_secret(input.name)) {
+            let named = format!("{}.{}", op.id, input.name);
+            if NO_SECRET_INPUT.iter().any(|(known, _)| *known == named) {
+                explained.insert(named);
+            } else if !is_secret(op.id, input.name) {
+                unsaid.insert(named);
+            }
+        }
+    }
+    assert!(unsaid.is_empty(), "say it is one (SECRET_INPUTS), or here why it is none: {unsaid:?}");
+    assert_eq!(explained.len(), NO_SECRET_INPUT.len(), "an exception no input needs: {explained:?}");
+    for (id, name) in SECRET_INPUTS {
+        let op = OPERATIONS.iter().find(|op| op.id == *id);
+        assert!(
+            op.is_some_and(|op| op.inputs.iter().any(|input| input.name == *name)),
+            "{id} takes no {name}"
+        );
     }
 }

@@ -190,6 +190,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- MCP clients of the newest revision, 2026-07-28, work with Weft, beside every one that worked before
+  ([decision 0238](docs/decisions/0238-mcp-newest-revision.md)).
+  - One that can ask you does, before a tool deletes, replaces or hands something out, and shows you what it was given.
+  - One that can open a page sends you to the dashboard for a secret, so that no chat holds it.
+  - One that can wait is told how a deploy or a command stands until it ends.
+  - It can show your deployments, your servers and the calculators as pages in the chat, and read playbooks for deploying
+    a repository and for moving here from Vercel, Railway or Coolify.
 - A server a release behind its control plane keeps to a project's access policy when it names somebody in a way that
   server does not know: that name lets nobody in, and changes nothing for the others the policy names. One that the
   control plane itself does not know is shown as it is kept, and `weft access deny` takes it off in those words.

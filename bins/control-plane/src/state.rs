@@ -14,6 +14,7 @@ use crate::cloud::Cloud;
 use crate::config::Config;
 use crate::github::SignInWithGitHub;
 use crate::importer::ImportFrom;
+use crate::own_macs::OwnMacs;
 use crate::shell::Shell;
 pub use crate::stores::{AbuseOf, AutoscalingOf, InMemory, MovingOf, Postgres, StoreSet, Stores};
 
@@ -166,10 +167,8 @@ pub struct Parts<S: Stores> {
     pub server_keys: Arc<dyn MessageAuth>,
     /// Signs and checks each app's own key, `WEFT_TOKEN` (decision 0057).
     pub app_keys: Arc<dyn MessageAuth>,
-    /// Signs the record a team publishes to prove a custom domain is its own (decision 0182).
-    pub domain_proofs: Arc<dyn MessageAuth>,
-    /// Makes the fingerprints idempotency keys are kept with, of requests that may hold a secret (decision 0031).
-    pub fingerprints: Arc<dyn MessageAuth>,
+    /// What it signs to know again when it comes back.
+    pub(crate) macs: OwnMacs,
     /// The keys `WEFT_SECRET_KEY` and the key beside it while it changes derive (decision 0176), which the sealer, the
     /// signer and the keys of servers and apps stand in; `None` without a secret key.
     pub secret_keys: Option<Arc<crate::secret_keys::SecretKeys>>,
@@ -269,8 +268,7 @@ impl<S: Stores> AppState<S> {
             agent_token: config.agent_token.clone(),
             server_keys: Arc::new(HmacSha256::ephemeral()),
             app_keys: Arc::new(HmacSha256::ephemeral()),
-            domain_proofs: Arc::new(HmacSha256::ephemeral()),
-            fingerprints: Arc::new(HmacSha256::ephemeral()),
+            macs: OwnMacs::ephemeral(),
             secret_keys: None,
             build_policy: BuildPolicy::default(),
             changes: crate::changes::Changes::default(),
@@ -280,103 +278,6 @@ impl<S: Stores> AppState<S> {
             challenges_published: Arc::new(tokio::sync::watch::Sender::new(weft_domain::Challenges::new())),
             stranded: Arc::default(),
         }))
-    }
-}
-
-impl<S: Stores> Clone for Parts<S> {
-    fn clone(&self) -> Self {
-        Self {
-            projects: Arc::clone(&self.projects),
-            deployments: Arc::clone(&self.deployments),
-            jobs: Arc::clone(&self.jobs),
-            servers: Arc::clone(&self.servers),
-            env: Arc::clone(&self.env),
-            logs: Arc::clone(&self.logs),
-            custom_domains: Arc::clone(&self.custom_domains),
-            bypass_tokens: Arc::clone(&self.bypass_tokens),
-            accounts: Arc::clone(&self.accounts),
-            clouds: Arc::clone(&self.clouds),
-            activity: Arc::clone(&self.activity),
-            idempotency: Arc::clone(&self.idempotency),
-            storage: Arc::clone(&self.storage),
-            metrics: Arc::clone(&self.metrics),
-            uptime: Arc::clone(&self.uptime),
-            background_jobs: Arc::clone(&self.background_jobs),
-            rollouts: Arc::clone(&self.rollouts),
-            disk_writes: Arc::clone(&self.disk_writes),
-            billing: Arc::clone(&self.billing),
-            allowances: Arc::clone(&self.allowances),
-            reports: Arc::clone(&self.reports),
-            uploads: Arc::clone(&self.uploads),
-            app_states: Arc::clone(&self.app_states),
-            networks: Arc::clone(&self.networks),
-            marketplace: Arc::clone(&self.marketplace),
-            share_links: Arc::clone(&self.share_links),
-            production_keys: Arc::clone(&self.production_keys),
-            referrals: Arc::clone(&self.referrals),
-            hygiene: Arc::clone(&self.hygiene),
-            archives: Arc::clone(&self.archives),
-            webhooks: Arc::clone(&self.webhooks),
-            webhook_sending: self.webhook_sending.clone(),
-            abuse: self.abuse,
-            api_counts: Arc::clone(&self.api_counts),
-            quotas: Arc::clone(&self.quotas),
-            refusals_written: Arc::clone(&self.refusals_written),
-            stripe: self.stripe.clone(),
-            buckets: self.buckets.clone(),
-            providers: self.providers.clone(),
-            tokens: Arc::clone(&self.tokens),
-            sealer: Arc::clone(&self.sealer),
-            github_webhook: self.github_webhook.clone(),
-            github: self.github.clone(),
-            weft_app: self.weft_app.clone(),
-            signer: Arc::clone(&self.signer),
-            importer: self.importer.clone(),
-            reputation: self.reputation.clone(),
-            domain_checks: self.domain_checks.clone(),
-            pull_requests: self.pull_requests.clone(),
-            app_pull_requests: self.app_pull_requests.clone(),
-            mailer: self.mailer.clone(),
-            analytics: self.analytics.clone(),
-            ssh_keys: Arc::clone(&self.ssh_keys),
-            shell: self.shell.clone(),
-            releases_url: self.releases_url.clone(),
-            release_version: self.release_version.clone(),
-            freeze_previews_after: self.freeze_previews_after,
-            open_sign_up: self.open_sign_up,
-            public_url: self.public_url.clone(),
-            mcp_url: self.mcp_url.clone(),
-            dashboard: self.dashboard.clone(),
-            ids: Arc::clone(&self.ids),
-            clock: Arc::clone(&self.clock),
-            domains: self.domains.clone(),
-            token: self.token.clone(),
-            agent_token: self.agent_token.clone(),
-            server_keys: Arc::clone(&self.server_keys),
-            app_keys: Arc::clone(&self.app_keys),
-            domain_proofs: Arc::clone(&self.domain_proofs),
-            fingerprints: Arc::clone(&self.fingerprints),
-            secret_keys: self.secret_keys.clone(),
-            build_policy: self.build_policy,
-            changes: self.changes.clone(),
-            refusals: Arc::clone(&self.refusals),
-            names_published: Arc::clone(&self.names_published),
-            preview_wildcard: self.preview_wildcard,
-            challenges_published: Arc::clone(&self.challenges_published),
-            stranded: Arc::clone(&self.stranded),
-        }
-    }
-}
-
-impl<S: Stores> std::fmt::Debug for AppState<S> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl<S: Stores> std::fmt::Debug for Parts<S> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AppState").field("domains", &self.domains).finish_non_exhaustive()
     }
 }
 

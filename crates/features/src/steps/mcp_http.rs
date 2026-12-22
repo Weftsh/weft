@@ -20,17 +20,19 @@ pub(crate) struct McpClient {
     code: Option<String>,
     error: Option<String>,
     exchanged: Option<(u16, Value)>,
-    token: Option<String>,
+    pub(super) token: Option<String>,
+    /// What it was answered last in MCP's newest revision.
+    pub(super) newest: Value,
     /// What `/v1/mcp` or the registration answered last: its status, its `WWW-Authenticate`, its body.
     answered: Option<(u16, String, Value)>,
     page: Option<Page>,
 }
 
-fn api(world: &Weft) -> String {
+pub(super) fn api(world: &Weft) -> String {
     world.api.clone().expect("the control plane is not running")
 }
 
-fn client(world: &mut Weft) -> &mut McpClient {
+pub(super) fn client(world: &mut Weft) -> &mut McpClient {
     world.mcp.get_or_insert_with(Box::default)
 }
 

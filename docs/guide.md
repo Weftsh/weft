@@ -923,7 +923,16 @@ computer it listens on, may act as you. Allow it and the client is handed a toke
 your other tokens by the client's name, which stops working the moment you leave the team; `weft activity` says when you
 let it in, and names it beside you in every change it makes. It can do all that you can: for an agent that needs one
 project, make an agent token (`weft tokens create`) and have the client send it instead, as a client that cannot sign in
-does (CI, say): `Authorization: Bearer <token>`. Or run `weft mcp` as a stdio MCP server, with
+does (CI, say): `Authorization: Bearer <token>`.
+
+A client that speaks MCP's newest revision (2026-07-28) gets more at the same address (decision 0238). Where it can put
+a question to you, it asks before a call that cannot be taken back, such as deleting a project, and shows what the call
+was given. A secret the call leaves out, a variable's value for one, is asked for on the dashboard and not in the chat.
+`deploy` and `run_command` can answer with a task the client asks after while the build or the command goes on, and a
+chat that shows MCP Apps can show your deployments and your servers. The questions are a help to you and hold no agent
+back, as its client answers them in your name: what an agent may do is its token's.
+
+Or run `weft mcp` as a stdio MCP server, with
 `WEFT_API_URL` and `WEFT_TOKEN` in its environment, for a client that starts commands. The agent skill in
 `skills/weft/SKILL.md` (copy the folder into `.claude/skills/` in a project, or `~/.claude/skills/`) teaches
 an agent the loop: deploy a branch, wait for it, read why it failed, fix, redeploy, and test the preview with
