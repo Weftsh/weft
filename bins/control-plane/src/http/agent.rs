@@ -80,7 +80,7 @@ async fn only_a_release<S: Stores>(
     tracing::warn!(%server, %team, version = hello.version.as_deref(), %why, "an agent did not take its routing table");
     // A server is the team's whose agent first called for it, which a heartbeat checks.
     let ours = state.servers.list(team).await.map_err(unavailable)?.iter().any(|record| &record.id == server);
-    let update = if ours { super::agent_updates::update_for(state, server, hello).await } else { None };
+    let update = if ours { super::agent_updates::update_for(state, team, server, hello).await } else { None };
     Ok(Claimed { job: None, changed: false, update })
 }
 

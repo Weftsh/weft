@@ -38,7 +38,18 @@ pub struct WebhookUrl {
 }
 
 impl WebhookUrl {
+    /// One a team names now, whose address has to be one Weft may post to.
     pub fn parse(text: &str) -> Result<Self, WebhookUrlError> {
+        let url = Self::saved(text)?;
+        match url.host.parse::<IpAddr>() {
+            Ok(ip) if !is_public(ip) => Err(WebhookUrlError::Refused(said(text))),
+            _ => Ok(url),
+        }
+    }
+
+    /// One read back from where it was saved: its form alone. Its address was judged as it was named and is again each
+    /// time it is connected to, so a range Weft comes to refuse fails its deliveries and never the reading of it.
+    pub fn saved(text: &str) -> Result<Self, WebhookUrlError> {
         let refused = || WebhookUrlError::Refused(said(text));
         let (scheme, rest) = text.split_once("://").ok_or_else(refused)?;
         if !scheme.eq_ignore_ascii_case("https") {
@@ -55,11 +66,7 @@ impl WebhookUrl {
         if host.is_empty() || host.len() > 253 {
             return Err(refused());
         }
-        if let Ok(ip) = host.parse::<IpAddr>() {
-            if !is_public(ip) {
-                return Err(refused());
-            }
-        } else if !host_ok(&host) {
+        if host.parse::<IpAddr>().is_err() && !host_ok(&host) {
             return Err(refused());
         }
         let (path, query) = match tail.split_once('?') {
@@ -156,6 +163,21 @@ mod tests {
         let with_port = WebhookUrl::parse("https://[2606:4700:4700::1111]:8443/hook").unwrap();
         assert_eq!(with_port.port, Some(8443));
         assert_eq!(with_port.to_url(), "https://[2606:4700:4700::1111]:8443/hook");
+    }
+
+    #[test]
+    fn reads_back_what_was_saved_by_its_form_alone() {
+        for saved in
+            ["https://198.18.0.1/hook", "https://[64:ff9b::a00:1]/hook", "https://127.0.0.1:8443/hook?a=b"]
+        {
+            assert!(WebhookUrl::parse(saved).is_err(), "{saved}");
+            assert_eq!(WebhookUrl::saved(saved).unwrap().to_url(), saved);
+        }
+        for refused in
+            ["http://hooks.example.com/weft", "https://user:pass@hooks.example.com/weft", "not-a-url"]
+        {
+            assert!(WebhookUrl::saved(refused).is_err(), "{refused}");
+        }
     }
 
     #[test]

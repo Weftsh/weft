@@ -475,6 +475,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   window's title or set the clipboard are left out, in a file or a pipe too. `--json` still has them, escaped.
 - A control plane that was stopped or cut off while a release was rolling out no longer takes its servers' silence for a
   bad release: servers that went back because nobody answered them are offered it again, and the rollout goes on.
+- A bucket, a connected server, a git host or a certificate authority that sends without end, or never answers, no
+  longer holds up the control plane, a server's agent or the CLI: every answer is read up to a most and by a deadline,
+  and the call fails saying which (decision 0111).
+- What a team names (a webhook, a bucket, a server, a production's own domain, a remote image) is reached only at an
+  address IANA's registries leave to the public internet: every range they keep for something else is refused, written
+  as IPv4 or inside IPv6. A webhook saved at such an address stays listed, and its deliveries say why they fail
+  (decision 0111).
 
 ## 0.1.9 (2026-12-21)
 

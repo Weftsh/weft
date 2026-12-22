@@ -1,9 +1,11 @@
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpListener};
 
+use tower_service::Service as _;
 use weft_ports::{WebhookPostError, WebhookPoster};
 
 use super::HttpWebhooks;
+use crate::{PublicOnly, refused_as_private};
 
 fn run(test: impl std::future::Future<Output = ()>) {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(test);
@@ -53,6 +55,38 @@ fn refuses_a_private_or_local_address() {
         }
         let refused = poster.post("not a url", &[], b"{}").await;
         assert!(matches!(refused, Err(WebhookPostError::Failed(_))), "{refused:?}");
+    });
+}
+
+/// Blocks kept for benchmarking and for protocols, and IPv6 forms that carry an IPv4 address in them. A webhook saved
+/// before Weft refused one still names it, and a name taken today may lead to one tomorrow.
+#[test]
+fn sends_nothing_to_an_address_kept_for_something_else_named_or_resolved() {
+    run(async {
+        let poster = HttpWebhooks::new().unwrap();
+        let named = [
+            "https://198.18.0.1",
+            "https://192.0.0.192",
+            "https://[64:ff9b::a9fe:a9fe]",
+            "https://[2002:7f00:1::]",
+        ];
+        // No address to a URL, so names: the system's resolver, with no DNS, finds the first two addresses for them.
+        let resolved = ["http://198.18.1", "http://192.0.192"];
+        let mut let_through = Vec::new();
+        for url in named.into_iter().chain(resolved) {
+            let refused = poster.post(&format!("{url}/hook"), &[], b"{}").await;
+            if !matches!(refused, Err(WebhookPostError::Private)) {
+                let_through.push(format!("{url}: {refused:?}"));
+            }
+        }
+        for address in ["198.18.0.1", "192.0.0.192", "64:ff9b::a9fe:a9fe", "2002:7f00:1::"] {
+            let mut resolver = PublicOnly { trusted: Vec::new().into() };
+            let found = resolver.call(address.parse().unwrap()).await;
+            if !found.is_err_and(|error| refused_as_private(&error)) {
+                let_through.push(format!("a name at {address}"));
+            }
+        }
+        assert!(let_through.is_empty(), "{let_through:#?}");
     });
 }
 
