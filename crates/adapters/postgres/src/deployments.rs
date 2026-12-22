@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use weft_domain::{
     GitHubIds, ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest,
+    without_nul,
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 
@@ -139,7 +140,7 @@ impl DeploymentStore for PgStores {
         .bind(r.running.as_ref().map(json).transpose()?)
         .bind(r.smoke.as_ref().map(smoke_json).transpose()?)
         .bind(r.github.as_ref().map(github_json).transpose()?)
-        .bind(&r.commit_message)
+        .bind(r.commit_message.map(without_nul))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -165,10 +166,10 @@ impl DeploymentStore for PgStores {
         .bind(project.as_str())
         .bind(revision.as_str())
         .bind(status_text(status))
-        .bind(failure)
-        .bind(warnings)
+        .bind(failure.map(without_nul))
+        .bind(warnings.into_iter().map(without_nul).collect::<Vec<_>>())
         .bind(commit)
-        .bind(commit_message)
+        .bind(commit_message.map(without_nul))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -242,6 +243,23 @@ impl DeploymentStore for PgStores {
         .await
         .map_err(unavailable)?;
         Ok(readable(rows, revision))
+    }
+
+    /// One read of the ids alone, however many revisions the project has.
+    async fn known(
+        &self,
+        project: &ProjectId,
+        named: &BTreeSet<RevisionId>,
+    ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
+        let ids: Vec<&str> = named.iter().map(RevisionId::as_str).collect();
+        let known: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM revisions WHERE project = $1 AND id = ANY($2)")
+                .bind(project.as_str())
+                .bind(ids)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        Ok(named.iter().filter(|id| known.iter().any(|known| known == id.as_str())).cloned().collect())
     }
 
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {

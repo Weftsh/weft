@@ -1,8 +1,8 @@
 //! What an agent sends is kept and shown to everyone who reads its server, and a server is the customer's own: whoever
 //! has its key writes what they like in a report. So every text field of every body an agent posts is held to a length
-//! as it is read from the wire (`weft_domain::OneLine<N>`, whose `Deserialize` cuts, or a `deserialize_with` known to
-//! cut), or is named here with what holds it before it is kept. A server's hygiene (decision 0212) once kept a
-//! version, a source and a note of any length, a control character in them too.
+//! as it is read from the wire (`weft_domain::OneLine<N>` or `Text<N>`, whose `Deserialize` cuts, or a
+//! `deserialize_with` known to cut), or is named here with what holds it before it is kept. A server's hygiene
+//! (decision 0212) once kept a version, a source and a note of any length, a control character in them too.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -14,43 +14,9 @@ use agent_types::{Field, declared};
 /// The text fields taken from an agent as they come, and what holds each before it is kept or shown. A type named
 /// whole is cut by the function its reason names.
 const HELD: &[(&str, &str)] = &[
-    ("AgentHello.server", "parsed as a server's id"),
-    ("AgentHello.routes", "compared with the table's own ETag, never kept"),
-    ("AppDiskWrites.project", "one of the team's own projects, or left out"),
-    ("AppDiskWrites.revision", "one of the project's own deployments, or left out"),
-    ("AgentLogLine.project", "one of the team's own projects, or left out"),
-    ("AgentLogLine.text", "cut to `MAX_LINE_LEN` (`Logs::record`)"),
-    ("AgentMinute.project", "one of the team's own projects, or left out"),
-    ("AgentMinute.revision", "one of the project's own deployments, or left out"),
-    ("AppsReport.server", "parsed as a server's id"),
-    ("ChallengeValue.server", "parsed as a server's id"),
-    ("ChallengeValue.name", "only the name the server's own wildcard is proved at"),
-    ("ChallengeValue.value", "only what an ACME challenge's value looks like"),
-    ("DeliveryClaim.server", "parsed as a server's id"),
-    ("DeliveryReport.server", "parsed as a server's id"),
-    ("DeliveryReport.why", "cut to `LONGEST_WHY` (`http/deliveries.rs`)"),
-    ("DiskReport.server", "parsed as a server's id"),
-    ("HygienePayload.unattended_upgrades", "parsed as one of three words"),
-    ("HygieneReport.server", "parsed as a server's id"),
-    ("LogBatch.server", "parsed as a server's id"),
-    ("MetricBatch.server", "parsed as a server's id"),
-    ("MissingBuild.project", "one of the team's own projects, or passed over"),
-    ("MissingBuild.revision", "parsed as a revision's id"),
-    ("MoveReport.id", "looked up among the team's own moves"),
-    ("Report.server", "parsed as a server's id"),
-    ("Report.warnings", "at most `MAX_WARNINGS`, each cut (`http/agent.rs`)"),
-    ("Report.commit", "a commit's id, or refused (`check_commit`)"),
-    ("Report.commit_message", "cut as a commit's note is (`CommitNote`)"),
-    ("Report.skipped", "cut (`http/agent.rs`)"),
-    ("ReportedApp.project", "one of the team's own projects, or left out"),
-    ("ReportedApp.revision", "one of the project's own deployments, or left out"),
-    ("ReportedApp.state", "parsed as one of an app's states"),
-    ("Running", "`Running::bounded`"),
-    ("SmokeReport.server", "parsed as a server's id"),
-    ("SmokeReport.project", "one of the team's own projects, or refused"),
-    ("SmokeReport.revision", "parsed as a revision's id"),
-    ("SmokeTest", "`SmokeTest::bounded`"),
-    ("TlsHostStatus", "`ServerTls::held`, which every list of them becomes"),
+    ("Running", "`Running::bounded`, as it is read (`bounded::running`)"),
+    ("ServerTls", "`ServerTls::held`, which it is read through"),
+    ("SmokeTest", "`SmokeTest::bounded`, as it is read (`bounded::smoke`)"),
 ];
 
 /// Where the bodies' types are, the wire's own first: a name in both is the wire's.

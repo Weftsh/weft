@@ -53,6 +53,28 @@ fn signs_at_the_control_planes_time_only_when_its_own_clock_is_a_minute_out() {
     assert_eq!(signing.now_ms(ours), ours, "and its own again once the two agree");
 }
 
+/// A minute sent twice as it goes on is one minute to the control plane, though each answer says the time a little
+/// differently.
+#[test]
+fn moves_what_it_dates_by_whole_minutes_and_by_the_same_until_a_clock_is_changed() {
+    let dir = weft_testkit::TempDir::new("agent-dated-minutes");
+    let signing = CallSigning::at(dir.path());
+    let (ours, minute) = (1_800_000_000_000, 60_000);
+    let dated = |behind_ms: u64| {
+        signing.heard_at(ours - behind_ms, ours);
+        ours - signing.dated(ours)
+    };
+    assert_eq!(dated(20_000), 0, "its own clock, near enough");
+    let half = 9 * minute + minute / 2;
+    let first = dated(half);
+    assert!(first == 9 * minute || first == 10 * minute, "{first}");
+    for off in [half - 3_000, half + 3_000, half - 15_000 + 1_000, half + 15_000 - 1_000, half] {
+        assert_eq!(dated(off), first, "{off} ms behind");
+    }
+    assert_eq!(dated(minute), minute);
+    assert_eq!(dated(0), 0, "set right, it is its own again");
+}
+
 #[test]
 fn reads_the_date_a_server_writes() {
     assert_eq!(http_date_ms("Sun, 06 Nov 1994 08:49:37 GMT"), Some(784_111_777_000));

@@ -1,6 +1,6 @@
 //! The `DiskWriteStore` contract: `weft_testkit::disk_write_store_contract!((store, guard))`.
 
-use weft_domain::{DiskWrites, ProjectId};
+use weft_domain::{DiskWrites, OneLine, ProjectId};
 use weft_ports::DiskWriteStore;
 
 fn project(id: &str) -> ProjectId {
@@ -75,6 +75,14 @@ pub async fn keeps_projects_apart(store: &impl DiskWriteStore) {
     assert!(store.read(&blog, 0).await.unwrap().is_empty());
 }
 
+/// A folder's name is whatever the app gave it, as the wire reads it.
+pub async fn takes_text_whatever_a_program_put_in_it(store: &impl DiskWriteStore) {
+    let shop = project("prj_shop");
+    let writes = wrote(1, 10, &OneLine::<512>::from(crate::HOSTILE));
+    store.record(&shop, "srv_a", vec![("rev_1".to_owned(), writes.clone())], NOW).await.unwrap();
+    assert_eq!(store.read(&shop, NOW).await.unwrap()["rev_1"], writes);
+}
+
 #[macro_export]
 macro_rules! disk_write_store_contract {
     (async $make:expr, $run:path) => {
@@ -85,7 +93,7 @@ macro_rules! disk_write_store_contract {
                 keeps_a_measure_and_reads_it_back, keeps_the_last_a_server_said_of_a_revision,
                 forgets_a_revision_a_server_measured_with_nothing_written,
                 keeps_what_a_server_said_of_revisions_it_does_not_name, merges_the_servers_measures_of_a_revision,
-                reads_only_the_measures_sent_since, keeps_projects_apart);
+                reads_only_the_measures_sent_since, takes_text_whatever_a_program_put_in_it, keeps_projects_apart);
         }
     };
     ($make:expr) => {
@@ -96,7 +104,7 @@ macro_rules! disk_write_store_contract {
                 keeps_a_measure_and_reads_it_back, keeps_the_last_a_server_said_of_a_revision,
                 forgets_a_revision_a_server_measured_with_nothing_written,
                 keeps_what_a_server_said_of_revisions_it_does_not_name, merges_the_servers_measures_of_a_revision,
-                reads_only_the_measures_sent_since, keeps_projects_apart);
+                reads_only_the_measures_sent_since, takes_text_whatever_a_program_put_in_it, keeps_projects_apart);
         }
     };
 }

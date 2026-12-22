@@ -1,7 +1,9 @@
 //! The team's other routers as this router's table lists them (decision 0167): each server's address and the key its
 //! router proves itself with, from the routers it trades visitors with (`routers`) and those carrying calls between
-//! the team's apps (`calls`). A server listed with a key is believed about a visitor only as that key proves; one a
-//! table names as a forwarder with no key (an agent from before keys) is believed by its address, as before.
+//! the team's apps (`calls`). A visitor another server names is believed only from the servers the table says forward
+//! here (`forwarding`), each by its id and its key, never by an address, which a server says itself and could say of
+//! another; one it names with no key (an agent from before keys) is believed by its address, as before. A table from a
+//! control plane before `forwarding` names the forwarders' addresses alone, each a server listed at it.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -21,16 +23,33 @@ pub(crate) fn key_at(state: &RouterState, address: IpAddr) -> Option<String> {
 
 /// Whether the server `id` forwards visitors to this one, by this router's table: a move's old server, or an edge server.
 pub(crate) fn forwards_here(state: &RouterState, id: &str) -> bool {
-    let forwards = |table: &Loaded| {
-        listed(table).any(|server| server.id == id && table.forwarders.contains(&server.address))
+    let forwards = |table: &Loaded| match table.forwarding.as_slice() {
+        [] => listed(table).any(|server| server.id == id && table.forwarders.contains(&server.address)),
+        named => named.iter().any(|server| server.id == id),
     };
     state.table(forwards) || state.fresh_table(forwards)
 }
 
+/// The keys one of which must have signed what a server forwarding here says from `address`: none when only servers
+/// with no key forward from it, which are believed by it alone.
+pub(crate) fn forwarders_keys(state: &RouterState, address: IpAddr) -> Vec<String> {
+    let keys = state.table(|table| keys_at(table, address));
+    if keys.is_empty() { state.fresh_table(|table| keys_at(table, address)) } else { keys }
+}
+
 /// The forwarders this router believes about a visitor by their address alone: those its table lists no key for.
 pub(crate) fn believed_by_address(table: &RoutingTable) -> Vec<IpAddr> {
-    let keyed: Vec<IpAddr> = listed(table).map(|server| canonical(server.address)).collect();
-    table.forwarders.iter().copied().filter(|address| !keyed.contains(&canonical(*address))).collect()
+    table.forwarders.iter().copied().filter(|address| keys_at(table, *address).is_empty()).collect()
+}
+
+/// The keys of the servers forwarding here from `address`.
+fn keys_at(table: &RoutingTable, address: IpAddr) -> Vec<String> {
+    let there = |at: IpAddr| canonical(at) == canonical(address);
+    if table.forwarding.is_empty() {
+        return listed(table).find(|server| there(server.address)).map(key).into_iter().collect();
+    }
+    let named = table.forwarding.iter().filter(|server| server.address.is_some_and(there));
+    named.filter_map(|server| server.router_key.clone()).collect()
 }
 
 /// The visitor another server named, as `by`, that server, when it named its own loopback or no address at all: no
@@ -44,6 +63,15 @@ pub(crate) fn named_by(visitor: SocketAddr, by: SocketAddr) -> SocketAddr {
 pub(crate) fn listed(table: &RoutingTable) -> impl Iterator<Item = &CallServer> {
     let calls = table.calls.as_ref().map(|calls| calls.servers.as_slice()).unwrap_or_default();
     table.routers.iter().chain(calls)
+}
+
+/// Every server whose router may open the channel here, by its id and the key it proves itself with: each the table
+/// lists, and each that forwards here from an address another of the team's servers is at.
+pub(crate) fn proven(table: &RoutingTable) -> impl Iterator<Item = (&str, &str)> {
+    let forwarding = table.forwarding.iter();
+    listed(table)
+        .map(|server| (server.id.as_str(), server.router_key.as_str()))
+        .chain(forwarding.filter_map(|server| Some((server.id.as_str(), server.router_key.as_deref()?))))
 }
 
 fn key(server: &CallServer) -> String {

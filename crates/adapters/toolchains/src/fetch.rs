@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig};
-use weft_ports::ToolchainError;
+use weft_ports::{ToolchainError, read_at_most};
 
 /// The most one download may be: Bun's archive, the largest, is about 40 MB.
 const MOST: u64 = 512 * 1024 * 1024;
@@ -51,11 +51,7 @@ impl Fetcher {
         }
         let mut answer = self.http.get(url).call().map_err(|e| failed(e.to_string()))?;
         match answer.status().as_u16() {
-            200 => answer
-                .body_mut()
-                .with_config()
-                .limit(MOST)
-                .read_to_vec()
+            200 => read_at_most(answer.body_mut().as_reader(), MOST)
                 .map(Got::Found)
                 .map_err(|e| failed(e.to_string())),
             404 => Ok(Got::Missing),

@@ -2,8 +2,7 @@
 //! move, by its phase, so its agent and router act on it. A production that moved off a server with a custom domain
 //! on that server's address is forwarded there, on that domain alone, for as long as the server is the team's.
 
-use std::collections::BTreeMap;
-use std::net::IpAddr;
+use std::collections::{BTreeMap, BTreeSet};
 
 use weft_application::pinned_among;
 use weft_contracts::{HostRoute, RouteEnvironment, RouteMove};
@@ -22,9 +21,9 @@ pub(super) struct Parts {
     parts: BTreeMap<(ProjectId, EnvTarget), RouteMove>,
     /// Each production that moved off the asking server and is forwarded on from it, with the domains forwarded.
     lingering: BTreeMap<ProjectId, (RouteMove, Vec<String>)>,
-    /// The addresses of the servers that forward to the asking one, each through a move's forwarding window or for a
-    /// custom domain on its address.
-    pub(super) forwarders: Vec<IpAddr>,
+    /// The servers that forward to the asking one, each through a move's forwarding window or for a custom domain on
+    /// its address.
+    pub(super) forwarders: BTreeSet<ServerId>,
     /// The team's servers, as read for the moves; none while no move touches the asking server.
     pub(super) records: Vec<ServerRecord>,
 }
@@ -54,11 +53,11 @@ impl Parts {
         let records = state.servers.list(team).await.map_err(unavailable)?;
         let address = |server: &ServerId| records.iter().find(|r| &r.id == server).and_then(|r| r.address);
         let mut parts = BTreeMap::new();
-        let mut forwarders = Vec::new();
+        let mut forwarders = BTreeSet::new();
         let mut forwarded = BTreeMap::new();
         for lingers in lingering {
             if &lingers.to == asking {
-                forwarders.extend(address(&lingers.from));
+                forwarders.insert(lingers.from);
             } else if let Some(to) = address(&lingers.to) {
                 let domains = lingers.domains.iter().map(ToString::to_string).collect();
                 let part = RouteMove::Forwarding { id: lingers.id.to_string(), to };
@@ -66,10 +65,8 @@ impl Parts {
             }
         }
         for moving in mine {
-            if moving.forwards_to(asking)
-                && let Some(from) = address(&moving.from)
-            {
-                forwarders.push(from);
+            if moving.forwards_to(asking) {
+                forwarders.insert(moving.from.clone());
             }
             let id = moving.id.to_string();
             let part = match moving.part_of(asking) {
@@ -84,8 +81,6 @@ impl Parts {
             };
             parts.insert((moving.project, moving.environment), part);
         }
-        forwarders.sort();
-        forwarders.dedup();
         Ok(Self { parts, lingering: forwarded, forwarders, records })
     }
 

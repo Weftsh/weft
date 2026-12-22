@@ -56,6 +56,7 @@ mod tests {
             keys: Vec::new(),
             forwarders: Vec::new(),
             routers: Vec::new(),
+            forwarding: Vec::new(),
             edge: None,
             wildcard: None,
             addresses: Vec::new(),

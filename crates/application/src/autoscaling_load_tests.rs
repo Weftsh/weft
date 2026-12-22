@@ -66,7 +66,7 @@ impl World {
                 },
             })
             .collect();
-        block_on(self.metrics.record(project, rows)).unwrap();
+        block_on(self.metrics.record(project, rows, self.clock.now())).unwrap();
     }
 }
 

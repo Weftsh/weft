@@ -32,7 +32,12 @@ impl World {
             clock: &self.clock,
             rollouts: &self.rollouts,
         };
-        block_on(offline.look()).unwrap().into_iter().map(|told| told.entry.what).collect()
+        block_on(offline.look(core::future::ready))
+            .unwrap()
+            .told
+            .into_iter()
+            .map(|told| told.entry.what)
+            .collect()
     }
 }
 

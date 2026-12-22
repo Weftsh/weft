@@ -116,7 +116,9 @@ another release, its servers' agents move to it in stages, as they claim work: t
 10%, then all, each stage once every server it reached runs the release. An agent takes a release only once Weft's
 signature on its `SHA256SUMS` (`SHA256SUMS.sig`) checks against the key it was built with, keeps the release before
 it, and goes back to it by itself when the new one will not start three times or cannot reach the control plane. A
-server that goes back halts the rollout, and `weft agents halt` does the same: every server that took it goes back.
+server that goes back halts the rollout for its team, servers of several teams for everyone, and `weft agents halt`
+does the same at once: every server that took it goes back. A halted release [can be started
+again](#a-release-of-weft-breaks-it).
 `weft agents rollout` says where it stands, which servers cannot update themselves and must be installed again, and
 which serve by a router that did not move to its agent's release (both are the operator's, with `WEFT_TOKEN`; decisions
 0069 and 0115). Your own builds are checked as they install, and
@@ -140,7 +142,8 @@ use. A control plane open to everyone, as the hosted one is, sets
 as its first member, and connects their own servers to it (decision 0041). Whoever a member adds there is asked first: they
 sign in, see who asked and who is on the team, and join it or start their own, at `<WEFT_PUBLIC_URL>/v1/auth/join`. The
 operator's token still adds a member at once. Without `WEFT_OPEN_SIGN_UP`, only people a member adds may act, and they are
-members at once.
+members at once. With it, `WEFT_GITHUB_TOKEN` comments on the pull requests of the operator's own team alone: every other
+team's comments come from its own installation of the GitHub App (decision 0092).
 
 Private repositories are read through Weft's GitHub App (decision 0045). Register a GitHub App with "Contents:
 read", "Metadata: read" and "Pull requests: Read and write" (decision 0092), the push, pull request and installation events sent to the same webhook URL with the
@@ -360,8 +363,12 @@ before's `weft-control-plane` with the same settings and database.
 If only servers' agents misbehave on a new release, `weft agents rollout` (the operator's) says which release they are
 moving to and how each server that took it is doing, and `weft agents halt` stops it: no server takes it from then
 on, and each that did goes back to the release it ran before. A server whose agent will not start the new release
-three times, or cannot reach the control plane on it, goes back by itself and halts the rollout too. A halted rollout
-stays halted until the control plane names another release, as it does once it is upgraded to one.
+three times, or cannot reach the control plane on it, goes back by itself and halts the rollout too, unless it was the
+control plane that was away: that server is offered the release again. A halted rollout stays halted, through
+restarts too, until the control plane names another release, as it does once it is upgraded to one. To start the same
+release again, once you know why it was halted, have the control plane name the release before (`WEFT_RELEASE_VERSION`,
+or the self-host script run with it), wait until a server has called in, and name this one again: it goes out afresh,
+the canary first.
 
 ### The control plane is down
 

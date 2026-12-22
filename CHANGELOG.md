@@ -7,10 +7,16 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Control plane
 
+- **If you run more than one control plane on one database**, stop the old ones before the first of this release starts, or
+  restart the new ones once the last old one is gone. Beside an older one, a new control plane may otherwise go on moving
+  servers to the release before (decision 0069). One control plane, restarted as usual, needs nothing.
+- Two changes to who may open a project's previews made at the same moment are both kept, as are two to when it freezes or
+  how it builds. The second undid the first: of two people taken off at once, one could still open them.
 - The control plane no longer copies all its settings several times for each request it answers.
 - One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
   piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
   nothing is closed. An upload that keeps moving works as before, however long it takes.
+
 ### Deploys and previews
 
 - A server's first preview has its screenshot, however long Chrome's image takes to fetch.
@@ -134,6 +140,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
+- The header keeps to one row on a laptop: its button dropped onto a second where the fonts arrived late. Starter and
+  Server hygiene are in the footer and at /docs.
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
 - New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on
@@ -344,6 +352,19 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A Build Output API build that keeps prerender fallbacks under `functions/` but leaves no `static/`
   directory on disk still answers those fallbacks on the first visit. The link fix had looked for
   `functions/` through `static/`, which every such deploy names but a build may omit on disk.
+- A rewrite in `vercel.json` leads only to a path of your own app. A destination with no slash at its start is read
+  from the site's root, as Vercel reads it, with a warning on the deploy.
+- A redirect, header rule or middleware in front of a path holds for every way of writing that path, one with `..` in it
+  too, and a redirect that tidies an address never leads off your site.
+- Files are sent as they are read, so many slow downloads of a large file no longer fill a server's memory.
+- `/_vercel/image` gives an image only to a visitor your redirects, routes and middleware would give it to, and
+  answers for nothing but images.
+- A server makes a few images at a time and keeps up to a gigabyte of them. While it is busy, your own image is
+  sent at its original size, and one from another host is answered `503` for the browser to ask again.
+- The router remembers the routes and the kept pages only of the deployments an address leads to, where it kept in
+  memory those of every one it had ever served.
+- A page a function renders once for everyone (SvelteKit's, Astro's and Gatsby's ISR) is rendered from the path and
+  query it is kept by, so every visitor is sent the page of the address they asked for.
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
@@ -483,6 +504,60 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `backup.completed` is no longer offered to webhooks, since nothing makes a backup yet. A webhook that asked for it stays
   as it is.
 - `weft webhooks test` sends an event the webhook asked for, where it always sent `deploy.succeeded`.
+- A project has a hundred custom domains at most, and their checks run a few at a time, so one project with a great
+  many no longer slows every other team's. A project that already has more keeps them all; it adds another once it is
+  under a hundred (decision 0098).
+- Naming an alert address again, or removing it and naming it again, mails it another confirmation link every ten
+  minutes at most and four times a day, and a team has twenty such links a day in all: past either, `weft alerts add`
+  says when to try again and exits with 9. An address that refuses mail no longer holds up other teams' alerts
+  (decision 0100).
+- Where anyone may sign up, `WEFT_GITHUB_TOKEN` comments on the pull requests of the operator's own team alone; other
+  teams' comments come from their own installation of the GitHub App. Branch names and what a build says are shown in
+  the comment as plain text, never as links, images or mentions (decisions 0032 and 0092).
+- When many servers go quiet at once, each team's failover and offline alert come as its own server is given up on
+  rather than after every other silent server's turn, and an error about one server no longer ends the pass for the rest
+  (decisions 0074 and 0177).
+- Uptime checks are made 64 of a team's productions at a time, so one team's that do not answer keep no other team's
+  from their minute. A team with more than some 320 productions down at once has each checked every other minute or so
+  until they answer (decision 0055).
+- One team's bucket or cloud account that does not answer no longer keeps other teams' stale uploads, edge addresses
+  and autoscaling waiting (decision 0096).
+- A bucket, a connected server, a git host or a certificate authority that sends without end, or never answers, no
+  longer holds up the control plane, a server's agent or the CLI: every answer is read up to a most and by a deadline,
+  and the call fails saying which. The limits to know of: a command of the CLI's ends after 30 minutes, a folder it
+  uploads included; `weft blobs put` and `get` after 12 hours; `weft logs --whole` after 6 hours, or at 512 MB of one
+  server's log. A bucket's listing ends after 100 pages or 30 seconds, and a cache a server keeps in it is waited on
+  down to 32 KB a second, 30 minutes at most. A team has 8 calls to its bucket under way in the control plane at once,
+  and a call past them waits 30 seconds for one to end (decision 0111).
+
+### Agents and servers
+
+- A server that goes back from an agent release keeps that release from its own team's servers
+  alone: every other team's servers take it as before. The release stops for everyone only when the operator halts it,
+  or when servers of two teams or more, and at least a quarter of the teams that took it, cannot run it; and never once
+  every server has had an hour with it. `weft agents rollout` and the API say which teams it is held back from
+  (`held_back`). A server that calls in and never takes the release holds a stage up for an hour at most.
+- An agent release that was halted can be started again: have the control plane name the release before, then that one.
+  Restarting the control plane alone still undoes no halt, and `weft agents halt` says both.
+- A line with a NUL byte in it, or thousands of long lines at once, no longer stops every log of the server that printed
+  it from being sent. A server sends its logs in smaller parts, remembers each as it is taken, and leaves out a part the
+  control plane refuses, with a line in the project's logs that says so; the server's whole log still has it.
+- What a server says is held to what is kept of it: an id, a reason or a warning past its length is cut, and a list past
+  its length is read as far as it goes. A server's whole log still keeps every line whole.
+- A server whose clock is wrong no longer wipes its project's metrics: what is kept is judged by the control plane's
+  clock. A minute that has not come yet, or is more than a day old, is not kept, and a log line from the future is dated
+  when it arrives. The server's agent dates what it sends by the control plane's clock, so its metrics and logs are kept
+  under the right time all the same. The dashboard's logs page opens whatever time a line has.
+- One of a team's servers can no longer take the place of another by saying it is at the same address: the server that has
+  said the address longest is believed while it calls in, and its connections are told by its own key. A new server given
+  a removed server's address takes its place once the old one has been quiet for a minute (decision 0167).
+- A server cut off while it built, whose deploy another server then finished, no longer replaces that build with its own
+  when it comes back: only the server a build ended under may report its end again.
+- `weft logs` and every other command print what an app or a server said without letting it control your terminal: text,
+  tabs and colours stay, a colour ends with its line, and codes that would move the cursor, clear the screen, change the
+  window's title or set the clipboard are left out, in a file or a pipe too. `--json` still has them, escaped.
+- A control plane that was stopped or cut off while a release was rolling out no longer takes its servers' silence for a
+  bad release: servers that went back because nobody answered them are offered it again, and the rollout goes on.
 
 ## 0.1.9 (2026-12-21)
 

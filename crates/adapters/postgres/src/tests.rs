@@ -38,6 +38,8 @@ mod networks;
 mod offline;
 #[path = "tests_people.rs"]
 mod people;
+#[path = "tests_settings.rs"]
+mod settings;
 #[path = "tests_share_links.rs"]
 mod share_links;
 #[path = "tests_spreads.rs"]
