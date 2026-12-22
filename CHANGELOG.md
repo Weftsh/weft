@@ -478,6 +478,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `backup.completed` is no longer offered to webhooks, since nothing makes a backup yet. A webhook that asked for it stays
   as it is.
 - `weft webhooks test` sends an event the webhook asked for, where it always sent `deploy.succeeded`.
+- A bucket, a connected server, a git host or a certificate authority that sends without end, or never answers, no
+  longer holds up the control plane, a server's agent or the CLI: every answer is read up to a most and by a deadline,
+  and the call fails saying which. The limits to know of: a command of the CLI's ends after 30 minutes, a folder it
+  uploads included; `weft blobs put` and `get` after 12 hours; `weft logs --whole` after 6 hours, or at 512 MB of one
+  server's log. A bucket's listing ends after 100 pages or 30 seconds, and a cache a server keeps in it is waited on
+  down to 32 KB a second, 30 minutes at most. A team has 8 calls to its bucket under way in the control plane at once,
+  and a call past them waits 30 seconds for one to end (decision 0111).
 
 ## 0.1.9 (2026-12-21)
 

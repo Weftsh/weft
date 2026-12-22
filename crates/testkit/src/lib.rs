@@ -29,6 +29,7 @@ pub mod dns;
 pub mod domain_check;
 pub mod domain_store;
 pub mod edge_store;
+pub mod endless;
 pub mod env_store;
 pub mod framework_detector;
 pub mod github_app;

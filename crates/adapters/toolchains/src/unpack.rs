@@ -1,13 +1,12 @@
 //! Unpacking a checked `.tar.gz` into a folder, without the one folder every entry is in (`node-v22.11.0-linux-x64/`,
 //! npm's `package/`), readable by every user: a build runs as another user from the agent (decision 0081).
 
-use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 
 use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
-use weft_ports::ToolchainError;
+use weft_ports::{ToolchainError, read_at_most};
 
 fn io(what: &str, e: &std::io::Error) -> ToolchainError {
     ToolchainError::Io(format!("could not unpack {what}: {e}"))
@@ -89,15 +88,16 @@ fn open_to_all(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The most one file read out of an archive may be, however far it was packed down: Yarn's program is about 5 MB.
+const LARGEST_FILE: u64 = 64 * 1024 * 1024;
+
 /// The file at `path` inside `archive` (its first part left off), if it has one.
 pub(crate) fn file_in(archive: &[u8], path: &str) -> Option<Vec<u8>> {
     let mut tar = Archive::new(GzDecoder::new(archive));
     for entry in tar.entries().ok()? {
-        let mut entry = entry.ok()?;
+        let entry = entry.ok()?;
         if entry.path().ok().and_then(|p| inside(&p)).is_some_and(|p| p == Path::new(path)) {
-            let mut bytes = Vec::new();
-            entry.read_to_end(&mut bytes).ok()?;
-            return Some(bytes);
+            return read_at_most(entry, LARGEST_FILE).ok();
         }
     }
     None

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use weft_ports::BillingError;
+use weft_ports::{BillingError, MOST_ANSWER, text_at_most};
 
 const CALL_LIMIT: Duration = Duration::from_secs(30);
 
@@ -85,7 +85,8 @@ impl Api {
         };
         let mut response = sent.map_err(|e| BillingError::Unreachable(e.to_string()))?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER)
+            .map_err(|e| BillingError::Unreachable(e.to_string()))?;
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         match status {
             200..=299 => Ok(body),

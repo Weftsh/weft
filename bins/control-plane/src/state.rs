@@ -210,7 +210,7 @@ impl<S: Stores> AppState<S> {
             quotas: Arc::default(),
             refusals_written: Arc::default(),
             stripe: None,
-            buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
+            buckets: crate::buckets::Opener::s3(config.private_buckets),
             providers: crate::cloud::providers(&config.cloud_apis),
             tokens: Arc::new(RandomTokens),
             sealer: Arc::new(sealer),

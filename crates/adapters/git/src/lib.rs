@@ -11,24 +11,23 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use weft_domain::{CommitNote, RepoRef, RepoToken};
-use weft_os::output_within;
-use weft_ports::{Fetched, Source, SourceError};
+use weft_os::output_at_most;
+use weft_ports::{Fetched, Source, SourceError, text_at_most};
+
+/// How long one git command may take, the clone of a large repository over a slow link included. The agent does one job
+/// at a time, so a fetch from a server that stopped answering would hold every deploy after it.
+const WITHIN: Duration = Duration::from_secs(20 * 60);
+
+/// The most kept of what git prints: a commit's message is as long as whoever wrote it liked.
+const MOST_PRINTED: u64 = 1024 * 1024;
 
 /// Clones `<base>/<owner>/<name>.git`. `base` is `https://github.com` in production.
 #[derive(Debug, Clone)]
 pub struct GitSource {
     base: String,
-    /// How long each git command may take.
+    /// How long each git command may take: `WITHIN`, or less in a test.
     within: Duration,
 }
-
-/// How long one git command may take: as long as an uploaded folder may take to arrive. The agent does one job at a
-/// time, so a fetch from a server that stopped answering would hold every deploy after it.
-const WITHIN: Duration = Duration::from_secs(600);
-
-/// Git's own word for a connection that has died, sooner than `WITHIN`: not a byte for two minutes, where a server that
-/// is still preparing a large repository sends one every few seconds.
-const DEAD: [(&str, &str); 2] = [("http.lowSpeedLimit", "1"), ("http.lowSpeedTime", "120")];
 
 impl GitSource {
     pub fn new(base: impl Into<String>) -> Self {
@@ -54,8 +53,8 @@ impl Source for GitSource {
         into: &Path,
     ) -> Result<Fetched, SourceError> {
         let url = format!("{}/{}/{}.git", self.base, repo.owner(), repo.name());
-        let settings = settings(token.map(|t| self.with_token(t)).into_iter().flatten());
-        let git = |args: &[&str]| self.git(args, &settings).map(|_| ());
+        let env = token.map(|t| self.with_token(t)).unwrap_or_default();
+        let git = |args: &[&str]| self.git(args, &env).map(|_| ());
         // `--` before the repository and the commit: whatever they say, git never reads them as options.
         let into_text = into.to_string_lossy().into_owned();
         match commit {
@@ -98,22 +97,35 @@ impl GitSource {
         Some(CommitNote::new(&read("--format=%B")?, &read("--format=%an")?))
     }
 
-    /// Git's settings that send `token` to this source's host and nowhere else: the header is scoped to the host's URL,
-    /// and redirects, which could lead elsewhere, are not followed.
-    fn with_token(&self, token: &RepoToken) -> [(String, String); 2] {
+    /// Git's settings, as environment variables, that send `token` to this source's host and nowhere else: the
+    /// header is scoped to the host's URL, and redirects, which could lead elsewhere, are not followed.
+    fn with_token(&self, token: &RepoToken) -> Vec<(String, String)> {
         let basic = STANDARD.encode(format!("x-access-token:{}", token.reveal()));
         [
-            (format!("http.{}/.extraheader", self.base), format!("Authorization: Basic {basic}")),
-            ("http.followRedirects".to_owned(), "false".to_owned()),
+            ("GIT_CONFIG_COUNT", "2".to_owned()),
+            ("GIT_CONFIG_KEY_0", format!("http.{}/.extraheader", self.base)),
+            ("GIT_CONFIG_VALUE_0", format!("Authorization: Basic {basic}")),
+            ("GIT_CONFIG_KEY_1", "http.followRedirects".to_owned()),
+            ("GIT_CONFIG_VALUE_1", "false".to_owned()),
         ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect()
     }
 
-    /// Runs git with `settings` in its environment, for no longer than it may take, and returns what it printed.
-    fn git(&self, args: &[&str], settings: &[(String, String)]) -> Result<String, SourceError> {
+    /// Runs git with `env` added to its environment, and returns what it printed. A host that takes the connection and
+    /// then says nothing, or sends without end, holds a build no longer than `within`: git is stopped then, with what
+    /// it started.
+    fn git(&self, args: &[&str], env: &[(String, String)]) -> Result<String, SourceError> {
         let mut git = Command::new("git");
-        // Never wait for a password prompt: a private repository without credentials fails at once.
-        git.args(args).env("GIT_TERMINAL_PROMPT", "0").envs(settings.iter().map(|(k, v)| (k, v)));
-        let output = output_within(&mut git, self.within).map_err(|e| match e.kind() {
+        git.args(args)
+            // Never wait for a password prompt: a private repository without credentials fails at once.
+            .env("GIT_TERMINAL_PROMPT", "0")
+            // Nor on a transfer that has all but stopped: under ten bytes a second for five minutes. A host still putting
+            // a large repository together says little meanwhile, and is waited for.
+            .envs([("GIT_HTTP_LOW_SPEED_LIMIT", "10"), ("GIT_HTTP_LOW_SPEED_TIME", "300")])
+            .envs(env.iter().map(|(k, v)| (k, v)));
+        let output = output_at_most(&mut git, self.within, MOST_PRINTED).map_err(|e| match e.kind() {
             ErrorKind::TimedOut => SourceError::Failed(e.to_string()),
             _ => SourceError::Failed(format!("git could not start: {e}")),
         })?;
@@ -121,23 +133,14 @@ impl GitSource {
     }
 }
 
-/// `own` settings with those every fetch has (`DEAD`), as the environment variables git reads its settings from.
-fn settings(own: impl Iterator<Item = (String, String)>) -> Vec<(String, String)> {
-    let every = DEAD.map(|(key, value)| (key.to_owned(), value.to_owned()));
-    let all: Vec<(String, String)> = every.into_iter().chain(own).collect();
-    let count = ("GIT_CONFIG_COUNT".to_owned(), all.len().to_string());
-    let named = all.into_iter().enumerate().flat_map(|(n, (key, value))| {
-        [(format!("GIT_CONFIG_KEY_{n}"), key), (format!("GIT_CONFIG_VALUE_{n}"), value)]
-    });
-    std::iter::once(count).chain(named).collect()
-}
-
 /// What git printed, or why it failed.
 fn said(output: &Output) -> Result<String, SourceError> {
+    let read = |printed: &[u8]| text_at_most(printed, MOST_PRINTED);
     if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        return read(&output.stdout)
+            .map_err(|e| SourceError::Failed(format!("what git printed could not be read: {e}")));
     }
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let stderr = read(&output.stderr).unwrap_or_default().trim().to_owned();
     let missing = [
         "not found",
         "Could not find remote branch",

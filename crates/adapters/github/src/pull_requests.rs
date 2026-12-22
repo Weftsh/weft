@@ -121,7 +121,7 @@ impl GitHubPullRequests {
             .call()
             .map_err(|e| PullRequestError::Unavailable(format!("{path}: {e}")))?;
         match response.status().as_u16() {
-            200 => response.body_mut().read_json().map_err(|e| PullRequestError::Unavailable(e.to_string())),
+            200 => crate::json(response.body_mut()).map_err(PullRequestError::Unavailable),
             401 | 403 | 404 => {
                 Err(PullRequestError::Refused(format!("GitHub answered {} to {path}", response.status())))
             }

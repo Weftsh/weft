@@ -16,6 +16,7 @@ pub mod authorized_keys;
 pub mod background_jobs;
 pub mod billing;
 pub mod blobs;
+pub mod bounded;
 pub mod build_cache;
 pub mod bypass;
 pub mod certificates;
@@ -88,6 +89,9 @@ pub use billing::{
     NewCheckout, Subscription,
 };
 pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until};
+pub use bounded::{
+    AtMost, MOST_ANSWER, MOST_PAGES, MOST_REFUSAL, Unread, at_most, copy_at_most, read_at_most, text_at_most,
+};
 pub use build_cache::{BuildCache, BuildCacheError};
 pub use bypass::{BypassStore, BypassStoreError};
 pub use certificates::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate, Publishing};
@@ -126,11 +130,11 @@ pub use marketplace::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked
 pub use metrics::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
 pub use moves::MoveStore;
 pub use networks::{NetworkStore, NetworkStoreError};
-pub use object_store::{ObjectStore, StoreError, StoreOperation};
+pub use object_store::{MOST_HELD, ObjectStore, StoreError, StoreOperation};
 pub use projects::{FirewallChanged, ProjectStore, ProjectStoreError};
 pub use pull_requests::{PullRequestError, PullRequests};
 pub use referrals::{ReferralStore, ReferralStoreError};
-pub use remote::{Credential, Ran, Remote, RemoteError, RemoteShell};
+pub use remote::{Credential, MOST_SAID, Ran, Remote, RemoteError, RemoteShell};
 pub use repo_walk::{Met, PastLimit, WalkLimits, walk_repo};
 pub use rollouts::{RolloutStore, RolloutStoreError};
 pub use runtime::{ImageProcess, ProcessCalls, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};

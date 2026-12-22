@@ -55,7 +55,7 @@ impl Redirecting {
 }
 
 /// Listens on a port of its own and hands each request's head to `each`, one connection at a time.
-fn serve(each: impl Fn(String, &mut TcpStream) + Send + 'static) -> String {
+pub(crate) fn serve(each: impl Fn(String, &mut TcpStream) + Send + 'static) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port for the stand-in");
     let url = format!("http://{}", listener.local_addr().expect("its address"));
     thread::spawn(move || {
