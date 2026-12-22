@@ -96,6 +96,8 @@ jobs:
           install -m 0755 built/control-plane/weft-control-plane dist/weft-control-plane
           # Production Caddyfile (nginx-SNI topology + /api/tools/* → control plane); install.sh validates and reloads it.
           cp .github/deploy/Caddyfile dist/Caddyfile
+          # What the hosted control plane is told that is no secret; install.sh makes it a drop-in of its unit.
+          cp .github/deploy/control-plane.conf dist/control-plane.conf
           tar -C dist -czf deploy.tgz .
           sha256sum deploy.tgz | tee deploy.tgz.sha256
           ls -l dist
@@ -170,6 +172,7 @@ jobs:
           dash=/usr/local/share/weft/dashboard
           site=/var/www/weft-site
           caddyfile=/etc/caddy/Caddyfile
+          settings=/etc/systemd/system/weft-control-plane.service.d/deploy.conf
           deployed_file=/var/lib/weft-deploy/deployed
           test -x "$keep/weft-control-plane" && test -d "$keep/dashboard" && test -d "$keep/site"
           install -m 0755 -o root -g root "$keep/weft-control-plane" "$bin.new"
@@ -190,6 +193,12 @@ jobs:
             mv -f "$caddyfile.new" "$caddyfile"
             systemctl reload caddy
           fi
+          if [ -e "$keep/control-plane.conf" ]; then
+            install -m 0644 -o root -g root "$keep/control-plane.conf" "$settings"
+          else
+            rm -f "$settings"
+          fi
+          systemctl daemon-reload
           if [ -e "$keep/deployed" ]; then
             cp -a "$keep/deployed" "$deployed_file"
           else

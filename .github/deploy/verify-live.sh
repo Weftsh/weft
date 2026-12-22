@@ -5,6 +5,7 @@ set -euo pipefail
 
 SITE_URL="${SITE_URL:-https://weft.sh}"
 APP_URL="${APP_URL:-https://app.weft.sh}"
+MCP_URL="${MCP_URL:-https://mcp.weft.sh}"
 POSTHOG_HOST="${POSTHOG_HOST:-https://us.i.posthog.com}"
 EXPECTED_SHA="${EXPECTED_SHA:-}"
 DEPLOYED_FILE="${DEPLOYED_FILE:-/var/lib/weft-deploy/deployed}"
@@ -145,6 +146,28 @@ check_site_posthog() {
 fetch_200 "${APP_URL}/healthz" "$tmp_dir/healthz" ok
 fetch_200 "${APP_URL}/" "$tmp_dir/app.html"
 fetch_200 "${APP_URL}/v1/openapi.json" "$tmp_dir/openapi.json"
+
+# An MCP client told to connect to mcp.weft.sh signs in only where that name says it is itself (RFC 9728, section 3.3):
+# the control plane once called itself app.weft.sh there, and none could.
+check_mcp_sign_in() {
+  local base=$1 at="$1/.well-known/oauth-protected-resource/v1/mcp" told
+  fetch_200 "$at" "$tmp_dir/mcp-resource.json"
+  told=$(curl -sS --max-time 10 -o /dev/null -D - -X POST -H 'content-type: application/json' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' "$base/v1/mcp" | tr -d '\r' || true)
+  if ! grep -qF "\"resource\":\"$base/v1/mcp\"" "$tmp_dir/mcp-resource.json"; then
+    echo "FAIL: $at names another resource than $base/v1/mcp: no MCP client can sign in there" >&2
+    head -c 400 "$tmp_dir/mcp-resource.json" >&2 || true
+    return 1
+  fi
+  if ! grep -qiF "resource_metadata=\"$at\"" <<< "$told"; then
+    echo "FAIL: POST $base/v1/mcp with no token does not name $at" >&2
+    printf '%s\n' "$told" | head -n 12 >&2
+    return 1
+  fi
+  echo "ok: an MCP client can sign in at $base/v1/mcp"
+}
+check_mcp_sign_in "$APP_URL"
+check_mcp_sign_in "$MCP_URL"
 
 fetch_200 "${SITE_URL}/" "$tmp_dir/site.html"
 if ! grep -q "${APP_URL}/v1/auth/github" "$tmp_dir/site.html"; then

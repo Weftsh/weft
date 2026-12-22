@@ -88,6 +88,7 @@ pub(super) struct Sandbox {
     pub(super) keep: PathBuf,
     pub(super) record: PathBuf,
     pub(super) caddyfile: PathBuf,
+    pub(super) settings: PathBuf,
     pub(super) etc_weft: PathBuf,
     pub(super) shim_bin: PathBuf,
     pub(super) caddy_log: PathBuf,
@@ -98,14 +99,19 @@ pub(super) struct Sandbox {
 
 impl Sandbox {
     pub(super) fn new(label: &str) -> Self {
-        Self::build(label, false)
+        Self::build(label, false, false)
     }
 
     pub(super) fn with_caddy(label: &str) -> Self {
-        Self::build(label, true)
+        Self::build(label, true, false)
     }
 
-    fn build(label: &str, with_caddy: bool) -> Self {
+    /// One whose deploy holds a `control-plane.conf`.
+    pub(super) fn with_settings(label: &str) -> Self {
+        Self::build(label, false, true)
+    }
+
+    fn build(label: &str, with_caddy: bool, with_settings: bool) -> Self {
         let root = temp_dir(label);
         let stage = root.join("stage");
         let live = root.join("live");
@@ -115,6 +121,7 @@ impl Sandbox {
         let keep = root.join("state/previous");
         let record = root.join("state/deployed");
         let caddyfile = live.join("etc/caddy/Caddyfile");
+        let settings = live.join("etc/systemd/system/weft-control-plane.service.d/deploy.conf");
         let shim_bin = root.join("shims");
         let caddy_log = root.join("caddy.log");
         let systemctl_log = root.join("systemctl.log");
@@ -135,7 +142,7 @@ impl Sandbox {
         std::fs::write(&caddyfile, "old-caddy\n").expect("old caddy");
         std::fs::write(&record, "20200101T000000Z oldcommit\n").expect("old deployed");
         write_deploy_shims(&shim_bin, &caddy_log, &systemctl_log, &heal_log);
-        pack_deploy_tgz(&root, &stage, with_caddy);
+        pack_deploy_tgz(&root, &stage, with_caddy, with_settings);
 
         Self {
             root,
@@ -146,6 +153,7 @@ impl Sandbox {
             keep,
             record,
             caddyfile,
+            settings,
             etc_weft,
             shim_bin,
             caddy_log,
@@ -169,6 +177,7 @@ impl Sandbox {
             .env("WEFT_DEPLOY_KEEP", &self.keep)
             .env("WEFT_DEPLOY_RECORD", &self.record)
             .env("WEFT_DEPLOY_ETC_WEFT", &self.etc_weft)
+            .env("WEFT_DEPLOY_SETTINGS", &self.settings)
             // Unit tests shim chown; skip the fail-loud owner check (covered in etc_weft_tests).
             .env("WEFT_DEPLOY_SKIP_ETC_WEFT_VERIFY", "1")
             .env("WEFT_DEPLOY_HEALTH_URL", health_url)
@@ -222,7 +231,7 @@ fn write_deploy_shims(shim_bin: &Path, caddy_log: &Path, systemctl_log: &Path, h
     );
 }
 
-fn pack_deploy_tgz(root: &Path, stage: &Path, with_caddy: bool) {
+fn pack_deploy_tgz(root: &Path, stage: &Path, with_caddy: bool, with_settings: bool) {
     let pkg = root.join("pkg");
     std::fs::create_dir_all(pkg.join("dashboard")).expect("pkg dash");
     std::fs::create_dir_all(pkg.join("site")).expect("pkg site");
@@ -231,6 +240,9 @@ fn pack_deploy_tgz(root: &Path, stage: &Path, with_caddy: bool) {
     std::fs::write(pkg.join("site/index.html"), "new-site").expect("new site");
     if with_caddy {
         std::fs::write(pkg.join("Caddyfile"), "new-caddy\n").expect("new caddy");
+    }
+    if with_settings {
+        std::fs::write(pkg.join("control-plane.conf"), "new-settings\n").expect("new settings");
     }
     let tar_status = Command::new("tar")
         .args([

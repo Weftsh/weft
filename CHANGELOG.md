@@ -190,6 +190,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- **Signing in at `mcp.weft.sh` works.** An MCP client told to connect there was sent to sign in for another address, and
+  refused to; only `app.weft.sh/v1/mcp` worked.
 - MCP clients of the newest revision, 2026-07-28, work with Weft, beside every one that worked before
   ([decision 0238](docs/decisions/0238-mcp-newest-revision.md)).
   - One that can ask you does, before a tool deletes, replaces or hands something out, and shows you what it was given.

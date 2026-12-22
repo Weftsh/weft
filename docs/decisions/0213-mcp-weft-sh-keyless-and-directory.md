@@ -15,6 +15,10 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
 - **One control plane, two MCP paths.** `https://mcp.weft.sh` is a Caddy TLS name that reverse-proxies the same
   `weft-control-plane` as `app.weft.sh`. Set `WEFT_MCP_URL=https://mcp.weft.sh` so OAuth resource metadata and Origin
   checks accept that host. There is no second MCP binary.
+  *Changed 22 December 2026:* the hosted server never had that setting, so `mcp.weft.sh` called itself `app.weft.sh` and
+  every client that checks what it is told (RFC 9728, section 3.3) refused to sign in there. The deploy now brings it
+  (`.github/deploy/control-plane.conf`, a drop-in of the service that holds public settings alone), and the live check puts
+  back a deploy after which an MCP client could not sign in at either name.
   *Changed 21 December 2026:* the name passes on only what an MCP client asks for: `/v1/mcp`, `/v1/mcp/keyless`,
   `/.well-known/*` and `/healthz`. It passed on everything, so it was a second front door to the whole API, the agents'
   calls and the dashboard. Signing in happens at `app.weft.sh`, which the metadata names. `cargo xtask check` holds every
