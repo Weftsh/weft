@@ -13,7 +13,7 @@ use crate::files;
 use crate::images;
 use crate::middleware::{self, Said};
 use crate::proxy::plain as text;
-use crate::serve::{Target, not_found, put_headers};
+use crate::serve::{Target, not_found, only_read, put_headers};
 use crate::transforms;
 
 /// The response, with the headers the routes add to it.
@@ -37,6 +37,9 @@ pub(crate) async fn answer(
             OutputStep::Done(resolution) => break resolution,
             OutputStep::Middleware { function, walk } => (function, walk),
         };
+        if !target.app && target.reads_only {
+            return (only_read(), Vec::new());
+        }
         if !target.app {
             return (text(StatusCode::BAD_GATEWAY, "This build's functions are not running."), Vec::new());
         }
@@ -58,6 +61,10 @@ pub(crate) async fn answer(
     added.append(&mut headers);
     transforms::request(request.headers_mut(), &transforms);
     let mut response = match outcome {
+        OutputOutcome::Elsewhere(url) => {
+            crate::elsewhere::answer(target, &url, query.as_deref(), request).await
+        }
+        _ if target.reads_only => return (only_read(), Vec::new()),
         OutputOutcome::Redirect { location, status } => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
             (status, [(header::LOCATION, location)]).into_response()

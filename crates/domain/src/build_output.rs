@@ -105,6 +105,8 @@ pub enum OutputOutcome {
     Static(String),
     /// A function, given the request's own path and query.
     Function(String),
+    /// Another site: the `http` or `https` URL a route's `dest` names, asked for with the walk's query over its own.
+    Elsewhere(String),
     Status(u16),
     /// Nothing answered, and an `error` route names this file under `static/` to answer with, with `status`.
     ErrorPage {
@@ -322,7 +324,13 @@ impl OutputRoutes {
                 return done(walk.resolved(outcome));
             }
             if let Some(dest) = &route.entry.dest {
-                let dest = fill(dest, Some(&captures), route, &route.env).into_text();
+                let dest = fill(dest, Some(&captures), route, &route.env);
+                // Another site's address ends the walk, whatever its route says of going on, as on Vercel.
+                if let Some(url) = dest.elsewhere() {
+                    walk.add_query(url.split('#').next().unwrap_or_default());
+                    return done(walk.resolved(OutputOutcome::Elsewhere(url)));
+                }
+                let dest = dest.into_text();
                 walk.add_query(&dest);
                 if let Some(function) = self.function(&dest) {
                     return done(walk.resolved(OutputOutcome::Function(function)));

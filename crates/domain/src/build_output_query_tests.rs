@@ -176,3 +176,20 @@ fn the_middleware_sees_the_header_transforms_before_it_once_and_its_rewrite_is_t
     assert_eq!(resolution.path.as_deref(), Some("/about"));
     assert_eq!(resolution.query.as_deref(), Some("from=route&lang=en"));
 }
+
+#[test]
+fn a_destination_that_is_another_sites_address_ends_the_walk_there() {
+    let entries = [("^/api/(.*)$", "https://api.example.com/v1/$1?key=ours&page=1"), ("^/(.*)$", "/fn")];
+    let resolution = routes(&entries, &["fn"]).resolve("POST", "/api/users?page=2", |_| false);
+    let url = "https://api.example.com/v1/users?key=ours&page=1".to_owned();
+    assert_eq!(resolution.outcome, OutputOutcome::Elsewhere(url));
+    assert_eq!(
+        resolution.query.as_deref(),
+        Some("key=ours&page=2"),
+        "the visitor's parameter over the route's"
+    );
+    // Never one a visitor's own path names.
+    let asked =
+        routes(&[("^/(.*)$", "$1")], &["fn"]).resolve("GET", "/https://api.example.com/v1", |_| false);
+    assert_eq!(asked.outcome, OutputOutcome::NotFound);
+}

@@ -445,6 +445,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A `vercel.json` rewrite to another site (`https://api.example.com/:path*`, or `$API_ORIGIN/:path*`) now reaches it, as
   on Vercel, with the visitor's method, body, headers and cookies, where every one was answered 502. Only a site at a
   public address is asked, and an answer that could not be had says why (decision 0154).
+- A route of a build output whose `dest` is another site's address reaches it the same way, where it was answered 404.
 - A rewrite in `vercel.json` leads only to a path of your own app or to a site the deploy itself names, never to one a
   visitor's address does. A destination with no slash at its start is read from the site's root, as Vercel reads it, with
   a warning on the deploy.

@@ -52,6 +52,14 @@ Changed 21 December 2026: `functions/` is walked to 32 folders deep and 200,000 
 says which, so that a link back to a folder above it ends there. A function's own folder linked under another name is still followed, once, as the function it is. Every
 walk over a checkout is one, `weft_ports::walk_repo`, which `api/`'s (decision 0135) uses too.
 
+Changed 22 December 2026: a route whose `dest` is a whole `http` or `https` address leads to that site, as on Vercel, and
+nothing of the build's answers in its place: the walk ends there, whatever the route says of going on. The site is asked
+as a `vercel.json` rewrite's is, by the same code and within the same bounds (decision 0154): as the visitor, told
+nothing Weft says to an app alone, at a public address only. The route's headers and transforms apply to its answer.
+Such a route had been looked for among the build's own files and functions, and answered 404. Middleware that rewrites to
+another site is still answered 502, which says so. Held by `build_output_query_tests.rs` and the router's
+`elsewhere_tests.rs`.
+
 Checked by hand on a real SvelteKit 2 app built with `@sveltejs/adapter-vercel` 5, deployed through the
 control plane, the agent and the router: prerendered pages through their overrides, `/about/` sent to
 `/about`, a server-rendered route and its `__data.json`, an endpoint's GET and POST (a cross-site form post

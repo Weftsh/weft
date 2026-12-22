@@ -416,6 +416,7 @@ served from it, as Vercel would (decision 0023): its
 `config.json` routes decide between its static files, a redirect, and its Node functions, which run in one
 host process per deployment that the agent writes beside the build and freezes and wakes like any app. Edge
 functions run in that host too, under Node, until workerd does (decision 0027), and the deploy says so.
+A route whose `dest` is a whole address leads to that site, as a `vercel.json` rewrite does.
 Middleware, as Next.js writes it, runs before the routes go on: it can redirect, refuse, rewrite, or let the
 request on with headers and cookies of its own (decision 0048). Each function is held to its `maxDuration`, from
 vercel.json's `functions` (`api/*.js`, `app/api/**/*`) or its own `.vc-config.json`: a request it runs past is

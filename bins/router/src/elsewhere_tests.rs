@@ -15,7 +15,9 @@ use axum::routing::any;
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 use weft_adapter_fetch::Origins;
-use weft_domain::{Conditions, ConfigKind, DeploySpec, Rewrite, Service, ServiceKind};
+use weft_domain::{
+    BuildOutput, Conditions, ConfigKind, DeploySpec, OutputRoute, Rewrite, RouteEntry, Service, ServiceKind,
+};
 use weft_testkit::TempDir;
 
 use crate::{RouterState, router};
@@ -146,6 +148,32 @@ async fn a_rewrite_reaches_the_site_a_variable_names_in_the_visitors_name() {
         (status, body.as_str()),
         (StatusCode::METHOD_NOT_ALLOWED, "static deployments answer GET and HEAD only\n")
     );
+}
+
+/// The same from a build output, whose route names the site in its `dest`, and whose static files are all it has.
+#[tokio::test]
+async fn a_build_outputs_route_to_another_site_reaches_it_as_a_rewrite_does() {
+    let (port, asked) = site().await;
+    let dir = shop(&format!("http://127.0.0.1:{port}"), false);
+    let to = |src: &str, dest: &str| {
+        let (src, dest, env) = (src.to_owned(), Some(dest.to_owned()), vec!["API_ORIGIN".to_owned()]);
+        let headers = vec![("x-from".to_owned(), "the route".to_owned())];
+        OutputRoute::Route(RouteEntry { src, dest, env, headers, ..RouteEntry::default() })
+    };
+    let mut spec = DeploySpec::empty(ConfigKind::BuildOutput);
+    spec.build.output_directory = Some(".vercel/output/static".into());
+    let routes = vec![to("^/api/(.*)$", "$API_ORIGIN/v1/$1?key=ours")];
+    spec.output = Some(BuildOutput { routes, ..BuildOutput::default() });
+    let deploy = dir.path().join("builds/prj_1/rev_1.deploy.json");
+    std::fs::write(deploy, serde_json::to_string(&spec).unwrap()).unwrap();
+    let state = Arc::new(trusting(&dir, vec![port]));
+    let (status, headers, body) = answered(&state, asking("POST", "/api/orders?page=2", &[], "one")).await;
+    assert_eq!((status, body.as_str()), (StatusCode::SEE_OTHER, "from the site"));
+    assert_eq!(headers["x-from"], "the route");
+    let asked = asked.lock().unwrap().first().cloned().unwrap();
+    assert_eq!((asked.line.as_str(), asked.body.as_str()), ("POST /v1/orders?key=ours&page=2", "one"));
+    let (status, ..) = answered(&state, asking("POST", "/about", &[], "")).await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
 /// Whoever names the address, the deploy or a variable of the project's: what only this server can reach is not asked,
