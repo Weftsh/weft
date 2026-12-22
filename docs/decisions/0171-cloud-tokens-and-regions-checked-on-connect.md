@@ -36,6 +36,15 @@ provider's token be, and how does Weft catch a region the provider does not have
   there are: "`fra1` is not a region where hetzner makes Weft's servers (cx22): it has fsn1, hel1 and nbg1". A
   provider that cannot be reached for the list refuses the connect as unavailable, as one that cannot list its
   servers does: nothing is kept that was not checked.
+- **A new token opens the account Weft's servers stand in** (changed 21 December 2026). A provider answers "no such
+  server" for one in another account, or another Hetzner project, and Weft reads that as a server already gone. A
+  token pasted from the wrong project was kept, and from then on each server Weft removed, and the edge address, was
+  reported gone and billed on where it stood. Connecting again now checks that the token sees what Weft made there
+  (its servers and the team's edge address). What it does not see is asked of the token it replaces: what neither sees
+  is gone, and what the old one still sees refuses the new one, by name. Where the old one no longer answers, one
+  thing seen is enough. A person whose servers are all gone and whose old token ran out, or who means to change
+  accounts and remove the servers themselves, says so with `--leave-servers`. The dashboard's form offers the same under
+  the refusal, "Connect all the same", which asks once more with the provider's name typed.
 - **The scenarios name real regions.** The features' cloud in memory offers each provider's own region names for
   that provider's size (`FakeCloud::offering`), so a scenario reads `hetzner --region fsn1` as a person would type it.
 

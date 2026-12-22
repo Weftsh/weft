@@ -111,6 +111,10 @@ pub enum Guard {
     Environment(&'static str),
     /// A bypass token: production's when the scope this input names opens production.
     BypassScope(&'static str),
+    /// Taking a bypass token back: production's unless the token this input names opens previews alone.
+    // It holds the name of an input, no token.
+    // ast-grep-ignore: secret-in-derived-debug
+    BypassToken(&'static str),
     /// Queuing a background job: production's, as jobs run there; the one thing an app's own key may ask, for its
     /// own project (decision 0057).
     Jobs,
@@ -136,6 +140,7 @@ impl Guard {
             | Guard::Environments(input)
             | Guard::Environment(input)
             | Guard::BypassScope(input)
+            | Guard::BypassToken(input)
             | Guard::Run(input) => Some(input),
             Guard::Anyone
             | Guard::Team
@@ -163,7 +168,7 @@ impl Guard {
             Guard::Branch(_) => "one that reaches the project; production's for the production branch",
             Guard::Environments(_) => "one that reaches the project; production's when it sets production",
             Guard::Environment(_) => "one that reaches the project; production's for production's values",
-            Guard::BypassScope(_) => {
+            Guard::BypassScope(_) | Guard::BypassToken(_) => {
                 "one that reaches the project; production's for a token that opens production"
             }
             Guard::Run(_) => {

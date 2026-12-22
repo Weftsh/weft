@@ -146,4 +146,7 @@ pub use tells::{EndOf, Mail, Recorded, TellsOfServers, TellsOfTakedowns, TellsOf
 pub use toolchains::{Provided, ToolchainError, ToolchainPart, Toolchains};
 pub use uploads::{UploadStore, UploadStoreError};
 pub use uptime::{UptimeProbe, UptimeRecord, UptimeStore, UptimeStoreError};
-pub use webhooks::{WebhookPostError, WebhookPoster, WebhookSigner, WebhookStore, WebhookStoreError};
+pub use webhooks::{
+    WebhookMessage, WebhookPostError, WebhookPoster, WebhookQueued, WebhookSigner, WebhookStore,
+    WebhookStoreError,
+};

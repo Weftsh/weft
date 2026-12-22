@@ -7,39 +7,13 @@ import { type MarketplaceCatalogItem, type MarketplaceService } from "@weft/sdk"
 import { Notice, Words } from "@weft/ui";
 
 import { later } from "./later.tsx";
-import { MarketplaceCatalogCard } from "./marketplace-catalog-card.tsx";
+import { CatalogIndex } from "./marketplace-catalog.tsx";
 import { Shell } from "./session.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
 
 const MarketplaceServiceCard = later(() =>
   import("./marketplace-service-card.tsx").then((m) => m.MarketplaceServiceCard),
 );
-
-interface CatalogSectionProps {
-  readonly id: string;
-  readonly title: string;
-  readonly note?: string;
-  readonly items: readonly MarketplaceCatalogItem[];
-}
-
-function CatalogSection({ id, title, note, items }: CatalogSectionProps) {
-  if (items.length === 0) return null;
-  return (
-    <section aria-labelledby={id} className="grid gap-3">
-      <div className="grid gap-1">
-        <h2 id={id} className="text-lg font-semibold tracking-tight">
-          {title}
-        </h2>
-        {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
-      </div>
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {items.map((item) => (
-          <MarketplaceCatalogCard key={item.id} item={item} />
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 function CatalogList({ read }: { read: Read<readonly MarketplaceCatalogItem[]> }) {
   if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
@@ -52,15 +26,15 @@ function CatalogList({ read }: { read: Read<readonly MarketplaceCatalogItem[]> }
   }
   return (
     <>
-      <CatalogSection
+      <CatalogIndex
         id="marketplace-available"
         title="Available"
         items={read.data.filter((item) => item.status === "available")}
       />
-      <CatalogSection
+      <CatalogIndex
         id="marketplace-coming"
         title="Coming soon"
-        note="None of these can be provisioned yet."
+        note="None can be installed yet."
         items={read.data.filter((item) => item.status === "coming_soon")}
       />
     </>

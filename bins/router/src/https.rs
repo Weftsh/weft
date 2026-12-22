@@ -18,6 +18,7 @@ use tokio_rustls::LazyConfigAcceptor;
 use tokio_rustls::server::TlsStream;
 use tower::ServiceExt;
 
+use crate::connections::{Counted, let_in};
 use crate::edge::{Here, Passed};
 use crate::hop::HOP_NAME;
 use crate::prefixed::Prefixed;
@@ -73,6 +74,7 @@ pub async fn serve_until(
         };
         while connections.try_join_next().is_some() {}
         let Some((stream, peer)) = crate::serving::taken(accepted).await else { continue };
+        let Some(place) = let_in(&state, peer.ip()) else { continue };
         let (visitors, app, state, stop) =
             (Arc::clone(&visitors), app.clone(), Arc::clone(&state), stop.clone());
         connections.spawn(async move {
@@ -95,7 +97,7 @@ pub async fn serve_until(
                 let answered = app.clone().oneshot(request.map(Body::new));
                 async move { answered.await.map(strict) }
             });
-            crate::serving::connection(stream, service, stop).await;
+            crate::serving::connection(Counted::new(stream, place), service, stop).await;
         });
     }
     drop(listener);

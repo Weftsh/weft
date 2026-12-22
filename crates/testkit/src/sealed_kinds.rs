@@ -3,7 +3,7 @@
 
 use weft_domain::{
     BucketPlace, CloudAccount, CloudKind, ConnectionKey, EnvName, EnvTarget, MonthlyPrice, ProjectId,
-    ScalingMode, ServerConnection, ServerId, SshTarget, StorageConnection, TeamId, Timestamp,
+    ScalingMode, ServerConnection, ServerId, SshTarget, StorageConnection, TeamId, Timestamp, WebhookChange,
     WebhookEndpoint, WebhookEndpointId, WebhookEventType, WebhookUrl,
 };
 use weft_ports::{
@@ -314,13 +314,11 @@ impl<S: WebhookStore + SealedValues> Kind for WebhookSecrets<'_, S> {
 
     async fn update_metadata(&self, n: u8) {
         let id = WebhookEndpointId::parse(&format!("whook_{n}")).unwrap();
-        let mut endpoint = self.0.get(&team(n), &id).await.unwrap().expect("endpoint for metadata update");
-        // What was read before the secret was sealed again, which the store must not write back.
-        endpoint.sealed_secret = b"stale-overwrite".to_vec();
-        endpoint.created_at = Timestamp::from_millis(99);
-        endpoint.url = WebhookUrl::parse("https://hooks.example.com/metadata").unwrap();
-        endpoint.enabled = !endpoint.enabled;
-        endpoint.updated_at = Timestamp::from_millis(42);
-        assert!(self.0.update(&endpoint).await.unwrap());
+        let change = WebhookChange {
+            url: Some(WebhookUrl::parse("https://hooks.example.com/metadata").unwrap()),
+            events: None,
+            enabled: Some(false),
+        };
+        assert!(self.0.change(&team(n), &id, &change, Timestamp::from_millis(42)).await.unwrap().is_some());
     }
 }

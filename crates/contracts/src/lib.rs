@@ -81,6 +81,7 @@ pub mod preview;
 pub mod projects;
 pub mod referrals;
 pub mod router_grant;
+pub mod routing_limits;
 pub mod runs;
 mod schemas;
 pub mod secret_key;
@@ -186,6 +187,7 @@ pub use preview::{
 pub use projects::{CreateProject, FreezeView, ProjectDeleted, ProjectView, UpdateProject};
 pub use referrals::ReferralView;
 pub use router_grant::{Kept, ROUTER_GRANT_MS, RouterGrant, RouterLink, RouterLinks};
+pub use routing_limits::LARGE_TABLE;
 pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};
 pub use secret_key::{DeploymentOnKeyBefore, SealedValues, SecretKeyView, ServerOnKeyBefore};
 pub use server_views::{

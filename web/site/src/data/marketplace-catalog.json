@@ -33,7 +33,7 @@
       "recommended": true,
       "status": "coming_soon",
       "status_label": "Coming soon",
-      "summary": "Postgres on your server, DATABASE_URL set in your project, dumps to your own bucket"
+      "summary": "Postgres 16, backed up to your own bucket"
     },
     {
       "backup": {

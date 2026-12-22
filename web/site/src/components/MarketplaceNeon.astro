@@ -1,0 +1,123 @@
+---
+// Self-Hosted Neon as it is planned (decision 0214): what is yours already drawn solid, what we are building
+// dashed, so nobody takes the plan for something to install.
+import { MARKETPLACE } from "../content-marketplace";
+---
+
+<figure class="plan-drawing">
+  <svg viewBox="22 14 524 292" role="img" aria-labelledby="plan-drawing-title">
+    <title id="plan-drawing-title">{MARKETPLACE.drawing.alt}</title>
+    <g class="yours">
+      <rect x="24" y="44" width="286" height="258" rx="14"></rect>
+      <rect class="inner" x="52" y="70" width="230" height="62" rx="8"></rect>
+      <path d="M404 148 l14 -26 h112 l14 26 v124 h-140 z M404 148 h140"></path>
+    </g>
+    <g class="planned">
+      <path d="M96 132 V214"></path>
+      <rect x="52" y="214" width="230" height="62" rx="8"></rect>
+      <path class="thread" d="M282 245 C340 245 366 211 426 211"></path>
+      <rect class="dumps" x="426" y="180" width="96" height="62" rx="6"></rect>
+      <circle cx="282" cy="245" r="5"></circle>
+    </g>
+    <g class="words">
+      <text class="quiet" x="167" y="30">
+        your server
+      </text>
+      <text x="167" y="106">
+        your app
+      </text>
+      <text class="beside" x="110" y="179">
+        DATABASE_URL
+      </text>
+      <text x="167" y="250">
+        Postgres 16
+      </text>
+      <text class="quiet" x="474" y="104">
+        your bucket
+      </text>
+      <text x="474" y="216">
+        dumps
+      </text>
+    </g>
+  </svg>
+  <figcaption>{MARKETPLACE.drawing.caption}</figcaption>
+</figure>
+
+<style>
+  .plan-drawing {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin: 0;
+  }
+
+  .plan-drawing svg {
+    width: 100%;
+    height: auto;
+  }
+
+  .yours rect,
+  .yours path {
+    fill: var(--card);
+    stroke: var(--ink);
+    stroke-width: 1.7;
+    stroke-linejoin: round;
+  }
+
+  .yours .inner {
+    fill: var(--paper);
+  }
+
+  .planned rect,
+  .planned path {
+    fill: none;
+    stroke: var(--clay);
+    stroke-width: 2;
+    stroke-dasharray: 7 7;
+    stroke-linecap: round;
+  }
+
+  .planned .thread {
+    stroke-width: 5;
+    stroke-dasharray: 9 12;
+  }
+
+  .planned circle {
+    fill: var(--paper);
+    stroke: var(--clay);
+    stroke-width: 3.5;
+  }
+
+  .words text {
+    fill: var(--ink);
+    font: 500 14px var(--mono);
+    text-anchor: middle;
+  }
+
+  .words .quiet {
+    fill: var(--muted);
+  }
+
+  .words .beside {
+    text-anchor: start;
+  }
+
+  .plan-drawing figcaption {
+    max-width: 31em;
+    color: var(--muted);
+    font: italic 400 17px/1.5 var(--serif);
+  }
+
+  @media (max-width: 960px) {
+    .plan-drawing {
+      max-width: 560px;
+    }
+  }
+
+  /* Drawn at a phone's width, words keep a size to read. */
+  @media (max-width: 560px) {
+    .words text {
+      font-size: 19px;
+    }
+  }
+</style>

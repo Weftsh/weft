@@ -3,7 +3,7 @@
 use weft_domain::{GitHubLogin, Referral, ReferralCode, ReferralStanding, TeamId, Timestamp};
 use weft_ports::{ReferralStore, ReferralStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 macro_rules! code_columns {
     () => {
@@ -147,7 +147,7 @@ impl ReferralStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(referral).collect()
+        Ok(readable(rows, referral))
     }
 
     async fn mark_credited(

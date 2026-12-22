@@ -11,7 +11,7 @@ use weft_ports::{MoveStore, ServerStoreError};
 
 use crate::pool::{locked, megabytes};
 use crate::servers::unavailable;
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The phases of a move in flight, as a condition every query builds with `concat!`.
 macro_rules! in_flight {
@@ -326,7 +326,7 @@ impl MoveStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
     }
 
     async fn find_move(&self, id: &MoveId) -> Result<Option<Move>, ServerStoreError> {
@@ -349,7 +349,7 @@ impl MoveStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
     }
 
     async fn moving_in(&self, team: &TeamId) -> Result<Vec<Move>, ServerStoreError> {

@@ -124,6 +124,10 @@ pub enum CloudsCommand {
         /// [default: 2 vCPUs and about 4 GB, or the size the account already has]
         #[arg(long)]
         size: Option<String>,
+        /// Connect again with a token that does not see the servers Weft made: they are gone, or yours to remove at the
+        /// provider
+        #[arg(long)]
+        leave_servers: bool,
     },
     /// List the connected accounts and the servers Weft made in each
     List,
@@ -225,6 +229,6 @@ pub enum EdgeCommand {
         cloud: String,
     },
     /// Turn edge mode off: every app answers at its own server's address again, and the address is given back two
-    /// minutes later
+    /// minutes after Weft's names have left it. Says each custom domain whose A record may still be the address
     Disable,
 }

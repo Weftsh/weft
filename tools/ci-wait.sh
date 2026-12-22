@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Waits for CI on a commit pushed to main and says how it went, so a red run is seen at once and fixed before
-# anything else lands (CLAUDE.md, "Standing instructions").
+# anything else lands (docs/working/rules.md, "Standing instructions").
 #
 #   tools/ci-wait.sh            the run for HEAD
 #   tools/ci-wait.sh <commit>   the run for that commit
 #
-# A run checks everything since the last commit whose run passed (CLAUDE.md, "CI budget"), so a commit with no run
+# A run checks everything since the last commit whose run passed (docs/working/gates.md, "CI budget"), so a commit with no run
 # of its own (its push cancelled, or pushed with a later one) is answered by the run that took its changes. On a
 # failure it prints the failed steps and the lines of the job's log that say what failed. Exits 0 when CI passed
 # on the commit's changes, or the push changed only files that start no run; 1 when it failed; 2 when no run came
-# (GitHub has been 25 minutes late: CLAUDE.md, "Known fixes") or the last one was cancelled with nothing after it;
+# (GitHub has been 25 minutes late: docs/working/known-fixes.md) or the last one was cancelled with nothing after it;
 # 3 when GitHub could not be asked, five times over two minutes: that says nothing of the run, so ask again.
 #
 # Needs `gh`, signed in, and `jq`. WEFT_CI_REPO names another repository; WEFT_CI_APPEAR the minutes to wait for a run to

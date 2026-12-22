@@ -29,6 +29,7 @@ const LOAD_REPORT: Duration = Duration::from_secs(1);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // First, as the state holds each address to its part of these (decision 0204).
     weft_router::serving::raise_open_files();
     let config = Config::from_env(|key| std::env::var(key).ok())?;
     // Started to take over from the router before it (decision 0115): its sockets first, before anything else.
@@ -259,7 +260,7 @@ fn start_duties(
             });
             match written.await {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) => eprintln!("cannot write load.json: {error}"),
+                Ok(Err(error)) => eprintln!("cannot write all of the load report: {error}"),
                 Err(error) => eprintln!("the load report stopped: {error}"),
             }
         }

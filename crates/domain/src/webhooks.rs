@@ -53,6 +53,14 @@ impl WebhookEndpoint {
     }
 }
 
+/// What a change leaves of an endpoint and what it does not: a field left `None` stays as it is, whoever changed it last.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WebhookChange {
+    pub url: Option<WebhookUrl>,
+    pub events: Option<Vec<WebhookEventType>>,
+    pub enabled: Option<bool>,
+}
+
 /// How a delivery claim ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WebhookDeliveryEnd {

@@ -1,8 +1,8 @@
 //! The contract as TypeScript, for `web/sdk` (decision 0042): every operation's method, path and inputs, and the
 //! type of what each takes, so the dashboard can call only what the API, CLI and MCP also offer. A test holds
-//! `web/sdk/src/operations.ts`, `web/sdk/src/marketplace-operations.ts`, `web/sdk/src/webhook-operations.ts`,
-//! `web/sdk/src/operator-routes.ts` and `web/sdk/src/clouds.ts` (what token each cloud takes, decision 0171) to it;
-//! `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` rewrites them.
+//! `web/sdk/src/operations.ts`, `web/sdk/src/marketplace-operations.ts`, `web/sdk/src/webhook-events.ts`,
+//! `web/sdk/src/webhook-operations.ts`, `web/sdk/src/operator-routes.ts` and `web/sdk/src/clouds.ts` (what token each
+//! cloud takes, decision 0171) to it; `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` rewrites them.
 //!
 //! Marketplace and webhook ops live in their own modules so `operations.ts` stays under the 400-line file bar
 //! (decisions 0214 and 0209). The tables: `ROUTES`, only what a request needs (method, path, and the names of the
@@ -14,7 +14,7 @@
 
 use std::fmt::Write as _;
 
-use weft_domain::CloudKind;
+use weft_domain::{CloudKind, WebhookEventType};
 
 use crate::OPERATIONS;
 use crate::operations::{Guard, Input, Operation};
@@ -164,6 +164,21 @@ fn marketplace(op: &Operation) -> bool {
 /// Outbound Standard Webhooks (decision 0209): their own generated module so `operations.ts` stays small.
 fn webhooks(op: &Operation) -> bool {
     op.id.starts_with("webhooks.")
+}
+
+/// `web/sdk/src/webhook-events.ts`: a file of its own, so a page that lists the events downloads no operation's words.
+pub fn webhook_events_typescript() -> String {
+    let mut out = String::from(
+        "// Generated from weft_domain::WebhookEventType: do not edit. After changing an event, run\n\
+         // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
+         /** The events a webhook may ask for (`WebhookEventType::OFFERED`). */\n\
+         export const WEBHOOK_EVENTS = [\n",
+    );
+    for event in WebhookEventType::OFFERED {
+        let _ = writeln!(out, "  {},", quoted(event.as_str()));
+    }
+    out.push_str("] as const;\n");
+    out
 }
 
 /// `web/sdk/src/webhook-operations.ts`: webhook Inputs, ROUTES and OPERATIONS (decision 0209).

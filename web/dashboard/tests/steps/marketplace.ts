@@ -57,7 +57,7 @@ Then("the team's services come before the catalog", async ({ page }) => {
 });
 
 Then("the catalog says of {string} {string}", async ({ page }, name: string, summary: string) => {
-  const app = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true, level: 3 }) });
+  const app = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true, level: 4 }) });
   await expect(app.getByText(summary, { exact: true })).toBeVisible();
 });
 

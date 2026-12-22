@@ -1,0 +1,111 @@
+# Quality gates and the CI budget
+
+## Quality gates
+
+| Gate | Pre-commit hook | CI (pull request and `main`) |
+| --- | --- | --- |
+| rustfmt | Yes | Yes |
+| Architecture (dependencies, the pnpm workspace's packages and imports, and no I/O calls in pure layers), file sizes, crate map, secret scan, migration lint, Astro scoped CSS vs static template, an element's rule outside a layer where Tailwind is used, and each check made for a hole a review found (a file in `xtask/src/security/`: the build finds it, so adding the file is all it takes) (`cargo xtask check`) | Yes | Yes |
+| Rust rule pack (`.unslop/`, decision 0130, in `cargo xtask check`): ast-grep's rules, each against its cases, then every Rust file: a value named as a secret in what prints or logs (the log-redaction lint), a lock taken again inside the block of the condition that holds it, a write to the job queue around its traced wrapper; an exception is a `// ast-grep-ignore: <rule>` that says why | Yes | Yes |
+| No migration the base has edited or removed (decision 0112) | | Yes |
+| clippy with `-D warnings` and the deny lints | Yes | Affected crates |
+| Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |
+| Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
+| Coverage (decision 0113): each gated crate's own tests run at least 90% of its lines (domain, application) or 75% (adapters), cargo-llvm-cov, last, in place of those crates' plain test run | | The gated crates a change has files of; every one with no base |
+| Changelog (decision 0110): `CHANGELOG.md`'s shape in `cargo xtask check`; a change to a scenario or the contract's catalog with no change to it fails the run | Its shape | Yes |
+| Semgrep with Weft's own rules (`.semgrep/`, decision 0119): a secret in a derived `Debug`, a blocking call in async code, TLS checks off, shell or SQL built from values, a world-writable mode, randomness not from the OS, a secret compared with `==`, a workflow running what a pull request wrote, HTML from a string; an exception is a `nosemgrep` that says why | | The files a change touches that it reads, beside clippy and the tests; every file, and each rule against its fixture, when `.semgrep/` or `.semgrepignore` changed |
+| cargo-deny: licences, advisories (cargo-audit's RustSec database, decision 0119), bans, sources | | When a manifest changed |
+| cargo-machete: no crate declares a dependency it never uses (decision 0126) | | Yes |
+| Clean build time (decision 0163): this tree and its base built from nothing, one after the other on one runner; more than a tenth longer needs a maintainer's sign-off, a `Build-time-signed-off-by: <who>, <why>` trailer on a push to main (an agent writes it only with the maintainer's word for that change) or the `build-time-signed-off` label on a pull request | | In `build-time.yml`, beside CI, when a manifest, `Cargo.lock`, `rust-toolchain.toml` or `.cargo/` changed |
+| TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/workflows/ci.yml` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
+| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in three shards, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails: UA buttons, controls drawn as their classes say, XHR 4xx/5xx, console/`pageerror`, five-width overflow, list/picker alignment via `@weft/guardrails`), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
+| Web lint (decision 0128): ESLint (JavaScript's, typescript-eslint's, Astro's and React's hooks rules), Prettier's layout and Unslop's TypeScript rule packs (`unslop check`, `web/unslop.config.json`, decision 0129) on every web package, `pnpm --dir web run lint`, beside clippy and the tests as Semgrep is | When the commit holds a file in `web/` | When anything in `web/` or how the web gates run changed |
+| App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, or how the web gates run changed |
+| Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails via `@weft/guardrails`), Lighthouse as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) on every page a change can move: a guide alone moves only the page it renders at, `README.md` moves `/docs`, the agent skill (served as text) none (`xtask/src/site.rs`) | | When `web/`, `specs/features/site/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, `README.md`, or how the web gates run changed |
+
+"Affected crates" means the crates a change touches and every crate that depends on them, tests included.
+A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`,
+`.cargo/`, `.unslop/`, `.github/workflows/ci.yml`, `xtask/`, except the web gates and TLC, which a Rust-wide input
+leaves alone: they build with Node, and TLC reads the specs and nothing else. How the web gates run is `ci.yml` and
+the part of xtask that runs them (`gates.rs`, `site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`,
+`background.rs`; `web_lint.rs` runs the web lint alone), not its fuzz, mutants or coverage commands; of those, the
+files that run web gates alone (`site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`, `web_lint.rs`) change nothing
+a Rust test sees, so they run xtask's own tests and the web gates, not every crate's. A change to a static rule
+(`.unslop/ast-grep`, xtask's checks) runs xtask's tests and no crate's, as every run holds every file to it anyway; a
+new check's file joins that list. GitHub's other workflows and `.github/deploy` run the tests that read them.
+`xtask/src/affected.rs` holds those lists; a crate that reads files outside its own directory at compile time is
+listed there too (`READ_BY`), so a change to `specs/tla` reruns the domain's conformance test.
+
+The heavy suites run on demand in `.github/workflows/heavy.yml`, never on a push and never scheduled until the
+maintainer agrees to a schedule (decision 0114): the domain's mutation score (cargo-mutants, at least 70%), every
+fuzz target for 20 minutes (cargo-fuzz, decision 0117; each target's seeds and every input a fuzzer found run on every
+affected run, in `weft-fuzz`'s own test), the upgrade test, which installs the two releases before, upgrades to this
+one and goes back to the one before with every visitor answered (`tools/upgrade-test.sh`, decisions 0116 and 0175; its
+scenarios are `specs/features/upgrades.feature`, tagged `@upgrade`, which
+the features runner leaves to it), and the load suite, which holds the PRD's targets on release binaries (router
+overhead, a wake storm, the agent's memory; `tools/load-test.sh`, decision 0118, its scenario `@load` in
+`specs/features/targets.feature`), the cost suite, which prices what forty busy servers cost the control plane and its
+Postgres, under the PRD's $0.25 a server a month (`tools/cost-test.sh`, decision 0162, its scenario `@cost` in
+`specs/features/cost.feature`), ZAP's scan of the API with the operator's token, the dashboard and what the router
+serves, failing on any alert of medium risk or more that `tools/zap/accepted.tsv` does not accept with a reason
+(`tools/zap-scan.sh`, decision 0120), the chaos suite, which stops the control plane, takes the bucket out of reach,
+cuts the server off and restarts it with every app serving (`tools/chaos-test.sh`, decision 0121, its scenario `@chaos`
+in `specs/features/chaos.feature`), the timed setup scenarios, each on a fresh runner of its own: a server connected over
+SSH running its agent in under 2 minutes, one serving a Next.js app built on it from nothing in under 5 and a change to
+it in under 3 more, and self-hosting reaching a first deploy in under 10, the last two on an arm64 runner as well
+(`tools/timed-test.sh`, decision 0123, its scenarios `@timed` in `specs/features/timed.feature`), the VM matrix, a fresh machine of each
+supported system booted from its own cloud image, on x86-64 and on GitHub's arm64 runner, and taken from an install over SSH to a frozen app woken
+(`tools/vm-test.sh`, decision 0124, its scenario `@vms` in `specs/features/vms.feature`), the vercel.json conformance
+corpus, every folder holding a vercel.json in the public repositories `tools/conformance/sources.tsv` pins, each deployed
+with no edits in ten parts and judged together, failing on any entry `tools/conformance/deployed.txt` lists that did not
+deploy (`tools/conformance-test.sh`, decision 0131, its scenario
+`@conformance` in `specs/features/conformance.feature`), the lockfile against
+RustSec's advisories as they are today, and the Zola pins, every Zola archive an agent would fetch that GitHub keeps no
+digest of summed again as GitHub serves it and held to `zola.sums` (`tools/program-pins.sh`, decision 0157). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
+of them passing on its own commit: conformance, upgrade and load (decision 0174). Real-vendor contracts run on demand in
+`.github/workflows/vendors.yml` (decision 0125): each port's contract, unchanged, behind a cargo feature of its adapter,
+against the real vendor the maintainer's secrets name (`-f 'inputs[vendors]=openssh bucket'`), each case in a place of its own
+that the run removes; OpenSSH needs no secret.
+
+## CI budget
+
+CI minutes are a cost we keep as low as possible without lowering the bar. CI confirms; it does not discover.
+
+- Legs side by side, each a runner of its own (`xtask/src/legs.rs`, decisions 0208 and 0215): `lint` (every gate that
+  runs no Rust test and no browser), `rust` (the crates' tests, in two parts), `containers`, `coverage`, `site`, and
+  `dashboard` (two runners of three shards each, split scenario by scenario, `web/dashboard/tests/shards.mjs`). `cargo
+  xtask plan --base <commit>` says once which of them the change reaches, and the rest do not start. The required job
+  is still named `gates`, for the ruleset that requires `gates` and `signed`: it always runs, and passes a skipped leg
+  only where the plan said `false`. A new leg is judged there, or `cargo xtask check` fails. The rust step has eighteen
+  minutes when it runs crate tests, fourteen otherwise, and its job twenty-five, so that a green run is never killed
+  for the time its caches take (run 50892613474); the check holds both floors. A laptop still runs every gate in one
+  process (`cargo xtask gates` / `affected`). Linux jobs take `vars.WEFT_LINUX_RUNNER` when set, else `ubuntu-latest`.
+- Beside CI on a pull request only `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
+  (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
+  `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). On `main`, `deploy-build.yml`
+  builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
+- Deploying and releasing hold keys, so they follow rules of their own, all held by `cargo xtask check`: an action is
+  named by its commit, a checkout keeps no token, a secret goes to the one step that uses it, and no job that can reach
+  a key runs a dependency's code or restores a cache. A change to a workflow says in its commit how long it takes on
+  GitHub, before and after.
+- Coverage measures only the gated crates a change has files of, in a leg of its own, in place of their plain test run.
+- Only what a change affects runs (`cargo xtask ci --base <commit>`, see "Quality gates"). The base is the
+  pull request's base, or the newest commit on `main` whose run passed, so the changes of a run cancelled by the
+  next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,
+  never the history. An unknown base runs everything. Nothing is skipped because it is slow: it is skipped only because its inputs
+  did not change.
+- Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Run
+  `cargo xtask affected` (or `gates`) before pushing.
+- `concurrency` cancels a superseded run on the same branch.
+- Changes that touch only markdown outside `docs/` (`**/*.md`) do not start CI, except `CLAUDE.md`, whose map is
+  checked, `CHANGELOG.md`, whose shape is checked, `skills/`, whose agent skill the CLI's tests hold to the contract,
+  the other copy whose words the static checks read (`CONTRIBUTING.md`, `ROADMAP.md`, `README.md`, `.md` under
+  `web/site/src/` and `web/dashboard/src/`; `xtask/src/licence_words.rs`), and everything under `docs/` (its words read
+  the same way, the guides weft.sh renders at /docs, decision 0104, and `docs/openapi.json`, which a test holds to the
+  contract). Those words are read in every run; only what weft.sh renders or serves builds the site.
+- Caches: the pinned toolchain (`rust-toolchain.toml`), Rust dependencies and the TLC jar come from caches;
+  dependencies are saved only from `main`. Tools come as prebuilt binaries (`taiki-e/install-action`), never
+  `cargo install` in CI. Never build with the runner's floating stable: see "Known fixes".
+- No scheduled workflow without the maintainer's agreement. Heavy suites go to `workflow_dispatch` first.
+- GitHub bills each job rounded up to a whole minute, so the target is every run under one minute. A change
+  that adds more than 30 seconds to a warm run says why in its commit message.

@@ -24,6 +24,17 @@ fn ran_out(world: &World, n: usize) -> Vec<RevisionId> {
     deploys
 }
 
+fn ids(ended: &crate::Ended) -> Vec<RevisionId> {
+    ended.0.iter().map(|revision| revision.id.clone()).collect()
+}
+
+/// The deployments a look failed, their teams told.
+fn told(world: &World) -> Vec<RevisionId> {
+    let ended = block_on(world.builds().expire()).unwrap();
+    block_on(world.builds().let_go(&ended)).unwrap();
+    ids(&ended)
+}
+
 #[test]
 fn ends_every_build_that_ran_out_though_the_store_fails_on_the_first() {
     let world = World::new();
@@ -31,14 +42,28 @@ fn ends_every_build_that_ran_out_though_the_store_fails_on_the_first() {
     let failed = || deploys.iter().filter(|id| world.status(id) == RevisionStatus::Failed).count();
     world.deployments.lose_write(1);
     // Another server's claim, which its own team waits for, is what looks for them.
-    let claim = block_on(world.builds().claim(&server("s2"), &TeamId::first(), &shop()));
-    assert_eq!(claim, Ok(None), "no server is refused work for a build it never had");
+    let claim =
+        block_on(world.builds().claim_for(&server("s2"), &TeamId::first(), false, &shop(), true)).unwrap();
+    assert_eq!(claim.job, None, "no server is refused work for a build it never had");
+    block_on(world.builds().let_go(&claim.ended)).unwrap();
     assert_eq!(failed(), 2, "the other two are ended");
     world.wait(60);
-    assert_eq!(block_on(world.builds().expire()).unwrap(), deploys[..1], "and the one the store lost, next");
+    assert_eq!(told(&world), deploys[..1], "and the one the store lost, next");
     assert_eq!(failed(), 3);
     world.wait(60);
-    assert_eq!(block_on(world.builds().expire()).unwrap(), Vec::new(), "each once");
+    assert_eq!(told(&world), Vec::new(), "each once");
+}
+
+#[test]
+fn hands_out_a_failed_build_again_until_its_team_is_told() {
+    let world = World::new();
+    let deploys = ran_out(&world, 1);
+    let looked = block_on(world.builds().expire()).unwrap();
+    assert_eq!(ids(&looked), deploys);
+    world.wait(60);
+    assert_eq!(told(&world), deploys, "whoever looked stopped before its team was told");
+    world.wait(60);
+    assert_eq!(told(&world), Vec::new());
 }
 
 #[test]
@@ -49,11 +74,11 @@ fn lets_go_of_a_build_whose_deployment_is_gone_or_ended_already() {
     let project = project().id;
     block_on(world.builds().deployments().finish(&project, &deploys[0], skipped, Vec::new(), None, None))
         .unwrap();
-    assert_eq!(block_on(world.builds().expire()).unwrap(), deploys[1..]);
+    assert_eq!(told(&world), deploys[1..]);
     assert_eq!(world.status(&deploys[0]), RevisionStatus::Skipped, "it stands as it ended");
     ran_out(&world, 1);
     world.deployments.forget_project(&project);
-    assert_eq!(block_on(world.builds().expire()).unwrap(), Vec::new(), "its project was deleted");
+    assert_eq!(told(&world), Vec::new(), "its project was deleted");
     world.wait(60);
     assert_eq!(block_on(world.jobs.untold(world.clock.now())).unwrap(), Vec::new(), "nothing is left to end");
 }
@@ -70,20 +95,6 @@ fn a_build_reported_again_goes_live_when_the_store_failed_as_production_was_to_m
     assert_eq!((world.status(&newer.id), world.production()), (RevisionStatus::Ready, Some(older.id)));
     assert_eq!(report(&world, &job, BuildEnd::Ready).unwrap().id, newer.id, "its server reports again");
     assert_eq!(world.production(), Some(newer.id));
-}
-
-/// The release before this one ended the job and stopped before its deployment, marking nothing: the job reads as told.
-#[test]
-fn a_build_the_release_before_left_half_ended_ends_as_its_server_reports_again() {
-    let world = World::new();
-    let (deploy, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
-    let job = claimed(&world);
-    world.deployments.lose_write(1);
-    report(&world, &job, BuildEnd::Ready).unwrap_err();
-    block_on(world.jobs.told(&job.id)).unwrap();
-    assert_eq!(world.status(&deploy.id), RevisionStatus::Building);
-    assert_eq!(report(&world, &job, BuildEnd::Ready).unwrap().status, RevisionStatus::Ready);
-    assert_eq!(world.production(), Some(deploy.id));
 }
 
 #[test]
@@ -103,4 +114,18 @@ fn a_report_repeated_once_it_was_answered_leaves_production_where_a_person_put_i
     );
     let ended = block_on(world.jobs.get(&job.id)).unwrap().unwrap();
     assert_eq!(ended.lease.state, JobState::Succeeded);
+}
+
+/// The release before this one ended the job and stopped before its deployment, marking nothing: the job reads as told.
+#[test]
+fn a_build_the_release_before_left_half_ended_ends_as_its_server_reports_again() {
+    let world = World::new();
+    let (deploy, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let job = claimed(&world);
+    world.deployments.lose_write(1);
+    report(&world, &job, BuildEnd::Ready).unwrap_err();
+    block_on(world.jobs.told(&job.id)).unwrap();
+    assert_eq!(world.status(&deploy.id), RevisionStatus::Building);
+    assert_eq!(report(&world, &job, BuildEnd::Ready).unwrap().status, RevisionStatus::Ready);
+    assert_eq!(world.production(), Some(deploy.id));
 }

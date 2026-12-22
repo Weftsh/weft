@@ -1,7 +1,7 @@
 @browser
 Feature: The dashboard: marketplace catalog while Neon is Coming soon
   A member finds the team's own services first, then the curated catalog. Everything in it is Coming soon until a server
-  can run it, so the page has no provision form, says that nothing can be provisioned yet, and shows nothing that works
+  can run it, so the page has no provision form, says that none of it can be installed yet, and shows nothing that works
   only in a picture (decision 0214).
 
   Background:
@@ -11,8 +11,8 @@ Feature: The dashboard: marketplace catalog while Neon is Coming soon
     When I open the marketplace signed in as "octocat"
     Then the team's services come before the catalog
     And I see "To use a database you already have, set DATABASE_URL in a project's Variables."
-    And I see "None of these can be provisioned yet."
-    And the catalog says of "Self-Hosted Neon" "Postgres on your server, DATABASE_URL set in your project, dumps to your own bucket"
+    And I see "None can be installed yet."
+    And the catalog says of "Self-Hosted Neon" "Postgres 16, backed up to your own bucket"
     And the page offers no control for what it cannot do yet
     And the marketplace page fits desktop and phone widths
     And axe finds nothing wrong at desktop and phone widths

@@ -111,6 +111,8 @@ const MIGRATIONS: &[Migration] = &[
     (101, "what_outlives_a_project", include_str!("../migrations/0101_what_outlives_a_project.sql")),
     (102, "server_router_version", include_str!("../migrations/0102_server_router_version.sql")),
     (103, "untold_builds", include_str!("../migrations/0103_untold_builds.sql")),
+    (104, "edge_region", include_str!("../migrations/0104_edge_region.sql")),
+    (105, "edge_names_left", include_str!("../migrations/0105_edge_names_left.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.

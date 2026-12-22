@@ -22,6 +22,8 @@ reaches further back or says which routes were busy or slow. What does a server 
   not taken for the same count.
   Changed 21 December 2026: a request's method is kept to 20 characters, and today's file takes no more lines once it
   holds a project's 64 MB by itself. A visitor chooses the method, and an unbounded one filled a server's disk.
+  Changed 22 December 2026: a minute whose line could not be written, on a full disk, stays in memory and is tried again
+  each minute, for 15 of them; it was marked kept before the write, and lost with it.
 - **A route is a request's path with what looks like an id in it made `:id`**: a segment of digits, a UUID, a hex
   string of 16 or more, or one longer than 40 characters; never its query, which carries tokens. A minute keeps its
   20 busiest routes and adds the rest up as `(other)`; while it is counted, a minute holds 100 routes at most, the

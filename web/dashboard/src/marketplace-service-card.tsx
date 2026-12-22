@@ -11,6 +11,7 @@ import { useState, type FormEvent } from "react";
 
 import { projectHref } from "./links.ts";
 import { afterRewiring, deleting, restoring, standing, unlinking } from "./marketplace-words.ts";
+import { Setting } from "./setting.tsx";
 import { asApiError } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
@@ -62,77 +63,87 @@ function Links({
       afterRewiring(await call("marketplace.link", { service: service.name, project, environment }), "Linked"),
     );
   }
-  return (
-    <li className="grid gap-3 px-4 py-3">
-      {service.projects.length > 0 ? (
-        <ul aria-label={`Projects linked to ${service.name}`} className="grid gap-1">
-          {service.projects.map((project) => (
-            <li key={project} className="flex items-center justify-between gap-3">
-              <a
-                href={projectHref(project, "variables")}
-                className="min-w-0 truncate font-mono text-sm underline-offset-4 hover:underline"
-              >
-                {project}
-              </a>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={pending}
-                aria-label={`Unlink ${project} from ${service.name}`}
-                data-agent-confirm={unlinking(service, project)}
-                onClick={() =>
-                  change(async () =>
-                    afterRewiring(await call("marketplace.unlink", { service: service.name, project }), "Unlinked"),
-                  )
-                }
-              >
-                Unlink
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {left.length > 0 ? (
-        // Keyed by what is linked, so once a project is the form starts again at "Pick one", not at the next.
-        <form
-          key={service.projects.join(" ")}
-          onSubmit={link}
-          aria-label={`Link a project to ${service.name}`}
-          className="flex flex-wrap items-end gap-3"
-        >
-          <div className="min-w-0 flex-1 sm:max-w-xs">
-            <SelectField
-              name="project"
-              label="Project"
-              required
-              placeholder="Pick one"
-              options={left.map((name) => ({ value: name, label: name }))}
-            />
-          </div>
-          <div className="min-w-0 flex-1 sm:max-w-xs">
-            <SelectField
-              name="environment"
-              label="Environment"
-              defaultValue="production"
-              options={[
-                { value: "production", label: "Production" },
-                { value: "preview", label: "Previews" },
-                { value: "both", label: "Both: previews share production's data" },
-              ]}
-            />
-          </div>
-          <Button
-            type="submit"
-            disabled={pending}
-            focusableWhenDisabled
-            data-agent-confirm={`The project gets ${service.name}'s variables, and is deployed again with them.`}
+  const linked = service.projects.length ? (
+    <ul aria-label={`Projects linked to ${service.name}`} className="grid gap-1">
+      {service.projects.map((project) => (
+        <li key={project} className="flex flex-wrap items-center gap-x-3">
+          <a
+            href={projectHref(project, "variables")}
+            className="min-w-0 truncate font-mono text-foreground underline-offset-4 hover:underline"
           >
-            Link
+            {project}
+          </a>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={pending}
+            aria-label={`Unlink ${project} from ${service.name}`}
+            data-agent-confirm={unlinking(service, project)}
+            onClick={() =>
+              change(async () =>
+                afterRewiring(await call("marketplace.unlink", { service: service.name, project }), "Unlinked"),
+              )
+            }
+          >
+            Unlink
           </Button>
-        </form>
-      ) : null}
+        </li>
+      ))}
+    </ul>
+  ) : (
+    "None linked"
+  );
+  const state = (
+    <div className="grid gap-2">
+      {linked}
       {said}
-    </li>
+    </div>
+  );
+  if (left.length === 0) return <Setting label="Projects" state={state} />;
+  return (
+    <Setting
+      label="Projects"
+      state={state}
+      change={{ words: "Link a project", name: `Link a project to ${service.name}` }}
+    >
+      {/* Keyed by what is linked, so once a project is the form starts again at "Pick one", not at the next. */}
+      <form
+        key={service.projects.join(" ")}
+        onSubmit={link}
+        aria-label={`Link a project to ${service.name}`}
+        className="flex flex-wrap items-end gap-3"
+      >
+        <div className="min-w-0 flex-1 sm:max-w-xs">
+          <SelectField
+            name="project"
+            label="Project"
+            required
+            placeholder="Pick one"
+            options={left.map((name) => ({ value: name, label: name }))}
+          />
+        </div>
+        <div className="min-w-0 flex-1 sm:max-w-xs">
+          <SelectField
+            name="environment"
+            label="Environment"
+            defaultValue="production"
+            options={[
+              { value: "production", label: "Production" },
+              { value: "preview", label: "Previews" },
+              { value: "both", label: "Both: previews share production's data" },
+            ]}
+          />
+        </div>
+        <Button
+          type="submit"
+          disabled={pending}
+          focusableWhenDisabled
+          data-agent-confirm={`The project gets ${service.name}'s variables, and is deployed again with them.`}
+        >
+          Link
+        </Button>
+      </form>
+    </Setting>
   );
 }
 
@@ -156,8 +167,18 @@ function BackupBucket({ service, onChanged }: { service: MarketplaceService; onC
       return `Backups of ${service.name} go to ${text("bucket")}.`;
     });
   }
+  const kept = service.has_backup_config;
   return (
-    <li className="grid gap-3 px-4 py-3">
+    <Setting
+      label="Backup bucket"
+      state={
+        <div className="grid gap-2">
+          {kept ? "A bucket you chose" : "None chosen, so nothing is backed up"}
+          {said}
+        </div>
+      }
+      change={{ words: kept ? "Change bucket" : "Choose a bucket", name: `Choose where ${service.name} is backed up` }}
+    >
       <form onSubmit={save} aria-label={`Where ${service.name} is backed up`} className="grid gap-3 sm:grid-cols-2">
         <TextField name="endpoint" label="S3 endpoint" required autoComplete="off" spellCheck={false} />
         <TextField name="region" label="Region" required autoComplete="off" spellCheck={false} />
@@ -169,17 +190,15 @@ function BackupBucket({ service, onChanged }: { service: MarketplaceService; onC
         <div className="flex items-end">
           <Button
             type="submit"
-            variant="secondary"
             disabled={pending}
             focusableWhenDisabled
             data-agent-confirm={`Everything ${service.name} holds is copied to this bucket with each backup.`}
           >
-            {service.has_backup_config ? "Change where backups go" : "Save where backups go"}
+            Save
           </Button>
         </div>
       </form>
-      {said}
-    </li>
+    </Setting>
   );
 }
 
@@ -188,12 +207,54 @@ function Backups({ service, onChanged }: { service: MarketplaceService; onChange
   const { said, pending, change } = useChange(onChanged);
   const read = async () => setBackups(await call("marketplace.backups", { service: service.name }));
   return (
-    <li className="grid gap-3 px-4 py-3">
-      <div className="flex flex-wrap gap-2">
+    <Setting
+      label="Backups"
+      state={
+        <div className="grid gap-2">
+          {backups ? (
+            <ul aria-label={`Backups for ${service.name}`} className="grid gap-2">
+              {backups.length === 0 ? <li>None yet</li> : null}
+              {backups.map((backup) => (
+                <li key={backup.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>
+                    <span title={at(backup.created_at)}>{ago(backup.created_at)}</span>, {backup.status}
+                    {backup.service_name === service.name ? "" : `, of ${backup.service_name}, deleted since`}
+                    {backup.detail ? `: ${backup.detail}` : ""}
+                  </span>
+                  {backup.status === "complete" ? (
+                    <Confirm
+                      verb="Restore"
+                      subject={service.name}
+                      name={`Restore ${service.name} from ${backup.id}`}
+                      title={`Restore ${service.name}?`}
+                      consequence={restoring(service, backup)}
+                      action={async () => {
+                        await call("marketplace.restore", { service: service.name, backup: backup.id });
+                        onChanged();
+                      }}
+                    />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="-ml-3 justify-self-start"
+              disabled={pending}
+              onClick={() => change(async () => void (await read()))}
+            >
+              Show backups
+            </Button>
+          )}
+          {said}
+        </div>
+      }
+      action={
         <Button
           size="sm"
-          variant="secondary"
-          disabled={pending || service.status !== "running"}
+          disabled={pending || service.status !== "running" || !service.has_backup_config}
           onClick={() =>
             change(async () => {
               await call("marketplace.backup", { service: service.name });
@@ -204,39 +265,8 @@ function Backups({ service, onChanged }: { service: MarketplaceService; onChange
         >
           Back up now
         </Button>
-        <Button size="sm" variant="ghost" disabled={pending} onClick={() => change(async () => void (await read()))}>
-          Show backups
-        </Button>
-      </div>
-      {backups ? (
-        <ul aria-label={`Backups for ${service.name}`} className="grid gap-2 text-sm">
-          {backups.length === 0 ? <li className="text-muted-foreground">No backups yet.</li> : null}
-          {backups.map((backup) => (
-            <li key={backup.id} className="flex flex-wrap items-center justify-between gap-2">
-              <span>
-                <span title={at(backup.created_at)}>{ago(backup.created_at)}</span> · {backup.status}
-                {backup.service_name === service.name ? "" : ` · of ${backup.service_name}, deleted since`}
-                {backup.detail ? `: ${backup.detail}` : ""}
-              </span>
-              {backup.status === "complete" ? (
-                <Confirm
-                  verb="Restore"
-                  subject={service.name}
-                  name={`Restore ${service.name} from ${backup.id}`}
-                  title={`Restore ${service.name}?`}
-                  consequence={restoring(service, backup)}
-                  action={async () => {
-                    await call("marketplace.restore", { service: service.name, backup: backup.id });
-                    onChanged();
-                  }}
-                />
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {said}
-    </li>
+      }
+    />
   );
 }
 

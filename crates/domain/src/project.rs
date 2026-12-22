@@ -62,6 +62,9 @@ impl fmt::Display for RepoRef {
 #[error("the root directory must be a directory inside the repository, such as web/site: `{0}` is not")]
 pub struct RootDirectoryError(String);
 
+/// What a directory nobody can read begins with (`RootDirectory::unreadable`).
+const UNREADABLE: &str = "(cannot be read: ";
+
 /// Where in the repository a project lives (Vercel's Root Directory): `web/site`. Its config files are read
 /// there, its commands run there, and what it serves is found there. Always a directory inside the
 /// repository: never absolute, never `..`, never `.git`.
@@ -69,15 +72,17 @@ pub struct RootDirectoryError(String);
 pub struct RootDirectory(String);
 
 impl RootDirectory {
-    /// The directory `text` names, with surrounding slashes dropped, or `None` for the repository's root
+    /// The directory `text` names, with surrounding slashes and spaces dropped, or `None` for the repository's root
     /// (empty, `/` or `.`).
     pub fn parse(text: &str) -> Result<Option<Self>, RootDirectoryError> {
         let trimmed = text.trim();
         let refused = || RootDirectoryError(trimmed.to_owned());
-        if trimmed.starts_with('/') && !trimmed.trim_matches('/').is_empty() {
+        // Slashes and spaces together, so what is kept has neither at its ends: a space left beside a slash would be
+        // trimmed as the text is read back, which makes it another directory, or none at all.
+        let path = trimmed.trim_matches(|c: char| c == '/' || c.is_whitespace());
+        if trimmed.starts_with('/') && !path.is_empty() {
             return Err(refused());
         }
-        let path = trimmed.trim_matches('/');
         if path.is_empty() || path == "." {
             return Ok(None);
         }
@@ -90,6 +95,21 @@ impl RootDirectory {
                     && !segment.chars().any(|c| c == '\\' || c.is_control())
             });
         if fine { Ok(Some(Self(path.to_owned()))) } else { Err(refused()) }
+    }
+
+    /// Stands for a directory kept in words this release cannot read. Every build of the project fails with it by name,
+    /// from its repository or from a folder (`is_unreadable`), where the repository's root in its place would build and
+    /// serve what nobody asked for.
+    pub fn unreadable(kept: &str) -> Self {
+        let plain = |c: &char| c.is_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_');
+        let named: String = kept.chars().filter(plain).take(50).collect();
+        Self(format!("{UNREADABLE}{})", named.trim()))
+    }
+
+    /// Whether it stands for one nobody can read: said by its words, which go from the control plane to the server that
+    /// builds as any other directory's do.
+    pub fn is_unreadable(&self) -> bool {
+        self.0.starts_with(UNREADABLE)
     }
 
     pub fn as_str(&self) -> &str {
@@ -257,6 +277,7 @@ mod tests {
         let root = |text: &str| RootDirectory::parse(text).map(|r| r.map(|r| r.to_string()));
         assert_eq!(root("web/site"), Ok(Some("web/site".to_owned())));
         assert_eq!(root(" apps/web/ "), Ok(Some("apps/web".to_owned())));
+        assert_eq!(root("apps/my site / "), Ok(Some("apps/my site".to_owned())));
         for top in ["", "/", ".", "./"] {
             assert_eq!(root(top), Ok(None), "{top:?}");
         }
@@ -264,11 +285,35 @@ mod tests {
 
     #[test]
     fn refuses_a_root_directory_that_leaves_the_repository() {
-        for outside in
-            ["../elsewhere", "web/../../etc", "/etc", "web//site", ".git/hooks", "a\\b", "web/./site"]
-        {
+        for outside in [
+            "../elsewhere",
+            "web/../../etc",
+            "/etc",
+            "web//site",
+            ".git/hooks",
+            "a\\b",
+            "web/./site",
+            ".. /",
+            ".. / /",
+        ] {
             assert!(RootDirectory::parse(outside).is_err(), "{outside}");
         }
         assert!(RootDirectory::parse(&"a/".repeat(200)).is_err());
+    }
+
+    #[test]
+    fn a_directory_nobody_can_read_stands_as_one_no_repository_has() {
+        for kept in [".. ", "../../etc", "/etc/passwd", "", "a\\b", &"é/".repeat(200)] {
+            let stands = RootDirectory::unreadable(kept);
+            assert_eq!(
+                RootDirectory::parse(stands.as_str()),
+                Ok(Some(stands.clone())),
+                "{kept:?} reads back"
+            );
+            assert!(!stands.as_str().contains('/'), "{stands}");
+            assert!(stands.is_unreadable(), "{stands}");
+        }
+        assert!(!RootDirectory::parse("(site)/web").unwrap().unwrap().is_unreadable());
+        assert_eq!(RootDirectory::unreadable(".. ").to_string(), "(cannot be read: ..)");
     }
 }

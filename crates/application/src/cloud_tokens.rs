@@ -1,0 +1,165 @@
+//! Connecting a cloud account, for the first time or again with a new token (decisions 0021 and 0171). Weft reads "no
+//! such server" from a provider as a server already gone, so a token of another account, or of another Hetzner
+//! project, would have each server it is asked to remove, and the edge address, called gone while they go on being
+//! billed where they stand. A new token takes the old one's place only once it sees what Weft made.
+
+use weft_domain::{CloudAccount, CloudKind, CloudServer, EdgeRecord, MonthlyPrice, machine_name};
+use weft_ports::{
+    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore, Ids, ProviderError, Sealer,
+    ServerStore,
+};
+
+use crate::cloud_errors::CloudError;
+use crate::cloud_sizes::region_name;
+use crate::clouds::{CLOUD_TAG, Clouds, limit, priced, refused};
+use crate::edge::Edge;
+
+/// An account as a person asks to connect it.
+#[derive(Clone, Copy)]
+pub struct AccountAsked<'a> {
+    pub region: &'a str,
+    pub max_servers: &'a str,
+    pub token: &'a str,
+    /// As the provider names it; `None` keeps the size the account has, or takes the one Weft picks.
+    pub size: Option<&'a str>,
+    /// The person takes on what the token does not see of what Weft made: it is gone, or theirs to remove.
+    pub leave_servers: bool,
+}
+
+impl std::fmt::Debug for AccountAsked<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccountAsked").field("region", &self.region).finish_non_exhaustive()
+    }
+}
+
+impl<S, Cl, A, X, I, C> Edge<'_, S, Cl, A, X, I, C>
+where
+    S: ServerStore + EdgeStore,
+    Cl: CloudStore,
+    A: ActivityStore + AlertStore,
+    X: Sealer + ?Sized,
+    I: Ids + ?Sized,
+    C: Clock + ?Sized,
+{
+    /// Connects `kind`'s account, or connects it again: refused where the token does not see the servers or the edge
+    /// address Weft made with the one before it, unless the person says to leave them. Checked and kept under the
+    /// team's edge lock, as disconnecting is, so that no address is taken with the old token in between; what needs no
+    /// lock is refused before it, so that an account asked for wrongly keeps nobody waiting.
+    pub async fn connect(
+        &self,
+        provider: &impl ComputeProvider,
+        kind: CloudKind,
+        asked: &AccountAsked<'_>,
+    ) -> Result<CloudAccount, CloudError> {
+        let unavailable = |error: weft_ports::ServerStoreError| CloudError::Unavailable(error.to_string());
+        let offered = self.cloud().offered(provider, kind, asked).await?;
+        let held = self.servers.lock_edge(self.team).await.map_err(unavailable)?;
+        let outcome = async {
+            let edge = self.servers.edge(self.team).await.map_err(unavailable)?;
+            let edge = edge.filter(|edge| edge.cloud == kind);
+            self.cloud().connect_as(provider, kind, asked, offered, edge.as_ref()).await
+        }
+        .await;
+        self.servers.unlock_edge(held).await;
+        outcome
+    }
+}
+
+/// An account as it was asked for, once its provider said that it makes such servers there.
+pub(crate) struct Offered {
+    pub(crate) region: String,
+    pub(crate) max_servers: u32,
+    /// The size its servers are to have; `None` for the one Weft picks.
+    pub(crate) size: Option<String>,
+    /// The size the account had as this was read, which is kept where none was asked.
+    pub(crate) kept: Option<String>,
+    pub(crate) price: Option<MonthlyPrice>,
+}
+
+impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clouds<'_, S, X, I, C> {
+    /// Reads what was `asked`, and with its token whether the provider makes servers of that size in that region, and
+    /// for how much: an account is never kept in a region whose every server the provider would refuse (decision 0171).
+    pub(crate) async fn offered(
+        &self,
+        provider: &impl ComputeProvider,
+        kind: CloudKind,
+        asked: &AccountAsked<'_>,
+    ) -> Result<Offered, CloudError> {
+        let token = asked.token.trim();
+        let region = region_name(asked.region)?;
+        let max_servers = limit(asked.max_servers)?;
+        let picked = asked.size.map(weft_domain::asked_size).transpose().map_err(CloudError::InvalidSize)?;
+        let before = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
+        let kept = before.and_then(|account| account.size);
+        let size = picked.flatten().or_else(|| kept.clone());
+        let chosen = size.as_deref().unwrap_or_else(|| kind.size()).to_owned();
+        let offered = provider.regions(token, &chosen).await.map_err(|e| refused(kind, e))?;
+        if !offered.contains(&region) {
+            return Err(CloudError::NoSuchRegion { kind: kind.as_str(), region, size: chosen, offered });
+        }
+        let price = priced(provider, token, &region, &chosen).await;
+        Ok(Offered { region, max_servers, size, kept, price })
+    }
+
+    /// Checks the token `asked` names with the provider: that it opens an account, and the one Weft's servers and
+    /// `edge` stand in. What it does not see is asked of the token it replaces: what neither sees is gone, and what the
+    /// old one sees stands in another account. Where the old one answers no more, one thing seen says it is the same
+    /// account.
+    pub(crate) async fn check_token(
+        &self,
+        provider: &impl ComputeProvider,
+        asked: &AccountAsked<'_>,
+        kind: CloudKind,
+        before: Option<&CloudAccount>,
+        edge: Option<&EdgeRecord>,
+    ) -> Result<(), CloudError> {
+        let token = asked.token.trim();
+        if asked.leave_servers {
+            provider.list(token, CLOUD_TAG).await.map_err(|e| refused(kind, e))?;
+            return Ok(());
+        }
+        let mut made = self.store.servers(self.team).await?;
+        made.retain(|server| server.kind == kind);
+        let mut unseen = unseen(provider, token, &made, edge).await.map_err(|e| refused(kind, e))?;
+        if unseen.is_empty() {
+            return Ok(());
+        }
+        let some_seen = unseen.len() < made.len() + usize::from(edge.is_some());
+        let gone = match before.and_then(|account| self.token(account).ok()) {
+            Some(old) => self::unseen(provider, &old, &made, edge).await.ok(),
+            None => None,
+        };
+        match gone {
+            Some(gone) => unseen.retain(|name| !gone.contains(name)),
+            None if some_seen => unseen.clear(),
+            None => {}
+        }
+        if unseen.is_empty() {
+            return Ok(());
+        }
+        Err(CloudError::AnotherAccount { kind: kind.as_str(), unseen })
+    }
+}
+
+/// What of `made` and `edge` the account `token` opens does not hold, each as a person knows it.
+async fn unseen(
+    provider: &impl ComputeProvider,
+    token: &str,
+    made: &[CloudServer],
+    edge: Option<&EdgeRecord>,
+) -> Result<Vec<String>, ProviderError> {
+    let machines = provider.list(token, CLOUD_TAG).await?;
+    // A server whose create lost its answer has a name there and no machine's id here.
+    let there = |server: &CloudServer| {
+        machines.iter().any(|m| Some(&m.id) == server.machine.as_ref() || m.name == machine_name(&server.id))
+    };
+    let mut unseen: Vec<String> = made.iter().filter(|s| !there(s)).map(|s| s.id.to_string()).collect();
+    if let Some(edge) = edge {
+        match provider.address(token, &edge.address_id).await {
+            Ok(_) => {}
+            Err(ProviderError::NotFound(_)) => unseen.push(format!("the edge address {}", edge.address)),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(unseen)
+}

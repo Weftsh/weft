@@ -42,7 +42,7 @@ fn image(id: &str) -> ProcessSpec {
 }
 
 fn ids(runtime: &MemoryRuntime) -> Vec<String> {
-    runtime.processes().into_iter().map(|(id, _)| id).collect()
+    runtime.processes().unwrap().into_iter().map(|(id, _)| id).collect()
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn starts_an_app_in_the_service_and_an_image_app_in_the_agents_own_runtime() {
     split.runtime.start(&image("prj_2.rev_1.web")).unwrap();
     assert_eq!(ids(&split.service), ["prj_1.rev_1.web"]);
     assert_eq!(ids(&split.own), ["prj_2.rev_1.web"]);
-    let all: Vec<String> = split.runtime.processes().into_iter().map(|(id, _)| id).collect();
+    let all: Vec<String> = split.runtime.processes().unwrap().into_iter().map(|(id, _)| id).collect();
     assert_eq!(all, ["prj_1.rev_1.web", "prj_2.rev_1.web"], "both, sorted by id");
 }
 
@@ -106,10 +106,10 @@ fn snapshots_in_the_service_and_restores_there() {
     split.runtime.start(&app("prj_1.rev_1.web")).unwrap();
     let image = Path::new("/data/snapshots/prj_1.rev_1.web");
     split.runtime.checkpoint("prj_1.rev_1.web", image).unwrap();
-    assert!(split.runtime.processes().is_empty());
+    assert!(split.runtime.processes().unwrap().is_empty());
     split.runtime.restore(&app("prj_1.rev_1.web"), image).unwrap();
     assert_eq!(split.service.restored(), ["prj_1.rev_1.web"]);
-    assert_eq!(split.runtime.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(split.runtime.processes().unwrap(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
 }
 
 #[test]
