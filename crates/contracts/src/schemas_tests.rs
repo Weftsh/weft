@@ -79,10 +79,12 @@ fn a_running_deployment_is_written_as_its_shape_says() {
                     .iter()
                     .map(|task| Cron { task: task.clone(), schedule: "0 3 * * *".into() })
                     .collect(),
+                no_site: true,
             };
             same::<_, RunningShape>(&running);
         }
-        let bare = Running { site, toolchain: None, functions: vec![], workers: vec![], crons: vec![] };
+        let (functions, workers, crons) = (vec![], vec![], vec![]);
+        let bare = Running { site, toolchain: None, functions, workers, crons, no_site: false };
         same::<_, RunningShape>(&bare);
     }
     same::<_, ToolchainShape>(&Toolchain { node: version(), manager: None, bun: None, program: None });

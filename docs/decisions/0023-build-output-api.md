@@ -48,6 +48,10 @@ Weft read, who runs the functions, and how is a request routed?
   request), and route keys and `config.json` keys Weft does not apply (`has`, `missing`, `wildcard`, `cache`
   and the like). Edge functions run in the same host since decision 0027, with a note saying so.
 
+Changed 21 December 2026: `functions/` is walked to 32 folders deep and 200,000 names, and a deploy past either stops and
+says which, so that a link back to a folder above it ends there. A function's own folder linked under another name is still followed, once, as the function it is. Every
+walk over a checkout is one, `weft_ports::walk_repo`, which `api/`'s (decision 0135) uses too.
+
 Checked by hand on a real SvelteKit 2 app built with `@sveltejs/adapter-vercel` 5, deployed through the
 control plane, the agent and the router: prerendered pages through their overrides, `/about/` sent to
 `/about`, a server-rendered route and its `__data.json`, an endpoint's GET and POST (a cross-site form post

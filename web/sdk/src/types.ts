@@ -96,6 +96,8 @@ export interface Running {
   readonly crons?: readonly Cron[];
   /** The Node and package manager its build ran on, which its apps run on too (decision 0090); absent for an image. */
   readonly toolchain?: Toolchain;
+  /** Nothing of it answers visitors: it runs only workers or crons, and its address answers 404 (decision 0206). */
+  readonly no_site?: boolean;
 }
 
 /** `Cron`: a schedule, and a path it calls with GET or a command it runs in a copy of production's build (decision 0095). */
@@ -231,7 +233,8 @@ export interface Activity {
 }
 
 /** `TokenView`: whose a token is, what it reaches and when it stops, never the token. An agent's has a `name`, a
- * `project`, a `reach` (`previews` or `production`) and an `expires_at`; a person's own (`weft login`) has none. */
+ * `project`, a `reach` (`previews` or `production`) and an `expires_at`; a person's own (`weft login`) has none, and
+ * one an MCP client holds has the `client`'s name, as it gave it. */
 export interface Token {
   readonly id: string;
   readonly name?: string;
@@ -240,6 +243,7 @@ export interface Token {
   readonly reach?: string;
   readonly created_at: number;
   readonly expires_at?: number;
+  readonly client?: string;
 }
 
 /** `TokenCreated`: the token, this once, and what it is. */

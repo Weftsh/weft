@@ -144,6 +144,7 @@ async fn says_where_a_client_signs_in_and_how() {
         let resource = send(&app, Method::GET, path, &[], "").await.json();
         assert_eq!(resource["resource"], RESOURCE);
         assert_eq!(resource["authorization_servers"], json!([HERE]));
+        assert_eq!(resource["scopes_supported"], json!(["team"]));
     }
     let server = send(&app, Method::GET, "/.well-known/oauth-authorization-server", &[], "").await.json();
     assert_eq!(server["issuer"], HERE);
@@ -215,6 +216,8 @@ async fn a_member_lets_a_client_in_and_its_code_is_exchanged_once_for_a_token_th
         (token["token_type"].as_str(), token["expires_in"].as_u64()),
         (Some("Bearer"), Some(90 * 86_400))
     );
+    // Whatever it asked for, it is told that it holds all its member can do (RFC 6749, section 5.1).
+    assert_eq!(token["scope"], "team");
     let bearer = format!("Bearer {}", token["access_token"].as_str().unwrap());
     let me = send(&app, Method::GET, "/v1/me", &[("authorization", &bearer)], "").await;
     assert_eq!(me.json()["login"], "octocat");

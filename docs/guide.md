@@ -277,7 +277,9 @@ any of Vercel's static-site generators, or a Node server with a `start` script),
 framework's preset, as Vercel does. The static-site generators are Vercel's, found in Vercel's order: Gatsby, Hexo, Eleventy,
 Docusaurus, Preact, Dojo, Ember, Vue, Scully, Angular, Ionic, Polymer, Svelte, Create React App, Gridsome, UmiJS, Sapper,
 Saber, Stencil, Brunch, VitePress, VuePress, Parcel, Sanity and Storybook. Each builds with the `build` script, or its
-own command where there is none (Storybook always with `storybook build`), and is served from its framework's folder; for
+own command where there is none (Storybook always with `storybook build`), and is served from its framework's folder (an
+`outputDirectory` of yours names another: `dist`, `./dist` and `/dist` are all the project's `dist`, as on Vercel, and one
+outside the project stops the deploy); for
 Docusaurus, Angular and Polymer, that is the folder in it the build leaves, as on Vercel (decision 0145). They route as
 Vercel's presets do, too (decision 0146): a single-page app's every path that no file, function or rewrite of yours takes
 is its `index.html` (a Create React App's missing `/static/` file stays a 404), and its hashed files carry the preset's
@@ -363,7 +365,9 @@ and Gatsby) finds them in the next build (decision 0156).
 
 A repository can instead say all of it in one file of Weft's own, `platform.json` (decision 0061): vercel.json's
 keys that Weft applies, said the same way, and a Procfile's processes as `processes` (`web` takes HTTP traffic,
-`release` runs before a revision takes traffic, any other name is a worker). It comes first: a `vercel.json` or
+`release` runs before a revision takes traffic, any other name is a worker). A deploy that runs only workers has no
+website: its address answers 404, and nothing of the repository is served. To serve files beside a worker, name their
+folder in `outputDirectory` (`.` for the project's own). It comes first: a `vercel.json` or
 Procfile beside it is named on the deploy as not used. Every key is checked against its schema
 (`skills/weft/platform.schema.json`, served at `https://weft.sh/schema/platform.json` for `$schema`), so a key
 Weft does not know stops the deploy and names where it is, where in `vercel.json` it would be a warning. It is
@@ -862,8 +866,10 @@ Coding agents get the same operations as MCP tools, two ways (decision 0161). Th
 any MCP client that speaks HTTP. The first time it connects, the client opens your browser on the control plane, you
 sign in with GitHub if you have not, and a page asks whether that program, by the name it gave and the port on your
 computer it listens on, may act as you. Allow it and the client is handed a token of its own for 90 days, listed with
-your other tokens, which stops working the moment you leave the team. A client that cannot sign in (CI, an agent given
-an agent token) sends `Authorization: Bearer <token>` instead. Or run `weft mcp` as a stdio MCP server, with
+your other tokens by the client's name, which stops working the moment you leave the team; `weft activity` says when you
+let it in, and names it beside you in every change it makes. It can do all that you can: for an agent that needs one
+project, make an agent token (`weft tokens create`) and have the client send it instead, as a client that cannot sign in
+does (CI, say): `Authorization: Bearer <token>`. Or run `weft mcp` as a stdio MCP server, with
 `WEFT_API_URL` and `WEFT_TOKEN` in its environment, for a client that starts commands. The agent skill in
 `skills/weft/SKILL.md` (copy the folder into `.claude/skills/` in a project, or `~/.claude/skills/`) teaches
 an agent the loop: deploy a branch, wait for it, read why it failed, fix, redeploy, and test the preview with

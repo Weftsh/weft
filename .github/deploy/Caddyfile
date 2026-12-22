@@ -56,6 +56,15 @@ https://app.weft.sh {
 https://mcp.weft.sh {
 	bind 127.0.0.1
 	header Strict-Transport-Security "max-age=63072000"
-	# Health and discovery are answered by the control plane; MCP is POST /v1/mcp and /v1/mcp/keyless.
-	reverse_proxy 127.0.0.1:4700
+
+	# Only what an MCP client asks for: MCP, how to sign in (at app.weft.sh, which that names) and health. The rest of the
+	# API, the agents' calls and the dashboard are app.weft.sh's alone.
+	@mcp path /v1/mcp /v1/mcp/keyless /.well-known/* /healthz
+	handle @mcp {
+		reverse_proxy 127.0.0.1:4700
+	}
+
+	handle {
+		respond "Weft's MCP server is at https://mcp.weft.sh/v1/mcp" 404
+	}
 }

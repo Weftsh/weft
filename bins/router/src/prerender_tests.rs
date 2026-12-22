@@ -62,7 +62,7 @@ pub(super) fn server(
 ) -> (TempDir, Arc<ManualClock>, Arc<RouterState>) {
     let dir = TempDir::new("router-prerender");
     let mut spec = DeploySpec::empty(ConfigKind::BuildOutput);
-    spec.build.output_directory = Some(".vercel/output/static".to_owned());
+    spec.build.output_directory = Some(".vercel/output/static".into());
     let command = "node .weft/function-host.mjs".to_owned();
     spec.services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
     let names = ["blog", "data", "page"];

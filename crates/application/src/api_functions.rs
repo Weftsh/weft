@@ -6,7 +6,7 @@
 
 use weft_domain::api_functions::find;
 use weft_domain::{API_HOST_COMMAND, ConfigKind, DeploySpec, Service, ServiceKind, ToolchainAsk};
-use weft_ports::RepoFiles;
+use weft_ports::{Met, RepoFiles, WalkLimits, walk_repo};
 
 /// The frameworks whose own server answers `api/`, which Vercel's presets keep its functions from (`ignoreRuntimes`);
 /// with Hydrogen 2, which Vercel finds as Remix (decision 0143).
@@ -95,23 +95,11 @@ fn place(files: &dyn RepoFiles, spec: &mut DeploySpec) -> Result<(), String> {
 
 /// Every file under `api/`, as `api/...`, leaving out `node_modules`: what Vercel weighs its functions' paths against.
 fn walk(files: &dyn RepoFiles) -> Result<Vec<String>, String> {
-    let (mut found, mut folders) = (Vec::new(), vec!["api".to_owned()]);
-    while let Some(folder) = folders.pop() {
-        for name in files.list(&folder).into_iter().filter(|name| name != "node_modules") {
-            let path = format!("{folder}/{name}");
-            if files.list(&path).is_empty() {
-                found.push(path);
-            } else {
-                folders.push(path);
-            }
-            if found.len() + folders.len() > MOST_FILES {
-                return Err(format!(
-                    "api/ holds more than {MOST_FILES} files, more than a build reads there"
-                ));
-            }
-        }
-    }
-    Ok(found)
+    let limits = WalkLimits { files: MOST_FILES, deep: MOST_FILES };
+    let met = |name: &str| if name == "node_modules" { Met::Skip } else { Met::LookIn };
+    let found = walk_repo(files, "api", limits, met)
+        .map_err(|_| format!("api/ holds more than {MOST_FILES} files, more than a build reads there"))?;
+    Ok(found.into_iter().map(|path| format!("api/{path}")).collect())
 }
 
 #[cfg(test)]

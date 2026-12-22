@@ -17,6 +17,10 @@ use super::{
 };
 use crate::state::{AppState, Stores};
 
+/// The most a stranger may send, unless a route says otherwise for itself: a sign-in's or a report's form, or a client's
+/// registration, is a few KB, and axum's own limit (2 MB) is for callers the control plane knows.
+const LARGEST_OPEN_BODY: usize = 64 * 1024;
+
 /// A project's firewall, background jobs, one-off commands, blobs and uploads, and the team's private networks, each
 /// module's own routes.
 fn project_parts<S: Stores>() -> Router<AppState<S>> {
@@ -139,13 +143,14 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
     // MCP's authenticated calls go to the API; keyless tools go to `/api/tools/*` (decisions 0161, 0213).
     let tools = tools::routes::<S>().with_state(state.clone());
     let mcp = mcp_http::routes::<S>(api.clone().with_state(state.clone()), tools);
+    let strangers =
+        open::<S>().merge(pages::<S>()).layer(axum::extract::DefaultBodyLimit::max(LARGEST_OPEN_BODY));
     Router::new()
-        .merge(open::<S>())
+        .merge(strangers)
         .merge(api)
         .merge(mcp)
         .merge(agents)
         .merge(webhooks::<S>())
-        .merge(pages::<S>())
         // An answer of 500 or more is reported to error tracking (PostHog's `$exception`). As a
         // `route_layer`, MatchedPath is set so internal `/v1/...` templates (e.g. `/v1/agent/routes`) are kept.
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::errors::report_server_errors::<S>))
