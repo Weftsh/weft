@@ -400,6 +400,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - Deleting a project also removes the folders `weft deploy --folder` sent to the team's own bucket for it, which had stayed
   there for good. The answer now says what does stay in the bucket: its builds, caches and files (decision 0193).
+- What a team names (a webhook, a bucket, a server, a production's own domain, a remote image) is reached only at an
+  address IANA's registries leave to the public internet: every range they keep for something else is refused, written
+  as IPv4 or inside IPv6. A webhook saved at such an address stays listed, and its deliveries say why they fail
+  (decision 0111).
 
 ## 0.1.9 (2026-12-21)
 
