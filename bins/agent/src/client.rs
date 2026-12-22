@@ -177,8 +177,11 @@ impl Client {
         self.post("/v1/agent/claim", &hello)
     }
 
-    pub(crate) fn renew(&self, job: &str) -> Result<(), ApiError> {
-        let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/renew"), &self.hello())?;
+    /// Keeps the lease of job `job`, and says how far this server has got with each move, as no claim does while a job
+    /// runs.
+    pub(crate) fn renew(&self, job: &str, moves: Vec<weft_contracts::MoveReport>) -> Result<(), ApiError> {
+        let hello = AgentHello { moves: moves.into(), ..self.hello() };
+        let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/renew"), &hello)?;
         Ok(())
     }
 

@@ -1,0 +1,47 @@
+id: lasting-thread-nobody-watches
+language: Rust
+severity: error
+message: A thread that loops is started with nothing told when it ends
+note: |
+  A thread that is meant to last as long as its process and ends alone (a socket out of descriptors, a panic as a full
+  disk refuses a line) leaves the rest running without it: an agent deaf to its router answered no wake, and systemd,
+  which starts it again only once it ends, never did. Start it with `crate::lasting::lasting`, which says so when it
+  ends, or as one of the loops `Agent::run_until` holds together. One that ends by itself, soon, takes
+  `// ast-grep-ignore: lasting-thread-nobody-watches` on the line before, with why.
+files:
+  - bins/agent/src/**/*.rs
+  - crates/adapters/**/*.rs
+  - crates/os/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests/**"
+  - "**/tests.rs"
+  - crates/adapters/fakes/**
+rule:
+  any:
+    - pattern: std::thread::spawn($BODY)
+    - pattern: thread::spawn($BODY)
+    - pattern: $THREAD.spawn($BODY)
+  has:
+    field: arguments
+    has:
+      stopBy: end
+      any:
+        - kind: loop_expression
+        - kind: while_expression
+        - pattern: $LISTENER.incoming()
+  not:
+    any:
+      - inside:
+          stopBy: end
+          kind: mod_item
+          follows:
+            kind: attribute_item
+            regex: ^#\[cfg\(test\)\]$
+      - inside:
+          stopBy: end
+          kind: function_item
+          follows:
+            stopBy: { not: { kind: attribute_item } }
+            kind: attribute_item
+            regex: ^#\[(tokio::)?test\b

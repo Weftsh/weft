@@ -112,13 +112,13 @@ impl Agent {
         worked.running = Some(weft_domain::Running::of(&spec));
         self.apps.save_env(project, revision, env)?;
         crate::vercel_vars::keep(&self.config.data_dir, project, revision, &vercel)?;
-        let table = self.last_routes();
+        let table = self.asked_routes();
         // An app moving here is built, not run, until it has arrived (decision 0071).
         let key = weft_contracts::Upstreams::key(project, revision);
         if table.as_ref().is_some_and(|table| crate::moves::held_back(table).contains(&key)) {
             return Ok(());
         }
-        let replicas = self.apps.replicas_of_live(table.as_ref(), project, *production);
+        let replicas = self.apps.replicas_of_live(self.last_routes().as_ref(), project, *production);
         let spread = crate::apps::is_spread(table.as_ref(), project, revision);
         self.apps.launch((project, revision), &spec, replicas, *production, spread, Some(log))?;
         say(log, "weft:progress step=cutover done");
@@ -191,7 +191,7 @@ impl Agent {
             say: &said,
         };
         // A production built again as a spread leaves its release command to its home (decision 0178).
-        let release = !crate::apps::is_spread(self.last_routes().as_ref(), project, revision);
+        let release = !crate::apps::is_spread(self.asked_routes().as_ref(), project, revision);
         let image = format!("localhost/weft-{}", project.to_ascii_lowercase());
         let request = BuildRequest {
             repo: &repo,

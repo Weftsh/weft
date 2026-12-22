@@ -3,12 +3,13 @@
 //! the access log the router left beside the agent; and, once the control plane takes them, each project's whole log
 //! on this server (`whole_log`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use weft_application::{redact, secrets};
 use weft_contracts::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine};
+use weft_ports::ProcessStatus;
 
 use super::{Apps, split_id};
 
@@ -22,6 +23,28 @@ pub(crate) struct Collected {
     builds_done: Vec<String>,
     /// The router's minutes of the access log among the lines, removed once they are sent.
     access: Vec<PathBuf>,
+}
+
+/// How far each process's output has been sent to the control plane.
+#[derive(Default)]
+pub(crate) struct Sent {
+    pub(super) reached: BTreeMap<String, u64>,
+    /// The processes started since lines were last collected, whose output began afresh: how far those lines reach is
+    /// no place in it.
+    begun: BTreeSet<String>,
+}
+
+impl Sent {
+    /// What the agent before this one had sent.
+    pub(super) fn up_to(reached: BTreeMap<String, u64>) -> Self {
+        Self { reached, begun: BTreeSet::new() }
+    }
+
+    /// Process `id` was started, and prints from the beginning.
+    pub(super) fn begins(&mut self, id: &str) {
+        self.reached.remove(id);
+        self.begun.insert(id.to_owned());
+    }
 }
 
 /// The most minutes of the access log sent in one batch: a day of them waiting goes out in a few minutes.
@@ -61,19 +84,39 @@ fn access_minutes(data_dir: &Path) -> (Vec<AgentLogLine>, Vec<PathBuf>) {
 }
 
 impl Apps {
+    /// Whether a process that ended said something the control plane has not taken yet, which is lost once it is
+    /// started again.
+    pub(crate) fn last_words_wait(&self) -> bool {
+        let ended = self.runtime.processes().into_iter();
+        let ended = ended.filter(|(_, status)| matches!(status, ProcessStatus::Exited { .. }));
+        let sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner).reached.clone();
+        ended
+            .map(|(id, _)| self.runtime.read_output(&id, sent.get(&id).copied().unwrap_or(0)))
+            .any(|(text, _)| !text.is_empty())
+    }
+
     /// What every process printed since it was last sent, line by line, with the revision's variables'
     /// values redacted, as the agent's own notes are. A line still being written waits for the next turn.
     pub(crate) fn collect_logs(&self, now_ms: u64) -> Collected {
-        let sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let sent = {
+            let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
+            sent.begun.clear();
+            sent.reached.clone()
+        };
         let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner).clone();
         for note in &mut notes {
             let env = self.env(&note.project, &note.revision);
             note.text = redact(&note.text, secrets(&env));
         }
+        // A frozen app's process is not listed below, and goes on with the same output once it wakes from its snapshot:
+        // what was sent of that is remembered while it sleeps.
+        let frozen =
+            |id: &str| split_id(id).is_some_and(|(project, revision, _)| self.is_frozen(project, revision));
+        let reached = sent.iter().filter(|(id, _)| frozen(id)).map(|(id, at)| (id.clone(), *at)).collect();
         let mut collected = Collected {
             notes: notes.len(),
             lines: notes,
-            reached: BTreeMap::new(),
+            reached,
             builds_done: Vec::new(),
             access: Vec::new(),
         };
@@ -81,15 +124,12 @@ impl Apps {
             let Some((project, revision, process)) = split_id(&id) else { continue };
             let (text, next) = self.runtime.read_output(&id, sent.get(&id).copied().unwrap_or(0));
             let env = self.env(project, revision);
-            for line in text.lines() {
-                collected.lines.push(AgentLogLine {
-                    project: project.to_owned(),
-                    revision: revision.to_owned(),
-                    process: process.to_owned(),
-                    at: now_ms,
-                    text: redact(line, secrets(&env)),
-                });
-            }
+            collected.lines.extend(super::build_logs::lines(
+                &text,
+                (project, revision, process),
+                &env,
+                now_ms,
+            ));
             collected.reached.insert(id, next);
         }
         let builds = self.build_logs.collect(&sent, now_ms);
@@ -108,7 +148,12 @@ impl Apps {
         if let Err(error) = super::whole_log::keep(&self.data_dir, &collected.lines, self.now()) {
             eprintln!("a project's whole log on this server lacks lines the control plane took: {error}");
         }
-        *self.sent.lock().unwrap_or_else(PoisonError::into_inner) = collected.reached;
+        {
+            let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
+            sent.reached = collected.reached;
+            let Sent { reached, begun } = &mut *sent;
+            reached.retain(|id, _| !begun.contains(id));
+        }
         self.build_logs.forget(&collected.builds_done);
         self.remember();
         let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);

@@ -1,0 +1,13 @@
+id: lasting-thread-nobody-watches
+valid:
+  - 'fn listen(&self) { lasting("weft-socket", move || for stream in listener.incoming() { serve(stream) }, ended)?; }'
+  - 'fn send(&self) { std::thread::spawn(move || drop(client.logs(&lines))); }'
+  - 'fn all(&self) { for bucket in buckets { std::thread::spawn(move || probe(&bucket)); } }'
+  - |
+    #[test]
+    fn answers() { std::thread::spawn(move || for stream in listener.incoming() { answer(stream); }); }
+invalid:
+  - 'fn listen(&self) { std::thread::spawn(move || { for stream in listener.incoming().flatten() { serve(&stream); } }); }'
+  - 'fn follow(&self) { std::thread::spawn(move || loop { std::thread::sleep(EVERY); look(); }); }'
+  - 'fn follow(&self) { thread::spawn(move || { while !stop.load(SeqCst) { look(); } }); }'
+  - 'fn follow(&self) { std::thread::Builder::new().name(name).spawn(move || { loop { look(); } })?; }'

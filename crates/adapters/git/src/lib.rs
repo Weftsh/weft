@@ -3,23 +3,36 @@
 //! `Authorization` header for the repository's host alone: never on a command line, where any process could
 //! read it, and never in `.git/config`, which the build can.
 
+use std::io::ErrorKind;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use weft_domain::{CommitNote, RepoRef, RepoToken};
+use weft_os::output_within;
 use weft_ports::{Fetched, Source, SourceError};
 
 /// Clones `<base>/<owner>/<name>.git`. `base` is `https://github.com` in production.
 #[derive(Debug, Clone)]
 pub struct GitSource {
     base: String,
+    /// How long each git command may take.
+    within: Duration,
 }
+
+/// How long one git command may take: as long as an uploaded folder may take to arrive. The agent does one job at a
+/// time, so a fetch from a server that stopped answering would hold every deploy after it.
+const WITHIN: Duration = Duration::from_secs(600);
+
+/// Git's own word for a connection that has died, sooner than `WITHIN`: not a byte for two minutes, where a server that
+/// is still preparing a large repository sends one every few seconds.
+const DEAD: [(&str, &str); 2] = [("http.lowSpeedLimit", "1"), ("http.lowSpeedTime", "120")];
 
 impl GitSource {
     pub fn new(base: impl Into<String>) -> Self {
-        Self { base: base.into().trim_end_matches('/').to_owned() }
+        Self { base: base.into().trim_end_matches('/').to_owned(), within: WITHIN }
     }
 
     pub fn github() -> Self {
@@ -41,8 +54,8 @@ impl Source for GitSource {
         into: &Path,
     ) -> Result<Fetched, SourceError> {
         let url = format!("{}/{}/{}.git", self.base, repo.owner(), repo.name());
-        let env = token.map(|t| self.with_token(t)).unwrap_or_default();
-        let git = |args: &[&str]| git_output(args, &env).map(|_| ());
+        let settings = settings(token.map(|t| self.with_token(t)).into_iter().flatten());
+        let git = |args: &[&str]| self.git(args, &settings).map(|_| ());
         // `--` before the repository and the commit: whatever they say, git never reads them as options.
         let into_text = into.to_string_lossy().into_owned();
         match commit {
@@ -71,46 +84,56 @@ impl Source for GitSource {
             }
             other => other,
         })?;
-        let head = git_output(&["-C", &into_text, "rev-parse", "HEAD"], &[])?;
-        Ok(Fetched { commit: head.trim().to_owned(), note: note(&into_text) })
+        let head = self.git(&["-C", &into_text, "rev-parse", "HEAD"], &[])?;
+        Ok(Fetched { commit: head.trim().to_owned(), note: self.note(&into_text) })
     }
-}
-
-/// What the commit checked out in `into` says of itself (decision 0141), read before anything runs there: its whole
-/// message and its author's name as the commit holds them, never as the repository's `.mailmap` would rename them,
-/// as GitHub gives them. None where git will not say.
-fn note(into: &str) -> Option<CommitNote> {
-    let read = |format: &str| git_output(&["-C", into, "log", "-1", "--no-mailmap", format], &[]).ok();
-    Some(CommitNote::new(&read("--format=%B")?, &read("--format=%an")?))
 }
 
 impl GitSource {
-    /// Git's settings, as environment variables, that send `token` to this source's host and nowhere else: the
-    /// header is scoped to the host's URL, and redirects, which could lead elsewhere, are not followed.
-    fn with_token(&self, token: &RepoToken) -> Vec<(String, String)> {
+    /// What the commit checked out in `into` says of itself (decision 0141), read before anything runs there: its
+    /// whole message and its author's name as the commit holds them, never as the repository's `.mailmap` would rename
+    /// them, as GitHub gives them. None where git will not say.
+    fn note(&self, into: &str) -> Option<CommitNote> {
+        let read = |format: &str| self.git(&["-C", into, "log", "-1", "--no-mailmap", format], &[]).ok();
+        Some(CommitNote::new(&read("--format=%B")?, &read("--format=%an")?))
+    }
+
+    /// Git's settings that send `token` to this source's host and nowhere else: the header is scoped to the host's URL,
+    /// and redirects, which could lead elsewhere, are not followed.
+    fn with_token(&self, token: &RepoToken) -> [(String, String); 2] {
         let basic = STANDARD.encode(format!("x-access-token:{}", token.reveal()));
         [
-            ("GIT_CONFIG_COUNT", "2".to_owned()),
-            ("GIT_CONFIG_KEY_0", format!("http.{}/.extraheader", self.base)),
-            ("GIT_CONFIG_VALUE_0", format!("Authorization: Basic {basic}")),
-            ("GIT_CONFIG_KEY_1", "http.followRedirects".to_owned()),
-            ("GIT_CONFIG_VALUE_1", "false".to_owned()),
+            (format!("http.{}/.extraheader", self.base), format!("Authorization: Basic {basic}")),
+            ("http.followRedirects".to_owned(), "false".to_owned()),
         ]
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), v))
-        .collect()
+    }
+
+    /// Runs git with `settings` in its environment, for no longer than it may take, and returns what it printed.
+    fn git(&self, args: &[&str], settings: &[(String, String)]) -> Result<String, SourceError> {
+        let mut git = Command::new("git");
+        // Never wait for a password prompt: a private repository without credentials fails at once.
+        git.args(args).env("GIT_TERMINAL_PROMPT", "0").envs(settings.iter().map(|(k, v)| (k, v)));
+        let output = output_within(&mut git, self.within).map_err(|e| match e.kind() {
+            ErrorKind::TimedOut => SourceError::Failed(e.to_string()),
+            _ => SourceError::Failed(format!("git could not start: {e}")),
+        })?;
+        said(&output)
     }
 }
 
-/// Runs git with `env` added to its environment, and returns what it printed.
-fn git_output(args: &[&str], env: &[(String, String)]) -> Result<String, SourceError> {
-    // Never wait for a password prompt: a private repository without credentials fails at once.
-    let output = Command::new("git")
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .output()
-        .map_err(|e| SourceError::Failed(format!("git could not start: {e}")))?;
+/// `own` settings with those every fetch has (`DEAD`), as the environment variables git reads its settings from.
+fn settings(own: impl Iterator<Item = (String, String)>) -> Vec<(String, String)> {
+    let every = DEAD.map(|(key, value)| (key.to_owned(), value.to_owned()));
+    let all: Vec<(String, String)> = every.into_iter().chain(own).collect();
+    let count = ("GIT_CONFIG_COUNT".to_owned(), all.len().to_string());
+    let named = all.into_iter().enumerate().flat_map(|(n, (key, value))| {
+        [(format!("GIT_CONFIG_KEY_{n}"), key), (format!("GIT_CONFIG_VALUE_{n}"), value)]
+    });
+    std::iter::once(count).chain(named).collect()
+}
+
+/// What git printed, or why it failed.
+fn said(output: &Output) -> Result<String, SourceError> {
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
@@ -252,6 +275,22 @@ mod tests {
             matches!(missing_repo, Err(SourceError::NotFound(ref m)) if m == "acme/other at main"),
             "{missing_repo:?}"
         );
+    }
+
+    /// The agent does one job at a time: a git that waited for good held every deploy after this one.
+    #[test]
+    fn stops_a_fetch_from_a_server_that_never_answers() {
+        // It takes each connection, and says nothing on it.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let dir = TempDir::new("git-silent");
+        let within = Duration::from_millis(200);
+        let source = GitSource { base: format!("http://{}", silent.local_addr().unwrap()), within };
+        let commit = "a".repeat(40);
+        for (name, commit) in [("by-branch", None), ("by-commit", Some(commit.as_str()))] {
+            let fetched = source.fetch(&shop(), "main", commit, None, &dir.path().join(name));
+            let Err(SourceError::Failed(why)) = fetched else { panic!("{name}: {fetched:?}") };
+            assert_eq!(why, "git had not ended after 200 ms, and was stopped", "{name}");
+        }
     }
 
     #[test]

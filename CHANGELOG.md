@@ -289,6 +289,27 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
   plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
   open-code / source-available under FSL-1.1-ALv2.
+- An agent that cannot note its new release's trial (a full disk, a power cut) keeps running the release it has,
+  and tries again. It used to move first and note after, so a release that would not start stayed for good.
+- A repository host that stops answering no longer holds up a server's deploys. A clone is given up after ten
+  minutes, or two with nothing received, and the deploy says so; the next one goes ahead.
+- What an app prints no longer fills its server's disk. What was sent is let go of; of what was not, each process keeps
+  256 MB, as much as a project's whole log does, and a line says how much is missing past that. All of it goes when the
+  app is stopped. A server short of disk counts it when it looks for the app that is filling it.
+- An app that wakes from its snapshot goes on in its log where it was. What it had printed before it slept used to be
+  sent again each time it woke.
+- What an app prints as it crashes is sent before it is started again. The restart used to come first and clear it, so
+  the log could lack the reason.
+- Private keys, certificates and other variables of several lines are taken out of build and app logs line by line.
+  Before, only a value printed on one line was.
+- Apps freeze and wake again after an agent's listener has failed: the agent restarts itself, where it used to run on
+  with every frozen app answering an error.
+- Firewall rules, revoked share links, removed members and rollbacks to a deployment whose build the server still has
+  reach visitors within seconds while the server builds something, and an app that crashes meanwhile is started again.
+  They used to wait for the build to end.
+- A rollback to a deployment whose build the server no longer has costs no visitor an answer, and takes effect only once
+  that deployment is built again: until then, and while that build fails, visitors go on getting the deployment you
+  rolled back from, and a line in the project's log says so. Production used to be down for as long as that took.
 - A token held to one project's previews reaches that and no more however its request is written: a request
   with a field its operation does not take, one said twice or one in the wrong place is refused, and says
   which (decision 0030). Limits on exports and feedback count each caller apart.

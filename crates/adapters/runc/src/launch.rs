@@ -6,12 +6,13 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use weft_os::{output, status_within};
 use weft_ports::ProcessSpec;
 
 use crate::config::{self, Launch, NOBODY, fingerprint};
 use crate::isolation::{self, Joined};
 use crate::runtime::RuncRuntime;
-use crate::{held_to, limits, log, network};
+use crate::{cli, held_to, limits, network};
 
 impl RuncRuntime {
     /// Makes the container and starts it, detached.
@@ -58,15 +59,11 @@ impl RuncRuntime {
             .map_err(|e| format!("cannot prepare its container: {e}"))?;
         let errors = log.try_clone().map_err(|e| e.to_string())?;
         let program = self.oci.engine.program();
-        let ran = self
-            .run_command(spec, joined)
-            .stdout(log)
-            .stderr(errors)
-            .status()
+        let ran = status_within(self.run_command(spec, joined).stdout(log).stderr(errors), cli::MAKING)
             .map_err(|e| format!("cannot run {program}: {e}"))?;
         if !ran.success() {
             drop(self.call(["delete", "--force", &spec.id]));
-            let said = log::tail(&self.log(&spec.id));
+            let said = output::tail(&self.log(&spec.id));
             return Err(if said.is_empty() { format!("{program} exited with {ran}") } else { said });
         }
         Ok(())

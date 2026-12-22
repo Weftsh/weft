@@ -1,0 +1,58 @@
+id: child-waited-on-without-a-limit
+language: Rust
+severity: error
+message: Another program is waited on with no limit, so one that never ends holds up this server's builds or apps for good
+note: |
+  A git fetch from a host that went quiet, a runc that hangs, a pasta that never says its version: the agent does one
+  job at a time and changes its apps in one turn, so whatever waits on them waits for good. Wait through `weft_os`:
+  `output_within`, `printing_within`, `status_within` or `wait_within`, each with a limit that says how long it may take,
+  after which the program and all it started are killed. A wait that is meant to last as long as the program takes
+  `// ast-grep-ignore: child-waited-on-without-a-limit` on the line before, with why.
+files:
+  - bins/agent/src/**/*.rs
+  - crates/adapters/git/src/**/*.rs
+  - crates/adapters/process/src/**/*.rs
+  - crates/adapters/runc/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  # `cp` of a build within one server's disk, for a one-off command.
+  - bins/agent/src/one_off.rs
+rule:
+  any:
+    - pattern: $CHILD.output()
+    - pattern: $CHILD.wait()
+    - pattern: $CHILD.wait_with_output()
+    # An HTTP answer has a `status()` too, told apart by what is asked of it, which a program's end answers none of: it
+    # is read as a number or a kind of answer, or compared. One kept or matched on is told by its name. Every other
+    # `status()` is a program's, whatever it is called and however it was made.
+    - all:
+        - pattern: $CHILD.status()
+        - not:
+            inside:
+              any:
+                - kind: binary_expression
+                - kind: field_expression
+                  has:
+                    field: field
+                    regex: ^(as_u16|as_str|canonical_reason|is_(informational|success|redirection|client_error|server_error))$
+        - not:
+            has:
+              field: function
+              has:
+                field: value
+                regex: (^|\.)(response|answer|reply)$
+  not:
+    any:
+      - inside:
+          stopBy: end
+          kind: mod_item
+          follows:
+            kind: attribute_item
+            regex: ^#\[cfg\(test\)\]$
+      - inside:
+          stopBy: end
+          kind: function_item
+          follows:
+            stopBy: { not: { kind: attribute_item } }
+            kind: attribute_item
+            regex: ^#\[(tokio::)?test\b

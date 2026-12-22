@@ -269,12 +269,18 @@ as every build is.
 
 `weft deployments list shop` lists a project's deployments, production's marked. `weft rollback shop` puts production
 back on the deployment it served before, and `weft promote shop <id>` on any that is ready; the project's
-Deployments tab in the dashboard does both. Neither builds anything: production serves that deployment's build, with
-the variables it was built with. After a rollback, production stays put: builds of the production branch that finish
-wait, and none goes live until someone promotes a deployment, which lets the next ones go live by themselves again
-(decision 0040). A server that has no build of the deployment builds it again from the same commit (decision 0036).
-Both need a token that reaches production. What to do when something else goes wrong, Weft itself included, is in
-[self-hosting](self-hosting.md#when-something-goes-wrong).
+Deployments tab in the dashboard does both. Neither builds anything where the server still has that deployment's build:
+production serves it within seconds, with the variables it was built with. After a rollback, production stays put: builds
+of the production branch that finish wait, and none goes live until someone promotes a deployment, which lets the next
+ones go live by themselves again (decision 0040). Both need a token that reaches production. What to do when something
+else goes wrong, Weft itself included, is in [self-hosting](self-hosting.md#when-something-goes-wrong).
+
+A server may no longer have the build: one short of disk removes those that nothing is routed to. It then takes the build
+from the team's bucket or builds it again from the same commit, once any build already running there has ended, and
+until that is done it goes on serving the deployment it served before (decision 0036). So visitors still get the one
+you left for as long as the build takes, and while it fails, which is tried again every ten minutes; a line in the
+project's log says which deployment they get. A deployment made from a folder has no commit to build again: deploy the
+folder again and promote it.
 
 ### Builds: frameworks, Node and the build cache
 
@@ -668,13 +674,14 @@ kept with its deployment, the newest 2,000 lines of each of a project's 50 newes
 the dashboard, which follows a build while it runs.
 
 The control plane keeps a project's newest 5,000 lines and each build's 2,000; its servers keep all of them, 14 days
-and 256 MB a project on each (decision 0085). `weft logs shop --whole` reads every line from each server that routes
-one of the project's apps, through a link the control plane signs for five minutes, and prints them merged by time,
-so `| grep` works as on one machine; `--json` prints the links, MCP's `get_whole_log` gives them to agents, and the
-dashboard's Logs tab opens them in a tab of their own. Each server's router answers its own part, at
-`/.weft/logs?grant=…` on a host it routes, to that link alone. Where a server's names do not resolve to it yet,
-`WEFT_LINKS_VIA=http://203.0.113.9:8080` has the CLI read each link through that address, with the link's host as
-its `Host`.
+and 256 MB a project on each (decision 0085). Lines an app prints faster than they are sent, or while the control plane
+is away, wait on the server, 256 MB of them for each process: past that the oldest go, and a line in the log says how
+much. `weft logs shop --whole` reads every line from each server that routes one of the project's apps, through a link
+the control plane signs for five minutes, and prints them merged by time, so `| grep` works as on one machine; `--json`
+prints the links, MCP's `get_whole_log` gives them to agents, and the dashboard's Logs tab opens them in a tab of their
+own. Each server's router answers its own part, at `/.weft/logs?grant=…` on a host it routes, to that link alone. Where
+a server's names do not resolve to it yet, `WEFT_LINKS_VIA=http://203.0.113.9:8080` has the CLI read each link through
+that address, with the link's host as its `Host`.
 
 What each app did is counted by the minute where it runs (decision 0054): the router counts every request by how
 it was answered, how long the answer took and the bytes it sent, the agent adds the CPU and memory the app's

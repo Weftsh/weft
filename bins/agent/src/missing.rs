@@ -37,9 +37,7 @@ pub(crate) fn missing(data_dir: &Path, table: &RoutingTable) -> Vec<MissingBuild
         .filter(|(project, revision)| {
             ProjectId::parse(project).is_ok() && RevisionId::parse(revision).is_ok()
         })
-        .filter(|(project, revision)| {
-            !data_dir.join("builds").join(project).join(format!("{revision}.deploy.json")).is_file()
-        })
+        .filter(|(project, revision)| !crate::unbuilt::has_build(data_dir, project, revision))
         .take(MOST)
         .map(|(project, revision)| MissingBuild {
             project: project.to_owned(),
