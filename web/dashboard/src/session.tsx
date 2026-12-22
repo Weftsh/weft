@@ -74,25 +74,16 @@ const PAGES: readonly { id: Page; label: string; href: string }[] = [
 function Header({ login, signedIn, page }: { login?: string | undefined; signedIn: boolean; page: Page }) {
   return (
     <header className="border-b border-border bg-card">
-      {/* One Main nav: wraps under brand/Sign out below md (keeps Team visible at 375px); single
-          row beside the brand from md up so desktop keeps one header band. */}
-      <div
-        className={
-          signedIn
-            ? "mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-5 md:px-4"
-            : "mx-auto flex h-12 max-w-5xl items-center px-3 md:h-14 md:px-4"
-        }
-      >
-        <a href="/" className="flex h-12 shrink-0 items-center gap-2 font-semibold tracking-tight md:h-14">
+      {/* Layout classes live in globals.css (`.shell-header*`) so long grid utilities stay out of the
+          shared JS budget. Wraps under brand below md; one row from md up. */}
+      <div className={signedIn ? "shell-header" : "shell-header shell-header--bare"}>
+        <a href="/" className="shell-header-brand">
           <span aria-hidden="true" className="inline-block size-3 rotate-45 rounded-[2px] bg-accent" />
           Weft
         </a>
         {signedIn ? (
           <>
-            <nav
-              aria-label="Main"
-              className="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-2 pb-3 text-sm md:col-span-1 md:col-start-2 md:row-start-1 md:flex-nowrap md:justify-self-start md:gap-x-5 md:pb-0"
-            >
+            <nav aria-label="Main" className="shell-header-nav">
               {PAGES.map((link) => (
                 <a
                   key={link.id}
@@ -104,8 +95,10 @@ function Header({ login, signedIn, page }: { login?: string | undefined; signedI
                 </a>
               ))}
             </nav>
-            <div className="col-start-2 row-start-1 flex shrink-0 items-center gap-2 md:col-start-3">
-              {login ? <span className="hidden truncate text-sm text-muted-foreground sm:inline">{login}</span> : null}
+            <div className="shell-header-account">
+              {login ? (
+                <span className="hidden max-w-36 truncate text-sm text-muted-foreground sm:inline">{login}</span>
+              ) : null}
               <SignOut />
             </div>
           </>
