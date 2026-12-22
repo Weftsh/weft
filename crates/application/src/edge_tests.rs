@@ -23,6 +23,25 @@ struct World {
 impl World {
     /// A Hetzner account with a server Weft made there for each of `memory`, each called in with that much.
     fn new(memory: &[u64]) -> Self {
+        let world = Self::empty(FakeCloud::for_token("provider-token"));
+        for memory_mb in memory {
+            world.add("fra1", *memory_mb);
+        }
+        world
+    }
+
+    /// A server Weft makes in `region`, which is the account's from then on, called in with `memory_mb`.
+    fn add(&self, region: &str, memory_mb: u64) -> ServerId {
+        let edge = self.edge();
+        let clouds = edge.cloud();
+        block_on(clouds.connect(&self.cloud, CloudKind::Hetzner, region, "5", "provider-token")).unwrap();
+        let (made, _) =
+            block_on(clouds.create_server(&self.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+        self.call_in(&made.id, memory_mb, true);
+        made.id
+    }
+
+    fn empty(cloud: FakeCloud) -> Self {
         let world = Self {
             team: TeamId::first(),
             servers: MemoryServers::default(),
@@ -31,16 +50,11 @@ impl World {
             sealer: TestSealer::default(),
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),
-            cloud: FakeCloud::for_token("provider-token"),
+            cloud,
         };
         let edge = world.edge();
         let clouds = edge.cloud();
         block_on(clouds.connect(&world.cloud, CloudKind::Hetzner, "fra1", "5", "provider-token")).unwrap();
-        for memory_mb in memory {
-            let (made, _) =
-                block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
-            world.call_in(&made.id, *memory_mb, true);
-        }
         world
     }
 
@@ -113,10 +127,13 @@ fn turns_on_with_the_two_roomiest_servers_and_routes_the_address_to_the_first() 
 fn refuses_to_turn_on_with_no_servers_that_may_hold_it() {
     let world = World::new(&[4096]);
     world.call_in(&world.id(0), 4096, false);
-    assert_eq!(world.enable(), Err(EdgeError::TooFew { kind: "hetzner" }));
     assert_eq!(
         world.enable().unwrap_err().to_string(),
-        "edge mode needs at least one of your servers in hetzner that is online and takes production: none are"
+        format!(
+            "edge mode needs at least one of your servers in hetzner that is online and takes production: none \
+             are: {} cannot add the address to itself",
+            world.id(0)
+        )
     );
     assert!(world.cloud.addresses().is_empty(), "nothing was asked of the provider");
     let unconnected = block_on(world.edge().enable(&world.cloud, CloudKind::DigitalOcean));
@@ -180,13 +197,15 @@ fn a_pass_hands_the_address_to_the_standby_when_the_holder_goes_offline_and_says
 #[test]
 fn a_pass_routes_the_address_again_where_the_provider_lost_it() {
     let world = World::new(&[8192, 4096]);
-    world.cloud.set_routing_down(true);
     world.enable().unwrap();
-    assert_eq!(world.routed_to(), None, "the provider refused to route it");
+    world.cloud.fail_routing(Some(ProviderError::Unavailable("the request timed out".to_owned())));
+    world.clock.advance(Duration::from_secs(120));
+    world.call_in(&world.id(1), 4096, true);
     assert!(block_on(world.edge().pass(&world.cloud)).is_err());
-    world.cloud.set_routing_down(false);
+    assert_eq!(world.routed_to(), Some(world.id(0)), "the provider could not be reached to move it");
+    world.cloud.fail_routing(None);
     world.pass();
-    assert_eq!(world.routed_to(), Some(world.id(0)));
+    assert_eq!(world.routed_to(), Some(world.id(1)));
 }
 
 #[test]
@@ -274,10 +293,13 @@ fn sorts_servers_by_room_after_what_their_apps_set_aside() {
         placed_at: world.clock.now(),
     };
     block_on(world.servers.place(placement)).unwrap();
-    let sorted = block_on(world.edge().sorted(CloudKind::Hetzner)).unwrap();
+    let sorted = block_on(world.edge().sorted(CloudKind::Hetzner, Some("fra1"), None)).unwrap();
     assert_eq!(sorted.fit, [world.id(1), world.id(2), world.id(0)]);
     assert!(sorted.unfit.is_empty());
 }
 
 #[path = "cloud_tokens_tests.rs"]
 mod cloud_tokens;
+
+#[path = "edge_routing_tests.rs"]
+mod routing;

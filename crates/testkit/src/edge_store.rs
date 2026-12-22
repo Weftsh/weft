@@ -21,6 +21,7 @@ fn edge(of: &TeamId, holder: &str, standby: &str) -> EdgeRecord {
         cloud: CloudKind::Hetzner,
         address_id: "4711".into(),
         address: "203.0.113.50".parse().unwrap(),
+        region: Some("fsn1".into()),
         holder: Some(server(holder)),
         standby: Some(server(standby)),
         revision: 0,

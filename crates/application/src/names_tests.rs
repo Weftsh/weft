@@ -312,6 +312,7 @@ fn edge_on(servers: &MemoryServers) -> weft_domain::EdgeRecord {
         cloud: weft_domain::CloudKind::Hetzner,
         address_id: "ip-1".into(),
         address: "95.217.0.50".parse().unwrap(),
+        region: None,
         holder: Some(ServerId::parse("srv_a").unwrap()),
         standby: Some(ServerId::parse("srv_b").unwrap()),
         revision: 0,

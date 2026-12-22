@@ -15,6 +15,8 @@ pub(super) struct Faults {
     renewed: Option<String>,
     /// The servers it will not destroy, by name, and what it says.
     kept: BTreeMap<String, ProviderError>,
+    /// What it says when it is asked to route an address.
+    routing: Option<ProviderError>,
 }
 
 impl FakeCloud {
@@ -48,6 +50,15 @@ impl FakeCloud {
     /// Whether the server named `name` may be destroyed.
     pub(super) fn lets_go_of(&self, name: &str) -> Result<(), ProviderError> {
         lock(&self.faults).kept.get(name).cloned().map_or(Ok(()), Err)
+    }
+
+    /// It says `error` whenever it is asked to route an address, and does not; `None`, and it routes them again.
+    pub fn fail_routing(&self, error: Option<ProviderError>) {
+        lock(&self.faults).routing = error;
+    }
+
+    pub(super) fn routes(&self) -> Result<(), ProviderError> {
+        lock(&self.faults).routing.clone().map_or(Ok(()), Err)
     }
 
     /// The next `lists` lists leave out the server named `name`, as one read a page at a time can when another server

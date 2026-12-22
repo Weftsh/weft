@@ -19,7 +19,12 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   the standby once a second fit server is online. They are chosen as placement chooses (decision 0024): active,
   labelled `prod`, online, their router up, most free memory first. Enabling succeeds with one or more such servers
   (leaving `standby` unset until a second online production server joins, when the next reconciler pass promotes it
-  automatically); with zero fit servers it is refused. Edge mode never makes a server (`weft servers create` does). A server connected over SSH has no provider behind it, so it cannot
+  automatically); with zero fit servers it is refused. Changed 21 December 2026: a server is fit only in a region the
+  provider routes the address to (DigitalOcean and Vultr: the address's own; Hetzner: its location's network zone), and
+  the address's region is kept with it, as the account's may change. The provider routes the address to the holder before
+  anything is recorded: one that will not (a token without `reserved_ip:update`, say) used to leave edge mode on with
+  every name at an address that led nowhere, said nowhere but in the control plane's own output. Now edge mode stays
+  off, the address is given back, and the person is told in the provider's words. Edge mode never makes a server (`weft servers create` does). A server connected over SSH has no provider behind it, so it cannot
   hold the address: the PRD's "where the provider offers one". `weft edge` (`edge.show`, `show_edge`) says where it is;
   `weft edge disable` (`edge.disable`, `disable_edge`) gives it back.
 - **Every name of the team points at it.** While edge mode is on, Weft's DNS (decision 0050) answers each of the
@@ -58,6 +63,8 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   on its revision, judged against the servers as they stand at that moment, so it never names a server that is not
   active. The provider is then brought to the record: where the address is routed is read, and moved to the holder
   when it differs. A provider call that failed, or that crossed another control plane's, is put right on the next pass.
+  One the provider answered with a refusal is said once in the team's activity log and mailed (decision 0100; 21 December
+  2026): only a person can put it right.
 - **A server leaves the edge before it leaves the pool.** A server that starts draining, is labelled away from
   `prod`, or is removed is replaced in the edge at the next pass, and a retired server is not destroyed while the edge
   names it or the provider routes the address to it. The autoscaler never chooses one the edge names when it

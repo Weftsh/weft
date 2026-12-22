@@ -12,7 +12,8 @@
 (* record by compare-and-set; then bring the provider to the record: route *)
 (* the address to the holder. A destroy reads where the provider routes    *)
 (* the address and waits while it is routed to the server going, or the   *)
-(* record names it.                                                        *)
+(* record names it. A provider routes an address only to servers in its    *)
+(* own region (Near), whatever the record says.                            *)
 (*                                                                         *)
 (* Mode "correct": the write is judged against the servers as they stand   *)
 (* (a server that started draining is never written in), and the provider *)
@@ -20,13 +21,15 @@
 (* reads and acts as one step. "unchecked": the write is judged against    *)
 (* the servers as the plane read them. "unlocked": the provider call and   *)
 (* the destroy each read, then act, with anything between. "sticky": a     *)
-(* pass keeps the holder it read, whatever became of it.                   *)
+(* pass keeps the holder it read, whatever became of it. "anyregion": a    *)
+(* pass chooses servers the provider will not route the address to.        *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
     Planes,
     Servers,
+    Near,       \* the servers in the address's region
     Changes,    \* how many times servers may fail, recover or start draining: then they settle
     Mode,
     None
@@ -57,7 +60,8 @@ Init ==
     /\ phase = [s \in Servers |-> "active"]
     /\ budget = Changes
     /\ \E h \in Servers, b \in Servers :
-        /\ h # b
+        /\ h # b /\ h \in Near
+        /\ b \in Near \/ Mode = "anyregion"
         /\ holder = h /\ standby = b /\ provider = h
     /\ pc = [p \in Planes |-> "idle"]
     /\ seenHolder = [p \in Planes |-> None]
@@ -133,7 +137,7 @@ Read(p) ==
     /\ seenPhase' = [seenPhase EXCEPT ![p] = phase]
     /\ UNCHANGED <<serverVars, holder, standby, provider, target, going, lostWith>>
 
-Eligible(u, ph) == {s \in Servers : u[s] /\ ph[s] = "active"}
+Eligible(u, ph) == {s \in Servers : u[s] /\ ph[s] = "active" /\ (s \in Near \/ Mode = "anyregion")}
 
 \* The first of `among` in a fixed order (placement's order: most free memory first).
 First(among) == IF among = {} THEN None ELSE CHOOSE s \in among : TRUE
@@ -163,8 +167,8 @@ Decide(p) ==
     /\ target' = [target EXCEPT ![p] = holder']
     /\ UNCHANGED <<serverVars, provider, seenHolder, seenStandby, seenUp, seenPhase, going, lostWith>>
 
-\* The provider routes the address to a machine it still has.
-Route(to) == IF to # None /\ phase[to] # "gone" THEN to ELSE provider
+\* The provider routes the address to a machine it still has, in the address's region.
+Route(to) == IF to # None /\ phase[to] # "gone" /\ to \in Near THEN to ELSE provider
 
 \* Under the edge lock: read the holder, and route the address to it.
 Reconcile(p) ==
@@ -206,7 +210,7 @@ NamesNoGone == /\ holder = None \/ phase[holder] # "gone"
 \* No server is destroyed while the provider routes the address to it: the address moves first.
 MovedFirst == ~lostWith
 
-AnyEligible == Eligible(up, phase) # {}
+AnyEligible == Eligible(up, phase) \cap Near # {}
 
 RoutedWell == provider # None /\ provider \in Eligible(up, phase)
 

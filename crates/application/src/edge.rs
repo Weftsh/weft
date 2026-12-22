@@ -1,8 +1,8 @@
 //! A team's edge (decision 0086, `specs/tla/EdgeAddress.tla`): one address its provider moves between its servers in
 //! a connected cloud account, the holder (to which it is routed) and, once a second eligible server is online, the
-//! standby. Turning it on asks the provider for the address and records it with the server (or two servers) chosen
-//! as placement chooses; turning it off points
-//! every name back at its server, and the address is given back once resolvers have let it go. Every half minute
+//! standby. Turning it on (`crate::edge_on`) asks the provider for the address and records it with the server (or two
+//! servers) chosen as placement chooses; turning it off points every name back at its server, and the address is given
+//! back once resolvers have let it go. Every half minute
 //! each team's edge is looked at (`Edge::pass`): a holder or standby that can no longer hold it is replaced by
 //! compare-and-set, judged against the servers as they stand, and the provider is brought to the record under the
 //! team's edge lock, as a server's destroy reads and acts under it (`guarded`).
@@ -12,11 +12,11 @@ use core::net::IpAddr;
 use std::collections::BTreeMap;
 use std::future::Future;
 
-use weft_domain::edge::{changed, choose, sort_out, turned_off, turned_on};
+use weft_domain::edge::{changed, choose, not_routed, sort_out, turned_off};
 use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, TeamId, Unfit};
 use weft_ports::{
-    ActivityStore, ActivityStoreError, Clock, CloudStore, ComputeProvider, EdgeStore, EdgeWritten, Ids,
-    ProviderError, Sealer, ServerStore, ServerStoreError,
+    ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore,
+    EdgeWritten, Ids, ProviderError, Sealer, ServerStore, ServerStoreError,
 };
 
 use crate::clouds::{CloudError, Clouds};
@@ -24,19 +24,18 @@ use crate::clouds::{CloudError, Clouds};
 /// Who an edge's entries in the activity log are from.
 pub const EDGE: &str = "edge";
 
-/// What a provider is told an address is for, where it names them.
-fn label(team: &TeamId) -> String {
-    format!("weft-edge-{team}")
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EdgeError {
     #[error(transparent)]
     Clouds(#[from] CloudError),
     #[error(
-        "edge mode needs at least one of your servers in {kind} that is online and takes production: none are"
+        "edge mode needs at least one of your servers in {kind} that is online and takes production: none are{why}"
     )]
-    TooFew { kind: &'static str },
+    TooFew {
+        kind: &'static str,
+        /// Why each server in the account cannot, after `: `; empty with no server there.
+        why: String,
+    },
     #[error("edge mode is on already: every app answers at {0}")]
     AlreadyOn(IpAddr),
     #[error("edge mode is turning off: {address} is given back at {at}, and it can be turned on again then")]
@@ -85,11 +84,21 @@ pub(crate) struct Sorted {
     pub made: Vec<CloudServer>,
 }
 
+impl Sorted {
+    /// That no server of `kind`'s account may hold the address, and why each of them may not.
+    pub(crate) fn too_few(&self, kind: CloudKind) -> EdgeError {
+        let why = |made: &CloudServer| self.unfit.get(&made.id).map(|unfit| unfit.why(&made.id));
+        let why: Vec<String> = self.made.iter().filter_map(why).collect();
+        let why = if why.is_empty() { String::new() } else { format!(": {}", why.join("; ")) };
+        EdgeError::TooFew { kind: kind.as_str(), why }
+    }
+}
+
 impl<S, Cl, A, X, I, C> Edge<'_, S, Cl, A, X, I, C>
 where
     S: ServerStore + EdgeStore,
     Cl: CloudStore,
-    A: ActivityStore,
+    A: ActivityStore + AlertStore,
     X: Sealer + ?Sized,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
@@ -103,7 +112,13 @@ where
         Ok(self.servers.edge(self.team).await?)
     }
 
-    pub(crate) async fn sorted(&self, kind: CloudKind) -> Result<Sorted, EdgeError> {
+    /// For an address made in `region`; where that is not known, in its holder's, which it was routed to.
+    pub(crate) async fn sorted(
+        &self,
+        kind: CloudKind,
+        region: Option<&str>,
+        holder: Option<&ServerId>,
+    ) -> Result<Sorted, EdgeError> {
         let made: Vec<CloudServer> = self
             .clouds
             .servers(self.team)
@@ -114,59 +129,10 @@ where
             .collect();
         let records = self.servers.list(self.team).await?;
         let placements = self.servers.placements().await?;
-        let ids: Vec<ServerId> = made.iter().map(|m| m.id.clone()).collect();
-        let (fit, unfit) = sort_out(&records, &placements, &ids, kind, self.clock.now());
+        let held_in = || made.iter().find(|m| Some(&m.id) == holder).map(|m| m.region.as_str());
+        let region = region.or_else(held_in);
+        let (fit, unfit) = sort_out(&records, &placements, &made, kind, region, self.clock.now());
         Ok(Sorted { fit, unfit, made })
-    }
-
-    /// Turns edge mode on in `kind`'s account: an address from the provider, on the server there with the most room
-    /// that may hold it (and a standby from the next fit server, when one exists), routed to the holder. Refused
-    /// when no server in the account can hold it, and while the team has an edge already.
-    pub async fn enable(
-        &self,
-        provider: &impl ComputeProvider,
-        kind: CloudKind,
-    ) -> Result<EdgeRecord, EdgeError> {
-        if let Some(edge) = self.servers.edge(self.team).await? {
-            return Err(on_already(&edge));
-        }
-        let (account, token) = self.cloud().account(kind).await?;
-        let sorted = self.sorted(kind).await?;
-        let (Some(holder), standby) = choose(None, None, &sorted.fit) else {
-            return Err(EdgeError::TooFew { kind: kind.as_str() });
-        };
-        let refused = |error| EdgeError::Provider { kind: kind.as_str(), error };
-        let address =
-            provider.create_address(&token, &account.region, &label(self.team)).await.map_err(refused)?;
-        let record = EdgeRecord {
-            team: self.team.clone(),
-            cloud: kind,
-            address_id: address.id.clone(),
-            address: address.address,
-            holder: Some(holder.clone()),
-            standby: standby.clone(),
-            revision: 0,
-            since: self.clock.now(),
-            ending: None,
-        };
-        let started = match self.servers.start_edge(&record).await {
-            Ok(EdgeWritten::Done(started)) => started,
-            outcome => {
-                // Not kept, so given back: the provider bills an address while it is held.
-                let _ = provider.delete_address(&token, &address.id).await;
-                return Err(match outcome? {
-                    EdgeWritten::NotActive(server) => EdgeError::Changed { server },
-                    _ => {
-                        self.servers.edge(self.team).await?.map_or(EdgeError::Busy, |edge| on_already(&edge))
-                    }
-                });
-            }
-        };
-        let (what, why) = turned_on(started.address, &holder, standby.as_ref());
-        self.log(what, why).await?;
-        // A route that fails now is made by the next pass.
-        let _ = self.reconcile(provider, &token, &sorted.made).await;
-        Ok(started)
     }
 
     /// Turns edge mode off: every name points at its server again from now, and the address is given back two TTLs
@@ -219,7 +185,7 @@ where
             }
             return Ok(Vec::new());
         }
-        let sorted = self.sorted(edge.cloud).await?;
+        let sorted = self.sorted(edge.cloud, edge.region.as_deref(), edge.holder.as_ref()).await?;
         let (holder, standby) = choose(edge.holder.as_ref(), edge.standby.as_ref(), &sorted.fit);
         let mut told = Vec::new();
         if (holder.as_ref(), standby.as_ref()) != (edge.holder.as_ref(), edge.standby.as_ref()) {
@@ -232,10 +198,28 @@ where
                 told.push(self.log(what, why).await?);
             }
         }
-        self.reconcile(provider, &token, &sorted.made)
-            .await
-            .map_err(|error| EdgeError::Provider { kind: edge.cloud.as_str(), error })?;
+        match self.reconcile(provider, &token, &sorted.made).await {
+            Ok(()) => {}
+            Err(error @ ProviderError::Unavailable(_)) => {
+                return Err(EdgeError::Provider { kind: edge.cloud.as_str(), error });
+            }
+            Err(answered) => told.extend(self.say_not_routed(&answered).await?),
+        }
         Ok(told)
+    }
+
+    /// The provider answered that it does not route the address to its holder, so every name of the team leads nowhere:
+    /// said, and mailed, once, until something else becomes of the edge.
+    async fn say_not_routed(&self, error: &ProviderError) -> Result<Option<Activity>, EdgeError> {
+        let Some(edge) = self.servers.edge(self.team).await? else { return Ok(None) };
+        let Some(holder) = edge.holder.as_ref() else { return Ok(None) };
+        let (what, why) = not_routed(&edge, holder, error);
+        if self.activity.recent_by(self.team, EDGE, 1).await?.first().is_some_and(|last| last.what == what) {
+            return Ok(None);
+        }
+        let entry = Activity { done: false, ..self.entry(what, why) };
+        self.activity.record_alert(entry.clone()).await.map_err(ActivityStoreError::from)?;
+        Ok(Some(entry))
     }
 
     /// Under the team's edge lock, reads the holder and routes the address to it where the provider routes it
@@ -285,22 +269,20 @@ where
         given
     }
 
-    async fn log(&self, what: String, why: String) -> Result<Activity, EdgeError> {
-        let entry = Activity {
-            team: self.team.clone(),
-            at: self.clock.now(),
-            by: EDGE.to_owned(),
-            what,
-            why,
-            done: true,
-        };
+    fn entry(&self, what: String, why: String) -> Activity {
+        let (team, at, by) = (self.team.clone(), self.clock.now(), EDGE.to_owned());
+        Activity { team, at, by, what, why, done: true }
+    }
+
+    pub(crate) async fn log(&self, what: String, why: String) -> Result<Activity, EdgeError> {
+        let entry = self.entry(what, why);
         self.activity.record(entry.clone()).await?;
         Ok(entry)
     }
 }
 
 /// Why a team with an edge cannot turn another on.
-fn on_already(edge: &EdgeRecord) -> EdgeError {
+pub(crate) fn on_already(edge: &EdgeRecord) -> EdgeError {
     match edge.given_back_at() {
         Some(at) => EdgeError::TurningOff { address: edge.address, at: at.iso8601() },
         None => EdgeError::AlreadyOn(edge.address),

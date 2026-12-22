@@ -5,7 +5,8 @@
 
 use weft_domain::{CloudAccount, CloudKind, CloudServer, EdgeRecord, machine_name};
 use weft_ports::{
-    ActivityStore, Clock, CloudStore, ComputeProvider, EdgeStore, Ids, ProviderError, Sealer, ServerStore,
+    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore, Ids, ProviderError, Sealer,
+    ServerStore,
 };
 
 use crate::cloud_errors::CloudError;
@@ -34,7 +35,7 @@ impl<S, Cl, A, X, I, C> Edge<'_, S, Cl, A, X, I, C>
 where
     S: ServerStore + EdgeStore,
     Cl: CloudStore,
-    A: ActivityStore,
+    A: ActivityStore + AlertStore,
     X: Sealer + ?Sized,
     I: Ids + ?Sized,
     C: Clock + ?Sized,

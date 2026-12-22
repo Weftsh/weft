@@ -121,6 +121,7 @@ impl World {
             cloud: CloudKind::Hetzner,
             address_id: "ip-1".into(),
             address: "95.217.0.50".parse().unwrap(),
+            region: None,
             holder: Some(id("srv_b")),
             standby: Some(id("srv_a")),
             revision: 0,

@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::machine_id::MachineId;
 use crate::placement::ServerLabel;
 
 const NOW: u64 = 1_000_000;
@@ -42,6 +43,7 @@ fn record(holder: Option<&str>, standby: Option<&str>) -> EdgeRecord {
         cloud: CloudKind::Hetzner,
         address_id: "ip-1".into(),
         address: "203.0.113.50".parse().unwrap(),
+        region: Some("fsn1".into()),
         holder: holder.map(id),
         standby: standby.map(id),
         revision: 1,
@@ -51,7 +53,7 @@ fn record(holder: Option<&str>, standby: Option<&str>) -> EdgeRecord {
 }
 
 fn fit(server: &ServerRecord, in_account: bool, cloud: CloudKind) -> Result<(), Unfit> {
-    fitness(server, in_account, cloud, Timestamp::from_millis(NOW))
+    fitness(server, in_account.then_some("fsn1"), cloud, Some("fsn1"), Timestamp::from_millis(NOW))
 }
 
 #[test]
@@ -69,6 +71,52 @@ fn a_server_holds_the_address_while_it_is_active_takes_production_and_answers() 
     assert_eq!(fit(&quiet, true, CloudKind::Hetzner), Err(Unfit::Offline));
     let routerless = ServerRecord { router_down: true, ..good };
     assert_eq!(fit(&routerless, true, CloudKind::Hetzner), Err(Unfit::RouterDown));
+}
+
+/// The provider refuses to route it there, whatever Weft records: the address stayed on a server that had stopped, or on
+/// none, with every name of the team pointing at it.
+#[test]
+fn a_server_holds_only_an_address_its_provider_routes_to_its_region() {
+    let good = server("srv_1");
+    let hold =
+        |cloud, address, server| fitness(&good, Some(server), cloud, address, Timestamp::from_millis(NOW));
+    for (cloud, address, server) in [
+        (CloudKind::Hetzner, "fsn1", "fsn1"),
+        (CloudKind::Hetzner, "fsn1", "hel1"),
+        (CloudKind::Hetzner, "NBG1", "fsn1"),
+        (CloudKind::Hetzner, "ash", "ash"),
+        (CloudKind::DigitalOcean, "fra1", "fra1"),
+        (CloudKind::Vultr, "ams", "AMS"),
+    ] {
+        assert_eq!(hold(cloud, Some(address), server), Ok(()), "{cloud:?} {address} {server}");
+    }
+    for (cloud, address, server) in [
+        (CloudKind::Hetzner, "fsn1", "ash"),
+        (CloudKind::Hetzner, "ash", "hil"),
+        (CloudKind::DigitalOcean, "nyc1", "nyc3"),
+        (CloudKind::Vultr, "ams", "fra"),
+        // Hetzner's names say nothing of another provider's.
+        (CloudKind::Vultr, "fsn1", "hel1"),
+    ] {
+        assert_eq!(
+            hold(cloud, Some(address), server),
+            Err(Unfit::AnotherRegion),
+            "{cloud:?} {address} {server}"
+        );
+    }
+    assert_eq!(hold(CloudKind::Vultr, None, "fra"), Ok(()), "an address whose region was not kept");
+}
+
+fn made_in(name: &str, region: &str) -> CloudServer {
+    let (id, team, kind) = (id(name), TeamId::first(), CloudKind::Hetzner);
+    CloudServer {
+        id,
+        team,
+        kind,
+        machine: Some(MachineId::parse("1").unwrap()),
+        region: region.into(),
+        created_at: Timestamp::from_millis(0),
+    }
 }
 
 #[test]
@@ -111,13 +159,19 @@ fn sorts_out_the_servers_that_may_hold_it_by_free_memory_and_says_why_the_others
         memory_mb: 7168,
         placed_at: Timestamp::from_millis(0),
     };
-    let made = [id("srv_1"), id("srv_2"), id("srv_3"), id("srv_4")];
-    let all = [roomy, busy, small, draining, elsewhere];
-    let (fit, unfit) = sort_out(&all, &[placed], &made, CloudKind::Hetzner, Timestamp::from_millis(NOW));
+    let away = server("srv_6");
+    let made = ["srv_1", "srv_2", "srv_3", "srv_4"].map(|name| made_in(name, "nbg1"));
+    let unsaid = CloudServer { machine: None, ..made_in("srv_7", "nbg1") };
+    let made = [&made[..], &[made_in("srv_6", "ash"), unsaid]].concat();
+    let all = [roomy, busy, small, draining, elsewhere, away, server("srv_7")];
+    let now = Timestamp::from_millis(NOW);
+    let (fit, unfit) = sort_out(&all, &[placed], &made, CloudKind::Hetzner, Some("fsn1"), now);
     assert_eq!(fit, [id("srv_1"), id("srv_3"), id("srv_2")], "8192 free, then 2048, then 1024");
     assert_eq!(unfit.get(&id("srv_4")), Some(&Unfit::Leaving));
     assert_eq!(unfit.get(&id("srv_5")), Some(&Unfit::Elsewhere));
-    assert_eq!(unfit.len(), 2);
+    assert_eq!(unfit.get(&id("srv_6")), Some(&Unfit::AnotherRegion));
+    assert_eq!(unfit.get(&id("srv_7")), Some(&Unfit::NotSaidYet), "it calls in, its create's answer lost");
+    assert_eq!(unfit.len(), 4);
 }
 
 #[test]

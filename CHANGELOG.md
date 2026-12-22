@@ -105,6 +105,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   the others, says once why that one still stands, and mails it to the team's alert addresses.
 - A cloud account set to `dry-run` (`weft clouds scaling <provider> dry-run`) has nothing destroyed in it. Weft says
   which server it would have destroyed, and that the server is billed until you do.
+- `weft edge enable` turns edge mode on only once the provider has routed the address to a server. When it will not, the
+  command says why, the address is given back, and your apps stay where they were; before, every name went to an address
+  that led nowhere. A server in a region the address cannot be routed to neither holds it nor stands by.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)

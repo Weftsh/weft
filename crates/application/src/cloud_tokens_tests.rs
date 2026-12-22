@@ -75,6 +75,7 @@ fn refuses_a_token_that_does_not_see_the_edge_address() {
         cloud: CloudKind::Hetzner,
         address_id: made.id,
         address: made.address,
+        region: None,
         holder: None,
         standby: None,
         revision: 0,
