@@ -64,6 +64,7 @@ fn report() -> Report {
         functions: vec!["api/hello".into()],
         workers: vec![Worker { name: "mail".into(), command: "node mail.js".into() }],
         crons: vec![Cron::path("/api/daily", "0 3 * * *")],
+        no_site: true,
     };
     Report {
         server: "srv_a".into(),

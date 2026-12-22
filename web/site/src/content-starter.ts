@@ -67,7 +67,7 @@ export const STARTER = {
     },
     {
       title: "Weft MCP for agents",
-      body: ".cursor/mcp.json is pre-wired to https://mcp.weft.sh for AI coding agents.",
+      body: ".cursor/mcp.json is pre-wired to https://mcp.weft.sh/v1/mcp for AI coding agents.",
     },
   ],
   deployTitle: "One-click and CLI deploy to Weft",
@@ -94,14 +94,15 @@ export const STARTER = {
     apiUrl: "WEFT_API_URL",
   },
   quickTitle: "Quick start",
-  quickLead: "Clone, install, check architecture, then sign in and deploy with the Weft CLI.",
+  quickLead:
+    "Fork the starter on GitHub, so your project deploys your own copy. Then clone it, check architecture, sign in and deploy with the Weft CLI, with your GitHub login in place of YOUR-LOGIN.",
   commands: [
-    "git clone https://github.com/Weftsh/weft-starter",
+    "git clone https://github.com/YOUR-LOGIN/weft-starter",
     "cd weft-starter",
     "pnpm install",
     "pnpm run arch:check",
     "weft login",
-    "weft projects create weft-starter-web --repo Weftsh/weft-starter --dockerfile apps/web/Dockerfile",
+    "weft projects create weft-starter-web --repo YOUR-LOGIN/weft-starter --dockerfile apps/web/Dockerfile",
     "weft deploy weft-starter-web",
   ],
   relatedTitle: "Related",
@@ -126,7 +127,7 @@ export const STARTER = {
     },
     {
       q: "Can coding agents deploy this?",
-      a: "Yes. .cursor/mcp.json points at https://mcp.weft.sh, so an agent with a Weft token can deploy, read logs and fix previews through Weft's MCP tools.",
+      a: "Yes. .cursor/mcp.json points at https://mcp.weft.sh/v1/mcp, so an agent with a Weft token can deploy, read logs and fix previews through Weft's MCP tools.",
     },
   ],
   final: "Clone the starter and deploy on Weft",

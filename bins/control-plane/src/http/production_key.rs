@@ -60,9 +60,12 @@ async fn rotate<S: Stores>(
     Path(name): Path<String>,
 ) -> Result<Json<AppKeyRotated>, Failure> {
     let project = state.projects().get(&team, &name).await?;
-    state.production_keys().rotate(&project.id, &caller.named()).await.map_err(unavailable)?;
+    let serves = state.deployments.alias(&project.id).await.map_err(unavailable)?;
+    let rotated = state.production_keys().rotate(&project.id, &caller.named()).await.map_err(unavailable)?;
+    // The key has moved, so nothing after it may fail the answer (decision 0031): what production serves, if it
+    // serves anything, was given the one before.
+    let standing = KeyStanding { production: rotated, held: serves.current().map(|_| false) };
     let production = BTreeSet::from([EnvTarget::Production]);
-    let again = super::env::redeploy(&state, &team, &project, &production, false).await?;
-    let standing = standing(&state, &project).await?;
+    let again = super::env::redeploy(&state, &team, &project, &production, false).await;
     Ok(Json(AppKeyRotated { key: view(&project, standing), redeploys: again.redeploys, kept: again.kept }))
 }

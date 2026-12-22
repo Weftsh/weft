@@ -68,6 +68,7 @@ pub mod git_ref;
 pub mod github;
 pub mod github_app;
 pub mod github_ids;
+pub mod glob;
 pub mod grantee;
 pub mod held;
 pub mod host_tls;
@@ -96,6 +97,7 @@ pub mod never_served;
 pub mod oauth;
 pub mod one_line;
 pub mod output_conditions;
+pub mod output_directory;
 pub mod output_within;
 pub mod placement;
 pub mod prebuild;
@@ -125,6 +127,7 @@ pub mod running;
 pub mod server;
 pub mod server_key;
 pub mod server_phase;
+pub mod serves;
 pub mod session;
 pub mod share_links;
 pub mod sign_up;
@@ -159,7 +162,7 @@ pub use access::{
     decide,
 };
 pub use account::{
-    AgentGrant, ApiToken, Caller, Member, PERSONAL_TOKEN_DAYS, REFRESH_WINDOW, SignedIn,
+    AgentGrant, ApiToken, Caller, Member, PERSONAL_TOKEN_DAYS, REFRESH_WINDOW, SignedIn, Through,
     personal_token_expires,
 };
 pub use activity::Activity;
@@ -302,6 +305,7 @@ pub use names::{
 pub use never_served::never_served;
 pub use one_line::{Cut, OneLine, SaidReason, SaidVersion, cut_to};
 pub use output_conditions::{ConditionField, ConditionValue, OutputCondition, Seen};
+pub use output_directory::{OutputDirectory, OutputDirectoryError};
 pub use output_within::OutputWithin;
 pub use placement::{
     LabelError, Need, NoPlacement, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Placement, ServerCapacity,
@@ -354,6 +358,7 @@ pub use server_key::ServerKey;
 pub use server_phase::{
     BOOT_DEADLINE, RESERVATION_SETTLES, ServerEvent, ServerPhase, lost, machine_name, phase_of, unsettled,
 };
+pub use serves::Serves;
 pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_session};
 pub use share_links::{REVOKED_NAMED_FOR, Revocation, ShareLinkRecord};
 pub use sign_up::{TooNew, old_enough};

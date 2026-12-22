@@ -1,0 +1,16 @@
+id: site-served-unjudged
+language: Rust
+severity: error
+message: The files a build serves are chosen here, past `RouterState::site`, which follows the domain's decision
+note: |
+  A `Site` is a folder on the server that visitors read. `RouterState::site` alone makes one, from what the domain says
+  the deploy serves (`DeploySpec::serves`), so that no path in the router can serve a checkout, which is a repository's
+  source, by a rule of its own.
+files:
+  - bins/router/src/**/*.rs
+ignores:
+  - bins/router/src/**/*_tests.rs
+  - bins/router/src/state.rs
+rule:
+  kind: struct_expression
+  has: { field: name, regex: '^(crate::)?(files::)?Site$' }

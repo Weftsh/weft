@@ -208,3 +208,13 @@ proptest! {
         let _ = Range::parse(&text);
     }
 }
+
+#[test]
+fn reads_a_range_of_numbers_as_large_as_a_repository_can_write_and_matches_no_release_by_it() {
+    let most = u64::MAX;
+    for range in ["^{}.0.0", "~{}", "{}", "<={}.1 >={}", "~1.{}", "^0.0.{}", "^0.{}.0", ">{}"] {
+        let range = range.replace("{}", &most.to_string());
+        assert!(!allows(&range, "22.11.0"), "{range}");
+    }
+    assert!(allows(&format!("<={most}"), "22.11.0"));
+}

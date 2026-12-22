@@ -153,7 +153,7 @@ pub(crate) async fn send_on(sender: Sender, host: &str, request: Request) -> Res
     proxy::to_router(sender, &path, (host, secure), visitor, request).await
 }
 
-fn not_here(host: &str) -> Response {
+pub(crate) fn not_here(host: &str) -> Response {
     text(StatusCode::NOT_FOUND, &format!("No app is deployed at {host}."))
 }
 

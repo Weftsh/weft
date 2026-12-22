@@ -270,6 +270,7 @@ User=weft
 EnvironmentFile=/etc/weft/router.env
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 ExecStart=/var/lib/weft/releases/current/weft-router
+LimitNOFILE=65536
 Restart=always
 RestartSec=2
 # The router moves to each new release by handing its sockets to the next one, which tells systemd it is the main

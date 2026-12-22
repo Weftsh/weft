@@ -54,6 +54,7 @@ pub mod diagnosis;
 pub mod disk;
 pub mod domains;
 pub mod edge;
+pub mod effect;
 pub mod env;
 pub mod errors;
 pub mod firewall;

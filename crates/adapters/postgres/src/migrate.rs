@@ -96,6 +96,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (89, "marketplace", include_str!("../migrations/0089_marketplace.sql")),
     (90, "webhooks", include_str!("../migrations/0090_webhooks.sql")),
     (91, "words_of_removed_servers", include_str!("../migrations/0091_words_of_removed_servers.sql")),
+    (92, "token_clients", include_str!("../migrations/0092_token_clients.sql")),
     (95, "agent_rollout_teams", include_str!("../migrations/0095_agent_rollout_teams.sql")),
     (96, "server_address_held", include_str!("../migrations/0096_server_address_held.sql")),
 ];
@@ -129,6 +130,10 @@ pub(crate) async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
     }
     tx.commit().await
 }
+
+#[cfg(test)]
+#[path = "ends_tests.rs"]
+mod ends_tests;
 
 #[cfg(test)]
 mod tests {

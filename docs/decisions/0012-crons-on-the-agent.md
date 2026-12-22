@@ -17,6 +17,10 @@ path, as on Vercel", and weft.sh says they carry over as written. Until now they
   week at most).
 - The watermark is written to `<data>/crons.json` before any call is made, so a restart never calls a minute
   twice. If it cannot be written, nothing is called.
+  Changed 21 December 2026: a watermark more than five minutes past the server's clock was left by a clock that was
+  ahead (a machine started before its time was set, one restored from a snapshot) and counts as none. It used to hold
+  every cron on the server back, with nothing said, until the time passed it. The project's logs say how far ahead the
+  clock was; a cron it ran early runs again at its time. A clock put back five minutes or less still runs nothing twice.
 - The call is a GET through the router beside the agent, to the production host, so the deploy's rewrites
   and headers apply: `user-agent: vercel-cron/1.0`, and `Authorization: Bearer <CRON_SECRET>` when the
   revision has that variable. Redirects are not followed; a call may take as long as Vercel's longest
@@ -24,7 +28,7 @@ path, as on Vercel", and weft.sh says they carry over as written. Until now they
 - Schedules are read as Vercel reads them (`weft_domain::CronSchedule`, UTC): a schedule Vercel would refuse
   (names such as `MON`, a sixth field) stops the deploy when `vercel.json` is read.
 - `specs/tla/CronFiring.tla` holds it: at most once per server, only where production has been, and a
-  settled production fires.
+  settled production fires, whatever its server's clock said before.
 
 ## Why
 

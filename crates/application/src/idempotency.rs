@@ -84,18 +84,23 @@ where
         })
     }
 
-    /// Records what the request that has `key` answered. An answer of the control plane's own failure (5xx)
-    /// gives the key back instead, so a retry runs: such a request changed nothing.
+    /// Records what the request that has `key` answered. An answer of the control plane's own failure (5xx) from one
+    /// that had not begun its write (`wrote`) gives the key back instead, so a retry runs. One that had may have
+    /// changed something, whatever it said of itself: its key stays in flight, as a request's does that was cut off,
+    /// and a retry is told to look first.
     pub async fn finish(
         &self,
         scope: &IdempotencyScope,
         key: &str,
         status: u16,
         body: &str,
+        wrote: bool,
     ) -> Result<(), IdempotencyError> {
         let scope = scope.as_str();
         if status >= 500 {
-            self.store.give_back(scope, key).await?;
+            if !wrote {
+                self.store.give_back(scope, key).await?;
+            }
         } else {
             self.store.answer(scope, key, status, self.sealer.seal(body, &context(scope, key))).await?;
         }
