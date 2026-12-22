@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::glob::glob_matches;
 use crate::output_directory::OutputDirectory;
 use crate::project::{RootDirectory, RootDirectoryError};
 
@@ -372,22 +373,6 @@ impl DeploySpec {
             .iter()
             .find(|(pattern, _)| glob_matches(pattern, branch))
             .map_or(self.branches.deployments_enabled, |(_, enabled)| *enabled)
-    }
-}
-
-/// `*` matches any run of characters except `/`; `**` matches across `/`. Everything else is literal.
-pub fn glob_matches(pattern: &str, text: &str) -> bool {
-    match pattern.split_once('*') {
-        None => pattern == text,
-        Some((prefix, rest)) => {
-            let Some(text) = text.strip_prefix(prefix) else { return false };
-            let (crosses, rest) = rest.strip_prefix('*').map_or((false, rest), |r| (true, r));
-            text.char_indices()
-                .map(|(i, _)| i)
-                .chain(std::iter::once(text.len()))
-                .take_while(|&i| crosses || !text.get(..i).is_some_and(|skipped| skipped.contains('/')))
-                .any(|i| text.get(i..).is_some_and(|tail| glob_matches(rest, tail)))
-        }
     }
 }
 

@@ -14,6 +14,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   stops the deploy and says why (decision 0098).
 - A build output whose `functions/` holds a link back to a folder above it fails its deploy with that reason, and holds
   up no other build (decision 0023).
+- An image `url` over 3,072 characters answers 400, as in Next.js, and a `remotePatterns` host or path over 256 characters
+  stops the deploy, as on Vercel. Patterns with several `**` are matched in one pass (decision 0026).
 
 ### Marketplace
 

@@ -68,6 +68,7 @@ pub mod git_ref;
 pub mod github;
 pub mod github_app;
 pub mod github_ids;
+pub mod glob;
 pub mod grantee;
 pub mod host_tls;
 pub mod hostname;

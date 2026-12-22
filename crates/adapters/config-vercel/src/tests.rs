@@ -183,6 +183,21 @@ fn reads_image_settings_for_the_optimiser() {
 }
 
 #[test]
+fn takes_a_remote_pattern_as_long_as_vercel_does_and_refuses_a_longer_one() {
+    let read = |key: &str, length: usize| {
+        let mut pattern = serde_json::json!({ "hostname": "img.example.com" });
+        pattern[key] = "a".repeat(length).into();
+        load(&serde_json::json!({ "images": { "remotePatterns": [pattern] } }).to_string())
+    };
+    for key in ["hostname", "pathname"] {
+        assert!(read(key, 256).is_ok(), "{key}");
+        let refused = read(key, 257).unwrap_err().to_string();
+        let says = format!("`images.remotePatterns[0].{key}` must be at most 256 characters");
+        assert!(refused.contains(&says), "{refused}");
+    }
+}
+
+#[test]
 fn gives_build_env_to_the_build_and_env_to_the_running_app_as_vercel_does() {
     let s = spec(r#"{"build": {"env": {"A": "1"}}, "env": {"B": "2"}}"#);
     assert_eq!(s.build.env.iter().collect::<Vec<_>>(), [(&"A".to_owned(), &"1".to_owned())]);
