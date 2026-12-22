@@ -149,6 +149,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   asked of it has a minute and each check 90 seconds, then the next domain has its turn (decision 0018).
 - Reading a project's whole log no longer slows the other apps on its server. Eight may read one project's at a time,
   the next is asked to come back in a minute, and one who takes nothing for ten minutes is let go (decision 0085).
+  `weft logs --whole` reads every server's part from the start, however long another's lines take to print or to read
+  in a pager; what waits its turn is kept in the machine's temporary folder until the command ends.
 - A server whose disk is full for a moment keeps the minutes it could not write, of metrics and of the access log,
   and writes them once there is room, for up to 15 minutes; its apps are scaled as before meanwhile (decision 0099).
 - One address may hold 8,192 of the 65,536 connections a server's router has room for, so no one visitor can take them

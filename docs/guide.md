@@ -649,7 +649,8 @@ the dashboard, which follows a build while it runs.
 The control plane keeps a project's newest 5,000 lines and each build's 2,000; its servers keep all of them, 14 days
 and 256 MB a project on each (decision 0085). `weft logs shop --whole` reads every line from each server that routes
 one of the project's apps, through a link the control plane signs for five minutes, and prints them merged by time,
-so `| grep` works as on one machine; `--json` prints the links, MCP's `get_whole_log` gives them to agents, and the
+so `| grep` works as on one machine; what waits its turn is kept in your machine's temporary folder until the
+command ends; `--json` prints the links, MCP's `get_whole_log` gives them to agents, and the
 dashboard's Logs tab opens them in a tab of their own. Each server's router answers its own part, at
 `/.weft/logs?grant=…` on a host it routes, to that link alone. Where a server's names do not resolve to it yet,
 `WEFT_LINKS_VIA=http://203.0.113.9:8080` has the CLI read each link through that address, with the link's host as

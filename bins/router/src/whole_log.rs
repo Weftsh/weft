@@ -32,8 +32,9 @@ const WAITING: usize = 4;
 /// How many read one project's whole log at a time: every reader has files open and pieces waiting for it.
 const READERS: usize = 8;
 
-/// How long a reader may leave the pieces waiting for it before it is let go. Long, as an honest one does pause:
-/// `weft logs --whole` reads each server's lines as their time comes, and stops while someone reads them in a pager.
+/// How long a reader may leave the pieces waiting for it before it is let go. Long, as an honest one does pause: a
+/// browser whose person has not said yet where to save it, or a `weft logs --whole` of before it read ahead, which
+/// takes each server's lines only as their time comes.
 const TAKEN_WITHIN: Duration = Duration::from_secs(10 * 60);
 
 /// Who reads the projects' whole logs now.

@@ -34,7 +34,12 @@ control plane?
   now and waits for its reader without it. The ninth is asked to come back in a minute (503, `Retry-After`), and a
   reader let go before the end finds the answer cut off, never one that looks whole.
 - **The CLI reads every link** and prints the lines of all the servers merged by time, so `weft logs shop --whole |
-  grep` works as on one machine; `--json` prints the links. The dashboard opens each in a new tab. Where a server's
+  grep` works as on one machine; `--json` prints the links. It takes every server's part from the start, as fast as it
+  comes (added 22 December 2026), and what is not printed yet waits in a file with no name in the machine's temporary
+  folder (`TMPDIR`), gone with the command: after an app moved, all of one server's lines come after the other's, and
+  printing those, or reading them in a pager, may take longer than a router waits. A link opened only when its turn came
+  would have run out, and nothing says when that is before its first line is read. Where the disk has no room, a
+  server's part is taken as it is printed. The dashboard opens each in a new tab. Where a server's
   names do not resolve to it yet (a test stack, a server being set up), `WEFT_LINKS_VIA=<http://address:port>` has
   the CLI read each link through that address with the link's host as its `Host`, as `WEFT_UPTIME_VIA` does for the
   control plane's checks.
