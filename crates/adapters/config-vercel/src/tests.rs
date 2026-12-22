@@ -148,7 +148,8 @@ fn maps_max_duration_and_warns_about_memory_and_regions() {
 #[test]
 fn maps_supports_cancellation_as_vercel_spells_it() {
     let s = spec(r#"{"functions": {"api/ai.js": {"supportsCancellation": true}, "api/*.js": {}}}"#);
-    assert_eq!((s.functions[0].cancels, s.functions[1].cancels), (Some(true), None));
+    let of = |pattern: &str| s.functions.iter().find(|rule| rule.pattern == pattern).unwrap().cancels;
+    assert_eq!((of("api/ai.js"), of("api/*.js")), (Some(true), None));
     assert!(s.warnings.is_empty(), "{:?}", s.warnings);
     let refused = load(r#"{"functions": {"api/ai.js": {"supportsCancellation": "yes"}}}"#).unwrap_err();
     assert!(refused.to_string().contains("supportsCancellation` must be true or false"), "{refused}");
