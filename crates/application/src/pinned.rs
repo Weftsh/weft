@@ -47,7 +47,7 @@ mod tests {
         add(&shop, "shop.example");
         add(&shop, "acme-shop.org");
         add(&blog, "www.blog.example");
-        let both = [shop.clone(), blog.clone()];
+        let both = [shop, blog.clone()];
         let pinned = block_on(pinned_productions(&domains, &both, true)).unwrap();
         let shown: Vec<_> =
             pinned.iter().flat_map(|(p, d)| d.iter().map(move |d| format!("{p}: {d}"))).collect();
@@ -58,7 +58,7 @@ mod tests {
         );
         let unpublished = block_on(pinned_productions(&domains, &both, false)).unwrap();
         assert_eq!(unpublished.len(), 2, "with no names published, every domain is an address");
-        let blogs = block_on(pinned_productions(&domains, &[blog.clone()], false)).unwrap();
+        let blogs = block_on(pinned_productions(&domains, std::slice::from_ref(&blog), false)).unwrap();
         assert_eq!(blogs.keys().collect::<Vec<_>>(), [&blog], "of the projects asked about alone");
     }
 }
