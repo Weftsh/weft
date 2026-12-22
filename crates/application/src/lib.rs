@@ -117,7 +117,7 @@ pub use abuse::{Abuse, AbuseError, AbuseOverview, RawReport, ReportOf, TakedownO
 pub use abuse_check::{REPUTATION_CHECK, ReputationCheck, ReputationPass};
 pub use accounts::{AccountError, Accounts, Issued, JOIN_PATH, SessionCaller};
 pub use agent_tokens::{Holder, NewAgentToken};
-pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview, waiting_on};
+pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview};
 pub use allowances::{AllowanceError, Allowances, Slot};
 pub use app_keys::{AppKeys, app_key};
 pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};

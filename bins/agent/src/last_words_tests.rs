@@ -60,8 +60,15 @@ impl Server {
     fn sends(&self) -> Vec<String> {
         let collected = self.apps.collect_logs(2_000);
         let lines = texts(&collected);
-        self.apps.sent(collected);
+        self.takes(collected);
         lines
+    }
+
+    /// The control plane took all of `collected`.
+    fn takes(&self, mut collected: Collected) {
+        self.apps.forget_gone(&collected);
+        let all = collected.lines.len();
+        self.apps.taken(&mut collected, all);
     }
 }
 
@@ -89,7 +96,7 @@ fn an_app_that_crashed_and_was_started_again_at_once_has_said_why() {
     assert_eq!(texts(&collected), ["boom at [redacted]"]);
     let line = &collected.lines[0];
     assert_eq!((line.revision.as_str(), line.process.as_str(), line.at), ("rev_1", "worker", 1_000));
-    server.apps.sent(collected);
+    server.takes(collected);
     assert_eq!(server.sends(), Vec::<String>::new(), "once is enough");
     server.apps.stop(WORKER);
 }
@@ -118,7 +125,7 @@ fn a_restart_while_lines_are_being_sent_loses_none_of_the_new_output() {
     runtime.exit(WORKER, Some(1), "the first of its two lives\n");
     server.turn();
     runtime.print(WORKER, "up again\n");
-    server.apps.sent(being_sent);
+    server.takes(being_sent);
     let next = server.sends();
     assert!(next.contains(&"up again".to_owned()), "{next:?}");
     assert_eq!(server.sends(), Vec::<String>::new());

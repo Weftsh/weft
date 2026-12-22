@@ -129,6 +129,18 @@ pub async fn lists_the_projects_taken_down_most_recent_first(store: &impl AbuseS
     assert_eq!(store.taken_down_of(&[]).await.unwrap(), vec![]);
 }
 
+/// Anyone may write to the abuse form.
+pub async fn takes_text_whatever_a_program_put_in_it(store: &impl AbuseStore) {
+    let made = report("prj_shop", ReportReason::Spam, "https://shop.weft.test/", crate::HOSTILE);
+    let made = NewReport { contact: Some(crate::HOSTILE.to_owned()), ..made };
+    let kept = store.report(made, "abr_1", at(10)).await.unwrap();
+    assert_eq!(
+        (kept.details.as_str(), kept.contact.as_deref()),
+        (crate::HOSTILE_KEPT, Some(crate::HOSTILE_KEPT))
+    );
+    assert_eq!(store.open_reports().await.unwrap(), [kept]);
+}
+
 #[macro_export]
 macro_rules! abuse_store_contract {
     (async $make:expr, $run:path) => {
@@ -137,7 +149,7 @@ macro_rules! abuse_store_contract {
             use super::*;
             $crate::__contract_cases!(abuse_store; async $make, $run;
                 keeps_a_report_as_it_was_made_and_lists_it_open,
-                counts_reports_of_one_project_for_one_reason_as_one,
+                takes_text_whatever_a_program_put_in_it, counts_reports_of_one_project_for_one_reason_as_one,
                 keeps_what_later_reporters_say_beside_the_first,
                 dismisses_an_open_report_and_counts_the_next_one_afresh,
                 an_operator_takedown_closes_the_projects_open_reports,
@@ -150,7 +162,7 @@ macro_rules! abuse_store_contract {
             use super::*;
             $crate::__contract_cases!(abuse_store; sync $make;
                 keeps_a_report_as_it_was_made_and_lists_it_open,
-                counts_reports_of_one_project_for_one_reason_as_one,
+                takes_text_whatever_a_program_put_in_it, counts_reports_of_one_project_for_one_reason_as_one,
                 keeps_what_later_reporters_say_beside_the_first,
                 dismisses_an_open_report_and_counts_the_next_one_afresh,
                 an_operator_takedown_closes_the_projects_open_reports,

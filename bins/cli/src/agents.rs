@@ -27,6 +27,13 @@ pub(crate) fn text(view: &RolloutView, now: u64) -> String {
     if let Some(waiting) = view.waiting.as_deref().filter(|_| !view.halted) {
         lines.push(format!("Waiting: {waiting}."));
     }
+    if !view.halted && !view.held_back.is_empty() {
+        lines.push(format!(
+            "Held back from {}: a server of theirs that took it was unhealthy, so none of theirs takes it and those \
+             that did go back.",
+            view.held_back.join(", ")
+        ));
+    }
     if !view.took.is_empty() {
         lines.push(String::new());
         let rows: Vec<Vec<String>> = view.took.iter().map(|t| took(t, &view.release, now)).collect();

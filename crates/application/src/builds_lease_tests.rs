@@ -61,3 +61,29 @@ fn fails_the_revision_of_a_deploy_the_queue_turns_away() {
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].failure, Some(full.to_string()));
 }
+
+/// srv_a is cut off while it builds, srv_b builds the same job and reports it, and srv_a comes back with a build of its
+/// own: told its report was taken, it put its build in the team's bucket over the one that is live.
+#[test]
+fn refuses_a_late_report_of_the_same_outcome_from_a_server_another_took_over_from() {
+    let world = World::new();
+    let (revision, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let ready = |job: &JobId, by: &str, commit: &str| {
+        let commit = Some(commit.repeat(40));
+        block_on(world.builds().report(job, &server(by), BuildEnd::Ready, Vec::new(), commit, None))
+    };
+    let first = block_on(world.jobs.claim(&server("s1"), world.clock.now(), POLICY.lease, &|_| true))
+        .unwrap()
+        .unwrap();
+    world.wait(31);
+    let second = block_on(world.jobs.claim(&server("s2"), world.clock.now(), POLICY.lease, &|_| true))
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.id, second.id);
+    ready(&second.id, "s2", "b").unwrap();
+    let late = ready(&first.id, "s1", "a");
+    assert_eq!(late, Err(BuildError::Queue(JobQueueError::Lease(LeaseError::NotHolder))));
+    ready(&second.id, "s2", "b").unwrap();
+    let live = block_on(world.deployments.revision(&project().id, &revision.id)).unwrap().unwrap();
+    assert_eq!((live.status, live.commit), (RevisionStatus::Ready, Some("b".repeat(40))));
+}

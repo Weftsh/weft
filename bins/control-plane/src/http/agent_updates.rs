@@ -5,9 +5,9 @@
 use axum::extract::{Extension, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use weft_application::{AgentUpdateError, Calling, RolloutOverview, waiting_on};
+use weft_application::{AgentUpdateError, Calling, RolloutOverview};
 use weft_contracts::{AgentHello, ErrorCode, RolloutView, RouterApartView, StuckView, TookView, Update};
-use weft_domain::{Caller, Health, Instruction, ServerId};
+use weft_domain::{Caller, Health, Instruction, ServerId, Taken, TeamId};
 
 use super::failure::Failure;
 use crate::scopes::ONLY_THE_OPERATOR;
@@ -23,18 +23,20 @@ pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
         .route("/v1/agents/rollout/halt", post(halt::<S>))
 }
 
-/// What to tell `server`'s agent, which called with `hello`: to take the release, to go back, or nothing. An
+/// What to tell `team`'s `server`'s agent, which called with `hello`: to take the release, to go back, or nothing. An
 /// agent that says no version is moved by nothing. The rollout failing to answer never stops a claim: the
 /// server gets its work, and is asked about the release at its next claim.
 pub(super) async fn update_for<S: Stores>(
     state: &AppState<S>,
+    team: &TeamId,
     server: &ServerId,
     hello: &AgentHello,
 ) -> Option<Update> {
     let runs = hello.version.as_deref()?;
     let why: Option<String> = hello.went_back.as_ref().map(|w| w.why.chars().take(LONGEST_REASON).collect());
     let went_back = hello.went_back.as_ref().zip(why.as_deref()).map(|(w, why)| (w.version.as_str(), why));
-    let calling = Calling { server, runs, updates_itself: hello.updates_itself, went_back };
+    let unanswered = hello.went_back.as_ref().is_some_and(|w| w.unanswered);
+    let calling = Calling { server, team, runs, updates_itself: hello.updates_itself, went_back, unanswered };
     match state.agent_updates().heard(calling).await {
         Ok(instruction) => instruction.map(|instruction| match instruction {
             Instruction::Take => {
@@ -77,8 +79,21 @@ fn unavailable(error: &AgentUpdateError) -> Failure {
     Failure::new(ErrorCode::Unavailable, error.to_string())
 }
 
+/// A server that took the release, as the API says it.
+pub(super) fn took(server: &ServerId, t: &Taken) -> TookView {
+    TookView {
+        server: server.to_string(),
+        team: Some(t.team.to_string()),
+        previous: t.previous.clone(),
+        at: t.at,
+        health: t.health.map(|h| Health::as_str(h).to_owned()),
+        detail: t.detail.clone(),
+    }
+}
+
 fn view(overview: RolloutOverview) -> RolloutView {
-    let RolloutOverview { release, rollout, moved, cannot_update, routers_apart } = overview;
+    let RolloutOverview { release, rollout, stopped, waiting, moved, cannot_update, routers_apart } =
+        overview;
     let cannot_update = cannot_update
         .into_iter()
         .map(|r| StuckView { server: r.id.to_string(), team: r.team.to_string(), version: r.agent_version })
@@ -101,31 +116,23 @@ fn view(overview: RolloutOverview) -> RolloutView {
             started_at: None,
             waiting: None,
             moving: moved.len(),
+            held_back: Vec::new(),
             took: Vec::new(),
             cannot_update,
             routers_apart,
         };
         return none;
     };
-    let took = rollout
-        .taken()
-        .iter()
-        .map(|(server, t)| TookView {
-            server: server.to_string(),
-            previous: t.previous.clone(),
-            at: t.at,
-            health: t.health.map(|h| Health::as_str(h).to_owned()),
-            detail: t.detail.clone(),
-        })
-        .collect();
+    let took = rollout.taken().iter().map(|(server, t)| took(server, t)).collect();
     RolloutView {
         release,
         stage: Some(rollout.stage.as_str().to_owned()),
-        halted: rollout.halted,
-        halted_because: rollout.halted_because.clone(),
+        halted: stopped.is_some(),
+        halted_because: stopped,
         started_at: Some(rollout.started_at),
-        waiting: waiting_on(&rollout, &moved),
+        waiting,
         moving: moved.len(),
+        held_back: rollout.held_back().into_iter().map(ToString::to_string).collect(),
         took,
         cannot_update,
         routers_apart,

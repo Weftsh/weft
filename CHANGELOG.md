@@ -450,6 +450,32 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   as it is.
 - `weft webhooks test` sends an event the webhook asked for, where it always sent `deploy.succeeded`.
 
+### Agents and servers
+
+- A server that goes back from an agent release keeps that release from its own team's servers
+  alone: every other team's servers take it as before. The release stops for everyone only when the operator halts it,
+  or when servers of two teams or more, and at least a quarter of the teams that took it, cannot run it; and never once
+  every server has had an hour with it. `weft agents rollout` and the API say which teams it is held back from
+  (`held_back`). A server that calls in and never takes the release holds a stage up for an hour at most.
+- A line with a NUL byte in it, or thousands of long lines at once, no longer stops every log of the server that printed
+  it from being sent. A server sends its logs in smaller parts, remembers each as it is taken, and leaves out a part the
+  control plane refuses, with a line in the project's logs that says so; the server's whole log still has it.
+- What a server says is held to what is kept of it: an id, a reason or a warning past its length is cut, and a list past
+  its length is read as far as it goes. A server's whole log still keeps every line whole.
+- A server whose clock is wrong no longer wipes its project's metrics: what is kept is judged by the control plane's
+  clock. A minute that has not come yet, or is more than a day old, is not kept, and a log line from the future is dated
+  when it arrives. The dashboard's logs page opens whatever time a line has.
+- One of a team's servers can no longer take the place of another by saying it is at the same address: the server that has
+  said the address longest is believed while it calls in, and its connections are told by its own key. A new server given
+  a removed server's address takes its place once the old one has been quiet for a minute (decision 0167).
+- A server cut off while it built, whose deploy another server then finished, no longer replaces that build with its own
+  when it comes back: only the server a build ended under may report its end again.
+- `weft logs` and every other command print what an app or a server said without letting it control your terminal: text,
+  tabs and colours stay, a colour ends with its line, and codes that would move the cursor, clear the screen, change the
+  window's title or set the clipboard are left out, in a file or a pipe too. `--json` still has them, escaped.
+- A control plane that was stopped or cut off while a release was rolling out no longer takes its servers' silence for a
+  bad release: servers that went back because nobody answered them are offered it again, and the rollout goes on.
+
 ## 0.1.9 (2026-12-21)
 
 ### Platform

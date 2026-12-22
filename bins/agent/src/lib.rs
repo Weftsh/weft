@@ -306,22 +306,6 @@ impl Agent {
         }
     }
 
-    /// Sends what the apps printed since the last turn. If the control plane does not take it, it is sent
-    /// again next turn: nothing is lost to an outage.
-    fn ship_logs(&self) {
-        let _shipping = self.shipping.lock().unwrap_or_else(PoisonError::into_inner);
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let collected = self.apps.collect_logs(u64::try_from(now.as_millis()).unwrap_or(u64::MAX));
-        if collected.lines.is_empty() {
-            self.apps.sent(collected);
-            return;
-        }
-        match self.client.logs(&collected.lines) {
-            Ok(()) => self.apps.sent(collected),
-            Err(error) => eprintln!("logs not sent, trying again next turn: {}", error.message),
-        }
-    }
-
     /// The routing table last written, if there is one.
     fn last_routes(&self) -> Option<RoutingTable> {
         let bytes = std::fs::read(self.config.data_dir.join("routes.json")).ok()?;

@@ -33,6 +33,7 @@ pub mod env_store;
 pub mod framework_detector;
 pub mod github_app;
 pub mod github_sign_in;
+mod hostile;
 pub mod hygiene_store;
 pub mod idempotency_store;
 pub mod image_builder;
@@ -88,6 +89,7 @@ pub mod webhook_store;
 
 pub use account_store::github_account;
 pub use deep::deep_tree;
+pub use hostile::{HOSTILE, HOSTILE_KEPT};
 pub use local_ports::{free_port, free_ports};
 pub use run::{all_at_once, block_on};
 pub use temp_dir::TempDir;

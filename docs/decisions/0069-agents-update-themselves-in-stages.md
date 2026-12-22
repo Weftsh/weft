@@ -34,7 +34,8 @@ what halts it all?
 - **Healthy** is the new agent calling in on the new version, which it does once it has started, read its settings
   and reached the control plane. **Unhealthy** is a server that took the release calling in on its old version
   again (it could not fetch or check the release, or the release would not start: below), or not calling in at all
-  for 10 minutes after it took it. One unhealthy server halts the rollout, with what that server said.
+  for 10 minutes after it took it. One unhealthy server halts the rollout for its team, and those of several teams for
+  everyone, with what the first of them said (changed 21 December 2026, below).
 - **Signed by Weft.** A release holds `SHA256SUMS.sig`, an Ed25519 signature over `SHA256SUMS`, made by the release
   workflow with Weft's release key (the repository's `WEFT_RELEASE_SIGNING_KEY` secret; the workflow refuses to
   publish without it). The agent is built with the public half (`WEFT_RELEASE_PUBLIC_KEY` at compile time) and takes a
@@ -54,7 +55,7 @@ what halts it all?
   root, since the folder is that user's and what stands in it is whatever it last put there. No script of Weft's acts
   below `/var/lib/weft` as root but to remove a name that stands straight in it, which `cargo xtask check` holds
   (`xtask/src/security/root_scripts.rs`).)
-- **Going back.** Once a rollout is halted, every server that took it is told to go back, and points `current` at
+- **Going back.** Once a rollout is halted, every server it is halted for that took it is told to go back, and points `current` at
   `previous` and exits. Every server that took a release has the one before it on disk, so every server can go back.
 - **The kill switch** is `weft agents halt` (`agents.halt`): no server takes the release from then on, and those
   that did go back. `weft agents rollout` (`agents.rollout`) says what the current rollout moves to, its stage, and
@@ -66,6 +67,54 @@ what halts it all?
   a halt or an unhealthy report written by another control plane is never lost to a stale advance.
   `specs/tla/AgentUpdate.tla` models two control planes, a server told to take it while its answer is on its way,
   and a server that never calls in again.
+
+## Changed 21 December 2026: a server decides for its own team alone
+
+"One unhealthy server halts the rollout" was written about releases that break, and never about whose word it was. On a
+control plane others sign up to, every team's servers take the same rollout, and what a server says of itself (its
+version, that it can update itself, that it went back) is all the control plane knows. So one server, whosever it was and
+however long after the release, decided for every team: one that died at the wrong moment sent them all back to the
+release before, a security fix undone with it, until the operator named another version.
+
+- **Its own team.** Servers that took the release belong to teams (`Taken.team`). One unhealthy server holds the
+  release back from its own team: that team's servers that took it go back and its others do not take it. Where a
+  control plane has one team that is every server there is, so a self-hosted Weft keeps the rule above whole, and
+  `weft agents rollout` still says it is halted and why.
+- **Everyone.** The rollout halts for every team once servers of at least two teams were unhealthy and those teams are at
+  least a quarter of the teams that took it. While it is held back from a team, the next servers in order take that
+  team's place in the stage, so a release that starts nowhere is tried by one server of a second team, and halts in
+  its canary as before. A quarter, not two teams alone, because across thousands of servers two will die of something
+  else in the minutes a rollout takes.
+- **Finished.** Once every stage is reached and nobody has taken the release for an hour (`QUIET_SECONDS`), the rollout has
+  finished (`Rollout.finished_at`). A server that takes it later, away until then, goes back alone if it fails, whatever
+  its team; only the kill switch halts a finished rollout.
+- **No server is waited for longer than that hour** either: one a stage reaches that calls in and never asks for work, so
+  is never told to take the release, gives its place to whichever server asks next. An agent that says it updates
+  itself and not which version it runs is not moved at all.
+- **The operator's own team's servers go first**, before the order above, when it has any: they are the ones whose word
+  the operator can trust, and the first to meet a bad release should be theirs.
+
+The same day, a control plane's own absence stopped counting against anyone. Stopped or cut off for five minutes during a
+rollout, it came back to servers that had gone back for want of an answer, and after ten to servers it had not heard:
+it read both as a bad release, halted, and sent every server back from one that was good.
+
+- **Silence is counted while there is somebody to call.** Each control plane keeps, for as long as it runs, since when
+  claims have come to it with no gap over a minute (`Listening`): a server's ten minutes to call in start there when that
+  is after it took the release.
+- **A server that went back because no claim was answered** says so (`WentBack.unanswered`). When the control plane was
+  away after that server took the release, it is offered it again, once; the second time it counts, because on a control
+  plane with one server nobody else's calls tell a release that cannot reach it from a control plane that was not there.
+  While other servers' claims were coming, it is a release that cannot call in, and is held back at once as before. An
+  agent from before this says it in words alone and is read as it was.
+- **No stage is passed by whoever calls first** once the control plane is back: for its first ten minutes, every server
+  that called at any time since the rollout started is one the stage waits for.
+
+What is left: a rollout that has not finished still halts on several teams' word, since that is what a release bad for
+everyone looks like, and stays halted until another release is named. `weft agents rollout` shows at once whose word it
+was (`held_back`, and each server's team). `specs/tla/AgentUpdateTeamsMC.tla` holds the rest: `OneTeamDecidesForItself` and
+`FinishedStays`, with the rule before as its must-fail; `AgentUpdateAwayMC.tla` holds `AwayIsNobodysFault` the same way. A server
+that cannot fetch the release because its host is down still counts: it says why in words, and `weft agents rollout`
+shows them.
 
 ## Consequences
 

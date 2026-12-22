@@ -6,23 +6,53 @@ fn server(n: u32) -> ServerId {
     ServerId::parse(&format!("srv_{n}")).unwrap()
 }
 
-/// `count` servers, all running 1.3.0, and the order a rollout to 1.4.0 moves them in.
-fn fleet(rollout: &Rollout, count: u32) -> Vec<ServerId> {
-    let servers: Vec<ServerId> = (0..count).map(server).collect();
-    rollout.moves(servers.iter().map(|s| (s, "1.3.0")))
+fn team(n: u32) -> TeamId {
+    TeamId::parse(&format!("team_{n}")).unwrap()
 }
 
-/// Every server the current stage tells to take the release, recorded as taking it.
-fn take_stage(rollout: &mut Rollout, moved: &[ServerId]) -> Vec<ServerId> {
-    let told: Vec<ServerId> = moved
+/// `count` servers, all running 1.3.0, and the order a rollout to 1.4.0 moves them in, shared out among `teams`.
+fn fleet_of(rollout: &Rollout, count: u32, teams: u32) -> Vec<Moved> {
+    let servers: Vec<(ServerId, TeamId)> = (0..count).map(|n| (server(n), team(n % teams))).collect();
+    rollout.moves(servers.iter().map(|(s, t)| (s, t, "1.3.0")))
+}
+
+/// One team's servers, as a control plane that has one team moves them.
+fn fleet(rollout: &Rollout, count: u32) -> Vec<Moved> {
+    fleet_of(rollout, count, 1)
+}
+
+/// What `m`, running `runs`, is told at `now`.
+fn told(rollout: &Rollout, m: &Moved, runs: &str, moved: &[Moved], now: u64) -> Option<Instruction> {
+    rollout.instruction((&m.server, &m.team), runs, moved, now)
+}
+
+/// Every server the current stage tells to take the release at `now`, recorded as taking it.
+fn take_at(rollout: &mut Rollout, moved: &[Moved], now: u64) -> Vec<Moved> {
+    let told: Vec<Moved> = moved
         .iter()
-        .filter(|s| rollout.instruction(s, "1.3.0", moved) == Some(Instruction::Take))
+        .filter(|m| told(rollout, m, "1.3.0", moved, now) == Some(Instruction::Take))
         .cloned()
         .collect();
-    for s in &told {
-        rollout.took(s, "1.3.0", 100);
+    for m in &told {
+        rollout.took((&m.server, &m.team), "1.3.0", now);
     }
     told
+}
+
+fn take_stage(rollout: &mut Rollout, moved: &[Moved]) -> Vec<Moved> {
+    take_at(rollout, moved, 100)
+}
+
+/// `m` goes back from the release, saying why, and the control plane takes it in.
+fn fails(rollout: &mut Rollout, m: &Moved, moved: &[Moved]) {
+    rollout.heard(&m.server, "1.3.0", Some(("1.4.0", "it did not start")));
+    rollout.settle(moved, 100);
+}
+
+/// `m` calls in on the release, and the control plane takes it in.
+fn runs_it(rollout: &mut Rollout, m: &Moved, moved: &[Moved]) {
+    rollout.heard(&m.server, "1.4.0", None);
+    rollout.settle(moved, 100);
 }
 
 #[test]
@@ -46,37 +76,50 @@ fn reaches_at_least_one_server_in_every_stage_however_few_there_are() {
 fn moves_the_servers_on_another_version_and_leaves_those_installed_on_it() {
     let rollout = Rollout::new("1.4.0", 0);
     let (old, fresh) = (server(1), server(2));
-    let moved = rollout.moves([(&old, "1.3.0"), (&fresh, "1.4.0")]);
-    assert_eq!(moved, vec![old.clone()]);
-    assert_eq!(rollout.instruction(&fresh, "1.4.0", &moved), None);
-    assert_eq!(rollout.instruction(&old, "1.3.0", &moved), Some(Instruction::Take), "the canary, alone");
+    let ours = team(0);
+    let moved = rollout.moves([(&old, &ours, "1.3.0"), (&fresh, &ours, "1.4.0")]);
+    assert_eq!(moved, vec![Moved { server: old.clone(), team: ours.clone() }]);
+    assert_eq!(rollout.instruction((&fresh, &ours), "1.4.0", &moved, 0), None);
+    let told = rollout.instruction((&old, &ours), "1.3.0", &moved, 0);
+    assert_eq!(told, Some(Instruction::Take), "the canary, alone");
+}
+
+#[test]
+fn reaches_the_operators_own_servers_before_any_other_teams() {
+    let rollout = Rollout::new("1.4.0", 0);
+    let ids: Vec<ServerId> = (0..40).map(server).collect();
+    let (theirs, ours) = (team(1), TeamId::first());
+    let of = |s: &ServerId| if *s == ids[7] || *s == ids[9] { &ours } else { &theirs };
+    let moved = rollout.moves(ids.iter().map(|s| (s, of(s), "1.3.0")));
+    let first: BTreeSet<&ServerId> = moved.iter().take(2).map(|m| &m.server).collect();
+    assert_eq!(first, BTreeSet::from([&ids[7], &ids[9]]));
 }
 
 #[test]
 fn advances_a_stage_only_when_every_server_it_reaches_runs_it() {
     let mut rollout = Rollout::new("1.4.0", 0);
-    assert_eq!(rollout.advance(&[]), Err(RolloutError::Waiting { waiting: 0 }), "nobody to move");
+    assert_eq!(rollout.advance(&[], 0), Err(RolloutError::Waiting { waiting: 0 }), "nobody to move");
     let moved = fleet(&rollout, 250);
-    assert_eq!(rollout.advance(&moved), Err(RolloutError::Waiting { waiting: 3 }), "nobody has it yet");
+    assert_eq!(rollout.advance(&moved, 100), Err(RolloutError::Waiting { waiting: 3 }), "nobody has it yet");
     let canary = take_stage(&mut rollout, &moved);
     assert_eq!(canary.len(), 3);
-    rollout.heard(&canary[0], "1.4.0", None);
-    rollout.heard(&canary[1], "1.4.0", None);
-    assert_eq!(rollout.advance(&moved), Err(RolloutError::Waiting { waiting: 1 }));
-    rollout.heard(&canary[2], "1.4.0", None);
-    assert_eq!(rollout.advance(&moved), Ok(Stage::Early));
+    rollout.heard(&canary[0].server, "1.4.0", None);
+    rollout.heard(&canary[1].server, "1.4.0", None);
+    assert_eq!(rollout.advance(&moved, 100), Err(RolloutError::Waiting { waiting: 1 }));
+    rollout.heard(&canary[2].server, "1.4.0", None);
+    assert_eq!(rollout.advance(&moved, 100), Ok(Stage::Early));
     assert_eq!(
-        rollout.advance(&moved),
+        rollout.advance(&moved, 100),
         Err(RolloutError::Waiting { waiting: 22 }),
         "early is not passed before the servers it reaches take the release"
     );
     let early = take_stage(&mut rollout, &moved);
     assert_eq!(early.len(), 22, "early reaches 25 of 250, three of them already moved");
     for s in &early {
-        rollout.heard(s, "1.4.0", None);
+        rollout.heard(&s.server, "1.4.0", None);
     }
-    assert_eq!(rollout.advance(&moved), Ok(Stage::All));
-    assert_eq!(rollout.advance(&moved), Err(RolloutError::Complete));
+    assert_eq!(rollout.advance(&moved, 100), Ok(Stage::All));
+    assert_eq!(rollout.advance(&moved, 100), Err(RolloutError::Complete));
 }
 
 #[test]
@@ -84,37 +127,39 @@ fn gives_the_answer_again_to_a_server_that_took_it_and_still_runs_the_old_versio
     let mut rollout = Rollout::new("1.4.0", 0);
     let moved = fleet(&rollout, 4);
     let canary = take_stage(&mut rollout, &moved);
-    rollout.heard(&canary[0], "1.3.0", None);
+    rollout.heard(&canary[0].server, "1.3.0", None);
     assert_eq!(
-        rollout.instruction(&canary[0], "1.3.0", &moved),
+        told(&rollout, &canary[0], "1.3.0", &moved, 100),
         Some(Instruction::Take),
         "its answer was lost"
     );
-    assert_eq!(rollout.advance(&moved), Err(RolloutError::Waiting { waiting: 1 }));
+    assert_eq!(rollout.advance(&moved, 100), Err(RolloutError::Waiting { waiting: 1 }));
 }
 
 #[test]
-fn halts_when_a_server_goes_back_from_the_release_and_sends_the_others_back() {
+fn one_unhealthy_server_stops_the_release_for_its_whole_team_and_sends_the_others_back() {
     let mut rollout = Rollout::new("1.4.0", 0);
     let moved = fleet(&rollout, 250);
     let canary = take_stage(&mut rollout, &moved);
-    rollout.heard(&canary[0], "1.4.0", None);
-    rollout.heard(&canary[1], "1.3.0", Some(("1.4.0", "it did not start three times")));
-    assert_eq!(rollout.advance(&moved), Err(RolloutError::Halted));
+    runs_it(&mut rollout, &canary[0], &moved);
+    assert_eq!(rollout.stopped(&moved), None);
+    rollout.heard(&canary[1].server, "1.3.0", Some(("1.4.0", "it did not start three times")));
+    rollout.settle(&moved, 100);
+    assert_eq!(rollout.stage, Stage::Canary);
     assert_eq!(
-        rollout.halted_because.as_deref(),
-        Some(format!("{} did not run 1.4.0: it did not start three times", canary[1]).as_str()),
-        "the halt names the server"
+        rollout.stopped(&moved).as_deref(),
+        Some(format!("{} did not run 1.4.0: it did not start three times", canary[1].server).as_str()),
+        "why it stopped names the server"
     );
-    let detail = rollout.taken()[&canary[1]].detail.clone();
+    let detail = rollout.taken()[&canary[1].server].detail.clone();
     assert_eq!(
         detail.as_deref(),
         Some("did not run 1.4.0: it did not start three times"),
         "its own row does not"
     );
-    assert_eq!(rollout.instruction(&canary[0], "1.4.0", &moved), Some(Instruction::GoBack));
-    assert_eq!(rollout.instruction(&canary[2], "1.3.0", &moved), None, "it never ran it");
-    assert_eq!(rollout.instruction(&moved[100], "1.3.0", &moved), None, "a halted release reaches nobody");
+    assert_eq!(told(&rollout, &canary[0], "1.4.0", &moved, 100), Some(Instruction::GoBack));
+    assert_eq!(told(&rollout, &canary[2], "1.3.0", &moved, 100), None, "it never ran it");
+    assert_eq!(told(&rollout, &moved[100], "1.3.0", &moved, 100), None, "a stopped release reaches nobody");
 }
 
 #[test]
@@ -122,15 +167,132 @@ fn counts_a_server_silent_for_ten_minutes_after_taking_it_as_unhealthy() {
     let mut rollout = Rollout::new("1.4.0", 0);
     let moved = fleet(&rollout, 4);
     let canary = take_stage(&mut rollout, &moved);
-    rollout.overdue(100 + TAKE_WITHIN_SECONDS - 1);
-    assert!(!rollout.halted);
-    rollout.overdue(100 + TAKE_WITHIN_SECONDS);
-    assert!(rollout.halted);
-    assert_eq!(rollout.taken()[&canary[0]].health, Some(Health::Unhealthy));
-    let detail = rollout.taken()[&canary[0]].detail.clone();
+    rollout.overdue(100 + TAKE_WITHIN_SECONDS - 1, 0);
+    assert_eq!(rollout.stopped(&moved), None);
+    rollout.overdue(100 + TAKE_WITHIN_SECONDS, 0);
+    let why = rollout.stopped(&moved).unwrap_or_default();
+    assert!(why.starts_with(&format!("{} took 1.4.0", canary[0].server)), "{why}");
+    assert_eq!(rollout.taken()[&canary[0].server].health, Some(Health::Unhealthy));
+    let detail = rollout.taken()[&canary[0].server].detail.clone();
     assert_eq!(detail.as_deref(), Some("took 1.4.0 and has not called in on it within ten minutes"));
-    let why = rollout.halted_because.clone().unwrap_or_default();
-    assert!(why.starts_with(&format!("{} took 1.4.0", canary[0])), "{why}");
+}
+
+/// The attack: a server of one team takes the release in a rollout every other team's servers have taken, then says it
+/// went back from it.
+#[test]
+fn one_teams_server_never_sends_another_teams_servers_back() {
+    let mut rollout = Rollout::new("1.4.0", 0);
+    let moved = fleet_of(&rollout, 40, 10);
+    while rollout.taken().len() < 40 {
+        for m in take_stage(&mut rollout, &moved) {
+            runs_it(&mut rollout, &m, &moved);
+        }
+    }
+    assert_eq!(rollout.stage, Stage::All);
+    let theirs = Moved { server: server(900), team: team(3) };
+    assert_eq!(
+        told(&rollout, &theirs, "0.0.1", &[], 100),
+        Some(Instruction::Take),
+        "it reaches everyone now"
+    );
+    rollout.took((&theirs.server, &theirs.team), "0.0.1", 100);
+    fails(&mut rollout, &theirs, &moved);
+    assert!(!rollout.halted);
+    assert_eq!(rollout.held_back(), BTreeSet::from([&theirs.team]));
+    for m in &moved {
+        let back = (m.team == theirs.team).then_some(Instruction::GoBack);
+        assert_eq!(told(&rollout, m, "1.4.0", &[], 100), back, "{} of {}", m.server, m.team);
+    }
+}
+
+#[test]
+fn a_canary_that_fails_gives_its_place_to_another_teams_server_and_a_second_team_halts_it() {
+    let mut rollout = Rollout::new("1.4.0", 0);
+    let moved = fleet_of(&rollout, 20, 4);
+    let first = take_stage(&mut rollout, &moved);
+    assert_eq!(first.len(), 1);
+    fails(&mut rollout, &first[0], &moved);
+    assert_eq!((rollout.stopped(&moved), rollout.stage), (None, Stage::Canary));
+    let second = take_stage(&mut rollout, &moved);
+    assert_eq!(second.len(), 1, "one more, of another team");
+    assert_ne!(second[0].team, first[0].team);
+    fails(&mut rollout, &second[0], &moved);
+    assert!(rollout.halted, "two teams say so");
+    assert_eq!(rollout.stage, Stage::Canary);
+    assert!(take_stage(&mut rollout, &moved).is_empty(), "nobody else tries it");
+}
+
+#[test]
+fn halts_for_everyone_only_when_a_quarter_of_the_teams_that_took_it_were_unhealthy() {
+    let mut rollout = Rollout::new("1.4.0", 0);
+    let moved = fleet_of(&rollout, 12, 12);
+    while rollout.stage != Stage::All {
+        for m in take_stage(&mut rollout, &moved) {
+            runs_it(&mut rollout, &m, &moved);
+        }
+    }
+    let rest = take_stage(&mut rollout, &moved);
+    assert_eq!(rollout.taken().len(), 12);
+    fails(&mut rollout, &rest[0], &moved);
+    fails(&mut rollout, &rest[1], &moved);
+    assert!(!rollout.halted, "two of twelve teams");
+    let well = rest[3].clone();
+    runs_it(&mut rollout, &well, &moved);
+    assert_eq!(told(&rollout, &well, "1.4.0", &[], 100), None);
+    fails(&mut rollout, &rest[2], &moved);
+    assert!(rollout.halted, "three of twelve");
+    assert_eq!(told(&rollout, &well, "1.4.0", &[], 100), Some(Instruction::GoBack));
+}
+
+/// A server away while the rest moved comes back an hour later, takes the release and dies.
+#[test]
+fn a_server_that_fails_once_the_rollout_has_finished_fails_alone() {
+    let mut rollout = Rollout::new("1.4.0", 0);
+    let moved = fleet(&rollout, 3);
+    while rollout.taken().len() < 3 {
+        for m in take_stage(&mut rollout, &moved) {
+            runs_it(&mut rollout, &m, &moved);
+        }
+    }
+    let late = Moved { server: server(900), team: team(0) };
+    let now = 100 + QUIET_SECONDS;
+    assert_eq!(told(&rollout, &late, "1.2.0", &[], now), Some(Instruction::Take));
+    // Recorded by a control plane whose clock is behind the one that finished it.
+    rollout.took((&late.server, &late.team), "1.2.0", now);
+    rollout.took((&server(901), &team(0)), "1.2.0", now - 50);
+    rollout.heard(&late.server, "1.2.0", Some(("1.4.0", "it did not start")));
+    rollout.overdue(now + TAKE_WITHIN_SECONDS, 0);
+    rollout.settle(&[], now + TAKE_WITHIN_SECONDS);
+    assert_eq!((rollout.finished_at, rollout.stopped(&moved)), (Some(now), None));
+    assert!(moved.iter().all(|m| told(&rollout, m, "1.4.0", &[], now).is_none()), "nobody else goes back");
+    rollout.kill();
+    assert!(moved.iter().all(|m| told(&rollout, m, "1.4.0", &[], now) == Some(Instruction::GoBack)));
+}
+
+/// The attack: the server the canary reaches first keeps calling in and never asks for work, so never takes it.
+#[test]
+fn a_server_that_never_takes_it_holds_a_stage_an_hour_at_most() {
+    let mut rollout = Rollout::new("1.4.0", 0);
+    let moved = fleet_of(&rollout, 20, 4);
+    let (idle, rest) = moved.split_first().unwrap();
+    let take = |rollout: &mut Rollout, now: u64| -> Option<Moved> {
+        let next = rest.iter().find(|m| told(rollout, m, "1.3.0", &moved, now) == Some(Instruction::Take))?;
+        rollout.took((&next.server, &next.team), "1.3.0", now);
+        rollout.heard(&next.server, "1.4.0", None);
+        rollout.settle(&moved, now);
+        Some(next.clone())
+    };
+    assert_eq!(take(&mut rollout, QUIET_SECONDS - 1), None, "it waits for {}", idle.server);
+    let first = take(&mut rollout, QUIET_SECONDS).expect("another stands in");
+    assert!(first.team != idle.team || first.server != idle.server);
+    rollout.settle(&moved, 2 * QUIET_SECONDS);
+    assert_eq!(rollout.stage, Stage::Early, "as many run it as the canary is");
+    while rollout.stage != Stage::All {
+        let last = rollout.taken().values().map(|t| t.at).max().unwrap_or_default();
+        assert!(take(&mut rollout, last + QUIET_SECONDS).is_some());
+        rollout.settle(&moved, last + 2 * QUIET_SECONDS);
+        assert!(last < 4 * QUIET_SECONDS, "an hour a server it reaches, at most");
+    }
 }
 
 #[test]
@@ -138,31 +300,87 @@ fn stops_everything_with_the_kill_switch() {
     let mut rollout = Rollout::new("1.4.0", 0);
     let moved = fleet(&rollout, 4);
     let canary = take_stage(&mut rollout, &moved);
-    rollout.heard(&canary[0], "1.4.0", None);
+    rollout.heard(&canary[0].server, "1.4.0", None);
     rollout.kill();
-    assert_eq!(rollout.advance(&moved), Err(RolloutError::Halted));
+    assert_eq!(rollout.advance(&moved, 100), Err(RolloutError::Halted));
     assert_eq!(rollout.halted_because.as_deref(), Some("halted with `weft agents halt`"));
-    assert_eq!(rollout.instruction(&canary[0], "1.4.0", &moved), Some(Instruction::GoBack));
-    assert_eq!(rollout.instruction(&canary[0], "1.3.0", &moved), None, "back already");
+    assert_eq!(told(&rollout, &canary[0], "1.4.0", &moved, 100), Some(Instruction::GoBack));
+    assert_eq!(told(&rollout, &canary[0], "1.3.0", &moved, 100), None, "back already");
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
     /// A release every server goes back from never gets past the canary stage, whatever the order of claims,
-    /// silences and attempts to advance.
+    /// silences and attempts to advance, and however many teams they are; and only two servers ever try it.
     #[test]
-    fn a_bad_release_never_passes_its_canary_stage(steps in prop::collection::vec((0u32..40, 0u8..3, 0u64..2_000), 0..200)) {
+    fn a_bad_release_never_passes_its_canary_stage(
+        teams in 1u32..6,
+        steps in prop::collection::vec((0u32..40, 0u8..3, 0u64..2_000), 0..200),
+    ) {
         let mut rollout = Rollout::new("bad", 0);
-        let servers: Vec<ServerId> = (0..40).map(server).collect();
-        let moved = rollout.moves(servers.iter().map(|s| (s, "good")));
+        let moved = fleet_of(&rollout, 40, teams);
         for (n, action, now) in steps {
-            let s = server(n);
+            let m = Moved { server: server(n), team: team(n % teams) };
             match action {
-                0 if rollout.instruction(&s, "good", &moved) == Some(Instruction::Take) => rollout.took(&s, "good", now),
-                1 => rollout.heard(&s, "good", Some(("bad", "it did not start"))),
-                _ => { rollout.overdue(now); let _ = rollout.advance(&moved); }
+                0 if told(&rollout, &m, "1.3.0", &moved, now) == Some(Instruction::Take) => {
+                    rollout.took((&m.server, &m.team), "1.3.0", now);
+                }
+                1 => rollout.heard(&m.server, "1.3.0", Some(("bad", "it did not start"))),
+                _ => rollout.overdue(now, 0),
             }
+            rollout.settle(&moved, now);
             prop_assert_eq!(rollout.stage, Stage::Canary);
+            prop_assert!(rollout.taken().len() <= 2, "{} servers tried it", rollout.taken().len());
         }
+    }
+
+    /// Whatever one team's servers say and do, in any order and at any time, no other team's server that runs the
+    /// release is told to go back, and every one of theirs gets it.
+    #[test]
+    fn one_teams_servers_never_decide_for_anothers(
+        steps in prop::collection::vec((0u32..4, 0u8..5, 0u64..900), 0..60),
+    ) {
+        let mut rollout = Rollout::new("1.4.0", 0);
+        let moved = fleet_of(&rollout, 12, 3);
+        let hostile = team(0);
+        let others: Vec<&Moved> = moved.iter().filter(|m| m.team != hostile).collect();
+        // Every other server asks for work, runs the release once it took it, and says so.
+        let others_ask = |rollout: &mut Rollout, now: u64| {
+            for m in &others {
+                let runs = if rollout.taken().contains_key(&m.server) { "1.4.0" } else { "1.3.0" };
+                assert_ne!(told(rollout, m, runs, &moved, now), Some(Instruction::GoBack), "{}", m.server);
+                if told(rollout, m, runs, &moved, now) == Some(Instruction::Take) {
+                    rollout.took((&m.server, &m.team), runs, now);
+                    rollout.heard(&m.server, "1.4.0", None);
+                    rollout.settle(&moved, now);
+                }
+            }
+        };
+        let mut now = 0;
+        for (n, action, later) in steps {
+            now += later;
+            let s = server(n * 3);
+            match action {
+                0 | 1 if rollout.instruction((&s, &hostile), "0.0.1", &moved, now) == Some(Instruction::Take) => {
+                    rollout.took((&s, &hostile), "0.0.1", now);
+                }
+                2 => rollout.heard(&s, "0.0.1", Some(("1.4.0", "no"))),
+                3 => rollout.heard(&s, "1.4.0", None),
+                _ => others_ask(&mut rollout, now),
+            }
+            rollout.overdue(now, 0);
+            rollout.settle(&moved, now);
+            prop_assert!(!rollout.halted);
+        }
+        // The hostile servers go on calling in and never take it: a stage waits an hour for them at most.
+        for _ in 0..30 {
+            now += 900;
+            rollout.overdue(now, 0);
+            rollout.settle(&moved, now);
+            others_ask(&mut rollout, now);
+        }
+        prop_assert!(others.iter().all(|m| rollout.taken().contains_key(&m.server)), "{:?}", rollout.stage);
     }
 }
 

@@ -334,6 +334,35 @@ pub async fn counts_against_a_project_only_the_work_asked_for_in_it(queue: &impl
     assert_eq!(other.id.as_str(), "job_other", "another project's room is its own");
 }
 
+/// A build's last lines are why it failed.
+pub async fn takes_text_whatever_a_program_put_in_it(queue: &impl JobQueue) {
+    queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    let held = queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap().unwrap();
+    queue.finish(&held.id, &server("s1"), at(1), Err(crate::HOSTILE.to_owned())).await.unwrap();
+    let kept = queue.get(&held.id).await.unwrap().unwrap().lease.state;
+    assert_eq!(kept, JobState::Failed { reason: crate::HOSTILE_KEPT.to_owned() });
+}
+
+pub async fn tells_only_the_server_that_finished_a_job_that_it_is_finished(queue: &impl JobQueue) {
+    let refused = async |id: &JobId, by: &str| {
+        let retried = queue.finish(id, &server(by), at(70), Ok(())).await;
+        matches!(retried, Err(JobQueueError::Lease(LeaseError::NotHolder)))
+    };
+    let first = queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap().id;
+    queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap().unwrap();
+    queue.claim(&server("s2"), at(31), LEASE, &any).await.unwrap().unwrap();
+    queue.finish(&first, &server("s2"), at(40), Ok(())).await.unwrap();
+    assert!(refused(&first, "s1").await, "it once held the job, and another finished it");
+    let again = queue.finish(&first, &server("s2"), at(70), Ok(())).await;
+    assert_eq!(again, Err(JobQueueError::Lease(LeaseError::Finished)), "a retry");
+    let second = queue.enqueue(run_job("run_1", "true", 2)).await.unwrap().id;
+    queue.claim(&server("s2"), at(0), LEASE, &any).await.unwrap().unwrap();
+    queue.expire(at(31)).await.unwrap();
+    assert!(refused(&second, "s1").await);
+    let late = queue.finish(&second, &server("s2"), at(70), Ok(())).await;
+    assert_eq!(late, Err(JobQueueError::Lease(LeaseError::Finished)), "it ended under this server's lease");
+}
+
 #[macro_export]
 macro_rules! job_queue_contract {
     (async $make:expr, $run:path) => {
@@ -341,13 +370,13 @@ macro_rules! job_queue_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(job_queue; async $make, $run; keeps_everything_a_job_asks_for,
-                enqueues_the_same_work_once,
+                takes_text_whatever_a_program_put_in_it, enqueues_the_same_work_once,
                 keeps_a_rebuild_apart_from_the_deploys_build,
                 queues_a_prebuild_beside_its_deploys_build_once,
                 queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
-                renews_only_for_the_holder,
+                renews_only_for_the_holder, tells_only_the_server_that_finished_a_job_that_it_is_finished,
                 fails_jobs_whose_last_attempt_ran_out,
                 holds_a_builds_end_until_it_is_told,
                 hands_out_a_failed_builds_end_until_it_is_told,
@@ -364,13 +393,13 @@ macro_rules! job_queue_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(job_queue; sync $make; keeps_everything_a_job_asks_for,
-                enqueues_the_same_work_once,
+                takes_text_whatever_a_program_put_in_it, enqueues_the_same_work_once,
                 keeps_a_rebuild_apart_from_the_deploys_build,
                 queues_a_prebuild_beside_its_deploys_build_once,
                 queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
-                renews_only_for_the_holder,
+                renews_only_for_the_holder, tells_only_the_server_that_finished_a_job_that_it_is_finished,
                 fails_jobs_whose_last_attempt_ran_out,
                 holds_a_builds_end_until_it_is_told,
                 hands_out_a_failed_builds_end_until_it_is_told,

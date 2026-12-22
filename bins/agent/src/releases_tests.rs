@@ -214,3 +214,15 @@ fn keeps_only_the_release_it_runs_and_the_one_before() {
         "1.3.0 and the unfinished take are gone"
     );
 }
+
+#[test]
+fn says_when_it_went_back_because_no_claim_was_answered() {
+    let server = server();
+    server.publish("1.4.0");
+    let releases = server.releases();
+    for (why, unanswered) in [("it did not start", false), (crate::moving::UNANSWERED, true)] {
+        releases.take("1.4.0", &server.url()).unwrap();
+        releases.go_back(Some(("1.4.0", why))).unwrap();
+        assert_eq!(releases.went_back().map(|said| said.unanswered), Some(unanswered), "{why}");
+    }
+}

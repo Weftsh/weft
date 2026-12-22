@@ -45,3 +45,35 @@ async fn what_an_agent_asks_every_few_seconds_reads_no_other_teams_rows() {
     assert_eq!([plane.table("srv_1").await, plane.table("srv_2").await], before);
     assert_eq!(plane.whole_reads(), read, "a routing table read every team's");
 }
+
+/// srv_1 forwards shop's visitors to srv_2, which believes who they are. srv_3, taken over, calls in after srv_1 and
+/// says it is where srv_1 is: srv_2 was then told srv_3's key for that address, refused srv_1 and took srv_3's word.
+#[tokio::test]
+async fn a_server_that_says_it_is_where_another_is_changes_nothing_of_who_a_third_believes() {
+    let plane = plane().await;
+    let id = plane.drain().await;
+    for (server, reached) in [("srv_2", "staged"), ("srv_1", "stopped")] {
+        plane.says(server, &id, reached).await;
+    }
+    let key = |half: &str| format!("ed25519:{}", half.repeat(32));
+    let calls_in = async |server: &str, address: &str, key: String| {
+        plane.clock.advance(Duration::from_secs(1));
+        let hello = json!({"server": server, "address": address, "router_key": key});
+        agent(&plane.app, "/v1/agent/claim", hello).await;
+    };
+    let told = async || {
+        let path = "/v1/agent/routes?server=srv_2";
+        let (_, table) = call(&plane.app, Method::GET, path, None, Some(AGENT_TOKEN)).await;
+        ["routers", "forwarders", "forwarding"].map(|part| table[part].clone())
+    };
+    calls_in("srv_3", "203.0.113.9", key("c3")).await;
+    calls_in("srv_1", "203.0.113.1", key("a1")).await;
+    let before = told().await;
+    let srv_1 = json!([{"id": "srv_1", "address": "203.0.113.1", "router_key": key("a1")}]);
+    assert_eq!((&before[0], &before[1]), (&srv_1, &json!(["203.0.113.1"])));
+    for (address, half) in [("203.0.113.1", "c3"), ("::ffff:203.0.113.1", "c3"), ("203.0.113.9", "a1")] {
+        calls_in("srv_3", address, key(half)).await;
+        assert_eq!(told().await, before, "{address} with {half}");
+    }
+    assert_eq!(before[2], srv_1, "who forwards to it, by its id and key");
+}

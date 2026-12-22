@@ -4,6 +4,7 @@
 use crate::hostname::{OurDomains, PreviewLabel, ProductionLabel};
 use crate::ids::{ProjectId, TeamId};
 use crate::names::ProjectSlug;
+use crate::text::without_nul;
 use crate::time::Timestamp;
 
 /// The longest address a report takes.
@@ -222,6 +223,9 @@ impl Report {
     /// Keeps what a report counted on this one said, unless the first said the same: once however often it is said,
     /// and the latest [`LATEST_KEPT`] alone.
     pub fn keep(&mut self, said: Said) {
+        // As a store holds them, and as the first's are read back.
+        let said =
+            Said { details: without_nul(said.details), contact: said.contact.map(without_nul), ..said };
         let same = |url: &str, details: &str, contact: Option<&str>| {
             url == said.url && details == said.details && contact == said.contact.as_deref()
         };

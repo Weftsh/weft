@@ -37,7 +37,7 @@ fn router_sends_to(data: &TempDir, routed: &[&str]) {
 
 fn said(agent: &crate::Agent) -> Vec<(String, MoveReached)> {
     let table = agent.last_routes().unwrap();
-    moves::reports(&table, &*agent.apps).into_iter().map(|r| (r.id, r.reached)).collect()
+    moves::reports(&table, &*agent.apps).into_iter().map(|r| (r.id.into(), r.reached)).collect()
 }
 
 fn worker_runs(runtime: &MemoryRuntime) -> bool {

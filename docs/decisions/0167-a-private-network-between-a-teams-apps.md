@@ -75,7 +75,13 @@ for previews what Vercel does, and at worst let no two apps talk unless they are
   router's key, under its own, believed for five minutes either way of that router's clock; a header from an edge server
   the table lists a key for is closed unless it carries that. A server whose agent has reported no key yet (one from
   before keys) is believed by its address, as before, until it does; and a loopback or empty address another server
-  names is that server's own, so nothing from another server passes for this one's own requests.
+  names is that server's own, so nothing from another server passes for this one's own requests. (Changed 21 December
+  2026: a server says its address and its router's key itself, and the table named whichever server had last called from
+  an address, so one could stand in for another there. The control plane keeps since when each
+  server has said its address and its key (`weft_domain::held`), and names the one that has said it longest among those
+  still calling; another takes its place once it is offline or removed, as when a cloud gives a destroyed server's
+  address to the next. And the table names who forwards here by id and key (`forwarding`), beside the addresses that a
+  router from before it reads: a router believes a visitor only from those.)
 - **`relatedProjects` in `vercel.json` works**: each entry names a project of the team (by Weft's id, its name, or the
   Vercel id it was imported from), and builds and apps get `VERCEL_RELATED_PROJECTS` as Vercel fills it, with Weft's
   names: production's, and the same branch's preview only where one is ready, so Vercel's helper falls back to the

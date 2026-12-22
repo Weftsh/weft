@@ -34,12 +34,28 @@ struct Building {
 pub(crate) struct BuildLines {
     pub(crate) lines: Vec<AgentLogLine>,
     pub(crate) reached: BTreeMap<String, u64>,
+    /// How far each build's log reaches once this many of the lines have been sent, in that order.
+    pub(crate) ends: Vec<(usize, String, u64)>,
     pub(crate) done: Vec<String>,
 }
 
 /// What a build's log goes by in what the agent has sent: never a process's id, which has no `:`.
 pub(crate) fn key(project: &str, revision: &str) -> String {
     format!("build:{project}.{revision}")
+}
+
+/// Where each of `text`'s lines ends in the file it was read from byte `from` of, given where the read ended. Nothing
+/// where its bytes were not all text, whose places in the file are then not known: how far such a read reached is known
+/// at its end alone.
+pub(crate) fn line_ends(text: &str, from: u64, next: u64) -> Option<impl Iterator<Item = u64> + '_> {
+    // A file shorter than `from` was started again, and read from its start.
+    let start = if next < from { 0 } else { from };
+    (next.checked_sub(start) == Some(text.len() as u64)).then(|| {
+        text.split_inclusive('\n').scan(start, |at, line| {
+            *at += line.len() as u64;
+            Some(*at)
+        })
+    })
 }
 
 impl BuildLogs {
@@ -120,8 +136,9 @@ impl BuildLogs {
     pub(crate) fn collect(&self, sent: &BTreeMap<String, u64>, now_ms: u64) -> BuildLines {
         let mut collected = BuildLines::default();
         for (key, building) in self.lock().iter() {
-            let (text, next) =
-                weft_adapter_process::read_whole_lines(&building.path, sent.get(key).copied().unwrap_or(0));
+            let from = sent.get(key).copied().unwrap_or(0);
+            let (text, next) = weft_adapter_process::read_whole_lines(&building.path, from);
+            let mut ends = line_ends(&text, from, next);
             for line in text.lines() {
                 collected.lines.push(AgentLogLine {
                     project: building.project.clone(),
@@ -130,7 +147,11 @@ impl BuildLogs {
                     at: now_ms,
                     text: redact(line, secrets(&building.env)),
                 });
+                if let Some(end) = ends.as_mut().and_then(Iterator::next) {
+                    collected.ends.push((collected.lines.len(), key.clone(), end));
+                }
             }
+            collected.ends.push((collected.lines.len(), key.clone(), next));
             let end = std::fs::metadata(&building.path).map_or(0, |m| m.len());
             if building.finished && next >= end {
                 collected.done.push(key.clone());

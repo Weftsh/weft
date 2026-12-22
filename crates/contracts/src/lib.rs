@@ -17,6 +17,7 @@ pub mod app_key;
 pub mod app_states;
 pub mod billing;
 mod blobs;
+pub mod bounded;
 pub mod bypass;
 pub mod caller;
 pub mod catalog;
@@ -114,7 +115,7 @@ pub use agent::{
 };
 pub use agent_calls::{
     CALLERS_FILE, CALLERS_HELD_FILE, CallNetwork, CallProject, CallServer, CallerPort, CallerPorts, Calls,
-    InternalApp, ROUTER_KEY_FILE,
+    ForwardingServer, InternalApp, ROUTER_KEY_FILE,
 };
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
@@ -130,6 +131,7 @@ pub use billing::{BillingView, CheckoutLink, PortalLink};
 pub use blobs::{
     BlobList, BlobListQuery, BlobPathQuery, BlobRemoved, BlobUrlQuery, BlobView, SignedBlob, UploadBlob,
 };
+pub use bounded::{Batch, First, LONGEST_LINE, List, MOST_AT_ONCE, Text};
 pub use bypass::{
     BYPASS_COOKIE, BYPASS_HEADER, BypassCreated, BypassDigest, BypassList, BypassRevoked, BypassView,
     CreateBypass, SET_BYPASS_COOKIE_HEADER,
@@ -170,7 +172,7 @@ pub use identity::{
 };
 pub use import::{ImportReport, ImportVercel};
 pub use jobs::{EnqueueJob, JobList, JobView, LastDeliveryView};
-pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineView, LogView};
+pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineView, LogView, SentLine};
 pub use marketplace::{
     DeleteMarketplaceService, LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView,
     MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,

@@ -3,8 +3,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use weft_domain::{
-    AgentReport, BucketAway, ConnectionKey, EnvTarget, Move, MoveId, Placement, ProjectId, ServerConnection,
-    ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
+    AgentReport, BucketAway, ConnectionKey, EnvTarget, Held, Move, MoveId, Placement, ProjectId,
+    ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp, without_nul,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -54,12 +54,13 @@ impl ServerStore for MemoryServers {
         if &record.team != team {
             return Ok(false);
         }
-        record.agent_version.clone_from(&report.agent_version);
+        record.held = Held::after(record, report.address, report.router_key.as_ref(), now);
+        record.agent_version = without_nul(report.agent_version.as_str());
         record.last_seen = now;
         record.memory_mb = report.memory_mb;
         record.cpus = report.cpus;
         record.router_key.clone_from(&report.router_key);
-        record.router_version.clone_from(&report.router_version);
+        record.router_version = report.router_version.clone().map(without_nul);
         record.address = report.address;
         record.updates_itself = report.updates_itself;
         record.router_down = report.router_down;
@@ -68,7 +69,8 @@ impl ServerStore for MemoryServers {
         record.plain_processes = report.plain_processes;
         record.takes_spreads = report.takes_spreads;
         let since = record.bucket_away.as_ref().map_or(now, |away| away.since);
-        record.bucket_away = report.bucket_away.clone().map(|why| BucketAway { since, why });
+        record.bucket_away =
+            report.bucket_away.clone().map(|why| BucketAway { since, why: without_nul(why) });
         Ok(true)
     }
 
@@ -232,6 +234,7 @@ impl ServerStore for MemoryServers {
             plain_processes: false,
             takes_spreads: false,
             router_key: None,
+            held: Held::default(),
             offline_since: None,
             bucket_away: None,
             router_version: None,

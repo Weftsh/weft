@@ -5,7 +5,7 @@
 
 use weft_domain::{
     EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerId, SpreadPhase,
-    TeamId, Timestamp,
+    TeamId, Timestamp, without_nul,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
@@ -292,7 +292,7 @@ impl MoveStore for PgStores {
             tx.rollback().await.map_err(unavailable)?;
             return Ok(false);
         }
-        let why = if event == MoveEvent::Cancel { why } else { moving.why.as_deref() };
+        let why = if event == MoveEvent::Cancel { why } else { moving.why.as_deref() }.map(without_nul);
         sqlx::query("UPDATE moves SET phase = $2, changed_at = $3, why = $4 WHERE id = $1")
             .bind(id.as_str())
             .bind(next.as_str())

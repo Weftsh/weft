@@ -53,6 +53,14 @@ const BY_KEY: &[(&str, &str, &str)] = &[
 /// The statements, each by how it starts, that are every team's rows' on purpose, or that this gate reads as such.
 const SWEEPS: &[(&str, &str)] = &[
     (
+        "DELETE FROM agent_rollout_servers WHERE NOT (server = ANY($1::text[]))",
+        "the one rollout is every team's, and its servers are saved whole",
+    ),
+    (
+        "INSERT INTO agent_rollout_servers (server, team, previous, taken_at, health, detail) SELECT",
+        "the same: every team's servers in the rollout, as the control plane read them",
+    ),
+    (
         "UPDATE alerts SET tries = tries + 1, due = $2 WHERE id IN (SELECT id FROM alerts WHERE due <= $1",
         "the delivery loop leases what is due",
     ),
