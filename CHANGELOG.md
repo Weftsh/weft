@@ -30,6 +30,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   within ten seconds says that Weft is unavailable rather than hanging.
 - A project has at most a hundred deploys and commands waiting or running. One more is refused and says so, and a push
   past it is skipped with an entry in the activity log (decision 0184).
+- A server that asks for work many times at once costs the control plane no more than one that asks once.
 
 ### Dashboard
 ### Releases
