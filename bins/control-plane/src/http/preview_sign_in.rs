@@ -6,7 +6,7 @@
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use weft_contracts::{ACCESS_PROCESS, PREVIEW_AUTH_PATH, PreviewGrant, SIGN_IN_PATH};
 use weft_domain::{
@@ -29,7 +29,7 @@ pub(super) struct Ask {
 }
 
 fn refused(status: StatusCode, title: &str, message: &str) -> Response {
-    (status, Html(page(title, &format!("<p>{}</p>", escape(message))))).into_response()
+    (status, page(title, &format!("<p>{}</p>", escape(message)))).into_response()
 }
 
 /// The host, the path to go back to, the router's challenge and the host's origin, if they are a host, a path
