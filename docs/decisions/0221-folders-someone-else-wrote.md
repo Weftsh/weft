@@ -27,7 +27,8 @@ that what the agent does in such a folder stays in it?
   project's root directory may no longer be such a link itself, nor its output directory or Dockerfile, looked at when
   the code is there and again once the build's commands have run: the build fails and names it. A link that stays in
   the checkout is followed. No file read so may be larger than 32 MB (`LARGEST_REPO_FILE`): the build fails and names
-  the file, which is never taken for one that is not there.
+  the file, which is never taken for one that is not there. Nor is a file that is itself a link out of the checkout: a
+  Dockerfile that was one had its repository served as a site, with no word of it.
 - **Copies are made here, not by `cp`**: blocks shared where the filesystem can (`FICLONE`), else only what a file
   stores, so a file of holes takes no room.
 - **Rules hold it** (decision 0130): `folder-by-path` finds a folder removed, copied, packed or unpacked by path in the

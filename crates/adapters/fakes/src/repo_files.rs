@@ -12,7 +12,7 @@ pub struct MemoryFiles {
     folder: String,
     /// Links out of the checkout, as paths in it.
     leading_out: Arc<BTreeSet<String>>,
-    /// The first file asked for that is too large to read.
+    /// The first file asked for that is too large to read, or a link out.
     unread: Arc<OnceLock<ConfigError>>,
 }
 
@@ -51,6 +51,10 @@ impl MemoryFiles {
 
 impl RepoFiles for MemoryFiles {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
+        if self.leads_out(path) {
+            self.unread.get_or_init(|| ConfigError::leads_out(path));
+            return None;
+        }
         let bytes = self.files.get(&self.at(path))?;
         if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > LARGEST_REPO_FILE {
             self.unread.get_or_init(|| ConfigError::too_large(path));

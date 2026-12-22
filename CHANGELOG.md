@@ -12,6 +12,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   nothing is closed. An upload that keeps moving works as before, however long it takes.
 ### Deploys and previews
 
+- A repository whose Dockerfile, `package.json` or other file Weft reads is a link out of it fails its deploy and names the
+  file. It was taken for one that is not there, and a repository with such a Dockerfile served as a site (decision 0221).
 - A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
   (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
   `outputDirectory`, `.` for the project's own (decision 0206).

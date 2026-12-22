@@ -69,6 +69,18 @@ pub fn reads_nothing_of_a_folder_that_is_a_link_out_and_says_it_is_one<F: RepoFi
     assert!(!linked.exists("secret.txt") && linked.list("").is_empty());
 }
 
+/// A repository can commit a file Weft reads, its Dockerfile say, as a link to anything on the server.
+pub fn says_which_file_was_a_link_out_and_never_that_it_is_not_there<F: RepoFiles, G>(
+    make: impl Fn(&Checkout, &str) -> (F, G),
+) {
+    let holds = [("package.json", Holds::Text("{}")), ("Dockerfile", Holds::LinkOut)];
+    let (files, _guard) = make(&holds, "");
+    assert!(files.read("package.json").is_some() && files.read("vercel.json").is_none());
+    assert_eq!(files.unread(), None, "not there is no link");
+    assert_eq!(files.read("Dockerfile"), None);
+    assert_eq!(files.unread(), Some(ConfigError::leads_out("Dockerfile")));
+}
+
 #[macro_export]
 macro_rules! repo_files_contract {
     ($make:expr) => {
@@ -79,6 +91,7 @@ macro_rules! repo_files_contract {
             $crate::__repo_files_cases!($make;
                 reads_a_file_up_to_the_largest_and_says_which_was_larger,
                 says_what_was_too_large_in_a_folder_above,
+                says_which_file_was_a_link_out_and_never_that_it_is_not_there,
                 reads_nothing_of_a_folder_that_is_a_link_out_and_says_it_is_one
             );
         }
