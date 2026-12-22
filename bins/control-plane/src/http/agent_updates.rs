@@ -38,10 +38,8 @@ pub(super) async fn update_for<S: Stores>(
     let unanswered = hello.went_back.as_ref().is_some_and(|w| w.unanswered);
     let calling = Calling { server, team, runs, updates_itself: hello.updates_itself, went_back, unanswered };
     match state.agent_updates().heard(calling).await {
-        Ok(instruction) => instruction.map(|instruction| match instruction {
-            Instruction::Take => {
-                Update::Take { version: state.release_version.clone(), releases: state.releases_url.clone() }
-            }
+        Ok(told) => told.map(|told| match told.instruction {
+            Instruction::Take => Update::Take { version: told.release, releases: state.releases_url.clone() },
             Instruction::GoBack => Update::GoBack,
         }),
         Err(error) => {
