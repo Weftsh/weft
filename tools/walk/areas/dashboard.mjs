@@ -47,6 +47,12 @@ async function look(login, width, height, lines) {
   await page.context().close();
   return faults;
 }
+await step("someone asked onto the team reads who asks and who is on it, says yes, and has the team's first page", async () => {
+  const page = await person();
+  await signIn(page, "da-mem");
+  includes(await words(page), "gallery", "their first page");
+  await page.context().close();
+});
 await step("every page and tab, as the owner and as someone they added, at 1280 and 375: no error, no failed request, nothing sideways", async () => {
   const looks = [["da-own", 1280, 900], ["da-own", 375, 800], ["da-mem", 1280, 900], ["da-mem", 375, 800]].map(([login, width, height]) => ({ login, width, height, lines: [] }));
   const faults = await Promise.all(looks.map((l) => look(l.login, l.width, l.height, l.lines)));

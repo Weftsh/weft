@@ -7,9 +7,9 @@ import { spawn } from "node:child_process";
 import { ask, check, CP, E, Failed, quietly, run, SCRATCH, sleep, TREE, until, W, weft, write } from "./lib.mjs";
 
 const GITHUB = "http://127.0.0.1:4701";
-/** The fields of the first form on a page, as a browser would send them. */
-export function form(html) {
-  const text = /<form[\s\S]*?<\/form>/.exec(html)?.[0] ?? "";
+/** The fields of the first form on a page, or of the first with a field called `field`, as a browser would send them. */
+export function form(html, field) {
+  const text = (html.match(/<form[\s\S]*?<\/form>/g) ?? []).find((one) => !field || one.includes(`name="${field}"`)) ?? "";
   const attr = (tag, name) => new RegExp(`${name}="([^"]*)"`).exec(tag)?.[1]?.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)).replaceAll("&amp;", "&").replaceAll("&quot;", '"');
   const fields = {};
   for (const [tag] of text.matchAll(/<input[^>]*>/g)) if (attr(tag, "name")) fields[attr(tag, "name")] = attr(tag, "value") ?? "";
@@ -61,8 +61,17 @@ export class Person {
   api(method, at, body, options = {}) {
     return this.open(`${CP}${at}`, { method, follow: false, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json", ...options.headers } }), ...options });
   }
-  /** `weft login` on their machine, confirmed in their browser; answers their token and how the CLI ended. */
-  async login_() {
+  /** Asked onto a team, they say so on the page that says who asks: onto it (`team`), or one of their own (`own`). */
+  async answers(page, which = "team") {
+    const { action, fields, found } = form(page.text, which);
+    check(found && action === "/v1/auth/join", `no such button on ${page.url}: ${page.text.slice(0, 300)}`);
+    return quietly(() => this.open(`${CP}${action}`, { method: "POST", body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } }));
+  }
+  /**
+   * `weft login` on their machine, confirmed in their browser; answers their token, how the CLI ended and, where a team
+   * had asked them, the page that said so, answered with `which`.
+   */
+  async login_({ which } = {}) {
     const config = `${SCRATCH}/config-${this.login}`;
     fs.rmSync(config, { recursive: true, force: true });
     const child = spawn(W, ["login", "--no-browser"], { env: { ...process.env, WEFT_API_URL: CP, WEFT_CONFIG_DIR: config, WEFT_TOKEN: "" } });
@@ -72,14 +81,16 @@ export class Person {
     const ended = new Promise((yes) => child.on("close", yes));
     try {
       const url = await until("the CLI to say where to sign in", async () => /http:\S+\/v1\/auth\/cli\S+/.exec(out)?.[0], { timeout: 15_000, every: 100 });
-      const page = await quietly(() => this.through(url));
+      let page = await quietly(() => this.through(url));
+      const asked = /\/v1\/auth\/join\b/.test(page.url) ? page.text : undefined;
+      if (asked) page = await this.answers(page, which);
       const { action, fields, found } = form(page.text);
       check(found && action === "/v1/auth/cli", `no "Sign the CLI in" on ${page.url}: ${page.text.slice(0, 300)}`);
       const back = await quietly(() => this.open(`${CP}${action}`, { method: "POST", body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } }));
       const code = await ended;
       const kept = `${config}/credentials.json`;
       const token = fs.existsSync(kept) ? Object.values(JSON.parse(fs.readFileSync(kept, "utf8")).tokens)[0] : undefined;
-      return { code, out: out.trim(), page: back.text, token, config };
+      return { code, out: out.trim(), page: back.text, asked, token, config };
     } finally {
       child.kill();
     }

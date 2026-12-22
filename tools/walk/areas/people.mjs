@@ -5,6 +5,8 @@ import { close, person, settled, shot, signIn, words } from "../browser.mjs";
 import { newcomer, Person } from "../team.mjs";
 
 area("people", "People, teams and tokens");
+/** A page's words, its marks and its style left out. */
+const said = (html) => html.replace(/<(style|title)[\s\S]*?<\/\1>/g, " ").replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ").replace(/ ([.,:)])/g, "$1").replace(/\( /g, "(").trim();
 let ada;
 await step("someone new signs in with GitHub in a browser and has a team of their own, empty and theirs alone", async () => {
   const page = await person();
@@ -41,11 +43,17 @@ await step("weft login signs the CLI in through the browser, whoami says who, an
   await weft("whoami", { token: "", as: "pp-ada", env, code: 4 });
   await weft("whoami", { code: 0 });
 });
-await step("a second person is added by login, sees the team, and is out at once when removed: session, tokens and all", async () => {
+await step("a second person is asked by login, says yes as they sign in, sees the team, and is out at once when removed: session, tokens and all", async () => {
   await ada.weft("projects create pp-blog --repo acme/site", { code: 0 });
   await ada.weft("members add pp-bob", { code: 0 });
+  await ada.weft("members list", { code: 0 });
   const bob = new Person("pp-bob");
   const signed = await bob.login_();
+  // Whom to act for is theirs to say: nobody is put on a team by somebody else.
+  const asked = said(signed.asked ?? "");
+  write(`as pp-bob signs in: ${asked || "nobody asks"}`);
+  includes(asked, "pp-ada asked you onto their team", "what pp-bob is asked");
+  includes(asked, "On it: pp-ada.", "who is on the team that asks");
   check(signed.token, `pp-bob has no token: ${signed.out}`);
   const list = await weft("projects list", { token: signed.token, as: "pp-bob", code: 0 });
   includes(list.out, "pp-blog", "what pp-bob sees");
@@ -58,15 +66,27 @@ await step("a second person is added by login, sees the team, and is out at once
   check([401, 403, 404].includes(after.status), `pp-bob's session still reads pp-blog: ${after.status}`);
   await ada.weft("members remove pp-bob");
 });
-await step("someone who removes themselves from their own team, its last member, finds it again when they sign in", async () => {
+await step("someone asked onto a team may start one of their own instead, and says yes later", async () => {
+  await ada.weft("members add pp-own", { code: 0 });
+  const own = new Person("pp-own");
+  const signed = await own.login_({ which: "own" });
+  check(signed.token, `pp-own has no token: ${signed.out}`);
+  const mine = (args) => weft(args, { token: signed.token, as: "pp-own", code: 0 });
+  lacks((await mine("projects list")).out, "pp-blog", "what someone on a team of their own sees");
+  const page = await own.open(`${CP}/v1/auth/join`, { short: said });
+  includes(said(page.text), "pp-ada asked you onto their team", "the page, opened again");
+  await own.answers(page);
+  includes((await ada.weft("members list", { code: 0 })).out, "pp-own", "who is on the team");
+  await ada.weft("members remove pp-own", { code: 0 });
+  // On two teams for a while, they went on acting for their own.
+  lacks((await mine("projects list")).out, "pp-blog", "what they see once off the other");
+});
+await step("someone cannot leave their own team as its last member, and has what they had", async () => {
   const sole = await newcomer("pp-sole");
   await sole.weft("projects create pp-left --repo acme/site", { code: 0 });
-  const gone = await sole.weft("members remove pp-sole");
+  await sole.weft("members remove pp-sole", { code: 6 });
   const back = await newcomer("pp-sole");
-  const list = await back.weft("projects list", { code: 0 });
-  write(`signed in again, they see: ${list.out.trim() || "nothing"}`);
-  equal(gone.code, 0, "removing themselves");
-  includes(list.out, "pp-left", "their projects, signed in again");
+  includes((await back.weft("projects list", { code: 0 })).out, "pp-left", "their projects, signed in again");
 });
 await step("a member's role is changed", async () => {
   const help = await weft("members --help", { code: 0 });

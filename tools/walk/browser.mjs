@@ -54,7 +54,20 @@ export async function signIn(page, login, at = "http://127.0.0.1:4700/") {
   await page.goto(at);
   await page.getByRole("link", { name: /Continue with GitHub/ }).first().click();
   await github(page, login);
-  await page.getByRole("button", { name: "Sign out" }).first().waitFor();
+  // Someone a team has asked is asked first which team they are to act for.
+  const [out, joins] = [page.getByRole("button", { name: "Sign out" }).first(), page.getByRole("button", { name: /^Join .+'s team$/ }).first()];
+  await out.or(joins).first().waitFor();
+  if (await joins.isVisible()) {
+    write(`(browser) ${login} reads: ${await words(page)}`);
+    const was = page.viewportSize();
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 800 });
+      await shot(page, `asked-${login}-${width}`);
+    }
+    await page.setViewportSize(was);
+    await joins.click();
+    await out.waitFor();
+  }
   await settled(page);
   // The page asks who is there before anybody is, which is answered 401 as it should be.
   page.met = page.met.filter((m) => !/\b401\b/.test(m));
