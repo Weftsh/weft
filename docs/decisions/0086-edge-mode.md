@@ -40,8 +40,9 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   no droplet has may be it: it may as well be a person's own, so Weft does not take it. An address the provider does not
   take back is named in the answer to whoever asked, tried again each pass, and mailed once after ten minutes
   (decision 0100). Disconnecting the account, or leaving it for another, gives it back with the token as it goes, or says
-  where it is: nobody is kept in an account whose token has run out. For a lost answer a Vultr key needs
-  `network.reservedip.List` (decision 0171); one without it goes on working, and the team is told what Vultr said.
+  where it is, but leaves alone one that the team's edge holds: nobody is kept in an account whose token has run out.
+  For a lost answer a Vultr key needs `network.reservedip.List` (decision 0171); one without it goes on working, and the
+  team is told what Vultr said.
 - **Every name of the team points at it.** While edge mode is on, Weft's DNS (decision 0050) answers each of the
   team's names, production's and previews', with the edge address alone, and the record a custom domain needs
   (decision 0064) is an A record to it. No move and no failover changes it. Only while no server can hold the address

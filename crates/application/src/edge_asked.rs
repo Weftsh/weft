@@ -144,15 +144,21 @@ where
     }
 
     /// Gives back what was asked of an account that Weft now holds another token for, or none, with the `token` it held:
-    /// its last chance to, so an address it cannot be sure of is said, with where to look for it. What could not be
-    /// written is kept, and said by the next look.
+    /// its last chance to, so an address it cannot be sure of is said, with where to look for it. One that the team's
+    /// edge holds is its own, and only forgotten here, as `settle` does. What could not be written is kept, and said by
+    /// the next look. Under the team's edge lock (the model's `Leave`).
     pub(crate) async fn let_go(
         &self,
         provider: &impl ComputeProvider,
         token: Result<String, CloudError>,
         all: Vec<EdgeAsked>,
     ) -> Result<(), EdgeError> {
+        let edge = self.servers.edge(self.team).await?;
         for asked in all {
+            if asked.held_by(edge.as_ref()) {
+                self.servers.address_settled(&asked).await?;
+                continue;
+            }
             let settled = asked.settles_in(self.clock.now()).is_zero();
             match self.look_for(provider, token.clone(), &asked).await {
                 Found::Gone(Some(address)) => {

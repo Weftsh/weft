@@ -136,6 +136,36 @@ fn an_address_its_edge_holds_is_never_given_back() {
     assert!(world.asked().is_empty());
 }
 
+/// The control plane stopped once the edge was recorded, and before it forgot that it had asked: a person who then left
+/// the account for another had the live edge's address given back, with every name of the team pointing at it.
+#[test]
+fn leaving_the_account_gives_back_no_address_the_edge_holds() {
+    let world = World::new(&[8192, 4096]);
+    let edge = world.enable().unwrap();
+    let asked = EdgeAsked {
+        team: world.team.clone(),
+        cloud: CloudKind::Hetzner,
+        label: "weft-edge-1".to_owned(),
+        at: world.clock.now(),
+        before: Vec::new(),
+        made: Some((edge.address_id.clone(), edge.address)),
+        told: false,
+    };
+    block_on(world.servers.ask_address(&asked)).unwrap();
+    world.confirm_an_address();
+    let again = AccountAsked {
+        region: "fra1",
+        max_servers: "5",
+        token: "provider-token",
+        size: None,
+        leave_servers: true,
+    };
+    block_on(world.edge().connect(&world.cloud, CloudKind::Hetzner, &again)).unwrap();
+    assert_eq!(world.billed(), [edge.address.to_string()], "every name of the team points at it");
+    assert_eq!(world.routed_to(), edge.holder);
+    assert!(world.asked().is_empty() && world.alerts().is_empty(), "it is the edge's, and nothing is left");
+}
+
 /// Providers number their addresses each on its own, so the id of one is no word on another's.
 #[test]
 fn an_address_is_not_an_edges_own_for_having_the_id_another_provider_gave_the_edges() {
