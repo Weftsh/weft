@@ -256,6 +256,27 @@ async fn a_keyless_answer_larger_than_a_client_reads_is_never_parsed() {
 }
 
 #[tokio::test]
+async fn keyless_invalid_tool_input_is_invalid_input_not_internal() {
+    let app = router(state());
+    // Out-of-range node_major reaches /api/tools/nextjs-dockerfile as 400 `{ error, fields }`.
+    let asked = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "nextjs_dockerfile", "arguments": {"node_major": 18}}
+    });
+    let answered = mcp_keyless(&app, &[], &asked).await;
+    assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
+    let result = &answered.json()["result"];
+    assert_eq!(result["isError"], true, "{}", answered.body);
+    let text = result["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(text.contains("(invalid_input)"), "expected (invalid_input), got: {text}");
+    assert!(
+        text.contains("node_major") && text.contains("must be 20 or 22"),
+        "expected field detail, got: {text}"
+    );
+    assert!(!text.contains("(internal)"), "must not fall back to (internal): {text}");
+}
+
+#[tokio::test]
 async fn mcp_keyless_passes_node_major_through_to_nextjs_dockerfile() {
     let app = router(state());
     for major in [20_u64, 22] {
