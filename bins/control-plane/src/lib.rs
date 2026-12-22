@@ -26,6 +26,7 @@ mod fixtures;
 mod github;
 mod github_app;
 mod github_settings;
+pub mod hooks;
 mod http;
 mod idempotency;
 mod importer;

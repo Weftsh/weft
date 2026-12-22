@@ -6,6 +6,11 @@ import {
   MARKETPLACE_ROUTES,
   type MarketplaceInputs,
 } from "./marketplace-operations.ts";
+import {
+  WEBHOOK_OPERATIONS,
+  WEBHOOK_ROUTES,
+  type WebhookInputs,
+} from "./webhook-operations.ts";
 
 export type Method = "GET" | "POST" | "PUT" | "DELETE";
 
@@ -25,7 +30,7 @@ export interface OperationSpec {
 }
 
 /** What each operation takes: a path placeholder, a body field, or a query parameter. */
-export interface Inputs extends MarketplaceInputs {
+export interface Inputs extends MarketplaceInputs, WebhookInputs {
   "abuse.list": Record<string, never>;
   "abuse.takedown": { project: string; reason: string };
   "abuse.restore": { project: string };
@@ -262,6 +267,7 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "alerts.settings.get": ["GET", "/v1/alerts/settings"],
   "alerts.settings.update": ["PUT", "/v1/alerts/settings", "downtime_alert_delay_seconds?", "pause_alerts_during_deploy?"],
   ...MARKETPLACE_ROUTES,
+  ...WEBHOOK_ROUTES,
 };
 
 export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
@@ -380,4 +386,5 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "alerts.settings.get": { id: "alerts.settings.get", method: "GET", path: "/v1/alerts/settings", summary: "Show the team's defaults for production uptime mail: how long downtime waits before a mail, and whether deploys pause those mails", inputs: [] },
   "alerts.settings.update": { id: "alerts.settings.update", method: "PUT", path: "/v1/alerts/settings", summary: "Change the team's defaults for production uptime mail (projects may override each)", inputs: [{ name: "downtime_alert_delay_seconds", summary: "Continuous downtime before a production-down mail, in seconds (60–3600; default 300)", required: false, flag: false }, { name: "pause_alerts_during_deploy", summary: "Whether deploys and promotions pause uptime mail: on or off (default on)", required: false, flag: false }] },
   ...MARKETPLACE_OPERATIONS,
+  ...WEBHOOK_OPERATIONS,
 };

@@ -10,12 +10,17 @@ on:
 permissions:
   contents: read
 
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   signed:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           sparse-checkout: |
             .github/cla-signatures.txt

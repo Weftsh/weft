@@ -228,6 +228,8 @@ pub enum Command {
     Activity,
     /// The addresses the team's alerts are mailed to: a server offline or back, production down or back up
     Alerts(crate::alerts::AlertsArgs),
+    /// The team's outbound webhooks: HTTPS endpoints told when a deploy ends or a server goes offline
+    Webhooks(crate::webhooks::WebhooksArgs),
     /// Weft's GitHub App: the repositories it reads for the team, private ones included
     #[command(subcommand)]
     Github(GithubCommand),

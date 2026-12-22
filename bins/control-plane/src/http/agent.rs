@@ -96,7 +96,8 @@ async fn claim_one<S: Stores>(
         Err(error) => {
             // A build without its variables would go live misconfigured: it fails, saying which one.
             let failed = BuildEnd::Failed(error.to_string());
-            state.builds().report(&job.id, server, failed, Vec::new(), None, None).await?;
+            let revision = state.builds().report(&job.id, server, failed, Vec::new(), None, None).await?;
+            crate::hooks::deploy_reported(state, team, job.kind.is_deploy(), &revision).await;
             return Ok(None);
         }
     };
@@ -130,6 +131,13 @@ async fn claim_one<S: Stores>(
     let assigned = AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran);
     let assigned =
         assigned.of_folder(folder).with_build(settings).with_worker_only(worker_only).with_related(related);
+    if job.kind.is_deploy() {
+        let name = projects
+            .get(project)
+            .map(|found| found.name.as_str().to_owned())
+            .unwrap_or_else(|| project.as_str().to_owned());
+        crate::hooks::deploy_started(state, team, &name, revision.as_str(), branch, target.as_str()).await;
+    }
     Ok(Some(assigned.reached_at(told.urls, told.previous).with_github(told.github)))
 }
 
@@ -254,9 +262,11 @@ pub(super) async fn report<S: Stores>(
     let Json(report) = body?;
     let (job, server) = (job(&id)?, agent.as_server(&report.server)?);
     // A run's report says how its command ended, and changes no deployment (decision 0083).
-    if state.jobs.get(&job).await.map_err(unavailable)?.is_some_and(|found| found.kind.is_run()) {
+    let found = state.jobs.get(&job).await.map_err(unavailable)?;
+    if found.as_ref().is_some_and(|found| found.kind.is_run()) {
         return super::runs::report(&state, &job, &server, report).await;
     }
+    let deploy = found.is_some_and(|found| found.kind.is_deploy());
     // What skipped it wins over `succeeded`, which an agent sets false beside it for older control planes.
     let end = match (report.skipped, report.succeeded) {
         (Some(why), _) => BuildEnd::Skipped(why.chars().take(500).collect()),
@@ -272,6 +282,7 @@ pub(super) async fn report<S: Stores>(
     };
     let revision =
         state.builds().report(&job, &server, end, warnings, report.commit, report.commit_message).await?;
+    crate::hooks::deploy_reported(&state, &agent.team, deploy, &revision).await;
     // What a ready build runs, for a person to see (decision 0080): the report was its lease holder's, or refused.
     if let Some(running) = report.running {
         state.deployments().describe(&revision.project, &revision.id, running).await?;
