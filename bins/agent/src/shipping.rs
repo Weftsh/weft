@@ -118,12 +118,11 @@ impl Apps {
 
     /// Remembers how far each output was sent, but of a process that began another meanwhile, whose first lines would
     /// be passed over; those that are gone are forgotten.
-    fn reached(&self, reached: &BTreeMap<String, u64>, begun: &BTreeMap<String, u64>) {
+    fn reached(&self, reached: BTreeMap<String, u64>, begun: &BTreeMap<String, u64>) {
         let now = self.outputs.now();
         let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
         sent.retain(|id, _| reached.contains_key(id) || now.get(id) != begun.get(id));
-        let same = reached.iter().filter(|(id, _)| now.get(*id) == begun.get(*id));
-        sent.extend(same.map(|(id, next)| (id.clone(), *next)));
+        sent.extend(reached.into_iter().filter(|(id, _)| now.get(id) == begun.get(id)));
     }
 
     /// Records that collected lines reached the control plane; forgets processes that are gone.
@@ -132,7 +131,7 @@ impl Apps {
         if let Err(error) = super::whole_log::keep(&self.data_dir, &collected.lines, self.now()) {
             eprintln!("a project's whole log on this server lacks lines the control plane took: {error}");
         }
-        self.reached(&collected.reached, &collected.begun);
+        self.reached(collected.reached, &collected.begun);
         self.build_logs.forget(&collected.builds_done);
         self.remember();
         let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
