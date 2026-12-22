@@ -100,6 +100,25 @@ async fn a_deploy_whose_server_goes_quiet_is_told_failed_as_another_server_asks_
     assert_eq!(told(&app).await, ["deploy.started", "deploy.failed"]);
 }
 
+/// The store failed as the event was queued, and the queue was told all the same: nobody ever heard of the deploy's end.
+#[tokio::test]
+async fn a_deploy_whose_end_could_not_be_queued_is_told_failed_by_a_later_look() {
+    let (app, state, clock) = shop().await;
+    for _ in 0..POLICY.max_attempts {
+        claimed(&app, "srv_1").await.unwrap();
+        clock.advance(Duration::from_secs(31));
+    }
+    state.webhooks.refuse_messages(true);
+    crate::hooks::fail_quiet_deploys(&state).await;
+    state.webhooks.refuse_messages(false);
+    assert_eq!(told(&app).await, ["deploy.started"]);
+    for _ in 0..2 {
+        clock.advance(weft_ports::UNTOLD_AFTER);
+        crate::hooks::fail_quiet_deploys(&state).await;
+        assert_eq!(told(&app).await, ["deploy.started", "deploy.failed"]);
+    }
+}
+
 #[tokio::test]
 async fn a_build_past_its_time_limit_is_told_failed() {
     let (app, _, clock) = shop().await;

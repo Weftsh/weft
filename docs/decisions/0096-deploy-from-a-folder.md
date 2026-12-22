@@ -77,12 +77,12 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
 - Without a bucket, the archive passes through the control plane and is held there for minutes. A hosted operator
   who wants none of a team's code on its side asks teams to connect a bucket first.
 - A deployment from a folder has no commit, so it is never built again from source on another server (decision
-  0036): with a bucket its build is kept there and any server takes it (decision 0046); without one it lives on the
-  server that built it, and moving its app to another server needs the folder deployed again.
+  0036): it lives on the server that built it, and moving its app to another server needs the folder deployed again.
+  With a bucket its build is kept there (decision 0046), and any server is to take it from there: see the amendment.
 - No incremental uploads: each deploy sends the whole archive, as `git push` of a new repository would. Uploading only
   what changed (Vercel hashes each file) is later.
 
-Amended 22 December 2026: what is said above of a bucket, that any server takes such a build, is not so yet. A build is
+Amended 22 December 2026: that any server takes such a build from the bucket is not so yet. A build is
 taken from the bucket only inside a build job, and a server that lacks a deployment is given one only where the
 deployment has a commit to build again (decision 0036), so a deployment made from a folder runs only on the server it
 was first deployed on, with a bucket or without one. That is a gap, not the intent: a server is to be told to take such

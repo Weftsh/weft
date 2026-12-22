@@ -206,6 +206,24 @@ fn stops_the_app_whose_output_grew_most_as_one_that_writes_files() {
     assert_eq!(agent.apps.running_apps().unwrap().into_iter().collect::<Vec<_>>(), ["prj_1/rev_1"]);
 }
 
+/// A look that could not tell what runs is no measure: taken for one, the next would find no app grown, or count the
+/// whole of one's output as written since.
+#[test]
+fn a_look_that_cannot_tell_what_runs_leaves_the_next_to_judge_by_the_one_before() {
+    let data = TempDir::new("floor-unlisted");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = two_apps(&data, &runtime, 5);
+    runtime.print("prj_1.rev_1.worker", &"tick\n".repeat(10_000));
+    agent.look_at_disk();
+    runtime.cannot_list(Some("cannot allocate memory"));
+    agent.look_at_disk();
+    runtime.cannot_list(None);
+    writes(&data, "prj_2/rev_2", 1_000);
+    agent.look_at_disk();
+    assert!(agent.apps.is_stopped("prj_2", "rev_2"), "it wrote since the last look that could tell");
+    assert!(!agent.apps.is_stopped("prj_1", "rev_1"), "it has printed nothing since");
+}
+
 #[test]
 fn stops_nothing_above_the_floor_nor_an_app_that_wrote_nothing() {
     let data = TempDir::new("floor-above");

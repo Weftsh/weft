@@ -21,6 +21,8 @@ struct State {
     endpoints: BTreeMap<(TeamId, WebhookEndpointId), WebhookEndpoint>,
     /// Those a test has made unreadable.
     unreadable: BTreeSet<WebhookEndpointId>,
+    /// Whether a test has the store fail as a message is queued.
+    refusing: bool,
     deliveries: Vec<WebhookDelivery>,
     next_id: i64,
 }
@@ -36,6 +38,11 @@ impl MemoryWebhooks {
     /// when it is asked for alone.
     pub fn make_unreadable(&self, id: &WebhookEndpointId) {
         lock(&self.state).unreadable.insert(id.clone());
+    }
+
+    /// Has every message queued from now on refused, as by a store out of reach, or, with `false`, taken again.
+    pub fn refuse_messages(&self, refuse: bool) {
+        lock(&self.state).refusing = refuse;
     }
 }
 
@@ -164,6 +171,9 @@ impl WebhookStore for MemoryWebhooks {
         most: usize,
     ) -> Result<WebhookQueued, WebhookStoreError> {
         let mut state = lock(&self.state);
+        if state.refusing {
+            return Err(WebhookStoreError::Unavailable("connection reset".into()));
+        }
         if !state.endpoints.contains_key(&(team.clone(), endpoint_id.clone())) {
             return Ok(WebhookQueued::Gone);
         }

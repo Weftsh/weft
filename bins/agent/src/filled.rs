@@ -3,7 +3,7 @@
 //! starts it again (`specs/tla/DiskFloor.tla`). A deploy starts its new revision; once the stopped one is no longer
 //! routed here, it is forgotten.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::PoisonError;
 
 use weft_contracts::Upstreams;
@@ -51,14 +51,21 @@ impl Apps {
         Some(running.filter_map(|(id, _)| app(&id)).collect())
     }
 
-    /// What the output of each process of `app` takes of the disk, in bytes: it is written for the app, outside its
-    /// folder, and is let go of as it is sent (`weft_os::output`).
-    pub(crate) fn outputs(&self, app: &str) -> Vec<u64> {
-        let processes = self.listed().unwrap_or_default().into_iter();
-        let of_app = processes.filter(|(id, _)| {
-            split_id(id).is_some_and(|(project, revision, _)| Upstreams::key(project, revision) == app)
-        });
-        of_app.filter_map(|(id, _)| self.runtime.output_bytes(&id)).collect()
+    /// `running_apps`, each with what the output of each of its processes takes of the disk, in bytes: it is written for
+    /// the app, outside its folder, and is let go of as it is sent (`weft_os::output`).
+    pub(crate) fn running_outputs(&self) -> Option<BTreeMap<String, Vec<u64>>> {
+        let listed = self.listed()?;
+        let app = |id: &str| split_id(id).map(|(project, revision, _)| Upstreams::key(project, revision));
+        let running = listed.iter().filter(|(_, status)| *status == ProcessStatus::Running);
+        let mut outputs: BTreeMap<_, _> =
+            running.filter_map(|(id, _)| Some((app(id)?, Vec::new()))).collect();
+        for (id, _) in &listed {
+            let of_app = app(id).and_then(|app| outputs.get_mut(&app));
+            if let (Some(of_app), Some(bytes)) = (of_app, self.runtime.output_bytes(id)) {
+                of_app.push(bytes);
+            }
+        }
+        Some(outputs)
     }
 }
 
