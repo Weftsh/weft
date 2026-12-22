@@ -32,6 +32,7 @@ impl<S: Stores> AppState<S> {
             sealer: &*self.sealer,
             ids: &*self.ids,
             clock: &*self.clock,
+            published: self.names_published.load(std::sync::atomic::Ordering::Relaxed),
         }
     }
 }

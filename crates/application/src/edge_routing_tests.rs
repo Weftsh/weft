@@ -100,6 +100,7 @@ fn an_edge_from_before_the_region_was_kept_moves_only_within_its_holders() {
         revision: 0,
         since: world.clock.now(),
         ending: None,
+        names_left: None,
     };
     assert!(matches!(block_on(world.servers.start_edge(&record)), Ok(EdgeWritten::Done(_))));
     world.pass();

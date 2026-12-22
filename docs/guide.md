@@ -224,7 +224,8 @@ a PROXY header naming the visitor, so that app's firewall and access log see who
 servers (above) is passed to each server serving it in turn, connection by connection, and an edge server that runs it
 answers its own turns. `weft edge` says who
 holds it; `weft edge disable` points every name back at its own server and gives the address back two minutes
-later, and the account cannot be disconnected until it has. The Servers page in the dashboard does the same.
+later, and the account cannot be disconnected until it has. The provider then gives that address to another customer, so
+`weft edge disable` lists each custom domain whose A record may be it, with the record to make instead. The Servers page in the dashboard does the same.
 
 ## Deploying
 

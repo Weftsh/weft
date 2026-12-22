@@ -33,9 +33,11 @@ pub struct EdgeRecord {
     pub revision: u64,
     /// When edge mode was turned on.
     pub since: Timestamp,
-    /// When it was turned off: names point at their servers again from then, and the address is given back once
-    /// resolvers have let it go (`given_back_at`).
+    /// When it was turned off: names point at their servers again from the next pass over them, and the address is
+    /// given back once resolvers have let it go (`given_back_at`).
     pub ending: Option<Timestamp>,
+    /// When, after that, a pass over the team's names first finished: none that Weft publishes is at the address since.
+    pub names_left: Option<Timestamp>,
 }
 
 impl EdgeRecord {
@@ -50,10 +52,20 @@ impl EdgeRecord {
         self.ending.is_none()
     }
 
-    /// When the address may be given back: two of DNS's TTLs after it was turned off, so a resolver that answered
-    /// with the address just before has let it go, while the edge servers go on passing what still reaches it.
+    /// When the address may be given back: two of DNS's TTLs after the names left it, so a resolver that answered with
+    /// it just before has let it go, while the edge servers go on passing what still reaches it. `None` until they
+    /// have: the provider hands an address given back to its next customer, who would answer for them.
     pub fn given_back_at(&self) -> Option<Timestamp> {
-        self.ending.map(|at| at.plus(Duration::from_secs(u64::from(2 * RECORD_TTL_SECONDS))))
+        self.names_left.map(|at| at.plus(Duration::from_secs(u64::from(2 * RECORD_TTL_SECONDS))))
+    }
+
+    /// When the address is given back, as a person is told, once edge mode was turned off.
+    pub fn given_back_when(&self) -> Option<String> {
+        self.ending?;
+        Some(self.given_back_at().map_or_else(
+            || "two minutes after the last of Weft's names has left it".to_owned(),
+            |at| format!("at {}", at.iso8601()),
+        ))
     }
 }
 

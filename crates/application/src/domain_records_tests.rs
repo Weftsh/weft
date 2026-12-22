@@ -224,6 +224,7 @@ fn an_apex_gets_the_edge_address_while_edge_mode_is_on_wherever_production_runs(
         revision: 0,
         since: NOW,
         ending: None,
+        names_left: None,
     };
     let EdgeWritten::Done(started) = block_on(world.servers.start_edge(&record)).unwrap() else { panic!() };
     assert_eq!(world.records("shop.example", true), ["A @ 95.217.0.50"], "before production runs anywhere");

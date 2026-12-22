@@ -229,6 +229,6 @@ pub enum EdgeCommand {
         cloud: String,
     },
     /// Turn edge mode off: every app answers at its own server's address again, and the address is given back two
-    /// minutes later
+    /// minutes after Weft's names have left it. Says each custom domain whose A record may still be the address
     Disable,
 }

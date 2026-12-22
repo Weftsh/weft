@@ -454,7 +454,7 @@ Turn edge mode on: one permanent address every app answers at, held by an online
 
 ## `weft edge disable`
 
-Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes later.
+Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes after Weft's names have left it, for the provider to give to another customer. Answers each custom domain whose A record may still be the address, with the record to make in its place.
 
 - HTTP: `DELETE /v1/edge`
 - MCP tool: `disable_edge`

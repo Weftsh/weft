@@ -38,8 +38,8 @@ pub enum EdgeError {
     },
     #[error("edge mode is on already: every app answers at {0}")]
     AlreadyOn(IpAddr),
-    #[error("edge mode is turning off: {address} is given back at {at}, and it can be turned on again then")]
-    TurningOff { address: IpAddr, at: String },
+    #[error("edge mode is turning off: {address} is given back {when}, and it can be turned on again then")]
+    TurningOff { address: IpAddr, when: String },
     #[error("edge mode is off: turn it on with `weft edge enable --cloud <provider>`")]
     Off,
     #[error("{server} stopped standing active as edge mode was turned on: try again")]
@@ -74,6 +74,8 @@ pub struct Edge<'a, S, Cl, A, X: ?Sized, I: ?Sized, C: ?Sized> {
     pub sealer: &'a X,
     pub ids: &'a I,
     pub clock: &'a C,
+    /// Whether this control plane publishes Weft's names, which an address turned off then waits for.
+    pub published: bool,
 }
 
 /// The team's servers in one account as edge mode sees them: those that may hold the address in placement's order,
@@ -135,23 +137,33 @@ where
         Ok(Sorted { fit, unfit, made })
     }
 
-    /// Turns edge mode off: every name points at its server again from now, and the address is given back two TTLs
-    /// later. The edge as it now stands.
+    /// Turns edge mode off: the next pass over the team's names points each at its server again, and the address is given
+    /// back two TTLs after that. The edge as it now stands.
     pub async fn disable(&self) -> Result<EdgeRecord, EdgeError> {
         for _ in 0..3 {
             let Some(edge) = self.servers.edge(self.team).await? else { return Err(EdgeError::Off) };
             if !edge.on() {
-                return Ok(edge);
+                return self.left_if_unpublished(edge).await;
             }
             if let EdgeWritten::Done(ended) =
                 self.servers.end_edge(self.team, edge.revision, self.clock.now()).await?
             {
                 let (what, why) = turned_off(ended.address);
                 self.log(what, why).await?;
-                return Ok(ended);
+                return self.left_if_unpublished(ended).await;
             }
         }
         Err(EdgeError::Busy)
+    }
+
+    /// Where Weft publishes no names, none leads to the address of an edge turned off, and no pass over them will say so.
+    async fn left_if_unpublished(&self, edge: EdgeRecord) -> Result<EdgeRecord, EdgeError> {
+        if self.published || edge.names_left.is_some() {
+            return Ok(edge);
+        }
+        let now = self.clock.now();
+        self.servers.edge_names_left(self.team, &edge.address_id, now).await?;
+        Ok(EdgeRecord { names_left: Some(now), ..edge })
     }
 
     /// Disconnects `kind`'s account, unless the team's edge address is there, on or not yet given back: only the
@@ -163,7 +175,7 @@ where
         let outcome = async {
             let edge = self.servers.edge(self.team).await.map_err(unavailable)?;
             if let Some(edge) = edge.filter(|edge| edge.cloud == kind) {
-                let until = edge.given_back_at().map(|at| at.iso8601());
+                let until = edge.given_back_when();
                 return Err(CloudError::HoldsEdge { kind: kind.as_str(), address: edge.address, until });
             }
             self.cloud().disconnect(kind).await
@@ -179,8 +191,9 @@ where
     pub async fn pass(&self, provider: &impl ComputeProvider) -> Result<Vec<Activity>, EdgeError> {
         let Some(edge) = self.servers.edge(self.team).await? else { return Ok(Vec::new()) };
         let (_, token) = self.cloud().account(edge.cloud).await?;
-        if let Some(at) = edge.given_back_at() {
-            if self.clock.now() >= at {
+        if !edge.on() {
+            let edge = self.left_if_unpublished(edge).await?;
+            if edge.given_back_at().is_some_and(|at| self.clock.now() >= at) {
                 self.give_back(provider, &token, &edge).await?;
             }
             return Ok(Vec::new());
@@ -283,8 +296,8 @@ where
 
 /// Why a team with an edge cannot turn another on.
 pub(crate) fn on_already(edge: &EdgeRecord) -> EdgeError {
-    match edge.given_back_at() {
-        Some(at) => EdgeError::TurningOff { address: edge.address, at: at.iso8601() },
+    match edge.given_back_when() {
+        Some(when) => EdgeError::TurningOff { address: edge.address, when },
         None => EdgeError::AlreadyOn(edge.address),
     }
 }

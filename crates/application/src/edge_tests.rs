@@ -69,6 +69,7 @@ impl World {
             sealer: &self.sealer,
             ids: &self.ids,
             clock: &self.clock,
+            published: false,
         }
     }
 
@@ -215,7 +216,7 @@ fn turning_off_points_names_back_and_gives_the_address_back_two_ttls_later() {
     let ended = block_on(world.edge().disable()).unwrap();
     assert_eq!(ended.ending, Some(world.clock.now()));
     let at = ended.given_back_at().unwrap();
-    assert_eq!(world.enable(), Err(EdgeError::TurningOff { address, at: at.iso8601() }));
+    assert_eq!(world.enable(), Err(EdgeError::TurningOff { address, when: format!("at {}", at.iso8601()) }));
     assert_eq!(block_on(world.edge().disable()).unwrap(), ended, "turned off already");
     world.clock.advance(Duration::from_secs(119));
     world.pass();
@@ -228,6 +229,32 @@ fn turning_off_points_names_back_and_gives_the_address_back_two_ttls_later() {
     world.call_in(&world.id(0), 8192, true);
     world.call_in(&world.id(1), 4096, true);
     world.enable().unwrap();
+}
+
+/// The publisher out of reach (its token ran out, say): the names stay at the address, which was given back all the same
+/// two minutes later, for the provider's next customer to answer for them.
+#[test]
+fn an_address_weft_still_publishes_is_not_given_back() {
+    let world = World::new(&[8192, 4096]);
+    let edge = || Edge { published: true, ..world.edge() };
+    let address = world.enable().unwrap();
+    let ended = block_on(edge().disable()).unwrap();
+    assert_eq!((ended.names_left, ended.given_back_at()), (None, None));
+    let again = world.enable().unwrap_err().to_string();
+    assert!(
+        again.contains("is given back two minutes after the last of Weft's names has left it"),
+        "{again}"
+    );
+    let look = |seconds| {
+        world.clock.advance(Duration::from_secs(seconds));
+        block_on(edge().pass(&world.cloud)).unwrap();
+        world.cloud.addresses().len()
+    };
+    assert_eq!(look(3_600), 1, "the names are at it still");
+    let left = world.servers.edge_names_left(&world.team, &address.address_id, world.clock.now());
+    assert!(block_on(left).unwrap());
+    assert_eq!(look(119), 1, "resolvers may still hold it");
+    assert_eq!(look(1), 0, "given back, and billed no more");
 }
 
 #[test]

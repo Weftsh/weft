@@ -49,6 +49,7 @@ fn record(holder: Option<&str>, standby: Option<&str>) -> EdgeRecord {
         revision: 1,
         since: Timestamp::from_millis(0),
         ending: None,
+        names_left: None,
     }
 }
 
@@ -216,13 +217,18 @@ fn the_holder_and_the_standby_are_never_one_server() {
 }
 
 #[test]
-fn gives_the_address_back_two_ttls_after_it_is_turned_off() {
+fn gives_the_address_back_two_ttls_after_the_names_left_it() {
     let on = record(Some("srv_1"), Some("srv_2"));
     assert!(on.on());
-    assert_eq!(on.given_back_at(), None);
+    assert_eq!((on.given_back_at(), on.given_back_when()), (None, None));
     let off = EdgeRecord { ending: Some(Timestamp::from_millis(NOW)), ..on };
     assert!(!off.on());
-    assert_eq!(off.given_back_at(), Some(Timestamp::from_millis(NOW + 120_000)));
+    assert_eq!(off.given_back_at(), None, "names may still lead there");
+    let when = "two minutes after the last of Weft's names has left it";
+    assert_eq!(off.given_back_when().as_deref(), Some(when));
+    let left = EdgeRecord { names_left: Some(Timestamp::from_millis(NOW + 5_000)), ..off };
+    assert_eq!(left.given_back_at(), Some(Timestamp::from_millis(NOW + 125_000)));
+    assert_eq!(left.given_back_when().as_deref(), Some("at 1970-01-01T00:18:45.000Z"));
 }
 
 #[test]

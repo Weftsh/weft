@@ -94,7 +94,8 @@ where
     /// holds, which no pass will move, so it holds back no move's end.
     ///
     /// It records the same for each spread that was leaving before it read where apps run (decision 0178): its
-    /// server is out of the names from `now`, and the spread may go once a leaving window has run from then.
+    /// server is out of the names from `now`, and the spread may go once a leaving window has run from then. And for each
+    /// edge turned off before that, whose address is given back only once no name leads there.
     ///
     /// The values of DNS-01 challenges go first, since a router waits on them: what is published is read, then
     /// what servers keep, and each value brought in or taken out on its own (`crate::challenges`).
@@ -118,6 +119,8 @@ where
             .filter(|s| s.phase == SpreadPhase::Leaving && s.left_at.is_none())
             .map(|s| (s.project, s.server))
             .collect();
+        let edges = self.servers.edges().await?.into_iter();
+        let edges: Vec<_> = edges.filter(|edge| !edge.on() && edge.names_left.is_none()).collect();
         let wanted = self.wanted(now).await?;
         let mut pass = Pass { challenges, ..Pass::default() };
         for change in zone_changes(&published, &wanted, self.domains) {
@@ -134,6 +137,9 @@ where
         }
         for (project, server) in &leaving {
             self.servers.names_left(project, server, now).await?;
+        }
+        for edge in &edges {
+            self.servers.edge_names_left(&edge.team, &edge.address_id, now).await?;
         }
         Ok(pass)
     }

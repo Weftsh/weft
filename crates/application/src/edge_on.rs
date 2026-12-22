@@ -56,6 +56,7 @@ where
             revision: 0,
             since: self.clock.now(),
             ending: None,
+            names_left: None,
         };
         let started = async {
             let row = sorted.made.iter().find(|m| m.id == holder);

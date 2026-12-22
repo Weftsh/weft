@@ -81,6 +81,7 @@ fn refuses_a_token_that_does_not_see_the_edge_address() {
         revision: 0,
         since: world.clock.now(),
         ending: None,
+        names_left: None,
     };
     block_on(world.servers.start_edge(&record)).unwrap();
     let other = another();

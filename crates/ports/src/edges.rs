@@ -29,8 +29,10 @@ pub enum EdgeWritten {
 ///   each server named stands active as the team's at that moment (the model's `Decide`, judged against the
 ///   servers as they stand): a compare-and-set, moving the revision on. The holder and the standby are two
 ///   servers, or none.
-/// - `end_edge` marks it turned off at `at`, only at `revision`, moving the revision on; `forget_edge` removes it,
-///   only at `revision`, and says whether it did.
+/// - `end_edge` marks it turned off at `at`, only at `revision`, moving the revision on; `edge_names_left` records,
+///   once, and only of the address `address_id` once its edge was turned off, that no name Weft publishes is at it since
+///   `at` (`specs/tla/EdgeGivenBack.tla`), leaving the revision; `forget_edge` removes the edge, only at `revision`.
+///   Both say whether they did.
 /// - `lock_edge` takes the team's edge lock, waiting while another holds it, until `unlock_edge` gives it back: a
 ///   provider call for the edge, and the destroy of a server, each read and act under it (the model's `Reconcile`
 ///   and `Destroy`). A lock that is dropped is given back too, soon after; one whose holder is gone is not kept.
@@ -64,6 +66,13 @@ pub trait EdgeStore: Send + Sync {
         revision: u64,
         at: Timestamp,
     ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
+
+    fn edge_names_left(
+        &self,
+        team: &TeamId,
+        address_id: &str,
+        at: Timestamp,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn forget_edge(
         &self,

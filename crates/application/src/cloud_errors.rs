@@ -108,7 +108,7 @@ fn sizes_there(sizes: &[String]) -> String {
 /// What to do before disconnecting an account that holds the edge address: turn edge mode off, or wait until `until`.
 fn holding(until: Option<&str>) -> String {
     match until {
-        Some(at) => format!("it is given back at {at}, and the account can be disconnected then"),
+        Some(when) => format!("it is given back {when}, and the account can be disconnected then"),
         None => "turn edge mode off with `weft edge disable` first, and disconnect it once the address is given back, \
                  two minutes later"
             .to_owned(),

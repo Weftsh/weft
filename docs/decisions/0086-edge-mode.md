@@ -72,14 +72,21 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   the edge hands its part on. Should the edge name a server just as the autoscaler drains it, the next pass replaces
   it, as for any server that starts draining.
 - **Turning it off** points every name back at its server's own address first, then gives the address back to the
-  provider, and the edge servers stop passing.
+  provider, and the edge servers stop passing. Changed 21 December 2026: the two minutes before it is given back run
+  from the first pass over the team's names that read the edge as off and finished (`names_left`), not from the moment it
+  was turned off. With a publisher that could not be reached (an expired Cloudflare token), the names stayed at an
+  address the provider was free to give to another customer. A name the publisher refuses holds nothing up, as for a move
+  (decision 0071). A control plane that publishes no names has none to wait for. `edge.disable` also answers each custom
+  domain reached by address, with the record it needs now, as removing a server does; the CLI and the dashboard say them.
+  Weft waits for no owner to change one: an address held until then could be billed for ever.
 - **The account holding the address stays connected** while edge mode is on there, and until the address is given
   back: only the account's token gives it back, and one never given back is billed for ever and keeps edge mode
   from being turned on again. `weft clouds disconnect` says so, and says when (read under the team's edge lock, as a
   destroy is). Its servers being destroyed first does not stand in for this check: their machines can be removed
   at the provider, and then from Weft, while the address is still held.
 
-`specs/tla/EdgeAddress.tla` models two control planes, the provider and servers that fail, recover, drain and are
+`specs/tla/EdgeGivenBack.tla` models turning it off: no name leads to an address that was given back, and one turned off
+is given back in the end. `specs/tla/EdgeAddress.tla` models two control planes, the provider and servers that fail, recover, drain and are
 destroyed: the record never names a server that is gone, the address is never routed to a destroyed server while
 an active one is up, and a failed holder is replaced while another server is up.
 
