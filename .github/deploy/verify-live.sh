@@ -5,6 +5,7 @@ set -euo pipefail
 
 SITE_URL="${SITE_URL:-https://weft.sh}"
 APP_URL="${APP_URL:-https://app.weft.sh}"
+MCP_URL="${MCP_URL:-https://mcp.weft.sh}"
 POSTHOG_HOST="${POSTHOG_HOST:-https://us.i.posthog.com}"
 EXPECTED_SHA="${EXPECTED_SHA:-}"
 DEPLOYED_FILE="${DEPLOYED_FILE:-/var/lib/weft-deploy/deployed}"
@@ -220,6 +221,32 @@ check_referral_redirect() {
   esac
 }
 check_referral_redirect
+
+# The MCP name (decision 0213) passes MCP on, which asks for a token, and nothing else of the API, which Caddy answers
+# 404 itself. Both are asked at once, for a second at most, and once: a name with no DNS or no certificate gives no
+# answer and is said to, since a failure here puts the deploy back.
+check_mcp_name() {
+  local answers mcp other
+  answers=$(curl -sS --parallel --parallel-immediate --max-time 1 -w '%{http_code} %{url_effective}\n' \
+    -X POST -H 'content-type: application/json' -d '{}' \
+    -o /dev/null "${MCP_URL}/v1/mcp" -o /dev/null "${MCP_URL}/v1/projects" 2>/dev/null || true)
+  mcp=$(awk '$2 ~ /\/v1\/mcp$/ {print $1}' <<< "$answers")
+  other=$(awk '$2 ~ /\/v1\/projects$/ {print $1}' <<< "$answers")
+  case "${mcp:-000} ${other:-000}" in
+    "401 404")
+      echo "ok: ${MCP_URL} answers MCP (signed-out) -> 401 and nothing else of the API -> 404"
+      ;;
+    "000 000" | "000 404" | "401 000")
+      echo "not checked: ${MCP_URL} gave no answer within a second (not set up?)"
+      ;;
+    *)
+      echo "FAIL: POST ${MCP_URL}/v1/mcp (signed-out) returned ${mcp:-000} (expected 401)" \
+        "and ${MCP_URL}/v1/projects ${other:-000} (expected 404)" >&2
+      return 1
+      ;;
+  esac
+}
+check_mcp_name
 
 if [ -n "$EXPECTED_SHA" ]; then
   if [ ! -f "$DEPLOYED_FILE" ]; then

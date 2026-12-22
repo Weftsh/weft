@@ -19,6 +19,11 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
   `/.well-known/*` and `/healthz`. It passed on everything, so it was a second front door to the whole API, the agents'
   calls and the dashboard. Signing in happens at `app.weft.sh`, which the metadata names. `cargo xtask check` holds every
   public name in the Caddyfile to the paths listed for it (`xtask/src/security/public_hosts.rs`).
+  *Added 22 December 2026:* each deploy asks that name for MCP and for something else of the API, at once and with no token
+  (`check_mcp_name` in `.github/deploy/verify-live.sh`), and is put back unless the first answers 401 and the second 404.
+  Nothing had looked at the name after a deploy, so it could have come to pass on all of the API, or nothing, unseen. It
+  takes a second at most, and a name that gives no answer in it (no DNS yet, no certificate) is said and does not fail
+  the deploy.
 - **`/v1/mcp` stays strict (decision 0161).** Without a valid bearer, every request—including `initialize` and
   `tools/list`—answers `401` with `WWW-Authenticate` pointing at Host-aware
   `/.well-known/oauth-protected-resource/v1/mcp`. With a token, the surface lists every contract operation

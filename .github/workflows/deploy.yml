@@ -146,7 +146,8 @@ jobs:
 
       # The full live check (.github/deploy/verify-live.sh): health, the dashboard and its OpenAPI, the marketing
       # pages, every referenced asset, signed-out writes refused, the referral short-link redirect
-      # (GET https://weft.sh/r/smoke-check → 302 Location: /?ref=smoke-check), and the commit recorded on weft-sh.
+      # (GET https://weft.sh/r/smoke-check → 302 Location: /?ref=smoke-check), the MCP name (mcp.weft.sh answers MCP and
+      # nothing else of the API), and the commit recorded on weft-sh.
       - name: Health checks
         id: health
         run: |
