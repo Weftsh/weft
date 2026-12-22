@@ -1,11 +1,13 @@
 //! What buildah is handed of a build, and what the next one finds of it.
 
 use std::os::unix::fs::PermissionsExt;
+use std::process::Command;
 
 use super::super::testing::{Own, SHOP, With};
 use super::*;
 use weft_domain::build_cache::{CacheKind, ImageCache};
-use weft_ports::ImageBuilder;
+use weft_ports::{ImageBuilder, LARGEST_REPO_FILE};
+use weft_testkit::TempDir;
 
 /// A project's variables the Dockerfile does not declare as ARG are not handed to buildah, so its warning
 /// "one or more build args were not consumed: [...]" never names a secret variable in the build log; the
@@ -86,6 +88,34 @@ fn leaves_out_what_the_dockerfiles_own_ignore_file_names() {
     assert!(!built.rootfs.join("srv/secret").exists(), "{}", built.log);
     let built = own.build(&own.checkout("shop", &[("Dockerfile", "FROM scratch\nCOPY . /srv/\n")]));
     assert!(!built.rootfs.join("srv/app").exists(), "the folder's own, where the Dockerfile has none");
+}
+
+/// The agent reads it, outside the build's memory limit, after the project's own commands ran: they may have left a file
+/// of any size there, or a pipe that nothing is ever written to.
+#[test]
+fn reads_a_dockerfile_and_its_ignore_file_only_where_it_is_a_file_and_not_too_large() {
+    let dir = TempDir::new("buildah-large");
+    let context = dir.path().canonicalize().unwrap();
+    // How much of the Dockerfile is read, once `name` is a file of so many bytes.
+    let left = |name: &str, bytes: u64| {
+        std::fs::File::create(context.join(name)).and_then(|file| file.set_len(bytes)).unwrap();
+        hand_over_dockerfile(&context, "Dockerfile", &private().unwrap()).map(|text| text.len() as u64)
+    };
+    let refused = |name: &str, why: &str| Err(ImageBuildError::Failed(format!("{name} is {why}")));
+    let large = "larger than 32 MB, more than Weft reads of one file";
+    assert_eq!(left("Dockerfile", LARGEST_REPO_FILE), Ok(LARGEST_REPO_FILE));
+    assert_eq!(left("Dockerfile", LARGEST_REPO_FILE + 1), refused("Dockerfile", large));
+    assert_eq!(left("Dockerfile", 0), Ok(0));
+    assert_eq!(left("Dockerfile.dockerignore", LARGEST_REPO_FILE), Ok(0));
+    let ignore = left("Dockerfile.dockerignore", LARGEST_REPO_FILE + 1);
+    assert_eq!(ignore, refused("Dockerfile.dockerignore", large));
+    let pipe = context.join("Dockerfile");
+    std::fs::remove_file(&pipe).unwrap();
+    assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    // Read as a file it says this; were nothing written, the agent would wait for good.
+    std::thread::spawn(move || std::fs::write(pipe, "FROM scratch\n"));
+    let piped = hand_over_dockerfile(&context, "Dockerfile", &private().unwrap()).map(|_| 0);
+    assert_eq!(piped, refused("Dockerfile", "not a file"));
 }
 
 /// What a project's build keeps is there for its next one, layers and cache mounts alike, and for no other's: any

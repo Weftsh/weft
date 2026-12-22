@@ -1,14 +1,15 @@
 //! One build: what buildah is handed of it, the images it starts from brought in first, and buildah behind the wall.
 
 use std::ffi::OsString;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use rustix::fs::OFlags;
 use weft_domain::ImageConfig;
 use weft_os::PrivateDir;
-use weft_ports::{ImageBuild, ImageBuildError};
+use weft_ports::{ImageBuild, ImageBuildError, LARGEST_REPO_FILE};
 
 use super::store::Store;
 use super::wall::Behind;
@@ -190,7 +191,7 @@ fn hand_over_dockerfile(context: &Path, name: &str, own: &PrivateDir) -> Result<
         if !path.starts_with(context) {
             return Err(ImageBuildError::Failed(format!("{name} is a link to a file outside the project")));
         }
-        std::fs::read(&path).map(Some).map_err(|e| ImageBuildError::Failed(format!("{name}: {e}")))
+        read_file(&path).map(Some).map_err(|why| ImageBuildError::Failed(format!("{name}{why}")))
     };
     let missing = || ImageBuildError::Failed(format!("there is no {name} in the project"));
     let dockerfile = read(name)?.ok_or_else(missing)?;
@@ -202,6 +203,25 @@ fn hand_over_dockerfile(context: &Path, name: &str, own: &PrivateDir) -> Result<
         }
     }
     Ok(String::from_utf8_lossy(&dockerfile).into_owned())
+}
+
+/// What the file at `path` holds, or what to say of it after its name. The agent reads it, outside the build's memory
+/// limit, after the project's own commands ran: they may have left a file of any size, or a pipe nobody writes to.
+fn read_file(path: &Path) -> Result<Vec<u8>, String> {
+    let said = |error: std::io::Error| format!(": {error}");
+    let wait_for_nothing = OFlags::NONBLOCK.bits().cast_signed();
+    let file =
+        std::fs::OpenOptions::new().read(true).custom_flags(wait_for_nothing).open(path).map_err(said)?;
+    if !file.metadata().map_err(said)?.is_file() {
+        return Err(" is not a file".to_owned());
+    }
+    let mut bytes = Vec::new();
+    file.take(LARGEST_REPO_FILE + 1).read_to_end(&mut bytes).map_err(said)?;
+    if bytes.len() as u64 > LARGEST_REPO_FILE {
+        let limit = LARGEST_REPO_FILE >> 20;
+        return Err(format!(" is larger than {limit} MB, more than Weft reads of one file"));
+    }
+    Ok(bytes)
 }
 
 /// Writes the build arguments to `path` (`KEY=value` lines), for the agent's user alone. A value buildah could not read

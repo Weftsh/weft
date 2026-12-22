@@ -2,6 +2,10 @@
 
 use weft_domain::{BuildHook, ConfigKind, DeploySpec, Preset, Transformed};
 
+/// The most a file read from a checkout may be: far more than a lockfile or a build output's routes take. A build can
+/// leave a file of any size where one is looked for, and what reads it is the agent, outside the build's memory limit.
+pub const LARGEST_REPO_FILE: u64 = 32 << 20;
+
 /// Files of one checked-out commit. Paths are relative to the repository root, with `/`.
 pub trait RepoFiles {
     /// The file's bytes, or `None` if there is no such file.

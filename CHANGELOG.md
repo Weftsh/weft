@@ -110,6 +110,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   production's next build starts from. Each project's first build after the upgrade starts with nothing cached, once.
 - A project's Dockerfile path may not end in `.in`, a name buildah puts through a preprocessor first; the setting says so
   when it is refused.
+- A Dockerfile or an ignore file larger than 32 MB fails the deploy, which says so.
 - A Dockerfile's build can no longer take a server down: it is stopped past a hard memory limit or 4,096 processes, its
   `RUN` steps are held to the CPU and memory limits buildah already was, and at its time limit, or when the agent
   restarts, all of it stops, background processes too (decision 0194).

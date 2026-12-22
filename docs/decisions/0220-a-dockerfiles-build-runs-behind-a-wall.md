@@ -23,7 +23,7 @@ and buildah that hands a step the network it asks for. The wall is raised around
   folder its image goes to, its stores and the user's registry settings.
 - **A Dockerfile that is always called `Dockerfile`**, a copy in a folder of the run's own: by what a file is called
   buildah decides how to read it. A link out of the project is refused, and a Dockerfile path that ends in `.in` is
-  refused as it is set.
+  refused as it is set. The agent makes the copy, so one larger than 32 MB, or that is no file, is refused too.
 - **No wall, no build.** Where pasta cannot make the network the build fails and says so. An app from a Dockerfile runs
   only where runc and pasta do (0077), so no server that ran one loses it.
 

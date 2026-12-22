@@ -95,7 +95,7 @@ pub use clock::Clock;
 pub use clouds::{CloudStore, CloudStoreError, LimitSet};
 pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec, dependency_programs};
 pub use compute::{ComputeProvider, FloatingAddress, Machine, NewMachine, OfferedSize, ProviderError};
-pub use config::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};
+pub use config::{ConfigError, ConfigSource, FrameworkDetector, LARGEST_REPO_FILE, RepoFiles};
 pub use deployments::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 pub use disk_writes::{DiskWriteStore, DiskWriteStoreError};
 pub use dns::{Dns, DnsError};
