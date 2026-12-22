@@ -63,6 +63,7 @@ the steps are in `tests/steps`).
 | A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand)                                        | `specs/features/site/pages.feature`                             |
 | The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown | `specs/features/site/docs.feature`                              |
 | Vercel → Weft calculator + vercel.json checker; `POST /api/tools/*` on control plane (Caddy proxy); llms.txt; URL restore / PNG receipt   | `specs/features/site/tools.feature`                             |
+| The bill, compose, .env and cron tools: every command they give is one `weft` takes, no secret is in one, and nothing typed is sent       | `specs/features/site/tools.feature`, `src/tools/**/*.test.ts`   |
 | UI/API guardrails: no UA-default buttons, no 4xx/5xx XHR, no console/`pageerror`, no sideways scroll at five widths (WEF-84)              | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
 
 ## Since launch
@@ -71,12 +72,12 @@ The site has been live at `https://weft.sh` since 0.1.0, beside the dashboard an
 `https://app.weft.sh`. What was open before launch, and where it stands:
 
 - **Placeholders from the mockups**: the Teams price had no decided figure, and the Pricing page now says
-  "Email for pricing" there instead of the mockups' `[Team price]`. No page ships bracketed placeholder copy;
+  "No price yet" there instead of the mockups' `[Team price]`. No page ships bracketed placeholder copy;
   `pages.feature` checks every built page for it. Whether autoscaled servers count toward the bill is settled
   (decision 0087): the Pricing FAQ says they do.
 - **Links**: the build sets `PUBLIC_SIGN_IN_URL=https://app.weft.sh/v1/auth/github` (the control plane's GitHub
-  sign-in; the dashboard has no `/sign-in` page) and `PUBLIC_REPORT_URL=https://app.weft.sh/report`. "Talk to us"
-  points at the repository.
+  sign-in; the dashboard has no `/sign-in` page) and `PUBLIC_REPORT_URL=https://app.weft.sh/report`. The
+  Teams plan's "Ask on GitHub Discussions" opens the repository's discussions: no address to write to is published.
 - **Claims the copy makes.** The copy promises what the PRD plans for v1. Listed as not built when the site was
   written: functions, middleware and image optimization, autoscaling on DigitalOcean, Hetzner and Vultr,
   installing over SSH, and free app subdomains. Met since then: framework detection (decision 0011), crons that

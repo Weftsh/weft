@@ -1,24 +1,54 @@
 ---
-// One push, as the server reports it: what Weft found, where it built, and the live URL at the end.
+// One push, as Weft answers it: what it found, what it runs and where. Captured, never written: src/data/one-push.txt
+// says how. A deployment's line folds here, so the names of the columns it had are left out.
 import { HOME } from "../content";
+import captured from "../data/one-push.txt?raw";
+
+const lines = captured
+  .split("\n")
+  .filter((line) => line !== "" && !line.startsWith("#") && !line.includes("STATUS"))
+  .map((line) => {
+    const [before, url] = line.trimStart().split(/(https:\/\/\S+)/);
+    return { before, url, indent: line.length - line.trimStart().length, prompt: line.startsWith("$ ") };
+  });
 ---
 
 <figure class="transcript">
   <figcaption>{HOME.terminalTitle}</figcaption>
   <div class="log">
-    {HOME.terminal.map((line, i) => (
-      <p class={line.prompt ? "prompt" : undefined} style={`--i:${i}`}>
-        {!line.prompt && (
-          <span class="tick" aria-hidden="true">
-            ✓
-          </span>
-        )}
-        <span>{line.prompt ? line.text : line.text.replace(/^✓\s*/, "")}</span>
-        {line.note && <span class="note">{line.note}</span>}
+    {lines.map((line, i) => (
+      <p class={line.prompt ? "prompt" : undefined} style={`--i:${i};--indent:${line.indent}`}>
+        <code>
+          {line.before}
+          {line.url && <span class="url">{line.url}</span>}
+        </code>
       </p>
     ))}
-    <p class="live" style={`--i:${HOME.terminal.length}`}>
-      {HOME.terminalLive}
-    </p>
   </div>
 </figure>
+
+<style>
+  /* Each line as the terminal prints it; one too long for the paper goes on under itself. */
+  .log p {
+    display: block;
+    padding-left: calc((var(--indent) + 2) * 1ch);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-indent: -2ch;
+  }
+
+  .log code {
+    font: inherit;
+  }
+
+  .url {
+    color: var(--clay-ink);
+    font-weight: 500;
+  }
+
+  @media (max-width: 560px) {
+    .log p {
+      white-space: normal;
+    }
+  }
+</style>

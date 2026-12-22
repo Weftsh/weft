@@ -122,22 +122,5 @@ const spots = ["bill", "branch", "unlock"] as const;
 
   <Faq title={HOME.faqTitle} items={HOME.faq} />
 
-  <p class="wrap related-hygiene">
-    See also:{" "}
-    <a class="link" href={PAGES.hygiene.path}>
-      Server hygiene &amp; patch status
-    </a>{" "}
-    — seven read-only host probes on servers you own.
-  </p>
-
   <FinalCta title={HOME.final} note={NO_CARD} />
 </Base>
-
-<style>
-  .related-hygiene {
-    margin: 0 auto 8px;
-    padding-bottom: clamp(40px, 5vw, 64px);
-    color: var(--muted);
-    font-size: 16px;
-  }
-</style>

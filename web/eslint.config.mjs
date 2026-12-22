@@ -34,6 +34,21 @@ export default defineConfig(
     rules: hooks.configs.recommended.rules,
   },
   {
+    // A shared control's own classes and its page's, joined as they are, are decided between by the stylesheet's order:
+    // the repository picker's rows were centred twice over it.
+    files: ["ui/src/**/*.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...["CallExpression[callee.name='cx']", "TemplateLiteral", "BinaryExpression[operator='+']"].map((join) => ({
+          selector: `${join} Identifier[name=/^className$/]`,
+          message:
+            "The page's className joined to the control's own classes may lose to them. Write dressed(own(\"own:h-10 own:px-4\"), className), from ./cx.ts.",
+        })),
+      ],
+    },
+  },
+  {
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: {
       // A step's or a callback's argument it has no use for is named with a leading `_`: Cucumber's expressions and

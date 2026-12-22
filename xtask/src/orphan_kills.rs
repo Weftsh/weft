@@ -3,15 +3,20 @@
 
 use std::path::Path;
 
+use crate::scan::strip_comments_preserving_newlines;
+
 /// Finds bare pasta process kills in non-test production sources.
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
     for file in files.iter().filter(|f| scanned(f)) {
         let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
+        if !kills_by_name(&text) {
+            continue;
+        }
+        let text = strip_comments_preserving_newlines(&text);
         let code = text.lines().take_while(|line| !line.trim_start().starts_with("#[cfg(test)]"));
         for (number, line) in code.enumerate() {
-            let code_line = line.split("//").next().unwrap_or_default();
-            if pasta_process_kill(file, code_line) {
+            if pasta_process_kill(file, line) {
                 problems.push(format!(
                     "{file}:{}: bare kill of pasta under live containers is forbidden (decision 0207): restart \
                      each affected container through the runtime instead of `pkill`/`killall` pasta",
@@ -31,17 +36,18 @@ fn scanned(file: &str) -> bool {
         && (file.starts_with("bins/") || file.starts_with("crates/") || file.starts_with("xtask/"))
 }
 
+fn kills_by_name(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("pkill") || lower.contains("killall")
+}
+
 /// A production line that kills pasta by name. In `weft-adapter-runc` any `pkill`/`killall` is refused: that is
 /// where the v0.1.8 `end_running_pastas` lived. Elsewhere, the kill and `pasta` must appear on the same line.
 fn pasta_process_kill(file: &str, line: &str) -> bool {
-    let lower = line.to_ascii_lowercase();
-    let invokes_kill = lower.contains("\"pkill\"")
-        || lower.contains("\"killall\"")
-        || lower.contains("pkill")
-        || lower.contains("killall");
-    if !invokes_kill {
+    if !kills_by_name(line) {
         return false;
     }
+    let lower = line.to_ascii_lowercase();
     if file.contains("adapters/runc") {
         return true;
     }
@@ -84,7 +90,7 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(
             &path,
-            "fn end() {\n    let _ = Command::new(\"pkill\").args([\"-x\", \"pasta\"]);\n}\n",
+            "fn end() {\n    let _ = \"https://weft.sh\"; Command::new(\"pkill\").args([\"-x\", \"pasta\"]);\n}\n",
         )
         .unwrap();
         let found = shape(&root, &[file.to_owned()]);

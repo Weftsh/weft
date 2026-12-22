@@ -54,7 +54,7 @@ async function run(el: HTMLElement): Promise<void> {
     const advice = payload as Advice;
     const dns = advice.recommended.dns;
     (el.querySelector("#dc-summary") as HTMLElement).textContent = advice.apex
-      ? `${advice.domain} is a zone apex — use an A/AAAA record.`
+      ? `${advice.domain} is a zone apex: use an A or AAAA record.`
       : `${advice.domain} can CNAME to production's Weft name.`;
     const dl = el.querySelector("#dc-dns") as HTMLDListElement;
     dl.replaceChildren();
@@ -80,7 +80,7 @@ async function run(el: HTMLElement): Promise<void> {
     }
     (el.querySelector("#dc-https") as HTMLElement).textContent = advice.https;
     card.hidden = false;
-    status.textContent = "Updated from POST /api/tools/domain-check";
+    status.textContent = "Updated.";
     last = advice;
   } catch (error) {
     status.dataset.tone = "error";

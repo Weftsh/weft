@@ -92,9 +92,12 @@ fn reads_on_past_a_comment_in_the_first_column() {
 
 #[test]
 fn refuses_a_trigger_that_runs_a_strangers_code_with_our_secrets() {
-    for on in
-        ["on: pull_request_target\n", "on: [push, pull_request_target]\n", "on:\n  pull_request_target:\n"]
-    {
+    for on in [
+        "on: pull_request_target\n",
+        "on: [push, pull_request_target]\n",
+        "on:\n  pull_request_target:\n",
+        "on: { push: { branches: ['#1'] }, pull_request_target: {} }\n",
+    ] {
         let text =
             format!("{on}permissions:\n  contents: read\njobs:\n  job:\n    steps:\n      - run: true\n");
         assert!(said("cla.yml", &text).contains("may run a stranger's code"), "{on}");
