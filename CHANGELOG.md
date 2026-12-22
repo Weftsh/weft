@@ -74,6 +74,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   VPS sizing, Next.js Dockerfile, domain readiness)—rate-limited and tagged `source: mcp-keyless` in PostHog.
   Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
+- No app, build or one-off command reaches the metadata service of any cloud Weft knows: Azure's, Alibaba Cloud's, and
+  the IPv6 ones of Oracle Cloud, Akamai, Scaleway, Hetzner and OpenStack are refused as AWS's and Google's were (decision
+  0179). Running apps are held to it as the agent upgrades, with no restart. And on a server whose kernel has no IPv6, a
+  pasta from 2025 or later makes an app's network, where it refused to.
 - The newer pasta an agent installs on a server (decision 0202) is downloaded to a folder made for it alone, closed to
   the server's other users.
 - Each server's **Server Hygiene & Patch Status** is reported by its agent (pending Ubuntu security updates,

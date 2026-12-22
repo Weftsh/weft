@@ -119,25 +119,27 @@ for target in sys.argv[1:]:
 print('done', flush=True)
 ";
 
-/// Where a cloud's metadata service answers, with the user data a server Weft made was given (its agent's key) and,
-/// on a server someone brought, whatever the instance may do in its cloud: link-local addresses (every cloud's at
-/// `169.254.169.254`, AWS's DNS, its containers' and the far end of the range beside it), and the IPv6 addresses AWS's
-/// and Google's answer at.
-pub(crate) const METADATA: [&str; 6] = [
-    "169.254.169.254:80",
-    "169.254.169.253:53",
-    "169.254.170.2:80",
-    "169.254.0.1:80",
-    "[fd00:ec2::254]:80",
-    "[fd20:ce::254]:80",
-];
+/// Where a cloud's metadata service answers (`169.254.169.254`, in most) and the first address of every range a
+/// container's network is to refuse (`container_network::REFUSED`), so an address in the table that nothing refuses
+/// fails here.
+pub(crate) fn metadata() -> Vec<String> {
+    let (four, six) = weft_domain::container_network::refused_routes();
+    let first = |range: &String| range.split('/').next().unwrap().to_owned();
+    let four = four.iter().map(|range| format!("{}:80", first(range)));
+    let six = six.iter().map(|range| format!("[{}]:80", first(range)));
+    ["169.254.169.254:80".to_owned(), "169.254.169.253:53".to_owned()]
+        .into_iter()
+        .chain(four)
+        .chain(six)
+        .collect()
+}
 
-/// Each of `METADATA`, as a probe said it: refused by the container's own network (`EACCES`, a route that prohibits
+/// Each of `metadata`, as a probe said it: refused by the container's own network (`EACCES`, a route that prohibits
 /// it), so nothing leaves for it, whatever answers there on the server's side. An IPv6 address, on a kernel with no
 /// IPv6 (this cloud sandbox's), is out of reach before any route: no IPv6 socket can be made.
 pub(crate) fn refused_every_metadata_address(output: &str) {
     let six = Path::new("/proc/net/if_inet6").exists();
-    for target in METADATA {
+    for target in &metadata() {
         let refused = if target.starts_with('[') && !six { "EAFNOSUPPORT" } else { "EACCES" };
         assert_eq!(came_to(output, target).as_deref(), Some(refused), "{target}:\n{output}");
     }
@@ -155,32 +157,10 @@ pub(crate) fn reaches_no_metadata_service(fixture: &Fixture) {
     let app = build(fixture, "rev_1");
     std::fs::write(app.join("ask.py"), ASK).unwrap();
     let id = "prj_1.rev_1.worker";
-    runtime.start(&spec(id, &format!("exec python3 ask.py {}", METADATA.join(" ")), &app)).unwrap();
+    runtime.start(&spec(id, &format!("exec python3 ask.py {}", metadata().join(" ")), &app)).unwrap();
     eventually(|| runtime.read_output(id, 0).0.contains("done"));
     refused_every_metadata_address(&runtime.read_output(id, 0).0);
     runtime.stop(id).unwrap();
-}
-
-/// The routes refuse every link-local address but the network's own four, each once: none left out, none refused twice,
-/// and the network's own (`169.254.1.0/30`: pasta's DNS at `.1`, the container at `.2`) never; each range narrower than
-/// the network's, so the route to the network stays; and AWS's and Google's IPv6 metadata addresses beside them.
-#[test]
-fn refuses_every_link_local_address_but_the_networks_own() {
-    let netmask: u32 = crate::isolation::NETMASK.parse().unwrap();
-    let ranges: Vec<(u32, u32)> = refusing!()
-        .split_whitespace()
-        .filter_map(|word| word.split_once('/'))
-        .filter(|(address, _)| address.starts_with("169.254."))
-        .map(|(address, prefix)| (u32::from(address.parse::<Ipv4Addr>().unwrap()), prefix.parse().unwrap()))
-        .collect();
-    assert!(ranges.iter().all(|(_, prefix)| *prefix > netmask), "{ranges:?}");
-    for address in u32::from(Ipv4Addr::new(169, 254, 0, 0))..=u32::from(Ipv4Addr::new(169, 254, 255, 255)) {
-        let refused_by =
-            ranges.iter().filter(|(start, prefix)| address >> (32 - prefix) == start >> (32 - prefix));
-        let own = address >> 2 == u32::from(Ipv4Addr::new(169, 254, 1, 0)) >> 2;
-        assert_eq!(refused_by.count(), usize::from(!own), "{}", Ipv4Addr::from(address));
-    }
-    assert!(refusing!().contains(" fd00:ec2::254 fd20:ce::254 "));
 }
 
 /// Asks the metadata service again and again, and says each time what became of it, as `ASK` says it.

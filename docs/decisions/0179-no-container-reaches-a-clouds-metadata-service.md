@@ -56,3 +56,10 @@ whatever that role reaches.
 - The agent key is still in a Weft-made server's user data, and anything on the server outside a container (an escape
   from one, a program its owner runs) still reads it. A key good only for the first call, swapped for the lasting one,
   would take it out of user data; not built yet.
+
+Changed 21 December 2026: the addresses refused are one table, `weft_domain::container_network::REFUSED`, each with whose
+it is and what answers there, and the script that refuses them is made from it. It holds what this decision left out:
+Azure's WireServer (168.63.129.16), which is not link-local, Alibaba Cloud's metadata service (100.100.100.200), and the
+IPv6 ones of Oracle Cloud, Akamai, Scaleway, Hetzner and OpenStack's clouds. They are what cloud-init 26.2 asks as a
+server first boots. DNS on Azure, whose resolver is the WireServer's address, still works: pasta asks it from the
+server's side.

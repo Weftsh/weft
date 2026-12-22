@@ -126,6 +126,8 @@ const ALLOWED_PUBLIC_IPV4: &[&str] = &[
     "22.11.0.1",
     "0.0.0.1",
     "6.6.6.6",
+    // Azure's WireServer, the one metadata service at a public address (decision 0179).
+    "168.63.129.16",
     "76.76.21.21",
     "76.76.21.98",
     "216.198.79.1",
