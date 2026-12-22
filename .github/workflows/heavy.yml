@@ -1,8 +1,9 @@
 # The heavy suites the PRD runs nightly or before a release (decision 0114): too long for a push, which CI keeps under
-# ten minutes. Started by hand, as the CI budget asks of a heavy suite until the maintainer agrees to a schedule:
-# Actions, Heavy suites, Run workflow, or
+# ten minutes. nightly.yml starts them on main every night, the mutants once a week (decision 0243). By hand: Actions,
+# Heavy suites, Run workflow, or
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/heavy.yml/dispatches -f ref=main
-# which runs every suite; `-f 'inputs[suites]=zap advisories'` runs only those named. Never scheduled.
+# which runs every suite; `-f 'inputs[suites]=zap advisories'` runs only those named. What fails on main is an issue
+# (the `report` job).
 #
 # - Mutants: cargo-mutants on the domain, in ten parts side by side (each about half an hour), judged together at
 #   the end and held to 70% caught (`cargo xtask mutants`). Each part's missed mutants and logs are kept as an
@@ -671,3 +672,40 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/program-pins.sh
+
+  # A suite nobody started by hand goes red with nobody looking, so it says so in an issue: which jobs, and where. Never
+  # what they found, since the issue is what an agent reads and a finding may be a way in. A job over its time counts as
+  # cancelled, a run a person cancels does not.
+  report:
+    needs: [release-bins, mutants, mutation-score, fuzz, upgrade, load, cost, chaos, timed, vms, vms-arm64-release, vms-arm64, zap, conformance, conformance-judge, advisories, pins]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    # One at a time, so two runs that end together do not each open an issue.
+    concurrency:
+      group: heavy-report
+    steps:
+      - name: Say which jobs failed, in the open issue or a new one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          failed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .name')
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body=$(printf 'Failed in [this run](%s) of the heavy suites, on `%s`:\n\n%s\n\n' "$run" "$GITHUB_SHA" "$(sed 's/^/- /' <<< "$failed")"
+            printf 'Done when the cause is fixed and each of these is green on `main` again:\n'
+            printf "\`gh api -X POST repos/%s/actions/workflows/heavy.yml/dispatches -f ref=main -f 'inputs[suites]=...'\`" "$GITHUB_REPOSITORY")
+          title="Nightly suites failed on main"
+          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number")
+          open=${open%%$'\n'*}
+          if [ -n "$open" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$body" --jq .html_url
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" -f 'labels[]=needs-check' --jq .html_url
+          fi
