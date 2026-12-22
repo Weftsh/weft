@@ -1,0 +1,72 @@
+# Whether a pull request has been through the factory: QA and the reviewer passed its newest commit, or the
+# maintainer approved it (decision 0242). `main` wants the check `factory`, so nobody merges early, by hand or by
+# mistake. It reads GitHub's answers and runs one script, a few seconds a run. A job of its own for the reason cla.yml
+# is one.
+#
+# The check is called `factory` only once a label says the pull request is through, or that label is taken off again.
+# Until then the job has another name and does nothing: GitHub holds the merge for a check that is not there as it does
+# for a red one, and whoever waits for every check to be green is not held up by one that cannot be yet.
+name: Factory
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+  checks: read
+  issues: read
+  pull-requests: read
+
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gate:
+    name: >-
+      ${{ (contains(github.event.pull_request.labels.*.name, 'review-pass')
+      || contains(github.event.pull_request.labels.*.name, 'lundin-ok')
+      || github.event.label.name == 'review-pass' || github.event.label.name == 'lundin-ok')
+      && 'factory' || 'factory (not there yet)' }}
+    # The same words as the name: a step runs only when the job is the check.
+    env:
+      THROUGH: >-
+        ${{ contains(github.event.pull_request.labels.*.name, 'review-pass')
+        || contains(github.event.pull_request.labels.*.name, 'lundin-ok')
+        || github.event.label.name == 'review-pass' || github.event.label.name == 'lundin-ok' }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: env.THROUGH == 'true'
+        with:
+          sparse-checkout: tools/factory-check.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: QA and the reviewer passed the newest commit, or the maintainer approved it
+        if: env.THROUGH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          said="$RUNNER_TEMP/factory" && mkdir -p "$said"
+          repo="repos/$GITHUB_REPOSITORY"
+          # Asked now and not read from the event, which holds the labels as they were when it was sent: of two runs
+          # that start one after the other, both give the answer for what is there now.
+          gh api "$repo/pulls/$NUMBER" > "$said/pull.json"
+          commit=$(jq -r .head.sha "$said/pull.json")
+          gh api --paginate --slurp "$repo/issues/$NUMBER/comments?per_page=100" > "$said/comments.json"
+          gh api --paginate --slurp "$repo/issues/$NUMBER/events?per_page=100" > "$said/events.json"
+          gh api --paginate --slurp "$repo/commits/$commit/check-suites?per_page=100" > "$said/suites.json"
+          echo null > "$said/revert.json"
+          if jq -e '.head.ref | startswith("claude/revert-")' "$said/pull.json" > /dev/null; then
+            before=$(gh api "$repo/commits/main" --jq 'select(.parents | length == 2) | .parents[0].sha')
+            if [ -n "$before" ]; then
+              jq -n --arg head "$(gh api "$repo/commits/$commit" --jq .commit.tree.sha)" \
+                --arg before "$(gh api "$repo/commits/$before" --jq .commit.tree.sha)" \
+                '{head: $head, before: $before}' > "$said/revert.json"
+            fi
+          fi
+          sh tools/factory-check.sh "$said"

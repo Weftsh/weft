@@ -36,7 +36,8 @@ down gets paid for again.
   carry it: `needs-qa` (QA uses it on the real programs), `needs-review`, `needs-fix` for whatever either one or CI
   finds, `review-pass` (the merger looks again and merges), and `needs-lundin` when a person must decide. The merger
   wants both verdicts on the newest commit and green CI. A pull request that changes these rules, the pipeline, a check
-  that is already there, sign-in, permissions or billing always ends at `needs-lundin`, and the maintainer merges it. A
+  that is already there, sign-in, permissions or billing always ends at `needs-lundin`; the maintainer adds `lundin-ok`, which
+  no agent may, and merges it. The check `factory` holds this in GitHub (decision 0242). A
   migration needs no approval once QA ran it on a stack with data in it. An open issue labelled `stop-all` stops all of
   it. (From the maintainer's design of the software factory, 22 December 2026. Until then its author merged it: "Put up
   the PRs and get reviews first", "Anything passed let's get it merged", "You can only merge with green CI", said 21 and
