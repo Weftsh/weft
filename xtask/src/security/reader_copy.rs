@@ -45,7 +45,7 @@ fn problems(file: &str, text: &str) -> Vec<String> {
     problems
 }
 
-pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
+pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     files
         .iter()
         .filter(|file| READ.iter().any(|read| file.starts_with(read)))

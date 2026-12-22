@@ -95,7 +95,7 @@ fn problems(text: &str) -> Vec<String> {
     problems
 }
 
-pub(crate) fn shape(root: &Path) -> Vec<String> {
+pub(super) fn shape(root: &Path) -> Vec<String> {
     match fs::read_to_string(root.join(CADDY)) {
         Ok(text) => problems(&text),
         Err(error) => vec![format!("{CADDY}: {error}")],
