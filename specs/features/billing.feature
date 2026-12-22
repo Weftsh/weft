@@ -28,6 +28,17 @@ Feature: Hosted billing: $5 a month with two servers, $3 for each after
     And it says "Your first app is live. Add a card to keep deploying: $5 a month with 2 servers (weft billing checkout)"
     And production serves the first deployment
 
+  Scenario: A deploy made before the first app is live, and built after it is, waits for a card
+    Given the control plane bills through Stripe
+    And I ran `weft projects create shop --repo acme/shop`
+    And I ran `weft deploy shop`
+    And I ran `weft deploy shop --branch feature/login`
+    When a server builds the deploys it is given
+    Then production serves the first deployment
+    And `weft deployments list shop` shows the latest deployment as "failed"
+    And `weft deployments list shop` says "Your first app is live. Add a card to keep deploying: $5 a month with 2 servers (weft billing checkout)"
+    And `weft activity` says once "held back a deploy of feature/login of shop"
+
   Scenario: A third server needs the plan
     Given the control plane bills through Stripe
     And 2 servers are connected

@@ -67,6 +67,16 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
     serde_json::from_str(&body.await).unwrap()
 }
 
+/// One server's agent asks for work until there is none, and reports each build as made.
+#[when("a server builds the deploys it is given")]
+async fn builds_what_it_is_given(world: &mut Weft) {
+    world.other_servers.push(("srv_1".to_owned(), 2048));
+    while let Some(job) = ask_for_work(world, "srv_1").await.job {
+        let done = serde_json::json!({"server": "srv_1", "succeeded": true});
+        agent_call(world, "POST", format!("/v1/agent/jobs/{}/report", job.id), Some(done)).await;
+    }
+}
+
 #[given(expr = "another server, {word}, with {int} MB calls in")]
 async fn another_server_calls_in(world: &mut Weft, server: String, memory_mb: u64) {
     world.other_servers.push((server.clone(), memory_mb));
