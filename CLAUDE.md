@@ -707,6 +707,10 @@ down gets paid for again.
   the step those tests extract once ended at `tmp="$(mktemp -d)"`, and decision 0202 put `pasta_keeps_tcp_alive`
   (and pasta's AppArmor) in that range, so the apt mock hit the real host. Cut the step at `pasta_keeps_tcp_alive`;
   keepalive and AppArmor have their own tests.
+- A dashboard scenario failed on every branch from 00:00 to 00:07 UTC ("Expected substring: since 23:59 UTC", "Received
+  string: ... since 21 Dec, 23:59 UTC"): it said production went down seven minutes ago, which was the day before, and the
+  dashboard rightly gives the date then. A step that puts a time some minutes back allows for the date, or fixes the clock,
+  and the words' own unit test says which is shown. When a test fails on branches with nothing in common, look at the hour.
 - `https.feature`'s "answers over HTTPS" panicked `UnexpectedEof` / missing TLS close_notify under load (run
   50895617272): the step asks `Connection: close`, and rustls treats a FIN without close_notify as an error once
   the HTTP body is already read. `https_get` treats that UnexpectedEof as end-of-stream when bytes have arrived.
