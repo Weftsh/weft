@@ -3,9 +3,9 @@
 
 /**
  * A path a browser cannot read as another site's, as `weft_domain::LocalPath`: it reads a backslash as a slash, and
- * drops tabs and line breaks before it reads a URL at all.
+ * drops tabs and line breaks before it reads a URL at all. In the query a backslash is only that.
  */
-const LOCAL_PATH = /^\/(?!\/)[\x21-\x5b\x5d-\x7e]*$/;
+const LOCAL_PATH = /^\/(?!\/)[\x21-\x3e\x40-\x5b\x5d-\x7e]*(\?[\x21-\x7e]*)?$/;
 
 /** Where a browser goes to sign in with GitHub; it comes back to `next`, a path on this control plane. */
 export function signInUrl(next = "/"): string {

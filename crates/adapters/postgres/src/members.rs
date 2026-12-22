@@ -4,7 +4,7 @@
 
 use sqlx::PgConnection;
 use weft_domain::{GitHubAccount, GitHubLogin, Member, Membership, TeamId, Timestamp};
-use weft_ports::AccountStoreError;
+use weft_ports::{AccountStoreError, Removal};
 
 use crate::accounts::{login, unavailable};
 use crate::{corrupt, millis, timestamp};
@@ -94,6 +94,30 @@ pub(crate) async fn remove(tx: &mut PgConnection, from: &TeamId, name: &GitHubLo
         .await
         .map_err(unavailable)?;
     Ok(removed.rows_affected() + asked.rows_affected() > 0)
+}
+
+/// As `remove`, unless `name` is the team's only member. Removals from one team take turns, each reading who is left
+/// once it has the turn, so that two members who remove each other do not both find the other there.
+pub(crate) async fn remove_unless_last(
+    tx: &mut PgConnection,
+    from: &TeamId,
+    name: &GitHubLogin,
+) -> Result<Removal> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('members:' || $1, 0))")
+        .bind(from.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+    let alone: Option<bool> = sqlx::query_scalar("SELECT bool_and(login = $2) FROM members WHERE team = $1")
+        .bind(from.as_str())
+        .bind(name.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+    if alone == Some(true) {
+        return Ok(Removal::Last);
+    }
+    Ok(if remove(tx, from, name).await? { Removal::Done } else { Removal::NotThere })
 }
 
 pub(crate) async fn of(tx: &mut PgConnection, of: &TeamId) -> Result<Vec<Member>> {

@@ -40,7 +40,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   longer let in as them, and a member who renames their account stays on their teams, listed under the new login, with
   their tokens. `user:<login>` in a project's access policy is the first account that opens the project under it.
 - On a control plane open to sign-up, someone removed from a team they started no longer comes back onto it as they next
-  sign in: they start another. The last member of a team started that way cannot be removed.
+  sign in: they start another. The last member of a team started that way cannot be removed, nor can two members who
+  remove each other at the same moment leave it with nobody.
 - The page that signs the CLI in, and every other that acts for a signed-in browser, takes only what this control plane's
   own pages send.
 - Removing a member forgets the tokens they made, for good: adding the same login again brings none of them back.

@@ -3,9 +3,10 @@
 
 use sqlx::PgPool;
 use weft_domain::{ApiToken, GitHubAccount, GitHubLogin, ProjectId, TeamId, Timestamp};
-use weft_ports::AccountStore;
+use weft_ports::{AccountStore, Removal};
 
 use super::{empty, fresh, run};
+use crate::members::remove_unless_last;
 use crate::{PgStores, migrate};
 
 fn account(id: u64, login: &str) -> GitHubAccount {
@@ -41,12 +42,16 @@ fn an_upgrade_knows_whose_each_login_was_from_the_sessions_kept() {
             &[
                 "INSERT INTO members (team, login, added_at) VALUES ('team_gh_alice', 'alice', 1), \
                  ('team_default', 'hubot', 2), ('team_default', 'monalisa', 3), \
-                 ('team_default', 'bob', 43200500)",
+                 ('team_default', 'bob', 43200500), ('team_gh_old', 'old', 4), ('team_guest', 'old', 5), \
+                 ('team_gh_new', 'new', 43200900), ('team_gh_moved', 'moved', 4)",
                 "INSERT INTO sessions (digest, github_id, login, name, orgs, teams, until) VALUES \
                  ('d1', 7, 'alice', NULL, '{}', '{}', 43200100), ('d2', 9, 'alice', NULL, '{}', '{}', 43200200), \
                  ('d3', 7, 'alice', NULL, '{}', '{}', 43200150), ('d4', 8, 'hubot', NULL, '{}', '{}', 43200090), \
                  ('d5', 20, 'bob', NULL, '{}', '{}', 43200100), ('d6', 21, 'bob', NULL, '{}', '{}', 86400400), \
-                 ('d7', 22, 'bob', NULL, '{}', '{}', 86400600)",
+                 ('d7', 22, 'bob', NULL, '{}', '{}', 86400600), ('d8', 30, 'old', NULL, '{}', '{}', 43200003), \
+                 ('d9', 30, 'new', NULL, '{}', '{}', 86400800), \
+                 ('d10', 31, 'moved', NULL, '{}', '{}', 43200003), \
+                 ('d11', 31, 'elsewhere', NULL, '{}', '{}', 86400800)",
                 "INSERT INTO projects (id, team, name, repo, created_at, access_grantees) VALUES \
                  ('prj_shop', 'team_default', 'shop', 'acme/shop', 1, 'org:acme user:alice user:nobody-yet')",
                 // A member's token, the operator's for an agent, and one of somebody removed since.
@@ -66,6 +71,13 @@ fn an_upgrade_knows_whose_each_login_was_from_the_sessions_kept() {
         for (id, on) in [(20, 0), (21, 1), (22, 0)] {
             assert_eq!(teams(&stores, &account(id, "bob")).await.len(), on, "{id}");
         }
+        // Someone acts for the first of these: the one they acted for the day before, not the one they had lost.
+        assert_eq!(
+            teams(&stores, &account(30, "new")).await,
+            ["team_gh_new", "team_gh_old", "team_guest"],
+            "a login changed, and a team since"
+        );
+        assert_eq!(teams(&stores, &account(31, "elsewhere")).await, ["team_gh_moved"], "and none since");
         let shop = ProjectId::parse("prj_shop").unwrap();
         assert!(stores.is_named(&shop, &account(7, "alice")).await.unwrap());
         assert!(!stores.is_named(&shop, &account(9, "alice")).await.unwrap());
@@ -121,18 +133,46 @@ fn a_token_on_its_way_as_its_member_is_removed_is_not_kept() {
         };
         let asked = stores.clone();
         let adding = tokio::spawn(async move { asked.add_token(token).await.unwrap() });
-        let held = "SELECT count(*) FROM pg_stat_activity \
-                    WHERE datname = current_database() AND wait_event_type = 'Lock'";
-        while !adding.is_finished() {
-            let (waiting,): (i64,) = sqlx::query_as(held).fetch_one(&stores.pool).await.unwrap();
-            if waiting > 0 {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
+        waits_or_ends(&stores, &adding).await;
         removing.commit().await.unwrap();
         assert!(!adding.await.unwrap());
         assert!(stores.tokens(&of).await.unwrap().is_empty());
+    });
+}
+
+/// Until `task` waits for a lock another transaction holds, or has ended.
+async fn waits_or_ends<T>(stores: &PgStores, task: &tokio::task::JoinHandle<T>) {
+    let held = "SELECT count(*) FROM pg_stat_activity \
+                WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    while !task.is_finished() {
+        let (waiting,): (i64,) = sqlx::query_as(held).fetch_one(&stores.pool).await.unwrap();
+        if waiting > 0 {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Two members remove each other: the second waits for the first to be done, and finds they are the last.
+#[test]
+fn a_member_removed_as_they_remove_the_other_is_the_last_and_stays() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let of = team("team_a");
+        let added =
+            "INSERT INTO members (team, login, added_at) VALUES ('team_a', 'alice', 1), ('team_a', 'bob', 1)";
+        sql(&stores.pool, &[added]).await;
+        let mut first = stores.pool.begin().await.unwrap();
+        let alice = GitHubLogin::parse("alice").unwrap();
+        assert_eq!(remove_unless_last(&mut first, &of, &alice).await.unwrap(), Removal::Done);
+        let (asked, team) = (stores.clone(), of.clone());
+        let bob = GitHubLogin::parse("bob").unwrap();
+        let second = tokio::spawn(async move { asked.remove_unless_last(&team, &bob).await.unwrap() });
+        waits_or_ends(&stores, &second).await;
+        first.commit().await.unwrap();
+        assert_eq!(second.await.unwrap(), Removal::Last);
+        let left = stores.members(&of).await.unwrap();
+        assert_eq!(left.iter().map(|m| m.login.as_str()).collect::<Vec<_>>(), ["bob"]);
     });
 }
 

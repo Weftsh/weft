@@ -3,7 +3,7 @@
 //! A browser reads more than `https://` as another site. `//evil.example` is one, `/\evil.example` is the same to it,
 //! and it drops every tab and line break before it reads a URL at all, so `/<tab>/evil.example` is too. So this takes
 //! what a path really is, `/` and visible ASCII, and nothing else; anything a path may hold beyond that arrives
-//! percent-encoded.
+//! percent-encoded. A backslash in the query is only a backslash, and browsers send it as it is.
 
 use std::fmt;
 
@@ -15,7 +15,9 @@ impl LocalPath {
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         let rest = text.strip_prefix('/')?;
-        let plain = rest.bytes().all(|byte| byte.is_ascii_graphic() && byte != b'\\');
+        let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+        let plain = path.bytes().all(|byte| byte.is_ascii_graphic() && byte != b'\\');
+        let plain = plain && query.bytes().all(|byte| byte.is_ascii_graphic());
         (plain && !rest.starts_with('/')).then(|| Self(text.to_owned()))
     }
 
@@ -52,6 +54,7 @@ mod tests {
             "/v1/auth/preview?host=a.b&path=%2Fdocs%20x&origin=https%3A%2F%2Fa.b",
             "/%09/still-encoded",
             "/a//b",
+            "/search?q=a\\b",
         ] {
             assert_eq!(LocalPath::parse(path).map(|p| p.to_string()).as_deref(), Some(path));
         }
@@ -67,6 +70,8 @@ mod tests {
             "/\n/evil.example",
             "/\r\n/evil.example",
             "\\/evil.example",
+            "/a\\b?q=1",
+            "/?q=a\tb",
             " /servers",
             "/ser vers",
             "/caf\u{e9}",
@@ -80,7 +85,7 @@ mod tests {
     proptest! {
         /// As a browser reads it (WHATWG's URL standard): tabs and line breaks gone, `\` the same as `/`.
         #[test]
-        fn is_never_another_sites_to_a_browser(text in "[/\\\\\t\r\n a-z:.%]{0,12}") {
+        fn is_never_another_sites_to_a_browser(text in "[/\\\\\t\r\n a-z:.%?]{0,12}") {
             if let Some(path) = LocalPath::parse(&text) {
                 let read: String =
                     path.as_str().chars().filter(|c| !matches!(c, '\t' | '\r' | '\n')).collect();

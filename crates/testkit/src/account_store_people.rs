@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use weft_domain::{
     ApiToken, GitHubAccount, GitHubLogin, GitHubUser, Membership, ProjectId, SignedIn, TeamId, Timestamp,
 };
-use weft_ports::AccountStore;
+use weft_ports::{AccountStore, Removal};
 
 use super::{login, member, team};
 
@@ -225,6 +225,46 @@ pub async fn founds_a_team_once_and_never_gives_it_back_to_a_founder_who_was_rem
     assert!(store.remove_member(&next, alice.login()).await.unwrap());
     assert!(store.remove_member(&own, &login("bob")).await.unwrap());
     assert_eq!(store.found_team(&alice, team("team_4"), at).await.unwrap().team, team("team_4"));
+}
+
+pub async fn keeps_a_teams_last_member_and_all_that_is_theirs(store: &impl AccountStore) {
+    for of in ["team_a", "team_b"] {
+        store.add_member(&team(of), member("octocat", 1)).await.unwrap();
+    }
+    add_token(store, "team_a", "octocat", "octocats").await;
+    removes(store, "octocat", Removal::Last).await;
+    assert_eq!(store.members(&team("team_a")).await.unwrap(), [member("octocat", 1)]);
+    assert_eq!(token_of(store, "octocats").await.as_deref(), Some("octocat"), "nothing of it was done");
+    removes(store, "hubot", Removal::NotThere).await;
+    store.add_member(&team("team_a"), member("hubot", 2)).await.unwrap();
+    removes(store, "octocat", Removal::Done).await;
+    assert_eq!(token_of(store, "octocats").await, None, "as when removed any other way");
+    removes(store, "octocat", Removal::NotThere).await;
+    removes(store, "hubot", Removal::Last).await;
+    assert_eq!(store.members(&team("team_b")).await.unwrap().len(), 1, "another team's are its own");
+}
+
+/// Asks for `name` to be removed from team_a, unless they are the last there: what came of it.
+async fn removes(store: &impl AccountStore, name: &str, came: Removal) {
+    let removal = store.remove_unless_last(&team("team_a"), &login(name)).await.unwrap();
+    assert_eq!(removal, came, "{name}");
+}
+
+/// Two who remove each other, and one who leaves as the other is removed: somebody is left to act for the team.
+pub async fn of_members_who_remove_each_other_at_once_one_stays(store: &impl AccountStore) {
+    let (alice, bob) = (login("alice"), login("bob"));
+    for round in 0..8 {
+        let of = team(&format!("team_{round}"));
+        for name in ["alice", "bob"] {
+            store.add_member(&of, member(name, 1)).await.unwrap();
+        }
+        let both = vec![store.remove_unless_last(&of, &alice), store.remove_unless_last(&of, &bob)];
+        let mut came: Vec<Removal> =
+            crate::all_at_once(both).await.into_iter().map(|removal| removal.unwrap()).collect();
+        came.sort_by_key(|removal| *removal == Removal::Last);
+        assert_eq!(came, [Removal::Done, Removal::Last]);
+        assert_eq!(store.members(&of).await.unwrap().len(), 1);
+    }
 }
 
 pub async fn a_login_a_policy_names_is_the_first_account_that_comes_under_it(store: &impl AccountStore) {
