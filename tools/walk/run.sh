@@ -26,8 +26,11 @@ stop() { # <tree>: everything the walk started, and nothing else
   pkill -KILL -f "$tree/target/debug/weft-" 2>/dev/null; sleep 0.5
   # An app from an image, or one started as down.sh read the list, outlives its container's state.
   for id in $(pgrep -f "^runc .*$WEFT_E2E/" 2>/dev/null); do kill "$id" 2>/dev/null; done
-  # The network of each app still up when its agent went: pasta names no folder, but began in the walk's (pasta.sh).
-  for id in $(pgrep -x pasta); do grep -qzx "PWD=$WEFT_E2E\(/.*\)\?" "/proc/$id/environ" 2>/dev/null && kill "$id" 2>/dev/null; done
+  # What runs on in the cgroups the walk made for its own servers: their apps, once their agents were killed.
+  for id in $(find /sys/fs/cgroup/*/walk-* -name cgroup.procs -exec cat {} + 2>/dev/null | sort -un); do kill -KILL "$id" 2>/dev/null; done
+  # The network of each app still up when its agent went: pasta and the `sleep` that holds it name no folder, but began
+  # in the walk's (pasta.sh). The first of a process namespace takes no other signal from outside.
+  for id in $(pgrep -x pasta) $(pgrep -f '^sleep infinity$'); do grep -qzx "PWD=$WEFT_E2E\(/.*\)\?" "/proc/$id/environ" 2>/dev/null && kill -KILL "$id" 2>/dev/null; done
   for address in $PUBLIC; do ip address del "$address/32" dev lo 2>/dev/null; done
   find /sys/fs/cgroup/*/walk-* -depth -type d -exec rmdir {} + 2>/dev/null
   # Out of the way at once, then removed: hundreds of thousands of small files, which take a busy disk minutes.
@@ -123,6 +126,8 @@ FIRST="people signin scopes site serves shop previews env folders kinds bodies l
 SECOND="abuse clouds dashboard"
 # Beside both, since what it waits for takes minutes.
 LONG="failures cutoff meanwhile buttons webhooks intake certificates machines walls trees places ahead drains promoted billing installs"
+# By itself: it puts into the database what no release here wrote, which on a tree that cannot take that breaks every list.
+LAST="unread"
 wanted() { [ -z "${WALK_ONLY:-}" ] || case " $WALK_ONLY " in *" $1 "*) true ;; *) false ;; esac; }
 wave() {
   local pids=() names=() i
@@ -140,6 +145,7 @@ wave $LONG & long=$!
 wave $FIRST; say "first wave done"
 wave $SECOND; say "second wave done"
 wait "$long"; say "the long one done"
+wave $LAST; say "the last done"
 
 # ---- what the stack said of itself, and the summary ------------------------------------------------------------------
 cp "$WEFT_E2E"/*.log "$WEFT_E2E"/walk/*.log "$OUT/stack/" 2>/dev/null
