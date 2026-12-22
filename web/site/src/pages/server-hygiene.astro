@@ -3,19 +3,30 @@ import Base from "../layouts/Base.astro";
 import Cta from "../components/Cta.astro";
 import Faq from "../components/Faq.astro";
 import FinalCta from "../components/FinalCta.astro";
+import HygieneProbe from "../components/HygieneProbe.astro";
 import { HYGIENE } from "../content-hygiene";
 import { NO_CARD, PAGES } from "../content";
 import "../styles/home.css";
 ---
 
 <Base page={PAGES.hygiene}>
-  <section class="wrap move-head" aria-labelledby="hygiene-title">
-    <p class="eyebrow">{HYGIENE.eyebrow}</p>
-    <h1 id="hygiene-title">{HYGIENE.headline}</h1>
-    <p class="lead">{HYGIENE.lead}</p>
-    <div class="cta-row">
-      <Cta position="hero" variant="large" icon />
-      <p class="price-line">{NO_CARD}</p>
+  <section class="wrap hero" aria-labelledby="hygiene-title">
+    <div class="hero-head">
+      <p class="eyebrow">{HYGIENE.eyebrow}</p>
+      <h1 id="hygiene-title">{HYGIENE.headline}</h1>
+    </div>
+    <div class="hero-body">
+      <div class="hero-copy">
+        <p class="lead">{HYGIENE.lead}</p>
+        <div class="cta-row">
+          <Cta position="hero" variant="large" icon />
+          <a class="secondary" href="#boundary" data-cta="hygiene-boundary" data-position="hero">
+            See the security boundary →
+          </a>
+        </div>
+        <p class="price-line">{NO_CARD}</p>
+      </div>
+      <HygieneProbe />
     </div>
   </section>
 
@@ -122,6 +133,12 @@ import "../styles/home.css";
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: clamp(28px, 4vw, 48px);
+    border-top: 1px solid var(--ink);
+    padding-top: 8px;
+  }
+
+  .hygiene-surfaces > div {
+    padding-top: 28px;
   }
 
   .hygiene-surfaces p {

@@ -11,8 +11,13 @@ export const MARKETPLACE_PAGE = {
 } as const satisfies Page;
 
 export const MARKETPLACE = {
-  headline: "Marketplace",
-  lead: "Curated apps that run on your servers. Link them into a project and Weft wires the env vars; stateful ones back up to your own S3.",
+  eyebrow: "Marketplace",
+  headline: ["Your stack.", "On your servers."],
+  lead: "Curated apps that run beside the projects you deploy. Link them in; Weft wires the env vars. Stateful ones back up to S3 you already own — not another managed markup.",
+  heroNote: "Open code · FSL-1.1-ALv2 · you keep the VPS",
+  visualCaption: "Self-Hosted Neon: Postgres on the droplet, WAL and dumps in your bucket.",
+  catalogTitle: "Everything in the catalog",
+  catalogLead: "Available now or Coming soon — every entry is one click away from its docs.",
   searchLabel: "Search apps",
   searchPlaceholder: "Search by name, category, or capability",
   categoryLabel: "Category",
@@ -21,12 +26,25 @@ export const MARKETPLACE = {
   available: "Available",
   comingSoon: "Coming soon",
   recommended: "Recommended",
-  exportsLabel: "Wires into projects",
+  exportsLabel: "Wires",
   configLabel: "Config",
+  readDocs: "Read the docs",
   deployAvailable: "Sign in to deploy",
   deploySoon: "Sign in to browse",
   provisionHint: "Then provision with",
   openCode:
     "Weft Deploy is open code / source-available under FSL-1.1-ALv2. Marketplace apps run on servers you bring; Weft never marks them up as managed SaaS.",
   finalTitle: "Provision on your own servers",
+  detail: {
+    fitTitle: "Why it fits a boring VPS",
+    vsTitle: "When to pick this vs managed",
+    techTitle: "What runs on your server",
+    stepsTitle: "Getting started on Weft",
+    back: "← All Marketplace apps",
+    runs: "Runs",
+    footprint: "Footprint",
+    storage: "Storage & backups",
+    ports: "Ports & reachability",
+    env: "Env vars",
+  },
 } as const;

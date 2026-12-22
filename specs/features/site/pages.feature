@@ -24,6 +24,8 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens each page
     Then each page's footer links "Report abuse" to "/report"
     And each page's footer links the changelog and the roadmap, files the repository has
+    And each page's footer links "Marketplace" to "/marketplace"
+    And each page's footer links "Starter" to "/starter"
 
   Scenario: Every link to sign-in is a tracked call to action
     When a visitor opens each page

@@ -4,8 +4,9 @@ import { expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { DESKTOP, PHONE, Then, When } from "./common";
+import { marketplaceAppPages } from "../../src/content-marketplace-details";
 import type { MarketplaceCatalog } from "../../src/data/marketplace";
+import { DESKTOP, PHONE, Then, When } from "./common";
 
 const catalogPath = fileURLToPath(new URL("../../src/data/marketplace-catalog.json", import.meta.url));
 const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as MarketplaceCatalog;
@@ -100,5 +101,50 @@ Then("the marketplace fits without scrolling sideways at 1280, 768, 414, 390 and
     await page.setViewportSize({ width, height: 900 });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `overflow at ${width}px`).toBeLessThanOrEqual(0);
+  }
+});
+
+Then("every catalog app links to its marketplace detail page", async ({ page }) => {
+  for (const app of catalog.apps) {
+    const link = page.locator(`#${app.id} a.mkt-card-link`);
+    await expect(link).toHaveAttribute("href", `/marketplace/${app.id}`);
+  }
+});
+
+Then("the marketplace detail page names {string}", async ({ page }, name: string) => {
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+});
+
+Then("the marketplace detail page says why it fits a boring VPS", async ({ page }) => {
+  await expect(page.getByRole("heading", { name: "Why it fits a boring VPS" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "When to pick this vs managed" })).toBeVisible();
+});
+
+Then("the marketplace detail page covers technical detail and getting started", async ({ page }) => {
+  await expect(page.getByRole("heading", { name: "What runs on your server" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Getting started on Weft" })).toBeVisible();
+  await expect(page.getByText("postgres:16-alpine")).toBeVisible();
+  await expect(page.getByText("DATABASE_URL", { exact: true }).first()).toBeVisible();
+});
+
+Then("the marketplace detail fits without scrolling sideways at 1280 and 390", async ({ page }) => {
+  for (const width of [1280, 390] as const) {
+    await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `overflow at ${width}px`).toBeLessThanOrEqual(0);
+  }
+});
+
+Then("every catalog app has a marketplace detail page with its own title and description", () => {
+  const pages = marketplaceAppPages(catalog.apps);
+  expect(pages).toHaveLength(catalog.apps.length);
+  expect(new Set(pages.map((p) => p.path)).size).toBe(pages.length);
+  expect(new Set(pages.map((p) => p.title)).size).toBe(pages.length);
+  expect(new Set(pages.map((p) => p.description)).size).toBe(pages.length);
+  for (const { path, title, description } of pages) {
+    expect(path.startsWith("/marketplace/")).toBe(true);
+    expect(title.length, path).toBeLessThanOrEqual(65);
+    expect(description.length, path).toBeGreaterThanOrEqual(70);
+    expect(description.length, path).toBeLessThanOrEqual(160);
   }
 });
