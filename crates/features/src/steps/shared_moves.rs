@@ -7,7 +7,7 @@ use cucumber::{given, then, when};
 use weft_domain::{EnvTarget, Move, MoveCause, MoveId, MovePhase, ProjectId, ServerId, TeamId};
 use weft_ports::{Clock, MoveStore, ServerStore};
 
-use super::pool::{WITHIN, server};
+use super::pool::{WITHIN, runs_a_process_of, server};
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
 
@@ -88,6 +88,17 @@ async fn previews_run_on(world: &mut Weft, id: String) {
         assert!(Instant::now() < deadline, "shop's previews are not on {id}: {moves:?}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// The previews are placed there yet, and the server runs a process of shop's for them.
+#[then(regex = r"^(srv_\d+) still runs shop's previews$")]
+async fn still_runs_previews(world: &mut Weft, id: String) {
+    let project = shop(world).await;
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let placed = state.servers.placements().await.unwrap();
+    let previews = placed.iter().find(|p| p.project == project && p.environment == EnvTarget::Preview);
+    assert_eq!(previews.map(|p| p.server.as_str()), Some(id.as_str()), "{placed:?}");
+    assert!(runs_a_process_of(world, &id, project.as_str()), "{id} runs nothing of shop's");
 }
 
 /// Kills every process of shop's on `id`, as a crash would.

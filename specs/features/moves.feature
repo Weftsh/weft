@@ -76,6 +76,16 @@ Feature: Moving apps between servers
     Then shop's production is served by srv_2
     And no request for shop failed
 
+  Scenario: Production that runs a promoted preview moves by itself, its preview runs on where it was, and no request fails
+    Given srv_1 with 1024 MB runs shop's production
+    And shop's production on srv_1 runs the preview of branch idea, promoted
+    And srv_2 with 1024 MB is connected
+    And requests for shop keep arriving at srv_1
+    When the autoscaler moves shop's production from srv_1 to srv_2
+    Then shop's production is served by srv_2
+    And srv_1 still runs shop's previews
+    And no request for shop failed
+
   Scenario: Production that runs a promoted preview stays up as the previews leave its server, and starts again after a crash
     Given srv_1 with 1024 MB runs shop's production
     And shop's production on srv_1 runs the preview of branch idea, promoted
