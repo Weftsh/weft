@@ -6,7 +6,7 @@ use serde_json::json;
 use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::pages::Lists;
+use crate::pages::{Lists, NextPage};
 use crate::{Api, blocking, hetzner_ips, named, price, read};
 
 /// The image every server starts from.
@@ -66,7 +66,7 @@ pub(crate) fn message(body: &serde_json::Value) -> Option<String> {
 }
 
 /// `meta.pagination.next_page`: a page's number, or null after the last.
-fn next(body: &serde_json::Value) -> Result<Option<(&'static str, String)>, ProviderError> {
+fn next(body: &serde_json::Value) -> Result<Option<NextPage>, ProviderError> {
     let next = body.pointer("/meta/pagination/next_page").filter(|page| !page.is_null());
     Ok(next.map(|page| ("page", page.to_string())))
 }

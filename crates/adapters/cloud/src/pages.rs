@@ -13,13 +13,16 @@ use crate::{Api, read};
 /// More pages than any list Weft reads has: a list that goes on past them is an answer Weft cannot read.
 const MOST_PAGES: u32 = 50;
 
+/// What to ask for a list's next page: a query parameter and its value.
+pub(crate) type NextPage = (&'static str, String);
+
 /// How one provider answers a list.
 #[derive(Clone, Copy)]
 pub(crate) struct Lists {
     /// The most it puts on a page.
     pub(crate) per_page: u32,
-    /// What to ask for the page after an answer's, as a query parameter and its value; none after the last.
-    pub(crate) next: fn(&Value) -> Result<Option<(&'static str, String)>, ProviderError>,
+    /// What to ask for the page after an answer's; none after the last.
+    pub(crate) next: fn(&Value) -> Result<Option<NextPage>, ProviderError>,
     /// What an answer that is an error says.
     pub(crate) message: fn(&Value) -> Option<String>,
 }

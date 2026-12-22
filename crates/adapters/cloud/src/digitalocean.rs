@@ -6,7 +6,7 @@ use serde_json::json;
 use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::pages::Lists;
+use crate::pages::{Lists, NextPage};
 use crate::{Api, blocking, digitalocean_ips, named, price, read};
 
 /// The image every droplet starts from.
@@ -89,7 +89,7 @@ pub(crate) fn message(body: &serde_json::Value) -> Option<String> {
 
 /// `links.pages.next`: the next page's whole address, there while there is one. Only its number is taken from it: the
 /// token goes to the address Weft was given alone.
-fn next(body: &serde_json::Value) -> Result<Option<(&'static str, String)>, ProviderError> {
+fn next(body: &serde_json::Value) -> Result<Option<NextPage>, ProviderError> {
     let Some(next) = body.pointer("/links/pages/next").filter(|next| !next.is_null()) else {
         return Ok(None);
     };

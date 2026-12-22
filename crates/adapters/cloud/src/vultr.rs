@@ -6,7 +6,7 @@ use serde_json::json;
 use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::pages::Lists;
+use crate::pages::{Lists, NextPage};
 use crate::{Api, blocking, named, price, read, vultr_ips};
 
 /// Ubuntu 24.04 LTS x64, as Vultr numbers its images.
@@ -47,7 +47,7 @@ pub(crate) fn message(body: &serde_json::Value) -> Option<String> {
 }
 
 /// `meta.links.next`: a cursor for the next page, empty after the last.
-fn next(body: &serde_json::Value) -> Result<Option<(&'static str, String)>, ProviderError> {
+fn next(body: &serde_json::Value) -> Result<Option<NextPage>, ProviderError> {
     let next = body.pointer("/meta/links/next").and_then(serde_json::Value::as_str).unwrap_or_default();
     Ok((!next.is_empty()).then(|| ("cursor", next.to_owned())))
 }
