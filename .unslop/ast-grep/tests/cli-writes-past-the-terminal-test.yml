@@ -1,0 +1,11 @@
+id: cli-writes-past-the-terminal
+valid:
+  - 'fn main() { let out = weft_cli::terminal::output(); }'
+  - 'fn said(out: &mut dyn Write) { let _ = writeln!(out, "{line}"); }'
+  - 'fn ran() { let printed = output.stdout.len(); }'
+invalid:
+  # As `main` had them until 22 December 2026: a key of a `vercel.json` retitled the window it was listed in.
+  - 'fn main() { weft_cli::run(args, env, input, &mut std::io::stdout().lock(), &mut std::io::stderr().lock()); }'
+  - 'fn said(line: &str) { println!("{line}"); }'
+  - 'fn failed(line: &str) { eprintln!("{line}"); }'
+  - 'fn said(line: &str) { let _ = writeln!(io::stdout(), "{line}"); }'

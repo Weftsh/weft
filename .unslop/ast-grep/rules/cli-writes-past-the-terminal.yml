@@ -1,0 +1,22 @@
+id: cli-writes-past-the-terminal
+language: Rust
+severity: error
+message: The program's output written to around what keeps a terminal from being ordered about
+note: |
+  Most of what `weft` prints somebody else wrote: a key of a repository's `vercel.json`, a commit's message, a line an
+  app logged. A terminal takes a control character in it as an order. `main` hands every command an `out` and an `err`
+  from `terminal.rs`, which shows such a character and does not give it: write to those.
+files:
+  - bins/cli/src/**/*.rs
+ignores:
+  - bins/cli/src/**/*_tests.rs
+  - bins/cli/src/terminal.rs
+rule:
+  any:
+    - kind: call_expression
+      has: { field: function, regex: "(^|::)(stdout|stderr)$" }
+    - kind: macro_invocation
+      has: { field: macro, regex: "^(std::)?e?print(ln)?$" }
+    # `writeln!(io::stdout(), ...)`: what a macro is given is read as text.
+    - kind: macro_invocation
+      regex: "\\b(stdout|stderr)\\(\\)"

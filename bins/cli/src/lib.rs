@@ -56,6 +56,7 @@ mod servers;
 mod share_links;
 mod storage;
 mod tables;
+pub mod terminal;
 mod tokens;
 mod typed;
 mod uptime;
