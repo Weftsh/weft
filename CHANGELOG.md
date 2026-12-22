@@ -107,6 +107,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
   what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
   added or its secret is rotated, and the list afterwards has no secret (decision 0209).
+- A receiver that answers 2xx is not sent the event again, however its answer ends.
 
 ## 0.1.9 (2026-12-21)
 

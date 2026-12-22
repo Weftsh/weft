@@ -100,7 +100,9 @@ pub trait WebhookStore: Send + Sync {
 /// POSTs a signed webhook body to an HTTPS URL, connecting only to public addresses.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WebhookPostError {
-    #[error("the webhook URL resolves only to private or local addresses")]
+    /// Its host is private or local, resolves only to such addresses, or resolves to none: said in one way, so that a
+    /// delivery's error never says which names the control plane's own network has.
+    #[error("the webhook URL has no public address: it was not found, or is private or local")]
     Private,
     #[error("the webhook endpoint did not answer in time")]
     TimedOut,

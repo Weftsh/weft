@@ -70,3 +70,16 @@ async fn refuses_a_private_address_and_accepts_events_as_a_string() {
     assert_eq!(status, StatusCode::CREATED, "{created}");
     assert_eq!(created["events"], json!(["deploy.failed", "server.offline"]));
 }
+
+/// `enable` in place of `enabled` was answered 200 with nothing changed, and the webhook stayed on.
+#[tokio::test]
+async fn refuses_a_change_that_names_no_field_it_has() {
+    let app = router(state());
+    let hook = json!({"url": "https://hooks.example.com/weft", "events": ["deploy.succeeded"]});
+    authed(&app, Method::POST, "/v1/hooks", Some(hook)).await;
+    let (status, body) = authed(&app, Method::PUT, "/v1/hooks/whook_1", Some(json!({"enable": "off"}))).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_input")), "{body}");
+    let (status, body) =
+        authed(&app, Method::PUT, "/v1/hooks/whook_1", Some(json!({"enabled": "off"}))).await;
+    assert_eq!((status, body["enabled"].as_bool()), (StatusCode::OK, Some(false)));
+}
