@@ -99,6 +99,7 @@ mod uninstall;
 pub mod uploads;
 pub mod uptime;
 mod uptime_mail;
+pub mod webhooks;
 pub mod whereabouts;
 
 pub use abuse::{Abuse, AbuseError, AbuseOverview, RawReport, ReportOf, TakedownOf, takedown_refusal};
@@ -170,4 +171,5 @@ pub use storage::{BucketAccess, Storage, StorageError};
 pub use storage_check::{StorageCheckError, check_storage};
 pub use uploads::{FetchFrom, SendTo, Uploads, UploadsError};
 pub use uptime::{CanonicalProduction, Checked, PlatformOnly, UPTIME, Uptime, UptimeError, UptimeReport};
+pub use webhooks::{DeliveryPass, ShownSecret, Webhooks, WebhooksError, secret_context};
 pub use whereabouts::Whereabouts;

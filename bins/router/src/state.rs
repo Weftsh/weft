@@ -364,8 +364,7 @@ impl RouterState {
         Ok(compiled)
     }
 
-    /// The files a build serves, if it serves any: what the domain says it does (`Serves`), found in the project's root
-    /// directory; one that leaves the checkout, itself or by a link, serves nothing.
+    /// The files a build serves (`Serves`); none when their folder leaves the checkout (itself or by a link).
     pub(crate) fn site(&self, route: &HostRoute, spec: &DeploySpec) -> Option<Site> {
         let checkout = self.builds(route).join(&route.revision);
         let project = spec.root().ok()?.map(|root| PathBuf::from(root.as_str())).unwrap_or_default();
@@ -377,8 +376,14 @@ impl RouterState {
             Serves::CheckoutWithFunctions => (project, Served::CheckoutWithFunctions),
             Serves::App | Serves::Nothing => return None,
         };
-        let clean_urls = spec.url_style.clean_urls;
-        Some(Site { root: BuildRoot::new(&checkout, folder)?, clean_urls, served })
+        Some(Site { root: BuildRoot::new(&checkout, folder)?, clean_urls: spec.url_style.clean_urls, served })
+    }
+
+    /// A build output's `functions/`, for prerender fallbacks: not through `static/`, which may be absent.
+    pub(crate) fn functions(&self, route: &HostRoute, spec: &DeploySpec) -> Option<BuildRoot> {
+        let checkout = self.builds(route).join(&route.revision);
+        let project = spec.root().ok()?.map(|root| PathBuf::from(root.as_str())).unwrap_or_default();
+        BuildRoot::new(&checkout, project.join(".vercel/output/functions"))
     }
 
     fn builds(&self, route: &HostRoute) -> PathBuf {

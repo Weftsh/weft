@@ -4,7 +4,9 @@
 
 use weft_ports::{SealedKind, SealedValue, SealedValues};
 
-pub use crate::sealed_kinds::{Answers, BucketSecrets, CloudTokens, Kind, SshKeys, Variables};
+pub use crate::sealed_kinds::{
+    Answers, BucketSecrets, CloudTokens, Kind, SshKeys, Variables, WebhookSecrets,
+};
 
 async fn every<K: Kind>(kind: &K, limit: usize) -> Vec<SealedValue> {
     let mut all: Vec<SealedValue> = Vec::new();
@@ -124,4 +126,5 @@ macro_rules! __paste_sealed_module {
     (CloudTokens { $($cases:tt)* }) => { mod sealed_cloud_tokens_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
     (BucketSecrets { $($cases:tt)* }) => { mod sealed_bucket_secrets_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
     (Answers { $($cases:tt)* }) => { mod sealed_answers_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
+    (WebhookSecrets { $($cases:tt)* }) => { mod sealed_webhook_secrets_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
 }

@@ -4956,6 +4956,7 @@ dependencies = [
  "weft-adapter-config-dockerfile",
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
+ "weft-adapter-crypto",
  "weft-adapter-fakes",
  "weft-adapter-frameworks",
  "weft-domain",
