@@ -93,7 +93,8 @@ takedown does and how fast, and what a reputation check looks at?
   two teams have is refused, naming both.
 - **What later reporters say is kept.** A report counted on an open one threw its words away, so an owner who reported
   their own app first, in words that say nothing, hid every victim's. The first five
-  after it are kept, whatever is sent later, and the latest five, each once.
+  after it are kept, whatever is sent later, and the latest five, each once. An owner who sends that many before a victim
+  writes, and as many after, still hides what the victim wrote, never that they reported: the count says so.
 - **A takedown and the reports outlive the project.** Deleting a project deleted both, so a team could make a taken down
   app again under its name in a minute with nothing against it. A project taken down is not deleted until the operator puts
   it back, and open reports of a deleted project stay, with the name it had, until the operator closes them.
