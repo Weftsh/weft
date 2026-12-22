@@ -212,6 +212,27 @@ fn gives_the_image_the_files_every_container_has_without_following_its_links() {
     assert!(!rootfs.join("etc/resolv.conf").symlink_metadata().unwrap().file_type().is_symlink());
 }
 
+/// The three files are written where the image's own app would find `/etc`, and nowhere out of the image.
+#[test]
+fn writes_an_images_files_nowhere_but_in_the_image_when_its_etc_is_a_link() {
+    let dir = weft_testkit::TempDir::new("image-etc-link");
+    let (rootfs, outside) = (dir.path().join("rootfs"), dir.path().join("outside"));
+    std::fs::create_dir_all(rootfs.join("usr/etc")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    let etc = rootfs.join("etc");
+    for leads_out in [outside.as_path(), Path::new("../outside")] {
+        std::os::unix::fs::symlink(leads_out, &etc).unwrap();
+        let why = prepare(&rootfs, (0, 0), false).unwrap_err().to_string();
+        assert!(why.contains("the image's /etc is not a folder in the image"), "{why}");
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "written through the image's link");
+        std::fs::remove_file(&etc).unwrap();
+    }
+    // One that leads somewhere in the image, as an image built on another layout may have, is where its app looks.
+    std::os::unix::fs::symlink("/usr/etc", &etc).unwrap();
+    prepare(&rootfs, (0, 0), false).unwrap();
+    assert_eq!(std::fs::read_to_string(rootfs.join("usr/etc/hostname")).unwrap(), "weft\n");
+}
+
 #[test]
 fn hands_every_file_of_the_image_to_the_apps_user_where_the_agent_is_root() {
     let dir = weft_testkit::TempDir::new("image-hand-over");

@@ -7,10 +7,10 @@
 //! write, where buildah would unpack the image. So the export goes to a fresh folder beside the checkout, and only
 //! after the build succeeds is it moved into place, once whatever the repository left there is gone, a link as itself.
 
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use weft_domain::ImageConfig;
+use weft_folders::remove;
 use weft_ports::ImageBuildError;
 
 /// The folder buildah exports into for this build, and how to leave the filesystem at the caller's path after.
@@ -35,7 +35,7 @@ impl StagedRootfs {
             .export
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| gone(&staged.export))
+            .and_then(|()| remove(&staged.export))
             .and_then(|()| std::fs::create_dir(&staged.export))
             .map_err(|e| unavailable(&staged.export, &e))?;
         Ok(staged)
@@ -49,9 +49,9 @@ impl StagedRootfs {
     pub(crate) fn install(self) -> Result<(), ImageBuildError> {
         // In a checkout, `.weft-image` is made anew: what the repository has of that name is not gone into.
         if let Some(folder) = checkout(&self.rootfs).and_then(|_| self.rootfs.parent()) {
-            gone(folder).and_then(|()| std::fs::create_dir(folder)).map_err(|e| unavailable(folder, &e))?;
+            remove(folder).and_then(|()| std::fs::create_dir(folder)).map_err(|e| unavailable(folder, &e))?;
         }
-        gone(&self.rootfs)
+        remove(&self.rootfs)
             .and_then(|()| std::fs::rename(&self.export, &self.rootfs))
             .map_err(|e| unavailable(&self.rootfs, &e))
     }
@@ -59,7 +59,7 @@ impl StagedRootfs {
 
 impl Drop for StagedRootfs {
     fn drop(&mut self) {
-        let _ = gone(&self.export);
+        let _ = remove(&self.export);
     }
 }
 
@@ -67,16 +67,6 @@ impl Drop for StagedRootfs {
 fn checkout(rootfs: &Path) -> Option<&Path> {
     let folders = Path::new(ImageConfig::ROOTFS);
     rootfs.ends_with(folders).then(|| rootfs.ancestors().nth(folders.components().count())).flatten()
-}
-
-/// Removes what is at `path`: a folder with all it holds, or a file or a link as itself, never what it leads to.
-fn gone(path: &Path) -> std::io::Result<()> {
-    match std::fs::symlink_metadata(path) {
-        Ok(found) if found.is_dir() => std::fs::remove_dir_all(path),
-        Ok(_) => std::fs::remove_file(path),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error),
-    }
 }
 
 fn unavailable(path: &Path, error: &std::io::Error) -> ImageBuildError {

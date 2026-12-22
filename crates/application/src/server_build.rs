@@ -163,18 +163,10 @@ fn build_fetched(
     fetched: Option<&Fetched>,
 ) -> BuildOutcome {
     let failed = BuildOutcome::failed;
-    let dir = request
-        .root
-        .map_or_else(|| request.workdir.to_path_buf(), |root| request.workdir.join(root.as_str()));
-    if let Some(root) = request.root
-        && !dir.is_dir()
-    {
-        return failed(
-            format!("the root directory {root} is not in the repository on {}", request.branch),
-            None,
-        );
-    }
-    let files = (tools.open)(&dir);
+    let (dir, files) = match crate::build_place::project(request, tools) {
+        Ok(found) => found,
+        Err(reason) => return failed(reason, None),
+    };
     let none = ProjectBuild::default();
     let settings = request.settings.unwrap_or(&none);
     let spec = match resolve_deploy(tools.configs, tools.detector, &*files, settings) {
@@ -206,6 +198,10 @@ fn build_fetched(
         return BuildOutcome { skipped: Some(reason), ..BuildOutcome::built(spec) };
     }
     if spec.build.dockerfile.is_some() {
+        // Looked at again: its `ignoreCommand` ran in the checkout.
+        if let Some(reason) = crate::build_place::led_out(&*(tools.open)(&dir), &spec) {
+            return failed(reason, Some(spec));
+        }
         let outcome = crate::image_build::build_image(request, tools.images, spec, &dir, &env);
         return mark_build_done(tools, outcome);
     }
@@ -238,13 +234,19 @@ fn mark_build_done(tools: &BuildTools<'_>, outcome: BuildOutcome) -> BuildOutcom
 
 fn after_commands(tools: &BuildTools<'_>, dir: &Path, mut spec: DeploySpec) -> BuildOutcome {
     let failed = BuildOutcome::failed;
-    match built_output(tools, &*(tools.open)(dir), &spec) {
-        Ok(Some(mut output)) => match bun_for_output(tools, &mut output) {
+    let files = (tools.open)(dir);
+    let output = built_output(tools, &*files, &spec);
+    let output = match files.unread().map_or(output, Err) {
+        Ok(output) => output,
+        Err(error) => return failed(error.to_string(), Some(spec)),
+    };
+    let outcome = match output {
+        Some(mut output) => match bun_for_output(tools, &mut output) {
             Ok(()) => BuildOutcome::built(output),
             Err(reason) => failed(reason, Some(output)),
         },
-        Ok(None) => {
-            settle_output(&*(tools.open)(dir), &mut spec);
+        None => {
+            crate::build_place::settle_output(&*files, &mut spec);
             if spec.output.is_none() && spec.api_functions().is_none() && !spec.functions.is_empty() {
                 let note = "applies to the functions a build leaves in .vercel/output; this app runs as a \
                             process, with no time limit per request";
@@ -252,7 +254,11 @@ fn after_commands(tools: &BuildTools<'_>, dir: &Path, mut spec: DeploySpec) -> B
             }
             BuildOutcome::built(spec)
         }
-        Err(error) => failed(error.to_string(), Some(spec)),
+    };
+    let led_out = outcome.spec.as_ref().and_then(|spec| crate::build_place::led_out(&*files, spec));
+    match led_out {
+        Some(reason) if outcome.result.is_ok() => failed(reason, outcome.spec),
+        _ => outcome,
     }
 }
 
@@ -334,14 +340,6 @@ fn program_asked(
         ask.program = Some(version.ask());
     }
     Ok(Some(ask))
-}
-
-/// Where in its output directory a site is, now that its build has left it there (decision 0145).
-fn settle_output(files: &dyn weft_ports::RepoFiles, spec: &mut DeploySpec) {
-    let build = &mut spec.build;
-    if let (Some(within), Some(base)) = (build.output_within.take(), build.output_directory.as_ref()) {
-        build.output_directory = Some(within.resolve(base.as_str(), |dir| files.list(dir)).into());
-    }
 }
 
 /// What a `.vercel/output` the build left says to serve (decision 0023), in place of what the config said:

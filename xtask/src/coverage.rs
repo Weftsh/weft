@@ -23,7 +23,8 @@ use crate::metadata::{self, Package, cargo, field};
 use crate::rust_tests::{self, How};
 
 /// The least share of its lines a crate's own tests must run, by layer (PRD, "Quality gates").
-const FLOORS: [(&str, f64); 3] = [("domain", 90.0), ("application", 90.0), ("adapter", 75.0)];
+const FLOORS: [(&str, f64); 4] =
+    [("domain", 90.0), ("application", 90.0), ("adapter", 75.0), ("folders", 75.0)];
 
 /// What is not a crate's own code: its tests, and the testkit and fakes they use.
 const LEFT_OUT: &str = r"(_tests|/tests|testkit|fakes)(/|\.rs$)";

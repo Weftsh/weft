@@ -13,6 +13,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 ### Deploys and previews
 
 - A server's first preview has its screenshot, however long Chrome's image takes to fetch.
+- A repository whose Dockerfile, `package.json` or other file Weft reads is a link out of it fails its deploy and names the
+  file. It was taken for one that is not there, and a repository with such a Dockerfile served as a site (decision 0221).
 - A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
   (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
   `outputDirectory`, `.` for the project's own (decision 0206). The same goes for a `platform.json` whose crons run a
@@ -158,6 +160,19 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   once, and no app is placed on it as it does; one your cloud does not show while its agent still
   calls in is refused, with what to do; and one your cloud no longer has is refused while an app is still placed on it,
   as any other is (decision 0038).
+- The agent copies a build for `weft run` and cron commands, and packs it for the team's bucket, through no link in it,
+  each file as it was when it was opened: an app writing to its folder meanwhile no longer leaves the kept build
+  unreadable. A build whose app holds a socket is kept now, without it, and a file with holes as what it stores. A
+  build of folders thousands deep is removed like any other (decision 0221).
+- `weft deploy --folder`: what an archive may say of one file (its name, where its link leads) is held to 8 MB, which no
+  folder the CLI packs comes near.
+- A project's root directory, output directory or Dockerfile that is a link out of the repository fails its deploy and
+  says so. A link that stays in the repository is followed as before.
+- A deploy file (`vercel.json`, `package.json`, a lockfile, `.vercel/output/config.json`) larger than 32 MB fails the
+  deploy with its name.
+- `weft dev` reads its folder on macOS, where it found no `package.json` or `vercel.json` in any.
+- A Dockerfile app whose image has a link for `/etc` gets its `hosts`, `hostname` and `resolv.conf` where the link leads
+  in the image. One whose link leads out of it does not start, and says why.
 - CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run

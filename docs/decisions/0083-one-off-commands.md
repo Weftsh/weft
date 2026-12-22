@@ -22,7 +22,8 @@ person but a build. Where does a run happen, with what, how often, and how does 
 - **In a sandbox**: a container made as a build command's is (decision 0062), seeing the system's programs read-only
   and a throwaway copy of the deployment's build read-write, nothing else of the server; held to the limits and the
   time limit a build is held to; the copy is removed when it ends. What it changes on disk is gone with it; what it
-  changes in a database stays, which is what a run is for.
+  changes in a database stays, which is what a run is for. (Changed 21 December 2026: the agent makes the copy itself,
+  by descriptors and never through a link, where it ran `cp -a`: the app may be running in the build as it is copied.)
 - **An app built from its Dockerfile** (decision 0077) runs the command in its image, as `docker run --entrypoint sh`
   would: in a throwaway copy of the image's filesystem, which is the container's whole root (none of the server's
   programs, folders or settings), by the image's own `/bin/sh`, in the image's working directory, with the image's

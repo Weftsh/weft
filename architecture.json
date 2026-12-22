@@ -113,11 +113,22 @@
         "proptest"
       ]
     },
+    "folders": {
+      "description": "Folders a repository, a build or an app wrote, touched by descriptors and never through a link: the one way the agent's adapters and the agent do it, so none writes its own",
+      "mayUse": [],
+      "external": [
+        "rustix"
+      ],
+      "devMayUse": [
+        "testkit"
+      ]
+    },
     "adapter": {
       "description": "One port implemented over one vendor or system; adapters never depend on each other",
       "mayUse": [
         "domain",
-        "ports"
+        "ports",
+        "folders"
       ],
       "external": "*",
       "devMayUse": [
@@ -162,6 +173,7 @@
         "application",
         "contracts",
         "adapter",
+        "folders",
         "fake",
         "telemetry"
       ],
@@ -245,6 +257,7 @@
     "weft-ports": "ports",
     "weft-application": "application",
     "weft-contracts": "contracts",
+    "weft-folders": "folders",
     "weft-adapter-config-dockerfile": {
       "layer": "adapter",
       "importableBy": [

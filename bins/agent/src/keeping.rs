@@ -139,7 +139,7 @@ impl Agent {
         }
         let bucket = match self.bucket_now() {
             Ok(Some(bucket)) => bucket,
-            Ok(None) => return drop(std::fs::remove_dir_all(data_dir.join("keeping"))),
+            Ok(None) => return drop(weft_folders::remove(&data_dir.join("keeping"))),
             Err(_) => return,
         };
         let (one, notes) = (Arc::clone(&self.keeping.one), self.apps.notes());

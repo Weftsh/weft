@@ -157,7 +157,7 @@ fn install_deb(path: &str, url: &str, sum: &str, name: &str) -> Result<(), Strin
         let err = String::from_utf8_lossy(&dpkg.stderr);
         return Err(format!("could not install {name}: {}", err.trim()));
     }
-    let _ = fs::remove_dir_all(&dir);
+    let _ = weft_folders::remove(&dir);
     Ok(())
 }
 

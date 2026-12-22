@@ -7,7 +7,7 @@ use weft_ports::{ObjectStore, StoreOperation};
 use weft_testkit::{TempDir, block_on};
 
 use super::{Caches, Watched, places};
-use crate::caches_files::{millis, read_exactly};
+use crate::caches_files::millis;
 use crate::caches_keep::{Kept, Known, LARGEST, MOST_BYTES, Manifest, Sent, keep, put_back};
 
 const AT: (&str, &str) = ("prj_1", "rev_1");
@@ -113,9 +113,6 @@ fn never_sends_what_a_link_in_the_app_points_at() {
     file(&app, "real.html", b"the app's own", SystemTime::now());
     keep(&bucket, AT, &here(&data), &mut known).unwrap();
     assert_eq!(keys(&bucket), ["isr/prj_1/rev_1/app/real.html"]);
-    // A file read at a path through a link is refused, wherever the link is.
-    assert_eq!(read_exactly(&build.join(".next/cache/fetch-cache/token"), LARGEST), None);
-    assert_eq!(read_exactly(&app.join("real.html"), LARGEST).as_deref(), Some(&b"the app's own"[..]));
 }
 
 #[test]
@@ -125,7 +122,6 @@ fn passes_over_a_pipe_without_waiting_on_it_and_a_file_too_large_to_keep() {
     let pipe = build.join(".next/server/app/pipe.html");
     let made = std::process::Command::new("mkfifo").arg(&pipe).status().unwrap();
     assert!(made.success());
-    assert_eq!(read_exactly(&pipe, LARGEST), None);
     let large = std::fs::File::create(build.join(".next/server/app/large.html")).unwrap();
     large.set_len(LARGEST + 1).unwrap();
     let (bucket, mut known) = (MemoryStore::default(), Known::default());
