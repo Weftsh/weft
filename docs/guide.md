@@ -455,7 +455,10 @@ reached only through the router, with its sign-in, firewall and rate limits.
 A repository with a Dockerfile, and no `platform.json`, `vercel.json` or Procfile, is built into an image on its
 server and runs as that image says (decision 0077). The agent builds it with buildah, as the `weft` user with no
 daemon, with the project's build variables as build arguments (only the `ARG`s it declares see them), keeping the
-layers for the next build; the build log shows each step. The image runs in runc on its own filesystem, with its own
+layers and cache mounts (`RUN --mount=type=cache`) for the next build, production's and previews' apart and no other
+project's; the build log shows each step. The build has a network of its own: it reaches the internet and your DNS, and
+neither the server's own ports nor its cloud's metadata service, whatever `ADD` or `RUN --network=host` asks for. It is
+stopped past its time, its memory or 4,096 processes. The image runs in runc on its own filesystem, with its own
 entrypoint, command, variables and working directory, in a network of its own that pasta joins to the server's: the
 router reaches it on its Weft port, forwarded to the lowest port the image exposes (else 8080), which `PORT` says
 too, so an app that listens on a port of its own works. It sees none of the server's folders and none of the agent's

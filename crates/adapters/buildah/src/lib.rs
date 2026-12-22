@@ -1,6 +1,11 @@
 //! `ImageBuilder` over buildah (decision 0077): `buildah build` with the project's directory as the context, its
-//! layers kept in buildah's own store under the project's tag so the next build reuses them, and the image's
+//! layers kept in a store of the project's own under its tag so the next build reuses them, and the image's
 //! filesystem exported to the folder runc runs it from; `buildah inspect` then says how the image runs.
+//!
+//! buildah is run behind a wall (`wall`): a network, mounts and processes of the build's own, so that nothing a
+//! Dockerfile says (an `ADD` or a `FROM` that buildah itself fetches, a step that asks for the host's network) reaches
+//! the server's loopback, its cloud's metadata service or the agent's files. And each project's production and its
+//! previews keep their layers and cache mounts apart (`store`), the images they start from shared (`bases`).
 //!
 //! The export is staged in a fresh folder beside the checkout and moved into place (the revision's
 //! `.weft-image/rootfs`) only after the build: a Dockerfile that `COPY . .` never sees it, and a link the repository
@@ -9,33 +14,36 @@
 //! buildah runs as whoever runs the agent, with no daemon: rootless where the agent is not root. Build arguments
 //! (the project's build variables, secrets among them) go to it in a file only its user can read, never on its
 //! command line, and its environment is the agent's minus everything else (its token among it). Each build runs
-//! in a low-priority, CPU- and memory-capped place (the agent's delegated cgroup first, else a systemd scope, else
-//! nice) so it cannot starve the agent's heartbeats (decision 0194). Each build step is given a raised `nofile`
-//! ulimit (decision 0204), so a real `npm install` does not hit `EMFILE`.
+//! in a low-priority, CPU-, memory- and process-capped place (the agent's delegated cgroup first, else a systemd
+//! scope, else nice) so it cannot starve the agent's heartbeats (decision 0194). Each build step is given a raised
+//! `nofile` ulimit (decision 0204), so a real `npm install` does not hit `EMFILE`.
 
 mod args;
+mod bases;
+mod build;
 mod capped;
 mod nofile;
 mod prune;
 mod registries;
 mod run;
 mod staged;
+mod store;
+mod wall;
 
-use std::sync::Arc;
-
-use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Deserialize;
 use weft_domain::ImageConfig;
 use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder};
 
+use self::store::{Store, Stores};
+use self::wall::Behind;
+
 pub use nofile::{OPEN_FILES, raise as raise_open_files};
 
-/// What buildah is given of the agent's environment: where its store and runtime files are, and how to reach a
-/// registry.
+/// What buildah is given of the agent's environment: where its settings are, and how to reach a registry.
 const PASSED_THROUGH: [&str; 17] = [
     "PATH",
     "HOME",
@@ -59,20 +67,21 @@ const PASSED_THROUGH: [&str; 17] = [
 #[derive(Debug, Clone)]
 pub struct Buildah {
     program: PathBuf,
-    builds: Arc<prune::Builds>,
-}
-
-impl Default for Buildah {
-    fn default() -> Self {
-        Self { program: PathBuf::from("buildah"), builds: Self::with_builds(PathBuf::from("buildah")) }
-    }
+    /// The agent's data folder, as the system names it: what a build does not see but for what it is given.
+    data: PathBuf,
+    stores: Stores,
 }
 
 impl Buildah {
-    /// buildah at `program`, for a test that runs it against a store of its own.
-    #[cfg(test)]
-    fn at(program: PathBuf) -> Self {
-        Self { builds: Self::with_builds(program.clone()), program }
+    /// The buildah on `PATH`, keeping what it builds in the agent's data folder `data`, which is there already.
+    #[must_use]
+    pub fn new(data: &Path) -> Self {
+        Self::with_program(PathBuf::from("buildah"), data)
+    }
+
+    fn with_program(program: PathBuf, data: &Path) -> Self {
+        let data = data.canonicalize().unwrap_or_else(|_| data.to_owned());
+        Self { program, stores: Stores::new(&data), data }
     }
 
     /// Stops the builds an agent before this one left running as it was stopped, whose steps go on with no one to
@@ -86,33 +95,27 @@ impl Buildah {
 
     /// Whether buildah can be run here.
     pub fn available(&self) -> bool {
-        self.command().arg("--version").output().is_ok_and(|out| out.status.success())
+        command_for(&self.program).arg("--version").output().is_ok_and(|out| out.status.success())
     }
 
-    fn command(&self) -> Command {
-        Self::command_for(&self.program)
-    }
-
-    /// buildah at `program`, given only what it may see of the agent's environment.
-    fn command_for(program: &std::path::Path) -> Command {
-        let mut command = Command::new(program);
-        command.env_clear().envs(PASSED_THROUGH.iter().filter_map(|k| std::env::var_os(k).map(|v| (k, v))));
+    /// buildah on `store`, for what needs no network. As root, in mounts of its own: it mounts its store's folder,
+    /// which would stay mounted on the server.
+    fn command(&self, store: &Store) -> Command {
+        let mut command = if is_root() {
+            let (program, entry) = Behind::entry(true, &self.program);
+            let mut command = command_for(program);
+            command.args(entry).arg(&self.program);
+            command
+        } else {
+            command_for(&self.program)
+        };
+        command.args(store.args());
         command
     }
 
-    /// As `command_for`, under the host's build caps so a heavy build cannot starve the agent (decision 0194).
-    fn build_command(&self) -> capped::Wrapped {
-        let mut wrapped = capped::command(&self.program, &capped::Caps::for_host());
-        wrapped
-            .command
-            .env_clear()
-            .envs(PASSED_THROUGH.iter().filter_map(|k| std::env::var_os(k).map(|v| (k, v))));
-        wrapped
-    }
-
-    fn inspect(&self, tag: &str) -> Result<ImageConfig, ImageBuildError> {
+    fn inspect(&self, store: &Store, tag: &str) -> Result<ImageConfig, ImageBuildError> {
         let out = self
-            .command()
+            .command(store)
             .args(["inspect", "--type", "image", tag])
             .output()
             .map_err(|e| ImageBuildError::Unavailable(format!("buildah inspect: {e}")))?;
@@ -127,104 +130,33 @@ impl Buildah {
     }
 }
 
+/// `program`, given only what it may see of the agent's environment.
+fn command_for(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    command.env_clear().envs(environment());
+    command
+}
+
+fn environment() -> impl Iterator<Item = (&'static str, OsString)> {
+    PASSED_THROUGH.iter().filter_map(|name| std::env::var_os(name).map(|value| (*name, value)))
+}
+
+fn is_root() -> bool {
+    rustix::process::geteuid().is_root()
+}
+
 impl ImageBuilder for Buildah {
     fn build(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
-        // Counted as under way until this returns, then what it left unused is pruned.
-        let _under_way = self.builds.start();
-        self.build_image(build)
+        let built = self.build_image(build);
+        // After every build, whether it succeeded, failed or was stopped: what it left unused goes now.
+        if let Some(store) = build.cache.folder().and_then(|folder| self.stores.of(&folder).ok()) {
+            self.prune(&store);
+        }
+        built
     }
 
     fn prune_unused(&self) {
-        self.prune_store();
-    }
-}
-
-impl Buildah {
-    fn build_image(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
-        // Soft limit raised here too so a build path that skipped agent startup (tests) still inherits it.
-        let _ = nofile::raise();
-        // Exported to a folder of Weft's own beside the checkout, never into the checkout: the revision's
-        // `.weft-image/rootfs` would be in the context, and may be a link the repository committed.
-        let staged = staged::StagedRootfs::prepare(build.rootfs)?;
-        let rootfs =
-            staged.path().to_str().filter(|path| !path.contains(',')).map(str::to_owned).ok_or_else(
-                || {
-                    ImageBuildError::Unavailable(format!(
-                        "{} cannot be named to buildah",
-                        staged.path().display()
-                    ))
-                },
-            )?;
-        // Only the build arguments the Dockerfile declares: buildah warns of the others by name, which put a
-        // project's secret variable names in its build log.
-        let dockerfile = std::fs::read_to_string(build.context.join(build.dockerfile)).unwrap_or_default();
-        let declared = args::declared_only(build.args, &dockerfile);
-        let args = ArgFile::write(&declared)
-            .map_err(|e| ImageBuildError::Unavailable(format!("build arguments: {e}")))?;
-        registries::ensure_dockerhub_search();
-        let capped::Wrapped { mut command, cgroup, .. } = self.build_command();
-        command.args(["build", "--layers", "--pull=false"]);
-        if let Some([flag, value]) = nofile::argv() {
-            command.args([&flag, &value]);
-        }
-        command
-            .arg("--file")
-            .arg(build.context.join(build.dockerfile))
-            .args(["--tag", build.tag, "--build-arg-file"])
-            .arg(args.path())
-            .arg("--output")
-            .arg(format!("type=local,dest={rootfs}"))
-            .arg(build.context)
-            .current_dir(build.context);
-        let label = format!("buildah build --file {} {}", build.dockerfile, build.context.display());
-        let stop = || cgroup.iter().for_each(capped::BuildCgroup::kill);
-        let outcome = run::run(command, &label, build.timeout, build.output, &stop)
-            .map_err(|e| ImageBuildError::Unavailable(format!("buildah: {e}")))?;
-        // Temporary build cgroup removed once the child (and its tree) have left it.
-        drop(cgroup);
-        drop(args);
-        if outcome.timed_out {
-            return Err(ImageBuildError::TimedOut(build.timeout.as_secs()));
-        }
-        if !outcome.succeeded {
-            return Err(ImageBuildError::Failed(outcome.tail));
-        }
-        staged.install()?;
-        self.inspect(build.tag)
-    }
-}
-
-/// The build arguments in a file of their own (`KEY=value` lines), in a folder only this user may open, removed
-/// when dropped. A value buildah could not read from one line is left out.
-struct ArgFile {
-    dir: PathBuf,
-}
-
-impl ArgFile {
-    fn write(args: &[(String, String)]) -> std::io::Result<Self> {
-        let unique = format!("weft-buildah-{}-{}", std::process::id(), run::nanos());
-        let dir = std::env::temp_dir().join(unique);
-        std::fs::create_dir(&dir)?;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
-        let file = Self { dir };
-        let mut out =
-            std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(file.path())?;
-        for (key, value) in args.iter().filter(|(k, v)| !k.contains('=') && !format!("{k}{v}").contains('\n'))
-        {
-            writeln!(out, "{key}={value}")?;
-        }
-        Ok(file)
-    }
-
-    fn path(&self) -> PathBuf {
-        self.dir.join("args")
-    }
-}
-
-impl Drop for ArgFile {
-    fn drop(&mut self) {
-        // Removed whether or not the build succeeded; a folder left behind is only readable by this user.
-        let _ = std::fs::remove_dir_all(&self.dir);
+        self.prune_stores();
     }
 }
 
@@ -271,6 +203,9 @@ impl From<OciConfig> for ImageConfig {
 }
 
 #[cfg(test)]
+mod testing;
+
+#[cfg(test)]
 #[path = "prune_tests.rs"]
 mod prune_tests;
 
@@ -284,17 +219,9 @@ mod nofile_tests;
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
 
-    fn builder() -> Buildah {
-        let buildah = Buildah::default();
-        assert!(buildah.available(), "these tests need buildah: `apt install buildah` (decision 0077)");
-        buildah
-    }
-
-    weft_testkit::image_builder_contract!(builder());
+    weft_testkit::image_builder_contract!(testing::Own::new("contract"));
 
     #[test]
     fn reads_how_an_image_runs_from_what_buildah_says() {
@@ -311,59 +238,5 @@ mod tests {
         let bare: ImageConfig =
             serde_json::from_str::<Inspected>(r#"{"OCIv1": {}}"#).unwrap().oci.config.into();
         assert_eq!(bare, ImageConfig::default());
-    }
-
-    /// A project's variables the Dockerfile does not declare as ARG are not handed to buildah, so its warning
-    /// "one or more build args were not consumed: [...]" never names a secret variable in the build log; the
-    /// ones it declares still reach the build.
-    #[test]
-    fn keeps_undeclared_secret_variables_out_of_the_build_and_its_log() {
-        let dir = weft_testkit::TempDir::new("buildah-args");
-        let context = dir.path().join("context");
-        std::fs::create_dir_all(&context).unwrap();
-        std::fs::write(
-            context.join("Dockerfile"),
-            "FROM scratch\nARG GREETING=unset\nENV GREETING=$GREETING\n",
-        )
-        .unwrap();
-        let rootfs = dir.path().join("rootfs");
-        let log = dir.path().join("build.log");
-        let args: Vec<(String, String)> =
-            [("GREETING", "hello"), ("SECRET_KEY", "s3cr3t"), ("DATABASE_URL", "p")]
-                .iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect();
-        let config = builder()
-            .build(&ImageBuild {
-                context: &context,
-                dockerfile: "Dockerfile",
-                tag: "localhost/weft-buildah-args:latest",
-                args: &args,
-                rootfs: &rootfs,
-                timeout: std::time::Duration::from_secs(120),
-                output: Some(&log),
-            })
-            .unwrap();
-        let text = std::fs::read_to_string(&log).unwrap();
-        assert!(!text.contains("not consumed"), "{text}");
-        assert!(!text.contains("SECRET_KEY") && !text.contains("DATABASE_URL"), "{text}");
-        let env = |key: &str| config.env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
-        assert_eq!(env("GREETING"), Some("hello"), "a declared ARG reaches the build: {:?}", config.env);
-    }
-
-    #[test]
-    fn hands_build_arguments_over_in_a_file_only_its_user_can_read() {
-        let args = [
-            ("TOKEN".to_owned(), "s3cr3t".to_owned()),
-            ("MULTI".to_owned(), "two\nlines".to_owned()),
-            ("A=B".to_owned(), "c".to_owned()),
-        ];
-        let file = ArgFile::write(&args).unwrap();
-        let path = file.path();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "TOKEN=s3cr3t\n");
-        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert_eq!((mode(&path), mode(path.parent().unwrap())), (0o600, 0o700));
-        drop(file);
-        assert!(!path.exists(), "removed once the build is done");
     }
 }

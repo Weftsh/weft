@@ -1,0 +1,213 @@
+//! One build: what buildah is handed of it, the images it starts from brought in first, and buildah behind the wall.
+
+use std::ffi::OsString;
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use weft_domain::ImageConfig;
+use weft_os::PrivateDir;
+use weft_ports::{ImageBuild, ImageBuildError};
+
+use super::store::Store;
+use super::wall::Behind;
+use super::{Buildah, args, bases, capped, nofile, registries, run, staged};
+
+/// Something buildah is run for behind the wall.
+struct Task<'a> {
+    /// The line its log starts with.
+    label: String,
+    args: Vec<OsString>,
+    /// What of the data folder it sees beside the settings buildah reads.
+    seen: Vec<PathBuf>,
+    tmp: PathBuf,
+    cwd: &'a Path,
+    timeout: Duration,
+    log: &'a Path,
+}
+
+impl Buildah {
+    pub(crate) fn build_image(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
+        // Soft limit raised here too so a build path that skipped agent startup (tests) still inherits it.
+        let _ = nofile::raise();
+        let started = Instant::now();
+        let folder = build.cache.folder().ok_or_else(|| {
+            ImageBuildError::Unavailable(format!("{:?} names no folder to keep its images in", build.cache))
+        })?;
+        let store = self.stores.of(&folder).map_err(unavailable("the project's images"))?;
+        let building = store.building().map_err(unavailable("the project's images"))?;
+        let context = build.context.canonicalize().map_err(unavailable("the build's context"))?;
+        // Exported to a folder of Weft's own beside the checkout, never into the checkout: the revision's
+        // `.weft-image/rootfs` would be in the context, and may be a link the repository committed.
+        let staged = staged::StagedRootfs::prepare(build.rootfs)?;
+        let rootfs = staged.path().canonicalize().map_err(unavailable("the image's filesystem"))?;
+        let dest = rootfs.to_str().filter(|path| !path.contains(',')).ok_or_else(|| {
+            ImageBuildError::Unavailable(format!("{} cannot be named to buildah", rootfs.display()))
+        })?;
+        let own = private()?;
+        let dockerfile = hand_over_dockerfile(&context, build.dockerfile, &own)?;
+        // Only the build arguments the Dockerfile declares: buildah warns of the others by name, which put a
+        // project's secret variable names in its build log.
+        let declared = args::declared_only(build.args, &dockerfile);
+        write_args(&own.join("args"), &declared).map_err(unavailable("build arguments"))?;
+        registries::ensure_dockerhub_search();
+        let scratch = own.join("log");
+        let log = build.output.unwrap_or(&scratch);
+        let left = || build.timeout.saturating_sub(started.elapsed());
+        for image in bases::bases(&dockerfile, &declared) {
+            self.pull(&image, left(), log)?;
+        }
+
+        // The network is the wall's: buildah's own way to one, where it has any, would lead around it.
+        let mut args: Vec<OsString> = vec![
+            "build".into(),
+            "--layers".into(),
+            "--pull=false".into(),
+            "--network=host".into(),
+            "--file".into(),
+            own.join("Dockerfile").into(),
+            "--tag".into(),
+            build.tag.into(),
+            "--build-arg-file".into(),
+            own.join("args").into(),
+            "--output".into(),
+            format!("type=local,dest={dest}").into(),
+        ];
+        args.extend(nofile::argv().into_iter().flatten().map(OsString::from));
+        args.push(context.clone().into());
+        let outcome = self.behind_the_wall(
+            &store,
+            Task {
+                label: format!("buildah build --file {} {}", build.dockerfile, build.context.display()),
+                args,
+                seen: vec![self.stores.base().map_err(unavailable("base images"))?.dir().to_owned(), rootfs],
+                tmp: store.tmp(),
+                cwd: &context,
+                timeout: left(),
+                log,
+            },
+        )?;
+        if outcome.timed_out {
+            return Err(ImageBuildError::TimedOut(build.timeout.as_secs()));
+        }
+        if !outcome.succeeded {
+            return Err(ImageBuildError::Failed(outcome.tail));
+        }
+        staged.install()?;
+        let config = self.inspect(&store, build.tag);
+        drop(building);
+        config
+    }
+
+    /// Pulls `image` into the store of images every project's builds start from, unless it was. What goes wrong is in
+    /// the log and otherwise left to the build, which asks for the image again and says what became of it.
+    pub(crate) fn pull(&self, image: &str, timeout: Duration, log: &Path) -> Result<(), ImageBuildError> {
+        let base = self.stores.base().map_err(unavailable("base images"))?;
+        let pulled = base.pulled().join(image.replace('/', "+"));
+        if pulled.exists() {
+            return Ok(());
+        }
+        let _building = base.building().map_err(unavailable("base images"))?;
+        // An empty folder to run in: nothing `image` could name on a disk is there.
+        let tmp = PrivateDir::in_folder(&base.tmp(), "pull").map_err(unavailable("base images"))?;
+        let outcome = self.behind_the_wall(
+            &base,
+            Task {
+                label: format!("buildah pull {image}"),
+                args: ["pull", "--retry", "0", image].map(OsString::from).to_vec(),
+                seen: Vec::new(),
+                tmp: tmp.path().to_owned(),
+                cwd: tmp.path(),
+                timeout,
+                log,
+            },
+        )?;
+        if outcome.succeeded {
+            // Without the mark the next build asks again, and buildah finds that it has it.
+            let _ = std::fs::write(pulled, "");
+        }
+        Ok(())
+    }
+
+    /// Runs buildah on `store` behind the wall, under the server's build caps so a heavy build cannot starve the agent
+    /// (decision 0194).
+    fn behind_the_wall(&self, store: &Store, task: Task<'_>) -> Result<run::Outcome, ImageBuildError> {
+        let own = private()?;
+        let mut seen = task.seen;
+        seen.extend([store.dir().to_owned(), task.cwd.to_owned()]);
+        seen.extend(registries::settings());
+        let wall =
+            Behind { data: &self.data, seen: &seen, own: &own, tmp: &task.tmp, cwd: task.cwd, log: task.log };
+        let args: Vec<OsString> = store.args().into_iter().chain(task.args).collect();
+        let root = super::is_root();
+        let (program, entry) = Behind::entry(root, &self.program);
+        let capped::Wrapped { mut command, cgroup, .. } = capped::command(program, &capped::Caps::for_host());
+        command.env_clear().envs(super::environment());
+        wall.raise(&mut command, (root, entry), &self.program, &args).map_err(unavailable("its network"))?;
+        let errors = own.join("errors");
+        let stop = || cgroup.iter().for_each(capped::BuildCgroup::kill);
+        let printed = run::Printed { log: task.log, errors: &errors };
+        let outcome =
+            run::run(command, &task.label, task.timeout, &printed, &stop).map_err(unavailable("buildah"))?;
+        // What it started and its cgroup go before anything reads what it left.
+        drop(cgroup);
+        if !wall.stood() && !outcome.timed_out {
+            let why = std::fs::read_to_string(&errors).unwrap_or_default();
+            return Err(ImageBuildError::Unavailable(format!(
+                "a network of its own to build in, which pasta makes, could not be had: {}",
+                why.trim()
+            )));
+        }
+        Ok(outcome)
+    }
+}
+
+/// `error`, said of `what`, as a build that could not be tried.
+fn unavailable(what: &'static str) -> impl Fn(std::io::Error) -> ImageBuildError {
+    move |error| ImageBuildError::Unavailable(format!("{what}: {error}"))
+}
+
+/// A folder of a run's own, out of the data folder: `/tmp` whatever `TMPDIR` says, as pasta may read nowhere else
+/// under Ubuntu's AppArmor profile.
+fn private() -> Result<PrivateDir, ImageBuildError> {
+    PrivateDir::in_folder(Path::new("/tmp"), "weft-buildah").map_err(unavailable("a folder for the build"))
+}
+
+/// Copies the Dockerfile, and the ignore file that goes with it by its name, into the build's `own` folder, and answers
+/// what the Dockerfile says. buildah is always handed a file called `Dockerfile`: by what a file is called it decides
+/// how to read it, and it is to read this one as it stands.
+fn hand_over_dockerfile(context: &Path, name: &str, own: &PrivateDir) -> Result<String, ImageBuildError> {
+    let read = |name: &str| -> Result<Option<Vec<u8>>, ImageBuildError> {
+        let Ok(path) = context.join(name).canonicalize() else { return Ok(None) };
+        // A link the repository holds may lead anywhere, and what buildah cannot read in a Dockerfile it prints.
+        if !path.starts_with(context) {
+            return Err(ImageBuildError::Failed(format!("{name} is a link to a file outside the project")));
+        }
+        std::fs::read(&path).map(Some).map_err(|e| ImageBuildError::Failed(format!("{name}: {e}")))
+    };
+    let missing = || ImageBuildError::Failed(format!("there is no {name} in the project"));
+    let dockerfile = read(name)?.ok_or_else(missing)?;
+    std::fs::write(own.join("Dockerfile"), &dockerfile).map_err(unavailable("the Dockerfile"))?;
+    for ending in [".containerignore", ".dockerignore"] {
+        if let Some(ignore) = read(&format!("{name}{ending}"))? {
+            std::fs::write(own.join(&format!("Dockerfile{ending}")), ignore)
+                .map_err(unavailable("the Dockerfile's ignore file"))?;
+        }
+    }
+    Ok(String::from_utf8_lossy(&dockerfile).into_owned())
+}
+
+/// Writes the build arguments to `path` (`KEY=value` lines), for the agent's user alone. A value buildah could not read
+/// from one line is left out.
+fn write_args(path: &Path, args: &[(String, String)]) -> std::io::Result<()> {
+    let mut out = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(path)?;
+    for (key, value) in args.iter().filter(|(k, v)| !k.contains('=') && !format!("{k}{v}").contains('\n')) {
+        writeln!(out, "{key}={value}")?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "build_tests.rs"]
+mod build_tests;

@@ -148,5 +148,6 @@ then those apps are as reachable as they were.
 - IPv6 inside the network is configured but untried with a server that has IPv6 of its own: this sandbox and the CI
   runners have none.
 
-Changed 21 December 2026: on a kernel without IPv6 pasta is asked for IPv4
+Changed 21 December 2026: a Dockerfile's build has a network of its own as well, buildah with it, made from the same
+description (`weft_domain::container_network`, decision 0220). And on a kernel without IPv6 pasta is asked for IPv4
 alone: a pasta from 2025 on, given an IPv6 address there, made no network at all, and no app started.

@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-buildah"
-description = "ImageBuilder over buildah: an image built from a Dockerfile on the server with no daemon, its build arguments handed over in a file of their own, its layers kept for the next build, its filesystem exported for runc and how it runs read from the image; each build under a low-priority, CPU- and memory-capped place (the agent's delegated cgroup first) so it cannot starve the agent's heartbeats, and with a raised nofile ulimit so a real npm install does not hit EMFILE"
+description = "ImageBuilder over buildah: an image built from a Dockerfile on the server with no daemon, its build arguments handed over in a file of their own, its filesystem exported for runc and how it runs read from the image; each build, buildah with it, behind a wall of its own (a network pasta joins to the server's, refused the server's loopback and every cloud's metadata service, and mounts that hide the agent's data folder), each project's production and its previews starting from what their own builds kept (layers and cache mounts, in a store each, base images shared), and each build in a low-priority, CPU-, memory- and process-capped place (the agent's delegated cgroup first) so it cannot starve the agent's heartbeats, all of it stopped at its time limit, and with a raised nofile ulimit so a real npm install does not hit EMFILE"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,7 @@ rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 weft-domain.workspace = true
+weft-os.workspace = true
 weft-ports.workspace = true
 
 [dev-dependencies]

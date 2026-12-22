@@ -97,7 +97,7 @@ impl Agent {
         if let Err(reason) = agent.apps.publish_what_runs() {
             eprintln!("could not tell the router what runs: {reason}");
         }
-        agent.images = runtimes::images();
+        agent.images = runtimes::images(&agent.config.data_dir);
         let buildah = agent.images.is_some();
         let config = &mut agent.config;
         config.screenshot_image = runtimes::screenshots(config.screenshot_image.take(), contained, buildah);

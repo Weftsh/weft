@@ -1,0 +1,32 @@
+id: shared-temp-folder
+valid:
+  - 'fn f() -> io::Result<()> { let dir = weft_os::PrivateDir::new("weft-pasta")?; fs::write(dir.join("a"), b"x") }'
+  - 'fn f() -> io::Result<PrivateDir> { PrivateDir::in_folder(Path::new("/tmp"), "weft-pasta") }'
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn root() -> PathBuf { std::env::temp_dir().join("weft-test") }
+    }
+  - |
+    #[test]
+    fn t() { let dir = std::env::temp_dir().join("weft-test"); }
+invalid:
+  # The runtime's pasta upgrade, as root.
+  - |
+    fn tempfile_dir() -> std::io::Result<PathBuf> {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("weft-pasta-keepalive-{}", std::process::id()));
+        fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+  # buildah's lock file, one name for every user who can write in `/tmp`.
+  - |
+    fn lock_file() -> Option<File> {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .open(std::env::temp_dir().join(format!("weft-buildah-{user}.lock")))
+            .ok()
+    }
+  - 'fn f() -> io::Result<()> { fs::create_dir_all(format!("/tmp/weft-{id}")) }'
+  - 'fn f() -> io::Result<File> { File::create("/var/tmp/weft.log") }'

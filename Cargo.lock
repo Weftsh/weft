@@ -4544,6 +4544,7 @@ dependencies = [
  "serde",
  "serde_json",
  "weft-domain",
+ "weft-os",
  "weft-ports",
  "weft-testkit",
 ]

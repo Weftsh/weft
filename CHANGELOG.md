@@ -74,6 +74,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   VPS sizing, Next.js Dockerfile, domain readiness)—rate-limited and tagged `source: mcp-keyless` in PostHog.
   Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
+- A Dockerfile's build has a network and a view of the disk of its own (decision 0220): like an app, it reaches the
+  internet and not the server's own ports, its other apps or its cloud's metadata service. A project's production and its
+  previews each keep their own layers and `RUN --mount=type=cache` folders on the server, so a branch cannot change what
+  production's next build starts from. Each project's first build after the upgrade starts with nothing cached, once.
 - A project's Dockerfile path may not end in `.in`, a name buildah puts through a preprocessor first; the setting says so
   when it is refused.
 - A Dockerfile's build can no longer take a server down: it is stopped past a hard memory limit or 4,096 processes, its

@@ -62,4 +62,4 @@ it is and what answers there, and the script that refuses them is made from it. 
 Azure's WireServer (168.63.129.16), which is not link-local, Alibaba Cloud's metadata service (100.100.100.200), and the
 IPv6 ones of Oracle Cloud, Akamai, Scaleway, Hetzner and OpenStack's clouds. They are what cloud-init 26.2 asks as a
 server first boots. DNS on Azure, whose resolver is the WireServer's address, still works: pasta asks it from the
-server's side.
+server's side. A Dockerfile's build is refused them too (decision 0220).

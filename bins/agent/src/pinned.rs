@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use weft_domain::ImageConfig;
+use weft_domain::build_cache::ImageCache;
 use weft_ports::{ImageBuild, ImageBuilder};
 
 /// An image built from a reference and kept on the server.
@@ -49,6 +50,7 @@ impl Pinned<'_> {
             context: &dir.join("context"),
             dockerfile: "Dockerfile",
             tag: self.tag,
+            cache: ImageCache::Weft,
             args: &[],
             rootfs: &rootfs,
             timeout: self.limit,

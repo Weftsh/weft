@@ -3,8 +3,12 @@
 # chromedp's builds of Chrome never draw (CLAUDE.md, Known fixes): Ubuntu 24.04 with the sandbox's own Chrome for
 # Testing headless shell at /headless-shell/headless-shell, the host's copies of the libraries it loads, and the
 # host's fonts. Run as root (buildah), then start the agent with WEFT_SCREENSHOT_IMAGE=localhost/weft-try-cft:158
-# (docs/e2e.md, flow 72). For hand runs only; never published.
+# (docs/e2e.md, flow 72). It goes where the agent whose data folder is the first argument (/tmp/weft-e2e/data-a
+# unless given) looks for the images its builds start from. For hand runs only; never published.
 set -eu
+BASE="${1:-/tmp/weft-e2e/data-a}/image-builds/base"
+mkdir -p -m 700 "${BASE%/*}" "$BASE"
+buildah() { command buildah --root "$BASE/store" --runroot "$BASE/run" "$@"; }
 CFT=/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64
 C=$(buildah from -q docker.io/library/ubuntu:24.04)
 M=$(buildah mount "$C")

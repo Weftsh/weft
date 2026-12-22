@@ -394,7 +394,7 @@ writes afresh, and `systemctl restart weft-agent`. A value it cannot read stops 
 setting. It holds 1 MiB of the disk in `disk-reserve` in its data folder, let go of so that what it records as it stops
 an app is written even on a full disk.
 
-Under the floor, the agent first prunes buildah's store of the images earlier Dockerfile builds left unused, keeping each project's latest image and its base images (decision 0192), then removes the builds over an hour old that nothing routes or runs, oldest first, each with its
+Under the floor, the agent first prunes buildah's stores (`image-builds` in its data folder) of the images earlier Dockerfile builds left unused, keeping each project's latest image and its base images (decision 0192), then removes the builds over an hour old that nothing routes or runs, oldest first, each with its
 variables and its log, and then, if the disk is still short, stops the app that wrote most since it last looked:
 `journalctl -u weft-agent` says which, `weft logs <project>` and its deployment say why, and its visitors are answered
 503. What it wrote stays in its build's folder, `/var/lib/weft/builds/<project id>/<revision>` as the journal names

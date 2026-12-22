@@ -86,3 +86,7 @@ run, on a server Weft does not own?
 - One Dockerfile is one web process by default. A project may opt into a worker-only Dockerfile deploy
   (decision 0206). Docker Compose files and a Dockerfile's `HEALTHCHECK` are not part of v1; Weft checks an
   image web app as it checks every app, by its port.
+
+Changed 21 December 2026: the build itself has a network of its own too, in which it reaches the server's loopback and
+its cloud's metadata service no more than the app does, and each project's production and previews keep their layers and
+cache mounts in stores of their own (decision 0220).

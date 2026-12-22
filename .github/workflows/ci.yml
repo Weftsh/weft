@@ -196,9 +196,10 @@ jobs:
       - if: needs.plan.outputs.buildah == 'true'
         name: buildah
         run: |
-          command -v buildah || sudo apt-get install -y -qq buildah ||
-            { sudo apt-get update -qq && sudo apt-get install -y -qq buildah; }
+          { command -v buildah && command -v pasta; } || sudo apt-get install -y -qq buildah passt ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq buildah passt; }
           buildah --version
+          command -v pasta
       - name: Python version for Semgrep and ast-grep caches
         run: echo "PYTHON=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')" >> "$GITHUB_ENV"
       - if: needs.plan.outputs.semgrep == 'true'
