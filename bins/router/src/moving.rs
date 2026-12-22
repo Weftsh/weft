@@ -34,7 +34,9 @@ pub(crate) fn served_here(route: &HostRoute) -> bool {
     route.moving.as_ref().is_none_or(RouteMove::serves_here)
 }
 
-/// The moves, by id, whose apps are leaving this server: what comes for them is held (`answer`).
+/// The moves, by id, whose apps are leaving this server, as `table` says: what comes for them from it on is held
+/// (`answer`). A request matched to one before, by the table that served it here, is not: it is finished here, answered
+/// once and by the revision the move takes, as one already in flight is. Its app is in `routed` until it is sent on.
 pub(crate) fn holding(table: &RoutingTable) -> BTreeSet<String> {
     let leaving = table.every_route().filter_map(|route| route.moving.as_ref());
     leaving

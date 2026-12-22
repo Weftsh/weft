@@ -21,6 +21,13 @@
 (*     now and stays, started again when it crashes, and the router has    *)
 (*     said that it holds this move's requests.                            *)
 (*                                                                         *)
+(* A request that A's router matched to an app before it read the table    *)
+(* that holds it, and has yet to send on, is no part of the model: it is   *)
+(* finished on A, by the process the other route keeps. That is the same   *)
+(* revision as B's, and answers it once, as it does one already in flight. *)
+(* The router names the revision until such a request is sent (`routed`),  *)
+(* so the last app to leave does wait for it.                              *)
+(*                                                                         *)
 (* Each flag is a version the checks must catch:                           *)
 (*   Keyed   a part is taken for the whole revision's: it is not run while *)
 (*           any route of it is moving away or here, and is stopped only   *)
@@ -193,7 +200,7 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 \* production's server alone, and one more only where the previews are placed apart from it.
 LiveWherePlaced == \A s \in live : \E x \in Apps : place[x] = s
 
-\* No visitor of an app is answered on A once it is placed on B.
+\* No visitor of an app is answered on A once it is placed on B, but one matched before, as the top of the file says.
 ServedInOnePlace == \A x \in Apps : router[x] = "serve" => place[x] = A
 
 \* Every move that is booked ends.

@@ -19,7 +19,8 @@ pub(crate) trait Here {
     fn built(&self, key: &str) -> bool;
     /// Nothing of it runs here, and the router beside the agent sends it nothing.
     fn stopped(&self, key: &str) -> bool;
-    /// The router beside the agent holds the requests of the app the move `id` takes away, and sends them nowhere here.
+    /// The router beside the agent holds what comes for the app the move `id` takes away. One it had matched before is
+    /// finished here, by the process the other route keeps.
     fn holding(&self, id: &str) -> bool;
     /// It runs here: its web process listens (or it has none and its processes run, or it has no process at all and
     /// its files are here), or it is frozen.
