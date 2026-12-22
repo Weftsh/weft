@@ -75,11 +75,12 @@ pub enum ProviderError {
     /// The token is wrong, expired, or may not do this.
     #[error("the provider refused the token: {0}")]
     Refused(String),
-    /// No such server (it was removed already).
-    #[error("no such server at the provider: {0}")]
+    /// No such server or address (it was removed already), size or region.
+    #[error("the provider has no such thing: {0}")]
     NotFound(String),
-    /// The provider would not create it: an unknown region or size, or the account's limit.
-    #[error("the provider would not create the server: {0}")]
+    /// The provider answered, and would not make, route or remove it: an unknown region or size, the account's limit, or
+    /// a server or an address it protects.
+    #[error("the provider would not do it: {0}")]
     Rejected(String),
     #[error("the provider could not be reached: {0}")]
     Unavailable(String),
