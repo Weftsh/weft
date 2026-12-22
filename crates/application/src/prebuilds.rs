@@ -17,6 +17,16 @@ use crate::builds::{BuildError, Builds};
 /// Why a prebuild nobody needs any more is closed without being built.
 const NOT_NEEDED: &str = "its app's server took the deploy's job first: nothing was built ahead";
 
+/// A claim: the job handed out, if any, with what became of its prebuild (decision 0094).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Claim {
+    pub job: Option<Job>,
+    /// Whether it queued a prebuild.
+    pub queued_ahead: bool,
+    /// Whether a build server built the job's deploy already, its release command run.
+    pub built_ahead: bool,
+}
+
 /// What the server asking for work makes of the prebuilds of the team's deploys, as it asks.
 #[derive(Debug, Default)]
 pub(crate) struct Ahead {
@@ -24,6 +34,8 @@ pub(crate) struct Ahead {
     pub(crate) held: BTreeSet<JobId>,
     /// The deploys' jobs whose prebuild failed, with why: the asking server closes them, failing the deployment.
     pub(crate) failed: BTreeMap<JobId, String>,
+    /// The deploys' jobs whose prebuild succeeded.
+    pub(crate) built: BTreeSet<JobId>,
     /// The revisions whose deploy's job waits: only their prebuilds are built.
     pub(crate) waiting: BTreeSet<RevisionId>,
     /// Whether the asking server builds for others, so may take a prebuild.
@@ -89,7 +101,9 @@ impl<
                 .await?;
             ahead.queued |= prebuild.id == id;
             match prebuild.lease.state {
-                JobState::Succeeded => {}
+                JobState::Succeeded => {
+                    ahead.built.insert(deploy.id.clone());
+                }
                 JobState::Failed { reason } => {
                     ahead.failed.insert(deploy.id.clone(), prebuild_failed(&reason));
                 }

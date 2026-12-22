@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use weft_domain::{
     AgentReport, BucketAway, ConnectionKey, EnvTarget, Move, MoveId, Placement, ProjectId, ServerConnection,
@@ -27,6 +28,10 @@ pub struct MemoryServers(
     /// How far each server's install keys have gone and the call key bound to it, by server and team
     /// (`crate::install_keys`).
     pub(crate) Mutex<BTreeMap<(ServerId, TeamId), weft_domain::call_key::Binding>>,
+    /// How often `placements`, `moving` or `spreads` was read: every team's rows at once.
+    pub(crate) AtomicUsize,
+    /// What a test has another control plane commit between two reads (`crate::between`).
+    pub(crate) crate::between::Between,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -276,11 +281,24 @@ impl ServerStore for MemoryServers {
     }
 
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
-        Ok(lock(&self.2).values().cloned().collect())
+        self.9.fetch_add(1, Ordering::SeqCst);
+        let all = lock(&self.2).values().cloned().collect();
+        Ok(self.then_changed(all))
+    }
+
+    async fn placements_of(&self, projects: &[ProjectId]) -> Result<Vec<Placement>, ServerStoreError> {
+        let some = lock(&self.2).values().filter(|p| projects.contains(&p.project)).cloned().collect();
+        Ok(self.then_changed(some))
     }
 }
 
 impl MemoryServers {
+    /// How often every team's placements, moves or spreads were read at once, which no call a server makes every few
+    /// seconds may do (decision 0162).
+    pub fn whole_reads(&self) -> usize {
+        self.9.load(Ordering::SeqCst)
+    }
+
     /// Forgets where the project's apps are placed, their moves and their spreads, for deleting it (decision
     /// 0193): the memory they reserved on their servers is free again.
     pub fn forget_project(&self, project: &weft_domain::ProjectId) {

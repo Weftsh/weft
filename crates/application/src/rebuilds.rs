@@ -4,7 +4,9 @@
 //! so it is the same code, and the deployment is left as it is. Only a ready revision of an app placed on that
 //! server, moving to it with room held there, or of a production whose spread runs there, is rebuilt, and only that
 //! server may take the job, so `specs/tla/Placement.tla`'s "built where placed" still holds: the move places it
-//! there once it switches, and a spread runs only what its home was built from.
+//! there once it switches, and a spread runs only what its home was built from. A revision production serves is
+//! production's app whatever it was made as, so a promoted preview is built again wherever production runs
+//! (`specs/tla/Promotion.tla`), with the variables it was made with (decision 0065).
 
 use weft_domain::{
     EnvTarget, Job, JobId, JobKind, Lease, Project, Rebuild, RevisionId, RevisionStatus, ServerId,
@@ -45,30 +47,8 @@ impl<
         let Some(found) = found.filter(|r| r.status == RevisionStatus::Ready) else { return Ok(None) };
         let Some(commit) = found.commit.clone() else { return Ok(None) };
         let environment = found.environment;
-        let placed_here = self
-            .servers
-            .placements()
-            .await?
-            .iter()
-            .any(|p| p.project == project.id && p.environment == environment && &p.server == server);
-        let arriving = || async {
-            let moving = self.servers.moving().await?;
-            Ok::<_, BuildError>(moving.iter().any(|m| {
-                m.phase.holds_room()
-                    && m.project == project.id
-                    && m.environment == environment
-                    && &m.to == server
-            }))
-        };
-        // A production spread to `server` runs its web processes there (decision 0178): that server builds it too.
-        let spread_here = || async {
-            let spreads = self.servers.spreads_of(std::slice::from_ref(&project.id)).await?;
-            Ok::<_, BuildError>(
-                environment == EnvTarget::Production
-                    && spreads.iter().any(|s| &s.server == server && s.phase.runs()),
-            )
-        };
-        if !placed_here && !arriving().await? && !spread_here().await? {
+        let apps = self.deployments().runs_as(&found).await?;
+        if !self.runs_there(project, &apps, server).await? {
             return Ok(None);
         }
         let id =
@@ -95,6 +75,38 @@ impl<
                 .enqueue(Job { id, kind, lease, created_at: self.clock.now() })
                 .await?,
         ))
+    }
+
+    /// Whether any of `apps`, those a revision of `project` runs as, is placed on `server`, moving to it with room
+    /// held there, or, production's, spread to it. Production placed nowhere (one promoted before promotes placed it)
+    /// is placed first: until it is, every server's table routes it.
+    async fn runs_there(
+        &self,
+        project: &Project,
+        apps: &[EnvTarget],
+        server: &ServerId,
+    ) -> Result<bool, BuildError> {
+        let of = std::slice::from_ref(&project.id);
+        let production = EnvTarget::Production;
+        // A production spread to `server` runs its web processes there (decision 0178): that server builds it too.
+        let spread_here =
+            self.servers.spreads_of(of).await?.iter().any(|s| &s.server == server && s.phase.runs());
+        let mut placed = self.servers.placements_of(of).await?;
+        if apps.contains(&production) && !placed.iter().any(|p| p.environment == production) {
+            self.place_production(project).await?;
+            placed = self.servers.placements_of(of).await?;
+        }
+        let placed_here = placed.iter().any(|p| apps.contains(&p.environment) && &p.server == server);
+        if placed_here || (spread_here && apps.contains(&production)) {
+            return Ok(true);
+        }
+        let moving = self.servers.moving_in(&project.team).await?;
+        Ok(moving.iter().any(|m| {
+            m.phase.holds_room()
+                && m.project == project.id
+                && apps.contains(&m.environment)
+                && &m.to == server
+        }))
     }
 }
 

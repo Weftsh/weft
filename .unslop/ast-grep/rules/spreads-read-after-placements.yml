@@ -1,0 +1,31 @@
+id: spreads-read-after-placements
+language: Rust
+severity: error
+message: Read where productions spread before where they are placed
+note: |
+  A failover makes a serving spread the app's home in one transaction (`specs/tla/SpreadTable.tla`). Read the placements
+  first and it can land between the two reads: the app's one live server is then neither its home nor a spread of it, so
+  its table drops the app and its agent stops it, its names point at the server that failed, or its memory counts as
+  free. The spreads first, it is read as both, and never as neither.
+files:
+  - crates/application/src/**/*.rs
+  - bins/control-plane/src/**/*.rs
+ignores:
+  - '**/*_tests.rs'
+rule:
+  any:
+    - pattern: $STORE.spreads()
+    - pattern: $STORE.spreads_of($$$)
+    - pattern: team_spreads($$$)
+  inside:
+    stopBy:
+      kind: function_item
+    not:
+      kind: function_item
+    follows:
+      stopBy: end
+      has:
+        stopBy: end
+        any:
+          - pattern: $OTHER.placements()
+          - pattern: $OTHER.placements_of($$$)

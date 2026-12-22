@@ -164,8 +164,10 @@ where
                 edges.insert(team.clone(), edge.address);
             }
         }
-        let placements = self.servers.placements().await?;
+        // In this order, as a routing table reads them: a failover between the two names the app's one live server twice,
+        // where the other way round it would name none but the server that failed (`specs/tla/SpreadTable.tla`).
         let spreads = self.servers.spreads().await?;
+        let placements = self.servers.placements().await?;
         let mut names = Vec::new();
         for project in &projects {
             let revisions = self.deployments.revisions(&project.id).await?;

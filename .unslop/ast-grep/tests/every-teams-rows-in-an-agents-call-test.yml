@@ -1,0 +1,11 @@
+id: every-teams-rows-in-an-agents-call
+valid:
+  - fn f() { let moving = state.moving(team).lingering_among(&pinned, placements).await?; }
+  - fn f() { let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?; }
+  - fn f() { let plain = folder.chars().all(|c| c.is_ascii_alphanumeric()); }
+invalid:
+  - fn f() { for (domain, project) in domains.all().await? {} }
+  - fn f() { let moving = state.servers.moving().await.map_err(unavailable)?; }
+  - fn f() { let placements = state.servers.placements().await.map_err(unavailable)?; }
+  - fn f() { let spreads = self.servers.spreads().await?; }
+  - fn f() { let down = state.reports.taken_down().await.map_err(unavailable)?; }

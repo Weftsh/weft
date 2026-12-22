@@ -102,7 +102,10 @@ pub async fn lists_the_projects_taken_down_most_recent_first(store: &impl AbuseS
     let blog = takedown("prj_blog", TakenDownBy::Check, "Listed", 20);
     store.take_down(&shop).await.unwrap();
     assert!(store.take_down_unless_cleared(&blog).await.unwrap());
-    assert_eq!(store.taken_down().await.unwrap(), vec![blog, shop]);
+    assert_eq!(store.taken_down().await.unwrap(), vec![blog.clone(), shop.clone()]);
+    let asked = [project("prj_shop"), project("prj_up")];
+    assert_eq!(store.taken_down_of(&asked).await.unwrap(), vec![shop], "of those asked about alone");
+    assert_eq!(store.taken_down_of(&[]).await.unwrap(), vec![]);
 }
 
 pub async fn restores_only_a_project_that_is_down(store: &impl AbuseStore) {

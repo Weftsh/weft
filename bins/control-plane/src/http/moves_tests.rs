@@ -9,7 +9,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_adapter_fakes::ManualClock;
 use weft_domain::{MoveId, MovePhase, ServerId, Standing, TeamId};
-use weft_ports::{MoveStore, ServerStore};
+use weft_ports::{AbuseStore, Clock, MoveStore, ServerStore};
 
 use super::router;
 use super::routing_table::challenges_passed_tests::passed_among;
@@ -218,6 +218,30 @@ async fn builds_the_app_again_for_its_target_and_a_build_that_fails_there_cancel
     assert_eq!(srv_1.standing, Standing::Active, "the drain stopped: srv_1 takes apps again");
 }
 
+/// The build that failed is of a deployment made as a preview, and the move is of production, which serves it.
+#[tokio::test]
+async fn a_promoted_preview_that_fails_to_build_on_the_target_cancels_productions_move() {
+    let plane = plane().await;
+    let branch = Some(json!({"branch": "feature"}));
+    let (_, preview) = authed(&plane.app, Method::POST, "/v1/projects/shop/deployments", branch).await;
+    let preview = preview["id"].as_str().unwrap();
+    let (_, claimed) = agent(&plane.app, "/v1/agent/claim", json!({"server": "srv_2"})).await;
+    let job = claimed["job"]["id"].as_str().expect("srv_2 has more room, and takes the previews");
+    let built = json!({"server": "srv_2", "succeeded": true, "commit": "d".repeat(40)});
+    agent(&plane.app, &format!("/v1/agent/jobs/{job}/report"), built).await;
+    let promote = format!("/v1/projects/shop/deployments/{preview}/promote");
+    let (status, live) = authed(&plane.app, Method::POST, &promote, None).await;
+    assert_eq!(status, StatusCode::OK, "{live}");
+    let id = plane.drain().await;
+    let missing = json!({"server": "srv_2", "folder": "a-new-folder",
+        "missing": [{"project": "prj_1", "revision": preview}]});
+    let (_, claimed) = agent(&plane.app, "/v1/agent/claim", missing).await;
+    let job = claimed["job"]["id"].as_str().expect("srv_2 builds it again");
+    let failed = json!({"server": "srv_2", "succeeded": false, "detail": "no space left"});
+    agent(&plane.app, &format!("/v1/agent/jobs/{job}/report"), failed).await;
+    assert_eq!(plane.phase(&id).await, MovePhase::Cancelled, "production stays on srv_1");
+}
+
 #[tokio::test]
 async fn the_loop_cancels_a_move_that_never_switched_and_then_has_nothing_to_turn() {
     let plane = plane().await;
@@ -231,6 +255,25 @@ async fn the_loop_cancels_a_move_that_never_switched_and_then_has_nothing_to_tur
     let cancelled = plane.state.servers.find_move(&id).await.unwrap().unwrap();
     assert_eq!(cancelled.why.as_deref(), Some("it did not switch within 45 minutes of its booking"));
     assert_eq!(crate::moving::step_every_team(&plane.state).await, Vec::new(), "no move, no server draining");
+}
+
+/// Neither server's table names an app that is taken down, so neither says a step of its move.
+#[tokio::test]
+async fn the_loop_takes_the_move_of_an_app_taken_down_to_its_end() {
+    let plane = plane().await;
+    let id = plane.drain().await;
+    let (by, reason) = (weft_domain::abuse::TakenDownBy::Operator, "phishing".to_owned());
+    let project = weft_domain::ProjectId::parse("prj_1").unwrap();
+    let down = weft_domain::abuse::Takedown { project, by, reason, at: plane.clock.now() };
+    plane.state.reports.take_down(&down).await.unwrap();
+    for server in ["srv_1", "srv_2"] {
+        assert!(!plane.routed(server, "shop-1757ems0.weft.test").await);
+    }
+    let turns = crate::moving::step_every_team(&plane.state).await;
+    assert_eq!(turns, vec![(TeamId::first(), Ok(true))]);
+    assert_eq!(plane.phase(&id).await, MovePhase::Done);
+    let placed = plane.state.servers.placements().await.unwrap();
+    assert_eq!(placed.iter().map(|p| p.server.as_str()).collect::<Vec<_>>(), ["srv_2"]);
 }
 
 #[tokio::test]
@@ -332,3 +375,6 @@ async fn the_servers_list_names_each_move_on_both_servers_and_what_the_one_left_
     assert_eq!(srv_1["forwards"][0]["records"], json!([record]));
     assert_eq!(srv_2["forwards"], Value::Null);
 }
+
+#[path = "agent_reads_tests.rs"]
+mod agent_reads;

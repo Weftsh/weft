@@ -46,6 +46,10 @@ pub enum Work {
         /// preview it takes from the team's bucket is not smoke-tested again.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         again: bool,
+        /// A deploy a build server built ahead, its release command run there (decision 0094): one that must be built
+        /// after all, as when the bucket cannot be read, does not run it again.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        built_ahead: bool,
         /// A deploy from a folder (decision 0096): fetch this archive and unpack it in place of a clone; it has no
         /// commit. Absent, the repository is cloned.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -119,6 +123,7 @@ impl AssignedJob {
                 toolchain: None,
                 ahead: *ahead,
                 again: again.is_some(),
+                built_ahead: false,
                 upload: None,
                 build: Box::default(),
                 worker_only: false,
@@ -141,6 +146,15 @@ impl AssignedJob {
     pub fn on_toolchain(mut self, ran: Option<weft_domain::Toolchain>) -> Self {
         if let Work::Build { toolchain, .. } = &mut self.work {
             *toolchain = ran.map(Box::new);
+        }
+        self
+    }
+
+    /// The job, saying whether a build server built its deploy ahead already.
+    #[must_use]
+    pub fn after_a_prebuild(mut self, done: bool) -> Self {
+        if let Work::Build { built_ahead, .. } = &mut self.work {
+            *built_ahead = done;
         }
         self
     }
@@ -298,6 +312,14 @@ mod tests {
         assert_eq!(wire["work"]["ahead"], true);
         let deploy = serde_json::to_value(AssignedJob::of(&job(), 60, BTreeMap::new())).unwrap();
         assert!(deploy["work"].get("ahead").is_none(), "{deploy}");
+    }
+
+    #[test]
+    fn a_deploy_a_build_server_built_says_so_and_an_older_agent_reads_none() {
+        let after = |done| AssignedJob::of(&job(), 60, BTreeMap::new()).after_a_prebuild(done);
+        assert_eq!(serde_json::to_value(after(true)).unwrap()["work"]["built_ahead"], true);
+        let deploy = serde_json::to_value(after(false)).unwrap();
+        assert!(deploy["work"].get("built_ahead").is_none(), "{deploy}");
     }
 
     #[test]

@@ -385,5 +385,7 @@ mod spreads;
 mod stops;
 #[path = "moving_undrain_tests.rs"]
 mod undrain;
+#[path = "unrouted_moves_tests.rs"]
+mod unrouted;
 #[path = "moving_words_tests.rs"]
 mod words;

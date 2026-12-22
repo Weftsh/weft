@@ -1,0 +1,24 @@
+id: every-teams-rows-in-an-agents-call
+language: rust
+severity: error
+message: What an agent asks every few seconds reads its own team's rows alone.
+note: |
+  A whole read here is made by every server of every team, so what one team adds slows all of them (decision 0162). Ask
+  for the team's or the projects' rows: `placements_of`, `spreads_of`, `moving_in`, `last_off`, `of_projects`,
+  `taken_down_of`.
+files:
+  - bins/control-plane/src/http/agent.rs
+  - bins/control-plane/src/http/app_states.rs
+  - bins/control-plane/src/http/deliveries.rs
+  - bins/control-plane/src/http/routing_*.rs
+  - crates/application/src/lingering.rs
+  - crates/application/src/pinned.rs
+  - crates/application/src/rebuilds.rs
+  - crates/application/src/spreads_served.rs
+rule:
+  any:
+    - pattern: $STORE.all()
+    - pattern: $STORE.moving()
+    - pattern: $STORE.placements()
+    - pattern: $STORE.spreads()
+    - pattern: $STORE.taken_down()

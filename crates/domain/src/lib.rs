@@ -264,7 +264,7 @@ pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError};
 pub use host_tls::{HostTls, SaidTls, ServerTls, TlsTrouble, TlsWhy};
 pub use hostname::{
-    AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host,
+    AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host, routed_as,
 };
 pub use hygiene::{
     CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneCheck, HygieneStanding, ServerHygiene,
@@ -297,7 +297,9 @@ pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY
 pub use machine_id::{MachineId, MachineIdError};
 pub use metric_route::{OTHER_ROUTES, metric_route, shortened};
 pub use metrics::{Latencies, MinuteTotals};
-pub use moves::{FORWARD_WINDOW, Move, MoveCause, MoveEvent, MovePart, MovePhase, SWITCH_DEADLINE};
+pub use moves::{
+    FORWARD_WINDOW, Move, MoveCause, MoveEvent, MovePart, MovePhase, START_DEADLINE, SWITCH_DEADLINE,
+};
 pub use names::{
     BranchLabel, MAX_BRANCH_LEN, MAX_PROJECT_LEN, NameError, ProjectSlug, SCOPE_LEN, is_project_scope,
     project_scope,

@@ -188,6 +188,32 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
   added or its secret is rotated, and the list afterwards has no secret (decision 0209).
 
+### Apps on several servers
+
+- A promoted preview is built on the server production runs on, so production no longer answers 503 after a promotion.
+  Promoting or going back in a project that never deployed production places it, so its background jobs are sent to it
+  and its crons run (decision 0036).
+- An app's release command runs once for each deployment. It had run again on every other server that built the
+  deployment again, as after a rollback (decision 0036).
+- A server that holds an app with no deployment that worked, or one that was taken down, can be drained; and an app
+  that does not start on the server it moved to no longer holds up every move after it (decision 0071).
+- One team's custom domains, moves and takedowns no longer slow another team's servers: what each server asks the
+  control plane every few seconds reads its own team's alone (decision 0162).
+- A production spread across servers no longer stops for a moment on the server that takes over when its home fails
+  just as that server asks for its routes (decision 0178).
+- A project taken down by mistake keeps its background jobs: they wait, with no attempt spent, and are delivered once it
+  is restored (decision 0089).
+- Making a busy production private, or having it taken down, frees the memory its other copies held on the team's
+  servers, which kept new apps off them (decision 0178).
+- With edge mode on, a cloud whose API hangs no longer delays the failover of teams in other clouds, which had waited for
+  it. In its own cloud, each team's next edge server is chosen and announced at once, and gets the address when the API
+  answers (decision 0086).
+
+### Projects
+
+- Deleting a project also removes the folders `weft deploy --folder` sent to the team's own bucket for it, which had stayed
+  there for good. The answer now says what does stay in the bucket: its builds, caches and files (decision 0193).
+
 ## 0.1.9 (2026-12-21)
 
 ### Platform

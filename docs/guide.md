@@ -208,7 +208,8 @@ Once every server the production runs on is quiet again, and its requests are no
 ("shop's production leaves srv_2"): the names stop pointing at it, it serves whatever still reaches it for ten
 minutes, and then it stops. `weft servers drain` ends a server's spreads the same way. The autoscaler waits five
 minutes after each change before the next, so a spread and its end never flap. Previews and private projects never
-spread, and a server whose agent is from before spreads gets none until it is updated.
+spread (making a project private ends its spreads), and a server whose agent is from before spreads gets none until it
+is updated.
 
 ### One address for every app (edge mode)
 
@@ -268,7 +269,8 @@ back on the deployment it served before, and `weft promote shop <id>` on any tha
 Deployments tab in the dashboard does both. Neither builds anything: production serves that deployment's build, with
 the variables it was built with. After a rollback, production stays put: builds of the production branch that finish
 wait, and none goes live until someone promotes a deployment, which lets the next ones go live by themselves again
-(decision 0040). A server that has no build of the deployment builds it again from the same commit (decision 0036).
+(decision 0040). A server that has no build of the deployment builds it again from the same commit (decision 0036), as
+production's server does with a preview that was built on another.
 Both need a token that reaches production. What to do when something else goes wrong, Weft itself included, is in
 [self-hosting](self-hosting.md#when-something-goes-wrong).
 
@@ -436,8 +438,10 @@ React Router) keeps it, and so does an app with a Procfile, with `api/` named on
 
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,
 the deploy goes live only when it listens there, and the router passes it every request its files do not
-answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. A
-process that crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
+answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. It runs
+once for each deployment, where it is first built: a server that builds the deployment again (a move, a rollback)
+does not run it, so a file it writes beside the app is not there; write files in the build command. A process that
+crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
 crashing; a minute up and it is forgiven. Each process runs in a container of its own (runc, decision 0047): it sees the system's
 programs, its language runtime and its own build, read-only but for the build, and nothing else of the server (not
 the agent's token, not another app), as `nobody` or the build's owner, held to its memory (512 MB in production,

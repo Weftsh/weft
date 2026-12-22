@@ -1,0 +1,17 @@
+id: app-by-what-a-deploy-was-made-as
+language: Rust
+severity: error
+message: Where a deployment runs is read from what it was made as alone
+note: |
+  A deployment runs as what it was made as and, while production serves it, as production too: a promoted preview is
+  production's app on production's server (`specs/tla/Promotion.tla`). Comparing a placement's, a move's or a spread's
+  environment with `revision.environment` leaves that server out: it was refused the build for ever, and production
+  answered 503. Ask `Revision::runs_as` (or `Deployments::runs_as`) for every app it runs as.
+files:
+  - crates/application/src/**/*.rs
+  - bins/control-plane/src/**/*.rs
+ignores:
+  - '**/*_tests.rs'
+rule:
+  pattern: $ONE.environment == $OTHER.environment
+  regex: (^|== )(revision|found|deployment|live|rev|r)\.environment

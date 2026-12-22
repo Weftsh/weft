@@ -57,6 +57,15 @@ while the app's names still point at the server it is leaving?
      switch.
 - **A move that never switches** within 45 minutes of its booking (`SWITCH_DEADLINE`: room for a build on the
   target and the hand-over) is cancelled, as is one whose target stops calling in before the switch.
+- **A move no agent takes through.** Changed 21 December 2026 (`UnroutedMoves.tla`). An agent sees a move by the routes
+  its table names, and an app with no deployment that worked, or one the operator took down, has none: its move waited
+  out the 45 minutes, which stopped the drain, so a server that held such an app could be neither drained nor removed by
+  the autoscaler; one taken down after the switch kept both servers from every other move for good. Nothing of such an
+  app runs, so the control plane takes its move to the end itself at its next turn, waiting only for a build that is
+  under way. One whose only build is on the server it leaves (it came from a folder, and the team has no bucket) stays,
+  as it does when the target cannot stage it. And a target that has not said the app runs there 15 minutes after the
+  switch (`START_DEADLINE`), as when it crashes at every start, is waited for no longer: the app is placed there, the
+  activity log says it has not started, and the move goes on to its end.
 - **On the wire.** Each route of a moving app in a server's routing table says that server's part in the move, by
   its phase: `arriving` (booked or staged: get the build, run nothing), `leaving` (staged: hold, stop, report),
   `arrived` (switched: run it, holding what comes first) or `forwarding` with the target's address (from the switch

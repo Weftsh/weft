@@ -7,6 +7,10 @@ use super::{FakeCloud, lock};
 pub(super) struct Faults {
     /// How many lists from now on leave out the server of this name.
     left_out: Option<(String, u32)>,
+    /// The address asked for without end.
+    unanswered: Option<String>,
+    /// Whether anyone has asked for it, and waits.
+    kept_waiting: bool,
 }
 
 impl FakeCloud {
@@ -14,6 +18,24 @@ impl FakeCloud {
     /// is removed between two of its pages.
     pub fn leave_out_of_lists(&self, name: &str, lists: u32) {
         lock(&self.faults).left_out = Some((name.to_owned(), lists));
+    }
+
+    /// Asking for the address `id` is never answered from now on, as by a provider that takes a connection and hangs.
+    pub fn never_answer_for(&self, id: &str) {
+        lock(&self.faults).unanswered = Some(id.to_owned());
+    }
+
+    /// Whether anyone has asked for the address that is never answered for.
+    pub fn keeps_someone_waiting(&self) -> bool {
+        lock(&self.faults).kept_waiting
+    }
+
+    /// Whether asking for `id`, as now, is never answered.
+    pub(super) fn hangs_on(&self, id: &str) -> bool {
+        let mut faults = lock(&self.faults);
+        let hangs = faults.unanswered.as_deref() == Some(id);
+        faults.kept_waiting |= hangs;
+        hangs
     }
 
     /// The server the list asked for now leaves out, if it leaves one out.
