@@ -16,7 +16,12 @@
 (* gives up on a server whose agent has not called in by its boot deadline:*)
 (* a tombstone record, retired, is written only if no record exists, so an *)
 (* agent calling in at the same moment either wins (and the server stays)  *)
-(* or finds itself retired (and is never placed on).                       *)
+(* or finds itself retired (and is never placed on). A person removing a   *)
+(* server goes the same way: its reservation is settled first, and one     *)
+(* whose agent has not called in gets the same tombstone, at any time.     *)
+(* The account's owner may delete a machine at the provider at any time:   *)
+(* no list shows it then and its agent goes quiet, its reservation settled *)
+(* or not and apps placed on it or not.                                    *)
 (*                                                                         *)
 (* Each team has an account of its own, with its own limit (decision      *)
 (* 0041), and the autoscaler's pass for a team lists that account's        *)
@@ -26,7 +31,13 @@
 (* lost. "nodeadline" never gives up on a server that does not call in.    *)
 (* "unfenced" gives up on one without the tombstone. "noreconcile" never   *)
 (* lists the provider's machines. "crossteam" settles and destroys every   *)
-(* team's servers against the one account its pass lists.                 *)
+(* team's servers against the one account its pass lists. "byhand" is a    *)
+(* person's removal as it was: from what it read, a server with no record  *)
+(* is destroyed with no tombstone, and a reservation with no machine id is *)
+(* asked away at the provider, which knows none by no name, and forgotten. *)
+(* "quiet" is a person's removal that forgets a reservation in no list by  *)
+(* that alone, though its agent had called in and an app is placed on it.  *)
+(* "kept" keeps such a reservation for its record, even once retired.      *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -36,7 +47,7 @@ CONSTANTS
     Max,        \* the account's limit
     MaxCrashes, \* control-plane crashes in one behaviour, at most
     TeamOf,     \* TeamOf[s]: the team that reserves s, in whose account its machine is made
-    Variant     \* "safe", "forget", "nodeadline", "unfenced", "noreconcile" or "crossteam"
+    Variant     \* "safe", "forget", "nodeadline", "unfenced", "noreconcile", "crossteam", "byhand", "quiet" or "kept"
 
 VARIABLES
     row,        \* row[s]: the control plane's record of s: "none", "reserved" (no machine id) or "made"
@@ -73,6 +84,7 @@ Transitions == {
     <<"reserved", "found", "booting">>,
     <<"reserved", "found_called_in", "active">>,
     <<"reserved", "not_found", "none">>,
+    <<"reserved", "vanished", "gone">>,
     <<"booting", "called_in", "active">>,
     <<"booting", "lost", "retired">>,
     <<"active", "drain", "draining">>,
@@ -179,10 +191,17 @@ Leave(s) ==
     /\ apps' = [apps EXCEPT ![s] = FALSE]
     /\ UNCHANGED <<row, machine, boots, record, called, late, pc, crashes>>
 
+\* The account's owner deletes the machine at the provider, whatever runs on it. Its agent is quiet from then on, and
+\* its apps are placed on it until they are moved (`Leave`; `ServerFailover.tla`).
+Vanish(s) ==
+    /\ machine[s] = "running"
+    /\ machine' = [machine EXCEPT ![s] = "gone"]
+    /\ UNCHANGED <<row, boots, record, called, apps, late, pc, crashes>>
+
 \* The boot deadline passes with no call from the agent.
 Late(s) ==
     /\ Variant # "nodeadline"
-    /\ machine[s] = "running" /\ ~called[s] /\ ~late[s]
+    /\ machine[s] # "none" /\ ~called[s] /\ ~late[s]
     /\ late' = [late EXCEPT ![s] = TRUE]
     /\ UNCHANGED <<row, machine, boots, record, called, apps, pc, crashes>>
 
@@ -190,7 +209,8 @@ Late(s) ==
 
 \* Every pass, for one team, lists the machines in that team's account by tag. A reservation whose machine is
 \* there becomes the server it is; one whose machine is not there, once no create can still be on its way, is
-\* freed. A tagged machine with no reservation is left alone: another Weft may share the account, and its
+\* freed. One whose agent called in was made, and an app may be placed on it: it is freed only once it is retired
+\* (`kept_unlisted`). A tagged machine with no reservation is left alone: another Weft may share the account, and its
 \* servers are not ours to remove.
 Found(p, t, s) ==
     /\ Variant # "noreconcile"
@@ -203,12 +223,15 @@ NotFound(p, t, s) ==
     /\ Variant # "noreconcile"
     /\ pc[p] = Free /\ Settled(s) /\ Mine(t, s)
     /\ row[s] = "reserved" /\ ~Listed(t, s)
+    /\ record[s] \in (IF Variant = "kept" THEN {"none"} ELSE {"none", "retired"})
     /\ row' = [row EXCEPT ![s] = "none"]
     /\ UNCHANGED <<machine, boots, record, called, apps, late, pc, crashes>>
 
-\* ServerStore::stand, compare-and-sets.
+\* ServerStore::stand, compare-and-sets. A person's removal drains a reservation too, once it is settled that no list
+\* has it and its agent is quiet (`retire_unlisted`).
 Drain(p, s) ==
-    /\ pc[p] = Free /\ row[s] = "made" /\ record[s] = "active"
+    /\ pc[p] = Free /\ record[s] = "active"
+    /\ row[s] = "made" \/ (row[s] = "reserved" /\ Settled(s) /\ machine[s] = "gone")
     /\ record' = [record EXCEPT ![s] = "draining"]
     /\ UNCHANGED <<row, machine, boots, called, apps, late, pc, crashes>>
 
@@ -235,9 +258,31 @@ Lost(p, t, s) ==
               /\ UNCHANGED pc
     /\ UNCHANGED <<row, machine, boots, called, apps, late, crashes>>
 
+\* A person removes a server whose agent has not called in, however lately it was made: the tombstone first, as
+\* above, and `StartDestroy` after it. A reservation is settled first (`Found`, `NotFound`), and refused until it can
+\* be; one that called in is drained and retired, and then destroyed or, in no list, freed. "byhand" went straight to destroying what it read: a reservation
+\* has no machine id to destroy, so nothing is destroyed and its row is forgotten all the same.
+RemoveByHand(p, s) ==
+    /\ pc[p] = Free /\ row[s] # "none" /\ record[s] = "none"
+    /\ IF Variant = "byhand"
+         THEN /\ pc' = [pc EXCEPT ![p] = At(IF row[s] = "made" THEN "destroy" ELSE "forget", s, TeamOf[s])]
+              /\ UNCHANGED record
+         ELSE /\ row[s] = "made"
+              /\ record' = [record EXCEPT ![s] = "retired"]
+              /\ UNCHANGED pc
+    /\ UNCHANGED <<row, machine, boots, called, apps, late, crashes>>
+
+\* "quiet": a person removes a reservation in no list, whose agent called in and went quiet, and it is forgotten there
+\* and then, as one never made is.
+ForgetQuiet(p, s) ==
+    /\ Variant = "quiet"
+    /\ pc[p] = Free /\ Settled(s) /\ row[s] = "reserved" /\ machine[s] = "gone"
+    /\ row' = [row EXCEPT ![s] = "none"]
+    /\ UNCHANGED <<machine, boots, record, called, apps, late, pc, crashes>>
+
 \* A retired server Weft made is destroyed, with its team's token, then forgotten.
 StartDestroy(p, t, s) ==
-    /\ pc[p] = Free /\ Mine(t, s) /\ row[s] = "made" /\ record[s] = "retired" /\ machine[s] = "running"
+    /\ pc[p] = Free /\ Mine(t, s) /\ row[s] = "made" /\ record[s] = "retired"
     /\ pc' = [pc EXCEPT ![p] = At("destroy", s, t)]
     /\ UNCHANGED <<row, machine, boots, record, called, apps, late, crashes>>
 
@@ -268,9 +313,10 @@ Next ==
     \/ \E p \in Planes :
         \/ Create(p) \/ Record(p) \/ Release(p) \/ Destroy(p) \/ Forget(p) \/ Crash(p)
         \/ \E s \in Ids :
-            \/ Reserve(p, s) \/ Drain(p, s) \/ Undrain(p, s) \/ Retire(p, s)
+            \/ Reserve(p, s) \/ Drain(p, s) \/ Undrain(p, s) \/ Retire(p, s) \/ RemoveByHand(p, s)
+            \/ ForgetQuiet(p, s)
             \/ \E t \in Teams : Found(p, t, s) \/ NotFound(p, t, s) \/ Lost(p, t, s) \/ StartDestroy(p, t, s)
-    \/ \E s \in Ids : CallIn(s) \/ Place(s) \/ Leave(s) \/ Late(s)
+    \/ \E s \in Ids : CallIn(s) \/ Place(s) \/ Leave(s) \/ Late(s) \/ Vanish(s)
 
 \* What the control planes and the provider always get round to; the customer's apps and people do as they like.
 Fairness ==
@@ -294,8 +340,11 @@ NeverOverMax == \A t \in Teams : Cardinality({s \in Ids : TeamOf[s] = t /\ machi
 \* A running machine is always one the control plane keeps a row for: it never forgets one still billed.
 NoneForgottenRunning == \A s \in Ids : machine[s] = "running" => row[s] # "none"
 
-\* A machine is only removed with no app on it.
-NoAppLost == \A s \in Ids : machine[s] = "gone" => ~apps[s]
+\* Weft removes a machine only with no app on it.
+NoAppLost == \A p \in Planes : pc[p].op = "destroy" => ~apps[pc[p].s]
+
+\* A server is forgotten only with no app placed on it, and once nothing can be: one whose agent called in is retired.
+NoneForgottenInUse == \A s \in Ids : row[s] = "none" => ~apps[s] /\ record[s] \in {"none", "retired"}
 
 \* Every server moves only along the transition table that `server_phase.rs` mirrors.
 PhasesFollowTheTable ==
@@ -307,4 +356,7 @@ EveryMachineManaged == \A s \in Ids : (machine[s] = "running") ~> (row[s] = "mad
 \* A machine whose agent never calls in is removed in the end: no dead server billed for ever, and none holding
 \* the autoscaler in "a server is booting" for ever.
 NoDeadServerForever == \A s \in Ids : (machine[s] = "running" /\ ~boots[s]) ~> (machine[s] = "gone")
+
+\* A retired server gives its place under the limit back in the end, wherever its machine went.
+EveryPlaceGivenBack == \A s \in Ids : record[s] = "retired" ~> row[s] = "none"
 =============================================================================

@@ -5,7 +5,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use weft_domain::{CloudKind, MonthlyPrice};
+use weft_domain::{CloudKind, MachineId, MonthlyPrice};
 use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, ProviderError};
 
 type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, ProviderError>> + Send + 'a>>;
@@ -24,7 +24,7 @@ struct Owned {
 trait RunCompute: Send + Sync {
     fn create_owned(&self, new: Owned) -> Pending<'_, Machine>;
     fn list_owned(&self, token: String, tag: String) -> Pending<'_, Vec<Machine>>;
-    fn destroy_owned(&self, token: String, id: String) -> Pending<'_, ()>;
+    fn destroy_owned(&self, token: String, id: MachineId) -> Pending<'_, ()>;
     fn price_owned(&self, token: String, region: String, size: String) -> Pending<'_, MonthlyPrice>;
     fn regions_owned(&self, token: String, size: String) -> Pending<'_, Vec<String>>;
     fn sizes_owned(&self, token: String, region: String) -> Pending<'_, Vec<weft_ports::OfferedSize>>;
@@ -59,7 +59,7 @@ impl<T: ComputeProvider> RunCompute for T {
         Box::pin(async move { self.list(&token, &tag).await })
     }
 
-    fn destroy_owned(&self, token: String, id: String) -> Pending<'_, ()> {
+    fn destroy_owned(&self, token: String, id: MachineId) -> Pending<'_, ()> {
         Box::pin(async move { self.destroy(&token, &id).await })
     }
 
@@ -138,8 +138,8 @@ impl ComputeProvider for Cloud {
         self.0.list_owned(token.to_owned(), tag.to_owned())
     }
 
-    fn destroy(&self, token: &str, id: &str) -> impl Future<Output = Result<(), ProviderError>> + Send {
-        self.0.destroy_owned(token.to_owned(), id.to_owned())
+    fn destroy(&self, token: &str, id: &MachineId) -> impl Future<Output = Result<(), ProviderError>> + Send {
+        self.0.destroy_owned(token.to_owned(), id.clone())
     }
 
     fn monthly_price(

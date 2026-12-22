@@ -232,7 +232,7 @@ fn not_installed(c: &ServerConnection) -> ServerView {
 
 fn provisioning(c: &CloudServer) -> ServerView {
     let status = "provisioning";
-    let has_address = !c.machine.is_empty();
+    let has_address = c.machine.is_some();
     ServerView {
         id: c.id.to_string(),
         agent_version: "-".to_owned(),

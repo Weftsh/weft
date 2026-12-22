@@ -86,6 +86,7 @@ pub mod ip_net;
 pub mod job;
 pub mod lifecycle;
 pub mod limits;
+pub mod machine_id;
 pub mod marketplace;
 pub mod metric_route;
 pub mod metrics;
@@ -293,6 +294,7 @@ pub use job::{
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
 pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
+pub use machine_id::{MachineId, MachineIdError};
 pub use metric_route::{OTHER_ROUTES, metric_route, shortened};
 pub use metrics::{Latencies, MinuteTotals};
 pub use moves::{FORWARD_WINDOW, Move, MoveCause, MoveEvent, MovePart, MovePhase, SWITCH_DEADLINE};
@@ -351,7 +353,8 @@ pub use server::{
 };
 pub use server_key::ServerKey;
 pub use server_phase::{
-    BOOT_DEADLINE, RESERVATION_SETTLES, ServerEvent, ServerPhase, lost, machine_name, phase_of, unsettled,
+    BOOT_DEADLINE, RESERVATION_SETTLES, ServerEvent, ServerPhase, kept_unlisted, lost, machine_name,
+    phase_of, settles_in, unsettled,
 };
 pub use serves::Serves;
 pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_session};

@@ -3,13 +3,14 @@
 //! never called in by their boot deadline, given up on with a tombstone (`ServerStore::bury`) so that the next
 //! pass destroys them, and so that they stop holding the autoscaler in "a server is booting".
 
-use weft_domain::{CloudKind, CloudServer, ServerRecord, lost};
+use weft_domain::{Activity, CloudKind, CloudServer, ServerRecord, lost};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, Ids, JobQueue, ProjectStore, Sealer,
     ServerStore,
 };
 
 use crate::autoscaling::{AutoscaleError, Autoscaling};
+use crate::clouds::CloudError;
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
@@ -35,8 +36,7 @@ where
     ) -> Result<Option<(String, String, bool)>, AutoscaleError> {
         let settled = self.cloud().settle(provider, kind, made, records).await?;
         if !settled.is_empty() {
-            let why = "the cloud's answer to creating it never came, so the cloud was asked what it holds";
-            return Ok(Some((settled.join("; "), why.to_owned(), true)));
+            return Ok(Some(said(&settled)));
         }
         let now = self.clock.now();
         let record = |row: &CloudServer| records.iter().find(|r| r.id == row.id);
@@ -54,4 +54,34 @@ where
         }
         Ok(None)
     }
+
+    /// Settles the reservations in `kinds`, the accounts Weft makes no server in by itself: a server a person asked for
+    /// there is as real, and as billed, as one the autoscaler made. Nothing else is done in them.
+    pub(crate) async fn settle_rest<'p, P: ComputeProvider + 'p>(
+        &self,
+        kinds: impl Iterator<Item = CloudKind>,
+        provider_for: impl Fn(CloudKind) -> Option<&'p P>,
+    ) -> Result<Option<Activity>, AutoscaleError> {
+        let made = self.clouds.servers(self.team).await.map_err(CloudError::from)?;
+        let records = self.servers.list(self.team).await?;
+        let (mut settled, mut failed) = (Vec::new(), None);
+        for kind in kinds {
+            let Some(provider) = provider_for(kind) else { continue };
+            match self.cloud().settle(provider, kind, &made, &records).await {
+                Ok(done) => settled.extend(done),
+                Err(error) => failed = Some(error),
+            }
+        }
+        match (settled.is_empty(), failed) {
+            (false, _) => self.write(&[], said(&settled), false).await,
+            (true, Some(error)) => Err(error.into()),
+            (true, None) => Ok(None),
+        }
+    }
+}
+
+/// What settling came to, in the activity log's words, and why it was asked.
+fn said(settled: &[String]) -> (String, String, bool) {
+    let why = "the cloud's answer to creating it never came, so the cloud was asked what it holds";
+    (settled.join("; "), why.to_owned(), true)
 }
