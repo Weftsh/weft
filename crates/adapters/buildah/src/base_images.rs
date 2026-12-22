@@ -6,6 +6,10 @@
 //! starts from by then. So a month is not enough by itself: a project that has left a base, and whose builds have failed
 //! since, still holds the image made from it. What each store stands on is read from buildah's own index of it, and nothing
 //! goes while one cannot be read or has not been pruned since its last build.
+//!
+//! A name a registry gives to a newer image leaves the one before with none. That one is given a name by its id: buildah
+//! takes an image with no name for something the image above it left, to be removed with that one, from whichever store
+//! that is. No build starts from it again, so it goes as soon as nothing stands on it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
@@ -22,6 +26,9 @@ use super::store::{Store, UNUSED_FOR};
 
 /// How long one that could not go is left before it is looked at again.
 const LOOKED_AT_AGAIN: Duration = Duration::from_secs(86_400);
+
+/// What an image is called once its name is a newer one's, with the start of its id.
+const LEFT: &str = "localhost/weft-left";
 
 /// The file that says an image was pulled, and when a build last started from it.
 #[derive(Debug)]
@@ -64,8 +71,28 @@ impl Mark {
 }
 
 impl Buildah {
-    /// Removes what pulls stopped under way left, and each image no build has started from for a month that nothing
-    /// stands on. A build holds the store until it ends, so none is taken from under one.
+    /// Names each image whose own name is a newer one's by now.
+    pub(crate) fn name_left(&self) {
+        let base = self.stores.base_images();
+        let index = Index::of(&base).unwrap_or_default();
+        if index.nameless().next().is_none() {
+            return;
+        }
+        let Ok(_held) = base.building() else { return };
+        for id in index.nameless() {
+            let mut tag = self.command(&base);
+            tag.args(["tag", id, &format!("{LEFT}:{}", id.get(..12).unwrap_or(id))]);
+            if let Ok((false, why)) | Err(why) = run(tag) {
+                eprintln!(
+                    "buildah: the base image {id}, which has no name any more, was not given one: {why}"
+                );
+            }
+        }
+    }
+
+    /// Removes what pulls stopped under way left, each image no build has started from for a month and each whose name
+    /// is a newer one's, unless something stands on it. A build holds the store until it ends, so none is taken from
+    /// under one.
     pub(crate) fn clear_base_images(&self) {
         let base = self.stores.base_images();
         let marks = Mark::all(&base);
@@ -75,20 +102,49 @@ impl Buildah {
         }
         let Some(alone) = base.alone() else { return };
         base.left_in_tmp().iter().for_each(|left| self.remove(left));
+        let mut going = if due { self.unused(&base, marks) } else { BTreeMap::new() };
+        let index = Index::of(&base).unwrap_or_default();
+        // One that lost its name since would go with an image made from it, whoever stands on it.
+        if index.nameless().next().is_some() {
+            return going.values().flatten().for_each(leave);
+        }
+        going.extend(index.left().map(|id| (id.clone(), Vec::new())));
+        if going.is_empty() {
+            return base.pruned(&alone);
+        }
+        let stores: Option<Vec<Index>> = self.stores.all().iter().map(Index::settled).collect();
+        // Those not due by a mark are looked at again as soon as the stores can be told.
+        let Some(stores) = stores else { return going.values().flatten().for_each(leave) };
         base.pruned(&alone);
-        if due {
-            self.remove_unused(&base, marks);
+        let stood_on: BTreeSet<String> = stores.iter().flat_map(Index::stands_on).collect();
+        let mut held = index.images();
+        for (id, marks) in going {
+            let Some(layers) = held.remove(&id) else {
+                marks.iter().for_each(leave);
+                continue;
+            };
+            // A layer another image holds too stays with that one.
+            let mut its_own =
+                layers.iter().filter(|layer| !held.values().any(|other| other.contains(*layer)));
+            if its_own.any(|layer| stood_on.contains(layer)) {
+                marks.iter().for_each(leave);
+            } else if self.remove_image(&base, &id, &marks) {
+                continue;
+            }
+            held.insert(id, layers);
         }
     }
 
-    fn remove_unused(&self, base: &Store, marks: Vec<Mark>) {
+    /// The images in `base` no build has started from for a month, by any of their names, each with its marks.
+    fn unused(&self, base: &Store, marks: Vec<Mark>) -> BTreeMap<String, Vec<Mark>> {
         let due = |mark: &&Mark| mark.unused_for() >= UNUSED_FOR;
-        // Where it lists images, one it does not find is not there.
-        if self.images(base, None).is_none() {
-            return marks.iter().filter(due).for_each(leave);
-        }
         // Dockerfiles may give one image several names.
         let mut named: BTreeMap<String, Vec<Mark>> = BTreeMap::new();
+        // Where it lists images, one it does not find is not there.
+        if self.images(base, None).is_none() {
+            marks.iter().filter(due).for_each(leave);
+            return named;
+        }
         for mark in marks {
             match self.images(base, Some(&mark.image())).and_then(|found| found.into_iter().next()) {
                 Some(id) => named.entry(id).or_default().push(mark),
@@ -103,41 +159,23 @@ impl Buildah {
             }
             unused
         });
-        let stores: Option<Vec<Index>> = self.stores.all().iter().map(Index::settled).collect();
-        let (Some(stores), Some(index)) = (stores, Index::of(base)) else {
-            return named.values().flatten().for_each(leave);
-        };
-        let stood_on: BTreeSet<String> = stores.iter().flat_map(Index::stands_on).collect();
-        let mut held = index.images();
-        for (id, marks) in named {
-            let Some(layers) = held.remove(&id) else {
-                marks.iter().for_each(leave);
-                continue;
-            };
-            // A layer another image holds too stays with that one.
-            let mut its_own =
-                layers.iter().filter(|layer| !held.values().any(|other| other.contains(*layer)));
-            if its_own.any(|layer| stood_on.contains(layer)) {
-                marks.iter().for_each(leave);
-            } else if self.remove_image(base, &id, &marks) {
-                continue;
-            }
-            held.insert(id, layers);
-        }
+        named
     }
 
     /// Removes the image `id`, its marks first: a mark alone would have builds believe that it is there. Whether it did.
     fn remove_image(&self, base: &Store, id: &str, marks: &[Mark]) -> bool {
         marks.iter().for_each(|mark| drop(std::fs::remove_file(&mark.0)));
         let names: Vec<String> = marks.iter().map(Mark::image).collect();
-        let names = names.join(", ");
+        let (names, why) = if names.is_empty() {
+            (id.to_owned(), "whose name is a newer one's")
+        } else {
+            (names.join(", "), "which no build has started from for a month")
+        };
         let mut rmi = self.command(base);
         rmi.args(["rmi", "--force", id]);
         match run(rmi) {
             Ok((true, _)) => {
-                eprintln!(
-                    "buildah: removed the base image {names}, which no build has started from for a month"
-                );
+                eprintln!("buildah: removed the base image {names}, {why}");
                 true
             }
             Ok((false, why)) | Err(why) => {
@@ -184,6 +222,8 @@ struct Layer {
 #[derive(Debug, Deserialize)]
 struct Image {
     id: String,
+    #[serde(default)]
+    names: Vec<String>,
     /// Its last layer, and the copies of it made for other users' namespaces.
     #[serde(default)]
     layer: Option<String>,
@@ -202,6 +242,17 @@ impl Index {
     /// `store`'s once it holds nothing but what is kept for the next build.
     fn settled(store: &Store) -> Option<Self> {
         if store.unpruned() { None } else { Self::of(store) }
+    }
+
+    /// The images with no name.
+    fn nameless(&self) -> impl Iterator<Item = &String> {
+        self.images.iter().filter(|image| image.names.is_empty()).map(|image| &image.id)
+    }
+
+    /// The images whose name is a newer one's (`LEFT`).
+    fn left(&self) -> impl Iterator<Item = &String> {
+        let left = |image: &&Image| image.names.iter().all(|name| name.starts_with(LEFT));
+        self.images.iter().filter(left).map(|image| &image.id)
     }
 
     /// The layers it needs and does not hold itself.

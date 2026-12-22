@@ -35,6 +35,7 @@ impl Buildah {
     /// Prunes the stores builds have used since they last were, and removes those none has used for a month.
     pub(crate) fn prune_stores(&self) {
         self.stores.left_aside().iter().for_each(|left| self.remove(left));
+        self.name_left();
         for store in self.stores.all() {
             if store.unused_for().is_some_and(|unused| unused >= UNUSED_FOR) {
                 self.remove_store(&store);
@@ -96,6 +97,9 @@ impl Buildah {
                 Ok((false, why)) | Err(why) => eprintln!("buildah: working containers not removed: {why}"),
             }
         }
+        // From an image it removes buildah goes on to the one that was made from: a base image, where that has no name,
+        // which is not this store's to remove.
+        self.name_left();
         let mut rmi = self.command(store);
         rmi.args(["rmi", "--prune"]);
         match run(rmi) {

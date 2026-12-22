@@ -1,8 +1,9 @@
 //! Base images no build starts from, against real buildah and stores of each test's own.
 
+use weft_domain::build_cache::{CacheKind, ImageCache};
 use weft_ports::ImageBuilder;
 
-use super::super::testing::{Own, SHOP};
+use super::super::testing::{Own, SHOP, With};
 use super::*;
 
 const MONTH: Duration = UNUSED_FOR;
@@ -11,7 +12,13 @@ const DAY: Duration = LOOKED_AT_AGAIN;
 impl Own {
     /// Puts `localhost/<name>`, made by `dockerfile`, among the base images, last started from `ago`.
     fn base(&self, name: &str, dockerfile: &str, ago: Duration) {
-        let context = self.checkout(&format!("base-{name}"), &[("Dockerfile", dockerfile), (name, name)]);
+        self.base_of(name, dockerfile, name, ago);
+    }
+
+    /// The same, holding `text`: the image that had the name before has none from then on, as one has when a registry
+    /// gives its tag to a newer one.
+    fn base_of(&self, name: &str, dockerfile: &str, text: &str, ago: Duration) {
+        let context = self.checkout(&format!("base-{name}"), &[("Dockerfile", dockerfile), (name, text)]);
         let (base, tag) = (self.buildah.stores.base().unwrap(), format!("localhost/{name}"));
         let mut build = self.buildah.command(&base);
         let made = build.args(["build", "--quiet", "--tag", &tag]).arg(&context).output().unwrap();
@@ -30,6 +37,11 @@ impl Own {
         let there = self.buildah.images(&base, Some(&format!("localhost/{name}"))).is_some();
         assert_eq!(there, self.mark(name).0.exists(), "{name}");
         there
+    }
+
+    /// How many images the store of base images holds, by whatever name.
+    fn bases_held(&self) -> usize {
+        Index::of(&self.buildah.stores.base_images()).unwrap().images.len()
     }
 
     /// Builds the project from `dockerfile`, which it only does with its store whole.
@@ -109,4 +121,48 @@ fn no_base_image_goes_while_a_store_cannot_be_read_or_a_build_is_under_way() {
     own.buildah.prune_unused();
     assert!(own.has("unused"), "who knows what stands on it");
     assert!(own.mark("unused").unused_for() < MONTH);
+}
+
+/// The tag of a base image moves on to a newer one while projects stand on the one it was.
+#[test]
+fn a_base_image_whose_name_moved_on_goes_once_nothing_stands_on_it_and_holds_up_no_prune() {
+    let own = Own::new("bases-moved");
+    let (scratch, shop) = ("FROM scratch\nCOPY moves /\n", "FROM localhost/moves\nCOPY Dockerfile /\n");
+    let previews = ImageCache::Project("prj_shop", CacheKind::Previews);
+    let preview = || {
+        let checkout = own.checkout("preview", &[("Dockerfile", shop)]);
+        own.build_as(&checkout, With { cache: previews, ..With::default() }).config.unwrap();
+    };
+    own.base("moves", scratch, Duration::ZERO);
+    own.builds(shop);
+    preview();
+    own.base_of("moves", scratch, "newer", Duration::ZERO);
+    own.builds(shop);
+    assert!(!own.store(SHOP).unpruned(), "the prune after the build failed");
+    own.buildah.prune_unused();
+    assert_eq!(own.bases_held(), 2, "a preview stands on it");
+    preview();
+    own.buildah.prune_unused();
+    assert_eq!(own.bases_held(), 1);
+    assert!(own.has("moves"));
+    own.builds("FROM localhost/moves\nCOPY Dockerfile /again\n");
+}
+
+/// Each takes the one below it along where that has no name, as buildah removes images: a `python:3` and the `debian:13`
+/// it is made of, both replaced since.
+#[test]
+fn a_base_image_that_goes_leaves_the_one_it_is_made_of_to_the_project_that_stands_on_that() {
+    let own = Own::new("bases-moved-below");
+    let (lower, upper) = ("FROM scratch\nCOPY lower /\n", "FROM localhost/lower\nCOPY upper /\n");
+    own.base("lower", lower, Duration::ZERO);
+    own.base("upper", upper, Duration::ZERO);
+    own.builds("FROM localhost/lower\nCOPY Dockerfile /\n");
+    own.base_of("lower", lower, "newer", Duration::ZERO);
+    own.base_of("upper", upper, "newer", Duration::ZERO);
+    assert_eq!(own.bases_held(), 4);
+    own.buildah.prune_unused();
+    assert_eq!(own.bases_held(), 3, "the upper of the two before goes, and it alone");
+    own.builds("FROM scratch\nCOPY Dockerfile /\n");
+    own.buildah.prune_unused();
+    assert_eq!(own.bases_held(), 2, "nothing stands on the lower one either");
 }

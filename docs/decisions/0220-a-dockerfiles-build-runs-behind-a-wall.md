@@ -70,6 +70,10 @@ limit, a base image was never removed, and however short the disk nothing of a s
   and nothing goes while a store cannot be read (`crates/adapters/buildah/src/base_images.rs`). One that builds still
   call by another of its names stays. What was due and stays is looked at again a day later, not at every look under the
   floor.
+  An image whose name a registry has given to a newer one goes sooner, as soon as nothing stands on it, since no build
+  starts from it again. Until then it is called `localhost/weft-left:<id>`: with buildah 1.33.7 an image with no name is
+  removed along with the last one made from it, though a project's own image stands on it too, and a project's prune
+  fails at it ("cannot remove read-only image").
 - **Where the disk is short** (0185), once no build of an app's is left to remove: stores go whole, the one unused
   longest first, until there is room, and the base images last, only when no store is left that could stand on them.
 - **Never from under a build.** Each holds its own store and that of the base images until it ends, and what removes
@@ -103,8 +107,9 @@ neither a page on the server's loopback nor the metadata addresses, an `ADD` and
 fetched, another project's image cannot be named by its path, and nothing starts where the wall does not stand.
 `build_tests.rs`: a Dockerfile reads no file but its project's, and a project's caches are its own and warm.
 `base_images_tests.rs` and `prune_tests.rs`: an unused base image goes, one that a project's image stands on stays and
-the project builds on, cache mounts past the figure go and those within it are warm, stores go in order until there is
-room, and after a removal cut short, layers first, the project and the base images build as before. `capped_tests.rs`:
+the project builds on, one whose name moved on goes with the last thing that stands on it and with no other image, cache
+mounts past the figure go and those within it are warm, stores go in order until there is room, and after a removal cut
+short, layers first, the project and the base images build as before. `capped_tests.rs`:
 every controller a build is given has a hard limit, buildah starts one cgroup down, and what a gone agent left is
 stopped. `prune_tests.rs`: a build stopped at its time leaves nothing running, not even a step in a session of its own.
 The `ImageBuilder` contract: no builder reads what another project's or kind's builds left.
