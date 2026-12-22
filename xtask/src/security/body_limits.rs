@@ -20,6 +20,7 @@ const HTTP: &str = "bins/control-plane/src/http/";
 const LISTED: &[Listed] = &[
     ("routes.rs", "DefaultBodyLimit::max(LARGEST_CLIENT_ERROR)", "anyone, 32 KB"),
     ("routes.rs", "DefaultBodyLimit::max(feedback::LARGEST_FEEDBACK_BODY)", "anyone, a few KB"),
+    ("routes.rs", "DefaultBodyLimit::max(LARGEST_OPEN_BODY)", "anyone, 64 KB: below axum's own"),
     ("tools/mod.rs", "DefaultBodyLimit::max(vercel_json::LARGEST_BODY)", "anyone, within the tools' rate"),
     ("tools/mod.rs", "DefaultBodyLimit::max(vercel_savings::LARGEST_BODY)", "anyone, within the tools' rate"),
     ("tools/mod.rs", "DefaultBodyLimit::max(vps_size::LARGEST_BODY)", "anyone, within the tools' rate"),
@@ -35,7 +36,14 @@ const LISTED: &[Listed] = &[
         "a team's own upload, looked up first, to its declared size, in room of its own",
     ),
     ("call_signature.rs", "to_bytes(body, BODY_LIMIT)", "a server's own key, 2 MB"),
+    ("mcp_http.rs", "DefaultBodyLimit::max(LARGEST_MESSAGE)", "a known caller, 512 KB"),
+    ("mcp_http.rs", "DefaultBodyLimit::max(LARGEST_KEYLESS_MESSAGE)", "anyone, 300 a minute an address"),
     ("mcp_http.rs", "to_bytes(response.into_body(), LARGEST_ANSWER)", "the API's own answer, not a request"),
+    (
+        "mcp_http.rs",
+        "to_bytes(response.into_body(), LARGEST_KEYLESS_ANSWER)",
+        "a keyless tool's own answer, not a request",
+    ),
     ("page_policy.rs", "to_bytes(body, LARGEST_PAGE)", "the control plane's own page, not a request"),
     ("bins/control-plane/src/inputs.rs", "to_bytes(body, LONGEST_BODY)", "a known caller, 2 MB"),
     (
