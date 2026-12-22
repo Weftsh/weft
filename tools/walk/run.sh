@@ -23,7 +23,9 @@ stop() { # <tree>: everything the walk started, and nothing else
   runuser -u postgres -- "$(ls -d /usr/lib/postgresql/*/bin | tail -1)/pg_ctl" -D /tmp/weft-e2e-pg -m fast -w -s stop 2>/dev/null
   sleep 0.5
   # An app from an image, or one started as down.sh read the list, outlives its container's state.
-  for id in $(pgrep -f "^(runc|pasta) .*$WEFT_E2E/" 2>/dev/null); do kill "$id" 2>/dev/null; done
+  for id in $(pgrep -f "^runc .*$WEFT_E2E/" 2>/dev/null); do kill "$id" 2>/dev/null; done
+  # The network of each app still up when its agent went: pasta names no folder, but began in the walk's (pasta.sh).
+  for id in $(pgrep -x pasta); do grep -qzx "PWD=$WEFT_E2E\(/.*\)\?" "/proc/$id/environ" 2>/dev/null && kill "$id" 2>/dev/null; done
   for address in $PUBLIC; do ip address del "$address/32" dev lo 2>/dev/null; done
   find /sys/fs/cgroup/*/walk-* -depth -type d -exec rmdir {} + 2>/dev/null
   # Out of the way at once, then removed: hundreds of thousands of small files, which take a busy disk minutes.
