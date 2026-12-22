@@ -224,6 +224,28 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A project has at most 100 bypass tokens, 750 share links that have not run out and 200 names in its access policy.
   One more is refused, saying what to do; a project that has more keeps them. An agent token for previews can now
   revoke a bypass token that opens previews alone, so a script can clear up the ones it made.
+- Connecting a cloud account again with a token that does not see the servers Weft made there, or the edge address,
+  is refused: a token of another account made Weft forget servers that went on being billed. `weft clouds connect
+  --leave-servers`, or Connect all the same under the refusal in the dashboard, connects it for an account that is
+  really gone (decision 0171).
+- Every cloud account a team has connected is looked after, not only the one its autoscaler works in: a server whose
+  making was cut short is settled, and one retired is destroyed, whichever account it is in and whether or not that
+  account's autoscaler is on.
+- A provider that will not destroy a server no longer stops the autoscaler: it goes on adding servers and looking after
+  the others, says once why that one still stands, and mails it to the team's alert addresses, once however its answers
+  change.
+- The autoscaler gives up on no server in a cloud account set to `dry-run` (`weft clouds scaling <provider> dry-run`).
+  It says which one it would have given up on and destroyed, and that the server is billed until you destroy it. A
+  server you removed is still destroyed there.
+- `weft edge enable` turns edge mode on only once the provider has routed the address to a server. When it will not, the
+  command says why, the address is given back, and your apps stay where they were; before, every name went to an address
+  that led nowhere. A server in a region the address cannot be routed to neither holds it nor stands by.
+- An edge address that is turned off is given back to the provider only once Weft's names have left it, even where the
+  DNS provider cannot be reached for a while. `weft edge disable` and the dashboard list each custom domain whose A
+  record may still be that address, with the record to make in its place.
+- The last server carrying the edge address can be removed: it is destroyed once no other server can take the address
+  and two minutes have passed since Weft's names left it, and the next server you add is given it. It was retired,
+  billed and never destroyed until edge mode was turned off.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)

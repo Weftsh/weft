@@ -1326,7 +1326,7 @@
             "type": "string"
           },
           "ending": {
-            "description": "When it was turned off, if it was: names point at their servers again from then.",
+            "description": "When it was turned off, if it was: names point at their servers again from the next pass over them.",
             "format": "int64",
             "minimum": 0,
             "type": [
@@ -1335,7 +1335,7 @@
             ]
           },
           "given_back_at": {
-            "description": "When the address is given back to the provider, once it was turned off.",
+            "description": "When the address is given back to the provider, once it was turned off and no name leads there: absent until the\nlast of Weft's names has left it, which its DNS provider being out of reach puts off.",
             "format": "int64",
             "minimum": 0,
             "type": [
@@ -1349,6 +1349,13 @@
               "string",
               "null"
             ]
+          },
+          "repoint": {
+            "description": "`edge.disable`'s: each custom domain that may be pointed at the address by an A record made by hand, with the\nrecord it needs now. The provider gives the address to another customer once it is given back.",
+            "items": {
+              "$ref": "#/components/schemas/DomainView"
+            },
+            "type": "array"
           },
           "since": {
             "description": "When it was turned on, in milliseconds since the epoch.",
@@ -6137,6 +6144,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "leave_servers": {
+                    "description": "Connect again with a token that does not see the servers Weft made: they are gone, or yours to remove at the provider",
+                    "type": "boolean"
+                  },
                   "max_servers": {
                     "description": "The most servers Weft may run in the account",
                     "type": "string"
@@ -6687,7 +6698,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes later",
+        "summary": "Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes after Weft's names have left it, for the provider to give to another customer. Answers each custom domain whose A record may still be the address, with the record to make in its place",
         "tags": [
           "edge"
         ],

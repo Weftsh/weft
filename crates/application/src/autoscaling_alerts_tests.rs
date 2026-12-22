@@ -9,7 +9,7 @@ use super::*;
 
 impl World {
     /// ops@example.com named and confirmed for the team.
-    fn confirm_an_address(&self) {
+    pub(super) fn confirm_an_address(&self) {
         let address = EmailAddress::parse("ops@example.com").unwrap();
         let (now, until) = (self.clock.now(), self.clock.now().plus(Duration::from_secs(60)));
         block_on(self.activity.add_address(&self.team, &address, "digest", now, until)).unwrap();
@@ -17,7 +17,7 @@ impl World {
     }
 
     /// What each alert in the outbox says.
-    fn alerts(&self) -> Vec<String> {
+    pub(super) fn alerts(&self) -> Vec<String> {
         let claimed = block_on(self.activity.claim_alerts(self.clock.now(), ALERT_LEASE, 10)).unwrap();
         claimed.into_iter().map(|alert| alert.entry.what).collect()
     }
