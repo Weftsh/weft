@@ -41,7 +41,9 @@ and what makes it safe and easy for an agent in a browser to drive?
   styled with shadcn/ui's look in Tailwind. Nothing else imports them; `web/dashboard` writes no raw
   `<button>`, `<input>`, `<select>`, `<textarea>`, `<dialog>`, no `fetch` and no `/v1/` path. A static check
   holds both lines. *Changed 22 December 2026:* a control in `web/ui` writes its own classes with `own:`, a Tailwind
-  variant that gives them no weight, so what a page passes in `className` always wins. Before, the order of the
+  variant that gives them no weight, so what a page passes in `className` wins over what the control wears at
+  rest. A state keeps its weight, so a page's background does not take a button's hover away: a page overrides
+  a state's class under the same variant (`disabled:opacity-100`, `hover:no-underline`). Before, the order of the
   stylesheet chose between the two, and a page's class could lose without a word (#43, #53). The types refuse a
   control's class without `own:`. Merging the classes in the browser with `tailwind-merge` was the other way: the
   budget of JavaScript has no room for it.

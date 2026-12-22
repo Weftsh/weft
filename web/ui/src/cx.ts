@@ -5,9 +5,10 @@ export function cx(...names: readonly (string | false | null | undefined)[]): st
 
 // What a shared control wears, and what the page that uses it asks for. Joined as they are, the order of the stylesheet
 // decides between `h-10` and the page's `h-auto`, whatever order they are written in: the repository picker's rows were
-// centred twice over it. A control's own classes carry the variant `own:` (`dashboard/app/globals.css`), which weighs
-// nothing, so any class of the page's wins. Neither function here takes one written without it, and ESLint refuses a page's
-// `className` joined any other way.
+// centred twice over it. A control's own classes carry the variant `own:` (`dashboard/app/globals.css`), which takes the
+// weight off the class but not off a state: the page's `h-auto` wins over `own:h-10`, while `own:disabled:opacity-50` dims
+// a disabled control whatever opacity its page asks for, unless the page asks under `disabled:` too. Neither function here
+// takes a class written without `own:`, and ESLint refuses a page's `className` joined any other way.
 
 declare const mark: unique symbol;
 
@@ -34,5 +35,5 @@ type Join<Names extends readonly string[]> = { readonly [At in keyof Names]: Mar
 /** A control's own classes. */
 export const own = cx as <const Names extends readonly string[]>(...names: Join<Names>) => Own;
 
-/** A control's own classes with the page's, which win. */
+/** A control's own classes with the page's, which win, each over those of the same state. */
 export const dressed = cx as <const Names extends string>(control: Marked<Names>, page?: string) => string;
