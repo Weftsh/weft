@@ -34,12 +34,13 @@ the control plane to hold the claim open; how should it, with control planes sha
   This is the `ChangeFeed` port, with an in-memory fake, the Postgres adapter, and one contract.
 - **The agent's loop.** It reads the routing table, runs what it says, and claims with a hold, again and again;
   an answer at once with nothing changed comes from a control plane that does not hold claims, and the agent
-  waits its poll interval before asking again. Its apps are reconciled and its log lines sent every second on a
-  thread of their own, so neither a held claim nor a job delays them. Whatever wakes it, the agent
-  reads the table at once; only the claim after it is spaced out, four at once and then one every quarter second
-  (`bins/agent/src/held.rs`), so a control plane that keeps answering at once is not asked in a loop. Every call
-  to the control plane gives up after fifty seconds (the longest hold and thirty more), so one that stops
-  answering mid-call cannot stall the agent.
+  waits its poll interval before asking again. Its log lines are sent and its apps reconciled every second on a thread
+  of their own, so neither a held claim nor a job delays them. The lines go first, and the thread waits for no other's
+  turn with the apps: while a deploy's launch has it, until its app listens, the apps are left for the next second and
+  the lines go on. Whatever wakes it, the agent reads the table at once; only the claim after it is spaced out, four at
+  once and then one every quarter second (`bins/agent/src/held.rs`), so a control plane that keeps answering at once is
+  not asked in a loop. Every call to the control plane gives up after fifty seconds (the longest hold and thirty more),
+  so one that stops answering mid-call cannot stall the agent.
 - **While a job runs** (Changed 21 December 2026) no claim is made, since a server does one job at a time, and a build
   may take an hour. Until then the agent also read no table and reconciled nothing meanwhile: a member removed, a
   share link revoked, a firewall rule or a rollback reached the router only once the build ended, and an app that

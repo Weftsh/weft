@@ -125,11 +125,14 @@ impl Agent {
         }
     }
 
-    /// Restarts what crashed and scales replicas to the router's load, by the last routing table; sends the server's
-    /// hygiene when no job was in the way; and sends the apps' new log lines. A job under way leaves only the revision
-    /// it builds alone (`building`).
+    /// Sends the apps' new log lines; restarts what crashed and scales replicas to the router's load, by the last
+    /// routing table; and sends the server's hygiene when no job was in the way. A job under way leaves only the
+    /// revision it builds alone (`building`). The lines go first, and nothing after them waits for a deploy's launch, so
+    /// how it goes and what every other app prints is seen meanwhile; a crashed app's last lines go before it starts
+    /// again, which begins its output afresh.
     pub(crate) fn keep_house(&self) {
-        for problem in self.apps.keep_routed(false) {
+        self.ship_logs();
+        for problem in self.apps.keep_routed_unless_busy() {
             eprintln!("{problem}");
         }
         // Server Hygiene & Patch Status goes off the path of a deploy going live, never from sync (decision 0212); and
@@ -137,7 +140,6 @@ impl Agent {
         if self.tidy() {
             self.ship_hygiene();
         }
-        self.ship_logs();
     }
 
     /// Prunes the images nothing uses, unless a job is being worked on, which may be using one: whether none was. Calls

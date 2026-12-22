@@ -2,7 +2,7 @@
 //! names them, while the loop that keeps house goes on, starting what crashed and stopping what no table routes. That
 //! loop leaves this revision as it is, until a table read after the job's report says whether it is routed.
 
-use std::sync::PoisonError;
+use std::sync::{PoisonError, TryLockError};
 
 use weft_contracts::Upstreams;
 use weft_ports::ProcessStatus;
@@ -32,6 +32,23 @@ impl Apps {
         if settled {
             *self.building.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
+        self.run_the_routed()
+    }
+
+    /// The same while a job may run, for the loop that sends what every app here prints: it waits for nobody's turn.
+    /// A deploy's launch keeps its own for as long as its app takes to listen, and a wake or a freeze for as long as it
+    /// takes; the apps are looked at again a second later.
+    pub(crate) fn keep_routed_unless_busy(&self) -> Vec<String> {
+        let _turn = match self.changes.try_lock() {
+            Ok(turn) => turn,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return Vec::new(),
+        };
+        self.run_the_routed()
+    }
+
+    /// Its caller holds `changes`.
+    fn run_the_routed(&self) -> Vec<String> {
         crate::last_routes(&self.data_dir).map(|table| self.reconcile(&table)).unwrap_or_default()
     }
 

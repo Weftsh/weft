@@ -1,17 +1,19 @@
 //! What goes on beside a job, however long it takes (`specs/tla/AppsWhileBuilding.tla`): the routing table reaches the
 //! router, the apps are kept running, and moves go on.
 
+use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use weft_adapter_fakes::MemoryRuntime;
+use weft_adapter_fakes::{MemoryRuntime, ScriptedRunner};
+use weft_adapter_process::ProcessRuntime;
 use weft_contracts::{AssignedJob, RouterLoad};
 use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, ProcessStatus, Runtime};
 use weft_testkit::TempDir;
 
-use super::tests::{agent_of, answering};
+use super::tests::{agent_of, agent_on, answering};
 use crate::Agent;
 
 /// Longer than anything here takes: a step that waits on another says so by this.
@@ -43,12 +45,16 @@ fn routing(revision: &str, part: Option<Value>) -> Value {
 
 /// Keeps a build of `revision` in `data` that runs one worker.
 fn build(data: &TempDir, revision: &str) {
+    build_running(data, revision, "node jobs.js");
+}
+
+fn build_running(data: &TempDir, revision: &str, command: &str) {
     let builds = data.path().join("builds/prj_1");
     std::fs::create_dir_all(builds.join(revision)).unwrap();
     let mut spec = weft_domain::DeploySpec::empty(weft_domain::ConfigKind::Procfile);
     spec.services.push(weft_domain::Service {
         name: "worker".to_owned(),
-        command: "node jobs.js".to_owned(),
+        command: command.to_owned(),
         kind: weft_domain::ServiceKind::Worker,
     });
     std::fs::write(builds.join(format!("{revision}.deploy.json")), serde_json::to_vec(&spec).unwrap())
@@ -75,7 +81,7 @@ fn soon(what: &str, seen: impl Fn() -> bool) {
 }
 
 /// The workers that run, by revision.
-fn running(runtime: &MemoryRuntime) -> Vec<String> {
+fn running(runtime: &impl Runtime) -> Vec<String> {
     let processes = runtime.processes().into_iter().filter(|(_, status)| *status == ProcessStatus::Running);
     processes.filter_map(|(id, _)| id.split('.').nth(1).map(str::to_owned)).collect()
 }
@@ -246,4 +252,79 @@ fn a_move_goes_on_while_a_job_runs() {
         end.send(()).unwrap();
         assert!(working.join().unwrap().is_ok());
     });
+}
+
+/// A control plane that routes production to rev_1, and what it was sent as log lines.
+fn taking_logs() -> (String, Arc<Mutex<String>>) {
+    let taken = Arc::new(Mutex::new(String::new()));
+    let (table, takes) = (routing("rev_1", None).to_string(), Arc::clone(&taken));
+    let url = answering(move |first, sent| {
+        if first.contains("/agent/logs ") {
+            takes.lock().unwrap().push_str(sent);
+        }
+        (200, table.clone())
+    });
+    (url, taken)
+}
+
+/// The launch of a new web app waits until the app listens, with the apps' turn held: nothing else starts or stops one
+/// meanwhile. What every app on the server prints, and how the deploy goes, is sent all the same.
+#[test]
+fn every_log_line_is_sent_while_a_deploy_waits_for_its_app_to_listen() {
+    let data = TempDir::new("agent-logs-beside-a-launch");
+    build(&data, "rev_1");
+    std::fs::create_dir_all(data.path().join("builds/prj_1/rev_2")).unwrap();
+    let (url, taken) = taking_logs();
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = agent_of(&data, &url, ScriptedRunner::default(), Arc::clone(&runtime));
+    agent.sync().unwrap();
+    let mut spec = weft_domain::DeploySpec::empty(weft_domain::ConfigKind::Procfile);
+    let (name, command) = ("web".to_owned(), "node server.js".to_owned());
+    spec.services.push(weft_domain::Service { name, command, kind: weft_domain::ServiceKind::Web });
+
+    let _job = agent.working.lock().unwrap();
+    std::thread::scope(|scope| {
+        let launching = scope.spawn(|| {
+            let log = agent.apps.build_logs.start(data.path(), "prj_1", "rev_2", &BTreeMap::new())?;
+            agent.apps.launch(("prj_1", "rev_2"), &spec, 1, true, false, Some(&log))
+        });
+        soon("the new app never started", || runtime.spec("prj_1.rev_2.web").is_some());
+        let port =
+            runtime.spec("prj_1.rev_2.web").unwrap().env.iter().find(|(name, _)| name == "PORT").cloned();
+        // Every second, however many pass before the app listens.
+        for line in ["a visitor came", "and another"] {
+            runtime.print("prj_1.rev_1.worker", &format!("{line}\n"));
+            agent.keep_house();
+            assert!(taken.lock().unwrap().contains(line), "{line:?} was not sent");
+            assert!(!launching.is_finished(), "{line:?} waited for the launch to end");
+        }
+        let progress = format!("step=health sub=Waiting on {}", port.as_ref().unwrap().1);
+        assert!(taken.lock().unwrap().contains(&progress), "nobody saw how the deploy was going");
+        // The app listens, and the deploy goes on.
+        let _listens = std::net::TcpListener::bind(format!("127.0.0.1:{}", port.unwrap().1)).unwrap();
+        assert_eq!(launching.join().unwrap(), Ok(()));
+    });
+}
+
+/// A process that starts again begins its output afresh: what it said as it crashed is sent before that.
+#[test]
+fn what_an_app_said_as_it_crashed_is_sent_though_it_starts_again_at_once() {
+    let data = TempDir::new("agent-crash-lines");
+    build_running(
+        &data,
+        "rev_1",
+        "test -e crashed && exec sleep 60; until test -e now; do sleep 0.01; done; touch crashed; echo it broke; exit 1",
+    );
+    let (url, taken) = taking_logs();
+    let runtime = Arc::new(ProcessRuntime::new(data.path().join("processes")).unwrap());
+    let agent = agent_on(&data, &url, ScriptedRunner::default(), Arc::clone(&runtime));
+    agent.sync().unwrap();
+    assert_eq!(running(&runtime), ["rev_1"]);
+    std::fs::write(data.path().join("builds/prj_1/rev_1/now"), "").unwrap();
+    soon("it never crashed", || running(&runtime).is_empty());
+
+    let _job = agent.working.lock().unwrap();
+    agent.keep_house();
+    assert_eq!(running(&runtime), ["rev_1"], "it was not started again");
+    assert!(taken.lock().unwrap().contains("it broke"), "nobody was told why it crashed");
 }

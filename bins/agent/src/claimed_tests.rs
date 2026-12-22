@@ -9,7 +9,7 @@ use std::time::Duration;
 use weft_adapter_fakes::{FixtureSource, MemoryRuntime, ScriptedRunner};
 use weft_contracts::{AssignedJob, Work};
 use weft_domain::{ConfigKind, DeploySpec};
-use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
+use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, Runtime};
 use weft_testkit::{TempDir, TracedEvent, traced};
 
 use crate::Agent;
@@ -69,6 +69,16 @@ pub(crate) fn agent_of(
     control_plane: &str,
     runner: impl CommandRunner + Send + Sync + 'static,
     runtime: Arc<MemoryRuntime>,
+) -> Agent {
+    agent_on(data, control_plane, runner, runtime)
+}
+
+/// The same with its apps on any `runtime`.
+pub(crate) fn agent_on(
+    data: &TempDir,
+    control_plane: &str,
+    runner: impl CommandRunner + Send + Sync + 'static,
+    runtime: impl Runtime + Send + Sync + 'static,
 ) -> Agent {
     let config = Config {
         control_plane: control_plane.to_owned(),
