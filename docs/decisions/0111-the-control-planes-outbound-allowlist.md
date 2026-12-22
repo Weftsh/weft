@@ -52,8 +52,10 @@ forms in which an IPv6 address carries an IPv4 one.
   an address that carries an IPv4 one is judged by that one too. A property test tries every range's ends and every
   way to carry a private address.
 - **A crate that opens a connection says who names the host.** `cargo xtask check` (`xtask/src/security/outbound.rs`)
-  holds a list of every crate with a client of its own: one whose host comes from a customer must judge each address
-  as it resolves and connect to the one it judged, and a crate that is on no list fails until it is put on one.
+  holds a list of every adapter with a client of its own: one whose host comes from a customer must judge each address
+  as it resolves and connect to the one it judged, and an adapter that is on no list fails until it is put on one. That
+  it has a client is read from its Cargo.toml (ureq, hyper-util, russh, lettre, instant-acme, sqlx, tokio's `net`), and
+  a socket opened with tokio or the standard library alone from its code.
 - **What was saved is still read.** The table narrows what is taken from now on, so a webhook's URL is read back by its
   form alone (`WebhookUrl::saved`): one at an address now refused fails its own deliveries, is still its team's to see
   and to remove, and never stops another's (decision 0209).
