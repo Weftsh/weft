@@ -68,6 +68,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run
   50892613474).
+- A repository that commits a link where Weft reads or writes a build's files reaches nothing outside its
+  own build: the router serves a folder only from inside the build it belongs to, and an image is exported
+  to a folder of the agent's own first.
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control

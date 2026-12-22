@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use axum::http::Uri;
 use weft_domain::{ApiRuntime, never_served, platform_file};
 use weft_router::parsers::{
-    Served, decode_segment, file_for, image_parameter, preview_query, proxy_extension, proxy_said,
+    BuildRoot, Served, decode_segment, file_for, image_parameter, preview_query, proxy_extension, proxy_said,
     read_proxy_header, write_proxy_header,
 };
 
@@ -60,11 +60,12 @@ pub fn url_path(data: &[u8]) {
         let expected = strictly(segment.as_bytes(), false).and_then(|bytes| String::from_utf8(bytes).ok());
         assert_eq!(decode_segment(segment), expected, "segment {segment:?}");
     }
-    let root = site();
+    let root = BuildRoot::new(site(), "").expect("the site's folder is there");
     for clean_urls in [false, true] {
         for served in [Served::Output, Served::Checkout, Served::CheckoutWithFunctions] {
-            let Some(file) = file_for(root, url_path, clean_urls, served) else { continue };
-            let inside = file.strip_prefix(root).unwrap_or_else(|_| panic!("{file:?} is outside {root:?}"));
+            let Some(file) = file_for(&root, url_path, clean_urls, served) else { continue };
+            let inside =
+                file.strip_prefix(root.path()).unwrap_or_else(|_| panic!("{file:?} is outside {root:?}"));
             assert!(file.is_file(), "{file:?} is not a file");
             for part in inside.components() {
                 let Component::Normal(name) = part else { panic!("{inside:?} steps outside the root") };

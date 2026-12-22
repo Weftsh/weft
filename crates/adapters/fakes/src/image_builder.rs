@@ -3,8 +3,8 @@
 //! `ENTRYPOINT`, `ENV`, `WORKDIR` and `EXPOSE`. `FROM` adds no base image and `RUN` runs nothing, so an image it
 //! builds holds only the project's own files: enough for an app run as a plain process (decision 0077).
 //!
-//! When the caller's rootfs would sit inside the context, the copy goes to a sibling staging folder first (as
-//! buildah does): a Dockerfile that `COPY . .` never sees `.weft-image` appear in the context mid-build.
+//! The copy goes to a fresh folder beside the checkout first (as buildah's adapter does): a Dockerfile that
+//! `COPY . .` never sees `.weft-image` appear in the context mid-build.
 
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
@@ -19,10 +19,9 @@ pub struct FakeImageBuilder;
 
 impl ImageBuilder for FakeImageBuilder {
     fn build(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
-        let staged = Staged::prepare(build.context, build.rootfs)?;
-        let rootfs = staged.path().to_path_buf();
+        let staged = Staged::prepare(build.rootfs)?;
         let config = {
-            let build = ImageBuild { rootfs: &rootfs, ..*build };
+            let build = ImageBuild { rootfs: &staged.export, ..*build };
             let text = std::fs::read_to_string(build.context.join(build.dockerfile))
                 .map_err(|e| ImageBuildError::Failed(format!("{}: {e}", build.dockerfile)))?;
             let lines = instructions(&text);
@@ -46,65 +45,57 @@ impl ImageBuilder for FakeImageBuilder {
     }
 }
 
-/// Export destination outside the context when the caller's rootfs would sit inside it.
+/// A fresh folder beside the checkout the filesystem goes in, moved into it once the image is built: what the
+/// repository has at `.weft-image` is replaced, a link as itself, and never followed (as buildah's adapter does).
 struct Staged {
     export: PathBuf,
-    final_rootfs: Option<PathBuf>,
-    staging_dir: Option<PathBuf>,
+    rootfs: PathBuf,
 }
 
 impl Staged {
-    fn prepare(context: &Path, rootfs: &Path) -> Result<Self, ImageBuildError> {
-        if !rootfs.starts_with(context) {
-            return Ok(Self { export: rootfs.to_path_buf(), final_rootfs: None, staging_dir: None });
-        }
-        let name = format!(
-            ".weft-image-out-fake-{}-{}",
-            context.file_name().and_then(|n| n.to_str()).unwrap_or("ctx"),
-            std::process::id()
-        );
-        let staging_dir = context
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .map_or_else(|| std::env::temp_dir().join(&name), |parent| parent.join(&name));
-        let export = staging_dir.join("rootfs");
-        std::fs::create_dir_all(&export)
-            .map_err(|e| ImageBuildError::Unavailable(format!("{}: {e}", export.display())))?;
-        Ok(Self { export, final_rootfs: Some(rootfs.to_path_buf()), staging_dir: Some(staging_dir) })
+    fn prepare(rootfs: &Path) -> Result<Self, ImageBuildError> {
+        let beside = checkout(rootfs).unwrap_or(rootfs);
+        let name = beside.file_name().and_then(|name| name.to_str()).unwrap_or("rootfs");
+        let export = beside.with_file_name(format!(".weft-image-out-fake-{name}"));
+        gone(&export)
+            .and_then(|()| std::fs::create_dir_all(&export))
+            .map_err(|e| unavailable(&export, &e))?;
+        Ok(Self { export, rootfs: rootfs.to_path_buf() })
     }
 
-    fn path(&self) -> &Path {
-        &self.export
-    }
-
-    fn install(mut self) -> Result<(), ImageBuildError> {
-        let Some(final_rootfs) = self.final_rootfs.take() else {
-            self.staging_dir = None;
-            return Ok(());
-        };
-        if let Some(parent) = final_rootfs.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| ImageBuildError::Unavailable(format!("{}: {e}", parent.display())))?;
+    fn install(self) -> Result<(), ImageBuildError> {
+        if let Some(folder) = checkout(&self.rootfs).and_then(|_| self.rootfs.parent()) {
+            gone(folder).and_then(|()| std::fs::create_dir(folder)).map_err(|e| unavailable(folder, &e))?;
         }
-        let _ = std::fs::remove_dir_all(&final_rootfs);
-        match std::fs::rename(&self.export, &final_rootfs) {
-            Ok(()) => {
-                if let Some(dir) = self.staging_dir.take() {
-                    let _ = std::fs::remove_dir_all(dir);
-                }
-                Ok(())
-            }
-            Err(e) => Err(ImageBuildError::Unavailable(format!("{}: {e}", final_rootfs.display()))),
-        }
+        gone(&self.rootfs)
+            .and_then(|()| std::fs::rename(&self.export, &self.rootfs))
+            .map_err(|e| unavailable(&self.rootfs, &e))
     }
 }
 
 impl Drop for Staged {
     fn drop(&mut self) {
-        if let Some(dir) = self.staging_dir.take() {
-            let _ = std::fs::remove_dir_all(dir);
-        }
+        let _ = gone(&self.export);
     }
+}
+
+/// The checkout `rootfs` is the image's filesystem of; none for a folder of its own.
+fn checkout(rootfs: &Path) -> Option<&Path> {
+    let folders = Path::new(ImageConfig::ROOTFS);
+    rootfs.ends_with(folders).then(|| rootfs.ancestors().nth(folders.components().count())).flatten()
+}
+
+fn gone(path: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(found) if found.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => std::fs::remove_file(path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+fn unavailable(path: &Path, error: &std::io::Error) -> ImageBuildError {
+    ImageBuildError::Unavailable(format!("{}: {error}", path.display()))
 }
 
 struct Image<'a> {
