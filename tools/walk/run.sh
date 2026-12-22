@@ -119,7 +119,7 @@ done
 # A machine shared with other work is slow: every wait is WALK_PATIENCE times what a quiet one needs.
 export WALK_PATIENCE=${WALK_PATIENCE:-2}; AREA_LIMIT=$((540 * WALK_PATIENCE))
 # Areas in a wave run side by side, each with projects and people of its own; the next wave starts when all have ended.
-FIRST="people signin scopes site serves shop previews env folders kinds links servers domains storage mcp clients tools networks firewall freeze limits market hygiene laptop held website"
+FIRST="people signin scopes site serves shop previews env folders kinds bodies links servers domains storage mcp clients tools networks firewall freeze limits market hygiene laptop held website"
 SECOND="abuse clouds dashboard"
 # Beside both, since what it waits for takes minutes.
 LONG="failures buttons webhooks intake certificates machines walls trees places drains promoted billing installs"
