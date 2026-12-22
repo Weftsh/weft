@@ -65,14 +65,20 @@ async fn comments(
     State(hub): State<Shared>,
     headers: HeaderMap,
     Path((_, _, number)): Path<(String, String, u64)>,
+    Query(query): Query<BTreeMap<String, usize>>,
 ) -> Result<Json<Value>, StatusCode> {
     allowed(&headers)?;
     let hub = hub.lock().unwrap();
+    // As GitHub does: 30 a page where none is asked for, 100 at most.
+    let per_page = query.get("per_page").copied().unwrap_or(30).min(100);
+    let page = query.get("page").copied().unwrap_or(1);
     let on: Vec<Value> = hub
         .comments
         .iter()
         .filter(|(_, (pull, _, _))| *pull == number)
         .map(|(id, (_, who, body))| json!({ "id": id, "body": body, "user": { "login": who } }))
+        .skip(per_page * (page - 1))
+        .take(per_page)
         .collect();
     Ok(Json(Value::Array(on)))
 }
@@ -215,6 +221,27 @@ fn writes_nothing_without_a_token_and_everything_with_the_one_it_holds() {
         anyone.holding(&token).upsert_comment(&shop, 1, &hi).await.unwrap();
         assert_eq!(hosted.authors(1), [APP_BOT]);
         assert!(!format!("{:?}", anyone.holding(&token)).contains(APP_TOKEN), "the token stays out of Debug");
+    });
+}
+
+/// A long discussion before Weft's first comment put it on GitHub's second page, where Weft did not look: each deploy
+/// then added one more to the pull request.
+#[test]
+fn finds_its_own_comment_past_githubs_first_page() {
+    run(async {
+        let (hosted, ()) = make().await;
+        let shop = RepoRef::parse("acme/shop").unwrap();
+        hosted.open(&shop, 1, "feature/x");
+        for n in 0..130 {
+            hosted.comment_as(1, "octocat", &format!("remark {n}"));
+        }
+        let said = ["first", "second"].map(weft_testkit::pull_requests::saying);
+        for deploy in &said {
+            hosted.upsert_comment(&shop, 1, deploy).await.unwrap();
+        }
+        let ours: Vec<String> =
+            hosted.comments(1).into_iter().filter(|body| !body.starts_with("remark ")).collect();
+        assert_eq!(ours, [said[1].body()]);
     });
 }
 

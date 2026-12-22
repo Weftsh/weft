@@ -62,7 +62,7 @@ where
 pub async fn teams_together<T, F>(
     most: usize,
     teams: Vec<TeamId>,
-    look: impl Fn(TeamId) -> F,
+    look: impl FnMut(TeamId) -> F,
 ) -> Vec<(TeamId, Result<T, String>)>
 where
     T: Send + 'static,

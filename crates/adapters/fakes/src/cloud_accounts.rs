@@ -55,6 +55,10 @@ impl ComputeProvider for CloudAccounts<'_> {
         self.of(token)?.create_address(token, region, label).await
     }
 
+    async fn addresses(&self, token: &str) -> Result<Vec<FloatingAddress>, ProviderError> {
+        ComputeProvider::addresses(self.of(token)?, token).await
+    }
+
     async fn address(&self, token: &str, id: &str) -> Result<FloatingAddress, ProviderError> {
         self.of(token)?.address(token, id).await
     }

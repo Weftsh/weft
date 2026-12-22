@@ -3,11 +3,12 @@
 //! provider is asked; and each provider is brought to the record under the team's edge lock, so two control planes
 //! looking at once agree (`specs/tla/EdgeAddress.tla`).
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use tokio::sync::watch;
 use weft_application::Edge;
-use weft_domain::{Activity, CloudKind, TeamId};
+use weft_domain::{Activity, CloudKind, EdgeAsked, TeamId};
 use weft_ports::{Clock, EdgeStore, Ids, Sealer};
 
 use crate::autoscaler::EVERY;
@@ -65,27 +66,63 @@ async fn choose_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Resul
 /// until its provider answers, and those are few (`weft_adapter_postgres`'s `locks.rs`).
 const TOGETHER: usize = 3;
 
-/// The other half, for the teams whose address is in `cloud`: the provider brought to each record, with what each team's
-/// log was told of it, or why it could not be. `TOGETHER` teams at once, so one whose account is slow to answer for keeps the others from no look.
+/// What a team has in one cloud for a look to see to: its edge's address, and the addresses asked for that no edge holds.
+#[derive(Default)]
+struct ToSee {
+    edge: bool,
+    asked: Vec<EdgeAsked>,
+}
+
+/// What each team has in `cloud`.
+async fn to_see<S: Stores>(state: &AppState<S>, cloud: CloudKind) -> Result<BTreeMap<TeamId, ToSee>, String> {
+    let mut teams: BTreeMap<TeamId, ToSee> = BTreeMap::new();
+    let edges = state.servers.edges().await.map_err(|e| e.to_string())?;
+    for edge in edges.into_iter().filter(|edge| edge.cloud == cloud) {
+        teams.entry(edge.team).or_default().edge = true;
+    }
+    let asked = state.servers.addresses_asked().await.map_err(|e| e.to_string())?;
+    for asked in asked.into_iter().filter(|asked| asked.cloud == cloud) {
+        teams.entry(asked.team.clone()).or_default().asked.push(asked);
+    }
+    Ok(teams)
+}
+
+/// The other half, for the teams with an address in `cloud`: the provider brought to each record, and every address asked
+/// of it that no edge holds looked for (`Edge::settle`). What each team's log was told of it, and why any could not be:
+/// one that failed keeps none of the team's others from its look. `TOGETHER` teams at once, so one whose account is slow
+/// to answer for keeps the others from no look.
 async fn bring_every_team_in<S: Stores>(
     state: &AppState<S>,
     cloud: CloudKind,
 ) -> Vec<(TeamId, Result<Activity, String>)> {
-    let edges = match state.servers.edges().await {
-        Ok(edges) => edges,
-        Err(error) => return vec![(TeamId::first(), Err(error.to_string()))],
+    let mut teams = match to_see(state, cloud).await {
+        Ok(teams) => teams,
+        Err(error) => return vec![(TeamId::first(), Err(error))],
     };
-    let teams = edges.into_iter().filter(|edge| edge.cloud == cloud).map(|edge| edge.team).collect();
-    let brought = teams_together(TOGETHER, teams, |team| {
-        let state = state.clone();
+    let every = teams.keys().cloned().collect();
+    let brought = teams_together(TOGETHER, every, |team| {
+        let (state, to_see) = (state.clone(), teams.remove(&team).unwrap_or_default());
         async move {
             let provider = state
                 .provider(cloud)
                 .ok_or_else(|| format!("this control plane reaches no {} account", cloud.as_str()))?;
-            state.edge(&team).bring_provider(provider).await.map_err(|e| e.to_string())
+            let edge = state.edge(&team);
+            let mut said = Vec::new();
+            if to_see.edge {
+                said.push(edge.bring_provider(provider).await);
+            }
+            for asked in &to_see.asked {
+                said.push(edge.settle(provider, asked).await);
+            }
+            let said = said.into_iter().filter_map(Result::transpose);
+            Ok(said.map(|said| said.map_err(|e| e.to_string())).collect::<Vec<_>>())
         }
     });
-    brought.await.into_iter().filter_map(|(team, brought)| Some((team, brought.transpose()?))).collect()
+    let told = |(team, brought): (TeamId, Result<Vec<_>, String>)| {
+        let brought = brought.unwrap_or_else(|error| vec![Err(error)]);
+        brought.into_iter().map(move |said| (team.clone(), said))
+    };
+    brought.await.into_iter().flat_map(told).collect()
 }
 
 /// One look at every team's edge, both halves of it and one cloud after another, for whoever takes the loop's turn

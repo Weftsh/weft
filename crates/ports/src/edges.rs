@@ -3,7 +3,7 @@
 
 use std::future::Future;
 
-use weft_domain::{EdgeRecord, ServerId, TeamId, Timestamp};
+use weft_domain::{EdgeAsked, EdgeRecord, ServerId, TeamId, Timestamp};
 
 use crate::ServerStoreError;
 
@@ -36,6 +36,8 @@ pub enum EdgeWritten {
 /// - `lock_edge` takes the team's edge lock, waiting while another holds it, until `unlock_edge` gives it back: a
 ///   provider call for the edge, and the destroy of a server, each read and act under it (the model's `Reconcile`
 ///   and `Destroy`). A lock that is dropped is given back too, soon after; one whose holder is gone is not kept.
+/// - `ask_address` keeps what a provider is asked, or was, by its team and label, in place of what was kept of it
+///   (`specs/tla/EdgeAsked.tla`); `addresses_asked` reads every team's, by team and label; `address_settled` forgets one.
 pub trait EdgeStore: Send + Sync {
     /// The team's edge lock while it is held.
     type EdgeLock: Send;
@@ -79,6 +81,13 @@ pub trait EdgeStore: Send + Sync {
         team: &TeamId,
         revision: u64,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn ask_address(&self, asked: &EdgeAsked) -> impl Future<Output = Result<(), ServerStoreError>> + Send;
+
+    fn addresses_asked(&self) -> impl Future<Output = Result<Vec<EdgeAsked>, ServerStoreError>> + Send;
+
+    fn address_settled(&self, asked: &EdgeAsked)
+    -> impl Future<Output = Result<(), ServerStoreError>> + Send;
 
     fn lock_edge(
         &self,

@@ -34,6 +34,7 @@ trait RunCompute: Send + Sync {
         region: String,
         label: String,
     ) -> Pending<'_, FloatingAddress>;
+    fn addresses_owned(&self, token: String) -> Pending<'_, Vec<FloatingAddress>>;
     fn address_owned(&self, token: String, id: String) -> Pending<'_, FloatingAddress>;
     fn route_owned(&self, token: String, id: String, machine: String) -> Pending<'_, ()>;
     fn delete_address_owned(&self, token: String, id: String) -> Pending<'_, ()>;
@@ -82,6 +83,10 @@ impl<T: ComputeProvider> RunCompute for T {
         label: String,
     ) -> Pending<'_, FloatingAddress> {
         Box::pin(async move { self.create_address(&token, &region, &label).await })
+    }
+
+    fn addresses_owned(&self, token: String) -> Pending<'_, Vec<FloatingAddress>> {
+        Box::pin(async move { self.addresses(&token).await })
     }
 
     fn address_owned(&self, token: String, id: String) -> Pending<'_, FloatingAddress> {
@@ -174,6 +179,13 @@ impl ComputeProvider for Cloud {
         label: &str,
     ) -> impl Future<Output = Result<FloatingAddress, ProviderError>> + Send {
         self.0.create_address_owned(token.to_owned(), region.to_owned(), label.to_owned())
+    }
+
+    fn addresses(
+        &self,
+        token: &str,
+    ) -> impl Future<Output = Result<Vec<FloatingAddress>, ProviderError>> + Send {
+        self.0.addresses_owned(token.to_owned())
     }
 
     fn address(

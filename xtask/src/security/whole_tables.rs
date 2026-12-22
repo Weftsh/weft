@@ -21,6 +21,7 @@ const LISTED: &[Listed] = &[
     ("bypass.rs", "all", "tests alone: a request reads its own projects'"),
     ("clouds.rs", "teams", "the autoscaler's pass"),
     ("domains.rs", "all", "the names' pass"),
+    ("edges.rs", "addresses_asked", "the edge's pass: the addresses no edge holds yet, few at once"),
     ("edges.rs", "edges", "the edge's pass"),
     ("moves.rs", "moving", "members, agents and passes: the moves in flight, few at once"),
     ("pool.rs", "placements", "members, agents and passes: a row for each app that runs"),

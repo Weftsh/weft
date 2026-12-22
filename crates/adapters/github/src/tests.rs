@@ -1,7 +1,7 @@
 //! The adapter against a stand-in for GitHub, answering as GitHub's documentation says it does: no test
 //! reaches the real GitHub.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
@@ -73,6 +73,13 @@ async fn teams(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
         .ok_or(StatusCode::UNAUTHORIZED)
 }
 
+/// The page asked for of a list of 130, each made by `one`, as GitHub cuts it: 100 at most, 30 where none is asked for.
+fn page_of_130(query: &BTreeMap<String, String>, one: impl Fn(usize) -> Value) -> Json<Value> {
+    let asked = |name: &str, or: usize| query.get(name).and_then(|n| n.parse().ok()).unwrap_or(or);
+    let per_page = asked("per_page", 30).min(100);
+    Json((0..130).skip(per_page * (asked("page", 1) - 1)).take(per_page).map(one).collect())
+}
+
 /// Every organisation they are in, with their role: GitHub lists pending invitations too unless asked not to.
 async fn memberships(headers: HeaderMap, query: axum::extract::RawQuery) -> Result<Json<Value>, StatusCode> {
     if !signed_in(&headers) {
@@ -105,6 +112,40 @@ fn run<F: std::future::Future>(future: F) -> F::Output {
 }
 
 weft_testkit::github_sign_in_contract!(async make(), run);
+
+/// A preview that lets in the last of 130 organisations, or a team of it, turned away a person who is in it.
+#[test]
+fn reads_every_organisation_and_team_of_someone_in_more_than_a_page_of_them() {
+    use axum::extract::Query;
+    type Asked = Query<BTreeMap<String, String>>;
+    let org = |n: usize| json!({ "login": format!("Org-{n}") });
+    let app = Router::new()
+        .route("/login/oauth/access_token", post(access_token))
+        .with_state(Codes::new(Mutex::new(BTreeSet::from(["a-code".to_owned()]))))
+        .route("/user", get(user))
+        .route("/user/orgs", get(move |Query(q): Asked| async move { page_of_130(&q, org) }))
+        .route(
+            "/user/teams",
+            get(move |Query(q): Asked| async move {
+                page_of_130(&q, |n| json!({ "slug": "design", "organization": org(n) }))
+            }),
+        )
+        .route(
+            "/user/memberships/orgs",
+            get(move |Query(q): Asked| async move {
+                page_of_130(&q, |n| json!({ "role": "admin", "organization": org(n) }))
+            }),
+        );
+    run(async {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let github = GitHubOAuth::at("Iv1.client", SECRET, &base, &base);
+        let person = github.identify("a-code", weft_testkit::github_sign_in::REDIRECT).await.unwrap();
+        assert_eq!((person.orgs.len(), person.teams.len(), person.admin_of.len()), (130, 130, 130));
+        assert!(person.orgs.contains("org-129") && person.teams.contains("org-129/design"));
+    });
+}
 
 #[test]
 fn says_github_is_unreachable_rather_than_that_the_person_was_refused() {

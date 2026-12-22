@@ -38,18 +38,21 @@ export function money(cents: number, currency: string): string {
   return sign ? `${sign}${amount}` : `${amount} ${currency}`;
 }
 
-/** What the account costs a month at most with `servers` allowed, or undefined when its provider did not say. */
-export function most(cloud: Cloud, servers = cloud.max_servers): string | undefined {
-  if (cloud.price_cents === undefined || !cloud.currency) return undefined;
-  return money(cloud.price_cents * servers, cloud.currency);
-}
-
-/** As the CLI says it: `up to 5 servers there, about €22.55 a month at most: €4.51 each` (decision 0073). */
+/**
+ * As the CLI says it: `up to 5 servers there, about €22.55 a month at most: €4.51 each` (decision 0073). The most is the
+ * control plane's own, which knows what each server the account runs costs.
+ */
 function upTo(cloud: Cloud, there: string): string {
   const servers = cloud.max_servers === 1 ? `1 server${there}` : `up to ${cloud.max_servers} servers${there}`;
-  const atMost = most(cloud);
-  if (atMost === undefined) return `${servers}; ${cloud.provider} did not say what one costs a month`;
-  return `${servers}, about ${atMost} a month at most: ${most(cloud, 1)} each`;
+  if (cloud.price_cents === undefined || !cloud.currency) {
+    return `${servers}; ${cloud.provider} did not say what one costs a month`;
+  }
+  const one = money(cloud.price_cents, cloud.currency);
+  if (!cloud.most_a_month) {
+    return `${servers}, ${one} a month for each new one; what those it runs cost is not known`;
+  }
+  const alike = money(cloud.price_cents * cloud.max_servers, cloud.currency) === cloud.most_a_month;
+  return `${servers}, about ${cloud.most_a_month} a month at most: ${one} ${alike ? "each" : "for each new one"}`;
 }
 
 export function connected(cloud: Cloud): string {

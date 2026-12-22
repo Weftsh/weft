@@ -62,7 +62,7 @@ impl World {
     fn connect(&self, region: &str, size: Option<&str>) -> Result<weft_domain::CloudAccount, CloudError> {
         let token = "provider-token";
         let asked = AccountAsked { region, max_servers: "3", token, size, leave_servers: false };
-        block_on(self.clouds().connect_as(&self.cloud, CloudKind::Hetzner, &asked, None))
+        block_on(self.clouds().connect_as(&self.cloud, CloudKind::Hetzner, &asked, &[]))
     }
 
     fn stored_size(&self) -> Option<String> {
@@ -187,4 +187,26 @@ fn changes_the_size_of_a_connected_account_for_the_servers_made_after() {
     assert_eq!(world.made_size(), "cx22");
     let unconnected = block_on(world.clouds().set_size(&world.cloud, CloudKind::Vultr, "vc2-4c-8gb"));
     assert_eq!(unconnected.unwrap_err(), CloudError::NotConnected("vultr"));
+}
+
+/// Two cx42 at €16.49 are €32.98 a month already, whatever size is picked for the next: a team that picked a smaller one
+/// was told €13.53 at most, and went on paying for the two.
+#[test]
+fn the_most_an_account_costs_counts_the_servers_made_of_a_larger_size() {
+    let world = world();
+    let euros = |amount| MonthlyPrice::from_decimal(amount, "EUR");
+    world.cloud.set_price(euros("16.49"));
+    world.connect("fsn1", Some("cx42")).unwrap();
+    assert_eq!([world.made_size(), world.made_size()], ["cx42", "cx42"]);
+    world.cloud.set_price(euros("4.51"));
+    block_on(world.clouds().set_size(&world.cloud, CloudKind::Hetzner, "")).unwrap();
+    let most = || {
+        let (account, kept) = block_on(world.clouds().accounts()).unwrap().remove(0);
+        account.most_a_month(&kept, account.max_servers)
+    };
+    assert_eq!(most(), euros("37.49"), "the two, and one of cx22 its limit of 3 still allows");
+    assert_eq!(world.made_size(), "cx22");
+    assert_eq!(most(), euros("37.49"));
+    block_on(world.clouds().set_limit(&world.cloud, CloudKind::Hetzner, "5")).unwrap();
+    assert_eq!(most(), euros("46.51"));
 }

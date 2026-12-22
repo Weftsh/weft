@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use weft_adapter_fakes::{FakeCloud, ManualClock};
 use weft_application::AccountAsked;
-use weft_domain::{AgentReport, CloudKind, MachineId, ServerId, TeamId};
-use weft_ports::{Clock, CloudStore, ServerStore};
+use weft_domain::{AgentReport, CloudKind, EdgeAsked, MachineId, ServerId, TeamId};
+use weft_ports::{Clock, CloudStore, ComputeProvider, EdgeStore, ServerStore};
 
 use super::super::servers::release;
 use super::super::tests::{State, state};
@@ -131,4 +131,39 @@ async fn an_account_that_never_answers_keeps_no_other_teams_address_in_its_cloud
     .await;
     assert!(hetzner.keeps_someone_waiting());
     looking.abort();
+}
+
+/// The address of an edge that never came on is no edge's: the loop looks for it all the same, in a cloud where its team
+/// has no edge, beside the edge that team has in another.
+#[tokio::test]
+async fn the_loop_gives_back_an_address_no_edge_holds() {
+    let plane = Plane::new();
+    let (team, servers) = plane.team("team_a", CloudKind::Vultr).await;
+    let hetzner = plane.cloud(CloudKind::Hetzner);
+    let account =
+        AccountAsked { region: "fra1", max_servers: "5", token: TOKEN, size: None, leave_servers: false };
+    plane.state.edge(&team).connect(hetzner, CloudKind::Hetzner, &account).await.unwrap();
+    let made = hetzner.create_address(TOKEN, "fra1", "weft-edge_1").await.unwrap();
+    let asked = EdgeAsked {
+        team: team.clone(),
+        cloud: CloudKind::Hetzner,
+        label: "weft-edge_1".to_owned(),
+        at: plane.clock.now(),
+        before: Vec::new(),
+        made: Some((made.id, made.address)),
+        told: false,
+    };
+    plane.state.servers.ask_address(&asked).await.unwrap();
+    crate::edge::edge_every_team(&plane.state).await;
+    assert_eq!(hetzner.addresses().len(), 1, "an edge may still be being recorded with it");
+    plane.clock.advance(Duration::from_secs(10 * 60));
+    for server in &servers {
+        plane.calls_in(&team, server).await;
+    }
+    let said = crate::edge::edge_every_team(&plane.state).await;
+    let said: Vec<String> =
+        said.into_iter().flat_map(|(_, told)| told.unwrap()).map(|entry| entry.what).collect();
+    assert_eq!(said, [format!("gave {} back to hetzner", made.address)]);
+    assert!(hetzner.addresses().is_empty());
+    assert_eq!(plane.cloud(CloudKind::Vultr).addresses().len(), 1, "its edge's own stays");
 }

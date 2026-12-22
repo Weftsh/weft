@@ -62,7 +62,8 @@ fn servers_added_at_once_never_pass_what_a_team_holds_without_a_plan() {
                     if n % 2 == 0 {
                         let kind = CloudKind::Hetzner;
                         let (machine, region) = (None, "fsn1".to_owned());
-                        let server = CloudServer { id, team, kind, machine, region, created_at: at };
+                        let (created_at, size, price) = (at, None, None);
+                        let server = CloudServer { id, team, kind, machine, region, created_at, size, price };
                         return stores.reserve(server, cap).await.unwrap() == Reserved::Kept;
                     }
                     let target = SshTarget::parse("203.0.113.9", None, None).unwrap();

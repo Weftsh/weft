@@ -33,27 +33,39 @@ pub enum Reserved {
     NeedsPlan(NeedsPlan),
 }
 
+/// Whether an account was forgotten: never while its team keeps a server in it, which only its token removes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Disconnected {
+    Done,
+    /// The team keeps servers there, reserved or made.
+    HasServers,
+    /// The team has no account with that provider.
+    NoAccount,
+}
+
 /// Cloud accounts, one per provider for each team, and the servers created in them (decision 0041). Every read
 /// and change is one team's: another team's accounts and servers are never listed, changed or counted.
 ///
 /// - `connect` keeps an account, replacing its team's earlier one for that provider, unless its limit is below
 ///   the servers the team keeps there (`BelowServers`, and nothing changes); `accounts` lists a team's by
-///   provider; `teams` lists the teams with any account, in order; `disconnect` forgets one and says whether
-///   there was one.
+///   provider; `teams` lists the teams with any account, in order.
+/// - `disconnect` forgets an account, only while its team keeps no server in it: one step under the lock `reserve`
+///   takes, so a server reserved at the same moment is refused, or refuses it.
 /// - `reserve` is a compare-and-set against the account's limit as the store holds it (`specs/tla/CloudLimit.tla`):
 ///   it keeps a server about to be made only while its team has an account of that kind and keeps fewer servers
 ///   there than its limit, and says whether it did, so two that create at once never pass the limit together,
 ///   nor one a limit lowered meanwhile. With a `cap` it is kept only while the team holds fewer servers than that as
 ///   well, wherever they came from, counted in the same step as `ServerStore::connect` counts them. Its `machine` is
 ///   none until `created`.
-/// - `set_limit` changes an account's limit and its price in one step with the same check as `connect`, under the
-///   lock `reserve` takes.
+/// - `set_limit` changes an account's limit in one step with the same check as `connect`, under the lock `reserve` takes,
+///   and its price where the account still makes the size, in the region, that `read` has, which the price was asked
+///   for: a size changed since keeps the price that came with it.
 /// - `created` keeps a server made in an account, or fills in the provider's id of one its team reserved;
 ///   `servers` lists a team's by id; `forget` drops one of the team's and says whether it was there
 ///   (`specs/tla/ServerLifecycle.tla`, `must-fail-crossteam`).
 /// - `set_scaling` changes an account's scaling mode, and says whether the team had such an account.
-/// - `set_size` changes the size of the servers an account makes from now on, and what one costs, and says whether
-///   the team had such an account.
+/// - `set_size` changes the size of the servers an account makes from now on (`None`: the size Weft picks), and what one
+///   costs, and says whether the team has such an account in the region `read` has, where the size was looked for.
 pub trait CloudStore: Send + Sync {
     fn connect(
         &self,
@@ -71,7 +83,7 @@ pub trait CloudStore: Send + Sync {
         &self,
         team: &TeamId,
         kind: CloudKind,
-    ) -> impl Future<Output = Result<bool, CloudStoreError>> + Send;
+    ) -> impl Future<Output = Result<Disconnected, CloudStoreError>> + Send;
 
     fn reserve(
         &self,
@@ -81,8 +93,7 @@ pub trait CloudStore: Send + Sync {
 
     fn set_limit(
         &self,
-        team: &TeamId,
-        kind: CloudKind,
+        read: &CloudAccount,
         max: u32,
         price: Option<MonthlyPrice>,
     ) -> impl Future<Output = Result<LimitSet, CloudStoreError>> + Send;
@@ -96,12 +107,9 @@ pub trait CloudStore: Send + Sync {
         mode: ScalingMode,
     ) -> impl Future<Output = Result<bool, CloudStoreError>> + Send;
 
-    /// Changes the size of the servers the team's account with `kind` makes from now on (`None`: the size Weft
-    /// picks) and what one costs, and says whether the team had such an account.
     fn set_size(
         &self,
-        team: &TeamId,
-        kind: CloudKind,
+        read: &CloudAccount,
         size: Option<String>,
         price: Option<MonthlyPrice>,
     ) -> impl Future<Output = Result<bool, CloudStoreError>> + Send;

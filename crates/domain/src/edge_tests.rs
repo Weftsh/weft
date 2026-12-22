@@ -119,6 +119,8 @@ fn made_in(name: &str, region: &str) -> CloudServer {
         machine: Some(MachineId::parse("1").unwrap()),
         region: region.into(),
         created_at: Timestamp::from_millis(0),
+        size: None,
+        price: None,
     }
 }
 

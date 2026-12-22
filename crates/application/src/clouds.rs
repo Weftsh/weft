@@ -3,14 +3,15 @@
 //! SSH-installed one does. The account's token is checked when it is connected and kept sealed.
 
 use weft_domain::{
-    CloudAccount, CloudKind, CloudServer, EdgeRecord, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerCap,
-    ServerId, ServerRecord, TeamId, kept_unlisted, machine_name, settles_in, team_do_tag, unsettled,
+    CloudAccount, CloudKind, CloudServer, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerCap, ServerId,
+    ServerRecord, TeamId, kept_unlisted, machine_name, settles_in, team_do_tag, unsettled,
 };
 use weft_ports::{
-    Clock, CloudStore, ComputeProvider, Ids, LimitSet, Machine, NewMachine, ProviderError, Reserved, Sealer,
+    Clock, CloudStore, ComputeProvider, Disconnected, Ids, LimitSet, Machine, NewMachine, ProviderError,
+    Reserved, Sealer,
 };
 
-use crate::cloud_tokens::AccountAsked;
+use crate::cloud_tokens::{AccountAsked, EdgeAddress};
 use crate::server_install::Release;
 
 pub use crate::cloud_errors::CloudError;
@@ -49,17 +50,17 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         token: &str,
     ) -> Result<CloudAccount, CloudError> {
         let asked = AccountAsked { region, max_servers, token, size: None, leave_servers: false };
-        self.connect_as(provider, kind, &asked, None).await
+        self.connect_as(provider, kind, &asked, &[]).await
     }
 
     /// Connects `kind` as `asked`, its token checked with the provider, and against the servers Weft made there and the
-    /// `edge` address held there, before it is kept sealed. `Edge::connect` reads the edge and calls this under its lock.
+    /// edge's `addresses` held there, before it is kept sealed. `Edge::connect` reads them and calls this under its lock.
     pub(crate) async fn connect_as(
         &self,
         provider: &impl ComputeProvider,
         kind: CloudKind,
         asked: &AccountAsked<'_>,
-        edge: Option<&EdgeRecord>,
+        addresses: &[EdgeAddress],
     ) -> Result<CloudAccount, CloudError> {
         let token = asked.token.trim();
         let region = asked.region.trim().to_ascii_lowercase();
@@ -74,7 +75,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         // Connecting again (a new token, a new limit) keeps how the account is scaled, and its size unless
         // another is asked.
         let before = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
-        self.check_token(provider, asked, kind, before.as_ref(), edge).await?;
+        self.check_token(provider, asked, kind, before.as_ref(), addresses).await?;
         let scaling = before.as_ref().map(|a| a.scaling);
         let kept = before.as_ref().and_then(|a| a.size.clone());
         let size = match (picked.flatten(), kept) {
@@ -105,7 +106,8 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
     }
 
     /// Sets `kind`'s limit without its token (decision 0073), never below the servers Weft keeps there, and reads
-    /// what a server costs again: the account as it now stands.
+    /// what a server costs again, of the size and in the region the account has as it is read: the account as it now
+    /// stands.
     pub async fn set_limit(
         &self,
         provider: &impl ComputeProvider,
@@ -113,15 +115,20 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         max_servers: &str,
     ) -> Result<CloudAccount, CloudError> {
         let max_servers = limit(max_servers)?;
-        let account = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
-        let account = account.ok_or(CloudError::NotConnected(kind.as_str()))?;
+        let account = self.kept(kind).await?;
         // A token that does not open reads no price: the limit is set all the same, its cost unknown.
         let price = match self.token(&account) {
             Ok(token) => priced(provider, &token, &account.region, account.size()).await,
             Err(_) => None,
         };
-        set(kind, self.store.set_limit(self.team, kind, max_servers, price.clone()).await?)?;
-        Ok(CloudAccount { max_servers, price, ..account })
+        set(kind, self.store.set_limit(&account, max_servers, price).await?)?;
+        self.kept(kind).await
+    }
+
+    /// `kind`'s account, as the store has it.
+    async fn kept(&self, kind: CloudKind) -> Result<CloudAccount, CloudError> {
+        let account = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
+        account.ok_or(CloudError::NotConnected(kind.as_str()))
     }
 
     /// The connected accounts, each with the servers Weft made in it.
@@ -137,15 +144,14 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             .collect())
     }
 
-    /// Forgets `kind`'s account, once Weft runs no servers in it.
+    /// Forgets `kind`'s account, once Weft runs no servers in it: the store weighs them as it forgets, so one being made
+    /// at the same moment is never left there with no token to remove it (`CloudLimit.tla`).
     pub async fn disconnect(&self, kind: CloudKind) -> Result<(), CloudError> {
-        if self.store.servers(self.team).await?.iter().any(|s| s.kind == kind) {
-            return Err(CloudError::HasServers(kind.as_str()));
+        match self.store.disconnect(self.team, kind).await? {
+            Disconnected::Done => Ok(()),
+            Disconnected::HasServers => Err(CloudError::HasServers(kind.as_str())),
+            Disconnected::NoAccount => Err(CloudError::NotConnected(kind.as_str())),
         }
-        if !self.store.disconnect(self.team, kind).await? {
-            return Err(CloudError::NotConnected(kind.as_str()));
-        }
-        Ok(())
     }
 
     /// Sets how the autoscaler treats `kind`'s account (decision 0025).
@@ -159,17 +165,11 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
 
     /// Whether `kind` is connected: what to say first, before anything else a server would need.
     pub async fn connected(&self, kind: CloudKind) -> Result<(), CloudError> {
-        let accounts = self.store.accounts(self.team).await?;
-        if accounts.iter().any(|a| a.kind == kind) {
-            Ok(())
-        } else {
-            Err(CloudError::NotConnected(kind.as_str()))
-        }
+        self.kept(kind).await.map(drop)
     }
 
     pub async fn account(&self, kind: CloudKind) -> Result<(CloudAccount, String), CloudError> {
-        let account = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
-        let account = account.ok_or(CloudError::NotConnected(kind.as_str()))?;
+        let account = self.kept(kind).await?;
         let token = self.token(&account)?;
         Ok((account, token))
     }
@@ -217,6 +217,8 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             machine: None,
             region: account.region.clone(),
             created_at: self.clock.now(),
+            size: Some(account.size().to_owned()),
+            price: account.price.clone(),
         };
         match self.store.reserve(reserved.clone(), cap).await? {
             Reserved::Kept => {}

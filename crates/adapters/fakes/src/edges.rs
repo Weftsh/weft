@@ -6,16 +6,18 @@ use std::future::poll_fn;
 use std::sync::Mutex;
 use std::task::{Poll, Waker};
 
-use weft_domain::{EdgeRecord, ServerId, ServerRecord, Standing, TeamId, Timestamp};
+use weft_domain::{EdgeAsked, EdgeRecord, ServerId, ServerRecord, Standing, TeamId, Timestamp};
 use weft_ports::{EdgeStore, EdgeWritten, ServerStoreError};
 
 use crate::lock;
 use crate::servers::MemoryServers;
 
-/// The edges, by team, and the teams whose edge lock is held, with whoever waits for one.
+/// The edges, by team, what was asked of a provider for one, by team and label, and the teams whose edge lock is held,
+/// with whoever waits for one.
 #[derive(Debug, Default)]
 pub(crate) struct Edges {
     records: Mutex<BTreeMap<TeamId, EdgeRecord>>,
+    asked: Mutex<BTreeMap<(TeamId, String), EdgeAsked>>,
     held: Mutex<(BTreeSet<TeamId>, Vec<Waker>)>,
 }
 
@@ -117,6 +119,21 @@ impl EdgeStore for MemoryServers {
             return Ok(false);
         }
         Ok(records.remove(team).is_some())
+    }
+
+    async fn ask_address(&self, asked: &EdgeAsked) -> Result<(), ServerStoreError> {
+        let mut all = lock(&self.4.asked);
+        all.insert((asked.team.clone(), asked.label.clone()), asked.clone());
+        Ok(())
+    }
+
+    async fn addresses_asked(&self) -> Result<Vec<EdgeAsked>, ServerStoreError> {
+        Ok(lock(&self.4.asked).values().cloned().collect())
+    }
+
+    async fn address_settled(&self, asked: &EdgeAsked) -> Result<(), ServerStoreError> {
+        lock(&self.4.asked).remove(&(asked.team.clone(), asked.label.clone()));
+        Ok(())
     }
 
     async fn lock_edge(&self, team: &TeamId) -> Result<HeldEdge, ServerStoreError> {
