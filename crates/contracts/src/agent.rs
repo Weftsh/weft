@@ -1,5 +1,9 @@
 //! What agents and the control plane say to each other (`docs/decisions/0003-agent-transport.md`). These are
 //! not user operations, so they are not in `OPERATIONS`; `AGENT_ROUTES` lists them for the routing test.
+//!
+//! What travels here passes over a field it does not know, both ways, where a request to an operation is refused for
+//! one (decision 0030): agents and the control plane move to a release at different times (the agent rollout), so each
+//! hears from one that is newer. Nothing judges an agent's call by a field of its body, only by the key it carries.
 
 use serde::{Deserialize, Serialize};
 use weft_domain::{SaidReason, SaidVersion};

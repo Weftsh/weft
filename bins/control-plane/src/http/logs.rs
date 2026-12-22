@@ -19,6 +19,7 @@ use crate::state::{AppState, Stores};
 const DEFAULT_LINES: usize = 100;
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct LogQuery {
     after: Option<u64>,
     lines: Option<usize>,

@@ -81,13 +81,17 @@ pub enum EnvCommand {
         project: String,
         /// The variable's name, such as DATABASE_URL
         key: String,
-        /// The value; read from standard input when left out, so it stays out of shell history. It may start
-        /// with a dash; one that is a flag of this command goes after `--`
+        /// The value; read from standard input when left out, so it stays out of shell history. Empty (`""`), each
+        /// environment named keeps the one it has. It may start with a dash; one that is a flag of this command goes
+        /// after `--`
         #[arg(allow_hyphen_values = true)]
         value: Option<TypedValue>,
         /// production, preview, or both comma-separated [default: both]
         #[arg(long)]
         environment: Option<String>,
+        /// Take the value away from every environment not named
+        #[arg(long)]
+        only: bool,
         /// Say what would change, and change nothing
         #[arg(long)]
         dry_run: bool,

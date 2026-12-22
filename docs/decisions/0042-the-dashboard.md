@@ -162,3 +162,19 @@ and what makes it safe and easy for an agent in a browser to drive?
 - Responses are typed in `web/sdk` by hand for what the dashboard reads; the features, which run against the
   real control plane, are what catch a type that drifts. Generating them from the Rust types is for when the
   contract carries its responses' shapes.
+
+## Changed 21 December 2026: a browser's session is not given the variables' values
+
+"Listings never carry values" was true of the page and not of the session behind it: the cookie that signs the
+dashboard in also answered `env.pull`, whose route the dashboard's own code carried, so a script running on the page, or
+whoever sat at a browser left signed in, could read every value of every project. The contract now lists the operations
+that hand out a secret Weft keeps and whether a session is given each (`weft_contracts::secrets`):
+
+- `env.pull` is refused to a session (`403`), which says to run `weft env pull`. A person's own token, the operator's
+  and an agent's in its scope read them as before.
+- `servers.install_script` is given: the Servers page shows it to copy, and the key it holds enrols that one server.
+- `env.export` is given: its key opens only the file mailed to an address the team confirmed (decision 0200).
+
+The activity log writes down each operation on that list (decision 0190), and the TypeScript SDK's `call` does not take
+one a session is refused, so a page that asks for it does not compile. A test reads the schema of every answer for a
+field that reads like a secret, and fails until the operation is listed, or said to hand out none.

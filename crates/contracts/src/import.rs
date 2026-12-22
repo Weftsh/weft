@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{DomainView, ProjectView};
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ImportVercel {
     /// The Vercel project's name or id.
     pub vercel_project: String,

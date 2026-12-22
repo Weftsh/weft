@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// The body of `tokens.create`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateToken {
     /// What the agent is called: `claude`, `ci-release`.
     pub name: String,

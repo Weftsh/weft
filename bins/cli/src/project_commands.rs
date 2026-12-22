@@ -104,7 +104,7 @@ pub(crate) fn env(
             let project = named(project)?;
             client.get(&format!("/v1/projects/{}/env", segment(&project))).map(|l| Done::EnvList(project, l))
         }
-        EnvCommand::Set { project, key, value, environment, dry_run, no_redeploy } => {
+        EnvCommand::Set { project, key, value, environment, only, dry_run, no_redeploy } => {
             crate::typed::name(&key)?;
             let value = match value {
                 Some(typed) => typed.0,
@@ -112,7 +112,7 @@ pub(crate) fn env(
             };
             let path = format!("/v1/projects/{}/env/{}", segment(&project), segment(&key));
             client
-                .put(&path, &SetEnv { value, environments: environment, dry_run, no_redeploy })
+                .put(&path, &SetEnv { value, environments: environment, only, dry_run, no_redeploy })
                 .map(|c| Done::EnvChanged(project, c))
         }
         EnvCommand::Unset { project, key, dry_run, no_redeploy } => {

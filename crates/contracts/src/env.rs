@@ -8,12 +8,17 @@ use serde::{Deserialize, Serialize};
 
 /// The body of `env.set`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetEnv {
-    /// The value; empty keeps the sealed plaintext when the name already exists (edit scopes only).
+    /// The value for every environment named. Empty, where the variable has one already: each environment named keeps
+    /// its own, and one that has none takes the other's, which for a token held to previews production's is not.
     pub value: String,
     /// `production`, `preview`, both comma-separated, `both` or `all`; absent means both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environments: Option<String>,
+    /// Take the variable's value away from every environment not named, so it applies where it is named only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only: bool,
     /// Say what would change, with the same checks, and change nothing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,
@@ -25,9 +30,10 @@ pub struct SetEnv {
 /// Without the value: a variable is a secret.
 impl std::fmt::Debug for SetEnv {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { value: _, environments, dry_run, no_redeploy } = self;
+        let Self { value: _, environments, only, dry_run, no_redeploy } = self;
         f.debug_struct("SetEnv")
             .field("environments", environments)
+            .field("only", only)
             .field("dry_run", dry_run)
             .field("no_redeploy", no_redeploy)
             .finish_non_exhaustive()
@@ -36,6 +42,7 @@ impl std::fmt::Debug for SetEnv {
 
 /// The query of `env.unset`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UnsetEnv {
     /// Say whether anything would be removed, and remove nothing.
     #[serde(default)]
@@ -68,6 +75,12 @@ pub struct EnvChanged {
     /// Of those, the environments that had a value already, which the new one replaces.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replaced: Vec<String>,
+    /// Of the environments set, those that keep the value they had: no new one was given.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unchanged: Vec<String>,
+    /// The environments whose value was taken away, as the change was for the others only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_from: Vec<String>,
     /// For an unset: whether the variable was there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed: Option<bool>,
@@ -115,6 +128,7 @@ impl std::fmt::Debug for EnvValues {
 
 /// The body of `env.copy_from`: copy sealed variables from another project on the same team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CopyEnv {
     /// The source project's name on this team.
     pub from: String,
@@ -158,6 +172,7 @@ pub struct EnvCopied {
 
 /// The body of `env.export`: email an encrypted `.env` for one environment (decision 0200).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ExportEnv {
     /// `production` or `preview`.
     pub environment: String,

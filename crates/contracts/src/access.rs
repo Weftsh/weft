@@ -17,18 +17,21 @@ pub struct AccessView {
 
 /// Someone to let in or keep out, as people name them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ChangeAccess {
     pub who: String,
 }
 
 /// `on` or `off`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ProtectProduction {
     pub protect: String,
 }
 
 /// `on` or `off`: whether a project has no public address, reached only by the projects in a network with it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetPrivate {
     pub private: String,
 }

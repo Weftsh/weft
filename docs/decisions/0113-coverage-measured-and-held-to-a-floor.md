@@ -1,6 +1,6 @@
 # 0113: Coverage, measured and held to a floor
 
-Date: 2026-12-07. Status: accepted.
+Date: 2026-12-07. Status: accepted; a leg of its own in CI since decision 0215.
 
 ## Question
 
