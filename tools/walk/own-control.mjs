@@ -2,7 +2,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { spawn } from "node:child_process";
-import { ask, E, TREE, until, weft } from "./lib.mjs";
+import { ask, check, E, quietly, run, TREE, until, weft } from "./lib.mjs";
 
 export const PROGRAM = `${TREE}/target/debug/weft-control-plane`;
 /** Only what each program is given: none of the stack's own settings. */
@@ -17,6 +17,19 @@ export function beside(name, command, args, env = {}) {
   started.push(child);
   return child;
 }
+/** A database of its own on the stack's Postgres, empty: where it is, what asks it, and what takes it away. */
+export async function database(name) {
+  const at = (which) => `postgres://weft@127.0.0.1:55432/${which}`;
+  const psql = async (words, which = name) => {
+    const ran = await quietly(() => run("psql", ["-qAt", at(which), "-c", words]));
+    check(ran.code === 0, `psql: ${ran.all.slice(0, 200)}`);
+    return ran.out.trim();
+  };
+  const gone = () => psql(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`, "postgres");
+  await gone();
+  await psql(`CREATE DATABASE ${name}`, "postgres");
+  return { url: at(name), psql, gone };
+}
 /** Where one would listen on `port`, its operator's token, what it is started with, and its operator's commands. */
 export function ownControl(port) {
   const at = `http://127.0.0.1:${port}`;
@@ -30,8 +43,8 @@ export function ownControl(port) {
   const start = async (name, env, program = PROGRAM) => {
     const child = beside(`cp-${name}`, program, [], { ...settings, ...env });
     await until(`the ${name} control plane to answer`, async () => (await ask(`${at}/healthz`)).status === 200, { timeout: 20_000, every: 100 });
-    return async () => {
-      child.kill();
+    return async (signal = "SIGTERM") => {
+      child.kill(signal);
       await until("it to stop", async () => child.exitCode !== null || child.signalCode !== null, { timeout: 20_000, every: 100 });
     };
   };
