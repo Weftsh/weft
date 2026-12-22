@@ -38,3 +38,21 @@ who read production's variables: the two things it most needs when a token or a 
 - How often a caller was refused within a minute is not kept, only that it was.
 - No model: the once-a-minute count is one lock in one process, and two control planes writing an entry each is the
   most it allows, which is what this decision says.
+
+## Changed 21 December 2026: refusals cannot push a change out of sight
+
+"Once a minute for each caller and operation" held for a script that asked for one operation again and again, and not
+for one that asked for each of them: an app's own key is refused more than a hundred, so a broken-into app wrote a
+hundred entries in seconds and nothing but them was left among the newest 50 that `activity.list` answers.
+
+- **At most five refusals a minute are written for one caller**, whatever it asks for, then one entry that says it was
+  refused more (`asked for more (refused)`).
+- **What was done and what was not have a share each of `activity.list`**: the newest 50 changes, and the newest 50 of
+  what was refused or was a dry run, in one list, newest first. However long a caller is refused or tries things out,
+  the team's changes stay where they were. The list still has no way to ask for older entries; a caller whose changes
+  are accepted can still make 50 of them.
+- **A path nobody can read is refused before anything else** (`400`): one whose `%` is not two hex digits, or stands for
+  no UTF-8. It was written down as it came, and the browser's `decodeURIComponent` throws on it, so one such entry kept
+  the dashboard's Activity from drawing. The dashboard reads the entries written before this as they are (`decoded` in
+  `web/sdk`, which `cargo xtask check` holds its pages to).
+- `SECRET_READS` is now the contract's list (`weft_contracts::secrets`, decision 0042), with `env.export` on it.

@@ -1,0 +1,21 @@
+id: build-path-judged-apart
+language: Rust
+severity: error
+message: The router finds a path's real place outside `BuildRoot`, which alone judges what a build may lead to
+note: |
+  A build's output directory, its root directory and every folder on the way may be a link out of the build, so a file
+  judged against its folder's own real path is judged against wherever the build pointed that folder: the agent's
+  settings, the server's key. Make a `BuildRoot` from the checkout and the folder's path in it, and read through it
+  (bins/router/src/build_root.rs). A path no build can touch takes `// ast-grep-ignore: build-path-judged-apart` on the
+  line before, with why.
+files:
+  - bins/router/src/**/*.rs
+ignores:
+  - bins/router/src/**/*_tests.rs
+  - bins/router/src/build_root.rs
+rule:
+  any:
+    - pattern: $PATH.canonicalize()
+    - pattern: canonicalize($PATH)
+    - kind: call_expression
+      has: { field: function, kind: scoped_identifier, regex: '::canonicalize$' }

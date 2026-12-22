@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// Servers on one page, however many are asked for: a list of three takes two.
+const A_PAGE: usize = 2;
+
 pub(super) fn droplet(s: &Stored) -> Value {
     json!({"id": s.id, "name": s.name, "region": {"slug": s.region},
            "networks": {"v4": [{"ip_address": "10.0.0.2", "type": "private"}, {"ip_address": "203.0.113.7", "type": "public"}]}})
@@ -39,7 +42,7 @@ pub(super) fn digitalocean(servers: Servers) -> Router {
     async fn list(
         State(s): State<Servers>,
         headers: HeaderMap,
-        Query(q): Query<std::collections::HashMap<String, String>>,
+        Query(q): Query<pages::Asked>,
     ) -> (StatusCode, Json<Value>) {
         if !allowed(&headers) {
             return (
@@ -49,7 +52,7 @@ pub(super) fn digitalocean(servers: Servers) -> Router {
         }
         let droplets: Vec<Value> =
             tagged(&s, q.get("tag_name").map_or("", String::as_str)).iter().map(droplet).collect();
-        (StatusCode::OK, Json(json!({"droplets": droplets})))
+        (StatusCode::OK, Json(pages::digitalocean("droplets", &json!(droplets), A_PAGE, &q)))
     }
     async fn destroy(State(s): State<Servers>, headers: HeaderMap, Path(id): Path<String>) -> StatusCode {
         match (allowed(&headers), remove(&s, &id)) {
@@ -109,14 +112,14 @@ pub(super) fn hetzner(servers: Servers) -> Router {
     async fn list(
         State(s): State<Servers>,
         headers: HeaderMap,
-        Query(q): Query<std::collections::HashMap<String, String>>,
+        Query(q): Query<pages::Asked>,
     ) -> (StatusCode, Json<Value>) {
         if !allowed(&headers) {
             return refused();
         }
         let servers: Vec<Value> =
             tagged(&s, q.get("label_selector").map_or("", String::as_str)).iter().map(server).collect();
-        (StatusCode::OK, Json(json!({"servers": servers, "meta": {"pagination": {"page": 1}}})))
+        (StatusCode::OK, Json(pages::hetzner("servers", &json!(servers), A_PAGE, &q)))
     }
     async fn destroy(
         State(s): State<Servers>,
@@ -172,14 +175,14 @@ pub(super) fn vultr(servers: Servers) -> Router {
     async fn list(
         State(s): State<Servers>,
         headers: HeaderMap,
-        Query(q): Query<std::collections::HashMap<String, String>>,
+        Query(q): Query<pages::Asked>,
     ) -> (StatusCode, Json<Value>) {
         if !allowed(&headers) {
             return refused();
         }
         let instances: Vec<Value> =
             tagged(&s, q.get("tag").map_or("", String::as_str)).iter().map(instance).collect();
-        (StatusCode::OK, Json(json!({"instances": instances, "meta": {"total": instances.len()}})))
+        (StatusCode::OK, Json(pages::vultr("instances", &json!(instances), A_PAGE, &q)))
     }
     async fn destroy(
         State(s): State<Servers>,

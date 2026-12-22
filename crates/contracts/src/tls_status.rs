@@ -2,6 +2,7 @@
 //! the control plane, and what diagnose and domain status show.
 
 use serde::{Deserialize, Serialize};
+use weft_domain::{HostTls, SaidTls};
 
 /// One host's TLS/ACME standing, as the router last said.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -29,32 +30,33 @@ pub struct TlsHostStatus {
     pub expected: Vec<String>,
 }
 
-impl From<TlsHostStatus> for weft_domain::HostTls {
-    fn from(status: TlsHostStatus) -> Self {
+impl From<TlsHostStatus> for SaidTls {
+    fn from(said: TlsHostStatus) -> Self {
         Self {
-            host: status.host,
-            state: status.state,
-            detail: status.detail,
-            not_after: status.not_after,
-            failures: status.failures,
-            retry_at: status.retry_at,
-            observed: status.observed,
-            expected: status.expected,
+            host: said.host,
+            state: said.state,
+            detail: said.detail,
+            not_after: said.not_after,
+            failures: said.failures,
+            retry_at: said.retry_at,
+            observed: said.observed,
+            expected: said.expected,
         }
     }
 }
 
-impl From<weft_domain::HostTls> for TlsHostStatus {
-    fn from(status: weft_domain::HostTls) -> Self {
+impl From<HostTls> for TlsHostStatus {
+    fn from(host: HostTls) -> Self {
+        let said = SaidTls::from(host);
         Self {
-            host: status.host,
-            state: status.state,
-            detail: status.detail,
-            not_after: status.not_after,
-            failures: status.failures,
-            retry_at: status.retry_at,
-            observed: status.observed,
-            expected: status.expected,
+            host: said.host,
+            state: said.state,
+            detail: said.detail,
+            not_after: said.not_after,
+            failures: said.failures,
+            retry_at: said.retry_at,
+            observed: said.observed,
+            expected: said.expected,
         }
     }
 }

@@ -48,8 +48,10 @@ const DEPLOY_NEEDLES: &[&str] = &[
     "keep/deployed",
     "reload caddy",
     "etc-weft.sh",
-    "bash /tmp/weft-etc-weft.sh verify",
-    "bash /tmp/weft-etc-weft.sh heal",
+    "bash .github/deploy/find-build.sh",
+    "bash .github/deploy/not-older.sh",
+    "bash /var/lib/weft-deploy/etc-weft.sh verify",
+    "bash /var/lib/weft-deploy/etc-weft.sh heal",
     "Verify /etc/weft ownership and mode",
     "steps.etc_weft.outcome",
 ];
@@ -74,6 +76,10 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
     problems.extend(file_has(root, ETC_WEFT, ETC_WEFT_NEEDLES));
     problems.extend(file_has(root, DEPLOY_YML, DEPLOY_NEEDLES));
     problems.extend(file_has(root, VERIFY_LIVE, VERIFY_NEEDLES));
+    for rel in [DEPLOY_YML, INSTALL, ETC_WEFT, VERIFY_LIVE] {
+        problems
+            .extend(std::fs::read_to_string(root.join(rel)).iter().flat_map(|text| staged_in_tmp(rel, text)));
+    }
     problems.extend(crate::tools_lib::shape(root));
     problems
 }
@@ -107,6 +113,21 @@ fn bash_syntax(root: &Path) -> Vec<String> {
     problems
 }
 
+/// Every line that names a file in `/tmp`. What the deploy runs, it runs as root on weft-sh, where anyone may make a
+/// folder in /tmp by a name they can guess and put their own script in it first (decision 0215).
+fn staged_in_tmp(rel: &str, text: &str) -> Vec<String> {
+    (1..)
+        .zip(text.lines())
+        .filter(|(_, line)| !line.trim_start().starts_with('#') && line.contains("/tmp/"))
+        .map(|(at, _)| {
+            format!(
+                "{rel}:{at}: names a file in /tmp, which anyone on the server can make first: use a folder only root \
+                 writes (/var/lib/weft-deploy), `mktemp -d`, or $RUNNER_TEMP on the runner (decision 0215)"
+            )
+        })
+        .collect()
+}
+
 fn file_has(root: &Path, rel: &str, needles: &[&str]) -> Vec<String> {
     let text = match std::fs::read_to_string(root.join(rel)) {
         Ok(text) => text,
@@ -130,3 +151,7 @@ mod tests;
 #[cfg(test)]
 #[path = "deploy_scripts_etc_weft_tests.rs"]
 mod etc_weft_tests;
+
+#[cfg(test)]
+#[path = "deploy_scripts_build_tests.rs"]
+mod build_tests;

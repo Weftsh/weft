@@ -7,6 +7,8 @@ import {
   displayElapsed,
   elapsedWords,
   eventsFromLogs,
+  fields,
+  MAX_PROGRESS_LINE,
   parseProgressLine,
   provisionTerminal,
   serverNeedsTimeline,
@@ -70,6 +72,45 @@ test("parseProgressLine reads weft:progress fields with spaced sub values", () =
     done: true,
     at: 0,
   });
+});
+
+test("a progress line is read a few characters at a time, however its spaces are laid out", () => {
+  // What a build's own command may print into the log the page reads: a line cut at 4096 characters, 2000 of them.
+  const lines = [
+    `step=build sub=${" ".repeat(4070)}x`,
+    `step=build sub=${"x ".repeat(2035)}`,
+    `step=build sub=${"done".repeat(1017)} `,
+    `${"\t a".repeat(1365)}`,
+  ];
+  for (const line of lines) {
+    let reads = 0;
+    fields(line, (index) => {
+      reads += 1;
+      return line[index];
+    });
+    assert.ok(reads <= 5 * line.length + 10, `${reads} reads of ${line.length} characters`);
+  }
+});
+
+test("a value keeps the spaces inside it, and ends before the next field's", () => {
+  assert.deepEqual(fields("step=build  sub=a   b c   retry=2 done"), [
+    ["step", "build"],
+    ["sub", "a   b c"],
+    ["retry", "2"],
+    ["done", ""],
+  ]);
+  assert.deepEqual(fields("noise step= sub=a  "), [
+    ["noise", ""],
+    ["step", ""],
+    ["sub", "a"],
+  ]);
+});
+
+test("a line longer than any the agent writes is a build's own, and moves nothing", () => {
+  const start = "weft:progress step=health sub=Waiting on 3000 retry=2 reason=";
+  const longest = start + "n".repeat(MAX_PROGRESS_LINE - start.length);
+  assert.equal(parseProgressLine(longest)?.step, "health");
+  assert.equal(parseProgressLine(`${longest}n`), undefined);
 });
 
 test("eventsFromLogs keeps only progress markers in order", () => {

@@ -1,6 +1,6 @@
 # 0208: CI legs side by side, shared heavy-suite binaries, and a one-click larger runner
 
-Date: 2026-12-21. Status: accepted.
+Date: 2026-12-21. Status: accepted; the rust leg split, and the deploy built beside CI, by decision 0215.
 
 ## Question
 

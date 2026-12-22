@@ -1,13 +1,16 @@
 //! The contract as TypeScript, for `web/sdk` (decision 0042): every operation's method, path and inputs, and the
 //! type of what each takes, so the dashboard can call only what the API, CLI and MCP also offer. A test holds
-//! `web/sdk/src/operations.ts`, `web/sdk/src/marketplace-operations.ts`, `web/sdk/src/operator-routes.ts` and
-//! `web/sdk/src/clouds.ts` (what token each cloud takes, decision 0171) to it; `WEFT_WRITE=1 cargo nextest run -p
-//! weft-contracts typescript` rewrites them.
+//! `web/sdk/src/operations.ts`, `web/sdk/src/marketplace-operations.ts`, `web/sdk/src/webhook-operations.ts`,
+//! `web/sdk/src/operator-routes.ts` and `web/sdk/src/clouds.ts` (what token each cloud takes, decision 0171) to it;
+//! `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` rewrites them.
 //!
-//! Marketplace ops live in `marketplace-operations.ts` so `operations.ts` stays under the 400-line file bar
-//! (decision 0214). Three tables: `ROUTES`, only what a request needs (method, path, and the names of the inputs
-//! its path does not hold), which the SDK's client reads; `OPERATOR_ROUTES`, what only the operator's token may do;
-//! and `OPERATIONS`, with every summary.
+//! Marketplace and webhook ops live in their own modules so `operations.ts` stays under the 400-line file bar
+//! (decisions 0214 and 0209). The tables: `ROUTES`, only what a request needs (method, path, and the names of the
+//! inputs its path does not hold), for every operation a browser's session may be allowed, which the SDK's client
+//! reads and so every page carries; `OPERATOR_ROUTES`, the same for what only the operator's token may do, which no
+//! session ever is, and `TOKEN_ROUTES`, for what hands out a secret no session is given (`secrets::HANDS_OUT`), so no
+//! page sends either: a module of its own, since a bundler keeps a module's used exports together; and `OPERATIONS`,
+//! with every summary, which stays out of a page that does not describe operations.
 
 use std::fmt::Write as _;
 
@@ -22,7 +25,9 @@ pub fn typescript() -> String {
         "// Generated from weft_contracts::OPERATIONS: do not edit. After changing an operation, run\n\
          // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
          import {\n  MARKETPLACE_OPERATIONS,\n  MARKETPLACE_ROUTES,\n  type MarketplaceInputs,\n} from \
-         \"./marketplace-operations.ts\";\n\n\
+         \"./marketplace-operations.ts\";\n\
+         import {\n  WEBHOOK_OPERATIONS,\n  WEBHOOK_ROUTES,\n  type WebhookInputs,\n} from \
+         \"./webhook-operations.ts\";\n\n\
          export type Method = \"GET\" | \"POST\" | \"PUT\" | \"DELETE\";\n\n\
          export interface InputSpec {\n  readonly name: string;\n  readonly summary: string;\n  \
          readonly required: boolean;\n  readonly flag: boolean;\n}\n\n\
@@ -32,8 +37,8 @@ pub fn typescript() -> String {
     out.push_str(
         "/** What each operation takes: a path placeholder, a body field, or a query parameter. */\n",
     );
-    out.push_str("export interface Inputs extends MarketplaceInputs {\n");
-    for op in OPERATIONS.iter().filter(|op| !marketplace(op)) {
+    out.push_str("export interface Inputs extends MarketplaceInputs, WebhookInputs {\n");
+    for op in OPERATIONS.iter().filter(|op| !marketplace(op) && !webhooks(op)) {
         let _ = writeln!(out, "  {}: {};", quoted(op.id), input_type(op.inputs));
     }
     out.push_str("}\n\nexport type OperationId = keyof Inputs;\n\n");
@@ -41,8 +46,13 @@ pub fn typescript() -> String {
         OPERATIONS.iter().filter(|op| operator_only(op)).map(|op| quoted(op.id)).collect();
     out.push_str("/** What only the operator's token may do: no browser's session is ever allowed it. */\n");
     let _ = writeln!(out, "export type OperatorOperationId = {};\n", operator.join(" | "));
+    let ids: Vec<String> = OPERATIONS.iter().filter(|op| token_only(op)).map(|op| quoted(op.id)).collect();
+    out.push_str("/** What hands out a secret no browser's session is given: a token's alone. */\n");
+    let _ = writeln!(out, "export type TokenOperationId = {};\n", ids.join(" | "));
     out.push_str("/** What a browser's session may be allowed, as a member of a team. */\n");
-    out.push_str("export type SessionOperationId = Exclude<OperationId, OperatorOperationId>;\n\n");
+    out.push_str(
+        "export type SessionOperationId = Exclude<OperationId, OperatorOperationId | TokenOperationId>;\n\n",
+    );
     out.push_str(
         "/** What a request needs: method, path, and the names of the inputs not in its path, `?` after one that may be \
          left out. */\n",
@@ -50,15 +60,16 @@ pub fn typescript() -> String {
     out.push_str(
         "export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, string, ...string[]] } = {\n",
     );
-    for op in OPERATIONS.iter().filter(|op| !operator_only(op) && !marketplace(op)) {
+    let sent = |op: &&Operation| !operator_only(op) && !token_only(op) && !marketplace(op) && !webhooks(op);
+    for op in OPERATIONS.iter().filter(sent) {
         out.push_str(&route(op));
     }
-    out.push_str("  ...MARKETPLACE_ROUTES,\n};\n\n");
+    out.push_str("  ...MARKETPLACE_ROUTES,\n  ...WEBHOOK_ROUTES,\n};\n\n");
     out.push_str("export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {\n");
-    for op in OPERATIONS.iter().filter(|op| !marketplace(op)) {
+    for op in OPERATIONS.iter().filter(|op| !marketplace(op) && !webhooks(op)) {
         out.push_str(&spec(op));
     }
-    out.push_str("  ...MARKETPLACE_OPERATIONS,\n};\n");
+    out.push_str("  ...MARKETPLACE_OPERATIONS,\n  ...WEBHOOK_OPERATIONS,\n};\n");
     out
 }
 
@@ -93,17 +104,25 @@ pub fn marketplace_operations_typescript() -> String {
     out
 }
 
-/// `web/sdk/src/operator-routes.ts`: the routes of what only the operator's token may do, which no page sends.
+/// `web/sdk/src/operator-routes.ts`: the routes of what only the operator's token may do, and of what hands a token
+/// a secret no session is given, which no page sends.
 pub fn operator_routes_typescript() -> String {
     let mut out = String::from(
         "// Generated from weft_contracts::OPERATIONS: do not edit. After changing an operation, run\n\
          // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
-         import type { Method, OperatorOperationId } from \"./operations.ts\";\n\n\
+         import type { Method, OperatorOperationId, TokenOperationId } from \"./operations.ts\";\n\n\
          /** The routes of what only the operator's token may do: no browser's session is ever allowed it, so no page \
          sends it. */\n\
          export const OPERATOR_ROUTES: { readonly [Id in OperatorOperationId]: readonly [Method, string, ...string[]] } = {\n",
     );
     for op in OPERATIONS.iter().filter(|op| operator_only(op)) {
+        out.push_str(&route(op));
+    }
+    out.push_str(
+        "};\n\n/** The routes of what hands out a secret no browser's session is given, so no page sends it. */\n\
+         export const TOKEN_ROUTES: { readonly [Id in TokenOperationId]: readonly [Method, string, ...string[]] } = {\n",
+    );
+    for op in OPERATIONS.iter().filter(|op| token_only(op)) {
         out.push_str(&route(op));
     }
     out.push_str("};\n");
@@ -130,9 +149,50 @@ fn operator_only(op: &Operation) -> bool {
     op.guard == Guard::Operator
 }
 
+/// Whether `op` hands out a secret no browser's session is given (`secrets::HANDS_OUT`).
+fn token_only(op: &Operation) -> bool {
+    crate::secrets::refused_to_a_session(op.id).is_some()
+}
+
 /// Marketplace catalog and services (decision 0214): their own generated module so `operations.ts` stays small.
 fn marketplace(op: &Operation) -> bool {
     op.id.starts_with("marketplace.")
+}
+
+/// Outbound Standard Webhooks (decision 0209): their own generated module so `operations.ts` stays small.
+fn webhooks(op: &Operation) -> bool {
+    op.id.starts_with("webhooks.")
+}
+
+/// `web/sdk/src/webhook-operations.ts`: webhook Inputs, ROUTES and OPERATIONS (decision 0209).
+pub fn webhook_operations_typescript() -> String {
+    let mut out = String::from(
+        "// Generated from weft_contracts::OPERATIONS (webhooks.*): do not edit. After changing an operation, run\n\
+         // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
+         import type { Method, OperationSpec } from \"./operations.ts\";\n\n",
+    );
+    out.push_str("/** What each webhook operation takes. */\n");
+    out.push_str("export interface WebhookInputs {\n");
+    for op in OPERATIONS.iter().filter(|op| webhooks(op)) {
+        let _ = writeln!(out, "  {}: {};", quoted(op.id), input_type(op.inputs));
+    }
+    out.push_str("}\n\n");
+    out.push_str(
+        "export const WEBHOOK_ROUTES: {\n  readonly [Id in keyof WebhookInputs]: readonly [Method, string, \
+         ...string[]];\n} = {\n",
+    );
+    for op in OPERATIONS.iter().filter(|op| webhooks(op)) {
+        out.push_str(&route(op));
+    }
+    out.push_str("};\n\n");
+    out.push_str(
+        "export const WEBHOOK_OPERATIONS: { readonly [Id in keyof WebhookInputs]: OperationSpec } = {\n",
+    );
+    for op in OPERATIONS.iter().filter(|op| webhooks(op)) {
+        out.push_str(&spec(op));
+    }
+    out.push_str("};\n");
+    out
 }
 
 /// Whether `input` is one of `op`'s path placeholders.

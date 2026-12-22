@@ -1,0 +1,137 @@
+# Builds what deploy.yml puts on weft-sh, as soon as a commit reaches main and beside CI, so that once every gate is
+# green there is nothing left to build (decision 0215). It deploys nothing: a commit CI refuses is built and thrown
+# away.
+#
+# It runs what every dependency brought (build scripts, install scripts), so it holds no key, may change nothing, and
+# is a workflow of its own: a run's artifacts can be written by any job of that run, and CI's jobs run far more than
+# what is shipped (every test, every tool). For the same reason nothing here comes from a cache, which any job on main
+# can write. `cargo xtask check` holds all of it (xtask/src/workflows_supply.rs).
+#
+# By hand, when GitHub started no run for a push or what a run kept has expired:
+#   gh api -X POST repos/Weftsh/weft/actions/workflows/deploy-build.yml/dispatches -f ref=main
+name: Deploy build
+
+on:
+  push:
+    branches: [main]
+    # ci.yml's own list, word for word (held by `cargo xtask check`): what CI passes is what is deployed.
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!LICENSE.md"
+      - "CLAUDE.md"
+      - "CONTRIBUTING.md"
+      - "README.md"
+      - "ROADMAP.md"
+      - "CHANGELOG.md"
+      - "skills/**"
+      - "docs/**"
+      - "web/site/src/**/*.md"
+      - "web/dashboard/src/**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-build-${{ github.ref }}
+  cancel-in-progress: true
+
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  NEXT_TELEMETRY_DISABLED: "1"
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+  TARGET: x86_64-unknown-linux-musl
+
+jobs:
+  control-plane:
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    env:
+      # The key the agents check every release against, which the control plane hands the servers it installs
+      # (decision 0069). A public key, and nothing works without it, so a build without it is refused below.
+      WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Weft's release key is here
+        run: |
+          [[ "$WEFT_RELEASE_PUBLIC_KEY" =~ ^[0-9A-Fa-f]{64}$ ]] || {
+            echo "::error::the WEFT_RELEASE_PUBLIC_KEY variable is not a raw Ed25519 public key in hex (64 digits)"
+            exit 1
+          }
+      - name: The toolchain pinned in rust-toolchain.toml, for the target
+        run: rustup show active-toolchain && rustup target add "$TARGET"
+      - uses: taiki-e/setup-cross-toolchain-action@be8cad6b026df20e8391bf21ae06f34a569cf34a # v1.46.1
+        with:
+          target: x86_64-unknown-linux-musl
+      - name: Build
+        run: |
+          target_flags="CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_RUSTFLAGS"
+          export RUSTFLAGS="${!target_flags:-} --remap-path-prefix=$GITHUB_WORKSPACE=/weft --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
+          cargo build --release --locked --target "$TARGET" -p weft-control-plane
+          file "target/$TARGET/release/weft-control-plane"
+          grep -aqF "$WEFT_RELEASE_PUBLIC_KEY" "target/$TARGET/release/weft-control-plane" || {
+            echo "::error::the control plane was built without Weft's release key"
+            exit 1
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: control-plane
+          path: target/${{ env.TARGET }}/release/weft-control-plane
+          retention-days: 30
+          if-no-files-found: error
+
+  web:
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: web/.node-version
+      - name: pnpm, at the pinned version
+        run: corepack enable
+      - run: pnpm install --frozen-lockfile
+        working-directory: web
+      - name: The dashboard and the marketing site, side by side
+        env:
+          PUBLIC_SIGN_IN_URL: https://app.weft.sh/v1/auth/github
+          PUBLIC_REPORT_URL: https://app.weft.sh/report
+          # The public project key every page of the site carries.
+          PUBLIC_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
+          PUBLIC_POSTHOG_HOST: https://us.i.posthog.com
+        working-directory: web
+        run: |
+          [ -n "$PUBLIC_POSTHOG_KEY" ] || { echo "::error::the WEFT_POSTHOG_KEY secret is not set"; exit 1; }
+          bash ../.github/deploy/posthog-key.sh validate "$PUBLIC_POSTHOG_KEY"
+          pnpm --dir dashboard run build > "$RUNNER_TEMP/dashboard.log" 2>&1 &
+          dashboard=$!
+          pnpm --dir site run build
+          grep -q 'https://app.weft.sh/v1/auth/github' site/dist/index.html
+          grep -q 'https://app.weft.sh/report' site/dist/index.html
+          bash ../.github/deploy/posthog-key.sh check-bundle site/dist/_astro
+          wait "$dashboard" || { echo "::error::dashboard build failed"; cat "$RUNNER_TEMP/dashboard.log"; exit 1; }
+          tail -n 20 "$RUNNER_TEMP/dashboard.log"
+      - name: Pack them, each in the folder it is deployed from
+        run: |
+          mkdir -p dist
+          mv web/site/dist dist/site
+          mv web/dashboard/out dist/dashboard
+          tar -C dist -czf web.tgz site dashboard
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web
+          path: web.tgz
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error

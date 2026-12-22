@@ -72,7 +72,9 @@ pub mod grantee;
 pub mod host_tls;
 pub mod hostname;
 pub mod hygiene;
+pub mod hygiene_apt;
 pub mod hygiene_parse;
+pub mod hygiene_sshd;
 pub mod idempotency;
 pub mod ids;
 pub mod image_config;
@@ -91,6 +93,7 @@ pub mod negotiation;
 pub mod network;
 pub mod never_served;
 pub mod oauth;
+pub mod one_line;
 pub mod output_conditions;
 pub mod output_within;
 pub mod placement;
@@ -108,6 +111,7 @@ pub mod related_projects;
 pub mod remote_images;
 pub mod replicas;
 pub mod reputation;
+mod request_host;
 pub mod revision;
 pub mod rollout;
 pub mod route_env;
@@ -137,6 +141,10 @@ pub mod vercel_env;
 pub mod vercel_routes;
 pub mod version_range;
 pub mod wake;
+pub mod webhook_events;
+pub mod webhook_sign;
+pub mod webhook_url;
+pub mod webhooks;
 
 #[cfg(test)]
 mod lifecycle_conformance;
@@ -249,19 +257,21 @@ pub use github::{GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError};
-pub use host_tls::HostTls;
+pub use host_tls::{HostTls, SaidTls, ServerTls, TlsTrouble, TlsWhy};
 pub use hostname::{
     AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host,
 };
 pub use hygiene::{
-    CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneStanding, ServerHygiene,
+    CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneCheck, HygieneStanding, ServerHygiene,
     TLS_ATTENTION_DAYS, UnattendedStanding,
 };
+pub use hygiene_apt::{apt_reads, apt_upgrades_itself};
 pub use hygiene_parse::{
-    apt_check, cert_days_left, nft_has_table, reboot_required, sshd_password_auth, ufw_active,
-    unattended_periodic, unattended_standing, updates_available,
+    HostFile, apt_check, cert_days_left, nft_has_table, reboot_required, ufw_active, unattended_standing,
+    updates_available,
 };
-pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
+pub use hygiene_sshd::sshd_takes_passwords;
+pub use idempotency::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{
     BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId, TeamId,
     UploadId,
@@ -287,6 +297,7 @@ pub use names::{
     project_scope,
 };
 pub use never_served::never_served;
+pub use one_line::{Cut, OneLine, SaidReason, SaidVersion, cut_to};
 pub use output_conditions::{ConditionField, ConditionValue, OutputCondition, Seen};
 pub use output_within::OutputWithin;
 pub use placement::{
@@ -317,6 +328,7 @@ pub use replicas::{
     Answers, Learnt, MIN_ANSWERED, MOST_REPLICAS, ReplicaDecision, SCALE_IN_AFTER, SLOWER_FLOOR,
     TARGET_IN_FLIGHT, fewer_would_do, replicas_for,
 };
+pub use request_host::RequestHost;
 pub use revision::{BuildEnd, Revision, StatusChangeRefused};
 pub use rollout::{Health, Instruction, Rollout, RolloutError, Stage, TAKE_WITHIN_SECONDS, Taken, cohort};
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};
@@ -324,8 +336,8 @@ pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
 pub use run::{InvalidCommand, LONGEST_COMMAND, RUN_ATTEMPTS, RunCommand, RunEnd, RunState};
 pub use run_timeline::{
-    ProgressEvent, RetryBranch, RunKind, RunTimeline, StepState, TimelineStep, deploy_timeline,
-    elapsed_words, parse_progress_line, provision_timeline, timeline_of,
+    MAX_PROGRESS_LINE, ProgressEvent, RetryBranch, RunKind, RunTimeline, StepState, TimelineStep,
+    deploy_timeline, elapsed_words, parse_progress_line, provision_timeline, timeline_of,
 };
 pub use running::{RUNNING_LIST_LIMIT, Running, Site, Worker};
 pub use server::{
@@ -360,3 +372,16 @@ pub use vercel_env::{DeployUrls, VercelEnv, env_prefix, prefixed, previous_commi
 pub use vercel_routes::{HighRedirect, HighRewrite, RefusedSource, Transformed, transformed};
 pub use version_range::{Range, RangeError, Version};
 pub use wake::{AppMode, IllegalModeChange, ModeEvent, next_mode, should_freeze};
+pub use webhook_events::{
+    MOST_WEBHOOKS, WEBHOOK_DELIVERIES_KEPT, WEBHOOK_GIVE_UP_AFTER, WEBHOOK_LEASE, WEBHOOK_POST_WITHIN,
+    WebhookEventType, webhook_retry_after,
+};
+pub use webhook_sign::{
+    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, msg_id_fits, signed_content,
+    v1_signature_header,
+};
+pub use webhook_url::{WebhookUrl, WebhookUrlError};
+pub use webhooks::{
+    WebhookDelivery, WebhookDeliveryEnd, WebhookDeliveryStatus, WebhookEndpoint, WebhookEndpointId,
+    event_payload,
+};

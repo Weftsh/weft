@@ -32,6 +32,7 @@ mod edge;
 mod equip;
 mod folder;
 mod held;
+mod host_files;
 mod hosts;
 mod hygiene;
 mod hygiene_collect;

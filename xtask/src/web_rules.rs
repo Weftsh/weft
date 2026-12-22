@@ -1,12 +1,14 @@
 //! The dashboard's own rules (decision 0042), checked without compiling: its pages use `web/ui`'s controls, never
 //! raw ones (so every control has the UI SDK's focus, keyboard and agent behaviour), and reach the API only
 //! through `web/sdk` (so they can call nothing the contract, and so the CLI and MCP, lack). The UI SDK itself is
-//! imported by `web/ui` alone, so it is one version behind one look.
+//! imported by `web/ui` alone, so it is one version behind one look. And the address a page was opened at is read in
+//! one place, which returns what it knows or nothing: a link is written by whoever sends it, and one drew its own
+//! words as Weft's notice.
 
 use std::path::Path;
 
 /// What a dashboard page may not contain, and what to use instead.
-const DASHBOARD_FORBIDDEN: [(&str, &str); 8] = [
+const DASHBOARD_FORBIDDEN: [(&str, &str); 9] = [
     ("<button", "use `Button` from @weft/ui"),
     ("<input", "use `TextField` (or another control) from @weft/ui"),
     ("<select", "use a control from @weft/ui"),
@@ -14,8 +16,21 @@ const DASHBOARD_FORBIDDEN: [(&str, &str); 8] = [
     ("<dialog", "use `Confirm` from @weft/ui"),
     ("fetch(", "call the API with `call` from @weft/sdk"),
     ("/v1/", "call the API with `call` from @weft/sdk (sign-in and sign-out paths are in it too)"),
+    (
+        "decodeURIComponent(",
+        "read it with `decoded` from @weft/sdk: the browser's own throws on what is no encoding, and takes the page \
+         with it",
+    ),
     ("@ui-sdk/", "import controls from @weft/ui, which alone wraps the UI SDK"),
 ];
+
+/// How a page would read its own address, or a link's.
+const READS_THE_ADDRESS: [&str; 5] =
+    ["useSearchParams", "URLSearchParams(", ".searchParams", "location.search", "location.hash"];
+
+/// Where it is read and checked, and where links are written.
+const ADDRESS_HOMES: [&str; 3] =
+    ["web/dashboard/src/asked.ts", "web/dashboard/src/use-asked.ts", "web/dashboard/src/links.ts"];
 
 const PAGES: [&str; 2] = ["web/dashboard/app/", "web/dashboard/src/"];
 
@@ -31,9 +46,17 @@ pub(crate) fn violations(root: &Path, files: &[String]) -> Vec<String> {
         for (number, line) in text.lines().enumerate() {
             let code = without_comment(line);
             // Outside the dashboard's pages, only the UI SDK's import is refused (the last rule).
-            let rules = if page { &DASHBOARD_FORBIDDEN[..] } else { &DASHBOARD_FORBIDDEN[7..] };
+            let rules = if page { &DASHBOARD_FORBIDDEN[..] } else { &DASHBOARD_FORBIDDEN[8..] };
             for (needle, instead) in rules.iter().filter(|(needle, _)| appears(code, needle)) {
                 found.push(format!("{file}:{}: `{needle}`: {instead} (decision 0042)", number + 1));
+            }
+            let reads_it = page && !file.ends_with(".test.ts") && !ADDRESS_HOMES.contains(&file.as_str());
+            for needle in READS_THE_ADDRESS.iter().filter(|needle| reads_it && appears(code, needle)) {
+                found.push(format!(
+                    "{file}:{}: `{needle}`: a link's words are its sender's; read the address with `useAsked` \
+                     (web/dashboard/src/asked.ts), which returns a value it has checked (decision 0042)",
+                    number + 1
+                ));
             }
         }
     }
@@ -106,6 +129,40 @@ mod tests {
         ]);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].starts_with("web/dashboard/src/e.ts:1: `fetch(`"), "{found:?}");
+    }
+
+    #[test]
+    fn reads_the_address_in_one_place_which_checks_it() {
+        // As the projects page once read `?deleted=<any text>`, which it drew as Weft's own notice.
+        let read = "  const query = new URLSearchParams(window.location.search);\n";
+        let hook = "  const said = useSearchParams().get(\"said\");\n";
+        let link = "  const said = new URL(link.href).searchParams.get(\"said\");\n";
+        let found = scan(&[
+            ("web/dashboard/src/projects-page.tsx", read),
+            ("web/dashboard/src/team-page.tsx", hook),
+            ("web/dashboard/src/preload.ts", link),
+            ("web/dashboard/src/asked.ts", &format!("{read}{link}")),
+            ("web/dashboard/src/use-asked.ts", hook),
+            ("web/dashboard/src/links.ts", "  const query = new URLSearchParams({ name });\n"),
+            ("web/dashboard/src/asked.test.ts", "  askedOf(new URLSearchParams(\"tab=logs\"));\n"),
+            ("web/dashboard/src/f.ts", "const to = url.pathname + url.search;\n"),
+        ]);
+        let at = |file: &str| found.iter().filter(|f| f.starts_with(file)).count();
+        assert_eq!(at("web/dashboard/src/projects-page.tsx:1:"), 2, "{found:?}");
+        assert_eq!(at("web/dashboard/src/team-page.tsx:1:"), 1, "{found:?}");
+        assert_eq!(at("web/dashboard/src/preload.ts:1:"), 1, "{found:?}");
+        assert_eq!(found.len(), 4, "{found:?}");
+    }
+
+    #[test]
+    fn refuses_decoding_that_throws_as_the_activity_page_did() {
+        let found = scan(&[
+            ("web/dashboard/src/f.ts", "if (placeholder) found[placeholder] = decodeURIComponent(value);\n"),
+            ("web/dashboard/src/g.ts", "if (placeholder) found[placeholder] = decoded(value);\n"),
+            ("web/sdk/src/decoded.ts", "return decodeURIComponent(text);\n"),
+        ]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("web/dashboard/src/f.ts:1: `decodeURIComponent(`"), "{found:?}");
     }
 
     #[test]

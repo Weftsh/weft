@@ -2,12 +2,13 @@
 //! offered in `fra1` and priced in each provider's own shape; `large` is offered elsewhere only, and DigitalOcean's
 //! `withdrawn` is listed with its regions but made nowhere.
 
+use axum::extract::Query;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
-use super::allowed;
+use super::{allowed, pages};
 
 fn answer(headers: &HeaderMap, body: Value) -> (StatusCode, Json<Value>) {
     if allowed(headers) {
@@ -21,15 +22,13 @@ fn answer(headers: &HeaderMap, body: Value) -> (StatusCode, Json<Value>) {
 pub(super) fn digitalocean() -> Router {
     Router::new().route(
         "/v2/sizes",
-        get(|headers: HeaderMap| async move {
-            answer(
-                &headers,
-                json!({"sizes": [
-                    {"slug": "large", "price_monthly": 96.0, "regions": ["nyc1"], "available": true},
-                    {"slug": "small", "price_monthly": 24.0, "regions": ["nyc1", "fra1"], "available": true},
-                    {"slug": "withdrawn", "price_monthly": 12.0, "regions": ["nyc1"], "available": false},
-                ]}),
-            )
+        get(|headers: HeaderMap, Query(asked): Query<pages::Asked>| async move {
+            let sizes = json!([
+                {"slug": "large", "price_monthly": 96.0, "regions": ["nyc1"], "available": true},
+                {"slug": "small", "price_monthly": 24.0, "regions": ["nyc1", "fra1"], "available": true},
+                {"slug": "withdrawn", "price_monthly": 12.0, "regions": ["nyc1"], "available": false},
+            ]);
+            answer(&headers, pages::digitalocean("sizes", &sizes, 1, &asked))
         }),
     )
 }
@@ -57,11 +56,12 @@ pub(super) fn hetzner() -> Router {
 pub(super) fn vultr() -> Router {
     Router::new().route(
         "/v2/plans",
-        get(|headers: HeaderMap| async move {
-            answer(&headers, json!({"plans": [
-                {"id": "small", "vcpu_count": 2, "ram": 4096, "monthly_cost": 20, "locations": ["ewr", "fra1"]},
+        get(|headers: HeaderMap, Query(asked): Query<pages::Asked>| async move {
+            let plans = json!([
                 {"id": "large", "vcpu_count": 8, "ram": 16384, "monthly_cost": 80, "locations": ["ewr"]},
-            ], "meta": {"total": 2}}))
+                {"id": "small", "vcpu_count": 2, "ram": 4096, "monthly_cost": 20, "locations": ["ewr", "fra1"]},
+            ]);
+            answer(&headers, pages::vultr("plans", &plans, 1, &asked))
         }),
     )
 }

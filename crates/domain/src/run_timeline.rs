@@ -91,7 +91,12 @@ impl RunKind {
     }
 }
 
-/// Parse a build/agent log line into a `ProgressEvent` if it is a `weft:progress` marker.
+/// The longest `weft:progress` line read, in bytes: the agent writes about a hundred, and a build's own commands
+/// print into the same log.
+pub const MAX_PROGRESS_LINE: usize = 512;
+
+/// Parse a build/agent log line into a `ProgressEvent` if it is a `weft:progress` marker no longer than
+/// [`MAX_PROGRESS_LINE`].
 ///
 /// Format examples:
 /// - `weft:progress step=clone`
@@ -99,6 +104,9 @@ impl RunKind {
 /// - `weft:progress step=health sub=Waiting on /healthz retry=2 reason=connection refused`
 /// - `weft:progress step=health done`
 pub fn parse_progress_line(text: &str, at: Timestamp) -> Option<ProgressEvent> {
+    if text.len() > MAX_PROGRESS_LINE {
+        return None;
+    }
     let rest = text.trim().strip_prefix("weft:progress")?.trim_start();
     if rest.is_empty() {
         return None;
@@ -108,7 +116,7 @@ pub fn parse_progress_line(text: &str, at: Timestamp) -> Option<ProgressEvent> {
     let mut reason = None;
     let mut retry = None;
     let mut done = false;
-    for (key, value) in fields(rest) {
+    for (key, value) in fields(rest, &|i| rest.as_bytes().get(i).copied()) {
         match key {
             "step" if !value.is_empty() => step = Some(value.to_owned()),
             "sub" if !value.is_empty() => sub_status = Some(value.to_owned()),
@@ -205,64 +213,63 @@ pub fn elapsed_words(started_at: Timestamp, end: Timestamp) -> String {
 }
 
 /// Split `weft:progress` fields: `key=value` pairs (values may hold spaces until the next `key=`), or a bare
-/// flag such as `done`.
-fn fields(rest: &str) -> Vec<(&str, &str)> {
+/// flag such as `done`. Every byte is read through `at`, and a few times at most however the text is made: a test
+/// counts them, as the dashboard's copy (`web/dashboard/src/run-timeline.ts`) is held to.
+fn fields<'a>(rest: &'a str, at: &impl Fn(usize) -> Option<u8>) -> Vec<(&'a str, &'a str)> {
     let mut out = Vec::new();
-    let bytes = rest.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        i = skip_spaces(bytes, i);
-        if i >= bytes.len() {
-            break;
-        }
+    let mut i = skip_spaces(at, 0);
+    while i < rest.len() {
         let key_start = i;
-        while matches!(bytes.get(i), Some(b) if *b != b'=' && !b.is_ascii_whitespace()) {
+        while at(i).is_some_and(|b| b != b'=' && !b.is_ascii_whitespace()) {
             i += 1;
         }
         let Some(key) = rest.get(key_start..i) else {
             break;
         };
-        if bytes.get(i) == Some(&b'=') {
+        if at(i) == Some(b'=') {
             i += 1;
             let value_start = i;
-            while i < bytes.len() {
-                if bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
-                    let after = skip_spaces(bytes, i + 1);
-                    if next_field(bytes, after) {
-                        break;
-                    }
+            while let Some(byte) = at(i) {
+                if !byte.is_ascii_whitespace() {
+                    i += 1;
+                    continue;
                 }
-                i += 1;
+                let after = skip_spaces(at, i + 1);
+                if next_field(at, after) {
+                    break;
+                }
+                // Past the whole run of spaces: read again from each one of it, a line of spaces took n² reads.
+                i = after;
             }
             out.push((key, rest.get(value_start..i).unwrap_or("").trim_end()));
         } else {
             out.push((key, ""));
         }
+        i = skip_spaces(at, i);
     }
     out
 }
 
-fn skip_spaces(bytes: &[u8], mut i: usize) -> usize {
-    while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+fn skip_spaces(at: &impl Fn(usize) -> Option<u8>, mut i: usize) -> usize {
+    while at(i).is_some_and(|b| b.is_ascii_whitespace()) {
         i += 1;
     }
     i
 }
 
 /// True when `start` begins another field: `key=…`, or a bare flag (`done`).
-fn next_field(bytes: &[u8], start: usize) -> bool {
-    let mut i = start;
-    if !bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
+fn next_field(at: &impl Fn(usize) -> Option<u8>, start: usize) -> bool {
+    if !at(start).is_some_and(|b| b.is_ascii_alphabetic()) {
         return false;
     }
-    let key_start = i;
-    while matches!(bytes.get(i), Some(b) if b.is_ascii_alphanumeric() || *b == b'_') {
+    let mut i = start;
+    let mut done = b"done".iter();
+    let mut is_done = true;
+    while let Some(byte) = at(i).filter(|b| b.is_ascii_alphanumeric() || *b == b'_') {
+        is_done &= done.next() == Some(&byte);
         i += 1;
     }
-    if bytes.get(i) == Some(&b'=') {
-        return true;
-    }
-    bytes.get(key_start..i) == Some(b"done")
+    at(i) == Some(b'=') || (is_done && done.next().is_none())
 }
 
 #[cfg(test)]

@@ -125,24 +125,31 @@ impl Agent {
         }
     }
 
-    /// Restarts what crashed and scales replicas to the router's load, by the last routing table; and sends the apps'
-    /// new log lines. A job under way holds none of it up: only the revision it builds is left alone (`building`).
+    /// Restarts what crashed and scales replicas to the router's load, by the last routing table; sends the server's
+    /// hygiene when no job was in the way; and sends the apps' new log lines. A job under way leaves only the revision
+    /// it builds alone (`building`).
     pub(crate) fn keep_house(&self) {
         for problem in self.apps.keep_routed(false) {
             eprintln!("{problem}");
         }
-        let free = match self.working.try_lock() {
-            Ok(guard) => Some(guard),
-            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
-            Err(TryLockError::WouldBlock) => None,
-        };
-        if let Some(_free) = free {
-            self.prune_images_if_due();
-            // Server Hygiene & Patch Status: only when no job holds `working`, and never from sync — probes
-            // can take seconds and must not delay a deploy going live (decision 0212).
+        // Server Hygiene & Patch Status goes off the path of a deploy going live, never from sync (decision 0212); and
+        // with `working` let go: the control plane may be slow to answer, and a job claimed meanwhile waits for it.
+        if self.tidy() {
             self.ship_hygiene();
         }
         self.ship_logs();
+    }
+
+    /// Prunes the images nothing uses, unless a job is being worked on, which may be using one: whether none was. Calls
+    /// nobody, as a claim waits for it.
+    fn tidy(&self) -> bool {
+        let _free = match self.working.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return false,
+        };
+        self.prune_images_if_due();
+        true
     }
 }
 

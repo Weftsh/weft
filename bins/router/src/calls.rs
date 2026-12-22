@@ -11,7 +11,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::extract::Request;
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use weft_contracts::{
     CallerClaims, Calls, HostRoute, InternalApp, RouteEnvironment, RoutingTable, Upstreams,
@@ -21,6 +21,7 @@ use weft_domain::{ProjectId, ProjectSlug, TeamId};
 
 use crate::access::{At, Seen};
 use crate::crossing::Hopped;
+use crate::entry;
 use crate::firewall::Visitor;
 use crate::load::Matched;
 use crate::meter::ForApp;
@@ -44,16 +45,8 @@ pub(crate) struct Caller {
 #[derive(Debug, Clone)]
 pub(crate) struct Internal {
     pub(crate) label: String,
-    header: Option<HeaderValue>,
-}
-
-impl Internal {
-    /// Puts on the caller header the server signed, once whatever the caller sent is gone.
-    pub(crate) fn tell(self, headers: &mut HeaderMap) {
-        if let Some(value) = self.header {
-            headers.insert(weft_contracts::CALLER_HEADER, value);
-        }
-    }
+    /// The caller header the server signed; none while it cannot sign one.
+    pub(crate) header: Option<HeaderValue>,
 }
 
 /// Where a call goes: the deployment that called, which side of the target it reaches, and the host it is served at.
@@ -69,8 +62,8 @@ pub(crate) type Refusal = (StatusCode, String);
 
 /// The answer to a call `caller` made, whatever it asked for.
 pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut request: Request) -> Response {
-    let asked = request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
-    let Some(target) = internal_target(asked) else {
+    let asked = entry::asked_host(request.headers()).map(|host| host.name().to_owned()).unwrap_or_default();
+    let Some(target) = internal_target(&asked) else {
         let why = format!("An app calls another as http://<project>.internal; {asked} is not such a name.");
         return text(StatusCode::NOT_FOUND, &why);
     };
