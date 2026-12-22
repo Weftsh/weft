@@ -59,7 +59,7 @@ export function EdgeAddress({ clouds }: { clouds: readonly Cloud[] }) {
             verb="Turn off"
             subject={edge.address}
             title="Turn edge mode off?"
-            consequence={`Every app answers at its own server's address again, and Weft's names point there. ${edge.address} is given back two minutes later, for another customer to have: a custom domain whose A record holds it stops reaching your apps until the record is changed.`}
+            consequence={`Every app answers at its own server's address again, and Weft's names point there. ${edge.address} is given back two minutes after the last of them has left it, for another customer to have: a custom domain whose A record holds it stops reaching your apps until the record is changed.`}
             action={turnOff}
           />
         ) : edge === undefined ? (

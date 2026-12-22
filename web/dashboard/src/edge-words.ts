@@ -44,7 +44,7 @@ export function standing(edge: Edge | undefined): string {
 
 /** What turning it on says beside where every app now answers: what is left for the person to do. */
 export function turnedOn(edge: Edge): string {
-  return `Weft's names point at \`${edge.address}\` now: point each custom domain's A record there too.`;
+  return `The names Weft publishes move to \`${edge.address}\` within a minute or two: point each custom domain's A record there too.`;
 }
 
 /** What turning it off leaves for the person to do: each custom domain whose A record may still be the address, which

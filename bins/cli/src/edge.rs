@@ -35,8 +35,8 @@ pub(crate) fn json(done: &EdgeDone) -> serde_json::Result<String> {
 pub(crate) fn text(done: &EdgeDone) -> String {
     match done {
         EdgeDone::On(view) => format!(
-            "Edge mode is on: every app answers at {}, {}.\nWeft's names point there now; point each custom \
-             domain's A record at {} too.",
+            "Edge mode is on: every app answers at {}, {}.\nThe names Weft publishes move there within a minute or \
+             two; point each custom domain's A record at {} too.",
             view.address,
             held(view),
             view.address
@@ -131,6 +131,13 @@ mod tests {
             "Edge mode is on: every app answers at 95.217.0.50, held by srv_1, with srv_2 standing by (HA standby \
              active)."
         ));
+        assert!(
+            on.ends_with(
+                "\nThe names Weft publishes move there within a minute or two; point each custom domain's A record at \
+                 95.217.0.50 too."
+            ),
+            "asked for, and not done as this is said: {on}"
+        );
         let single_on = text(&EdgeDone::On(view(Some("srv_1"), None, None)));
         assert!(single_on.starts_with(
             "Edge mode is on: every app answers at 95.217.0.50, held by srv_1, with nothing standing by \

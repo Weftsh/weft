@@ -29,7 +29,7 @@ test("says where every app answers and clearly distinguishes HA standby vs singl
   });
   assert.equal(
     turnedOn(edge),
-    "Weft's names point at `95.217.0.53` now: point each custom domain's A record there too.",
+    "The names Weft publishes move to `95.217.0.53` within a minute or two: point each custom domain's A record there too.",
   );
 });
 
