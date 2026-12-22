@@ -36,7 +36,10 @@ planes at once. Against the code as it was, it found three faults:
 - **Every autoscaler pass settles reservations it has waited 10 minutes on**, by listing the provider's machines
   by tag and name. A machine that is there becomes the server it is. A reservation with no machine is freed. A
   tagged machine with no reservation is left alone: another Weft may share the account, and its servers are not
-  ours to remove.
+  ours to remove. Changed 21 December 2026: the list is every page of it, or the pass is an error. Hetzner answers
+  fifty servers at most at a time, and a machine on a later page was freed as never made, then billed for nobody. A
+  reservation is freed only when two lists in a row lack its machine (one read as another machine is removed can miss
+  a machine between two pages), and never while its agent calls in.
 - **A server whose agent has not called in 15 minutes after creation is given up on** with a tombstone
   (`ServerStore::bury`): a retired record, written only if no record exists. An agent that calls in first keeps
   its server. One that calls in after finds itself retired, and nothing is placed on it. The next pass destroys

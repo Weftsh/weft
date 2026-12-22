@@ -72,6 +72,7 @@ export function EdgeAddress({ clouds }: { clouds: readonly Cloud[] }) {
                 size="sm"
                 disabled={turning}
                 onClick={() => turnOn(cloud.provider)}
+                data-agent-confirm="Every app answers at one address the account holds, and Weft's names point there."
               >
                 Turn on in {providerName(cloud.provider)}
               </Button>

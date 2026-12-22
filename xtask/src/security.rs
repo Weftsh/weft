@@ -3,11 +3,13 @@
 
 use std::path::Path;
 
+mod browser_tells;
 mod public_hosts;
 mod reader_copy;
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
-    let mut problems = public_hosts::shape(root);
+    let mut problems = browser_tells::shape(root, files);
+    problems.extend(public_hosts::shape(root));
     problems.extend(reader_copy::shape(root, files));
     problems
 }

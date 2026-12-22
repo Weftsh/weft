@@ -13,6 +13,9 @@ use weft_testkit::compute_provider::Account;
 
 use super::*;
 
+#[path = "tests_pages.rs"]
+mod pages;
+
 #[path = "tests_prices.rs"]
 mod prices;
 

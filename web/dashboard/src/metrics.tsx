@@ -13,7 +13,7 @@ import { useEffect } from "react";
 import { asMinutes } from "./full-metrics.ts";
 import { metricsHref } from "./links.ts";
 import { Charts } from "./metrics-chart.tsx";
-import { metricsRead, type Period, periodOf, PERIODS } from "./metrics-periods.ts";
+import { metricsRead, type Period, PERIODS } from "./metrics-periods.ts";
 import { MissingServers, RoutesAndSlowest } from "./metrics-routes.tsx";
 import { Table } from "./metrics-table.tsx";
 import { bars, count, cpu, latency, share, size, totals } from "./metrics-words.ts";
@@ -100,8 +100,8 @@ function Nothing({ text }: { text: string }) {
 }
 
 /** A period the control plane keeps: its minutes, and below them what the servers kept of the same period. */
-function Counted({ project, hours, period }: { project: Project; hours: string | null; period: Period }) {
-  const read = useOperation("metrics.get", metricsRead(project.name, hours));
+function Counted({ project, period }: { project: Project; period: Period }) {
+  const read = useOperation("metrics.get", metricsRead(project.name, period));
   const servers = useFullMetrics(project.name, period.hours * 60);
   const { reload } = read;
   useEffect(() => {
@@ -164,8 +164,7 @@ function Kept({ project, period }: { project: Project; period: Period }) {
   );
 }
 
-export function Metrics({ project, hours }: { project: Project; hours: string | null }) {
-  const period = periodOf(hours);
+export function Metrics({ project, period }: { project: Project; period: Period }) {
   return (
     <section aria-labelledby="metrics-heading" className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -177,7 +176,7 @@ export function Metrics({ project, hours }: { project: Project; hours: string | 
       {period.fromServers ? (
         <Kept key={period.hours} project={project} period={period} />
       ) : (
-        <Counted project={project} hours={hours} period={period} />
+        <Counted project={project} period={period} />
       )}
     </section>
   );

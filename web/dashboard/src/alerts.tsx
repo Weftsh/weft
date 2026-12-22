@@ -58,7 +58,13 @@ function AddAddress({ onAdded }: { onAdded: () => void }) {
         />
         {/* Level with the input: its label is 20px tall, then a 6px gap. */}
         <div className="sm:pt-[26px]">
-          <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={pending}
+            focusableWhenDisabled
+            data-agent-confirm="Whoever reads mail there can have the team's alerts sent to them."
+          >
             {pending ? "Mailing…" : "Mail a link"}
           </Button>
         </div>

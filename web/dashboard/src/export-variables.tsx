@@ -23,7 +23,9 @@ function CopyField({ label, text, what }: { label: string; text: string; what: s
   return (
     <div className="grid gap-1">
       <p className="text-sm font-medium">{label}</p>
+      {/* The key, and the command that holds it: not for a browser agent to read. */}
       <pre
+        data-agent-hidden
         tabIndex={0}
         className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted px-3 py-2 font-mono text-xs text-foreground"
       >
@@ -96,7 +98,13 @@ export function ExportEncryptedEnv({ project }: { project: Project }) {
             </div>
           ) : null}
           <div>
-            <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={pending}
+              focusableWhenDisabled
+              data-agent-confirm={`Emails ${project.name}'s variables, encrypted, and shows the key that opens them.`}
+            >
               {pending ? "Exporting…" : "Email encrypted .env"}
             </Button>
           </div>
