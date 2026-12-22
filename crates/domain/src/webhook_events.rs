@@ -17,6 +17,10 @@ pub const WEBHOOK_POST_WITHIN: core::time::Duration = core::time::Duration::from
 /// Recent deliveries kept per endpoint for inspection (oldest past this are pruned).
 pub const WEBHOOK_DELIVERIES_KEPT: usize = 100;
 
+/// The most deliveries that wait for one endpoint, being sent or to be sent again: what a team with a receiver down for
+/// a day has waiting many times over, and a bound on what one team keeps here and has every pass look through.
+pub const MOST_WEBHOOK_DELIVERIES_WAITING: usize = 1_000;
+
 /// The longest wait between two tries of a delivery.
 const LONGEST_WAIT_MINUTES: u64 = 60;
 
@@ -55,6 +59,13 @@ impl WebhookEventType {
     pub fn parse(text: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|event| event.as_str() == text)
     }
+
+    /// The message that says this event happened to `about` (a deployment, a server and when): one name for it however
+    /// often it is told, so an endpoint is queued it once, and a receiver that is sent it twice can tell.
+    pub fn message_id(self, about: &str) -> String {
+        let plain = |c: char| if c.is_ascii_alphanumeric() { c } else { '_' };
+        format!("msg_{}_{}", self.as_str(), about).chars().map(plain).collect()
+    }
 }
 
 impl fmt::Display for WebhookEventType {
@@ -79,6 +90,14 @@ mod tests {
             assert_eq!(WebhookEventType::parse(event.as_str()), Some(event));
         }
         assert_eq!(WebhookEventType::parse("deploy.other"), None);
+    }
+
+    #[test]
+    fn a_message_is_named_for_what_happened_and_to_what() {
+        let ready = WebhookEventType::DeploySucceeded.message_id("rev_1a2b");
+        assert_eq!(ready, "msg_deploy_succeeded_rev_1a2b");
+        assert!(crate::msg_id_fits(&WebhookEventType::ServerHygieneAlert.message_id("srv_a-1.b")));
+        assert_ne!(ready, WebhookEventType::DeployFailed.message_id("rev_1a2b"));
     }
 
     #[test]

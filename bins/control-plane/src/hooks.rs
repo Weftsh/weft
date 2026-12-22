@@ -14,13 +14,16 @@ use std::time::Duration;
 use weft_adapter_crypto::StandardWebhooks;
 use weft_adapter_fetch::HttpWebhooks;
 use weft_application::{DeliveryPass, Webhooks, WebhooksError};
-use weft_domain::{ProjectId, Revision, RevisionStatus, ServerId, TeamId, WebhookEventType};
+use weft_domain::{ProjectId, Revision, RevisionStatus, ServerId, TeamId, Timestamp, WebhookEventType};
 use weft_ports::{Clock, Ids, Sealer, WebhookPostError, WebhookPoster, WebhookSigner};
 
 use crate::state::{AppState, Stores};
 
 /// How often the outbox is looked at: a delivery is attempted within half a minute of being due.
 pub const EVERY: Duration = Duration::from_secs(30);
+
+/// How many passes one look makes at most, while each is full: what is due goes out at once, and a look still ends.
+const MOST_PASSES: usize = 10;
 
 /// The poster, behind one object-safe trait. [`WebhookPoster`] is not object-safe.
 pub trait PostWebhook: Send + Sync {
@@ -96,9 +99,17 @@ impl PostWebhook for PosterDown {
     }
 }
 
-/// One pass over the outbox.
+/// Sends what is due, a pass after another while each is full.
 pub async fn send<S: Stores>(state: &AppState<S>) -> Result<DeliveryPass, WebhooksError> {
-    state.hooks().deliver().await
+    let mut sent = DeliveryPass::default();
+    for _ in 0..MOST_PASSES {
+        let pass = state.hooks().deliver().await?;
+        sent = sent.and(&pass);
+        if !pass.is_full() {
+            break;
+        }
+    }
+    Ok(sent)
 }
 
 /// Sends due deliveries every `EVERY` until the process stops.
@@ -116,22 +127,30 @@ pub async fn run<S: Stores>(state: AppState<S>) {
     }
 }
 
-/// Queues `event` for the team's endpoints that subscribe to it. A failure is logged and does not fail the caller.
+/// Queues `event`, which happened to `about`, for the team's endpoints that subscribe to it. A failure is logged and does
+/// not fail the caller.
 pub(crate) async fn note<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     event: WebhookEventType,
+    about: &str,
     data_json: &str,
 ) {
-    if let Err(error) = state.hooks().emit(team, event, data_json).await {
+    if let Err(error) = state.hooks().emit(team, event, about, data_json).await {
         eprintln!("webhooks: {event}: {error}");
     }
 }
 
-/// `server.offline` for `server`.
-pub(crate) async fn server_went_offline<S: Stores>(state: &AppState<S>, team: &TeamId, server: &ServerId) {
+/// `server.offline` for `server`, told `at`.
+pub(crate) async fn server_went_offline<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &ServerId,
+    at: Timestamp,
+) {
     let data = serde_json::json!({ "server": server.as_str() }).to_string();
-    note(state, team, WebhookEventType::ServerOffline, &data).await;
+    let about = format!("{server}_{}", at.as_millis());
+    note(state, team, WebhookEventType::ServerOffline, &about, &data).await;
 }
 
 /// `deploy.started` for a deploy just handed to a server.
@@ -147,6 +166,7 @@ pub(crate) async fn deploy_started<S: Stores>(
         state,
         team,
         WebhookEventType::DeployStarted,
+        deployment,
         &deploy_data(project, deployment, branch, environment),
     )
     .await;
@@ -170,7 +190,7 @@ pub(crate) async fn deploy_reported<S: Stores>(
     };
     let name = project_name(state, team, &revision.project).await;
     let data = deploy_data(&name, revision.id.as_str(), &revision.branch, revision.environment.as_str());
-    note(state, team, event, &data).await;
+    note(state, team, event, revision.id.as_str(), &data).await;
 }
 
 async fn project_name<S: Stores>(state: &AppState<S>, team: &TeamId, project: &ProjectId) -> String {
@@ -207,7 +227,7 @@ fn said(pass: &DeliveryPass) -> Option<String> {
         parts.push(format!("{gave_up} given up"));
     }
     if *let_go > 0 {
-        parts.push(format!("{let_go} let go of as their lease ran short"));
+        parts.push(format!("{let_go} let go of, their end not kept"));
     }
     (!parts.is_empty()).then(|| parts.join("; "))
 }

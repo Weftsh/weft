@@ -46,3 +46,6 @@ weft_testkit::sealed_values_contract!(BucketSecrets; async fresh(), run);
 weft_testkit::sealed_values_contract!(Answers; async fresh(), run);
 weft_testkit::webhook_store_contract!(async fresh(), run);
 weft_testkit::sealed_values_contract!(WebhookSecrets; async fresh(), run);
+
+#[path = "tests_webhooks.rs"]
+mod webhooks;

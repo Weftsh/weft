@@ -31,7 +31,7 @@ impl From<WebhooksError> for Failure {
     fn from(error: WebhooksError) -> Self {
         let code = match &error {
             WebhooksError::Url(_) => ErrorCode::InvalidInput,
-            WebhooksError::TooMany => ErrorCode::Conflict,
+            WebhooksError::TooMany | WebhooksError::Full => ErrorCode::Conflict,
             WebhooksError::Missing(_) => ErrorCode::NotFound,
             WebhooksError::Id(_) | WebhooksError::Store(_) => ErrorCode::Unavailable,
         };
