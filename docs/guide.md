@@ -262,14 +262,14 @@ as every build is.
 ### Going back
 
 `weft deployments list shop` lists a project's deployments, production's marked. `weft rollback shop` puts production
-back on the deployment it served before, and `weft promote shop <id>` on any that is ready; the project's
-Deployments tab in the dashboard does both. Neither builds anything: production serves that deployment's build, with
-the variables it was built with. After a rollback, production stays put: builds of the production branch that finish
-wait, and none goes live until someone promotes a deployment, which lets the next ones go live by themselves again
-(decision 0040). A server that has no build of the deployment builds it again from the same commit (decision 0036), as
-production's server does with a preview that was built on another. A deployment from a folder has no commit, so only the
-server that built it runs it: where production runs on another, deploy the folder to production in place of promoting
-its preview, which would answer 503 there.
+back on the deployment it served before, and `weft promote shop <id>` on any that is ready; the project's Deployments
+tab in the dashboard does both. Neither builds anything: production serves that deployment's build, with the variables
+it was built with. After a rollback, production stays put: builds of the production branch that finish wait, and none
+goes live until someone promotes a deployment, which lets the next ones go live by themselves again (decision 0040). A
+server that has no build of the deployment builds it again from the same commit (decision 0036), as production's server
+does with a preview that was built on another. A deployment from a folder has no commit, so only the server it was first
+deployed on runs it: where production runs on another, deploy the folder to production in place of promoting its
+preview, which would answer 503 there.
 Both need a token that reaches production. What to do when something else goes wrong, Weft itself included, is in
 [self-hosting](self-hosting.md#when-something-goes-wrong).
 
