@@ -112,7 +112,8 @@ release, its servers' agents move to it in stages, as they claim work: the canar
 signature on its `SHA256SUMS` (`SHA256SUMS.sig`) checks against the key it was built with, keeps the release before
 it, and goes back to it by itself when the new one will not start three times or cannot reach the control plane. A
 server that goes back halts the rollout for its team, servers of several teams for everyone, and `weft agents halt`
-does the same at once: every server that took it goes back.
+does the same at once: every server that took it goes back. A halted release [can be started
+again](#a-release-of-weft-breaks-it).
 `weft agents rollout` says where it stands, and which servers cannot update themselves and must be installed again
 (both are the operator's, with `WEFT_TOKEN`; decision 0069). Your own builds are checked as they install, and
 update themselves, only when built (the control plane too) with `WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public
@@ -343,8 +344,11 @@ If only servers' agents misbehave on a new release, `weft agents rollout` (the o
 moving to and how each server that took it is doing, and `weft agents halt` stops it: no server takes it from then
 on, and each that did goes back to the release it ran before. A server whose agent will not start the new release
 three times, or cannot reach the control plane on it, goes back by itself and halts the rollout too, unless it was the
-control plane that was away: that server is offered the release again. A halted rollout stays halted until the control
-plane names another release, as it does once it is upgraded to one.
+control plane that was away: that server is offered the release again. A halted rollout stays halted, through
+restarts too, until the control plane names another release, as it does once it is upgraded to one. To start the same
+release again, once you know why it was halted, have the control plane name the release before (`WEFT_RELEASE_VERSION`,
+or the self-host script run with it), wait until a server has called in, and name this one again: it goes out afresh,
+the canary first.
 
 ### The control plane is down
 

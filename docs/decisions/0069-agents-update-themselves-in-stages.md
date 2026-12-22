@@ -57,7 +57,8 @@ what halts it all?
   that did go back. `weft agents rollout` (`agents.rollout`) says what the current rollout moves to, its stage, and
   each server that took it with how it went. Both are the operator's, with the control plane's own token
   (`Guard::Operator`), because a rollout spans every team's servers. A halted rollout stays halted; naming another
-  version starts a new one.
+  version starts a new one, and naming the halted one again after that starts it afresh (changed 22 December 2026,
+  below).
 - **More than one control plane** may hear agents at once. The rollout is kept in the store and changed only by
   compare-and-set, and a server is told to take the release only once the rollout records it as having taken it, so
   a halt or an unhealthy report written by another control plane is never lost to a stale advance.
@@ -106,11 +107,37 @@ it read both as a bad release, halted, and sent every server back from one that 
   that called at any time since the rollout started is one the stage waits for.
 
 What is left: a rollout that has not finished still halts on several teams' word, since that is what a release bad for
-everyone looks like, and stays halted until another release is named. `weft agents rollout` shows at once whose word it
-was (`held_back`, and each server's team). `specs/tla/AgentUpdateTeamsMC.tla` holds the rest: `OneTeamDecidesForItself` and
+everyone looks like, and what a server says of itself is all there is to go by. On a control plane others sign up to,
+two teams can so stop a release that is good, while few teams have taken it. Every server then stays on the release it
+ran before until the operator has read who said what (`weft agents rollout`: `held_back`, each server's team and its
+words) and starts the release again. `specs/tla/AgentUpdateTeamsMC.tla` holds the rest: `OneTeamDecidesForItself` and
 `FinishedStays`, with the rule before as its must-fail; `AgentUpdateAwayMC.tla` holds `AwayIsNobodysFault` the same way. A server
 that cannot fetch the release because its host is down still counts: it says why in words, and `weft agents rollout`
 shows them.
+
+## Changed 22 December 2026: a release that was halted can be started again
+
+A halted release could be moved on from and never tried again. The control plane kept the new release's rollout only when
+some server had to move to it, and after a halt every server is back on the release before, so naming that one left the
+halted rollout in the store, where naming the halted release again found it. The only way on was a release under another
+number, though the one that was halted may have been good.
+
+- **Naming a release puts its rollout in the store**, whoever has to move to it, in place of the one there. So the
+  operator names the release before (`WEFT_RELEASE_VERSION`, or the self-host script run with it), and once a server has
+  called in, names the halted one again: it starts from its canary, with nothing held against it. The same starts a
+  release again that a single team's server held back. `weft agents halt` and `weft agents rollout` say so when a
+  release is halted.
+- **Starting a control plane that names the halted release does not.** It starts again after a crash, a reboot or a
+  change of any other setting, and none of those is the operator's word that the halt is over.
+- **Of several control planes, the one that named its release last decides.** While one replaces another the two name
+  different releases for a moment. A control plane knows once its release has been in the store (`Listening.named`), so
+  another release found there was named after its own: it then hears claims, answers them and presses the kill switch
+  for that one, whatever it names itself. Before, each put its own back in turn, and one that still named the halted
+  release would now have started it again. A control plane started again names its release again.
+
+`specs/tla/AgentRelease.tla` models control planes naming releases in any order and at once, the kill switch pressed
+between any two steps: `NamedLastWins`, `NamedAgainStartsAfresh` and `HaltStands`, with the rule before and a control plane
+that does not give way as its must-fails.
 
 ## Consequences
 

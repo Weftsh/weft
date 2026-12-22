@@ -49,7 +49,9 @@ does the control plane keep?
 - **Kept a day**: rows older than 24 hours by the control plane's clock are deleted as new ones are written
   (`KEPT_METRIC_MINUTES`), with any dated more than five minutes ahead of it, which are not taken either.
   (Changed 21 December 2026: it was 24 hours before the project's newest minute, whose time a server says, so one
-  minute dated a year ahead deleted the project's and every true one that followed.)
+  minute dated a year ahead deleted the project's and every true one that followed.) An agent whose server's clock is
+  out dates each minute it sends by the control plane's, which it knows from each answer (decision 0181), moved by whole
+  minutes and by the same number until the clock is changed, so a minute sent again as it goes on is the same minute.
 
 ## Why
 

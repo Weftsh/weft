@@ -3,8 +3,8 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use weft_contracts::{
-    AgentHello, AgentMinute, AgentStorage, ApiError, Batch, Claimed, Deliveries, DeliveryClaim,
-    DeliveryReport, ErrorCode, LogBatch, MetricBatch, MissingBuild, Report, RoutingTable, SentLine, WentBack,
+    AgentHello, AgentStorage, ApiError, Batch, Claimed, Deliveries, DeliveryClaim, DeliveryReport, ErrorCode,
+    MissingBuild, Report, RoutingTable, WentBack,
 };
 use weft_domain::{SaidTls, ServerTls};
 
@@ -222,24 +222,6 @@ impl Client {
         Ok(())
     }
 
-    /// Sends log lines, at most a thousand a call (what the control plane takes at once).
-    pub(crate) fn logs(&self, lines: impl Iterator<Item = SentLine>) -> Result<(), ApiError> {
-        for lines in Batch::split(lines) {
-            let batch = LogBatch { server: self.server.as_str().into(), lines };
-            let _: serde_json::Value = self.post("/v1/agent/logs", &batch)?;
-        }
-        Ok(())
-    }
-
-    /// Sends each app's minutes, at most a thousand a call (what the control plane takes at once).
-    pub(crate) fn metrics(&self, minutes: &[AgentMinute]) -> Result<(), ApiError> {
-        for minutes in Batch::split(minutes.iter().cloned()) {
-            let batch = MetricBatch { server: self.server.as_str().into(), minutes };
-            let _: serde_json::Value = self.post("/v1/agent/metrics", &batch)?;
-        }
-        Ok(())
-    }
-
     /// Sends what apps wrote to this server's disk (decision 0082).
     pub(crate) fn disk(&self, apps: &[weft_contracts::AppDiskWrites]) -> Result<(), ApiError> {
         for apps in Batch::split(apps.iter().cloned()) {
@@ -392,6 +374,9 @@ mod again;
 
 #[path = "client_challenges.rs"]
 mod challenges;
+
+#[path = "client_dated.rs"]
+mod dated;
 
 #[cfg(test)]
 #[path = "client_tests.rs"]
