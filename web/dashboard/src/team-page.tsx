@@ -24,7 +24,7 @@ const Alerts = later(() => import("./alerts.tsx").then((m) => m.Alerts));
 export function TeamPage() {
   const { teamTab } = useAsked();
   return (
-    <Shell page="team">
+    <Shell page="Team">
       {(me) => {
         // A control plane that does not bill, as every self-hosted one, has no plan to show; one with no mail relay
         // has no addresses to mail alerts to.

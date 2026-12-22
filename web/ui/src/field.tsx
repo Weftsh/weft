@@ -9,7 +9,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/f
 import { Input } from "@ui-sdk/react/input";
 import type { ReactNode } from "react";
 
-import { cx } from "./cx.ts";
+import { cx, dressed } from "./cx.ts";
 
 export interface TextFieldProps {
   name: string;
@@ -50,7 +50,7 @@ export function TextField(props: TextFieldProps) {
     <Field
       name={name}
       invalid={error ? true : undefined}
-      className={cx("grid min-w-0 content-start gap-1.5", className)}
+      className={dressed("own:grid own:min-w-0 own:content-start own:gap-1.5", className)}
     >
       <FieldLabel className="text-sm font-medium text-foreground">{label}</FieldLabel>
       <Input

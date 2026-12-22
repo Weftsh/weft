@@ -21,7 +21,7 @@ interface Cloud {
   readonly firewall_tags?: readonly string[];
 }
 
-// A token the stand-in takes, fresh each run; one that starts with `bad` it refuses.
+// A token the stand-in takes, fresh each run; one that starts with `bad-` it refuses.
 let token = "";
 let newServer = "";
 

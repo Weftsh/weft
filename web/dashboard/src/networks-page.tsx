@@ -3,7 +3,7 @@
 // The team's private networks (decision 0167): the projects in one reach each other at http://<project>.internal, and
 // no other app reaches them that way. Each network is a card that says what it holds and offers what to change; "New
 // network" opens a form to make one, open from the start while the team has none. The list of projects and each
-// project's Access tab lead here, so the header keeps its three pages, which fit a phone.
+// project's Access tab lead here, not the header.
 
 import { call, type Network } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";

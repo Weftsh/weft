@@ -72,6 +72,9 @@ fn reads_past_comments_and_case_to_the_statement() {
         refused("-- ALTER TABLE jobs DROP COLUMN repo;\nALTER TABLE jobs ADD COLUMN x text;"),
         Vec::<String>::new()
     );
+    let found =
+        refused("ALTER TABLE jobs ADD COLUMN x text DEFAULT '--'; ALTER TABLE jobs DROP COLUMN repo;");
+    assert!(found.len() == 1 && found[0].contains("drops a column"), "{found:?}");
 }
 
 #[test]

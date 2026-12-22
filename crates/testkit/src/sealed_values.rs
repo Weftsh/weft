@@ -75,17 +75,33 @@ pub async fn brings_back_nothing_removed_after_the_read<K: Kind>(kind: &K) {
     );
 }
 
+/// A change to the rest of the row, by someone who read it before the secret was sealed again, leaves the secret.
+pub async fn a_metadata_update_keeps_a_resealed_ciphertext<K: Kind>(kind: &K) {
+    if !K::HAS_METADATA_UPDATE {
+        return;
+    }
+    kind.put(1, b"old").await;
+    let value = the_one(kind).await;
+    assert!(kind.store().reseal(&value, b"new").await.unwrap());
+    kind.update_metadata(1).await;
+    assert_eq!(
+        kind.read(1).await.map(|(sealed, _)| sealed),
+        Some(b"new".to_vec()),
+        "what was sealed again stays, whatever else of the row changes"
+    );
+}
+
 #[macro_export]
 macro_rules! sealed_values_contract {
     ($kind:ident; async $make:expr, $run:path) => {
         $crate::__sealed_values_cases!($kind; async $make, $run; gives_every_value_a_page_at_a_time,
             seals_again_only_what_it_read, keeps_a_write_made_after_the_read,
-            brings_back_nothing_removed_after_the_read);
+            brings_back_nothing_removed_after_the_read, a_metadata_update_keeps_a_resealed_ciphertext);
     };
     ($kind:ident; $make:expr) => {
         $crate::__sealed_values_cases!($kind; sync $make; gives_every_value_a_page_at_a_time,
             seals_again_only_what_it_read, keeps_a_write_made_after_the_read,
-            brings_back_nothing_removed_after_the_read);
+            brings_back_nothing_removed_after_the_read, a_metadata_update_keeps_a_resealed_ciphertext);
     };
 }
 

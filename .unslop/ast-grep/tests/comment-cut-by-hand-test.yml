@@ -1,0 +1,38 @@
+id: comment-cut-by-hand
+valid:
+  - 'fn f(text: &str) -> String { crate::scan::strip_ts_comments(text) }'
+  - 'fn f(line: &str) -> bool { line.trim_start().starts_with("//") }'
+  - 'fn f(path: &str) -> Option<&str> { path.split("/").next() }'
+  # A preview's host, and the version beside an action's commit: separators, not comments.
+  - 'fn f(label: &str) -> Option<(&str, &str)> { label.split_once("--") }'
+  - 'fn f(action: &str) -> Option<(&str, &str)> { action.split_once(" # ") }'
+invalid:
+  # Pull request 89, in the gate of the commands weft.sh names.
+  - |
+    fn strip_line_comment(line: &str) -> &str {
+        match line.find("//") {
+            Some(at) if !line[..at].contains('"') => &line[..at],
+            _ => line,
+        }
+    }
+  # Pull request 116, twice, copied from the dashboard's rules: `/* // note */ let p = "/etc/ssh/sshd_config";` passed.
+  - |
+    fn line_code(line: &str) -> &str {
+        let mut from = 0;
+        while let Some(at) = line.get(from..).and_then(|rest| rest.find("//")) {
+            let at = from + at;
+            if line.get(..at).is_some_and(|before| before.ends_with(':')) {
+                from = at + 2;
+                continue;
+            }
+            return line.get(..at).unwrap_or(line);
+        }
+        line
+    }
+  - 'fn f(line: &str) -> &str { line.split("//").next().unwrap_or_default() }'
+  - 'fn f(line: &str) -> &str { line.splitn(2, "//").next().unwrap_or_default() }'
+  - 'fn f(line: &str) -> &str { line.split("--").next().unwrap_or("") }'
+  - "fn f(line: &str) -> &str { line.split('#').next().unwrap_or_default() }"
+  - 'fn f(text: &str) -> &str { text.split(" #").next().unwrap_or_default().trim() }'
+  - 'fn f(line: &str) -> Option<(&str, &str)> { line.split_once("//") }'
+  - 'fn f(text: &str) -> Option<usize> { text.find("/*") }'
