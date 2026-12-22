@@ -10,6 +10,7 @@ mod build_time;
 mod changelog;
 mod containers;
 mod coverage;
+mod css;
 mod css_layers;
 mod cursor_paths;
 mod dashboard;

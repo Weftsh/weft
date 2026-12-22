@@ -120,6 +120,18 @@ fn a_bracket_or_a_comma_in_a_quoted_value_is_none_of_the_selectors() {
 }
 
 #[test]
+fn finds_tailwinds_import_however_it_is_written() {
+    for sheet in
+        ["@import\"tailwindcss\";", "@IMPORT url(tailwindcss);", "@import\n'tailwindcss/theme' layer(theme);"]
+    {
+        assert!(imports_tailwind(sheet), "{sheet}");
+    }
+    for sheet in ["/* @import \"tailwindcss\"; */", ".a::before { content: '; @import \"tailwindcss\";' }"] {
+        assert!(!imports_tailwind(sheet), "{sheet}");
+    }
+}
+
+#[test]
 fn judges_every_sheet_of_a_package_with_tailwind_and_no_other() {
     let root = std::env::temp_dir().join(format!("weft-css-layers-{}", std::process::id()));
     let sheets = [
