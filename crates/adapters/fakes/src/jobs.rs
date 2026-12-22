@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use weft_domain::{Job, JobId, JobState, ServerId, Timestamp};
+use weft_domain::{Job, JobId, JobState, MOST_WAITING_JOBS, ProjectId, ServerId, Timestamp};
 use weft_ports::{JobQueue, JobQueueError};
 
 use crate::lock;
@@ -10,6 +10,15 @@ use crate::lock;
 #[derive(Debug, Default)]
 pub struct MemoryJobs(Mutex<Vec<Job>>);
 
+fn pending(job: &&Job) -> bool {
+    matches!(job.lease.state, JobState::Queued | JobState::Leased { .. })
+}
+
+/// What is asked for in `project` and not ended.
+fn asked_for(jobs: &[Job], project: &ProjectId) -> usize {
+    jobs.iter().filter(pending).filter(|j| j.kind.is_asked_for() && j.kind.app().0 == project).count()
+}
+
 impl JobQueue for MemoryJobs {
     async fn enqueue(&self, job: Job) -> Result<Job, JobQueueError> {
         let mut jobs = lock(&self.0);
@@ -17,7 +26,6 @@ impl JobQueue for MemoryJobs {
         if let Some(existing) = jobs.iter().find(|j| j.kind.idempotency_key() == key) {
             return Ok(existing.clone());
         }
-        let pending = |j: &&Job| matches!(j.lease.state, JobState::Queued | JobState::Leased { .. });
         let one_at_a_time = job.kind.pending_key();
         let busy = jobs
             .iter()
@@ -26,6 +34,9 @@ impl JobQueue for MemoryJobs {
         if let Some(existing) = busy {
             return Ok(existing.clone());
         }
+        if job.kind.is_asked_for() && asked_for(&jobs, job.kind.app().0) >= MOST_WAITING_JOBS {
+            return Err(JobQueueError::Full(MOST_WAITING_JOBS));
+        }
         jobs.push(job.clone());
         Ok(job)
     }
@@ -33,20 +44,27 @@ impl JobQueue for MemoryJobs {
     async fn claim(
         &self,
         server: &ServerId,
+        projects: &[ProjectId],
         now: Timestamp,
         lease: Duration,
         eligible: &(dyn Fn(&Job) -> bool + Sync),
     ) -> Result<Option<Job>, JobQueueError> {
         let mut jobs = lock(&self.0);
-        let Some(job) = jobs.iter_mut().find(|j| j.lease.claimable(now) && eligible(j)) else {
+        let mine = |j: &Job| projects.contains(j.kind.app().0) && j.lease.claimable(now) && eligible(j);
+        let Some(job) = jobs.iter_mut().find(|j| mine(j)) else {
             return Ok(None);
         };
         job.lease.claim(server, now, lease)?;
         Ok(Some(job.clone()))
     }
 
-    async fn waiting(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
-        Ok(lock(&self.0).iter().filter(|j| j.lease.claimable(now)).cloned().collect())
+    async fn waiting(&self, projects: &[ProjectId], now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
+        let mine = |j: &&Job| projects.contains(j.kind.app().0) && j.lease.claimable(now);
+        Ok(lock(&self.0).iter().filter(mine).cloned().collect())
+    }
+
+    async fn open(&self, project: &ProjectId) -> Result<usize, JobQueueError> {
+        Ok(asked_for(&lock(&self.0), project))
     }
 
     async fn renew(

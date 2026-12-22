@@ -4749,6 +4749,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "tokio",
+ "tracing",
  "weft-domain",
  "weft-ports",
  "weft-testkit",

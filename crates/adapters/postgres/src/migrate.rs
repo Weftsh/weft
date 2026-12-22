@@ -106,6 +106,7 @@ const MIGRATIONS: &[Migration] = &[
     (96, "teams_founded", include_str!("../migrations/0096_teams_founded.sql")),
     (97, "tokens_of_the_removed", include_str!("../migrations/0097_tokens_of_the_removed.sql")),
     (98, "invitations", include_str!("../migrations/0098_invitations.sql")),
+    (99, "jobs_by_project", include_str!("../migrations/0099_jobs_by_project.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.
@@ -127,6 +128,8 @@ pub(crate) async fn migrate_before(pool: &PgPool, name: &str) {
 
 async fn apply(pool: &PgPool, migrations: &[Migration]) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    // Another control plane's migrations may take longer than a request waits for a lock.
+    sqlx::query("SET LOCAL lock_timeout = 0").execute(&mut *tx).await?;
     sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(LOCK).execute(&mut *tx).await?;
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS weft_migrations (version integer PRIMARY KEY, name text NOT NULL, \

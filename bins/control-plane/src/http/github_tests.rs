@@ -186,6 +186,24 @@ async fn skips_every_push_when_auto_deploy_is_off() {
     assert_eq!(deployments(&state).await, 0);
 }
 
+/// GitHub is answered as for any push that builds nothing: refused, it would read as Weft being broken.
+#[tokio::test]
+async fn skips_a_push_to_a_project_with_all_it_may_have_waiting() {
+    let state = state().await;
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
+    for _ in 0..weft_domain::MOST_WAITING_JOBS {
+        state.builds().deploy(&project, "main", None).await.unwrap();
+    }
+    let body = push("refs/heads/main", COMMIT);
+    let (status, answer) = deliver(&state, "push", &body, Some(&signature(SECRET, &body))).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(
+        (answer["deployments"].clone(), &answer["skipped"][0]["project"]),
+        (json!([]), &json!("shop"))
+    );
+    assert_eq!(deployments(&state).await, weft_domain::MOST_WAITING_JOBS);
+}
+
 #[tokio::test]
 async fn refuses_an_unsigned_a_forged_or_a_tampered_delivery() {
     let state = state().await;

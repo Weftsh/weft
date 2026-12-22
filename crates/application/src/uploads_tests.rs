@@ -99,7 +99,7 @@ impl World {
     }
 
     fn queued(&self) -> usize {
-        block_on(self.jobs.waiting(self.clock.now())).unwrap().len()
+        block_on(self.jobs.waiting(&[shop().id], self.clock.now())).unwrap().len()
     }
 }
 

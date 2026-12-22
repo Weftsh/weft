@@ -206,7 +206,7 @@ impl From<BuildError> for Failure {
             BuildError::Queue(error) => {
                 let code = match &error {
                     JobQueueError::UnknownJob(_) => ErrorCode::NotFound,
-                    JobQueueError::Lease(_) => ErrorCode::Conflict,
+                    JobQueueError::Lease(_) | JobQueueError::Full(_) => ErrorCode::Conflict,
                     JobQueueError::Unavailable(_) => ErrorCode::Unavailable,
                 };
                 Self::new(code, error.to_string())
