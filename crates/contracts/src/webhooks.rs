@@ -73,6 +73,7 @@ pub struct WebhookTested {
 
 /// Name a subscription. `events` is a list, or one string of names separated by commas.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateWebhook {
     pub url: String,
     #[serde(deserialize_with = "comma_or_list")]
@@ -81,6 +82,7 @@ pub struct CreateWebhook {
 
 /// Change a subscription. A field left out stays as it is. `enabled` is `on` or `off`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema, Default)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateWebhook {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -93,6 +95,7 @@ pub struct UpdateWebhook {
 
 /// Queue one event. Left out, the delivery is `deploy.succeeded`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema, Default)]
+#[serde(deny_unknown_fields)]
 pub struct TestWebhook {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,

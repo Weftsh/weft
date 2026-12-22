@@ -54,6 +54,7 @@ async fn create<S: Stores>(
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RunQuery {
     after: Option<u64>,
 }
