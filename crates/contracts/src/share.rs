@@ -59,13 +59,23 @@ pub struct CreateShareLink {
     pub days: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ShareLinkView {
     pub url: String,
     pub expires_at: u64,
     /// The id it is listed and revoked by (decision 0186).
     #[serde(default)]
     pub id: String,
+}
+
+/// Never the link: whoever holds it sees the preview.
+impl std::fmt::Debug for ShareLinkView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShareLinkView")
+            .field("id", &self.id)
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
+    }
 }
 
 /// One link the team made, as `share_links.list` shows it: never the link itself, which only its maker was shown.

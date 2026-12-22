@@ -11,7 +11,7 @@ use std::sync::Arc;
 use weft_domain::{AppLimits, ImageConfig};
 
 /// One process to run.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ProcessSpec {
     /// Unique on this server, and stable for a revision's service: `<project>.<revision>.<service>`.
     pub id: String,
@@ -37,6 +37,24 @@ pub struct ProcessSpec {
     /// How it calls the other apps of its team by name (decision 0167), where the runtime takes calls
     /// (`Runtime::takes_calls`).
     pub calls: Option<ProcessCalls>,
+}
+
+/// The names of its variables alone: their values are secrets.
+impl std::fmt::Debug for ProcessSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { id, command, build, dir, env, limits, image, toolchain, calls } = self;
+        f.debug_struct("ProcessSpec")
+            .field("id", id)
+            .field("command", command)
+            .field("build", build)
+            .field("dir", dir)
+            .field("env", &env.iter().map(|(name, _)| name).collect::<Vec<_>>())
+            .field("limits", limits)
+            .field("image", image)
+            .field("toolchain", toolchain)
+            .field("calls", calls)
+            .finish()
+    }
 }
 
 /// What lets an app call the other apps of its team by name, as `http://<project>.internal` (decision 0167).

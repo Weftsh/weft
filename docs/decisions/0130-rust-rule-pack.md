@@ -61,7 +61,8 @@ Each holds a hole a review found that day, has the code as it was among its case
 fix. The seven add less to a run than one run differs from the next.
 
 - `secret-in-derived-debug` and `variable-in-derived-debug`: a type that derives `Debug` and holds a secret, or a
-  project's variable (decision 0119, changed the same day, says what Semgrep's rule cannot see).
+  project's variable (decision 0119, changed the same day, says what Semgrep's rule cannot see). Changed 22 December
+  2026: `secret-by-another-name-in-derived-debug` holds what neither could know by a field's name (decision 0119).
 - For the CLI, which runs in folders and answers servers that may be someone else's (decisions 0033 and 0096, changed
   the same day): `cli-runs-git-plainly` (git is started in one place, told to run nothing the folder names),
   `cli-gives-a-program-variables` (only `weft dev` gives a program a project's variables, less those that steer it),

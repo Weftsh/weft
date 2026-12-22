@@ -74,6 +74,9 @@ fn framework_env(
     };
     let spec = DeploySpec { build, ..DeploySpec::empty(weft_domain::ConfigKind::Vercel) };
     let fetched = Fetched::commit("0123abc");
+    let theirs = BTreeMap::from([("DATABASE_URL".to_owned(), "postgres://let-me-in".to_owned())]);
+    let shown = format!("{:?}", BuildRequest { env: &theirs, ..request });
+    assert!(shown.contains("DATABASE_URL") && !shown.contains("let-me-in"), "a value is shown: {shown}");
     for_commands(&request, Some(&fetched), &spec, &env)
 }
 

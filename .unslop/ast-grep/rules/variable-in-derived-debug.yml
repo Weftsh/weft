@@ -4,11 +4,13 @@ severity: error
 message: A type that derives Debug holds a variable's value, or the key that opens an export of them
 note: |
   A project's variables are its secrets, and `value`, `values` and `key` are too common a name to look for elsewhere:
-  this reads the variables' own wire types and commands alone. Write the type's Debug by hand and leave the value
-  out, or give the field a type whose Debug hides it, as `secret-in-derived-debug` says (decision 0119).
+  this reads the variables' own wire types, a job's delivery, which holds its app's key, and the CLI alone. Write the
+  type's Debug by hand and leave the value out, or give the field a type whose Debug hides it, as
+  `secret-in-derived-debug` says (decision 0119).
 files:
   - crates/contracts/src/env.rs
-  - bins/cli/src/args_project.rs
+  - crates/contracts/src/agent_jobs.rs
+  - bins/cli/src/**/*.rs
 utils:
   derives-debug:
     any:
@@ -38,3 +40,5 @@ rule:
   inside:
     matches: derives-debug
     stopBy: end
+ignores:
+  - "**/*_tests.rs"

@@ -107,6 +107,9 @@ pub mod whole_log;
 mod work;
 mod work_needs;
 
+#[cfg(test)]
+mod unshown_tests;
+
 pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, SaidView, TakeDown, TakedownView};
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction, SetPrivate};
 pub use activity::ActivityView;

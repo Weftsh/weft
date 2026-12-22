@@ -18,7 +18,6 @@ pub(crate) struct BuildLogs {
     building: Mutex<BTreeMap<String, Building>>,
 }
 
-#[derive(Debug)]
 struct Building {
     project: String,
     revision: String,
@@ -27,6 +26,21 @@ struct Building {
     path: PathBuf,
     env: BTreeMap<String, String>,
     finished: bool,
+}
+
+/// The names of its variables alone: their values are secrets, which are taken out of what its log sends.
+impl std::fmt::Debug for Building {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { project, revision, process, path, env, finished } = self;
+        f.debug_struct("Building")
+            .field("project", project)
+            .field("revision", revision)
+            .field("process", process)
+            .field("path", path)
+            .field("env", &env.keys().collect::<Vec<_>>())
+            .field("finished", finished)
+            .finish()
+    }
 }
 
 /// New lines from the builds' logs, how far each log they reach once sent, and the builds whose logs will all
@@ -205,6 +219,8 @@ mod tests {
         let logs = BuildLogs::default();
         let env = BTreeMap::from([("DATABASE_URL".to_owned(), "postgres://admin:hunter2@db".to_owned())]);
         let path = logs.start(data.path(), "prj_1", "rev_1", &env).unwrap();
+        let shown = format!("{logs:?}");
+        assert!(shown.contains("DATABASE_URL") && !shown.contains("hunter2"), "{shown}");
         std::fs::write(&path, "$ npm ci\nusing postgres://admin:hunter2@db\nhalf a li").unwrap();
         let first = logs.collect(&BTreeMap::new(), 7);
         assert_eq!(texts(&first.lines), ["$ npm ci", "using [redacted]"]);

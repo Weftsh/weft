@@ -14,6 +14,8 @@ pub struct ImageConfig {
     pub cmd: Vec<String>,
     /// The image's own variables, in its order: the project's come after them, and win.
     #[serde(default)]
+    // In the image, for whoever has it.
+    // ast-grep-ignore: secret-by-another-name-in-derived-debug
     pub env: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub working_dir: Option<String>,

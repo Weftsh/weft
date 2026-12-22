@@ -106,10 +106,17 @@ pub struct ServerConnected {
 }
 
 /// The script that installs Weft on one server; it holds the agent's token, so it is shown only to members.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct InstallScript {
     pub id: String,
     pub script: String,
+}
+
+/// Never the script: it holds the agent's token.
+impl std::fmt::Debug for InstallScript {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InstallScript").field("id", &self.id).finish_non_exhaustive()
+    }
 }
 
 /// Weft installed on a server over SSH: what the server is, and what the install said.

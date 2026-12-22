@@ -20,13 +20,25 @@ use crate::git::printed;
 use crate::whole;
 
 /// What starts the app here.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(super) struct DevCommand {
     pub command: String,
     /// The run-time variables the checkout's configuration names (decision 0144).
     pub env: BTreeMap<String, String>,
     /// Whether the project's settings name the command, and not the checkout.
     pub from_settings: bool,
+}
+
+/// The names of its variables alone: a file kept out of the repository may hold a secret's value.
+impl std::fmt::Debug for DevCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { command, env, from_settings } = self;
+        f.debug_struct("DevCommand")
+            .field("command", command)
+            .field("env", &env.keys().collect::<Vec<_>>())
+            .field("from_settings", from_settings)
+            .finish()
+    }
 }
 
 /// The command a deploy of this folder would run for development: its configuration's, the project's own (decision
@@ -138,6 +150,11 @@ mod tests {
             found.env,
             BTreeMap::from([("GREETING".to_owned(), "hello".to_owned())]),
             "not the build's"
+        );
+        let shown = format!("{found:?}");
+        assert!(
+            shown.contains("GREETING") && !shown.contains("hello"),
+            "a variable's value is shown: {shown}"
         );
     }
 

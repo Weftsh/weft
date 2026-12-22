@@ -26,7 +26,8 @@ use crate::deploy_config::resolve_deploy;
 use crate::release_command::ReleaseCommand;
 use crate::skip::skipped_by;
 
-#[derive(Debug, Clone, Copy)]
+/// `Debug` (in `build_env.rs`) shows its variables by name alone.
+#[derive(Clone, Copy)]
 pub struct BuildRequest<'a> {
     pub repo: &'a RepoRef,
     pub branch: &'a str,

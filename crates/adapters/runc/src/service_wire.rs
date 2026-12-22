@@ -58,7 +58,7 @@ pub(crate) enum Answer {
 }
 
 /// A process to run, as `ProcessSpec` has it, with no image.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Spec {
     pub(crate) id: String,
     pub(crate) command: String,
@@ -70,6 +70,23 @@ pub(crate) struct Spec {
     /// How it calls its team's other apps (decision 0167): none from an agent of an earlier release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) calls: Option<Calls>,
+}
+
+/// The names of its variables alone: their values are secrets.
+impl std::fmt::Debug for Spec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { id, command, build, dir, env, limits, toolchain, calls } = self;
+        f.debug_struct("Spec")
+            .field("id", id)
+            .field("command", command)
+            .field("build", build)
+            .field("dir", dir)
+            .field("env", &env.iter().map(|(name, _)| name).collect::<Vec<_>>())
+            .field("limits", limits)
+            .field("toolchain", toolchain)
+            .field("calls", calls)
+            .finish()
+    }
 }
 
 /// `ProcessCalls` on the wire.
