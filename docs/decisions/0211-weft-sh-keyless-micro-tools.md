@@ -67,10 +67,16 @@ for everyone, so one visitor used up the rate of all.
      `127.0.0.1:4443`. A Caddy without the file takes the header for a broken TLS handshake, and the site is down; so to
      go back to an older Caddyfile, take the line out of nginx first. It holds for every name that server passes on, so
      anything else behind it must read the header too, or be passed on by a server of its own.
-  2. `WEFT_TRUSTED_PROXIES=127.0.0.1` in `/etc/weft/control-plane.env`, then a restart of `weft-control-plane`.
-- **Caddy 2.8 or later** on weft.sh: an older one demands the header from every connection. The Caddyfile names
-  `fallback_policy`, which an older one does not know, so `install.sh` refuses it as it validates it, with nothing
-  swapped.
+  2. `WEFT_TRUSTED_PROXIES=127.0.0.1` in `/etc/weft/control-plane.env`, then a restart of `weft-control-plane`. After
+     the first, not before: until nginx sends the header itself, a visitor may send one of their own in front of their
+     handshake, and Caddy believes it.
+- **Caddy 2.8 or later** on weft.sh: an older one demands the header from every connection. `install.sh` asks Caddy its
+  version, refuses an older one or one that says none, and validates the file, all before anything is swapped. Then it
+  reloads Caddy first: when Caddy does not take the file (the one that runs may be older than the one on disk), it keeps
+  what it runs, the file before it is put back, and the deploy stops with nothing else changed
+  (`xtask/src/deploy_scripts_tests.rs`). Run on 2.8.0, 2.8.4 and 2.11.9: with the header from 127.0.0.1 the control plane
+  is told the address in it, without one it is told the connection's, and from any other address the header is no
+  handshake and nothing is answered.
 
 ## Changed 21 December 2026: an answer stays small whatever was sent
 

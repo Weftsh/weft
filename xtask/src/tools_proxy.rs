@@ -146,16 +146,16 @@ fn site_serve_mirrors_caddy(root: &Path) -> Vec<String> {
 }
 
 /// Every tool is behind the one limit on what a visitor may ask of it: axum puts a `route_layer` on the routes before
-/// it alone, so a route added after it would have none.
+/// it alone, so one added after it, by `.route(`, `.merge(` or any other way, would have none. So nothing comes after it.
 fn every_tool_is_limited(text: &str) -> Vec<String> {
     // Only code, with no space or line's end in it, so that rustfmt may lay the call out as it likes.
     let code: String = code_only(text).split_whitespace().collect();
-    let limit = code.find(".route_layer(middleware::from_fn_with_state(state.clone(),within_rate::<S>))");
-    match (limit, code.rfind(".route(")) {
-        (Some(limit), Some(last)) if last < limit => Vec::new(),
+    let limit = ".route_layer(middleware::from_fn_with_state(state.clone(),within_rate::<S>))";
+    match code.split_once(limit) {
+        Some((tools, after)) if tools.contains(".route(") && after.starts_with('}') => Vec::new(),
         _ => vec![format!(
-            "{TOOLS_MOD}: every tool's `.route(` comes before the one `.route_layer(` that holds visitors to a rate \
-             (`within_rate`)"
+            "{TOOLS_MOD}: every tool comes before the one `.route_layer(` that holds visitors to a rate (`within_rate`), \
+             and nothing comes after it"
         )],
     }
 }
@@ -232,19 +232,30 @@ mod tests {
     fn a_tool_outside_the_limit_is_refused() {
         let limit = "        .route_layer(middleware::from_fn_with_state(state.clone(), within_rate::<S>))\n";
         let route = "        .route(VPS_SIZE, post(vps_size::size::<S>))\n";
-        assert_eq!(every_tool_is_limited(&format!("{route}{limit}")), Vec::<String>::new());
-        assert_eq!(every_tool_is_limited(&format!("{route}{limit}{route}")).len(), 1, "added after it");
-        assert_eq!(every_tool_is_limited(route).len(), 1, "no limit at all");
+        let limited = |rest: &str| every_tool_is_limited(&format!("{route}{rest}}}\n"));
+        assert_eq!(limited(limit), Vec::<String>::new());
+        for after in [
+            route,
+            "        .merge(more_tools())\n",
+            "        .nest(\"/api/tools\", more_tools())\n",
+            "        .route_service(VPS_SIZE, service)\n",
+        ] {
+            assert_eq!(limited(&format!("{limit}{after}")).len(), 1, "added after it: {after}");
+        }
+        assert_eq!(limited("").len(), 1, "no limit at all");
         let broken =
             limit.replace("(state", "(\n            state").replace(" within", "\n            within");
-        assert_eq!(every_tool_is_limited(&format!("{route}{broken}")), Vec::<String>::new(), "over lines");
+        assert_eq!(limited(&broken), Vec::<String>::new(), "over lines");
         for said in
             [format!("// it's off:{limit}"), format!("/* {limit} */"), format!("let x = \"{limit}\";\n")]
         {
-            assert_eq!(every_tool_is_limited(&format!("{route}{said}")).len(), 1, "no code: {said}");
+            assert_eq!(limited(&said).len(), 1, "no code: {said}");
         }
-        let gone = format!("{route}{limit}        // {route}");
-        assert_eq!(every_tool_is_limited(&gone), Vec::<String>::new(), "a route in a comment is none");
+        assert_eq!(
+            limited(&format!("{limit}        // {route}")),
+            Vec::<String>::new(),
+            "a route in a comment is none"
+        );
     }
 
     #[test]

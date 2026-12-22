@@ -11,8 +11,7 @@
 		# (`proxy_protocol on;` in its stream server) and not missed when it does not, so this goes out first and
 		# nginx changes after it. Never the other way round, nor back: a Caddy without this takes the header for a
 		# broken TLS handshake, and every name behind nginx is down. `fallback_policy` is Caddy 2.8's: an older
-		# Caddy, which would demand the header, refuses this file as install.sh validates it, before anything is
-		# swapped.
+		# Caddy would demand the header, so install.sh refuses one, and this file on it, before anything is swapped.
 		listener_wrappers {
 			proxy_protocol {
 				allow 127.0.0.1/32
