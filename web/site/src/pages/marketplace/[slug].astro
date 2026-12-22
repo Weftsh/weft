@@ -63,7 +63,7 @@ const jsonLd = {
         </div>
         <p class="price-line">{NO_CARD}</p>
       </div>
-      {isNeon ? <MarketplaceNeon /> : <MarketplaceWiring detail={detail} />}
+      {isNeon ? <MarketplaceNeon /> : <MarketplaceWiring id={app.id} name={app.name} />}
     </div>
   </section>
 
@@ -148,7 +148,7 @@ const jsonLd = {
     </div>
   </section>
 
-  <FinalCta title={MARKETPLACE.finalTitle} note={NO_CARD} />
+  <FinalCta title={MARKETPLACE.detail.finalTitle} note={NO_CARD} />
 </Base>
 
 <style>

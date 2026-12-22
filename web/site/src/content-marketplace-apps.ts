@@ -32,19 +32,19 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
     description:
       "Self-Hosted Neon, planned for Weft: Postgres 16 on your VPS, its dumps in your own S3 bucket, and DATABASE_URL set in linked projects.",
     pitch:
-      "Managed Postgres bills grow with every preview. Put Postgres on the same VPS you already pay for, back it up to your own S3, and let Weft inject DATABASE_URL.",
-    fit: "A single boring VPS (or a small pool) already runs your app. Self-Hosted Neon keeps the database next to that compute: low latency, no egress surprise, backups in a bucket you own. The Marketplace is designed for exactly this — provision, link, restore — without a second vendor's control plane.",
+      "Managed Postgres bills grow with every preview. Put Postgres on the same VPS you already pay for, back it up to your own S3, and link it: DATABASE_URL will be set for you.",
+    fit: "A single boring VPS (or a small pool) already runs your app. Self-Hosted Neon keeps the database next to that compute: low latency, no egress surprise, backups in a bucket you own. You will install it, link it and restore it from Weft, without a second vendor's control plane.",
     vsManaged:
-      "Pick managed Neon, RDS or similar when you need multi-region replicas, branch-per-PR databases, or a team that will not touch Postgres ops. Pick Self-Hosted Neon on Weft when the database is a commodity beside your app, you already run Linux, and you want BYO-S3 backups under your own IAM — not another SaaS invoice.",
+      "Pick managed Neon, RDS or similar when you need multi-region replicas, branch-per-PR databases, or a team that will not touch Postgres ops. Pick Self-Hosted Neon on Weft when the database is a commodity beside your app, you already run Linux, and you want BYO-S3 backups under your own IAM, not another SaaS invoice.",
     technical: {
       runs: "Postgres 16 (postgres:16-alpine) in a Weft-managed container on your server.",
       footprint:
         "Plan ~512 MB–1 GB RAM and a few GB of local disk for WAL and data files on a quiet app; size up with traffic. CPU stays modest until analytics-heavy queries arrive.",
       storage:
-        "Data directory on the server disk. Scheduled and on-demand backups go to your team's S3-compatible bucket (BYO-S3); restore is one click from a kept dump.",
+        "Data directory on the server disk. Scheduled and on-demand backups will go to your team's S3-compatible bucket (BYO-S3), and a restore will read a kept dump back.",
       ports:
-        "Listens on container port 5432 inside the server network. Not published on the public internet — apps reach it through the injected DATABASE_URL on the private path Weft wires.",
-      env: "A link sets DATABASE_URL. Optional config: database name (default neondb) created on first start.",
+        "Listens on container port 5432 inside the server network. Not published on the public internet: linked apps will reach it by a private name, which DATABASE_URL holds.",
+      env: "A link will set DATABASE_URL. Optional config: database name (default neondb) created on first start.",
     },
     steps: [
       {
@@ -83,7 +83,7 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
   },
   authentik: {
     description: "Authentik, planned for Weft: self-hosted identity provider and SSO for apps on servers you own.",
-    pitch: "SSO for the stack you already run — Authentik as the IdP on your Weft servers.",
+    pitch: "SSO for the stack you already run, with Authentik as the IdP on your Weft servers.",
     fit: "Teams with many internal apps need one login. Authentik on Weft keeps that IdP on the same VPS pool, not a third-party tenant.",
     vsManaged:
       "Okta or Google Workspace SSO win when identity is company-wide IT. Authentik on Weft wins when the IdP is part of the product stack you deploy yourself.",
@@ -98,9 +98,10 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
   },
   valkey: {
     description:
-      "Valkey, planned for Weft: Redis-compatible cache and queues on your VPS, recommended for Weft apps that need REDIS_URL.",
-    pitch: "Cache and queues without a managed Redis bill. Valkey is the Redis-compatible default Weft recommends.",
-    fit: "Almost every serious app wants a fast ephemeral store. Valkey on the same server (or a sibling) keeps latency low and REDIS_URL honest.",
+      "Valkey, planned for Weft: Redis-compatible cache and queues on your VPS, for apps that read REDIS_URL.",
+    pitch:
+      "Cache and queues without a managed Redis bill. Valkey speaks the Redis protocol, on RAM you already pay for.",
+    fit: "Almost every serious app wants a fast ephemeral store. Valkey on the same server (or a sibling) keeps latency low.",
     vsManaged:
       "Use Elasticache or Redis Cloud for multi-AZ failover you do not want to operate. Use Valkey on Weft for single-region apps where a VPS already has spare RAM.",
     technical: {
@@ -108,7 +109,7 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
       footprint: "RAM-bound: size the instance to your working set; start small for sessions and job queues.",
       storage: "Optional AOF/RDB on disk; treat as ephemeral unless you configure persistence.",
       ports: "6379 inside the server network; not exposed publicly by default.",
-      env: "Will inject REDIS_URL (and siblings) into linked projects — same names the starter already expects.",
+      env: "Will inject REDIS_URL (and siblings) into linked projects, the names the starter reads.",
     },
     steps: plannedSteps("Valkey"),
   },
@@ -122,9 +123,9 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
     technical: {
       runs: "Garage nodes on your servers, S3-compatible API.",
       footprint: "Disk-heavy; CPU light. Plan capacity for replicas you choose.",
-      storage: "Local disks with Garage's replication; credentials stay in Weft's sealed config.",
+      storage: "Local disks with Garage's replication; Weft will keep its credentials sealed.",
       ports: "S3 API and admin ports on the private network.",
-      env: "Access key, secret and endpoint injected for linked projects.",
+      env: "Access key, secret and endpoint, which a link will set.",
     },
     steps: plannedSteps("Garage"),
   },
@@ -155,14 +156,14 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
       footprint: "Moderate RAM; grows with event volume.",
       storage: "Postgres for customers, plans and events.",
       ports: "API HTTPS internally; webhooks out to your apps.",
-      env: "LAGO_* keys injected to match Weft starter conventions.",
+      env: "LAGO_* keys, which a link will set under the names the starter reads.",
     },
     steps: plannedSteps("Lago"),
   },
   svix: {
     description: "Svix, planned for Weft: deliver, retry and verify outbound webhooks from apps on your own servers.",
-    pitch: "Outbound webhooks done right — delivery, retries and verification without writing another queue.",
-    fit: "Every B2B API eventually sends webhooks. Svix on Weft is the recommended webhook primitive: reliable delivery beside the apps that emit events.",
+    pitch: "Outbound webhooks from your own servers: delivery, retries and verification without writing another queue.",
+    fit: "Every B2B API eventually sends webhooks. Svix on Weft would send them from beside the apps that emit events, and try again when one fails.",
     vsManaged:
       "Homegrown HTTP posts fail silently under load. A hosted webhook product works if you accept another vendor. Svix on Weft keeps delivery on your servers with the same operational model as the rest of Marketplace.",
     technical: {
@@ -170,7 +171,7 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
       footprint: "CPU and RAM scale with fan-out; start small for low volume.",
       storage: "Delivery state and endpoints in its datastore; back up with the server.",
       ports: "API and dashboard on private HTTPS; egress to customer endpoints.",
-      env: "SVIX_* auth tokens injected into linked projects (same names as the starter).",
+      env: "SVIX_* auth tokens, which a link will set under the names the starter reads.",
     },
     steps: plannedSteps("Svix"),
   },
@@ -215,14 +216,14 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
       footprint: "Moderate; grows with event rate and retention.",
       storage: "Events in Postgres/object store per config.",
       ports: "Ingest DSN endpoint and UI on private HTTPS.",
-      env: "SENTRY_DSN-compatible URL injected for linked apps.",
+      env: "A Sentry-compatible SENTRY_DSN, which a link will set.",
     },
     steps: plannedSteps("GlitchTip"),
   },
   "uptime-kuma": {
     description:
       "Uptime Kuma, planned for Weft: uptime checks and status pages running on servers you already operate.",
-    pitch: "Know when production blinks — monitors and status pages on your Weft host.",
+    pitch: "Know when production blinks: monitors and status pages on your Weft host.",
     fit: "External uptime services are fine; Kuma on Weft is for teams that want the monitor inside the same trust boundary as the apps.",
     vsManaged:
       "Pingdom or Better Stack when you need outside-in checks from many regions. Kuma when a single region and self-hosting are enough.",
@@ -238,8 +239,8 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
   meilisearch: {
     description:
       "Meilisearch, planned for Weft: typo-tolerant full-text search on your VPS beside the apps that query it.",
-    pitch: "Search that feels instant, running next to your API — not a separate search SaaS.",
-    fit: "Product search and docs search hate round-trips. Meilisearch on Weft keeps indexes on the same LAN as the API.",
+    pitch: "Search that feels instant, running next to your API, not in a separate search SaaS.",
+    fit: "Product search and docs search hate round-trips. Meilisearch on Weft keeps indexes on your own servers, as near the API as you put them.",
     vsManaged:
       "Algolia or hosted Meilisearch when ops and global PoPs matter. Self-hosted Meilisearch when the corpus is yours and latency to your API matters most.",
     technical: {
@@ -269,8 +270,8 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
   },
   n8n: {
     description: "n8n, planned for Weft: workflow automation on your servers, connected to the apps Weft deploys.",
-    pitch: "Automations that can reach private APIs — n8n beside the services it orchestrates.",
-    fit: "Workflows often need VPC-local URLs. n8n on Weft sits inside that network instead of punching holes for a cloud automation host.",
+    pitch: "Automations that can reach private APIs, with n8n beside the services it orchestrates.",
+    fit: "Workflows often call URLs that only your own servers can reach. n8n on Weft would run among them, instead of punching holes for a cloud automation host.",
     vsManaged:
       "n8n Cloud or Zapier when connectors and zero ops matter. Self-hosted n8n when workflows must touch private Weft apps.",
     technical: {
@@ -300,7 +301,7 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
   "trigger-dev": {
     description:
       "Trigger.dev, planned for Weft: TypeScript background jobs on your servers, for apps deployed with Weft.",
-    pitch: "TypeScript jobs with a proper runner — on the VPS your Weft app already uses.",
+    pitch: "TypeScript jobs with a proper runner, on the VPS your Weft app already uses.",
     fit: "TS-heavy stacks want Trigger.dev's DX without a separate cloud. Weft is where the web app already lives.",
     vsManaged:
       "Trigger.dev Cloud when you want their hosted runners. Self-hosted when jobs must stay on your machines.",
@@ -346,7 +347,7 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
   gotenberg: {
     description: "Gotenberg, planned for Weft: PDF and document conversion API on your VPS for Weft-deployed apps.",
     pitch: "HTML to PDF without a SaaS converter. Gotenberg as a private API beside your app.",
-    fit: "Invoice PDFs and exports should not leave your network. Gotenberg on Weft is a localhost hop from the API.",
+    fit: "Invoice PDFs and exports should not leave your network. Your API would reach Gotenberg by a private name on your own servers, not over the public internet.",
     vsManaged:
       "Cloud convert APIs when volume is spiky and ops staff thin. Gotenberg when documents are sensitive or latency to convert matters.",
     technical: {
@@ -361,7 +362,7 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
   "actions-runner": {
     description:
       "GitHub Actions runner, planned for Weft: self-hosted runners on your Weft servers for private CI capacity.",
-    pitch: "CI minutes on hardware you already pay for — Actions runners beside the apps they build.",
+    pitch: "CI minutes on hardware you already pay for: Actions runners beside the apps they build.",
     fit: "Builds that need private network access or fat caches belong on your Weft servers, not only GitHub-hosted runners.",
     vsManaged:
       "GitHub-hosted runners for convenience. Self-hosted when you need bigger machines, private deps, or cost control on heavy jobs.",

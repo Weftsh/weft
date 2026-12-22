@@ -32,3 +32,14 @@ Feature: weft.sh Marketplace landing page
     When a visitor opens each catalog app's page
     Then each names its app and says beside its name that it cannot be installed yet
     And each has a title and a description of its own, and the description says it is planned
+
+  Scenario: An app's page opens on a drawing of the plan, and says what will run there once
+    # Twenty of the pages opened on a card of three rows, and gave the same rows word for word further down.
+    When a visitor opens each catalog app's page
+    Then each opens on a drawing that names the app and says it is not built
+    And no drawing gives a sentence of the list of what will run on the server
+
+  Scenario: No app's page says an app reaches it on the same machine or network
+    # A service may run on another of the team's servers: it is reached by its private name (decision 0214).
+    When a visitor opens each catalog app's page
+    Then none says "localhost", "LAN" or "VPC-local"

@@ -2,12 +2,12 @@
 // Before/after developer workflow: laptop chaos → Weft monorepo deploy.
 const before = [
   { text: "three repos, three deploys", bad: true },
-  { text: "hand-copied DATABASE_URL", bad: true },
+  { text: "module rules in a README", bad: true },
   { text: "worker needs a PORT hack", bad: true },
 ];
 const after = [
   { text: "apps/web · api · worker", bad: false },
-  { text: "Marketplace env names ready", bad: false },
+  { text: "module rules checked in CI", bad: false },
   { text: "worker_only · no PORT wait", bad: false },
 ];
 ---
@@ -50,7 +50,7 @@ const after = [
       </ul>
     </div>
   </div>
-  <figcaption>One Nx workspace · three deployable apps · Marketplace env vars already named.</figcaption>
+  <figcaption>One Nx workspace · three deployable apps · module boundaries checked in CI.</figcaption>
 </figure>
 
 <style>
@@ -101,7 +101,7 @@ const after = [
 
   .starter-flow li span {
     flex: none;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .starter-flow li.bad span {

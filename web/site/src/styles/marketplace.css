@@ -173,3 +173,81 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* What is planned, drawn (MarketplaceNeon, MarketplaceWiring): solid is yours already, dashed is what we are building. */
+.plan-drawing {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+}
+
+.plan-drawing svg {
+  width: 100%;
+  height: auto;
+}
+
+.yours rect,
+.yours path {
+  fill: var(--card);
+  stroke: var(--ink);
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+
+.yours .inner {
+  fill: var(--paper);
+}
+
+.planned rect,
+.planned path {
+  fill: none;
+  stroke: var(--clay);
+  stroke-width: 2;
+  stroke-dasharray: 7 7;
+  stroke-linecap: round;
+}
+
+.planned .thread {
+  stroke-width: 5;
+  stroke-dasharray: 9 12;
+}
+
+.planned circle {
+  fill: var(--paper);
+  stroke: var(--clay);
+  stroke-width: 3.5;
+}
+
+.words text {
+  fill: var(--ink);
+  font: 500 14px var(--mono);
+  text-anchor: middle;
+}
+
+.words .quiet {
+  fill: var(--muted);
+}
+
+.words .beside {
+  text-anchor: start;
+}
+
+.plan-drawing figcaption {
+  max-width: 31em;
+  color: var(--muted);
+  font: italic 400 17px/1.5 var(--serif);
+}
+
+@media (max-width: 960px) {
+  .plan-drawing {
+    max-width: 560px;
+  }
+}
+
+/* Drawn at a phone's width, words keep a size to read. */
+@media (max-width: 560px) {
+  .words text {
+    font-size: 19px;
+  }
+}

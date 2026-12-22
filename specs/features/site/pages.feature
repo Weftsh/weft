@@ -69,7 +69,18 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens "/starter"
     Then the page names the three starter apps and seven packages
     And it links to the MIT starter repository on GitHub
+    And the page says "nothing on the Marketplace can be installed yet"
+    And it promises no variable that Weft or its Marketplace sets
     And it fits a phone and a desktop without scrolling sideways
+
+  Scenario: A command on a page is copied without the prompt drawn before it
+    # "$ git clone ..." pasted into a shell is "$: command not found".
+    When a visitor opens "/starter"
+    Then its quick start is copied as the commands themselves
+    When a visitor opens "/tools"
+    Then its sample call is copied from "curl" on
+    When a visitor opens "/server-hygiene"
+    Then its terminal's command is copied as "weft servers list"
 
   Scenario: No page ships placeholder copy still in brackets
     # The Pricing page shipped the mockups' "[Team price]", then "Email for pricing" with no address to write to.

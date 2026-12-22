@@ -374,6 +374,11 @@
   color: var(--muted);
 }
 
+/* The prompt is drawn, so a command is copied without it. */
+.typed::before {
+  content: "$ ";
+}
+
 .log .tick {
   color: var(--clay-ink);
 }

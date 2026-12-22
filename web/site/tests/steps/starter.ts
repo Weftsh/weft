@@ -1,7 +1,7 @@
 // /starter promises (specs/features/site/pages.feature): apps, packages, clone link, no sideways scroll.
 
 import { assertNoHorizontalOverflow, GUARDRAIL_VIEWPORTS } from "@weft/guardrails";
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import { STARTER, STARTER_REPO } from "../../src/content";
 import { DESKTOP, PHONE, Then } from "./common";
@@ -46,4 +46,34 @@ Then("it fits a phone and a desktop without scrolling sideways", async ({ page }
   await page.setViewportSize(DESKTOP);
   await page.goto("/starter");
   await assertNoHorizontalOverflow(page, GUARDRAIL_VIEWPORTS);
+});
+
+Then("it promises no variable that Weft or its Marketplace sets", async ({ page }) => {
+  const text = await page.locator("main").innerText();
+  expect(text).not.toMatch(/hand-copied|Marketplace env/i);
+});
+
+/** What a visitor has after selecting it: the text of the page, without what the style sheet draws before it. */
+const copied = async (page: Page, selector: string) => {
+  await page.locator(selector).first().waitFor();
+  return page.locator(selector).evaluateAll((lines) =>
+    lines.map((line) => {
+      const selection = window.getSelection();
+      selection?.selectAllChildren(line);
+      return selection?.toString().trim() ?? "";
+    }),
+  );
+};
+
+Then("its quick start is copied as the commands themselves", async ({ page }) => {
+  expect(await copied(page, "figure.transcript .prompt")).toEqual([...STARTER.commands]);
+});
+
+Then("its sample call is copied from {string} on", async ({ page }, start: string) => {
+  const [first] = await copied(page, ".tools-preview .prompt");
+  expect(first?.startsWith(`${start} `), first).toBe(true);
+});
+
+Then("its terminal's command is copied as {string}", async ({ page }, command: string) => {
+  expect(await copied(page, ".hygiene-term .prompt")).toEqual([command]);
 });

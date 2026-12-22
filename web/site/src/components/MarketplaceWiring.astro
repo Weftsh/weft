@@ -1,71 +1,80 @@
 ---
-// What we are building for one app (non-Neon), beside its /marketplace/<slug> hero: dashed, as in MarketplaceNeon, so
-// nobody takes the plan for something to install.
+// What we are building for one app, beside its /marketplace/<slug> hero, drawn as MarketplaceNeon draws Neon: yours
+// already is solid, planned is dashed. What will run there is said once, in the page's own list.
 import { MARKETPLACE } from "../content-marketplace";
-import type { MarketplaceDetail } from "../content-marketplace-details";
+import { joinFor } from "../content-marketplace-details";
 
 interface Props {
-  detail: MarketplaceDetail;
+  id: string;
+  name: string;
 }
 
-const { technical } = Astro.props.detail;
-const labels = MARKETPLACE.detail;
+const { id, name } = Astro.props;
+const { by, port, outside } = joinFor(id);
+const alt = outside ? MARKETPLACE.drawing.outsideAlt(name, by, outside) : MARKETPLACE.drawing.besideAlt(name, by);
 ---
 
-<figure class="mkt-plan">
-  <figcaption>{labels.planned}</figcaption>
-  <dl>
-    <div>
-      <dt>{labels.runs}</dt>
-      <dd>{technical.runs}</dd>
-    </div>
-    <div>
-      <dt>{labels.ports}</dt>
-      <dd>{technical.ports}</dd>
-    </div>
-    <div>
-      <dt>{labels.env}</dt>
-      <dd>{technical.env}</dd>
-    </div>
-  </dl>
+<figure class="plan-drawing">
+  <svg viewBox="22 14 524 292" role="img" aria-labelledby="plan-drawing-title">
+    <title id="plan-drawing-title">{alt}</title>
+    {outside ? (
+      <>
+        <g class="yours">
+          <rect x="24" y="44" width="300" height="258" rx="14" />
+          <rect class="inner" x="426" y="142" width="118" height="62" rx="8" />
+        </g>
+        <g class="planned">
+          <rect x="44" y="142" width="260" height="62" rx="8" />
+          <path class="thread" d="M304 173 C340 173 356 120 384 120 S404 173 426 173" />
+          <circle cx="304" cy="173" r="5" />
+        </g>
+        <g class="words">
+          <text class="quiet" x="174" y="30">
+            your server
+          </text>
+          <text x="174" y="178">
+            {name}
+          </text>
+          <text x="384" y="100">
+            {by}
+          </text>
+          <text x="485" y="178">
+            {outside}
+          </text>
+        </g>
+      </>
+    ) : (
+      <>
+        <g class="yours">
+          <rect x="24" y="44" width="520" height="258" rx="14" />
+          <rect class="inner" x="52" y="70" width="230" height="62" rx="8" />
+        </g>
+        <g class="planned">
+          <rect x="286" y="214" width="230" height="62" rx="8" />
+          <path class="thread" d="M112 132 C112 206 176 245 286 245" />
+          <circle cx="286" cy="245" r="5" />
+        </g>
+        <g class="words">
+          <text class="quiet" x="284" y="30">
+            your server
+          </text>
+          <text x="167" y="106">
+            your app
+          </text>
+          <text class="beside" x="160" y="184">
+            {by}
+          </text>
+          <text x="401" y={port ? 240 : 250}>
+            {name}
+          </text>
+          {port && (
+            <text class="quiet" x="401" y="262">
+              {`:${port}`}
+            </text>
+          )}
+        </g>
+      </>
+    )}
+  </svg>
+  <figcaption>{MARKETPLACE.drawing.caption}</figcaption>
 </figure>
-
-<style>
-  .mkt-plan {
-    max-width: 780px;
-    margin: 8px 0 0;
-    padding: 24px 30px 26px;
-    border: 2px dashed var(--clay);
-    border-radius: 14px;
-  }
-
-  .mkt-plan figcaption {
-    margin-bottom: 14px;
-    color: var(--muted);
-    font: italic 400 17px var(--serif);
-  }
-
-  .mkt-plan dl {
-    display: grid;
-    gap: 14px;
-    margin: 0;
-  }
-
-  .mkt-plan dt {
-    color: var(--muted);
-    font: 500 13px/1.6 var(--mono);
-  }
-
-  .mkt-plan dd {
-    margin: 0;
-    color: var(--ink);
-    font-size: 16px;
-  }
-
-  @media (max-width: 560px) {
-    .mkt-plan {
-      padding-left: 18px;
-      padding-right: 18px;
-    }
-  }
-</style>

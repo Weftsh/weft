@@ -136,3 +136,37 @@ Then("each has a title and a description of its own, and the description says it
   expect(new Set(pages.map((p) => p.description)).size).toBe(catalog.apps.length);
   for (const { path, description } of pages) expect(description, path).toContain("planned for Weft");
 });
+
+/** Each app's page in turn, once its name says the page is that app's. */
+const onEachAppPage = async (page: Page, check: (app: MarketplaceCatalog["apps"][number]) => Promise<void>) => {
+  for (const app of catalog.apps) {
+    await page.goto(`/marketplace/${app.id}`);
+    await expect(page.getByRole("heading", { level: 1, name: app.name, exact: true })).toBeVisible();
+    await check(app);
+  }
+};
+
+Then("each opens on a drawing that names the app and says it is not built", async ({ page }) => {
+  await onEachAppPage(page, async (app) => {
+    const drawing = page.locator("main .hero figure").getByRole("img", { name: /Dashed, as planned and not built:/ });
+    await expect(drawing, app.id).toBeVisible();
+    // Neon's own drawing names what it runs.
+    await expect(drawing, app.id).toContainText(app.id === "neon" ? "Postgres 16" : app.name);
+  });
+});
+
+Then("no drawing gives a sentence of the list of what will run on the server", async ({ page }) => {
+  await onEachAppPage(page, async (app) => {
+    const drawn = await page.locator("main .hero figure").innerText();
+    const listed = await page.locator("dl.mkt-tech dd").allInnerTexts();
+    expect(listed.length, app.id).toBe(5);
+    for (const sentence of listed) expect(drawn, app.id).not.toContain(sentence);
+  });
+});
+
+Then("none says {string}, {string} or {string}", async ({ page }, one: string, two: string, three: string) => {
+  await onEachAppPage(page, async (app) => {
+    const text = await page.locator("main").innerText();
+    for (const word of [one, two, three]) expect(text, app.id).not.toMatch(new RegExp(`\\b${word}\\b`));
+  });
+});

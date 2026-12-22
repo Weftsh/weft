@@ -17,6 +17,10 @@ export const MARKETPLACE = {
   soon: "None can be installed yet. Postgres comes first.",
   drawing: {
     alt: "A server and a bucket drawn solid: your server, with your app on it, and your bucket. Dashed, as planned and not built: a Postgres 16 beside the app on the same server, joined to it by DATABASE_URL and to the bucket by its dumps.",
+    besideAlt: (name: string, by: string) =>
+      `Your server drawn solid, with your app on it. Dashed, as planned and not built: ${name}, joined to your app by ${by}.`,
+    outsideAlt: (name: string, by: string, outside: string) =>
+      `Your server and ${outside} drawn solid. Dashed, as planned and not built: ${name} on that server, joined to ${outside} by ${by}.`,
     caption: "Solid is yours already. Dashed is what we are building.",
   },
   ask: "Want one of these sooner, or one that is not here?",
@@ -27,7 +31,6 @@ export const MARKETPLACE = {
   detail: {
     back: "All Marketplace apps",
     soon: "It cannot be installed yet. This page is what we are building.",
-    planned: "Planned, not built",
     fitTitle: "Why run it on your VPS",
     vsTitle: "Self-hosted vs. managed",
     techTitle: "What will run on your server",
@@ -39,5 +42,6 @@ export const MARKETPLACE = {
     storage: "Storage & backups",
     ports: "Ports & reachability",
     env: "Env vars",
+    finalTitle: "Put your app on the server first",
   },
 } as const;
