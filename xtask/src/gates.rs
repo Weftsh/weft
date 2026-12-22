@@ -224,3 +224,24 @@ pub(crate) fn run_with(root: &Path, program: &str, args: &[&str], env: &[(&str, 
 pub(crate) fn has_tool(program: &str, args: &[&str]) -> bool {
     Command::new(program).args(args).output().is_ok_and(|output| output.status.success())
 }
+
+#[cfg(test)]
+mod tests {
+    /// Two merges of 21 December each left a check called twice, once from either side: a second for nothing, and every
+    /// finding of it said twice.
+    #[test]
+    fn calls_each_static_check_once() {
+        let text = include_str!("gates.rs");
+        let from = text.find("fn static_checks").unwrap();
+        let body = text[from..].split("\n}\n").next().unwrap();
+        let calls: Vec<&str> = body
+            .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
+            .filter(|word| ["::shape", "::violations", "::found"].iter().any(|end| word.ends_with(end)))
+            .map(|word| word.trim_start_matches("crate::"))
+            .collect();
+        assert!(calls.len() > 15 && calls.contains(&"security::shape"), "{calls:?}");
+        for call in &calls {
+            assert_eq!(calls.iter().filter(|other| *other == call).count(), 1, "{call} is called twice");
+        }
+    }
+}

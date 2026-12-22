@@ -3,8 +3,11 @@
 
 use std::path::Path;
 
+mod browser_tells;
 mod threat_model;
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
-    threat_model::shape(root, files)
+    let mut problems = browser_tells::shape(root, files);
+    problems.extend(threat_model::shape(root, files));
+    problems
 }

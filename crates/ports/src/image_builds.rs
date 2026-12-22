@@ -16,8 +16,10 @@ pub struct ImageBuild<'a> {
     /// Build arguments: the project's build variables. As with Docker, only the `ARG`s the Dockerfile declares
     /// see them.
     pub args: &'a [(String, String)],
-    /// An empty folder for the image's filesystem, which the builder fills: each file owned by the user the
-    /// image gives it where the builder runs as root, and every file by the builder's own user where it does not.
+    /// Where the image's filesystem goes, in place of whatever is there, each file owned by the user the image gives
+    /// it where the builder runs as root, and every file by the builder's own user where it does not. In a checkout
+    /// (`ImageConfig::ROOTFS`), what the repository left at that path is its word: a link there is replaced, never
+    /// followed.
     pub rootfs: &'a Path,
     pub timeout: Duration,
     /// The build's log, added to as the builder prints, after a line naming what it builds.

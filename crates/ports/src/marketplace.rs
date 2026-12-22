@@ -62,6 +62,7 @@ pub trait MarketplaceStore: Send + Sync {
         name: &MarketplaceName,
     ) -> impl Future<Output = Result<bool, MarketplaceStoreError>> + Send;
 
+    /// Keeps `config` in place of the service's last. One said for another team than the service's is not kept.
     fn set_backup_config(
         &self,
         config: MarketplaceBackupConfig,

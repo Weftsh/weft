@@ -92,47 +92,75 @@ export function withoutEnvChips(chips: readonly string[]): string[] {
   });
 }
 
-/** Parse `weft:progress` fields: values may hold spaces until the next `key=`. */
-function fields(rest: string): readonly [string, string][] {
+/**
+ * The longest `weft:progress` line read, in characters. The agent writes about a hundred; a build's own commands print
+ * into the same log, 4096 characters a line and 2000 lines of it kept, and the page reads every one again as more
+ * arrive.
+ */
+export const MAX_PROGRESS_LINE = 512;
+
+/**
+ * Parse `weft:progress` fields: values may hold spaces until the next `key=`. Every character is read through `at`,
+ * and a few times at most however the text is made: a test counts them, as `fields` in the domain's `run_timeline`
+ * is held to.
+ */
+export function fields(
+  rest: string,
+  at: (index: number) => string | undefined = (index) => rest[index],
+): readonly [string, string][] {
+  const isSpace = (index: number): boolean => {
+    const char = at(index);
+    return char === " " || (char !== undefined && /\s/.test(char));
+  };
+  const skipSpaces = (from: number): number => {
+    let index = from;
+    while (isSpace(index)) index += 1;
+    return index;
+  };
   const out: [string, string][] = [];
-  const bytes = rest;
-  let i = 0;
-  while (i < bytes.length) {
-    while (i < bytes.length && /\s/.test(bytes[i]!)) i += 1;
-    if (i >= bytes.length) break;
+  let i = skipSpaces(0);
+  while (i < rest.length) {
     const keyStart = i;
-    while (i < bytes.length && bytes[i] !== "=" && !/\s/.test(bytes[i]!)) i += 1;
-    const key = bytes.slice(keyStart, i);
-    if (i < bytes.length && bytes[i] === "=") {
-      i += 1;
-      const valueStart = i;
-      while (i < bytes.length) {
-        if (/\s/.test(bytes[i]!)) {
-          let after = i + 1;
-          while (after < bytes.length && /\s/.test(bytes[after]!)) after += 1;
-          if (after < bytes.length && nextField(bytes, after)) break;
-        }
-        i += 1;
-      }
-      out.push([key, bytes.slice(valueStart, i).trimEnd()]);
-    } else {
+    while (i < rest.length && at(i) !== "=" && !isSpace(i)) i += 1;
+    const key = rest.slice(keyStart, i);
+    if (at(i) !== "=") {
       out.push([key, ""]);
+      i = skipSpaces(i);
+      continue;
     }
+    i += 1;
+    const valueStart = i;
+    while (i < rest.length) {
+      if (!isSpace(i)) {
+        i += 1;
+        continue;
+      }
+      const after = skipSpaces(i + 1);
+      if (nextField(at, after)) break;
+      // Past the whole run of spaces: read again from each one of it, a line of spaces took n² reads.
+      i = after;
+    }
+    out.push([key, rest.slice(valueStart, i).trimEnd()]);
+    i = skipSpaces(i);
   }
   return out;
 }
 
-function nextField(text: string, start: number): boolean {
+/** Whether another field starts at `start`: `key=…`, or a bare flag (`done`). */
+function nextField(at: (index: number) => string | undefined, start: number): boolean {
+  if (!/^[a-zA-Z]$/.test(at(start) ?? "")) return false;
+  let word = "";
   let i = start;
-  if (i >= text.length || !/[a-zA-Z]/.test(text[i]!)) return false;
-  const keyStart = i;
-  while (i < text.length && /[a-zA-Z0-9_]/.test(text[i]!)) i += 1;
-  if (i < text.length && text[i] === "=") return true;
-  return text.slice(keyStart, i) === "done";
+  for (let char = at(i); char !== undefined && /[a-zA-Z0-9_]/.test(char); char = at(i)) {
+    word += char;
+    i += 1;
+  }
+  return at(i) === "=" || word === "done";
 }
 
-/** Parse one log line for a progress marker. */
+/** Parse one log line for a progress marker; one longer than the agent writes is none. */
 export function parseProgressLine(text: string, at = 0): ProgressEvent | undefined {
+  if (text.length > MAX_PROGRESS_LINE) return undefined;
   const trimmed = text.trim();
   if (!trimmed.startsWith("weft:progress")) return undefined;
   const rest = trimmed.slice("weft:progress".length).trimStart();
