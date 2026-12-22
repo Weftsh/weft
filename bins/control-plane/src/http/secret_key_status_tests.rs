@@ -3,7 +3,7 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use weft_adapter_crypto::key_id;
+use weft_adapter_crypto::SecretKey;
 use weft_domain::TeamId;
 
 use super::router;
@@ -19,7 +19,7 @@ async fn status(state: &State) -> Value {
 }
 
 fn id(hex: &str) -> String {
-    key_id(hex).unwrap().to_string()
+    SecretKey::parse(hex).unwrap().id().to_string()
 }
 
 #[tokio::test]

@@ -29,6 +29,7 @@ const INSTALL_NEEDLES: &[&str] = &[
 
 /// Shared heal/verify for the whole `/etc/weft` control-plane tree (decision 0205).
 const ETC_WEFT_NEEDLES: &[&str] = &[
+    "control_plane_group",
     "chown -R root:weft",
     "find \"$etc\" -type d -exec chmod 0750",
     "find \"$etc\" -type f -exec chmod o-rwx",
@@ -155,3 +156,7 @@ mod etc_weft_tests;
 #[cfg(test)]
 #[path = "deploy_scripts_build_tests.rs"]
 mod build_tests;
+
+#[cfg(test)]
+#[path = "deploy_scripts_secrets_tests.rs"]
+mod secrets_tests;

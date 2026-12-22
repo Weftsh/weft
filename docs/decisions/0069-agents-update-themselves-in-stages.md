@@ -50,6 +50,10 @@ what halts it all?
   release on trial; after three that did not end the trial, it points `current` back at `previous`, so a release
   that will not start goes back by itself, without the new binary's help. The new agent ends the trial once it has
   called in; one that runs but cannot call in for five minutes goes back by itself.
+  (Changed 21 December 2026: the install lays a release out here as the weft user, handed the two programs open by
+  root, since the folder is that user's and what stands in it is whatever it last put there. No script of Weft's acts
+  below `/var/lib/weft` as root but to remove a name that stands straight in it, which `cargo xtask check` holds
+  (`xtask/src/security/root_scripts.rs`).)
 - **Going back.** Once a rollout is halted, every server that took it is told to go back, and points `current` at
   `previous` and exits. Every server that took a release has the one before it on disk, so every server can go back.
 - **The kill switch** is `weft agents halt` (`agents.halt`): no server takes the release from then on, and those

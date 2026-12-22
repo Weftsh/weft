@@ -44,7 +44,6 @@ const LISTED: &[Listed] = &[
         "to_bytes(response.into_body(), LARGEST_KEYLESS_ANSWER)",
         "a keyless tool's own answer, not a request",
     ),
-    ("page_policy.rs", "to_bytes(body, LARGEST_PAGE)", "the control plane's own page, not a request"),
     ("bins/control-plane/src/inputs.rs", "to_bytes(body, LONGEST_BODY)", "a known caller, 2 MB"),
     (
         "bins/control-plane/src/idempotency.rs",

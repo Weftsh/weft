@@ -55,6 +55,20 @@ fn checks_the_token_before_keeping_it_sealed() {
 }
 
 #[test]
+fn a_token_moved_to_another_teams_account_does_not_open() {
+    let world = world();
+    let kept = world.connect("3").unwrap();
+    // Someone with the database copies the first team's row to globex.
+    let globex = TeamId::parse("team_globex").unwrap();
+    block_on(world.store.connect(CloudAccount { team: globex.clone(), ..kept })).unwrap();
+    let theirs = Clouds { team: &globex, ..world.clouds() };
+    let opened = block_on(theirs.account(CloudKind::Hetzner));
+    assert!(matches!(opened, Err(CloudError::TokenDoesNotOpen)), "{opened:?}");
+    let (_, token) = block_on(world.clouds().account(CloudKind::Hetzner)).unwrap();
+    assert_eq!(token, "provider-token", "where it belongs, it opens");
+}
+
+#[test]
 fn refuses_a_region_the_provider_lacks_and_names_those_it_has() {
     let world = world();
     let cloud = FakeCloud::for_token("provider-token").offering("cx22", &["nbg1", "fsn1", "hel1"]);
@@ -200,7 +214,7 @@ fn settles_a_lost_answer_by_asking_the_provider_what_it_holds() {
     let machine = &block_on(world.cloud.list("provider-token", "weft")).unwrap()[0];
     assert_eq!(
         block_on(world.store.servers(&world.team)).unwrap()[0].machine,
-        machine.id,
+        Some(machine.id.clone()),
         "now it is the server it is"
     );
 }
@@ -214,7 +228,7 @@ fn frees_the_place_of_a_reservation_whose_machine_was_never_made() {
         id: ServerId::parse("srv_half").unwrap(),
         team: world.team.clone(),
         kind: CloudKind::Hetzner,
-        machine: String::new(),
+        machine: None,
         region: "fra1".to_owned(),
         created_at: world.clock.now(),
     };
@@ -250,7 +264,7 @@ fn never_settles_nor_destroys_another_teams_server() {
         id: ServerId::parse("srv_theirs").unwrap(),
         team: TeamId::parse("team_other").unwrap(),
         kind: CloudKind::Hetzner,
-        machine: String::new(),
+        machine: None,
         region: "fra1".to_owned(),
         created_at: world.clock.now(),
     };

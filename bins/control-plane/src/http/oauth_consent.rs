@@ -6,7 +6,7 @@
 
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use weft_application::AccountError;
 use weft_domain::oauth::{self, Authorization, AuthorizationAsk, AuthorizeRefused, IssuedCode};
 use weft_domain::{PERSONAL_TOKEN_DAYS, SignedIn};
@@ -14,7 +14,6 @@ use weft_domain::{PERSONAL_TOKEN_DAYS, SignedIn};
 use super::auth::from_here;
 use super::cli_login::session;
 use super::oauth::{AUTHORIZE_PATH, resource, sealed};
-use super::page_policy;
 use super::pages::{escape, form_field, page, query_value};
 use crate::state::{AppState, Stores};
 
@@ -47,7 +46,7 @@ fn asked<S: Stores>(state: &AppState<S>, fields: &str) -> Result<Authorization, 
     oauth::authorize(&ask, &allowed_refs).map_err(|refused| match refused {
         AuthorizeRefused::Shown(why) => {
             let body = format!("<p>{}</p><p>Nothing was sent to the program.</p>", escape(&why.to_string()));
-            (StatusCode::BAD_REQUEST, Html(page("This sign-in cannot go on", &body))).into_response()
+            (StatusCode::BAD_REQUEST, page("This sign-in cannot go on", &body)).into_response()
         }
         AuthorizeRefused::Sent { to } => see_other(&to),
     })
@@ -116,9 +115,7 @@ fn consent<S: Stores>(state: &AppState<S>, authorization: &Authorization, signed
         login = escape(signed_in.user.login.as_str()),
         listener = escape(&authorization.redirect.listener()),
     );
-    let html = page("Let a program in", &body);
-    let policy = page_policy::sending_forms_to(&html, &state.domains, &authorization.redirect.origin());
-    ([(header::CONTENT_SECURITY_POLICY, policy)], Html(html)).into_response()
+    page("Let a program in", &body).sending_forms_to(&authorization.redirect.origin()).into_response()
 }
 
 /// `POST /oauth/authorize`: the person's answer, from this control plane's own page. Allowed, the browser takes a
@@ -131,7 +128,7 @@ pub(super) async fn answer<S: Stores>(
 ) -> Response {
     if !from_here(&headers, &state.public_url) {
         let why = "<p>A program is let in from this control plane's own page, and nowhere else.</p>";
-        return (StatusCode::FORBIDDEN, Html(page("Not from this control plane", why))).into_response();
+        return (StatusCode::FORBIDDEN, page("Not from this control plane", why)).into_response();
     }
     let authorization = match asked(&state, &body) {
         Ok(authorization) => authorization,
@@ -139,7 +136,7 @@ pub(super) async fn answer<S: Stores>(
     };
     let Some(signed_in) = session(&state, &headers).await else {
         let why = "<p>Sign the program in again from the start.</p>";
-        return (StatusCode::UNAUTHORIZED, Html(page("Not signed in", why))).into_response();
+        return (StatusCode::UNAUTHORIZED, page("Not signed in", why)).into_response();
     };
     if form_field(&body, "decision").as_deref() != Some("allow") {
         return see_other(&authorization.error_back("access_denied", "the person did not let it in"));
@@ -156,7 +153,7 @@ pub(super) async fn answer<S: Stores>(
         }
         Err(error) => {
             let why = format!("<p>{}</p>", escape(&error.to_string()));
-            return (StatusCode::SERVICE_UNAVAILABLE, Html(page("Sign-in failed", &why))).into_response();
+            return (StatusCode::SERVICE_UNAVAILABLE, page("Sign-in failed", &why)).into_response();
         }
     };
     let nonce = state.ids.next("code");

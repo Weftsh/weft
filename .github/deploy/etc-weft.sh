@@ -9,15 +9,55 @@ etc_weft_path() {
   printf '%s\n' "${WEFT_DEPLOY_ETC_WEFT:-/etc/weft}"
 }
 
-# Restore root:weft ownership across the whole tree, directories to 0750, and strip world
-# bits from files without loosening secret modes (0600 stays 0600; 0644 becomes 0640).
+# The group the control plane alone runs in, whose files here are given to it. Nothing where it runs as weft or in a
+# group of weft's, as the agent and every app do, and nothing where that cannot be told: its files then stay in weft's
+# group, which is how it reads them, so no deploy can take them from it.
+control_plane_group() {
+  local systemctl=${WEFT_DEPLOY_SYSTEMCTL-systemctl} unit user group
+  [ -n "$systemctl" ] || return 0
+  unit="$("$systemctl" show -p LoadState -p User -p Group weft-control-plane 2>/dev/null)" || return 0
+  grep -qx LoadState=loaded <<<"$unit" || return 0
+  user="$(sed -n 's/^User=//p' <<<"$unit")"
+  user="$(id -u "${user:-root}" 2>/dev/null)" || return 0
+  [ "$user" != "$(id -u weft 2>/dev/null)" ] || return 0
+  group="$(sed -n 's/^Group=//p' <<<"$unit")"
+  group="${group:-$(id -g "$user" 2>/dev/null)}"
+  group="$(getent group "$group" 2>/dev/null | cut -d : -f 1)"
+  [ -n "$group" ] && [ "$group" != weft ] || return 0
+  case " $(id -nG weft 2>/dev/null) " in *" $group "*) return 0 ;; esac
+  printf '%s\n' "$group"
+}
+
+# Runs `find <tree>` on every file that is the control plane's own: all but what the agent's install puts there.
+control_plane_files() {
+  local etc=$1
+  shift
+  find "$etc" -type f ! -path "$etc/agent.env" ! -path "$etc/router.env" ! -path "$etc/firewall.nft" "$@"
+}
+
+# Directories back to root:weft 0750, each file to the group that is to read it, and no world bits on any file, without
+# loosening secret modes (0600 stays 0600; 0644 becomes 0640).
 heal_etc_weft() {
-  local etc
+  local etc group path
   etc="$(etc_weft_path)"
   if [ ! -d "$etc" ] || ! getent group weft >/dev/null 2>&1; then
     return 0
   fi
-  chown -R root:weft "$etc" 2>/dev/null || true
+  group="$(control_plane_group)"
+  if [ -n "$group" ]; then
+    find "$etc" -type d -exec chown root:weft {} + 2>/dev/null || true
+    for path in "$etc/agent.env" "$etc/router.env" "$etc/firewall.nft"; do
+      if [ -f "$path" ]; then chown root:weft "$path" 2>/dev/null || true; fi
+    done
+    # Its owner stays, who may be the control plane's own user, but for a file the agent's user could read as its own.
+    control_plane_files "$etc" -user weft -exec chown root {} \; 2>/dev/null || true
+    control_plane_files "$etc" -exec chgrp "$group" {} \; 2>/dev/null || true
+  else
+    # The log this goes to may be anyone's to read: it names what to do, and the decision says why.
+    echo "etc-weft: $etc keeps group weft whole, which is how the control plane reads it or may: give it a user of its" \
+      "own (decision 0205)" >&2
+    chown -R root:weft "$etc" 2>/dev/null || true
+  fi
   find "$etc" -type d -exec chmod 0750 {} + 2>/dev/null || true
   find "$etc" -type f -exec chmod o-rwx {} + 2>/dev/null || true
 }
@@ -31,7 +71,7 @@ weft_can() {
 
 # Fail loud (non-zero) if /etc/weft or its control-plane tree drifted.
 verify_etc_weft() {
-  local etc path owner group mode bad=0 world secrets secret
+  local etc path owner group mode bad=0 world secrets secret own
   if [ "${WEFT_DEPLOY_SKIP_ETC_WEFT_VERIFY:-}" = 1 ]; then
     echo "ok: skipped /etc/weft verify (WEFT_DEPLOY_SKIP_ETC_WEFT_VERIFY=1)"
     return 0
@@ -54,8 +94,19 @@ verify_etc_weft() {
     bad=1
   fi
 
+  own="$(control_plane_group)"
   while IFS= read -r -d '' path; do
     [ "$path" = "$etc" ] && continue
+    if [ -n "$own" ] && [ -n "$(control_plane_files "$etc" -path "$path")" ]; then
+      # Every other group than weft's keeps it from the apps, and heal has just given it the control plane's.
+      if [ "$(stat -c '%G' "$path")" = weft ]; then
+        echo "verify_etc_weft: $path is in group weft, want $own (decision 0205)" >&2
+        bad=1
+      elif weft_can -r "$path"; then
+        echo "verify_etc_weft: warning: user weft can read $path" >&2
+      fi
+      continue
+    fi
     owner="$(stat -c '%U' "$path")"
     group="$(stat -c '%G' "$path")"
     if [ "$owner" != root ] || [ "$group" != weft ]; then
@@ -83,6 +134,10 @@ verify_etc_weft() {
       echo "verify_etc_weft: user weft cannot traverse $etc" >&2
       bad=1
     fi
+  fi
+
+  # Only where it reads them through weft's group.
+  if [ -z "$own" ] && id -u weft >/dev/null 2>&1; then
     secrets="$etc/control-plane.env"
     for secret in "$etc"/*.pem; do
       [ -e "$secret" ] || continue
@@ -108,7 +163,7 @@ verify_etc_weft() {
     echo "verify_etc_weft: /etc/weft ownership or mode drifted (decision 0205)" >&2
     return 1
   fi
-  echo "ok: $etc tree is root:weft; directories 750; no world-readable secrets"
+  echo "ok: $etc is root:weft; directories 750; no world-readable secrets; the control plane's files are ${own:-weft}'s"
   return 0
 }
 

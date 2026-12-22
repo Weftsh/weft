@@ -1,19 +1,20 @@
 //! Release workflow graph: Linux publish must not wait on macOS CLI builds (decision 0216;
 //! run 50930661479 cancelled `publish` after `macos-latest` sat in queue). After decision 0215 the
-//! Linux path is `build-linux` → `pack` → `sign` → `publish`; macOS attaches after `publish`.
+//! Linux path is `build-linux` → `pack` → `sign` → `publish`; macOS is added after `publish`, and
+//! replaces nothing that is out.
 
 use super::Job;
 
 const WHY: &str =
     "Linux agent/router/control-plane publish must not wait on macos-latest (decision 0216; run 50930661479)";
 
-/// Problems in `release.yml` beyond the shared workflow rules.
+/// Problems in `release.yml` beyond the shared workflow rules, and in any workflow that changes a release.
 pub(super) fn release_problems(name: &str, text: &str) -> Vec<(usize, String)> {
+    let mut found = replaces_what_is_out(text);
     if name != "release.yml" && name != "release.yaml" {
-        return Vec::new();
+        return found;
     }
     let jobs = super::jobs(text);
-    let mut found = Vec::new();
     found.extend(missing_jobs(&jobs));
     found.extend(publish_graph(&jobs));
     found.extend(attach_graph(&jobs));
@@ -135,6 +136,28 @@ fn macos_targets(text: &str) -> Vec<(usize, String)> {
     found
 }
 
+/// A line that takes away or replaces a file of a release that is out. An agent fetches `SHA256SUMS`, its signature and
+/// its archive one after the other, and says of one it cannot check that its server cannot run the release, which halts
+/// the rollout for every server (decision 0069). GitHub swaps nothing: `--clobber` deletes a file and uploads it again.
+/// Without it `gh` refuses a name that is out, so what comes later comes under a name of its own.
+fn replaces_what_is_out(text: &str) -> Vec<(usize, String)> {
+    (1..)
+        .zip(text.lines())
+        .filter(|(_, line)| {
+            !line.trim().starts_with('#')
+                && ["--clobber", "gh release delete"].iter().any(|replaces| line.contains(replaces))
+        })
+        .map(|(at, _)| {
+            (
+                at,
+                "replaces or removes a file of a release that is out, which an agent fetching it meanwhile takes for a \
+                 release it cannot run: add a file under a name of its own (decision 0216)"
+                    .to_owned(),
+            )
+        })
+        .collect()
+}
+
 /// A line that would ship or build an Intel Mac CLI (not a comment or a `! grep` guard).
 fn builds_intel_mac_cli(text: &str) -> bool {
     text.lines().any(|line| {
@@ -157,7 +180,3 @@ fn mentions_macos(job: &Job) -> bool {
 #[cfg(test)]
 #[path = "workflows_release_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "extend_sums_tests.rs"]
-mod extend_sums_tests;

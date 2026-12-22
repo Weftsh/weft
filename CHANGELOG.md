@@ -12,9 +12,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   nothing is closed. An upload that keeps moving works as before, however long it takes.
 ### Deploys and previews
 
+- A server's first preview has its screenshot, however long Chrome's image takes to fetch.
+- A repository whose Dockerfile, `package.json` or other file Weft reads is a link out of it fails its deploy and names the
+  file. It was taken for one that is not there, and a repository with such a Dockerfile served as a site (decision 0221).
 - A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
   (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
-  `outputDirectory`, `.` for the project's own (decision 0206).
+  `outputDirectory`, `.` for the project's own (decision 0206). The same goes for a `platform.json` whose crons run a
+  command and that names no process: its files were served to anyone. A site beside such a cron names its folder too.
 - `./dist`, `/dist`, `dist/` and `src/../dist` are one output directory, as on Vercel. One outside the project (`../dist`)
   stops the deploy and says why (decision 0098).
 - A build output whose `functions/` holds a link back to a folder above it fails its deploy with that reason, and holds
@@ -26,13 +30,20 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   own: its address is now `qa-<six characters>--<project>-<scope>`, and the one it had still answers (decision 0195).
 - Crons run again as soon as a server's clock that was ahead is set right, and the project's logs say how far ahead it
   was; before, none ran until the time had passed the wrong one (decision 0012).
+- A script slipped into one of the control plane's own pages never runs, and no browser or proxy keeps an answer that
+  may hold a secret.
+- `WEFT_SECRET_KEY` makes the same keys whether its letters are capitals or not. If yours was written in capitals, deploy
+  each project that takes background jobs once more, its app holds a key made from them; and do not go back to the
+  release before, which refuses the servers installed and the apps built since (decision 0176).
+
 ### Dashboard
 ### Releases
 
 - A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
   finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
-  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI attaches afterward
-  with the same `SHA256SUMS` re-signed and every Linux digest unchanged; Intel Mac CLI builds are not shipped.
+  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI is added afterward
+  with signed sums of its own, `SHA256SUMS.macos`, so no file a server fetches is ever replaced; until then
+  `install.sh` on a Mac says that its build is on its way. Intel Mac CLI builds are not shipped.
 
 ### Marketplace
 
@@ -47,6 +58,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- The Feedback dialog takes the keyboard as it opens and gives it back as it closes.
 - Long webhook URLs wrap inside the one-time secret panel and Remove/Rotate confirm dialogs on a phone, with
   no sideways scroll.
 - Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
@@ -63,6 +75,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   host probes (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift),
   where they surface (dashboard, CLI, MCP via `servers.list`), and a clear boundary that you own your
   server's security — not 0-day protection, EDR, or managed security.
+
+- The [threat model](docs/threat-model.md) names the tests that try each attack it lists. Eight of its rows named one
+  that tried something near it, and now name one that tries the attack itself: a preview's build given a variable
+  production alone has, a cloud account's token copied to another team, and a preview's cookies and bypass token
+  reaching the app are the three nothing had tried.
 
 ### Marketing site
 
@@ -138,6 +155,24 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   its claims already were (decision 0212).
 - What a server said of itself goes with it when it is removed: no patch status or certificate standing is shown for a
   removed server, and what earlier removals left is deleted (decision 0212).
+- `weft servers destroy` never loses a server you pay for: where your cloud has not said yet whether it made the server,
+  it says so and to try again in up to ten minutes, and then finds the server and removes it; one still booting goes at
+  once, and no app is placed on it as it does; one your cloud does not show while its agent still
+  calls in is refused, with what to do; and one your cloud no longer has is refused while an app is still placed on it,
+  as any other is (decision 0038).
+- The agent copies a build for `weft run` and cron commands, and packs it for the team's bucket, through no link in it,
+  each file as it was when it was opened: an app writing to its folder meanwhile no longer leaves the kept build
+  unreadable. A build whose app holds a socket is kept now, without it, and a file with holes as what it stores. A
+  build of folders thousands deep is removed like any other (decision 0221).
+- `weft deploy --folder`: what an archive may say of one file (its name, where its link leads) is held to 8 MB, which no
+  folder the CLI packs comes near.
+- A project's root directory, output directory or Dockerfile that is a link out of the repository fails its deploy and
+  says so. A link that stays in the repository is followed as before.
+- A deploy file (`vercel.json`, `package.json`, a lockfile, `.vercel/output/config.json`) larger than 32 MB fails the
+  deploy with its name.
+- `weft dev` reads its folder on macOS, where it found no `package.json` or `vercel.json` in any.
+- A Dockerfile app whose image has a link for `/etc` gets its `hosts`, `hostname` and `resolv.conf` where the link leads
+  in the image. One whose link leads out of it does not start, and says why.
 - CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run
@@ -183,6 +218,16 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
   what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
   added or its secret is rotated, and the list afterwards has no secret (decision 0209).
+- Installing Weft on a server does nothing as root in the folder the agent's own user keeps its releases in: that user
+  lays each release out itself. A link there that leads out of the folder stops an install with "Permission denied"
+  (decision 0069).
+- On a server that runs both a control plane and an agent, the control plane's settings and keys in `/etc/weft` stay
+  with the control plane's own group. Uninstalling the agent there leaves those files as they are (decision 0205).
+- `self-host.sh` and `install.sh` check that Weft signed the release they download, and install nothing when it did
+  not. Where no `openssl` can check it, as on macOS without Homebrew's `openssl@3`, `install.sh` says so and goes by
+  the release's sums. For builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key (decision 0189).
+- A control plane built without Weft's release key says so as it starts, and warns with each server it installs that
+  the release's signature was not checked (decision 0189).
 
 ## 0.1.9 (2026-12-21)
 
@@ -423,7 +468,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
-- Active deployments and servers still provisioning show a Live Run Timeline card: collapsed with step progress and elapsed time, expandable to discrete steps (Clone → Build → Health check → Cutover & TLS, or Create droplet → Install runtime → Connect edge → Ready), live sub-status from agent `weft:progress` log lines, a retry branch that collapses to a ↻ N pill after recovery, and raw logs one click away — never a fake percentage. The API may answer an optional `timeline` on each deployment and provisioning server (decision 0194). Idle ready or online rows stay flat until Run details is opened. Unit and browser tests hold it at phone and desktop widths in light and dark.
+- Active deployments and servers still provisioning show a Live Run Timeline card: collapsed with step progress and elapsed time, expandable to discrete steps (Clone → Build → Health check → Cutover & TLS, or Create droplet → Install runtime → Connect edge → Ready), live sub-status from agent `weft:progress` log lines, a retry branch that collapses to a ↻ N pill after recovery, and raw logs one click away — never a fake percentage. The API may answer an optional `timeline` on each deployment and provisioning server (decision 0224). Idle ready or online rows stay flat until Run details is opened. Unit and browser tests hold it at phone and desktop widths in light and dark.
 - A production that is down says how long it has been down ("Down for 7m"), the same in every time zone, and the badge opens, by tap, click or keyboard, since when it has been down in the reader's own time zone and why the checks failed. The reason was only in a hover title, which a phone cannot show. Unit and browser tests hold it.
 - Destroying a server Weft made asks for its id first in a confirmation that names the exact impact: which apps it hosts and which have no other server (those go offline), that the cloud VM and its disk are permanently deleted, any edge holder or standby role, and how the cloud account's server count changes. The Destroy button is a danger action, kept apart from Diagnose and Drain on desktop and phone so it cannot be fat-fingered. Removing a BYO server and draining one name the same kind of impact before the typed confirm. Revoking an SSH key, stopping someone from opening previews, and turning share links off also ask for a typed confirm first.
 

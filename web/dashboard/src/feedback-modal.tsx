@@ -3,7 +3,7 @@
 // Lazy-loaded feedback modal (loaded only when opened so every page stays comfortably under its JS budget).
 
 import { Button, Notice, SelectField, TextField } from "@weft/ui";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { buildFeedbackPayload, submitFeedback, type FeedbackCategory } from "../errors/feedback.ts";
 
@@ -17,6 +17,16 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [sent, setSent] = useState(false);
+  const dialog = useRef<HTMLDivElement>(null);
+
+  // The keyboard goes into the dialog as it opens, so a screen reader reads it, and back to what opened it.
+  useEffect(() => {
+    const opener = document.activeElement;
+    dialog.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement) opener.focus();
+    };
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -61,10 +71,12 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
       }}
     >
       <div
+        ref={dialog}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="weft-feedback-title"
-        className="grid w-full max-w-md gap-4 rounded-lg border border-border bg-card p-6 text-foreground shadow-lg"
+        className="grid w-full max-w-md gap-4 rounded-lg border border-border bg-card p-6 text-foreground shadow-lg outline-none"
       >
         <div className="flex items-start justify-between gap-2">
           <div>

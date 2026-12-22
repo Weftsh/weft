@@ -5,7 +5,7 @@
 use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use weft_application::AppError;
 use weft_contracts::{ErrorCode, GitHubRepositories, GitHubRepository};
@@ -64,7 +64,7 @@ pub(super) struct Installed {
 }
 
 fn plain(status: StatusCode, title: &str, message: &str) -> Response {
-    (status, Html(page(title, &format!("<p>{}</p>", escape(message))))).into_response()
+    (status, page(title, &format!("<p>{}</p>", escape(message)))).into_response()
 }
 
 /// `GET /v1/github/installed?installation_id=&setup_action=`: GitHub sends the browser here once the App is

@@ -110,3 +110,17 @@ It is checked under both keys while the key changes, as grants are, and is not m
 it was made of is not kept. Once `WEFT_SECRET_KEY_BEFORE` is gone, a request sent again under a key taken before the
 switch is refused (`400`, use a new key) until that key's day is out. It is not counted by the status: nothing is lost,
 and nothing runs twice.
+
+## Changed 21 December 2026: one key, however its letters are cased
+
+The keys that sign servers' and apps' keys were hashed from the text of the secret key, and everything else from its
+bytes, so the same key put back in capitals started, opened every value, and refused every server and app. The key is
+read once (`SecretKey` in the crypto adapter) and everything is made from that, from lower-case text where text is
+hashed, which is how `openssl rand -hex 32` writes it, so no key in use changes. What a key written in capitals signed
+before is still taken while it stays written so. A job's delivery carries the key made from the bytes, so an app
+deployed under such a key takes its jobs again from its next deploy: a revision's record names its key by the bytes
+too, and cannot say which text it was hashed from.
+
+Going back a release: the control plane before this one knows only what a key in capitals signed itself, so it refuses
+every server installed and every app built since the new one started, until the new one runs again. A key in lower case
+signs the same in both, and nothing happens.

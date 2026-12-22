@@ -286,7 +286,10 @@ async fn routes_to(world: &mut Weft, address: String, memory_mb: u64) {
     let routed = floating.unwrap_or_else(|| panic!("the cloud holds no {address}")).routed_to;
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let made = state.clouds.servers(&TeamId::first()).await.unwrap();
-    let to = made.into_iter().find(|m| Some(&m.machine) == routed.as_ref()).map(|m| m.id.to_string());
+    let to = made
+        .into_iter()
+        .find(|m| m.machine.as_ref().map(|id| id.as_str()) == routed.as_deref())
+        .map(|m| m.id.to_string());
     assert_eq!(to, Some(of(world, memory_mb)), "{address} is routed to machine {routed:?}");
 }
 

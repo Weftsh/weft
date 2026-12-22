@@ -1,7 +1,9 @@
 //! `CloudStore` on Postgres: each team's accounts, one per provider, and the servers created in them.
 
 use sqlx::{Postgres, Transaction};
-use weft_domain::{CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerId, TeamId};
+use weft_domain::{
+    CloudAccount, CloudKind, CloudServer, MachineId, MonthlyPrice, ScalingMode, ServerId, TeamId,
+};
 use weft_ports::{CloudStore, CloudStoreError, LimitSet};
 
 use crate::{PgStores, corrupt, millis, timestamp};
@@ -16,6 +18,15 @@ fn kind(text: &str, table: &str) -> Result<CloudKind, CloudStoreError> {
 
 fn team(text: &str, table: &str) -> Result<TeamId, CloudStoreError> {
     TeamId::parse(text).map_err(|e| unavailable(corrupt(table, &e)))
+}
+
+/// The column is empty while the provider has not said which machine it is. Anything else that is no id is an error: read
+/// as none, its row would pass for a reservation, and a machine that runs would be let go of.
+fn machine_id(text: &str) -> Result<Option<MachineId>, CloudStoreError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    MachineId::parse(text).map(Some).map_err(|e| unavailable(corrupt("cloud_servers", &e)))
 }
 
 type AccountRow =
@@ -182,7 +193,7 @@ impl CloudStore for PgStores {
         .bind(server.id.as_str())
         .bind(server.team.as_str())
         .bind(server.kind.as_str())
-        .bind(&server.machine)
+        .bind(server.machine.as_ref().map_or("", MachineId::as_str))
         .bind(&server.region)
         .bind(millis(server.created_at))
         .execute(&mut *tx)
@@ -258,7 +269,7 @@ impl CloudStore for PgStores {
         .bind(server.id.as_str())
         .bind(server.team.as_str())
         .bind(server.kind.as_str())
-        .bind(&server.machine)
+        .bind(server.machine.as_ref().map_or("", MachineId::as_str))
         .bind(&server.region)
         .bind(millis(server.created_at))
         .execute(&self.pool)
@@ -304,7 +315,7 @@ impl CloudStore for PgStores {
                     id: ServerId::parse(&id).map_err(|e| unavailable(corrupt("cloud_servers", &e)))?,
                     team: team(&owner, "cloud_servers")?,
                     kind: kind(&provider, "cloud_servers")?,
-                    machine,
+                    machine: machine_id(&machine)?,
                     region,
                     created_at: timestamp(created_at),
                 })

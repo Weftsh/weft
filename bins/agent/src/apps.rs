@@ -204,7 +204,7 @@ impl Apps {
     /// replaces runs, so a rolling deploy meets the same load with the same capacity.
     /// `production` says whose limits they are held to until the routing table says; a spread runs its web alone.
     /// `progress` is the build's log, when this launch is part of a build job: health and cutover markers go there
-    /// (decision 0194).
+    /// (decision 0224).
     pub(crate) fn launch(
         &self,
         (project, revision): (&str, &str),

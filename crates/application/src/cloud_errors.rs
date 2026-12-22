@@ -54,6 +54,16 @@ pub enum CloudError {
          limit, and the autoscaler asks {kind} what it holds within 10 minutes. `weft activity` will say"
     )]
     Unanswered { kind: &'static str, server: String, detail: String },
+    #[error(
+        "{kind} has not said yet whether it made {server}, so Weft cannot remove it: try again in {minutes} min, when \
+         Weft asks {kind} what it holds"
+    )]
+    NotSaidYet { kind: &'static str, server: String, minutes: u64 },
+    #[error(
+        "{server} still calls in, and {kind} shows no such server in this account, so Weft cannot remove it: delete it \
+         in {kind}'s console, then run this again once it has been quiet for a minute"
+    )]
+    CallsInUnlisted { kind: &'static str, server: String },
 }
 
 impl From<CloudStoreError> for CloudError {

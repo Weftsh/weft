@@ -2,15 +2,16 @@
 //!
 //! A repository, or the build that ran in it, can leave links. One that stays inside the checkout is followed, as
 //! git and the build followed it; one that leads out of it (to the agent's settings, say, which its user can read)
-//! reads as missing, however it got there.
+//! is not read, however it got there, nor is anything in a folder that is itself such a link; `unread` names it.
 
 use std::fs::OpenOptions;
-use std::io::Read;
-use std::os::fd::AsRawFd;
+use std::io::ErrorKind;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
-use weft_ports::RepoFiles;
+use weft_folders::{path_of, read_to};
+use weft_ports::{ConfigError, LARGEST_REPO_FILE, RepoFiles};
 
 /// A checkout, or a folder of one. Paths that would leave it (absolute, through `..`, or through a link) read as
 /// missing; the folders above it are its parents, up to the checkout's top and no further.
@@ -19,51 +20,75 @@ pub struct FsRepo {
     root: PathBuf,
     /// The checkout's top: the last parent.
     top: PathBuf,
+    /// The first file asked for, here or in a parent, that is there and is not read: too large, or a link out.
+    unread: Arc<OnceLock<ConfigError>>,
 }
 
 impl FsRepo {
     /// A checkout, read from its top: it has no parent.
     pub fn new(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
-        Self { top: root.clone(), root }
+        Self { top: root.clone(), root, unread: Arc::default() }
     }
 
     /// The folder `folder` of the checkout at `checkout` (a monorepo's app), with the folders between them as its
     /// parents; a folder that is not in the checkout is read as a checkout of its own.
     pub fn within(checkout: &Path, folder: &Path) -> Self {
         let top = if folder.starts_with(checkout) { checkout } else { folder };
-        Self { root: folder.to_path_buf(), top: top.to_path_buf() }
+        Self { root: folder.to_path_buf(), top: top.to_path_buf(), unread: Arc::default() }
     }
 
-    /// Where `path` really is, once every link on the way is followed, if that is inside the checkout.
+    /// Where this folder really is, if that is inside the checkout.
+    fn root(&self) -> Option<PathBuf> {
+        let root = self.root.canonicalize().ok()?;
+        root.starts_with(self.top.canonicalize().ok()?).then_some(root)
+    }
+
+    /// Where `path` really is, once every link on the way is followed, if that is inside this folder.
     fn inside(&self, path: &str) -> Option<PathBuf> {
+        let real = self.plain(path)?.canonicalize().ok()?;
+        real.starts_with(self.root()?).then_some(real)
+    }
+
+    /// `path` in this folder, when it is made of plain names alone.
+    fn plain(&self, path: &str) -> Option<PathBuf> {
         let relative = Path::new(path);
-        if !relative.components().all(|c| matches!(c, Component::Normal(_))) {
-            return None;
-        }
-        let real = self.root.join(relative).canonicalize().ok()?;
-        real.starts_with(self.root.canonicalize().ok()?).then_some(real)
+        let plain = relative.components().all(|c| matches!(c, Component::Normal(_)));
+        plain.then(|| self.root.join(relative))
     }
 }
 
 impl RepoFiles for FsRepo {
-    /// Opened, then judged by what was opened (`/proc/self/fd`), so a link swapped in after the check is no way
-    /// out; opened without waiting, so a pipe left in a file's place cannot hold the agent.
+    /// Opened, then judged by what was opened (`path_of`), so a link swapped in after the check is no way out; opened
+    /// without waiting, so a pipe left in a file's place cannot hold the agent.
     fn read(&self, path: &str) -> Option<Vec<u8>> {
-        let found = self.inside(path)?;
-        let mut file = OpenOptions::new()
+        let Some(found) = self.inside(path) else {
+            if self.leads_out(path) {
+                self.unread.get_or_init(|| ConfigError::leads_out(path));
+            }
+            return None;
+        };
+        let file = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
             .open(found)
             .ok()?;
-        let opened = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()?;
-        let still_inside = opened.starts_with(self.root.canonicalize().ok()?);
-        if !still_inside || !file.metadata().ok()?.is_file() {
+        if !path_of(&file).ok()?.starts_with(self.root()?) || !file.metadata().ok()?.is_file() {
             return None;
         }
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes).ok()?;
-        Some(bytes)
+        match read_to(file, LARGEST_REPO_FILE) {
+            Ok(bytes) => Some(bytes),
+            Err(error) => {
+                if error.kind() == ErrorKind::FileTooLarge {
+                    self.unread.get_or_init(|| ConfigError::too_large(path));
+                }
+                None
+            }
+        }
+    }
+
+    fn unread(&self) -> Option<ConfigError> {
+        self.unread.get().cloned()
     }
 
     fn exists(&self, path: &str) -> bool {
@@ -85,17 +110,41 @@ impl RepoFiles for FsRepo {
     /// Each parent is judged as the folder it is, so a link in it that leads out of it reads as missing too.
     fn parent(&self) -> Option<Box<dyn RepoFiles + '_>> {
         let above = self.root.parent().filter(|_| self.root != self.top)?;
-        above.starts_with(&self.top).then(|| {
-            Box::new(Self { root: above.to_path_buf(), top: self.top.clone() }) as Box<dyn RepoFiles>
-        })
+        above
+            .starts_with(&self.top)
+            .then(|| Box::new(Self { root: above.to_path_buf(), ..self.clone() }) as Box<dyn RepoFiles>)
+    }
+
+    fn leads_out(&self, path: &str) -> bool {
+        let real = self.plain(path).and_then(|path| path.canonicalize().ok());
+        let top = self.top.canonicalize().ok();
+        real.zip(top).is_some_and(|(real, top)| !real.starts_with(top))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use weft_testkit::TempDir;
+    use weft_testkit::repo_files::Holds;
 
     use super::*;
+
+    weft_testkit::repo_files_contract!(|holds, folder| {
+        let dir = TempDir::new("fs-repo-contract");
+        let (top, outside) = (dir.path().join("checkout"), dir.path().join("outside"));
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.txt"), "not the repository's").unwrap();
+        for (path, held) in holds {
+            let path = top.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            match held {
+                Holds::Text(text) => std::fs::write(path, text).unwrap(),
+                Holds::Bytes(size) => std::fs::File::create(path).unwrap().set_len(*size).unwrap(),
+                Holds::LinkOut => std::os::unix::fs::symlink(&outside, path).unwrap(),
+            }
+        }
+        (FsRepo::within(&top, &top.join(folder)), dir)
+    });
 
     #[test]
     fn reads_files_inside_the_checkout_and_nothing_outside_it() {
@@ -128,6 +177,11 @@ mod tests {
         link(Path::new("app"), "web");
         let repo = FsRepo::new(&checkout);
         assert_eq!(repo.read("Dockerfile"), None, "a link to a file outside");
+        assert_eq!(
+            repo.unread(),
+            Some(ConfigError::leads_out("Dockerfile")),
+            "and never taken for no Dockerfile"
+        );
         assert_eq!(repo.read("secrets/agent.env"), None, "a link to a folder outside");
         assert_eq!(repo.read("host/etc/hostname"), None, "a link to the root");
         assert!(!repo.exists("Dockerfile") && !repo.exists("secrets/agent.env"));

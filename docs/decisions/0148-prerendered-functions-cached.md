@@ -46,7 +46,7 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
   `passQuery` says so, and only the `allowHeader` headers when that is set (and always `Host`). It is never given
   `Accept-Encoding`, so a kept answer is never compressed for one visitor and served to another who cannot read it.
   Changed 21 December 2026: nor what a visitor's `Connection` header names. One that named `x-weft-function` had the
-  function host answer 404, which was kept for everyone (decision 0216). Nor, unless `allowHeader` names them, who signed
+  function host answer 404, which was kept for everyone (decision 0223). Nor, unless `allowHeader` names them, who signed
   in (`x-weft-identity`) or which app called (`x-weft-caller`): what is rendered for one person is kept for everyone.
 - **When it is fresh.** An answer is fresh for `expiration` seconds from when its render started, and forever when
   `expiration` is `false`. A stale one is answered as it is (`STALE`) and rendered again behind it. Past

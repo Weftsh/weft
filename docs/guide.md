@@ -7,8 +7,9 @@ it.
 
 ## Install the CLI
 
-The `weft` command installs from a release on Linux (x86-64 or arm64) or Apple Silicon macOS, checked against the release's
-`SHA256SUMS` and put in `/usr/local/bin`, or `~/.local/bin` (decision 0060):
+The `weft` command installs from a release on Linux (x86-64 or arm64) or Apple Silicon macOS, checked against the
+release's `SHA256SUMS` and Weft's signature on it, and put in `/usr/local/bin`, or `~/.local/bin` (decisions 0060 and
+0189). It says so where no `openssl` can check the signature, as on macOS without Homebrew's `openssl@3`:
 
 ```sh
 curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh
@@ -184,7 +185,8 @@ that server's address, which only you can point elsewhere; then it is kept, and 
 servers drain <server>` moves a server's apps off by hand (`weft servers undrain` stops it, letting the move under
 way finish), and `weft servers destroy` refuses a server that still runs any. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
 is given up on and destroyed, and a server whose creation went unanswered keeps its place under the limit until
-the provider is asked what it holds, so nothing is billed unseen or made twice (decision 0038).
+the provider is asked what it holds, within ten minutes, so nothing is billed unseen or made twice (decision 0038);
+until then `weft servers destroy` says it cannot tell yet, and asks you to try again.
 
 ### A busy production on several servers
 
@@ -367,9 +369,9 @@ and Gatsby) finds them in the next build (decision 0156).
 
 A repository can instead say all of it in one file of Weft's own, `platform.json` (decision 0061): vercel.json's
 keys that Weft applies, said the same way, and a Procfile's processes as `processes` (`web` takes HTTP traffic,
-`release` runs before a revision takes traffic, any other name is a worker). A deploy that runs only workers has no
-website: its address answers 404, and nothing of the repository is served. To serve files beside a worker, name their
-folder in `outputDirectory` (`.` for the project's own). It comes first: a `vercel.json` or
+`release` runs before a revision takes traffic, any other name is a worker). A deploy that runs only workers, or commands on
+a schedule, has no website: its address answers 404, and nothing of the repository is served. To serve files beside
+them, name their folder in `outputDirectory` (`.` for the project's own). It comes first: a `vercel.json` or
 Procfile beside it is named on the deploy as not used. Every key is checked against its schema
 (`skills/weft/platform.schema.json`, served at `https://weft.sh/schema/platform.json` for `$schema`), so a key
 Weft does not know stops the deploy and names where it is, where in `vercel.json` it would be a warning. It is

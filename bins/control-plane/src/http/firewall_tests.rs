@@ -2,8 +2,11 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use weft_domain::TeamId;
 
-use super::tests::{AGENT_TOKEN, authed, call, project_with_builds};
+use super::router;
+use super::team_tests::member_of;
+use super::tests::{AGENT_TOKEN, authed, call, project_with_builds, state};
 
 #[tokio::test]
 async fn hands_routers_a_projects_firewall_once_it_has_one_and_not_after_it_is_open_again() {
@@ -36,12 +39,25 @@ async fn hands_routers_a_projects_firewall_once_it_has_one_and_not_after_it_is_o
 
 #[tokio::test]
 async fn refuses_a_range_it_cannot_read_and_another_teams_project() {
-    let (app, _) = project_with_builds(&[("main", true)]).await;
-    let bad = json!({"range": "203.0.113.7/33"});
-    let (status, refused) = authed(&app, Method::POST, "/v1/projects/shop/firewall/allow", Some(bad)).await;
-    assert_eq!((status, refused["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_input")));
-    let (status, missing) = authed(&app, Method::GET, "/v1/projects/blog/firewall", None).await;
+    let state = state();
+    let app = router(state.clone());
+    let ours = member_of(&state, TeamId::first().as_str(), "octocat").await;
+    let theirs = member_of(&state, "team_other", "hubot").await;
+    let blog = json!({"name": "blog", "repo": "other/blog"});
+    let (status, made) = call(&app, Method::POST, "/v1/projects", Some(blog), Some(&theirs)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    for (range, status, code) in [
+        ("203.0.113.7/33", StatusCode::BAD_REQUEST, "invalid_input"),
+        ("203.0.113.0/24", StatusCode::NOT_FOUND, "not_found"),
+    ] {
+        let block = json!({"range": range});
+        let path = "/v1/projects/blog/firewall/block";
+        let (answered, refused) = call(&app, Method::POST, path, Some(block), Some(&ours)).await;
+        assert_eq!((answered, refused["code"].as_str()), (status, Some(code)), "{range}: {refused}");
+    }
+    let path = "/v1/projects/blog/firewall";
+    let (status, missing) = call(&app, Method::GET, path, None, Some(&ours)).await;
     assert_eq!((status, missing["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
-    let (_, shown) = authed(&app, Method::GET, "/v1/projects/shop/firewall", None).await;
+    let (_, shown) = call(&app, Method::GET, path, None, Some(&theirs)).await;
     assert_eq!(shown["rules"], Value::Array(Vec::new()), "nothing changed");
 }

@@ -120,15 +120,12 @@ fn puts_a_build_live_when_the_server_holding_it_reports_success() {
 fn never_hands_a_server_another_teams_build_nor_places_it_there() {
     let world = World::new();
     block_on(world.builds().deploy(&project(), "main", None)).unwrap();
-    assert_eq!(block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| false)).unwrap(), None);
+    // Whose a job is the claim is told: the other team's projects are not this one, the first's are.
+    let theirs = TeamId::parse("team_other").unwrap();
+    assert_eq!(block_on(world.builds().claim(&server("s1"), &theirs, |_| false)).unwrap(), None);
     assert_eq!(block_on(world.servers.placements()).unwrap(), Vec::new(), "nothing was placed on s1");
-    assert!(
-        block_on(
-            world.builds().claim(&server("s2"), &TeamId::first(), |job| job.kind.app().0 == &project().id)
-        )
-        .unwrap()
-        .is_some()
-    );
+    let ours = |job: &weft_domain::Job| job.kind.app().0 == &project().id;
+    assert!(block_on(world.builds().claim(&server("s2"), &TeamId::first(), ours)).unwrap().is_some());
 }
 
 #[test]

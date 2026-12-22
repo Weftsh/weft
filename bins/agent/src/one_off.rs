@@ -14,6 +14,7 @@ use weft_adapter_crypto::IdentityKey;
 use weft_application::{redact, secrets};
 use weft_contracts::{AssignedJob, IDENTITY_KEY_FILE, IDENTITY_KEY_VARIABLE, Work, run_process};
 use weft_domain::{DeploySpec, ImageConfig};
+use weft_folders::Owner;
 use weft_ports::{CommandRunner, CommandSpec};
 
 use crate::Agent;
@@ -59,7 +60,7 @@ impl Agent {
         self.apps.build_logs.start_as(&log, project, revision, &process, &env)?;
         let ran = one_off.run_in_copy(project, revision, command, &env, &copy, &log);
         self.apps.build_logs.finish_as(&process);
-        let _ = crate::tree::remove(&copy);
+        let _ = weft_folders::remove(&copy);
         let ended = ran.map_err(|why| redact(&why, secrets(&env)))?;
         worked.exit_code = ended.exit_code.filter(|_| !ended.timed_out);
         match worked.exit_code {
@@ -162,24 +163,17 @@ fn image_env(image: &ImageConfig, app: &BTreeMap<String, String>) -> Vec<(String
     all
 }
 
-/// A copy of `build` at `copy`, sharing its blocks where the filesystem can (`--reflink=auto`), its owners, modes
-/// and links kept.
+/// A copy of `build` at `copy`, sharing its blocks where the filesystem can, its owners, modes and links kept. The app
+/// may be running in the build, and swap a folder in it for a link while it is copied: nothing is read through one.
 pub(crate) fn copy_build(build: &Path, copy: &Path) -> Result<(), String> {
-    let _ = crate::tree::remove(copy);
-    let made = copy.parent().map_or(Ok(()), std::fs::create_dir_all);
-    made.map_err(|e| format!("cannot make a folder for the run's copy of the build: {e}"))?;
-    let status = std::process::Command::new("cp")
-        .args(["-a", "--reflink=auto", "--"])
-        .arg(build)
-        .arg(copy)
-        .status()
-        .map_err(|e| format!("cannot copy the build to run the command in: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        let _ = crate::tree::remove(copy);
-        Err(format!("cannot copy the build to run the command in: cp {status}"))
-    }
+    copy.parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| weft_folders::remove(copy))
+        .map_err(|e| format!("cannot make a folder for the run's copy of the build: {e}"))?;
+    weft_folders::copy(build, copy, Owner::Kept).map_err(|e| {
+        let _ = weft_folders::remove(copy);
+        format!("cannot copy the build to run the command in: {e}")
+    })
 }
 
 /// Removes what runs left in `<data>/runs` when the agent before this one stopped mid-run: each run's copy of a build
@@ -187,8 +181,7 @@ pub(crate) fn copy_build(build: &Path, copy: &Path) -> Result<(), String> {
 /// starts).
 pub(crate) fn clear_runs(data_dir: &Path) {
     for left in std::fs::read_dir(data_dir.join("runs")).into_iter().flatten().flatten() {
-        let path = left.path();
-        drop(if path.is_dir() { crate::tree::remove(&path) } else { std::fs::remove_file(&path) });
+        drop(weft_folders::remove(&left.path()));
     }
 }
 

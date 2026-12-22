@@ -30,7 +30,9 @@ run, on a server Weft does not own?
 - **The image runs in runc**, like every app (decision 0047), with its own filesystem as the container's root, the
   revision's own copy, which it may change; its entrypoint and command; its variables, then the project's; its
   working directory; and the files Docker gives a container at run time (`/etc/hosts`, `/etc/hostname`,
-  `/etc/resolv.conf`). It runs as the container's root, which is the agent's own unprivileged user on the server (a
+  `/etc/resolv.conf`; changed 21 December 2026: an image whose own `/etc` is a link has them where it leads in the
+  image, and one whose `/etc` leads out of the image does not start, saying so). It runs as the container's root,
+  which is the agent's own unprivileged user on the server (a
   user namespace when the agent is not root, the owner of its files, never root, when it is), with no capabilities.
   Every file of the image is that user's: rootless buildah exports them so, and where the agent is root, buildah
   keeps the image's owners and the agent hands every file over before the first start. The image's `USER` is not

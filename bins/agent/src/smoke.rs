@@ -169,7 +169,7 @@ impl Agent {
                     images: self.images.as_deref(),
                     runner: &*self.runner,
                 };
-                camera.take(host, revision, key, self.apps.now())
+                camera.take(host, revision, key, || self.apps.now())
             }
         };
         match shot {

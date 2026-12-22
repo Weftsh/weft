@@ -1,20 +1,53 @@
 //! The few pages the control plane serves to browsers (signing in), until the dashboard does.
 
+use axum::http::header;
+use axum::response::{Html, IntoResponse, Response};
+
+use super::page_policy;
+
 /// Text made safe to put in HTML.
 pub(super) fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
+/// The one style of every page here, which its policy names.
+const STYLE: &str = "body{font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; \
+                     color: #111214} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 0; \
+                     background: #111214; color: #fff}";
+
+/// A page the control plane writes. It carries a policy that never looks at what it says (`page_policy::written`): no
+/// script runs on it, so a value somebody forgot to escape is text out of place, never a program.
+pub(super) struct Page {
+    html: String,
+    /// Where its form may send the browser on to, besides here.
+    forms_to: Option<String>,
+}
+
+impl Page {
+    /// Lets the page's form send the browser on to a program on the person's own computer, `origin` (as
+    /// `http://127.0.0.1:4810`). Browsers hold a form's redirects to `form-action` as well as its first request, so the
+    /// CLI's sign-in page, answered by a 303 to the CLI, needs it.
+    pub(super) fn sending_forms_to(self, origin: &str) -> Self {
+        Self { forms_to: Some(origin.to_owned()), ..self }
+    }
+}
+
+impl IntoResponse for Page {
+    fn into_response(self) -> Response {
+        let policy = page_policy::written(STYLE, self.forms_to.as_deref());
+        ([(header::CONTENT_SECURITY_POLICY, policy)], Html(self.html)).into_response()
+    }
+}
+
 /// A whole page, its title and `body` in its one `main` landmark: `body` is HTML the caller has escaped.
-pub(super) fn page(title: &str, body: &str) -> String {
-    format!(
+pub(super) fn page(title: &str, body: &str) -> Page {
+    let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
-         content=\"width=device-width, initial-scale=1\"><title>{title} · Weft</title><style>body{{font: 16px/1.5 \
-         system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; color: #111214}} button{{font: \
-         inherit; padding: .6rem 1rem; border-radius: 8px; border: 0; background: #111214; color: #fff}}</style>\
-         </head><body><main><h1>{title}</h1>{body}</main></body></html>",
+         content=\"width=device-width, initial-scale=1\"><title>{title} · Weft</title><style>{STYLE}</style></head>\
+         <body><main><h1>{title}</h1>{body}</main></body></html>",
         title = escape(title)
-    )
+    );
+    Page { html, forms_to: None }
 }
 
 /// Percent-encodes everything but unreserved characters, for a query string.
@@ -59,7 +92,7 @@ mod tests {
 
     #[test]
     fn puts_what_it_shows_in_one_main_landmark() {
-        let html = page("Let a program in", "<p>Asks</p>");
+        let html = page("Let a program in", "<p>Asks</p>").html;
         assert_eq!(html.matches("<main>").count(), 1, "{html}");
         assert!(html.contains("<body><main><h1>Let a program in</h1><p>Asks</p></main></body>"), "{html}");
     }

@@ -21,8 +21,9 @@ does the one command do?
     build in `dashboard/`, what a self-hosted control plane runs;
   - `weft-cli-<version>-<target>.tar.gz`, for those two Linux targets and for Apple Silicon macOS
     (`aarch64-apple-darwin` only; no Intel Mac build, decision 0216): `weft` alone;
-  - `install.sh` and `self-host.sh` (below), `SHA256SUMS` over every file, and an SBOM of every dependency, Rust and
-    JavaScript (`weft-<version>.spdx.json`).
+  - `install.sh` and `self-host.sh` (below), `SHA256SUMS` over every file (but the Mac's build, which is added later
+    with a `SHA256SUMS.macos` of its own, decision 0216), and an SBOM of every dependency, Rust and JavaScript
+    (`weft-<version>.spdx.json`).
 - **The version is set when the binaries are built** (`WEFT_VERSION`, read at compile time into
   `weft_contracts::VERSION`): `weft --version`, the agent's hello, and the release a control plane tells its servers
   to download unless `WEFT_RELEASE_VERSION` says otherwise. A build without it says the workspace's own version.
@@ -68,8 +69,8 @@ does the one command do?
   certificates need). The control plane takes 4700, or the next free port. Every install checks what it downloads
   against the release's `SHA256SUMS`, the servers' own included, and refuses what does not match; a mirror of
   your own builds (`WEFT_RELEASES_URL`) carries a `SHA256SUMS` beside them. (Decision 0189 later had a server's
-  install check Weft's signature on `SHA256SUMS` as well.) A reinstall restarts the agent and
-  the router, so a new release takes over at once (the agent's apps keep serving through it, decision 0034).
+  install check Weft's signature on `SHA256SUMS` as well, and since 21 December 2026 both of these scripts too.) A
+  reinstall restarts the agent and the router, so a new release takes over at once (the agent's apps keep serving through it, decision 0034).
 - **Names with no DNS to set up.** Without `WEFT_DOMAIN`, apps are named under `<address>.sslip.io` (a public
   wildcard DNS service that answers any name under it with the address in it, as Coolify defaults to), so
   `shop.203-0-113-9.sslip.io` reaches this server the moment it is installed. With `WEFT_DOMAIN=example.com`, apps

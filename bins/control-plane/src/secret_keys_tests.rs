@@ -89,6 +89,17 @@ fn every_kind_of_key_is_held_under_both() {
     assert_ne!(switched.signer.public_key(), old.signer.public_key());
 }
 
+/// The start check compares ids, which are the bytes': a key put back in capitals passed it, opened every variable, and
+/// then refused every server and app.
+#[test]
+fn the_same_key_in_capitals_is_the_same_key_to_every_server_and_app() {
+    const KEY: &str = "abababababababababababababababababababababababababababababababab";
+    let (before, restored) = (held(KEY, &[]), held(&KEY.to_uppercase(), &[]));
+    assert!(restored.server_keys.verify(b"srv_a", &before.server_keys.sign(b"srv_a")));
+    assert!(restored.app_keys.verify(b"app", &before.app_keys.sign(b"app")));
+    assert!(restored.domain_proofs.verify(b"team", &before.domain_proofs.sign(b"team")));
+}
+
 #[test]
 fn values_under_a_lost_key_are_let_go_only_when_the_operator_says() {
     assert!(held(OLD, &[(LOST, "1")]).lost);

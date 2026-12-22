@@ -172,7 +172,7 @@ pub(super) async fn create_server<S: Stores>(
             id: server.id.to_string(),
             provider: kind.as_str().to_owned(),
             region: server.region,
-            machine: machine.id,
+            machine: machine.id.to_string(),
             ipv4: machine.ipv4,
         }),
     ))

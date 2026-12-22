@@ -194,5 +194,5 @@ fn a_cache_with_a_read_only_folder_is_replaced_whole() {
     unpack_folder(&archive, &into).unwrap();
     assert_eq!(std::fs::read_to_string(into.join("app/package.json")).unwrap(), "{}");
     assert_eq!(names_in(dir.path()), ["cache", "folder.tar.gz"], "nothing left beside it");
-    crate::tree::remove(&into).unwrap();
+    weft_folders::remove(&into).unwrap();
 }

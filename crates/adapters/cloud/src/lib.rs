@@ -47,7 +47,7 @@ mod vultr_ips;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
-use weft_domain::MonthlyPrice;
+use weft_domain::{MachineId, MonthlyPrice};
 use weft_ports::ProviderError;
 
 pub use digitalocean::{API as DIGITALOCEAN_API, DigitalOcean};
@@ -138,6 +138,13 @@ impl Api {
 fn ip(text: &str, name: &str) -> Result<core::net::IpAddr, ProviderError> {
     text.parse()
         .map_err(|_| ProviderError::Unavailable(format!("{name} gave an address Weft cannot read: {text}")))
+}
+
+/// The id a provider gave a machine, or says it answered something unexpected: a machine with no id could never be
+/// asked about again.
+fn machine_id(text: &str, name: &str) -> Result<MachineId, ProviderError> {
+    MachineId::parse(text)
+        .map_err(|e| ProviderError::Unavailable(format!("{name} answered something else: {e}")))
 }
 
 /// Reads `value` as `T`, or says the provider answered something unexpected.

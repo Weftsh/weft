@@ -9,7 +9,6 @@
 //! the project, as a link to anywhere on the server, and nothing is written there.
 
 use std::path::Path;
-use std::time::SystemTime;
 
 use std::collections::BTreeMap;
 
@@ -19,8 +18,7 @@ use weft_adapter_frameworks::{
     TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT,
 };
 use weft_domain::{API_MANIFEST, DeploySpec};
-
-use crate::caches_files::{millis, write_within};
+use weft_folders::Folder;
 
 const FUNCTION_HOST_SCRIPT: &str = include_str!("function-host.mjs");
 /// What runs the functions, which the function host serves and the server host loads beside its server.
@@ -42,11 +40,11 @@ pub(crate) fn write(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
         return Ok(());
     }
     // The agent's own folder may be reached through a link of the operator's; nothing in the build may.
-    let base =
-        std::fs::canonicalize(workdir).map_err(|e| format!("built, but could not find its folder: {e}"))?;
+    let base = std::fs::canonicalize(workdir)
+        .and_then(|base| Folder::open(&base))
+        .map_err(|e| format!("built, but could not find its folder: {e}"))?;
     let root = spec.root().ok().flatten().map(|root| format!("{}/", root.as_str())).unwrap_or_default();
-    let now = millis(Some(SystemTime::now()));
-    let put = |path: &str, bytes: &[u8]| write_within(&base, &format!("{root}{path}"), bytes, now);
+    let put = |path: &str, bytes: &[u8]| base.write(&format!("{root}{path}"), bytes, None);
     put(TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT.as_bytes())
         .map_err(|e| format!("built, but could not write the hosts' TypeScript hooks: {e}"))?;
     if output.is_some() || api.is_some() {

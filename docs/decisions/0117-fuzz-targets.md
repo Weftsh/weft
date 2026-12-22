@@ -25,7 +25,7 @@ toolchain and the workspace forbids `unsafe`?
   - `route_pattern`: vercel.json's patterns (compiled to the JavaScript regular expressions Vercel uses, look-around
     included) read or are refused, match or not, and fill a destination, within libFuzzer's time per input.
   - `request_values`: preview labels, custom domains, address ranges, remote image URLs, versions and version
-    ranges, image requests, cron schedules and the progress lines of a build's log (decision 0194) each read or are
+    ranges, image requests, cron schedules and the progress lines of a build's log (decision 0224) each read or are
     refused, and what reads once reads the same again from how it is written.
   - `config_files`: vercel.json, platform.json, a build output's config, a Procfile, a Dockerfile and package.json,
     as bytes a repository may hold (not UTF-8 among them), each read or refused with a message, and the routes a
