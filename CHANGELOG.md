@@ -111,6 +111,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - An edge address that is turned off is given back to the provider only once Weft's names have left it, even where the
   DNS provider cannot be reached for a while. `weft edge disable` and the dashboard list each custom domain whose A
   record may still be that address, with the record to make in its place.
+- The last server carrying the edge address can be removed: it is destroyed once no other server can take the address, and
+  the next server you add is given it. It was retired, billed and never destroyed until edge mode was turned off.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)

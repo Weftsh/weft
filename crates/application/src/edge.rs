@@ -303,7 +303,9 @@ pub(crate) fn on_already(edge: &EdgeRecord) -> EdgeError {
 }
 
 /// Whether `server`, about to be destroyed, may go: not while the team's edge names it, nor while its address is
-/// routed to it. Read and acted on under the team's edge lock, with `destroy`, as the model's `Destroy`.
+/// routed to it and another server is to take it. With no holder there is none to wait for: the names point at the
+/// servers themselves, the provider takes the address off a machine it deletes, and the next holder is given it by the
+/// next pass. Read and acted on under the team's edge lock, with `destroy`, as the model's `Destroy`.
 pub(crate) async fn guarded<S, P, T>(
     servers: &S,
     provider: &P,
@@ -326,8 +328,13 @@ where
                 Err(ProviderError::NotFound(_)) => false,
                 Err(error) => return Err(error.into()),
             };
-            if edge.names(&server.id) || routed_here {
-                return Err(CloudError::InEdge { server: server.id.to_string(), address: edge.address });
+            if edge.names(&server.id) || (routed_here && edge.holder.is_some()) {
+                let until = edge.given_back_when();
+                return Err(CloudError::InEdge {
+                    server: server.id.to_string(),
+                    address: edge.address,
+                    until,
+                });
             }
         }
         destroy.await

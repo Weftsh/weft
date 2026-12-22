@@ -67,7 +67,10 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   2026): only a person can put it right.
 - **A server leaves the edge before it leaves the pool.** A server that starts draining, is labelled away from
   `prod`, or is removed is replaced in the edge at the next pass, and a retired server is not destroyed while the edge
-  names it or the provider routes the address to it. The autoscaler never chooses one the edge names when it
+  names it or the provider routes the address to it. Changed 21 December 2026: where the edge has no holder, because
+  no server is left that can take the address, it goes with the address still routed to it: nothing would route it
+  elsewhere, so it was retired, billed and never destroyed. The provider takes the address off a machine it deletes, and
+  the next server to join is given it by the next pass. The autoscaler never chooses one the edge names when it
   frees room: it drains another server, or holds when only the edge's are left. A person may still drain one, and
   the edge hands its part on. Should the edge name a server just as the autoscaler drains it, the next pass replaces
   it, as for any server that starts draining.
@@ -88,7 +91,8 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
 `specs/tla/EdgeGivenBack.tla` models turning it off: no name leads to an address that was given back, and one turned off
 is given back in the end. `specs/tla/EdgeAddress.tla` models two control planes, the provider and servers that fail, recover, drain and are
 destroyed: the record never names a server that is gone, the address is never routed to a destroyed server while
-an active one is up, and a failed holder is replaced while another server is up.
+an active one is up, a failed holder is replaced while another server is up, and a server that drained is destroyed in
+the end, the last one too.
 
 ## Why
 

@@ -43,11 +43,9 @@ pub enum CloudError {
     HasServers(&'static str),
     #[error("no server {0} that Weft created in a cloud")]
     NoSuchServer(String),
-    #[error(
-        "{server} carries the edge address {address}: the next look at the edge, within a minute, hands it to \
-         another server, and {server} can be destroyed then"
-    )]
-    InEdge { server: String, address: core::net::IpAddr },
+    /// `until`: when the address is given back, where edge mode was turned off.
+    #[error("{server} carries the edge address {address}: {}, and {server} can be destroyed then", handed(.until.as_deref()))]
+    InEdge { server: String, address: core::net::IpAddr, until: Option<String> },
     #[error("{kind} holds the edge address {address}, which only its token gives back: {}", holding(.until.as_deref()))]
     HoldsEdge { kind: &'static str, address: core::net::IpAddr, until: Option<String> },
     #[error(transparent)]
@@ -102,6 +100,14 @@ fn sizes_there(sizes: &[String]) -> String {
         [] => "it offers no size there just now".to_owned(),
         [one] => format!("it offers {one} there"),
         [rest @ .., last] => format!("it offers {} and {last} there", rest.join(", ")),
+    }
+}
+
+/// When a server that carries the edge address lets it go.
+fn handed(until: Option<&str>) -> String {
+    match until {
+        Some(when) => format!("edge mode is off and it is given back {when}"),
+        None => "the next look at the edge, within a minute, takes it off this server".to_owned(),
     }
 }
 

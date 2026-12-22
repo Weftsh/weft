@@ -78,6 +78,14 @@ impl World {
         block_on(self.servers.seen(server, &self.team, &report, self.clock.now())).unwrap();
     }
 
+    /// Destroyed as `Clouds::destroy_server` is everywhere: under the edge's lock, where the edge lets it go.
+    fn destroy(&self, server: &CloudServer) -> Result<(), CloudError> {
+        let edge = self.edge();
+        let clouds = edge.cloud();
+        let destroy = clouds.destroy_server(&self.cloud, server);
+        block_on(guarded(&self.servers, &self.cloud, "provider-token", server, destroy)).map(|_| ())
+    }
+
     fn made(&self) -> Vec<CloudServer> {
         block_on(self.clouds.servers(&self.team)).unwrap()
     }
@@ -263,19 +271,48 @@ fn a_server_the_edge_names_is_not_destroyed_until_a_pass_hands_it_on() {
     world.enable().unwrap();
     let holder = world.made().into_iter().next().unwrap();
     assert!(block_on(world.servers.stand(&holder.id, Standing::Active, Standing::Draining, false)).unwrap());
-    let edge = world.edge();
-    let clouds = edge.cloud();
-    let destroy = clouds.destroy_server(&world.cloud, &holder);
-    let refused = block_on(guarded(&world.servers, &world.cloud, "provider-token", &holder, destroy));
+    let refused = world.destroy(&holder);
     assert!(matches!(refused, Err(CloudError::InEdge { .. })), "{refused:?}");
     let said = refused.unwrap_err().to_string();
     assert!(said.ends_with(&format!("and {} can be destroyed then", holder.id)), "{said}");
     assert_eq!(world.made().len(), 3, "still there");
     world.pass();
     assert_eq!(world.pair(), (Some(world.id(1)), Some(world.id(2))));
-    let destroy = clouds.destroy_server(&world.cloud, &holder);
-    block_on(guarded(&world.servers, &world.cloud, "provider-token", &holder, destroy)).unwrap();
+    world.destroy(&holder).unwrap();
     assert_eq!(world.made().len(), 2);
+}
+
+/// It was refused for ever: with no server left to route the address to, it stayed routed to the retired one, which its
+/// provider went on billing.
+#[test]
+fn the_last_server_of_an_edge_is_destroyed_once_no_other_can_take_the_address() {
+    let world = World::new(&[8192]);
+    world.enable().unwrap();
+    let last = world.made().remove(0);
+    assert!(block_on(world.servers.stand(&last.id, Standing::Active, Standing::Draining, false)).unwrap());
+    let refused = world.destroy(&last).unwrap_err().to_string();
+    assert!(refused.contains("takes it off this server"), "{refused}");
+    world.pass();
+    assert_eq!((world.pair(), world.routed_to()), ((None, None), Some(last.id.clone())));
+    world.destroy(&last).unwrap();
+    assert!(world.made().is_empty(), "{} is billed no more", last.id);
+    assert_eq!(world.cloud.addresses()[0].routed_to, None);
+    let next = world.add("fra1", 4096);
+    world.pass();
+    assert_eq!((world.pair(), world.routed_to()), ((Some(next.clone()), None), Some(next)));
+}
+
+#[test]
+fn a_server_still_carrying_an_address_turned_off_is_destroyed_once_it_is_given_back() {
+    let world = World::new(&[8192, 4096]);
+    world.enable().unwrap();
+    let at = block_on(world.edge().disable()).unwrap().given_back_when().unwrap();
+    let holder = world.made().remove(0);
+    let refused = world.destroy(&holder).unwrap_err().to_string();
+    assert!(refused.contains(&format!("edge mode is off and it is given back {at}, and")), "{refused}");
+    world.clock.advance(Duration::from_secs(120));
+    world.pass();
+    world.destroy(&holder).unwrap();
 }
 
 #[test]
