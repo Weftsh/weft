@@ -87,6 +87,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - The domain checker, its API and its MCP tool name the address an app answers at, `<project>-<scope>.weft.cx`, for a
   custom domain's CNAME. They named `<project>.weft.sh`, where no app answers: if you made that record, `weft domains
   list <project>` prints the right one (decision 0195).
+- `weft projects create`, `get` and `update` print a Dockerfile's path apart from its label (they said
+  `dockerfileapps/web/Dockerfile`).
 
 ### Platform
 
