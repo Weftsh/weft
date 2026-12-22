@@ -1,9 +1,15 @@
 //! Checks that read files without compiling: file sizes and committed secrets.
+//! Also re-exports the quote-/comment-aware Rust scanner used by static gates.
 
 use std::path::Path;
 use std::process::Command;
 
 use crate::Result;
+
+#[path = "scan_rust.rs"]
+mod rust;
+
+pub(crate) use rust::{split_rust_statements, strip_comments_preserving_newlines};
 
 /// The Unslop bar: a file has one job, and past this many lines it has more than one.
 pub(crate) const MAX_LINES: usize = 400;
