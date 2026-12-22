@@ -1,9 +1,44 @@
-//! Whose turn it is to go live: a deploy that has ended takes none.
+//! Whose turn it is to go live: a deploy that has ended takes none, and one told that too many wait is reported again, or
+//! built again, and never lost.
 
+use std::pin::Pin;
 use std::task::Poll;
+
+use weft_domain::JobState;
+use weft_ports::{BillingStoreError, JobQueue, MOST_WAIT_FOR_BILLING};
 
 use super::*;
 use crate::builds::BuildError;
+
+impl Team {
+    fn end(&self, (server, job): &(&'static str, Job)) -> Result<Revision, BuildError> {
+        let server = ServerId::parse(server).unwrap();
+        block_on(self.builds().report(&job.id, &server, BuildEnd::Ready, Vec::new(), None, None))
+    }
+
+    fn state(&self, job: &Job) -> JobState {
+        block_on(self.jobs.get(&job.id)).unwrap().unwrap().lease.state
+    }
+
+    /// Another holds the team's turn, and as many wait for it as may, until this is dropped.
+    fn crowded<T>(&self, meanwhile: impl FnOnce() -> T) -> T {
+        type Waits<'a> = Pin<Box<dyn Future<Output = Result<(), BillingStoreError>> + 'a>>;
+        let (store, team) = (&self.world.store, &self.world.team);
+        let turn = block_on(store.lock_billing(team)).unwrap();
+        let mut cx = Context::from_waker(Waker::noop());
+        let waiting: Vec<Waits<'_>> = (0..MOST_WAIT_FOR_BILLING)
+            .map(|_| {
+                let mut waits: Waits<'_> = Box::pin(async { store.lock_billing(team).await.map(drop) });
+                assert!(waits.as_mut().poll(&mut cx).is_pending());
+                waits
+            })
+            .collect();
+        let answer = meanwhile();
+        drop(waiting);
+        block_on(store.unlock_billing(turn));
+        answer
+    }
+}
 
 /// An agent whose answer was lost reports again, and may again: nothing is left to judge, so it waits for nobody.
 #[test]
@@ -48,6 +83,58 @@ fn a_deploy_reported_twice_at_once_is_judged_once() {
         assert_eq!(block_on(report).unwrap().status, RevisionStatus::Failed);
     }
     assert_eq!(team.world.logged(), ["held back a deploy of main of blog"], "said once");
+}
+
+/// More of a team's deploys end at once than may wait: the server is told to report again, and the job is still its to
+/// report, so a build that was made is not lost.
+#[test]
+fn a_deploy_told_to_wait_is_reported_again_and_goes_live() {
+    let team = Team::new();
+    let shop = team.world.project("prj_1", "shop");
+    let id = team.deploys(&shop, "main");
+    let taken = team.taken();
+    team.world.clock.advance(std::time::Duration::from_secs(25));
+    assert_eq!(team.crowded(|| team.end(&taken)), Err(BuildError::Busy));
+    assert_eq!(team.status(&shop, &id), (RevisionStatus::Building, None));
+    // Five seconds of its lease were left: it has a whole one to come back in.
+    team.world.clock.advance(std::time::Duration::from_secs(20));
+    let still = matches!(team.state(&taken.1), JobState::Leased { server, .. } if server.as_str() == taken.0);
+    assert!(still, "{:?}", team.state(&taken.1));
+    assert_eq!(team.end(&taken).unwrap().status, RevisionStatus::Ready);
+    assert_eq!((team.status(&shop, &id), team.production(&shop)), (LIVE, Some(id)));
+}
+
+/// The server that was told to report again never does: its lease runs out, and the deploy is built again.
+#[test]
+fn a_deploy_told_to_wait_that_is_not_reported_again_is_handed_out_again() {
+    let team = Team::new();
+    let shop = team.world.project("prj_1", "shop");
+    let id = team.deploys(&shop, "main");
+    let taken = team.taken();
+    assert_eq!(team.crowded(|| team.end(&taken)), Err(BuildError::Busy));
+    team.world.clock.advance(BuildPolicy::default().lease * 2);
+    let again = team.taken();
+    assert_eq!((&again.1.id, again.1.lease.attempts), (&taken.1.id, 2));
+    team.reports(&again, BuildEnd::Ready);
+    assert_eq!((team.status(&shop, &id), team.production(&shop)), (LIVE, Some(id)));
+}
+
+#[test]
+fn a_checkout_asked_for_as_too_many_wait_is_told_to_ask_again() {
+    let team = Team::new();
+    assert_eq!(team.crowded(|| team.world.checkout()), Err(PlanError::Busy));
+    assert_eq!(team.world.stripe.sessions_for(&team.world.team).len(), 0, "nothing was asked of Stripe");
+    team.world.checkout().unwrap();
+}
+
+/// What was kept is shown, as when Stripe cannot be asked: a person looking at their plan waits for nobody.
+#[test]
+fn a_plan_looked_at_as_too_many_wait_is_shown_as_it_was_kept() {
+    let team = Team::new();
+    team.world.checkout().unwrap();
+    team.world.pay();
+    let shown = team.crowded(|| block_on(team.world.plan().show(&team.world.team))).unwrap();
+    assert_eq!((shown.billing.standing.is_on(), shown.moved), (true, None));
 }
 
 /// The gate holds the first deploy it is asked of back, and cannot be asked of another.

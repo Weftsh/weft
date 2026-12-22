@@ -58,6 +58,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   (a push to a repository three projects build), the first to go live is the free one, and the others end saying they
   need a card, in `weft deployments` and the activity log. Deleting that app makes room for another, as before.
   Everything a team has live stays live, and a team on the plan notices nothing.
+- Many of a team's deploys ending at the same moment no longer keep the control plane from answering other teams. They
+  end one after another, and a server whose turn is far off reports its deploy again by itself. A person who opens a
+  checkout at such a moment is told to try again.
 
 ### Marketplace
 

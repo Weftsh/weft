@@ -1,8 +1,9 @@
 //! The free allowance, judged again after a deploy is accepted (decision 0087, `specs/tla/FreeGate.tla`). A team with no
 //! card has one app live at a time, and may have any number of deploys accepted before one is. So each is judged again as
 //! a server asks for work, before it is placed or built, and as it ends ready: there the team's deploys take turns, each
-//! judged and put live before the next is judged, so of two that end together one goes live. `Builds` holds its gate, so
-//! no deploy is handed out or goes live around one.
+//! judged and put live before the next is judged, so of two that end together one goes live. A turn is had before
+//! anything of the report is written: a server told that too many wait still holds its job, and reports it again.
+//! `Builds` holds its gate, so no deploy is handed out or goes live around one.
 
 use weft_domain::billing::may_go_on;
 use weft_domain::{
@@ -22,7 +23,7 @@ use crate::deployments::DeployError;
 /// - `held` is why a deploy of `app` may not go on, if it may not: asked before its build starts, and in its turn before
 ///   it goes live.
 /// - `turn` waits for the turn of `app`'s team to put a deploy live, which is held until `over`.
-///   None where the plan holds its deploys to nothing.
+///   None where the plan holds its deploys to nothing, and `Busy` when as many wait for it as may.
 /// - `told` says in the team's activity log that a deploy of `app` was held back, for whoever waits for it.
 pub trait PlanGate: Send + Sync {
     type Turn: Send;
@@ -231,7 +232,8 @@ impl<
 
     /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
     /// is applied again (idempotently); a report from an agent that lost the lease is refused. A deploy that was built
-    /// goes live in its team's turn.
+    /// goes live in its team's turn. Told that it is `Busy`, the agent has a whole lease to report in again; if it never
+    /// does, that runs out and the deploy is handed out again (`specs/tla/JobLease.tla`).
     pub async fn report(
         &self,
         id: &JobId,
@@ -241,7 +243,14 @@ impl<
         built: Option<String>,
         commit_message: Option<String>,
     ) -> Result<Revision, BuildError> {
-        let turn = self.turn_for(id, &end).await?;
+        let turn = match self.turn_for(id, &end).await {
+            Err(BuildError::Busy) => {
+                // Refused to one that no longer holds the job, which is told so as it reports again.
+                let _ = self.jobs.renew(id, server, self.clock.now(), self.policy.lease).await;
+                return Err(BuildError::Busy);
+            }
+            turn => turn?,
+        };
         let taken = self.take_report(id, server, end, warnings, built, commit_message).await;
         if let Some(turn) = turn {
             self.gate.over(turn).await;
@@ -308,6 +317,9 @@ impl<
 }
 
 /// A gate that cannot be asked lets nothing by: the server asks, or reports, again.
-fn gate_failed(error: impl std::fmt::Display) -> BuildError {
-    DeployError::Unavailable(error.to_string()).into()
+fn gate_failed(error: PlanError) -> BuildError {
+    match error {
+        PlanError::Busy => BuildError::Busy,
+        error => DeployError::Unavailable(error.to_string()).into(),
+    }
 }

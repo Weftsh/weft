@@ -218,6 +218,16 @@ accepted before the first is live, so what a team with no card has live is now j
   There the team's deploys take turns, by the lock its billing is written under: each is judged by what is live, and goes
   live, before the next is judged, so of two that end at once on two servers one goes live. A team on the plan takes no
   turns, and neither does a report of a deploy that has ended: there is nothing left to judge.
+- **Eight wait for a team's turn at once, and none longer than ten seconds** (`MOST_WAIT_FOR_BILLING`), for a deploy's
+  end, a checkout and everything else done under that lock. The lock is held by a transaction, which keeps one of the
+  database's connections, and what is done under it takes another. So under half of a control plane's connections hold
+  such a lock at once, whoever's, and the rest who want one wait in its memory (`turns.rs`): one team cannot use up what
+  every other needs. One past the eight is told `429` with `Retry-After`, and nothing of what it asked for has run.
+- **A deploy's end that is told to wait is reported again, and never lost.** Its turn is asked for before anything of
+  the report is written, so the job is still its server's, with a whole lease again from that moment. The server's agent
+  sends the report again by itself for up to a minute (decision 0184). One that never does lets the lease run out, and
+  the deploy is built again (`specs/tla/JobLease.tla`). Held by `free_gate_turns_tests.rs`, `billing_gates_tests.rs`
+  and the agent's `client_tests.rs`.
 - **A deploy held back ends as failed**, saying what `weft deploy` says ("Your first app is live. Add a card to keep
   deploying: ..."), and the activity log says it was held back. It does not wait for the card: what waits unseen would go
   live on the day someone pays, whatever was meant by then.

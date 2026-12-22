@@ -27,6 +27,9 @@ pub enum BuildError {
     Deploy(#[from] DeployError),
     #[error("{0}")]
     Servers(#[from] ServerStoreError),
+    /// As many of the team's deploys wait to go live as may: nothing was changed, and the server reports again.
+    #[error("too many of this team's deploys end at once: report it again in a moment")]
+    Busy,
 }
 
 /// What a deploy would do (`--dry-run`): nothing queued, nothing placed.

@@ -1,9 +1,13 @@
 //! The `BillingStore` contract: `weft_testkit::billing_store_contract!(make())`. Each team's billing is its own
-//! (decision 0041). That a second holder of a team's billing lock waits is each adapter's own test: it needs two
-//! at once.
+//! (decision 0041). That a second holder of a team's billing lock waits for one of another process is each adapter's
+//! own test.
+
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::task::Poll;
 
 use weft_domain::{PlanStanding, TeamBilling, TeamId, Timestamp};
-use weft_ports::BillingStore;
+use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
 
 fn team(id: &str) -> TeamId {
     TeamId::parse(id).unwrap()
@@ -122,6 +126,48 @@ pub async fn gives_a_teams_lock_back_for_its_next_holder(store: &impl BillingSto
     store.unlock_billing(theirs).await;
 }
 
+/// A team's agents may report as many deploys as they like at once, and none of them may keep the rest of the control
+/// plane waiting: past the most that wait their turn, each is told so at once.
+pub async fn lets_so_many_wait_for_a_teams_lock_and_tells_the_next_it_is_busy(store: &impl BillingStore) {
+    let first = store.lock_billing(&team("team_a")).await.unwrap();
+    let turn = || async {
+        let lock = store.lock_billing(&team("team_a")).await?;
+        store.unlock_billing(lock).await;
+        Ok(())
+    };
+    let mut waiting: Vec<_> = (0..MOST_WAIT_FOR_BILLING).map(|_| Box::pin(turn())).collect();
+    let mut late = pin!(turn());
+    let told = poll_fn(|cx| {
+        for waits in &mut waiting {
+            assert!(waits.as_mut().poll(cx).is_pending(), "it waits while the lock is held");
+        }
+        Poll::Ready(late.as_mut().poll(cx))
+    });
+    assert_eq!(told.await, Poll::Ready(Err(BillingStoreError::Busy)), "one more than may wait");
+    let theirs = store.lock_billing(&team("team_b")).await.unwrap();
+    store.unlock_billing(theirs).await;
+    // One that gives up leaves its place to the next.
+    drop(waiting.pop());
+    waiting.push(Box::pin(turn()));
+    let next = waiting.len() - 1;
+    let waits = poll_fn(|cx| Poll::Ready(waiting[next].as_mut().poll(cx))).await;
+    assert!(waits.is_pending(), "{waits:?}");
+    store.unlock_billing(first).await;
+    let mut left = waiting.len();
+    let mut done = vec![false; left];
+    poll_fn(|cx| {
+        for (waits, done) in waiting.iter_mut().zip(&mut done).filter(|(_, done)| !**done) {
+            if let Poll::Ready(turn) = waits.as_mut().poll(cx) {
+                turn.unwrap();
+                (*done, left) = (true, left - 1);
+            }
+        }
+        if left == 0 { Poll::Ready(()) } else { Poll::Pending }
+    })
+    .await;
+    turn().await.unwrap();
+}
+
 #[macro_export]
 macro_rules! billing_store_contract {
     (async $make:expr, $run:path) => {
@@ -133,7 +179,8 @@ macro_rules! billing_store_contract {
                 keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
                 lists_every_team_with_a_subscription, finds_a_team_by_its_stripe_customer,
                 saves_nothing_under_another_teams_lock,
-                gives_a_teams_lock_back_for_its_next_holder);
+                gives_a_teams_lock_back_for_its_next_holder,
+                lets_so_many_wait_for_a_teams_lock_and_tells_the_next_it_is_busy);
         }
     };
     ($make:expr) => {
@@ -145,7 +192,8 @@ macro_rules! billing_store_contract {
                 keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
                 lists_every_team_with_a_subscription, finds_a_team_by_its_stripe_customer,
                 saves_nothing_under_another_teams_lock,
-                gives_a_teams_lock_back_for_its_next_holder);
+                gives_a_teams_lock_back_for_its_next_holder,
+                lets_so_many_wait_for_a_teams_lock_and_tells_the_next_it_is_busy);
         }
     };
 }

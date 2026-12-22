@@ -36,6 +36,9 @@ pub enum PlanError {
     Unreachable(String),
     #[error("billing cannot be read right now: {0}")]
     Unavailable(String),
+    /// As many as may already wait to change the team's plan: nothing was changed.
+    #[error("too much is changing this team's plan at once: try again in a moment")]
+    Busy,
 }
 
 impl From<BillingError> for PlanError {
@@ -51,7 +54,10 @@ impl From<BillingError> for PlanError {
 
 impl From<BillingStoreError> for PlanError {
     fn from(error: BillingStoreError) -> Self {
-        Self::Unavailable(error.to_string())
+        match error {
+            BillingStoreError::Busy => Self::Busy,
+            BillingStoreError::Unavailable(_) => Self::Unavailable(error.to_string()),
+        }
     }
 }
 
@@ -187,14 +193,17 @@ where
     }
 
     /// The team's plan as Stripe says it now, kept whole while it is on, so a coupon applied or removed at Stripe, or
-    /// a plan ended there with its event lost, shows without waiting for a webhook. When Stripe cannot be asked, what
-    /// was kept stands.
+    /// a plan ended there with its event lost, shows without waiting for a webhook. When Stripe cannot be asked, or too
+    /// much is changing the plan already, what was kept stands.
     async fn synced(&self, team: &TeamId) -> Result<Kept, PlanError> {
         let billing = self.billing(team).await?;
         if !billing.standing.is_on() {
             return Ok(Kept { billing, moved: None });
         }
-        let lock = self.store.lock_billing(team).await?;
+        let lock = match self.store.lock_billing(team).await {
+            Err(BillingStoreError::Busy) => return Ok(Kept { billing, moved: None }),
+            lock => lock?,
+        };
         let synced = self.synced_held(&lock, team).await;
         self.store.unlock_billing(lock).await;
         match synced {

@@ -30,6 +30,7 @@ const OFF: &str = "this control plane does not bill";
 impl From<PlanError> for Failure {
     fn from(error: PlanError) -> Self {
         let code = match &error {
+            PlanError::Busy => return Self::busy(error.to_string()),
             PlanError::NeedsPlan(_) => ErrorCode::BillingRequired,
             PlanError::AlreadyOn | PlanError::NoPlan => ErrorCode::Conflict,
             PlanError::Refused(_) => ErrorCode::InvalidInput,

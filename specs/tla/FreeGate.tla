@@ -91,7 +91,8 @@ GoLive(d) ==
     /\ turn' = LetGo(d)
     /\ UNCHANGED <<plan, deleted, stopped>>
 
-\* The control plane stops between the two, which lets go of the turn. The server reports the build again.
+\* The control plane stops between the two, which lets go of the turn. The server reports the build again, as it does
+\* when it is told that too many wait for a turn: nothing of the deploy has changed then, so it is no step here.
 Stop(d) ==
     /\ ~stopped
     /\ stopped' = TRUE

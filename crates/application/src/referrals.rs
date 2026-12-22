@@ -24,6 +24,7 @@ impl From<weft_ports::BillingStoreError> for ReferralError {
     fn from(error: weft_ports::BillingStoreError) -> Self {
         match error {
             weft_ports::BillingStoreError::Unavailable(detail) => Self::BillingStore(detail),
+            busy @ weft_ports::BillingStoreError::Busy => Self::BillingStore(busy.to_string()),
         }
     }
 }
