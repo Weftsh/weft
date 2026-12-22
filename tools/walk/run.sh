@@ -105,6 +105,9 @@ for try in 1 2 3 4; do
 done
 curl -fs --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz || { cat "$OUT/stack/up.log"; stop "$TREE" >/dev/null 2>&1; exit 2; }
 say "$(tail -1 "$OUT/stack/up.log")"
+# A stand-in that found its port taken has gone, and what answers there is another run's: of an older tree, or an older key.
+taken=$(grep -l EADDRINUSE "$WEFT_E2E"/*.log 2>/dev/null)
+[ -z "$taken" ] || { echo "something else holds the port of: $(basename -a $taken | tr '\n' ' ')(pgrep -af tools/e2e says what)"; stop "$TREE" > /dev/null 2>&1; exit 2; }
 # Until srv_a has called in, a deploy says there is no server for it.
 (umask 077; printf 'Authorization: Bearer %s\n' "$(cat "$WEFT_E2E/token")" > "$WEFT_E2E/walk/operator")
 for _ in $(seq 60); do

@@ -6,7 +6,7 @@ import { close, person, settled, shot, sideways } from "../browser.mjs";
 import { every } from "../press.mjs";
 
 area("website", "weft.sh, the marketing site");
-const PORT = 4412;
+const PORT = 4789;
 const AT = `http://127.0.0.1:${PORT}`;
 const served = spawn("node", ["--no-warnings", "--experimental-strip-types", "tests/serve.mjs"], { cwd: `${TREE}/web/site`, env: { ...process.env, PORT: String(PORT), WEFT_TOOLS_ORIGIN: CP }, stdio: "ignore" });
 fs.writeFileSync(`${E}/walk/pids/website`, String(served.pid));
@@ -24,6 +24,7 @@ const own = (page) => page.met.filter((m) => !/posthog|fonts\.g|cal\.com|ERR_NAM
 const short = (text, answer) => (/html/.test(answer.headers["content-type"]) ? titled(text) : /^(text|application\/(xml|json))/.test(answer.headers["content-type"]) ? text.split("\n")[0].slice(0, 200) : answer.headers["content-type"]);
 await step("every page answers, and what programs read is there", async () => {
   await until("the site to answer", async () => (await ask(`${AT}/`)).status === 200, { timeout: 15_000, every: 100 });
+  check(served.exitCode === null, `the site did not start: something else holds port ${PORT}`);
   for (const at of PAGES) equal((await ask(`${AT}${at}`, { short })).status, 200, at);
   const llms = await ask(`${AT}/llms.txt`, { short });
   includes(llms.text, "/api/tools/vercel-savings");
