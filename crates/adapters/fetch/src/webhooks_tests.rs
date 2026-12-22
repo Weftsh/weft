@@ -30,6 +30,9 @@ fn serve() -> String {
                 (302, Vec::new())
             } else if path.starts_with("/big") {
                 (200, vec![b'y'; 70 * 1024])
+            } else if path.starts_with("/cut") {
+                let _ = stream.write_all(b"HTTP/1.1 200 X\r\nContent-Length: 10\r\n\r\nabc");
+                continue;
             } else {
                 (204, Vec::new())
             };
@@ -110,5 +113,65 @@ fn a_two_hundred_with_a_body_past_the_limit_still_succeeds() {
         assert_eq!(sent, Ok(200), "a chatty 200 must not become a Failed retry");
         let failed = poster.post(&format!("{base}/fail-big"), &[], b"{}").await;
         assert_eq!(failed, Err(WebhookPostError::Http(500)), "a chatty 500 still names its status");
+    });
+}
+
+/// It read as a delivery that failed, and was sent again until a day was up, to a receiver that had taken it.
+#[test]
+fn an_answer_that_took_the_event_counts_though_its_body_never_ends() {
+    run(async {
+        let base = serve();
+        let poster = HttpWebhooks::trusting(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]).unwrap();
+        assert_eq!(poster.post(&format!("{base}/cut"), &[], b"{}").await, Ok(200));
+    });
+}
+
+/// The control plane's own network has names of its own: a delivery's error said which exist.
+#[test]
+fn a_name_found_nowhere_reads_as_one_found_at_a_private_address() {
+    run(async {
+        let poster = HttpWebhooks::new().unwrap();
+        let mut said = Vec::new();
+        for url in ["http://localhost/hook", "http://no..such/hook"] {
+            said.push(poster.post(url, &[], b"{}").await.unwrap_err().to_string());
+        }
+        assert_eq!(said[0], said[1]);
+    });
+}
+
+/// An address the client refuses to build a request for was kept all the same, its deliveries failing for a day each.
+#[test]
+fn every_address_a_team_may_keep_is_one_a_request_can_be_sent_to() {
+    let mut kept = 0;
+    for byte in 0..=u8::MAX {
+        for part in ["a/", "a?"] {
+            let url = format!("https://hooks.example.com/{part}{}z", char::from(byte));
+            if let Ok(url) = weft_domain::WebhookUrl::parse(&url) {
+                assert!(hyper::Uri::try_from(url.to_url()).is_ok(), "{url} is kept, and never sent to");
+                kept += 1;
+            }
+        }
+    }
+    assert!(kept > 300, "{kept} of 512 kept: the characters an address may hold are not refused");
+}
+
+/// One kept before a new one had to be as short, and hold nothing a request cannot, is sent to where it can be. Its
+/// address is judged as it is sent to, whatever was asked of it when it was named.
+#[test]
+fn an_address_kept_from_before_is_posted_to_only_where_a_request_can_go() {
+    run(async {
+        let base = serve();
+        let poster = HttpWebhooks::trusting(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]).unwrap();
+        let kept = |rest: &str| weft_domain::WebhookUrl::kept(&format!("https://{rest}")).unwrap().to_url();
+        let here = |path: &str| {
+            kept(&format!("hooks.example.com{path}")).replace("https://hooks.example.com", &base)
+        };
+        let long = poster.post(&here(&format!("/hook?token={}", "a".repeat(3_000))), &[], b"{}").await;
+        assert_eq!(long, Ok(204));
+        for path in ["/a b", "/hook?a=<b>"] {
+            let refused = poster.post(&here(path), &[], b"{}").await;
+            assert!(matches!(refused, Err(WebhookPostError::Failed(_))), "{path}: {refused:?}");
+        }
+        assert_eq!(poster.post(&kept("10.0.0.1/hook"), &[], b"{}").await, Err(WebhookPostError::Private));
     });
 }

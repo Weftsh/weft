@@ -208,6 +208,8 @@ mod diagnose_tests;
 #[cfg(test)]
 mod disk_tests;
 #[cfg(test)]
+mod hooks_events_tests;
+#[cfg(test)]
 mod hooks_tests;
 #[cfg(test)]
 mod hygiene_tests;

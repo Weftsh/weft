@@ -1,34 +1,41 @@
 //! Webhook subscriptions and their delivery outbox, in memory.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 use std::sync::Mutex;
 use std::time::Duration;
 
 use weft_domain::{
-    TeamId, Timestamp, WebhookDelivery, WebhookDeliveryEnd, WebhookDeliveryStatus, WebhookEndpoint,
-    WebhookEndpointId, WebhookEventType,
+    MOST_WEBHOOKS, TeamId, Timestamp, WebhookChange, WebhookDelivery, WebhookDeliveryEnd,
+    WebhookDeliveryStatus, WebhookEndpoint, WebhookEndpointId, WebhookEventType,
 };
 use weft_ports::{
-    SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues, WebhookStore, WebhookStoreError,
+    SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues, WebhookMessage, WebhookQueued,
+    WebhookStore, WebhookStoreError,
 };
 
 use crate::lock;
 
+#[derive(Default)]
 struct State {
     endpoints: BTreeMap<(TeamId, WebhookEndpointId), WebhookEndpoint>,
+    /// Those a test has made unreadable.
+    unreadable: BTreeSet<WebhookEndpointId>,
     deliveries: Vec<WebhookDelivery>,
     next_id: i64,
 }
 
 /// Subscriptions and the outbox. Sealed secrets stay sealed: `Debug` shows how many, not the bytes.
+#[derive(Default)]
 pub struct MemoryWebhooks {
     state: Mutex<State>,
 }
 
-impl Default for MemoryWebhooks {
-    fn default() -> Self {
-        Self { state: Mutex::new(State { endpoints: BTreeMap::new(), deliveries: Vec::new(), next_id: 0 }) }
+impl MemoryWebhooks {
+    /// Leaves `id` a row this release cannot read, as one a later release wrote is: left out of every list, and refused
+    /// when it is asked for alone.
+    pub fn make_unreadable(&self, id: &WebhookEndpointId) {
+        lock(&self.state).unreadable.insert(id.clone());
     }
 }
 
@@ -68,19 +75,23 @@ fn prune_oldest(deliveries: &mut Vec<WebhookDelivery>, team: &TeamId, endpoint_i
     });
 }
 
-fn claimable(row: &WebhookDelivery, now: Timestamp) -> bool {
+fn waits(row: &WebhookDelivery) -> bool {
     match row.status {
         WebhookDeliveryStatus::Succeeded | WebhookDeliveryStatus::GaveUp => false,
         WebhookDeliveryStatus::Pending
         | WebhookDeliveryStatus::Failed
-        | WebhookDeliveryStatus::Delivering => row.due <= now,
+        | WebhookDeliveryStatus::Delivering => true,
     }
 }
 
 impl WebhookStore for MemoryWebhooks {
-    async fn create(&self, endpoint: &WebhookEndpoint) -> Result<(), WebhookStoreError> {
-        lock(&self.state).endpoints.insert((endpoint.team.clone(), endpoint.id.clone()), endpoint.clone());
-        Ok(())
+    async fn create(&self, endpoint: &WebhookEndpoint) -> Result<bool, WebhookStoreError> {
+        let mut state = lock(&self.state);
+        if state.endpoints.keys().filter(|(team, _)| team == &endpoint.team).count() >= MOST_WEBHOOKS {
+            return Ok(false);
+        }
+        state.endpoints.insert((endpoint.team.clone(), endpoint.id.clone()), endpoint.clone());
+        Ok(true)
     }
 
     async fn get(
@@ -88,29 +99,45 @@ impl WebhookStore for MemoryWebhooks {
         team: &TeamId,
         id: &WebhookEndpointId,
     ) -> Result<Option<WebhookEndpoint>, WebhookStoreError> {
-        Ok(lock(&self.state).endpoints.get(&(team.clone(), id.clone())).cloned())
+        let state = lock(&self.state);
+        if state.unreadable.contains(id) {
+            return Err(WebhookStoreError::Unavailable(
+                "a row in `webhook_endpoints` does not read back".into(),
+            ));
+        }
+        Ok(state.endpoints.get(&(team.clone(), id.clone())).cloned())
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<WebhookEndpoint>, WebhookStoreError> {
-        Ok(lock(&self.state).endpoints.values().filter(|endpoint| &endpoint.team == team).cloned().collect())
+        let state = lock(&self.state);
+        let read = |hook: &&WebhookEndpoint| &hook.team == team && !state.unreadable.contains(&hook.id);
+        Ok(state.endpoints.values().filter(read).cloned().collect())
     }
 
-    async fn update(&self, endpoint: &WebhookEndpoint) -> Result<bool, WebhookStoreError> {
+    async fn change(
+        &self,
+        team: &TeamId,
+        id: &WebhookEndpointId,
+        change: &WebhookChange,
+        at: Timestamp,
+    ) -> Result<Option<WebhookEndpoint>, WebhookStoreError> {
         let mut state = lock(&self.state);
-        let Some(kept) = state.endpoints.get_mut(&(endpoint.team.clone(), endpoint.id.clone())) else {
-            return Ok(false);
-        };
-        // Keep the sealed secret and created_at: only `set_secret` / `reseal` may change them.
-        let sealed_secret = kept.sealed_secret.clone();
-        let created_at = kept.created_at;
-        *kept = endpoint.clone();
-        kept.sealed_secret = sealed_secret;
-        kept.created_at = created_at;
-        Ok(true)
+        let Some(kept) = state.endpoints.get_mut(&(team.clone(), id.clone())) else { return Ok(None) };
+        let WebhookChange { url, events, enabled } = change.clone();
+        kept.url = url.unwrap_or_else(|| kept.url.clone());
+        kept.events = events.unwrap_or_else(|| kept.events.clone());
+        kept.enabled = enabled.unwrap_or(kept.enabled);
+        kept.updated_at = at;
+        Ok(Some(kept.clone()))
     }
 
     async fn delete(&self, team: &TeamId, id: &WebhookEndpointId) -> Result<bool, WebhookStoreError> {
-        Ok(lock(&self.state).endpoints.remove(&(team.clone(), id.clone())).is_some())
+        let mut state = lock(&self.state);
+        let removed = state.endpoints.remove(&(team.clone(), id.clone())).is_some();
+        if removed {
+            state.deliveries.retain(|row| &row.endpoint_id != id);
+        }
+        Ok(removed)
     }
 
     async fn set_secret(
@@ -133,30 +160,38 @@ impl WebhookStore for MemoryWebhooks {
         &self,
         team: &TeamId,
         endpoint_id: &WebhookEndpointId,
-        event: WebhookEventType,
-        msg_id: &str,
-        payload: &str,
-        due: Timestamp,
-    ) -> Result<i64, WebhookStoreError> {
+        message: &WebhookMessage<'_>,
+        most: usize,
+    ) -> Result<WebhookQueued, WebhookStoreError> {
         let mut state = lock(&self.state);
+        if !state.endpoints.contains_key(&(team.clone(), endpoint_id.clone())) {
+            return Ok(WebhookQueued::Gone);
+        }
+        let theirs = || state.deliveries.iter().filter(|row| &row.endpoint_id == endpoint_id);
+        if theirs().any(|row| row.msg_id == message.msg_id) {
+            return Ok(WebhookQueued::Already);
+        }
+        if theirs().filter(|row| waits(row)).count() >= most {
+            return Ok(WebhookQueued::Full);
+        }
         state.next_id = state.next_id.saturating_add(1);
         let id = state.next_id;
         state.deliveries.push(WebhookDelivery {
             id,
             endpoint_id: endpoint_id.clone(),
             team: team.clone(),
-            event,
-            msg_id: msg_id.to_owned(),
-            payload: payload.to_owned(),
+            event: message.event,
+            msg_id: message.msg_id.to_owned(),
+            payload: message.payload.to_owned(),
             status: WebhookDeliveryStatus::Pending,
             tries: 0,
-            due,
+            due: message.due,
             last_status_code: None,
             last_error: None,
-            created_at: due,
+            created_at: message.due,
             delivered_at: None,
         });
-        Ok(id)
+        Ok(WebhookQueued::Queued(id))
     }
 
     async fn claim(
@@ -166,18 +201,28 @@ impl WebhookStore for MemoryWebhooks {
         limit: usize,
     ) -> Result<Vec<WebhookDelivery>, WebhookStoreError> {
         let mut state = lock(&self.state);
-        let mut due: Vec<(Timestamp, i64)> =
-            state.deliveries.iter().filter(|row| claimable(row, now)).map(|row| (row.due, row.id)).collect();
-        due.sort();
+        let mut waiting: Vec<&WebhookDelivery> =
+            state.deliveries.iter().filter(|row| waits(row) && row.due <= now).collect();
+        waiting.sort_by_key(|row| (row.due, row.id));
+        // Every team's first before any team's second.
+        let mut turns: BTreeMap<&TeamId, usize> = BTreeMap::new();
+        let mut due: Vec<(usize, Timestamp, i64)> = Vec::with_capacity(waiting.len());
+        for row in waiting {
+            let turn = turns.entry(&row.team).or_default();
+            *turn += 1;
+            due.push((*turn, row.due, row.id));
+        }
+        due.sort_unstable();
         due.truncate(limit);
         let mut claimed = Vec::with_capacity(due.len());
-        for (_, id) in due {
+        for (_, _, id) in due {
             let Some(row) = state.deliveries.iter_mut().find(|row| row.id == id) else { continue };
             row.tries = row.tries.saturating_add(1);
             row.status = WebhookDeliveryStatus::Delivering;
             row.due = now.plus(lease);
             claimed.push(row.clone());
         }
+        claimed.sort_by_key(|row| row.id);
         Ok(claimed)
     }
 
@@ -238,12 +283,7 @@ impl WebhookStore for MemoryWebhooks {
         team: &TeamId,
         event: WebhookEventType,
     ) -> Result<Vec<WebhookEndpoint>, WebhookStoreError> {
-        Ok(lock(&self.state)
-            .endpoints
-            .values()
-            .filter(|endpoint| &endpoint.team == team && endpoint.listens_for(event))
-            .cloned()
-            .collect())
+        Ok(self.list(team).await?.into_iter().filter(|endpoint| endpoint.listens_for(event)).collect())
     }
 }
 

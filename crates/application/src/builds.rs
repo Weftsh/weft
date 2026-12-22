@@ -15,9 +15,8 @@ use weft_ports::{
 use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
 use crate::placing::{Placing, app_of};
-use crate::prebuilds::Claim;
 
-pub use crate::build_policy::BuildPolicy;
+pub use crate::build_policy::{BuildPolicy, Claim};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BuildError {
@@ -153,13 +152,13 @@ impl<
         projects: &[ProjectId],
         runs: bool,
     ) -> Result<Claim, BuildError> {
-        self.expire().await?;
+        let mut ended = self.expire().await?;
         let now = self.clock.now();
         let ours = |job: &Job| runs || !job.kind.is_run();
         let mut waiting = self.jobs.waiting(projects, now).await?;
         waiting.retain(ours);
         if waiting.is_empty() {
-            return Ok(Claim::default());
+            return Ok(Claim { ended, ..Claim::default() });
         }
         let placing = Placing { servers: self.servers, clock: self.clock };
         // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
@@ -189,12 +188,12 @@ impl<
             else {
                 break;
             };
-            if let Some(job) = self.settle(server, claimed, &ahead).await? {
+            if let Some(job) = self.settle(server, claimed, &ahead, &mut ended).await? {
                 let built_ahead = ahead.built.contains(&job.id);
-                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued, built_ahead });
+                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued, built_ahead, ended });
             }
         }
-        Ok(Claim { queued_ahead: ahead.queued, ..Claim::default() })
+        Ok(Claim { queued_ahead: ahead.queued, ended, ..Claim::default() })
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {

@@ -6895,7 +6895,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "events": {
-                    "description": "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert, backup.completed",
+                    "description": "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert",
                     "type": "string"
                   },
                   "url": {
@@ -6935,7 +6935,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Name an HTTPS address that receives Standard Webhooks when a deploy ends or a server goes offline. The signing secret is shown once, in this answer",
+        "summary": "Name an HTTPS address that receives Standard Webhooks when a deploy starts or ends, or a server goes offline or needs attention. The signing secret is shown once, in this answer",
         "tags": [
           "webhooks"
         ],
@@ -7251,7 +7251,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "event": {
-                    "description": "The event to send; deploy.succeeded when left out",
+                    "description": "The event to send; the first the webhook asked for when left out",
                     "type": "string"
                   }
                 },
@@ -7284,7 +7284,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Queue a test delivery to an outbound webhook. It is deploy.succeeded when no event is named",
+        "summary": "Queue a test delivery to an outbound webhook. It is of the first event the webhook asked for when none is named",
         "tags": [
           "webhooks"
         ],

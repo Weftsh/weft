@@ -58,6 +58,7 @@ mod storage;
 mod tells;
 mod uploads;
 mod uptime;
+mod webhook_outbox;
 mod webhooks;
 
 use std::time::Duration;

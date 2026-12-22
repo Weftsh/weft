@@ -58,7 +58,7 @@ const SWEEPS: &[(&str, &str)] = &[
     ),
     (
         "UPDATE webhook_deliveries SET tries = tries + 1, status = 'delivering', due = $2, lease_until = $2 \
-         WHERE id IN (SELECT id FROM webhook_deliveries WHERE due <= $1",
+         WHERE id IN (SELECT id FROM webhook_deliveries WHERE id IN (SELECT id FROM (",
         "the webhook delivery loop leases what is due, across teams; end/prune hold to team",
     ),
     (
