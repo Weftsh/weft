@@ -147,6 +147,7 @@ impl<S: Stores> AppState<S> {
             sealer: &*self.sealer,
             clock: &*self.clock,
             ids: &*self.ids,
+            tokens: &*self.tokens,
         }
     }
 

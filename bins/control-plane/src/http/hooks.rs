@@ -3,6 +3,7 @@
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use weft_application::networks::on_or_off;
@@ -15,6 +16,7 @@ use weft_domain::{WebhookDelivery, WebhookEndpoint, WebhookEndpointId, WebhookEv
 
 use super::Team;
 use super::failure::Failure;
+use crate::analytics::removal;
 use crate::state::{AppState, Stores};
 
 /// The eight operations' routes, merged into the API under its token check.
@@ -95,12 +97,12 @@ async fn remove<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(raw): Path<String>,
-) -> Result<Json<WebhookDeleted>, Failure> {
+) -> Result<Response, Failure> {
     let id = endpoint_id(&raw)?;
     if !state.hooks().delete(&team, &id).await? {
         return Err(Failure::new(ErrorCode::NotFound, format!("no webhook `{id}`")));
     }
-    Ok(Json(WebhookDeleted { id: id.to_string(), deleted: true }))
+    Ok(removal(true, WebhookDeleted { id: id.to_string(), deleted: true }))
 }
 
 async fn rotate<S: Stores>(

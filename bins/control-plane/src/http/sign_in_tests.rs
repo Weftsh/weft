@@ -46,12 +46,14 @@ fn state() -> AppState<InMemory> {
         abuse: Default::default(),
         github_urls: crate::config::GitHubUrls::github_com(),
     };
+    let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
+    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env);
     let stores = (
-        MemoryProjects::default(),
+        projects,
         MemoryDeployments::default(),
         MemoryJobs::default(),
         MemoryServers::default(),
-        MemoryEnv::default(),
+        env,
         MemoryLogs::default(),
         MemoryDomains::default(),
         MemoryBypass::default(),
@@ -71,7 +73,7 @@ fn state() -> AppState<InMemory> {
         weft_adapter_fakes::MemoryUploads::default(),
         weft_adapter_fakes::MemoryAppStates::default(),
         weft_adapter_fakes::MemoryNetworks::default(),
-        weft_adapter_fakes::MemoryMarketplace::default(),
+        marketplace,
         weft_adapter_fakes::MemoryShareLinks::default(),
         weft_adapter_fakes::MemoryAppKeys::default(),
         weft_adapter_fakes::MemoryReferrals::default(),

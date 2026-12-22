@@ -4,6 +4,7 @@
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use axum::{Extension, Json};
 use weft_application::NewAgentToken;
 use weft_contracts::{CreateToken, ErrorCode, TokenCreated, TokenRevoked, TokenView};
@@ -11,6 +12,7 @@ use weft_domain::{ApiToken, Caller};
 
 use super::Team;
 use super::failure::Failure;
+use crate::analytics::removal;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn create<S: Stores>(
@@ -38,9 +40,9 @@ pub(super) async fn revoke<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(id): Path<String>,
-) -> Result<Json<TokenRevoked>, Failure> {
+) -> Result<Response, Failure> {
     let revoked = state.accounts().revoke_token(&team, &id).await?;
-    Ok(Json(TokenRevoked { id, revoked }))
+    Ok(removal(revoked, TokenRevoked { id, revoked }))
 }
 
 fn days(text: &str) -> Result<u64, Failure> {

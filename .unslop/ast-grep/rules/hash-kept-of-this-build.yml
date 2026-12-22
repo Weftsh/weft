@@ -1,0 +1,16 @@
+id: hash-kept-of-this-build
+language: Rust
+severity: error
+message: A hash that leaves the process is made with the standard library's hasher, which may change with the compiler
+note: |
+  `DefaultHasher`'s algorithm is unspecified and `RandomState`'s keys differ from process to process. A store's lock keyed
+  by one held nothing between two releases of the control plane side by side in an upgrade: the marketplace's limit was
+  counted under two locks. Have Postgres hash the key, as every other lock does:
+  `pg_advisory_xact_lock(hashtextextended('networks:' || $1, 0))`.
+files:
+  - crates/adapters/postgres/src/**/*.rs
+rule:
+  any:
+    - kind: identifier
+    - kind: type_identifier
+  regex: ^(DefaultHasher|RandomState)$

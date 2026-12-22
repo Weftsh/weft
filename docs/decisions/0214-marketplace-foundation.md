@@ -18,7 +18,7 @@ managed SaaS for those services?
   password, places the service (agent starts the image), and tracks status (`provisioning` → `running`, plus
   `backing_up` / `restoring` / `failed` / `stopped`).
 - **Linking a project** injects the template's exported env vars (for Self-Hosted Neon: `DATABASE_URL`) as
-  write-only project variables for production and/or preview, so apps never copy secrets by hand.
+  project variables, so apps never copy secrets by hand (changed below: where, and in place of what).
 - **BYO-S3 backup & one-click restore** is a first-class contract for stateful templates: the team configures
   its own S3-compatible bucket credentials (sealed at rest, never logged), triggers on-demand (and optionally
   scheduled) backups, and restores from a completed backup object in that bucket.
@@ -38,3 +38,82 @@ managed SaaS for those services?
 - Agents reconcile Available templates (start/stop image, run backup/restore) once Phase 2 lands. Coming Soon
   entries are browseable only until their follow-on PR lands runtime support; Neon stays Coming Soon here so
   the foundation never ships a half-wired Available feature.
+
+## Changed 21 December 2026: what a link writes, and what it leaves alone
+
+A review of the foundation, before anything can be provisioned, found that a link wrote over a variable of the same
+name without a word, that an unlink or a delete took `DATABASE_URL` away whoever had set it since, that both
+environments were the default, and that nothing the project runs took the change.
+
+- **A link never takes a variable's place.** It is refused, with what to do instead, where the project already has the
+  name in an environment it would write: set by hand, or by another service's link. A project variable keeps the
+  service that wrote it (`env_vars.service`), and an unlink or a delete takes away exactly those; a
+  value set by hand since is the team's own and stays.
+- **Production alone, unless someone says otherwise.** Any branch gets a preview, and a preview given the service
+  reads and writes the very database production does, as the same user. `--environment both` says it is meant.
+- **The links, the variables and the service change together**, in one transaction that holds the project against its
+  deletion. Letting go of a service never opens its password: one that no longer opens could not be unlinked, and its
+  delete left the variables for good.
+- **What runs takes the change**, as with any variable (decision 0109): link, unlink and delete deploy again the
+  environments they changed, say which, and take `--dry-run` and `--no-redeploy`. A link is `PUT .../links/{project}`,
+  so the activity log names the project.
+- They are project variables like any other, not write-only ones: `env pull` and `env export` give them out to whoever
+  may read production's.
+
+## Changed 21 December 2026: one backup or restore at a time, and backups that outlive the service
+
+The same review found that a backup could begin while a restore was half done and be kept as a good one, that a late
+report could say `running` over a restore, that a server gone quiet left its service `backing_up` for good, that the
+records grew without end, and that deleting a service deleted the only way to its backups.
+
+- **Every step a service takes is in one table** (`weft_domain::marketplace::TRANSITIONS`), equal to
+  `specs/tla/ServiceOps.tla`'s by a test. One backup or restore is in hand at a time, begun under the service's row in the
+  transaction that writes the backup's record. It has an id its server answers with, and an end, six hours on: past it a
+  backup has failed and the service is as it was, and a restore has left the service failed. A word on any other work
+  is late and changes nothing. A service whose restore did not end is only restored again, never backed up.
+- **A backup's record says what it is of** (the service's name, its template, its bucket) and what it holds (its size and
+  its SHA-256: there is no complete backup without them). It outlives the service: a service of the same template,
+  whose backups go to the same bucket, lists it and can be restored from it. A service keeps the records of its newest 50
+  dumps and its newest 10 failures, apart, so that failing never pushes out a dump; a team keeps 200 dumps of services it
+  deleted. The objects stay in the team's bucket, which is theirs to clean.
+- **What this asks of the runtime**: a server stops a backup or a restore by the end it was told. The model's
+  `Outlives` shows what happens otherwise: the next one runs beside it.
+
+## Changed 21 December 2026: nothing kept that was not checked
+
+- **A bucket for backups is tried before it is kept**, with the write, read and delete that connecting the team's own bucket
+  runs (decision 0046), and a schedule is parsed as a cron's is. Either refused keeps nothing and says why. A schedule is
+  kept as a `CronSchedule`, so text that never runs cannot be stored.
+- **A service's password is a token**, 256 bits of the system's randomness, not an id, which falls back to the clock where
+  the system has none to give.
+- **A team's limit is counted under one lock**, its key hashed by Postgres: a hash of the program's own may differ between
+  two releases of the control plane side by side.
+
+## Changed 21 December 2026: what a template needs before it is Available
+
+A link wrote a URL at `127.0.0.1`, the server's own loopback, which no app reaches (decision 0077), on whichever server the
+service was then; it was written for a service that was not running; and Neon's image is a tag, which is whatever its
+publisher points it at next. None of it can be met while nothing can be provisioned. It must not be found by the first
+team that can.
+
+Held by the code and its tests:
+
+- **Its image is pinned by digest** (`name@sha256:...`). `ServiceTemplate::can_be_provisioned` asks for that as well as the
+  status, so changing the status alone provisions nothing, and a test over the catalog fails.
+- **An app reaches it by name**, `<service>.services.internal`, at its container's own port. The name is made from the
+  service, never handed in, so no address can be written where it goes; the service can move with no variable changed.
+- **Nothing is linked to a service that nothing answers for**: one not started yet, stopped, or left half restored.
+- **The operations' summaries say that nothing can be provisioned** for as long as nothing can.
+
+Owed by the change that runs services, and to be reviewed with it, before any status changes:
+
+- `<service>.services.internal` answers from the apps linked to the service, on any of the team's servers, over the channel
+  between routers, and from nothing else: not another project, not a build, not the server's public address.
+- The service has memory, CPU, process and disk limits of its own. The disk floor (which stops the app that fills a
+  server's disk) says so when it is a service it would stop, and what then happens to its data.
+- A server stops a backup or a restore by the end it was given (`ServiceOps`, `Outlives`), and answers with its id.
+- A restore checks the dump against the SHA-256 its record holds before any of it runs, as whoever may write to the bucket
+  may have changed it, and runs it as the database's owner, not as its superuser.
+- Draining, moving and losing the server a service is on: what becomes of it and its data, said to the team before.
+- docs/threat-model.md has a row for services: who reaches one, what a linked app that is taken over reaches through it,
+  and what whoever may write to the backup bucket can do.

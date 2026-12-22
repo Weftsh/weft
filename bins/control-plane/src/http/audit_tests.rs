@@ -272,3 +272,33 @@ async fn writes_down_each_personal_token_made_and_never_the_token() {
     let written = format!("{entries:?}");
     assert!(!written.contains(&token) && !written.contains(&client), "{written}");
 }
+
+/// Asked to remove what is not there, an operation answers as if it had, and the log said that it had: "deleted the network
+/// other" of one that never was. Every operation that removes something is asked here for what the team does not have.
+#[tokio::test]
+async fn a_removal_of_what_is_not_there_is_not_written_down_as_done() {
+    let (app, state, _) = with_shop().await;
+    let mut answered = Vec::new();
+    for op in OPERATIONS.iter().filter(|op| op.method == weft_contracts::Method::Delete) {
+        let part = |part: &str| match part {
+            // The project is there where the operation is on something of it, and not where it is what is removed.
+            "{name}" if !op.path.ends_with("{name}") => "shop".to_owned(),
+            "{key}" => "OTHER".to_owned(),
+            "{address}" => "other@example.com".to_owned(),
+            "{domain}" => "www.other.example".to_owned(),
+            named if named.starts_with('{') => "other".to_owned(),
+            written => written.to_owned(),
+        };
+        let path = op.path.split('/').map(part).collect::<Vec<_>>().join("/");
+        let (status, answer) = call(&app, Method::DELETE, &path, None, Some(TOKEN)).await;
+        let newest = trail(&state, "team_default").await.into_iter().next().unwrap();
+        assert!(!newest.done || !newest.what.starts_with(op.id), "{newest:?} of an answer {status} {answer}");
+        if status.is_success() {
+            assert_eq!(newest.what, format!("{} {path} (nothing there, not done)", op.id));
+            answered.push(op.id);
+        }
+    }
+    for id in ["networks.delete", "marketplace.delete", "tokens.revoke", "members.remove", "env.unset"] {
+        assert!(answered.contains(&id), "{id} answers a removal of nothing as done: {answered:?}");
+    }
+}

@@ -205,6 +205,8 @@ mod hooks_tests;
 #[cfg(test)]
 mod hygiene_tests;
 #[cfg(test)]
+mod marketplace_tests;
+#[cfg(test)]
 mod metrics_tests;
 #[cfg(test)]
 mod moves_tests;

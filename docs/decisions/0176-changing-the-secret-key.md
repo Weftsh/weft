@@ -120,3 +120,12 @@ hashed, which is how `openssl rand -hex 32` writes it, so no key in use changes.
 before is still taken while it stays written so. A job's delivery carries the key made from the bytes, so an app
 deployed under such a key takes its jobs again from its next deploy: a revision's record names its key by the bytes
 too, and cannot say which text it was hashed from.
+
+## Changed 21 December 2026: marketplace services' secrets
+
+Migration 0089 (decision 0214) added two sealed columns this change did not know of: a marketplace service's password
+and the secret of the bucket it is backed up to. A change of the key would have left both behind and the status would
+have said nothing was left. They are two more kinds now (`service_passwords`, `backup_secrets`), sealed again by the
+pass, counted by the status and tried at the start like the rest. `cargo xtask check` refuses any column of bytes that
+`crates/adapters/postgres/src/sealed.rs` does not read and write again (`xtask/src/security/sealed_columns.rs`), so the
+next one cannot be left out.

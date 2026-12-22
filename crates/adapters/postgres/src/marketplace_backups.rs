@@ -1,11 +1,88 @@
 //! Backup config and records for `MarketplaceStore` on Postgres (decision 0214).
 
-use weft_domain::marketplace::{BackupRecord, MAX_BACKUPS_KEPT, MarketplaceBackupConfig};
-use weft_domain::{BackupId, ServiceId, TeamId};
+use std::collections::BTreeSet;
+
+use sqlx::{Postgres, Transaction};
+use weft_domain::marketplace::{
+    BackupRecord, BackupState, Dump, MAX_BACKUPS_KEPT, MAX_BACKUPS_OF_DELETED, MAX_FAILURES_KEPT,
+    MarketplaceBackupConfig, MarketplaceName, RecordEnd, Sha256Hex, TemplateId, to_forget,
+};
+use weft_domain::{BackupId, BucketPlace, CronSchedule, ServiceId, TeamId, Timestamp};
 use weft_ports::MarketplaceStoreError;
 
 use super::PgStores;
-use super::marketplace::{BackupConfigRow, BackupRow, millis, read_backup, read_backup_config, unavailable};
+use super::marketplace::{bad, from_millis, from_row, millis, unavailable};
+
+type BackupConfigRow = (String, String, String, String, String, String, String, Vec<u8>, Option<String>, i64);
+
+struct BackupRow {
+    id: String,
+    service: String,
+    service_name: String,
+    template: String,
+    team: String,
+    endpoint: String,
+    region: String,
+    bucket: String,
+    prefix: String,
+    object_key: String,
+    status: String,
+    bytes: Option<i64>,
+    sha256: Option<String>,
+    created_at: i64,
+    finished_at: Option<i64>,
+    detail: Option<String>,
+}
+
+from_row!(BackupRow: id, service, service_name, template, team, endpoint, region, bucket, prefix, object_key, status,
+    bytes, sha256, created_at, finished_at, detail);
+
+macro_rules! columns {
+    () => {
+        "id, service, service_name, template, team, endpoint, region, bucket, prefix, object_key, status, bytes, \
+         sha256, created_at, finished_at, detail"
+    };
+}
+
+fn read_backup_config(row: BackupConfigRow) -> Result<MarketplaceBackupConfig, MarketplaceStoreError> {
+    let (service, team, endpoint, region, bucket, prefix, access_key, sealed_secret, schedule, connected_at) =
+        row;
+    Ok(MarketplaceBackupConfig {
+        service: ServiceId::parse(&service).map_err(|e| bad(&e))?,
+        team: TeamId::parse(&team).map_err(|e| bad(&e))?,
+        place: BucketPlace::parse(&endpoint, &region, &bucket, Some(&prefix)).map_err(|e| bad(&e))?,
+        access_key,
+        sealed_secret,
+        schedule: schedule.as_deref().map(CronSchedule::parse).transpose().map_err(|e| bad(&e))?,
+        connected_at: from_millis(connected_at)?,
+    })
+}
+
+fn read_backup(row: BackupRow) -> Result<BackupRecord, MarketplaceStoreError> {
+    let at = row.finished_at.map(from_millis).transpose()?;
+    let bytes = row.bytes.and_then(|bytes| u64::try_from(bytes).ok());
+    let sha256 = row.sha256.as_deref().and_then(Sha256Hex::parse);
+    let state = match (row.status.as_str(), at, bytes, sha256) {
+        ("pending", ..) => BackupState::Pending,
+        ("complete", Some(at), Some(bytes), Some(sha256)) => {
+            BackupState::Complete { dump: Dump { bytes, sha256 }, at }
+        }
+        ("failed", Some(at), ..) => BackupState::Failed { why: row.detail.unwrap_or_default(), at },
+        (status, ..) => return Err(bad(&format!("{status} backup {}, part of it missing", row.id))),
+    };
+    Ok(BackupRecord {
+        id: BackupId::parse(&row.id).map_err(|e| bad(&e))?,
+        service: ServiceId::parse(&row.service).map_err(|e| bad(&e))?,
+        service_name: MarketplaceName::parse(&row.service_name).map_err(|e| bad(&e))?,
+        template: TemplateId::parse(&row.template).map_err(|e| bad(&e))?,
+        team: TeamId::parse(&row.team).map_err(|e| bad(&e))?,
+        place: BucketPlace::parse(&row.endpoint, &row.region, &row.bucket, Some(&row.prefix))
+            .map_err(|e| bad(&e))?,
+        object_key: row.object_key,
+        state,
+        created_at: from_millis(row.created_at)?,
+    })
+}
 
 pub(super) async fn set_backup_config(
     stores: &PgStores,
@@ -28,7 +105,7 @@ pub(super) async fn set_backup_config(
     .bind(&place.prefix)
     .bind(&config.access_key)
     .bind(&config.sealed_secret)
-    .bind(&config.schedule)
+    .bind(config.schedule.as_ref().map(ToString::to_string))
     .bind(millis(config.connected_at)?)
     .execute(&stores.pool)
     .await
@@ -38,13 +115,15 @@ pub(super) async fn set_backup_config(
 
 pub(super) async fn backup_config(
     stores: &PgStores,
+    team: &TeamId,
     service: &ServiceId,
 ) -> Result<Option<MarketplaceBackupConfig>, MarketplaceStoreError> {
     let row: Option<BackupConfigRow> = sqlx::query_as(
         "SELECT service, team, endpoint, region, bucket, prefix, access_key, sealed_secret, schedule, connected_at \
-         FROM marketplace_backup_config WHERE service = $1",
+         FROM marketplace_backup_config WHERE service = $1 AND team = $2",
     )
     .bind(service.as_str())
+    .bind(team.as_str())
     .fetch_optional(&stores.pool)
     .await
     .map_err(unavailable)?;
@@ -65,38 +144,129 @@ pub(super) async fn clear_backup_config(
     Ok(done.rows_affected() > 0)
 }
 
-pub(super) async fn add_backup(stores: &PgStores, backup: BackupRecord) -> Result<(), MarketplaceStoreError> {
+/// Keeps the record of a backup that begins.
+pub(super) async fn add_backup(
+    tx: &mut Transaction<'_, Postgres>,
+    backup: &BackupRecord,
+) -> Result<(), MarketplaceStoreError> {
+    let place = &backup.place;
     sqlx::query(
-        "INSERT INTO marketplace_backups \
-         (id, service, team, object_key, status, bytes, created_at, finished_at, detail) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        "INSERT INTO marketplace_backups (id, service, service_name, template, team, endpoint, region, bucket, \
+         prefix, object_key, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(backup.id.as_str())
     .bind(backup.service.as_str())
+    .bind(backup.service_name.as_str())
+    .bind(backup.template.as_str())
     .bind(backup.team.as_str())
+    .bind(&place.endpoint)
+    .bind(&place.region)
+    .bind(&place.bucket)
+    .bind(&place.prefix)
     .bind(&backup.object_key)
-    .bind(backup.status.as_str())
-    .bind(backup.bytes.map(|b| i64::try_from(b).unwrap_or(i64::MAX)))
+    .bind(backup.state.as_str())
     .bind(millis(backup.created_at)?)
-    .bind(backup.finished_at.map(millis).transpose()?)
-    .bind(&backup.detail)
-    .execute(&stores.pool)
+    .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
     Ok(())
 }
 
+/// Ends a backup's record, and forgets those of its service past the newest that are kept.
+pub(super) async fn end_backup(
+    tx: &mut Transaction<'_, Postgres>,
+    team: &TeamId,
+    service: &ServiceId,
+    (id, state): RecordEnd,
+) -> Result<(), MarketplaceStoreError> {
+    let (at, dump, why): (Option<Timestamp>, Option<&Dump>, Option<&str>) = match &state {
+        BackupState::Pending => (None, None, None),
+        BackupState::Complete { dump, at } => (Some(*at), Some(dump), None),
+        BackupState::Failed { why, at } => (Some(*at), None, Some(why)),
+    };
+    let bytes = dump.map(|dump| i64::try_from(dump.bytes).map_err(|_| unavailable("the dump is too large")));
+    sqlx::query(
+        "UPDATE marketplace_backups SET status = $4, finished_at = $5, bytes = $6, sha256 = $7, detail = $8 \
+         WHERE id = $1 AND team = $2 AND service = $3",
+    )
+    .bind(id.as_str())
+    .bind(team.as_str())
+    .bind(service.as_str())
+    .bind(state.as_str())
+    .bind(at.map(millis).transpose()?)
+    .bind(bytes.transpose()?)
+    .bind(dump.map(|dump| dump.sha256.as_str()))
+    .bind(why)
+    .execute(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    let kept = backups(&mut **tx, team, service).await?;
+    forget(tx, team, to_forget(&kept, MAX_BACKUPS_KEPT, MAX_FAILURES_KEPT)).await
+}
+
+/// Lets go of the records of `service`, which is deleted: those of its dumps stay, for a service made in its place, up to
+/// what is kept of all a team deleted.
+pub(super) async fn leave_backups(
+    tx: &mut Transaction<'_, Postgres>,
+    team: &TeamId,
+) -> Result<(), MarketplaceStoreError> {
+    let left = backups_of_deleted(&mut **tx, team).await?;
+    let unfinished = left.iter().filter(|record| record.state == BackupState::Pending);
+    let mut gone: Vec<BackupId> = unfinished.map(|record| record.id.clone()).collect();
+    gone.extend(to_forget(&left, MAX_BACKUPS_OF_DELETED, 0));
+    forget(tx, team, gone).await
+}
+
+async fn forget(
+    tx: &mut Transaction<'_, Postgres>,
+    team: &TeamId,
+    gone: Vec<BackupId>,
+) -> Result<(), MarketplaceStoreError> {
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let gone: Vec<&str> = gone.iter().map(BackupId::as_str).collect();
+    sqlx::query("DELETE FROM marketplace_backups WHERE team = $1 AND id = ANY($2)")
+        .bind(team.as_str())
+        .bind(&gone)
+        .execute(&mut **tx)
+        .await
+        .map_err(unavailable)?;
+    Ok(())
+}
+
+/// A service's own, newest first.
 pub(super) async fn backups(
-    stores: &PgStores,
+    executor: impl sqlx::Executor<'_, Database = Postgres>,
+    team: &TeamId,
     service: &ServiceId,
 ) -> Result<Vec<BackupRecord>, MarketplaceStoreError> {
-    let rows: Vec<BackupRow> = sqlx::query_as(
-        "SELECT id, service, team, object_key, status, bytes, created_at, finished_at, detail \
-         FROM marketplace_backups WHERE service = $1 ORDER BY created_at DESC LIMIT $2",
-    )
+    let rows: Vec<BackupRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM marketplace_backups WHERE team = $1 AND service = $2 ORDER BY created_at DESC, id DESC"
+    ))
+    .bind(team.as_str())
     .bind(service.as_str())
-    .bind(MAX_BACKUPS_KEPT as i64)
-    .fetch_all(&stores.pool)
+    .fetch_all(executor)
+    .await
+    .map_err(unavailable)?;
+    rows.into_iter().map(read_backup).collect()
+}
+
+/// Those whose service the team has deleted, newest first.
+pub(super) async fn backups_of_deleted(
+    executor: impl sqlx::Executor<'_, Database = Postgres>,
+    team: &TeamId,
+) -> Result<Vec<BackupRecord>, MarketplaceStoreError> {
+    let rows: Vec<BackupRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM marketplace_backups b WHERE team = $1 AND NOT EXISTS (SELECT 1 FROM marketplace_services s \
+          WHERE s.id = b.service) ORDER BY created_at DESC, id DESC"
+    ))
+    .bind(team.as_str())
+    .fetch_all(executor)
     .await
     .map_err(unavailable)?;
     rows.into_iter().map(read_backup).collect()
@@ -105,7 +275,7 @@ pub(super) async fn backups(
 pub(super) async fn backup_configured_ids(
     stores: &PgStores,
     team: &TeamId,
-) -> Result<std::collections::BTreeSet<ServiceId>, MarketplaceStoreError> {
+) -> Result<BTreeSet<ServiceId>, MarketplaceStoreError> {
     let rows: Vec<(String,)> =
         sqlx::query_as("SELECT service FROM marketplace_backup_config WHERE team = $1")
             .bind(team.as_str())
@@ -117,52 +287,16 @@ pub(super) async fn backup_configured_ids(
         .collect()
 }
 
-pub(super) async fn update_backup(
-    stores: &PgStores,
-    team: &TeamId,
-    service: &ServiceId,
-    id: &BackupId,
-    update: weft_domain::marketplace::BackupUpdate,
-) -> Result<Option<BackupRecord>, MarketplaceStoreError> {
-    let done = sqlx::query(
-        "UPDATE marketplace_backups SET status=$4, bytes=$5, finished_at=$6, detail=$7 \
-         WHERE id=$1 AND team=$2 AND service=$3",
-    )
-    .bind(id.as_str())
-    .bind(team.as_str())
-    .bind(service.as_str())
-    .bind(update.status.as_str())
-    .bind(update.bytes.map(|b| i64::try_from(b).unwrap_or(i64::MAX)))
-    .bind(update.finished_at.map(millis).transpose()?)
-    .bind(&update.detail)
-    .execute(&stores.pool)
-    .await
-    .map_err(unavailable)?;
-    if done.rows_affected() == 0 {
-        return Ok(None);
-    }
-    let row: BackupRow = sqlx::query_as(
-        "SELECT id, service, team, object_key, status, bytes, created_at, finished_at, detail \
-         FROM marketplace_backups WHERE id = $1 AND team = $2 AND service = $3",
-    )
-    .bind(id.as_str())
-    .bind(team.as_str())
-    .bind(service.as_str())
-    .fetch_one(&stores.pool)
-    .await
-    .map_err(unavailable)?;
-    Ok(Some(read_backup(row)?))
-}
-
 pub(super) async fn find_backup(
     stores: &PgStores,
     team: &TeamId,
     id: &BackupId,
 ) -> Result<Option<BackupRecord>, MarketplaceStoreError> {
-    let row: Option<BackupRow> = sqlx::query_as(
-        "SELECT id, service, team, object_key, status, bytes, created_at, finished_at, detail \
-         FROM marketplace_backups WHERE team = $1 AND id = $2",
-    )
+    let row: Option<BackupRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM marketplace_backups WHERE team = $1 AND id = $2"
+    ))
     .bind(team.as_str())
     .bind(id.as_str())
     .fetch_optional(&stores.pool)

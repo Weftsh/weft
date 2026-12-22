@@ -147,7 +147,7 @@ pub use install::{InstallSettings, UnsafeSetting, install_script};
 pub use lingering::Lingering;
 pub use logs::{Logs, LogsError, redact, secrets};
 pub use marketplace::{
-    CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, ShownService, TeamMarketplace,
+    CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, Rewired, ShownService, TeamMarketplace,
 };
 pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Minute};
 pub use moving::{Drained, MoveError, MoveStep, Moving};

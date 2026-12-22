@@ -70,6 +70,10 @@ id!(
     /// One BYO-S3 backup of a marketplace service (decision 0214).
     BackupId
 );
+id!(
+    /// One backup or restore a server was asked to run on a marketplace service: what it answers with (decision 0214).
+    ServiceWorkId
+);
 
 impl TeamId {
     /// The team a fresh install starts with, before GitHub sign-in creates teams of their own.

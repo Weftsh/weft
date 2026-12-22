@@ -1,0 +1,22 @@
+id: removal-unmarked
+language: Rust
+severity: error
+message: An answer that says whether there was anything to remove is sent without telling the audit trail
+note: |
+  A removal of what is not there is answered as a success, and the activity log then said "deleted the network shop" of
+  one that never was. `crate::analytics::removal(there, answer)` marks it, and the log writes it down as not done.
+files:
+  - bins/control-plane/src/http/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  pattern: Json($ANSWER)
+  has:
+    stopBy: end
+    any:
+      - kind: field_initializer
+        has:
+          field: field
+          regex: ^(deleted|removed|revoked|revoked_now)$
+      - kind: shorthand_field_initializer
+        regex: ^(deleted|removed|revoked|revoked_now)$

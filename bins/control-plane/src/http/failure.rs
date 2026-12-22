@@ -255,18 +255,25 @@ impl From<MarketplaceError> for Failure {
             MarketplaceError::BadName(_)
             | MarketplaceError::BadTemplate(_)
             | MarketplaceError::Bucket(_)
+            | MarketplaceError::Unaddressable(_)
+            | MarketplaceError::Check(_)
+            | MarketplaceError::Schedule(_)
             | MarketplaceError::ComingSoon(_)
             | MarketplaceError::TooMany
             | MarketplaceError::BadTarget(_)
             | MarketplaceError::NoBackup(_)
             | MarketplaceError::BackupNotConfigured(_)
-            | MarketplaceError::BackupNotReady(_)
+            | MarketplaceError::CannotRestore { .. }
             | MarketplaceError::Env(_) => ErrorCode::InvalidInput,
             MarketplaceError::UnknownTemplate(_)
             | MarketplaceError::NoService(_)
             | MarketplaceError::NoProject(_)
             | MarketplaceError::NoBackupRecord(_) => ErrorCode::NotFound,
-            MarketplaceError::NameTaken(_) => ErrorCode::Conflict,
+            MarketplaceError::NameTaken(_)
+            | MarketplaceError::VariableOfTheTeam { .. }
+            | MarketplaceError::VariableOfAnother { .. }
+            | MarketplaceError::BackupOfAnother { .. }
+            | MarketplaceError::NotNow { .. } => ErrorCode::Conflict,
             MarketplaceError::Sealed | MarketplaceError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
