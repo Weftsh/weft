@@ -178,13 +178,23 @@ pub fn accepted_url(responses: Option<&Map<String, Value>>) -> bool {
 }
 
 /// Claims JSON the control plane HMAC-signs into `requestState`.
+/// Bound to tool, purpose, args, expiry, and the owning team + caller so another tenant cannot replay.
 #[must_use]
-pub fn state_claims(tool: &str, purpose: &str, bound: &Value, exp_unix: u64) -> Value {
+pub fn state_claims(
+    tool: &str,
+    purpose: &str,
+    bound: &Value,
+    exp_unix: u64,
+    team: &str,
+    caller: &str,
+) -> Value {
     json!({
         "tool": tool,
         "purpose": purpose,
         "bound": bound,
-        "exp": exp_unix
+        "exp": exp_unix,
+        "team": team,
+        "caller": caller
     })
 }
 

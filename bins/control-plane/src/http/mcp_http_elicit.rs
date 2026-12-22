@@ -1,5 +1,6 @@
 //! Mid-call MCP elicitation: form confirmations, config choices, and URL mode for secrets/billing.
-//! `requestState` is HMAC-signed with the control plane's app-keys MessageAuth and bound to tool args.
+//! `requestState` is HMAC-signed with the control plane's app-keys MessageAuth and bound to tool args,
+//! team, and caller.
 
 use serde_json::{Map, Value};
 use weft_contracts::mcp::ToolCall;
@@ -8,15 +9,20 @@ use weft_contracts::mcp_request::{check_inputs, writes};
 use weft_domain::base64url;
 use weft_ports::MessageAuth;
 
+use super::mcp_tasks_store::TaskOwner;
 use crate::state::{AppState, Stores};
 
 const STATE_TTL_SECS: u64 = 600;
 
 /// When the client must answer an `input_required` round before the tool may run.
-pub(super) fn maybe_elicit<S: Stores>(state: &AppState<S>, call: &ToolCall) -> Option<Value> {
+pub(super) fn maybe_elicit<S: Stores>(
+    state: &AppState<S>,
+    owner: &TaskOwner,
+    call: &ToolCall,
+) -> Option<Value> {
     let kind = mcp_elicitation::kind_for(call.op)?;
     let responses = call.input_responses.as_ref();
-    let state_ok = verify_request_state(state, call, kind);
+    let state_ok = verify_request_state(state, owner, call, kind);
     match kind {
         ElicitKind::DestructiveConfirm => {
             if state_ok && mcp_elicitation::accepted_destructive(responses) {
@@ -26,7 +32,7 @@ pub(super) fn maybe_elicit<S: Stores>(state: &AppState<S>, call: &ToolCall) -> O
             if !call.capabilities.elicitation_form {
                 return None;
             }
-            let token = mint_request_state(state, call, kind);
+            let token = mint_request_state(state, owner, call, kind);
             Some(mcp_elicitation::destructive_confirm(call.op.mcp_tool, call.op.summary, &token))
         }
         ElicitKind::ConfigChoice => {
@@ -39,7 +45,7 @@ pub(super) fn maybe_elicit<S: Stores>(state: &AppState<S>, call: &ToolCall) -> O
             if !call.capabilities.elicitation_form {
                 return None;
             }
-            let token = mint_request_state(state, call, kind);
+            let token = mint_request_state(state, owner, call, kind);
             Some(mcp_elicitation::config_choice(
                 call.op.mcp_tool,
                 "Choose a region for this cloud account",
@@ -62,7 +68,7 @@ pub(super) fn maybe_elicit<S: Stores>(state: &AppState<S>, call: &ToolCall) -> O
                 _ => "/env",
             };
             let url = format!("{base}{path}");
-            let token = mint_request_state(state, call, kind);
+            let token = mint_request_state(state, owner, call, kind);
             Some(mcp_elicitation::sensitive_url(
                 call.op.mcp_tool,
                 "Open Weft to enter this sensitive value or complete billing. Secrets never pass through chat.",
@@ -99,18 +105,30 @@ pub(super) fn apply_elicited_fields(call: &mut ToolCall) -> Result<(), Value> {
     check_inputs(call.op.mcp_tool, call.op.inputs, writes(call.op), &call.arguments)
 }
 
-fn mint_request_state<S: Stores>(state: &AppState<S>, call: &ToolCall, kind: ElicitKind) -> String {
+fn mint_request_state<S: Stores>(
+    state: &AppState<S>,
+    owner: &TaskOwner,
+    call: &ToolCall,
+    kind: ElicitKind,
+) -> String {
     let now = state.clock.now().as_millis() / 1000;
     let claims = mcp_elicitation::state_claims(
         call.op.mcp_tool,
         mcp_elicitation::purpose_of(kind),
         &Value::Object(call.arguments.clone()),
         now.saturating_add(STATE_TTL_SECS),
+        &owner.team,
+        &owner.caller,
     );
     sign_claims(state.app_keys.as_ref(), &claims)
 }
 
-fn verify_request_state<S: Stores>(state: &AppState<S>, call: &ToolCall, kind: ElicitKind) -> bool {
+fn verify_request_state<S: Stores>(
+    state: &AppState<S>,
+    owner: &TaskOwner,
+    call: &ToolCall,
+    kind: ElicitKind,
+) -> bool {
     let Some(raw) = call.request_state.as_deref() else {
         return false;
     };
@@ -123,19 +141,29 @@ fn verify_request_state<S: Stores>(state: &AppState<S>, call: &ToolCall, kind: E
     if claims.get("purpose").and_then(Value::as_str) != Some(mcp_elicitation::purpose_of(kind)) {
         return false;
     }
+    if claims.get("team").and_then(Value::as_str) != Some(owner.team.as_str()) {
+        return false;
+    }
+    if claims.get("caller").and_then(Value::as_str) != Some(owner.caller.as_str()) {
+        return false;
+    }
     let Some(exp) = claims.get("exp").and_then(Value::as_u64) else {
         return false;
     };
     if state.clock.now().as_millis() / 1000 > exp {
         return false;
     }
-    bound_matches(claims.get("bound"), &call.arguments)
+    let exact = matches!(kind, ElicitKind::DestructiveConfirm | ElicitKind::SensitiveUrl);
+    bound_matches(claims.get("bound"), &call.arguments, exact)
 }
 
-fn bound_matches(bound: Option<&Value>, args: &Map<String, Value>) -> bool {
+fn bound_matches(bound: Option<&Value>, args: &Map<String, Value>, exact: bool) -> bool {
     let Some(bound) = bound.and_then(Value::as_object) else {
         return false;
     };
+    if exact && bound.len() != args.len() {
+        return false;
+    }
     bound.iter().all(|(k, v)| args.get(k) == Some(v))
 }
 
@@ -170,6 +198,8 @@ mod tests {
             "destructive",
             &json!({ "name": "shop" }),
             9_999_999_999,
+            "team_a",
+            "member:alice",
         );
         let good = sign_claims(&auth, &claims);
         assert!(open_claims(&auth, &good).is_some());
@@ -181,11 +211,40 @@ mod tests {
                     "destructive",
                     &json!({ "name": "other" }),
                     9_999_999_999,
+                    "team_a",
+                    "member:alice",
                 ))
                 .unwrap()
             ),
             good.split_once('.').unwrap().1
         );
         assert!(open_claims(&auth, &forged).is_none());
+    }
+
+    #[test]
+    fn bound_requires_exact_keys_when_asked() {
+        let bound = json!({ "name": "shop" });
+        let mut args = Map::new();
+        args.insert("name".into(), json!("shop"));
+        assert!(bound_matches(Some(&bound), &args, true));
+        args.insert("extra".into(), json!("x"));
+        assert!(!bound_matches(Some(&bound), &args, true));
+        assert!(bound_matches(Some(&bound), &args, false));
+    }
+
+    #[test]
+    fn state_claims_include_team_and_caller() {
+        let claims = mcp_elicitation::state_claims(
+            "delete_project",
+            "destructive",
+            &json!({ "name": "shop" }),
+            9_999_999_999,
+            "team_a",
+            "member:alice",
+        );
+        assert_eq!(claims["team"], "team_a");
+        assert_eq!(claims["caller"], "member:alice");
+        assert_eq!(claims["tool"], "delete_project");
+        assert_eq!(claims["bound"]["name"], "shop");
     }
 }

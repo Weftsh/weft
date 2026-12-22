@@ -141,7 +141,7 @@ async fn run_tool_call<S: Stores>(
     owner: TaskOwner,
     mut call: ToolCall,
 ) -> Value {
-    if let Some(elicited) = maybe_elicit(state, &call) {
+    if let Some(elicited) = maybe_elicit(state, &owner, &call) {
         return call.reply(elicited);
     }
     if let Err(error) = apply_elicited_fields(&mut call) {
@@ -162,8 +162,15 @@ async fn spawn_task<S: Stores>(
     call: ToolCall,
 ) -> Value {
     let store = state.mcp_tasks.clone();
-    let created = store.create(owner, &format!("Running {}", call.op.mcp_tool), state.tokens.as_ref());
-    let task_id = created.get("taskId").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let created = match store.create(&owner, &format!("Running {}", call.op.mcp_tool), state.tokens.as_ref())
+    {
+        Ok(created) => created,
+        Err(why) => return call.fail(-32029, &why),
+    };
+    let task_id = match created.get("taskId") {
+        Some(Value::String(id)) => id.clone(),
+        _ => return call.fail(-32603, "task store did not return a taskId"),
+    };
     let op = call.op;
     let arguments = call.arguments.clone();
     let token = token.to_owned();

@@ -193,6 +193,39 @@ fn stdio_task_methods_return_method_not_found() {
 }
 
 #[test]
+fn stdio_does_not_defer_required_region_for_connect_cloud() {
+    let log = RefCell::new(Vec::new());
+    let answered = ask(
+        &json!({
+            "jsonrpc": "2.0", "id": 8, "method": "tools/call",
+            "params": {
+                "name": "connect_cloud",
+                "arguments": {
+                    "provider": "hetzner",
+                    "max_servers": "3",
+                    "token": "hcloud-token-for-test"
+                },
+                "_meta": {
+                    "io.modelcontextprotocol/clientCapabilities": {
+                        "elicitation": { "form": {} }
+                    }
+                }
+            }
+        }),
+        &echo(&log),
+    );
+    assert_eq!(answered["result"]["isError"], true, "{answered}");
+    assert!(
+        answered["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("`region` is required"),
+        "{answered}"
+    );
+    assert!(log.borrow().is_empty(), "must not call the API without region");
+}
+
+#[test]
 fn discover_advertises_2026_07_28_while_initialize_stays_legacy_compatible() {
     let log = RefCell::new(Vec::new());
     let discover = ask(&json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover"}), &echo(&log));

@@ -10,8 +10,10 @@ use tokio::task::JoinHandle;
 use weft_contracts::mcp_tasks::{self, DEFAULT_POLL_MS, DEFAULT_TTL_MS};
 use weft_ports::Tokens;
 
-/// Soft cap: oldest expired tasks are pruned first; if still over, the oldest entry goes.
-const MAX_TASKS: usize = 256;
+/// Soft per-team retention (working + terminal). Terminals are evicted first; working is never aborted.
+const MAX_PER_TEAM: usize = 64;
+/// Process-wide ceiling: only terminal tasks are evicted to free space; working tasks are never touched.
+const MAX_GLOBAL: usize = 512;
 
 /// Who created a task: team + caller identity (member / agent / app / operator).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -61,14 +63,19 @@ impl Status {
 }
 
 impl TaskStore {
-    /// Create a working task owned by `owner` and return its CreateTaskResult JSON.
-    /// `tokens` supplies cryptographically random unguessable ids (never sequential).
-    pub(super) fn create(&self, owner: TaskOwner, status_message: &str, tokens: &dyn Tokens) -> Value {
+    /// Create a working task owned by `owner`, or a capacity error if this team's (or the store's) cap is full.
+    /// Never aborts another team's — or any — `Working` task to make room.
+    pub(super) fn create(
+        &self,
+        owner: &TaskOwner,
+        status_message: &str,
+        tokens: &dyn Tokens,
+    ) -> Result<Value, String> {
         let task_id = format!("task_{}", tokens.issue());
         let created_secs = unix_secs();
         let now = rfc3339_from_secs(created_secs);
         let task = Task {
-            owner,
+            owner: owner.clone(),
             status: Status::Working,
             status_message: status_message.to_owned(),
             created_at: now.clone(),
@@ -80,9 +87,20 @@ impl TaskStore {
             error: None,
         };
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        prune_locked(&mut guard, created_secs);
+        prune_terminals(&mut guard, created_secs, Some(&owner.team));
+        let team_total = guard.tasks.values().filter(|t| t.owner.team == owner.team).count();
+        if team_total >= MAX_PER_TEAM {
+            return Err(format!(
+                "task capacity reached for this team ({MAX_PER_TEAM} retained); cancel or wait for older tasks to finish"
+            ));
+        }
+        if guard.tasks.len() >= MAX_GLOBAL {
+            return Err(format!(
+                "task capacity reached on this control plane ({MAX_GLOBAL} retained); retry shortly"
+            ));
+        }
         guard.tasks.insert(task_id.clone(), task);
-        mcp_tasks::create_task_result(&task_id, status_message, &now, DEFAULT_TTL_MS, DEFAULT_POLL_MS)
+        Ok(mcp_tasks::create_task_result(&task_id, status_message, &now, DEFAULT_TTL_MS, DEFAULT_POLL_MS))
     }
 
     /// Remember the background work so cancel can abort it.
@@ -116,7 +134,7 @@ impl TaskStore {
     /// Cooperative cancel: terminal Cancelled, abort in-flight work.
     pub(super) fn cancel(&self, owner: &TaskOwner, task_id: &str) -> Option<bool> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        prune_locked(&mut guard, unix_secs());
+        prune_terminals(&mut guard, unix_secs(), Some(&owner.team));
         let task = guard.tasks.get_mut(task_id)?;
         if &task.owner != owner {
             return None;
@@ -138,7 +156,7 @@ impl TaskStore {
     /// `tasks/get` body for this owner, or `None` if unknown / not theirs.
     pub(super) fn get(&self, owner: &TaskOwner, task_id: &str) -> Option<Value> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        prune_locked(&mut guard, unix_secs());
+        prune_terminals(&mut guard, unix_secs(), Some(&owner.team));
         let task = guard.tasks.get(task_id)?;
         if &task.owner != owner {
             return None;
@@ -149,7 +167,7 @@ impl TaskStore {
     /// Completed CallToolResult for `tasks/result`, scoped to owner.
     pub(super) fn result_only(&self, owner: &TaskOwner, task_id: &str) -> Option<Result<Value, Value>> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        prune_locked(&mut guard, unix_secs());
+        prune_terminals(&mut guard, unix_secs(), Some(&owner.team));
         let task = guard.tasks.get(task_id)?;
         if &task.owner != owner {
             return None;
@@ -221,29 +239,56 @@ fn view(task_id: &str, task: &Task) -> Value {
     }
 }
 
-fn prune_locked(inner: &mut StoreInner, now_secs: u64) {
+/// Drop expired terminal tasks, then drop oldest terminals for `team` and globally until under caps.
+/// Never removes or aborts a `Working` task.
+fn prune_terminals(inner: &mut StoreInner, now_secs: u64, team: Option<&str>) {
     let expired: Vec<String> = inner
         .tasks
         .iter()
-        .filter(|(_, t)| now_secs.saturating_sub(t.created_secs) * 1000 >= t.ttl_ms)
+        .filter(|(_, t)| t.status.is_terminal() && now_secs.saturating_sub(t.created_secs) * 1000 >= t.ttl_ms)
         .map(|(id, _)| id.clone())
         .collect();
     for id in expired {
-        if let Some(handle) = inner.handles.remove(&id) {
-            handle.abort();
-        }
-        inner.tasks.remove(&id);
+        drop_terminal(inner, &id);
     }
-    while inner.tasks.len() >= MAX_TASKS {
-        let oldest = inner.tasks.iter().min_by_key(|(_, t)| t.created_secs).map(|(id, _)| id.clone());
-        let Some(id) = oldest else {
+    if let Some(team) = team {
+        while team_count(inner, team) >= MAX_PER_TEAM {
+            let Some(id) = oldest_terminal(inner, Some(team)) else {
+                break;
+            };
+            drop_terminal(inner, &id);
+        }
+    }
+    while inner.tasks.len() >= MAX_GLOBAL {
+        let Some(id) = oldest_terminal(inner, None) else {
             break;
         };
-        if let Some(handle) = inner.handles.remove(&id) {
-            handle.abort();
-        }
-        inner.tasks.remove(&id);
+        drop_terminal(inner, &id);
     }
+}
+
+fn team_count(inner: &StoreInner, team: &str) -> usize {
+    inner.tasks.values().filter(|t| t.owner.team == team).count()
+}
+
+fn oldest_terminal(inner: &StoreInner, team: Option<&str>) -> Option<String> {
+    inner
+        .tasks
+        .iter()
+        .filter(|(_, t)| t.status.is_terminal() && team.is_none_or(|team| t.owner.team == team))
+        .min_by_key(|(_, t)| t.created_secs)
+        .map(|(id, _)| id.clone())
+}
+
+fn drop_terminal(inner: &mut StoreInner, id: &str) {
+    let Some(task) = inner.tasks.get(id) else {
+        return;
+    };
+    if !task.status.is_terminal() {
+        return;
+    }
+    inner.handles.remove(id);
+    inner.tasks.remove(id);
 }
 
 fn unix_secs() -> u64 {
@@ -280,72 +325,5 @@ fn civil_from_days(days: i64) -> (i32, u32, u32) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use weft_adapter_crypto::RandomTokens;
-
-    fn owner(team: &str, caller: &str) -> TaskOwner {
-        TaskOwner { team: team.into(), caller: caller.into() }
-    }
-
-    #[test]
-    fn create_complete_and_get() {
-        let store = TaskStore::default();
-        let tokens = RandomTokens;
-        let a = owner("team_a", "member:alice");
-        let created = store.create(a.clone(), "Building shop", &tokens);
-        let id = created["taskId"].as_str().unwrap().to_owned();
-        assert!(id.starts_with("task_"));
-        assert_ne!(id, "task_1");
-        assert_eq!(created["status"], "working");
-        assert!(created["createdAt"].as_str().unwrap().contains('T'));
-        assert!(created["createdAt"].as_str().unwrap().ends_with('Z'));
-        store.complete(&id, json!({ "content": [{ "type": "text", "text": "ok" }], "isError": false }));
-        let got = store.get(&a, &id).unwrap();
-        assert_eq!(got["status"], "completed");
-        assert!(matches!(store.result_only(&a, &id), Some(Ok(_))));
-    }
-
-    #[test]
-    fn other_owner_cannot_get_result_or_cancel() {
-        let store = TaskStore::default();
-        let tokens = RandomTokens;
-        let a = owner("team_a", "member:alice");
-        let b = owner("team_b", "member:bob");
-        let id = store.create(a.clone(), "Deploy", &tokens)["taskId"].as_str().unwrap().to_owned();
-        assert!(store.get(&b, &id).is_none());
-        assert!(store.result_only(&b, &id).is_none());
-        assert!(store.cancel(&b, &id).is_none());
-        assert_eq!(store.get(&a, &id).unwrap()["status"], "working");
-    }
-
-    #[test]
-    fn cancel_blocks_late_complete() {
-        let store = TaskStore::default();
-        let tokens = RandomTokens;
-        let a = owner("team_a", "member:alice");
-        let id = store.create(a.clone(), "Provisioning", &tokens)["taskId"].as_str().unwrap().to_owned();
-        assert_eq!(store.cancel(&a, &id), Some(true));
-        assert_eq!(store.get(&a, &id).unwrap()["status"], "cancelled");
-        assert!(!store.complete(&id, json!({ "ok": true })));
-        assert_eq!(store.get(&a, &id).unwrap()["status"], "cancelled");
-    }
-
-    #[test]
-    fn rfc3339_formats_known_epoch() {
-        assert_eq!(rfc3339_from_secs(0), "1970-01-01T00:00:00Z");
-        assert_eq!(rfc3339_from_secs(1_725_000_000), "2024-08-30T06:40:00Z");
-    }
-
-    #[test]
-    fn task_ids_are_unguesable() {
-        let store = TaskStore::default();
-        let tokens = RandomTokens;
-        let a = owner("team_a", "member:alice");
-        let first = store.create(a.clone(), "one", &tokens)["taskId"].as_str().unwrap().to_owned();
-        let second = store.create(a, "two", &tokens)["taskId"].as_str().unwrap().to_owned();
-        assert_ne!(first, second);
-        assert!(!first.ends_with("_1"));
-        assert!(!second.ends_with("_2"));
-    }
-}
+#[path = "mcp_tasks_store_tests.rs"]
+mod tests;

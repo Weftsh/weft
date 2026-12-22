@@ -114,6 +114,12 @@ impl ToolCall {
     pub fn reply(self, result: Value) -> Value {
         answer(self.id, result)
     }
+
+    /// JSON-RPC error for this tool call (capacity, internal failure).
+    #[must_use]
+    pub fn fail(self, code: i64, text: &str) -> Value {
+        failure(self.id, code, text)
+    }
 }
 
 impl KeylessCall {
@@ -361,7 +367,8 @@ fn checked_call(params: Option<&Value>, surface: Surface) -> Result<CallKind, Va
     if surface == Surface::Keyless {
         return Ok(CallKind::Operation(op, arguments, caps, responses, state));
     }
-    let deferred = mcp_elicitation::deferred_required(op, &caps);
+    // Stdio has no elicitation round-trip — never defer required inputs there.
+    let deferred = if surface == Surface::Http { mcp_elicitation::deferred_required(op, &caps) } else { &[] };
     check_inputs_allowing_deferred(op.mcp_tool, op.inputs, writes(op), &arguments, deferred)?;
     Ok(CallKind::Operation(op, arguments, caps, responses, state))
 }
