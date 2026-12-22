@@ -77,6 +77,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   and tries again. It used to move first and note after, so a release that would not start stayed for good.
 - A repository host that stops answering no longer holds up a server's deploys. A clone is given up after ten
   minutes, or two with nothing received, and the deploy says so; the next one goes ahead.
+- What an app prints no longer fills its server's disk. Each process keeps at most 64 MiB of output not yet sent (a
+  line says how much is missing if it printed more), what was sent is let go of, and all of it goes when the app is
+  stopped. A server short of disk counts it when it looks for the app that is filling it.
 
 ## 0.1.9 (2026-12-21)
 

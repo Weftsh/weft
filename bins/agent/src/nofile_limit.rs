@@ -4,6 +4,7 @@
 
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 use weft_adapter_buildah::OPEN_FILES;
 
@@ -55,7 +56,10 @@ pub(crate) fn reconcile_at(units: &Path, root: bool) {
         }
     }
     if wrote {
-        match Command::new("systemctl").arg("daemon-reload").status() {
+        // systemd answers at once, or something is wrong with it: apps are not kept waiting for that.
+        let reloaded =
+            weft_os::status_within(Command::new("systemctl").arg("daemon-reload"), Duration::from_secs(60));
+        match reloaded {
             Ok(status) if status.success() => {}
             Ok(status) => eprintln!("systemctl daemon-reload left with {status}"),
             Err(e) => eprintln!("systemctl daemon-reload: {e}"),

@@ -181,6 +181,10 @@ impl Runtime for SplitRuntime {
         self.of(id).read_output(id, from)
     }
 
+    fn output_bytes(&self, id: &str) -> Option<u64> {
+        self.of(id).output_bytes(id)
+    }
+
     fn hand_over(&self) {
         self.own.hand_over();
         self.service.hand_over();

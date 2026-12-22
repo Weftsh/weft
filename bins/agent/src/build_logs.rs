@@ -120,8 +120,7 @@ impl BuildLogs {
     pub(crate) fn collect(&self, sent: &BTreeMap<String, u64>, now_ms: u64) -> BuildLines {
         let mut collected = BuildLines::default();
         for (key, building) in self.lock().iter() {
-            let (text, next) =
-                weft_adapter_process::read_whole_lines(&building.path, sent.get(key).copied().unwrap_or(0));
+            let (text, next) = weft_os::output::read(&building.path, sent.get(key).copied().unwrap_or(0));
             for line in text.lines() {
                 collected.lines.push(AgentLogLine {
                     project: building.project.clone(),

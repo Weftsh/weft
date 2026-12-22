@@ -146,6 +146,10 @@ impl Runtime for MemoryRuntime {
         (text, end)
     }
 
+    fn output_bytes(&self, id: &str) -> Option<u64> {
+        lock(&self.processes).contains_key(id).then(|| self.output_tail(id).len() as u64)
+    }
+
     /// Its processes are only records, kept as they are.
     fn hand_over(&self) {}
 

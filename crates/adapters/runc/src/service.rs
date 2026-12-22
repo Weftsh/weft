@@ -162,6 +162,7 @@ impl RuntimeService {
                 let (text, next) = self.runtime.read_output(&id, from);
                 Answer::Output { text, next }
             }),
+            Request::OutputBytes(id) => known(&id, || Answer::OutputBytes(self.runtime.output_bytes(&id))),
             Request::Usage(id) => known(&id, || service_wire::usage(self.runtime.usage(&id))),
             Request::Pids(id) => known(&id, || Answer::Pids(self.runtime.pids(&id))),
             Request::Listening(id) => known(&id, || Answer::Listening(self.runtime.listening(&id))),
@@ -211,6 +212,7 @@ impl RuntimeService {
     }
 
     fn forget(&self, id: &str) -> Result<(), String> {
+        reason(self.runtime.forget_snapshot(id))?;
         match std::fs::remove_dir_all(self.snapshots.join(id)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 Err(format!("cannot remove its snapshot: {e}"))
