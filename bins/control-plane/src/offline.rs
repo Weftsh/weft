@@ -42,18 +42,23 @@ pub async fn look_at_every_server<S: Stores, U: UptimeProbe>(
     state: &AppState<S>,
     probe: &U,
 ) -> Result<Looked, String> {
-    let looked = state.offline(probe).look().await.map_err(|e| e.to_string())?;
-    for Told { server, tell, entry } in &looked.told {
-        let event = match tell {
-            Tell::WentOffline => SERVER_OFFLINE,
-            Tell::CameBack => SERVER_BACK,
-        };
-        state.capture(&entry.team, event, BTreeMap::from([("server".to_owned(), server.to_string())]));
-        if matches!(tell, Tell::WentOffline) {
-            crate::hooks::server_went_offline(state, &entry.team, server).await;
-        }
+    let offline = state.offline(probe);
+    let looked = offline.look(|told| async move {
+        announce(state, &told).await;
+        told
+    });
+    looked.await.map_err(|e| e.to_string())
+}
+
+async fn announce<S: Stores>(state: &AppState<S>, Told { server, tell, entry }: &Told) {
+    let event = match tell {
+        Tell::WentOffline => SERVER_OFFLINE,
+        Tell::CameBack => SERVER_BACK,
+    };
+    state.capture(&entry.team, event, BTreeMap::from([("server".to_owned(), server.to_string())]));
+    if matches!(tell, Tell::WentOffline) {
+        crate::hooks::server_went_offline(state, &entry.team, server).await;
     }
-    Ok(looked)
 }
 
 /// Looks at every server every `EVERY` until the process stops, asking routers through `probe` at their own

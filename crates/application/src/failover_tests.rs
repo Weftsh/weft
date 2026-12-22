@@ -99,7 +99,7 @@ impl World {
     }
 
     fn pass(&self) -> Vec<FailedOver> {
-        block_on(self.failing_over().pass()).unwrap()
+        block_on(self.failing_over().pass(core::future::ready)).unwrap()
     }
 
     /// One of the team's servers with 1 GB, reached at `address` when it has one, calling in now.

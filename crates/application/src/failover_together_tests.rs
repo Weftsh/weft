@@ -1,5 +1,7 @@
 //! A pass over many teams' servers at once: neither one team's silence nor its trouble is another's.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use super::*;
 
 /// Thirty servers of one team that fell silent, each holding an app: asked in turn, each took the probe's whole wait
@@ -46,4 +48,54 @@ fn a_server_that_cannot_be_seen_through_keeps_no_other_from_its_own() {
     assert!(passed[0].unfinished.as_deref().is_some_and(|why| why.contains("told to refuse")), "{passed:?}");
     assert_eq!(passed[0].moved.len(), 1, "what did move is said, so its team's servers are woken");
     assert_eq!((passed[1].moved.len(), &passed[1].unfinished), (1, &None));
+}
+
+/// A router nobody has word from until `seen_to` says another team's failed server has been.
+struct SilentUntil<'a>(&'a AtomicBool);
+
+impl UptimeProbe for SilentUntil<'_> {
+    async fn check(&self, url: &str) -> Found {
+        let mut polls = 0;
+        std::future::poll_fn(|_| {
+            polls += 1;
+            assert!(polls < 1_000, "nothing is done until every router has been asked");
+            let silent = url == "http://203.0.113.9/" && !self.0.load(Ordering::SeqCst);
+            if silent { Poll::Pending } else { Poll::Ready(()) }
+        })
+        .await;
+        Found::Failed { why: "no answer within 10 s".to_owned(), took_ms: 10_000 }
+    }
+}
+
+#[test]
+fn a_failed_servers_team_is_seen_to_while_another_teams_router_is_still_asked() {
+    let mut world = World::new();
+    world.team = TeamId::parse("team_quiet").unwrap();
+    world.calls("srv_quiet", Some("203.0.113.9"));
+    world.runs("quiet", EnvTarget::Production, "srv_quiet");
+    world.team = TeamId::first();
+    world.calls("srv_a", Some("203.0.113.1"));
+    world.runs("shop", EnvTarget::Production, "srv_a");
+    world.later(31, &[("srv_b", Some("198.51.100.2"))]);
+    let seen_to = AtomicBool::new(false);
+    let failing_over = FailingOver {
+        servers: &world.servers,
+        projects: &world.projects,
+        activity: &world.activity,
+        domains: &world.domains,
+        published: false,
+        probe: &SilentUntil(&seen_to),
+        clock: &world.clock,
+        started: world.started,
+        rollouts: &world.rollouts,
+    };
+    let passed = block_on(failing_over.pass(|failed| {
+        // Here the control plane wakes the team's held claims and DNS: the app has moved by then.
+        if failed.server == server("srv_a") {
+            assert!(world.placed().iter().any(|placed| placed.contains("srv_b")), "{:?}", world.placed());
+            seen_to.store(true, Ordering::SeqCst);
+        }
+        core::future::ready(failed)
+    }));
+    assert_eq!(passed.unwrap().len(), 2);
 }

@@ -88,7 +88,7 @@ impl World {
     }
 
     fn look(&self) -> Vec<Told> {
-        block_on(self.offline().look()).unwrap().told
+        block_on(self.offline().look(core::future::ready)).unwrap().told
     }
 
     fn deliver(&self) -> usize {

@@ -10,6 +10,8 @@
 //! Alert mails wait for sustained quiet and respect planned upgrades, flap cooldown and edge coalescing (decision
 //! 0196): the activity log still marks offline after a minute.
 
+use core::future::Future;
+
 use weft_domain::failover::Unanswered;
 use weft_domain::{
     Activity, OFFLINE_AFTER, OfflineApps, Placement, ServerId, ServerRecord, Tell, Timestamp, came_back,
@@ -21,7 +23,8 @@ use weft_ports::{
 };
 
 use crate::connection_alerts::{self, ConnectionAlertError};
-use crate::failover::ask_routers;
+use crate::failover::{MOST_ASKED, a_turn_each, ask_router};
+use crate::together::together;
 
 /// Who an offline server's entry in the activity log is from.
 pub const WATCHER: &str = "weft";
@@ -86,23 +89,44 @@ where
     R: RolloutStore + ?Sized,
 {
     /// One look at every server that is not retired: what each team was told, as written to its activity log. The
-    /// routers of those gone offline are asked first, side by side, and each team is then told in turn.
-    pub async fn look(&self) -> Result<Looked, OfflineError> {
+    /// routers of those gone offline are asked side by side, and each one's team is told, and `each` done with what it
+    /// was, as its answer comes: no team waits for another's silent servers to be given up on.
+    pub async fn look<G: Future<Output = Told>>(
+        &self,
+        each: impl Fn(Told) -> G,
+    ) -> Result<Looked, OfflineError> {
         let now = self.clock.now();
         let fleet = self.servers.fleet(Timestamp::from_millis(0)).await?;
         let of = |wanted: Tell| fleet.iter().filter(move |s| s.to_tell(now) == Some(wanted));
-        let gone = ask_routers(self.probe, of(Tell::WentOffline).collect()).await;
-        let back = of(Tell::CameBack).map(|server| (server, None));
-        let mut looked = Looked::default();
-        for (server, answered) in gone.into_iter().map(|(server, asked)| (server, Some(asked))).chain(back) {
+        // One that is back is asked nothing, so those come first. Each ask is made before any is waited on: a closure
+        // over a borrowed server, held across the wait, is not `Send`.
+        let asks: Vec<_> = of(Tell::CameBack)
+            .map(|server| (server, Tell::CameBack))
+            .chain(a_turn_each(of(Tell::WentOffline)).into_iter().map(|server| (server, Tell::WentOffline)))
+            .map(|(server, tell)| async move {
+                match tell {
+                    Tell::WentOffline => (server, Some(ask_router(self.probe, server).await)),
+                    Tell::CameBack => (server, None),
+                }
+            })
+            .collect();
+        let each = &each;
+        let told = together(MOST_ASKED, asks, |(server, answered)| async move {
             let (tell, entry) = match answered {
                 Some(answered) => (Tell::WentOffline, self.offline(server, answered, now).await),
                 None => (Tell::CameBack, self.back(server, now).await),
             };
             match entry {
-                Ok(Some(entry)) => looked.told.push(Told { server: server.id.clone(), tell, entry }),
-                Ok(None) => {}
-                Err(error) => looked.unfinished.push(format!("{}: {error}", server.id)),
+                Ok(Some(entry)) => Ok(Some(each(Told { server: server.id.clone(), tell, entry }).await)),
+                Ok(None) => Ok(None),
+                Err(error) => Err(format!("{}: {error}", server.id)),
+            }
+        });
+        let mut looked = Looked::default();
+        for came_to in told.await {
+            match came_to {
+                Ok(told) => looked.told.extend(told),
+                Err(unfinished) => looked.unfinished.push(unfinished),
             }
         }
         Ok(looked)

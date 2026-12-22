@@ -11,9 +11,11 @@
 //! (`ServerStore::failed`), and mails it as the offline look does: a server back within the minute is otherwise never
 //! told (`specs/tla/ServerOffline.tla`, `FailureTold`). It is told back once its agent calls again.
 //!
-//! The quiet servers' routers are asked side by side: asked in turn, thirty silent ones held every other team's failed
-//! server off for five minutes. One server that cannot be seen through ends its own part of the pass and no other's.
+//! The quiet servers' routers are asked side by side, and each one's answer is acted on as it comes: asked in turn, or
+//! waited for all together, one team's silent servers hold off every other team's failed one. One server that cannot be
+//! seen through ends its own part of the pass and no other's.
 
+use core::future::Future;
 use core::net::IpAddr;
 use std::collections::BTreeMap;
 
@@ -118,8 +120,12 @@ where
     R: RolloutStore + ?Sized,
 {
     /// One pass over every server that is not retired: each that has failed, and holds an app, a spread or a move that
-    /// holds room, has its spreads dropped, its moves cancelled and its apps started elsewhere.
-    pub async fn pass(&self) -> Result<Vec<FailedOver>, FailoverError> {
+    /// holds room, has its spreads dropped, its moves cancelled and its apps started elsewhere, and `each` is done with
+    /// it then and there: its team's other servers are to hear of it now, not once every other team's have been asked.
+    pub async fn pass<G: Future<Output = FailedOver>>(
+        &self,
+        each: impl Fn(FailedOver) -> G,
+    ) -> Result<Vec<FailedOver>, FailoverError> {
         let now = self.clock.now();
         if failover::in_grace(self.started, now) {
             return Ok(Vec::new());
@@ -137,24 +143,42 @@ where
                 || spreads.iter().any(|s| s.server == server.id)
         };
         let holding: Vec<&ServerRecord> = quiet.into_iter().filter(|server| holds(server)).collect();
-        let mut passed = Vec::new();
-        for (server, answered) in ask_routers(self.probe, holding).await {
-            let Err(unanswered) = answered else { continue };
-            let mut done = FailedOver {
-                server: server.id.clone(),
-                team: server.team.clone(),
-                moved: Vec::new(),
-                stayed: Vec::new(),
-                dropped: Vec::new(),
-                told: None,
-                unfinished: None,
-            };
-            if let Err(error) = self.fail_over(server, &fleet, now, &unanswered, &mut done).await {
-                done.unfinished = Some(error.to_string());
+        // Made before any is waited on: a closure over a borrowed server, held across the wait, is not `Send`.
+        let asks: Vec<_> = a_turn_each(holding)
+            .into_iter()
+            .map(|server| async move { (server, ask_router(self.probe, server).await) })
+            .collect();
+        let (fleet, each) = (&fleet, &each);
+        let passed = together(MOST_ASKED, asks, |(server, answered)| async move {
+            match answered {
+                Ok(()) => None,
+                Err(unanswered) => Some(each(self.see_to(server, fleet, now, &unanswered).await).await),
             }
-            passed.push(done);
+        });
+        Ok(passed.await.into_iter().flatten().collect())
+    }
+
+    /// Fails `server` over, whatever part of it could be: what became of it, and why the rest is left.
+    async fn see_to(
+        &self,
+        server: &ServerRecord,
+        fleet: &[ServerRecord],
+        now: Timestamp,
+        unanswered: &Unanswered,
+    ) -> FailedOver {
+        let mut done = FailedOver {
+            server: server.id.clone(),
+            team: server.team.clone(),
+            moved: Vec::new(),
+            stayed: Vec::new(),
+            dropped: Vec::new(),
+            told: None,
+            unfinished: None,
+        };
+        if let Err(error) = self.fail_over(server, fleet, now, unanswered, &mut done).await {
+            done.unfinished = Some(error.to_string());
         }
-        Ok(passed)
+        done
     }
 
     /// Fails `failed` over, keeping in `done` what became of its apps as it goes.
@@ -320,33 +344,28 @@ fn caught_by(moving: &Move, app: &Placement) -> bool {
 }
 
 /// The most routers one pass asks at once: each that is silent takes a socket for as long as the probe waits.
-const MOST_ASKED: usize = 256;
+pub(crate) const MOST_ASKED: usize = 256;
 
-/// What asking each of `servers`' routers came to, asked side by side: each team's first, then each one's second and so
-/// on, so a team with a great many silent servers waits for its own.
-pub(crate) async fn ask_routers<'s, U: UptimeProbe + ?Sized>(
-    probe: &U,
-    servers: Vec<&'s ServerRecord>,
-) -> Vec<(&'s ServerRecord, Result<(), Unanswered>)> {
+/// `servers` in the order their routers are asked: each team's first, then each one's second and so on, so a team with a
+/// great many silent servers waits for its own.
+pub(crate) fn a_turn_each<'s>(servers: impl IntoIterator<Item = &'s ServerRecord>) -> Vec<&'s ServerRecord> {
     let mut of_team: BTreeMap<&TeamId, usize> = BTreeMap::new();
-    let mut turns: Vec<(usize, &ServerRecord)> = Vec::with_capacity(servers.len());
+    let mut turns: Vec<(usize, &ServerRecord)> = Vec::new();
     for server in servers {
         let turn = of_team.entry(&server.team).or_default();
         turns.push((*turn, server));
         *turn += 1;
     }
     turns.sort_by_key(|(turn, _)| *turn);
-    // Made before any is waited on: a closure over a borrowed server, held across the wait, is not `Send`.
-    let asks: Vec<_> = turns
-        .into_iter()
-        .map(|(_, server)| async move { (server, ask_router(probe, server).await) })
-        .collect();
-    together(MOST_ASKED, asks).await
+    turns.into_iter().map(|(_, server)| server).collect()
 }
 
 /// Asks `server`'s router, through `probe`, for its address on port 80: any answer at all is one. Why none came, when
 /// none did, in the probe's words; a server whose agent did not say where it is reached is never asked.
-async fn ask_router<U: UptimeProbe + ?Sized>(probe: &U, server: &ServerRecord) -> Result<(), Unanswered> {
+pub(crate) async fn ask_router<U: UptimeProbe + ?Sized>(
+    probe: &U,
+    server: &ServerRecord,
+) -> Result<(), Unanswered> {
     let Some(address) = server.address else { return Err(Unanswered::NoAddress) };
     let url = match address {
         IpAddr::V4(address) => format!("http://{address}/"),
