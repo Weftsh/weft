@@ -192,3 +192,49 @@ fn keeps_no_setuid_bit_from_an_uploaded_folder() {
     let mode = std::fs::metadata(into.join("tool")).unwrap().permissions().mode();
     assert_eq!(mode & 0o7777, 0o755, "executable still, setuid no more");
 }
+
+/// An archive of raw records: each its kind, how many bytes it says it holds, and that many `a`s.
+fn records(archive: &Path, records: &[(tar::EntryType, u64)]) {
+    let gzip =
+        flate2::write::GzEncoder::new(std::fs::File::create(archive).unwrap(), flate2::Compression::fast());
+    let mut tar = tar::Builder::new(gzip);
+    for (kind, size) in records {
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(*kind);
+        header.set_path("index.html").unwrap();
+        header.set_size(*size);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append(&header, std::io::repeat(b'a').take(*size)).unwrap();
+    }
+    tar.into_inner().unwrap().finish().unwrap();
+}
+
+/// A file's name, where a link leads and what else is said of a file come before it, at any size the archive gives
+/// them.
+#[test]
+fn refuses_a_name_that_unpacks_to_more_than_it_reads_of_one() {
+    use tar::EntryType::{GNULongLink, GNULongName, Regular, XHeader};
+    let dir = TempDir::new("folder-names");
+    let archive = dir.path().join("site.tar.gz");
+    for kind in [GNULongName, GNULongLink, XHeader] {
+        records(&archive, &[(kind, 9 << 20), (Regular, 1)]);
+        let refused = within_limits(&archive).unwrap_err();
+        assert!(refused.contains("what it says of one file takes more than 8 MB"), "{kind:?}: {refused}");
+    }
+    let named = (GNULongName, 100 << 10);
+    records(&archive, &[named, (Regular, 1), named, (Regular, 1), named, (Regular, 1)]);
+    let refused = within(&archive, 10, 100).unwrap_err();
+    assert!(refused.contains("more than 1 GB or 100,000 files"), "many names, each short enough: {refused}");
+}
+
+#[test]
+fn takes_a_file_with_as_long_a_path_as_a_folder_may_hold() {
+    let dir = TempDir::new("folder-long");
+    let path = format!("{}/index.html", vec!["a-folder-of-some-length"; 125].join("/"));
+    let archive = dir.path().join("site.tar.gz");
+    std::fs::write(&archive, packed(&[(&path, "deep")])).unwrap();
+    let into = dir.path().join("checkout");
+    assert_eq!(unpack(&archive, &into), Ok(1));
+    assert_eq!(read(into.join(path)), "deep");
+}

@@ -1,13 +1,14 @@
 id: folder-by-path
 language: Rust
 severity: error
-message: A folder is removed, copied or packed by its path, where whoever wrote in it chose what the path leads to
+message: A folder is removed, copied, packed or unpacked by its path, where whoever wrote in it chose what the path leads to
 note: |
   A repository, a build or a running app wrote what the agent removes, copies and packs, as root on most servers: any
   name in it may be a link to anywhere, swapped in between the look and the use, and it may be deeper than a stack or a
   process's open files. `weft_folders` does each of these by descriptors, following no link and never recursing:
-  `remove`, `copy`, `Folder::{walk, give, read, write}`; the agent packs with `archive_pack::append`. A folder only
-  Weft has ever written in takes `// ast-grep-ignore: folder-by-path` on the line before, and why on the one before that.
+  `remove`, `copy`, `Folder::{walk, give, read, write}`; the agent packs with `archive_pack::append` and opens an
+  archive with `archive_open::Archive`, which reads only so much of what it says of one file. A folder only Weft has
+  ever written in takes `// ast-grep-ignore: folder-by-path` on the line before, and why on the one before that.
 files:
   - bins/agent/src/**/*.rs
   - crates/application/src/**/*.rs
@@ -34,6 +35,7 @@ rule:
     - pattern: $TAR.append_dir_all($$$)
     - pattern: $TAR.append_path_with_name($$$)
     - pattern: $TAR.append_path($$$)
+    - pattern: tar::Archive::new($$$)
   not:
     inside:
       stopBy: end

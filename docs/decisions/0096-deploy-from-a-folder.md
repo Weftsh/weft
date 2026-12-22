@@ -45,7 +45,8 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
   opens it, then unpacks it into the checkout: nothing outside it (no `../`, no absolute path, nothing through a
   link), no setuid, setgid or sticky bit, every folder 0755 as git checks one out (git keeps no folder's mode, and an
   entry's own could leave a folder the agent may not list or remove), at most 1 GB and 100,000 entries unpacked, so a
-  small archive cannot fill the server. Its log says "unpacked the folder uploaded for this deploy: N files", and the build goes on as from a
+  small archive cannot fill the server (Changed 21 December 2026: and at most 8 MB of what an archive says of one file,
+  its name among it, and 4 KB an entry over them all, which count for nothing in its files' sizes). Its log says "unpacked the folder uploaded for this deploy: N files", and the build goes on as from a
   clone; a build server can build it ahead (decision 0094) the same way. The server reports no commit. A folder that
   does not hold the project's root directory is taken as that directory, and the log says so: `weft deploy --folder .`
   works from the top of a monorepo and from inside `apps/web` alike.

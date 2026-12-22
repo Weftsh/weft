@@ -5,6 +5,7 @@ valid:
   - 'fn f() { std::fs::remove_dir(&empty) }'
   - 'fn f() { std::fs::remove_file(&record) }'
   - 'fn f() { crate::archive_pack::append(&mut tar, workdir, BUILD) }'
+  - 'fn f() { Archive::open(archive)?.unpack(staging, true) }'
   - '#[cfg(test)] mod tests { fn f() { std::fs::remove_dir_all(dir).unwrap(); } }'
 invalid:
   - 'fn f() { std::fs::remove_dir_all(&checkout) }'
@@ -12,4 +13,5 @@ invalid:
   - 'fn f() { let status = std::process::Command::new("cp").args(["-a", "--reflink=auto", "--"]).arg(build).arg(copy).status(); }'
   - 'fn f() { tar.append_dir_all(at, item.path())?; }'
   - 'fn f() { tar.append_path_with_name(item.path(), at)?; }'
+  - 'fn f() { let mut archive = tar::Archive::new(GzDecoder::new(file)); }'
   - 'fn f() { std::fs::copy(&from, &to) }'

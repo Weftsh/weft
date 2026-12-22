@@ -5,15 +5,16 @@
 //! with no `weft.json`.
 
 use std::fs::File;
-use std::io::{BufReader, BufWriter, ErrorKind, Write};
+use std::io::{BufWriter, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use flate2::Compression;
-use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use serde::{Deserialize, Serialize};
 use weft_domain::{CommitNote, DeploySpec};
 use weft_folders::Folder;
+
+use crate::archive_open::Archive;
 
 const MANIFEST: &str = "weft.json";
 /// The most a manifest may be: a build output's spec holds every route and function of it.
@@ -125,11 +126,7 @@ fn unpack_with<T>(
 }
 
 fn unpack_into(archive: &Path, staging: &Path, modes: Modes) -> std::io::Result<()> {
-    let mut tar = tar::Archive::new(GzDecoder::new(BufReader::new(File::open(archive)?)));
-    // Not kept, the mode is masked to its lowest nine bits.
-    tar.set_preserve_permissions(modes == Modes::AsPacked);
-    // Entries that would land outside `staging` (`../`, an absolute path, through a link) are not written.
-    let unpacked = tar.unpack(staging);
+    let unpacked = Archive::open(archive)?.unpack(staging, modes == Modes::AsPacked);
     if modes == Modes::Plain {
         // Git keeps no folder's mode: an upload's folders are a checkout's, the agent's to list, change and remove
         // and its build's to read, whatever their entries said (one its owner could not list was left behind).

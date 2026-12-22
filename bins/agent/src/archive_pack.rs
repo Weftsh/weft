@@ -14,7 +14,8 @@ use weft_folders::{Entry, Folder, Kind, Meta, Next, data_after};
 /// The longest path packed: Linux takes no path over 4,096 bytes, and an archive is unpacked in a folder of its own.
 /// Longer ones are only made a folder at a time, which no tool a build uses does.
 const MOST_PATH: usize = 3_840;
-/// The most stretches a file with holes is packed as: past them, the rest of it is packed whole.
+/// The most stretches a file with holes is packed as: past them, the rest of it is packed whole. What says where they
+/// are fits what is read of an archive before an entry (`archive_open::MOST_RECORDS`).
 const MOST_STRETCHES: usize = 200_000;
 
 /// Puts everything in `folder` but its `.git` under `inside` in `tar`: files, folders and links, with their modes. A
