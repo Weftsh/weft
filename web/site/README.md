@@ -71,12 +71,12 @@ The site has been live at `https://weft.sh` since 0.1.0, beside the dashboard an
 `https://app.weft.sh`. What was open before launch, and where it stands:
 
 - **Placeholders from the mockups**: the Teams price had no decided figure, and the Pricing page now says
-  "Email for pricing" there instead of the mockups' `[Team price]`. No page ships bracketed placeholder copy;
+  "No price yet" there instead of the mockups' `[Team price]`. No page ships bracketed placeholder copy;
   `pages.feature` checks every built page for it. Whether autoscaled servers count toward the bill is settled
   (decision 0087): the Pricing FAQ says they do.
 - **Links**: the build sets `PUBLIC_SIGN_IN_URL=https://app.weft.sh/v1/auth/github` (the control plane's GitHub
-  sign-in; the dashboard has no `/sign-in` page) and `PUBLIC_REPORT_URL=https://app.weft.sh/report`. "Talk to us"
-  points at the repository.
+  sign-in; the dashboard has no `/sign-in` page) and `PUBLIC_REPORT_URL=https://app.weft.sh/report`. The
+  Teams plan's "Ask on GitHub Discussions" opens the repository's discussions: no address to write to is published.
 - **Claims the copy makes.** The copy promises what the PRD plans for v1. Listed as not built when the site was
   written: functions, middleware and image optimization, autoscaling on DigitalOcean, Hetzner and Vultr,
   installing over SSH, and free app subdomains. Met since then: framework detection (decision 0011), crons that

@@ -36,9 +36,9 @@ Human-readable pricing: ${SITE.url}/pricing
 
 - [Nx monorepo starter](${SITE.url}/starter): MIT-licensed Vite + React, Hono API and BullMQ worker workspace wired for Weft Deploy
 - [Moving from Vercel](${SITE.url}/move-from-vercel): what carries over from a Vercel project, and what to do about what does not
-- [Server hygiene & patch status](${SITE.url}/server-hygiene): seven read-only host probes (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift); visibility only — you own your server's security
+- [Server hygiene & patch status](${SITE.url}/server-hygiene): seven read-only host probes (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift); it reads and reports, and changes nothing: you own your server's security
 - [Pricing](${SITE.url}/pricing): self-hosting is free; what the hosted control plane costs
-- [Marketplace](${SITE.url}/marketplace): curated apps on your servers (Self-Hosted Neon with BYO-S3 backup, Valkey, Lago, Svix, and Coming Soon roadmap entries)
+- [Marketplace](${SITE.url}/marketplace): not open yet: the self-hosted apps being built to run on your servers (Neon, Valkey, Lago, Svix and more). None can be installed today
 - [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents
 - [Deployed with Weft badge](${SITE.url}/badge.svg): static SVG for READMEs (\`${SITE.url}/tools/badge\`)
 

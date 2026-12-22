@@ -54,7 +54,7 @@ async function run(el: HTMLElement): Promise<void> {
       notes.append(li);
     }
     out.hidden = false;
-    status.textContent = "Updated from POST /api/tools/nextjs-dockerfile";
+    status.textContent = "Updated.";
   } catch (error) {
     status.dataset.tone = "error";
     status.textContent = error instanceof Error ? error.message : "Could not reach the generator API.";
