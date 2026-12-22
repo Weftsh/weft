@@ -118,7 +118,7 @@ Then(
   "it shows how to give a project the Postgres you have, for production, and says what a preview gets",
   async ({ page }) => {
     const today = page.locator("section[aria-labelledby=today-title]");
-    await setsForProduction(today.locator("figure.transcript .prompt"));
+    await setsForProduction(today.locator("figure.transcript .commands span"));
     await expect(today).toContainText(/previews?.*(a database|one) of (its|their) own/i);
   },
 );

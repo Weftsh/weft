@@ -1,11 +1,14 @@
 ---
 import Base from "../../layouts/Base.astro";
+import Commands from "../../components/Commands.astro";
 import Cta from "../../components/Cta.astro";
 import FinalCta from "../../components/FinalCta.astro";
 import { NO_CARD, PAGES, TOOLS } from "../../content";
 import "../../styles/home.css";
 
-const curlBody = ` -H 'content-type: application/json' -d '{"framework":"next","productions":2,"database":"managed-postgres"}'`;
+const call = `curl -s https://weft.sh/api/tools/vps-size \\
+  -H 'content-type: application/json' \\
+  -d '{"framework": "next", "productions": 2, "database": "managed-postgres"}'`;
 ---
 
 <Base page={PAGES.tools}>
@@ -34,27 +37,22 @@ const curlBody = ` -H 'content-type: application/json' -d '{"framework":"next","
       <figure class="tools-preview">
         <figcaption>One call, as an agent sees it</figcaption>
         <div class="log">
-          <p class="prompt" style="--i:0">
-            <span class="typed">curl -s https://weft.sh/api/tools/vps-size \</span>
-          </p>
-          <p class="prompt" style="--i:1">
-            <span>{curlBody}</span>
-          </p>
-          <p style="--i:2">
+          <Commands commands={[call]} />
+          <p style="--i:1">
             <span class="tick" aria-hidden="true">
               ✓
             </span>
             <span>droplet s-2vcpu-4gb</span>
             <span class="note">$24/mo list</span>
           </p>
-          <p style="--i:3">
+          <p style="--i:2">
             <span class="tick" aria-hidden="true">
               ✓
             </span>
             <span>Weft hosted</span>
             <span class="note">$5/mo · 2 servers</span>
           </p>
-          <p class="live" style="--i:4">
+          <p class="live" style="--i:3">
             JSON · shareable card · no API key
           </p>
         </div>
@@ -132,16 +130,6 @@ const curlBody = ` -H 'content-type: application/json' -d '{"framework":"next","
     gap: 0 12px;
     margin: 0;
     min-width: 0;
-  }
-
-  .tools-preview .prompt {
-    color: var(--muted);
-  }
-
-  .tools-preview .prompt span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    word-break: break-word;
   }
 
   .tools-preview .tick {

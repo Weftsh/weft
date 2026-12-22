@@ -73,15 +73,17 @@ Feature: weft.sh: what every page of the marketing site promises
     And each variable it sets is for production, and it says what a preview gets
     And it fits a phone and a desktop without scrolling sideways
 
-  Scenario: A command on a page is copied without the prompt drawn before it
-    # "$ git clone ..." pasted into a shell is "$: command not found".
+  Scenario: A command on a page is copied as a shell runs it
+    # "$ git clone ..." pasted into a shell is "$: command not found". A command drawn as two paragraphs is copied with
+    # an empty line in it: the shell sent the first half, then answered "-H: command not found" to the second.
     When a visitor opens "/starter"
-    Then its commands are copied as the commands themselves
+    Then each block of its commands is copied as the commands themselves, a line each
     When a visitor opens "/tools"
-    Then its sample call is copied from "curl" on
+    Then its sample call, copied into a shell, is one "curl" that posts the sample
     When a visitor opens "/server-hygiene"
-    Then its first terminal's command is copied as "weft servers list"
+    Then its terminal's command is copied as "weft servers list"
     And its report's command is copied on one line, as "weft --json servers list" and what reads it
+    And no page draws a command's prompt anywhere but on such a block
 
   Scenario: No page ships placeholder copy still in brackets
     # The Pricing page shipped the mockups' "[Team price]", then "Email for pricing" with no address to write to.

@@ -1,6 +1,8 @@
 ---
 // What a command printed, line for line. Captured, never written: each file in src/data says in its first lines how it
 // was run. A line too long for the paper folds, so a table may leave out the names of its columns (`without`).
+import Commands from "./Commands.astro";
+
 interface Props {
   title: string;
   captured: string;
@@ -26,13 +28,12 @@ for (const line of captured.split("\n")) {
 }
 
 const lines = said.map((line) => {
-  const prompt = line.startsWith("$ ");
-  const text = prompt ? line.slice(2) : line.trimStart();
-  const found = prompt ? undefined : marked?.exec(text);
+  if (line.startsWith("$ ")) return { command: line.slice(2) };
+  const text = line.trimStart();
+  const found = marked?.exec(text);
   const at = found ? found.index : text.length;
   return {
-    prompt,
-    indent: prompt ? 0 : line.length - text.length,
+    indent: line.length - text.length,
     before: text.slice(0, at),
     mark: found?.[0],
     after: text.slice(at + (found?.[0].length ?? 0)),
@@ -43,15 +44,19 @@ const lines = said.map((line) => {
 <figure class="transcript">
   <figcaption>{title}</figcaption>
   <div class="log">
-    {lines.map((line, i) => (
-      <p class={line.prompt ? "prompt typed" : undefined} style={`--i:${i};--indent:${line.indent}`}>
-        <code>
-          {line.before}
-          {line.mark && <span class="mark">{line.mark}</span>}
-          {line.after}
-        </code>
-      </p>
-    ))}
+    {lines.map((line, i) =>
+      line.command === undefined ? (
+        <p style={`--i:${i};--indent:${line.indent}`}>
+          <code>
+            {line.before}
+            {line.mark && <span class="mark">{line.mark}</span>}
+            {line.after}
+          </code>
+        </p>
+      ) : (
+        <Commands commands={[line.command]} place={i} />
+      ),
+    )}
   </div>
 </figure>
 

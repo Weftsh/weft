@@ -18,7 +18,7 @@ const { required, properties } = contract.components.schemas.HygieneView;
 
 /** The report as the page shows it: what its second terminal printed, below the command. */
 const shownReport = async (page: Page) => {
-  const printed = page.locator("section[aria-labelledby=seen-title] figure.transcript .log p:not(.prompt)");
+  const printed = page.locator("section[aria-labelledby=seen-title] figure.transcript .log p");
   return JSON.parse((await printed.allTextContents()).join("")) as Record<string, unknown>;
 };
 
@@ -36,7 +36,7 @@ Then("its report of a server's hygiene is one the API could answer", async ({ pa
 Then("its terminal prints the line {string} prints of that report", async ({ page }, command: string) => {
   const { standing, summary } = await shownReport(page);
   const terminal = page.locator(".hero figure.transcript");
-  const asked = terminal.locator(".prompt");
+  const asked = terminal.locator(".commands span");
   await expect(asked).toHaveText(command);
   // The prompt is drawn before the command, so it is not copied with it.
   expect(await asked.evaluate((line) => getComputedStyle(line, "::before").content)).toBe('"$ "');
