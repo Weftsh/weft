@@ -323,8 +323,8 @@ pub use project_build::{
 pub use rate_counts::RateCounts;
 pub use referral::{
     CODE_LEN, CODE_MAX, CODE_MIN, InvalidReferralCode, Referral, ReferralCode, ReferralStanding,
-    ReferralStats, is_referral_code, is_self_referral, mint_code, referral_code_of, reward_cents, share_link,
-    share_path,
+    ReferralStats, credit_for, is_referral_code, is_self_referral, mint_code, referral_code_of, reward_cents,
+    share_link, share_path,
 };
 pub use related_projects::{MOST_RELATED, Related, RelatedProject, related_projects};
 pub use remote_images::{RemotePattern, RemoteUrl};

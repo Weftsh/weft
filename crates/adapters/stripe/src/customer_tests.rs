@@ -38,7 +38,13 @@ pub(super) async fn credit(
     if !account.customers.contains(&customer) {
         return missing(&format!("customer: '{customer}'"));
     }
-    if let Some(existing) = account.balance_credits.get(&key) {
+    let sent = format!("{customer} {body}");
+    if let Some((first, existing)) = account.balance_credits.get(&key) {
+        if *first != sent {
+            return refused(
+                "Keys for idempotent requests can only be used with the same parameters they were first used with.",
+            );
+        }
         return ok(json!({ "id": existing, "object": "customer_balance_transaction" }));
     }
     if asked.get("currency").map(String::as_str) != Some("usd") {
@@ -46,7 +52,7 @@ pub(super) async fn credit(
     }
     let id = account.id("cbt");
     if !key.is_empty() {
-        account.balance_credits.insert(key, id.clone());
+        account.balance_credits.insert(key, (sent, id.clone()));
     }
     ok(json!({ "id": id, "object": "customer_balance_transaction", "amount": asked.get("amount") }))
 }

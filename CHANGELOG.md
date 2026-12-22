@@ -66,6 +66,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - The person who referred a team is credited when that team first pays, whichever of Stripe's messages about the payment
   comes first. Before, the credit was usually missed until the next month's invoice, or for good. Operators: your
   Stripe endpoint must send `invoice.paid`; the control plane names the events it needs as it starts.
+- A referral credits what the referred team's first invoice collected, at most the plan's month of $5: a friend who pays
+  in full still earns their referrer a free month, one who paid $1 with a code earns them $1. The dashboard's Referrals
+  tab and `weft referrals` say what was earned in dollars.
 
 ### Marketplace
 

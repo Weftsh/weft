@@ -38,8 +38,8 @@ struct Held {
     made_for: BTreeMap<TeamId, String>,
     /// Whether making a customer waits once before it answers.
     slow: bool,
-    /// Idempotency key → balance transaction id (decision 0198).
-    balance_credits: BTreeMap<String, String>,
+    /// Idempotency key → what was credited under it, and the balance transaction's id (decision 0198).
+    balance_credits: BTreeMap<String, (Credited, String)>,
     next: u64,
 }
 
@@ -48,6 +48,13 @@ impl Held {
         self.next += 1;
         format!("{kind}_test_{}", self.next)
     }
+}
+
+/// Whose balance a call credited, and by how many cents.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Credited {
+    pub customer: String,
+    pub cents: u64,
 }
 
 /// Stripe as a test sets it up: the plan's price under `PLAN_PRICE`, checkout sessions paid with `pay`,
@@ -280,7 +287,7 @@ impl BillingProvider for FakeStripe {
     async fn credit_balance(
         &self,
         customer: &str,
-        _cents: u64,
+        cents: u64,
         idempotency_key: &str,
         _description: &str,
     ) -> Result<String, BillingError> {
@@ -288,11 +295,18 @@ impl BillingProvider for FakeStripe {
         if !held.customers.contains(customer) {
             return Err(BillingError::NotFound(format!("customer {customer}")));
         }
-        if let Some(existing) = held.balance_credits.get(idempotency_key) {
-            return Ok(existing.clone());
+        let asked = Credited { customer: customer.to_owned(), cents };
+        if let Some((credited, id)) = held.balance_credits.get(idempotency_key) {
+            if *credited != asked {
+                return Err(BillingError::Refused(
+                    "Keys for idempotent requests can only be used with the same parameters they were first used with."
+                        .to_owned(),
+                ));
+            }
+            return Ok(id.clone());
         }
         let id = held.id("cbt");
-        held.balance_credits.insert(idempotency_key.to_owned(), id.clone());
+        held.balance_credits.insert(idempotency_key.to_owned(), (asked, id.clone()));
         Ok(id)
     }
 }
@@ -300,7 +314,12 @@ impl BillingProvider for FakeStripe {
 impl FakeStripe {
     /// Balance transaction ids credited under each idempotency key, for tests.
     pub fn balance_credits(&self) -> BTreeMap<String, String> {
-        lock(&self.0).balance_credits.clone()
+        lock(&self.0).balance_credits.iter().map(|(key, (_, id))| (key.clone(), id.clone())).collect()
+    }
+
+    /// Every credit made, whose and how much.
+    pub fn credited(&self) -> Vec<Credited> {
+        lock(&self.0).balance_credits.values().map(|(credited, _)| credited.clone()).collect()
     }
 }
 

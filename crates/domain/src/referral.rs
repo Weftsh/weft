@@ -58,7 +58,8 @@ pub struct Referral {
     pub referred_login: GitHubLogin,
     pub code: String,
     pub standing: ReferralStanding,
-    /// Always the plan's base month when awarded (`BASE_CENTS`).
+    /// What it credits the referrer: up to the plan's base month, and settled as the referred team's first invoice is
+    /// paid at no more than that invoice collected (`credit_for`).
     pub amount_cents: u64,
     pub stripe_balance_tx: Option<String>,
     pub created_at: Timestamp,
@@ -70,14 +71,23 @@ pub struct Referral {
 pub struct ReferralStats {
     pub signed_up: u64,
     pub converted: u64,
+    /// The whole months at the plan's base price that `earned_cents` comes to.
     pub free_months: u64,
+    /// All that was credited.
+    pub earned_cents: u64,
 }
 
 impl ReferralStats {
     pub fn from_referrals(referrals: &[Referral]) -> Self {
         let signed_up = referrals.len() as u64;
-        let converted = referrals.iter().filter(|r| r.standing == ReferralStanding::Credited).count() as u64;
-        Self { signed_up, converted, free_months: converted }
+        let credited = || referrals.iter().filter(|r| r.standing == ReferralStanding::Credited);
+        let earned_cents = credited().map(|r| r.amount_cents).sum();
+        Self {
+            signed_up,
+            converted: credited().count() as u64,
+            free_months: earned_cents / BASE_CENTS,
+            earned_cents,
+        }
     }
 }
 
@@ -126,9 +136,15 @@ pub fn is_self_referral(referrer: &GitHubLogin, referred: &GitHubLogin) -> bool 
     referrer == referred
 }
 
-/// The credit awarded per converted referral: one free month at the plan's base price.
+/// The most a converted referral credits: one month at the plan's base price.
 pub const fn reward_cents() -> u64 {
     BASE_CENTS
+}
+
+/// What a referred team's paid invoice credits the referrer: what it collected, up to a month at the plan's base price,
+/// so that no credit is more than what was paid.
+pub fn credit_for(amount_paid: i64) -> u64 {
+    u64::try_from(amount_paid).unwrap_or(0).min(reward_cents())
 }
 
 /// Parse a GitHub login used as a referrer or referred person.

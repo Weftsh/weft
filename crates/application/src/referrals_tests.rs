@@ -5,8 +5,8 @@ use weft_adapter_fakes::{
     FakeStripe, ManualClock, MemoryBilling, MemoryReferrals, PLAN_PRICE, SequentialIds, TestTokens,
 };
 
-use weft_domain::{GitHubLogin, PlanStanding, ReferralStanding, TeamBilling, TeamId, reward_cents};
-use weft_ports::{BillingProvider, BillingStore, NewCheckout};
+use weft_domain::{GitHubLogin, PlanStanding, Referral, ReferralStanding, TeamBilling, TeamId, reward_cents};
+use weft_ports::{BillingProvider, BillingStore, Clock, NewCheckout, ReferralStore};
 use weft_testkit::billing_store::save;
 
 use super::{PaidInvoice, ReferralRewards, Referrals};
@@ -133,6 +133,56 @@ fn credits_for_an_invoice_that_comes_before_the_teams_customer_is_stored() {
     invoice.subscription = Some(paid_by(&stripe, &referred));
     let awarded = weft_testkit::block_on(rewards.on_paid_invoice(&invoice)).unwrap().unwrap();
     assert_eq!((awarded.referred_team, awarded.amount_cents), (referred, reward_cents()));
+}
+
+/// Hubot signs up with octocat's code: the referral, pending.
+fn hubot_signs_up(
+    store: &MemoryReferrals,
+    (tokens, ids, clock): (&TestTokens, &SequentialIds, &ManualClock),
+) -> Referral {
+    let referrals = Referrals { store, tokens, ids, clock };
+    let code = weft_testkit::block_on(referrals.ensure_code(&login("octocat"))).unwrap().code;
+    let hubot = login("hubot");
+    weft_testkit::block_on(referrals.attribute(Some(&code), &hubot, &TeamId::own(&hubot))).unwrap().unwrap()
+}
+
+/// A month bought for $1 with a promotion code credits $1: $5 would let a person pay for their plan with accounts of
+/// their own.
+#[test]
+fn credits_no_more_than_the_invoice_collected() {
+    let (store, billing, stripe, tokens, ids, clock) = world();
+    let referral = hubot_signs_up(&store, (&tokens, &ids, &clock));
+    let invoice = PaidInvoice {
+        subscription: Some(paid_by(&stripe, &referral.referred_team)),
+        amount_paid: 100,
+        ..PaidInvoice::default()
+    };
+    let rewards = ReferralRewards { referrals: &store, billing: &billing, stripe: &stripe, clock: &clock };
+    let awarded = weft_testkit::block_on(rewards.on_paid_invoice(&invoice)).unwrap().unwrap();
+    assert_eq!(awarded.amount_cents, 100);
+    assert_eq!(stripe.credited().iter().map(|credited| credited.cents).collect::<Vec<_>>(), [100]);
+    let referrals = Referrals { store: &store, tokens: &tokens, ids: &ids, clock: &clock };
+    let shown = weft_testkit::block_on(referrals.show(&referral.referrer)).unwrap().stats;
+    assert_eq!((shown.converted, shown.earned_cents, shown.free_months), (1, 100, 0));
+}
+
+/// A control plane credited $1 at Stripe and stopped before it marked the referral. The next invoice is for $5, and
+/// Stripe takes a key again only with what it was first sent.
+#[test]
+fn finishes_a_credit_that_was_not_marked_with_the_amount_it_began_with() {
+    let (store, billing, stripe, tokens, ids, clock) = world();
+    let referral = hubot_signs_up(&store, (&tokens, &ids, &clock));
+    let referrer = TeamId::own(&referral.referrer);
+    let customer = weft_testkit::block_on(stripe.ensure_customer(&referrer, None)).unwrap();
+    weft_testkit::block_on(store.settle_award(&referral.id, 100, clock.now())).unwrap().unwrap();
+    let begun = weft_testkit::block_on(stripe.credit_balance(&customer, 100, &referral.id, "Weft")).unwrap();
+
+    let subscription = Some(paid_by(&stripe, &referral.referred_team));
+    let invoice = PaidInvoice { subscription, amount_paid: 500, ..PaidInvoice::default() };
+    let rewards = ReferralRewards { referrals: &store, billing: &billing, stripe: &stripe, clock: &clock };
+    let awarded = weft_testkit::block_on(rewards.on_paid_invoice(&invoice)).unwrap().unwrap();
+    assert_eq!((awarded.amount_cents, awarded.stripe_balance_tx), (100, begun));
+    assert_eq!(stripe.credited().len(), 1);
 }
 
 #[test]

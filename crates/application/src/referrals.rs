@@ -1,7 +1,7 @@
 //! Referral codes, signup attribution, and Stripe rewards (decision 0198).
 
 use weft_domain::{
-    GitHubLogin, Referral, ReferralCode, ReferralStanding, ReferralStats, TeamBilling, TeamId,
+    GitHubLogin, Referral, ReferralCode, ReferralStanding, ReferralStats, TeamBilling, TeamId, credit_for,
     is_referral_code, is_self_referral, mint_code, reward_cents, share_link,
 };
 use weft_ports::{
@@ -166,6 +166,14 @@ where
         let customer = self.customer_held(&lock, &referrer_team).await;
         self.billing.unlock_billing(lock).await;
         let customer_id = customer?;
+        // Written before Stripe is asked: it takes one amount for the referral's key, whichever invoice a try is for.
+        let settled = self
+            .referrals
+            .settle_award(&pending.id, credit_for(invoice.amount_paid), self.clock.now())
+            .await?;
+        let Some(pending) = settled.filter(|referral| referral.standing == ReferralStanding::Pending) else {
+            return Ok(None);
+        };
         let description = format!("Weft referral: {} signed up", pending.referred_login);
         let tx =
             self.stripe.credit_balance(&customer_id, pending.amount_cents, &pending.id, &description).await?;

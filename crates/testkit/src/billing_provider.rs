@@ -155,6 +155,13 @@ pub async fn credits_a_customers_balance_idempotently(host: &impl StripeHost) {
     let first = host.credit_balance(&customer, 500, "ref_reward_1", "Weft referral").await.unwrap();
     let again = host.credit_balance(&customer, 500, "ref_reward_1", "Weft referral").await.unwrap();
     assert_eq!(first, again, "the same idempotency key credits once");
+    assert!(
+        matches!(
+            host.credit_balance(&customer, 100, "ref_reward_1", "Weft referral").await,
+            Err(BillingError::Refused(_))
+        ),
+        "and is for one amount alone"
+    );
     assert!(matches!(
         host.credit_balance("cus_none", 500, "ref_x", "x").await,
         Err(BillingError::NotFound(_))

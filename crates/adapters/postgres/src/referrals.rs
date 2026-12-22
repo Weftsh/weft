@@ -63,6 +63,18 @@ fn referral(
     })
 }
 
+impl PgStores {
+    async fn referral_by_id(&self, id: &str) -> Result<Option<Referral>, ReferralStoreError> {
+        let row: Option<ReferralRow> =
+            sqlx::query_as(concat!("SELECT ", referral_columns!(), " FROM referrals WHERE id = $1"))
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        row.map(referral).transpose()
+    }
+}
+
 impl ReferralStore for PgStores {
     async fn code_for(&self, login: &GitHubLogin) -> Result<Option<ReferralCode>, ReferralStoreError> {
         let row: Option<CodeRow> =
@@ -150,6 +162,25 @@ impl ReferralStore for PgStores {
         rows.into_iter().map(referral).collect()
     }
 
+    async fn settle_award(
+        &self,
+        id: &str,
+        cents: u64,
+        at: Timestamp,
+    ) -> Result<Option<Referral>, ReferralStoreError> {
+        sqlx::query(
+            "UPDATE referrals SET amount_cents = $2, award_set_at = $3 \
+             WHERE id = $1 AND standing = 'pending' AND award_set_at IS NULL",
+        )
+        .bind(id)
+        .bind(i64::try_from(cents).unwrap_or(i64::MAX))
+        .bind(millis(at))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        self.referral_by_id(id).await
+    }
+
     async fn mark_credited(
         &self,
         id: &str,
@@ -170,12 +201,6 @@ impl ReferralStore for PgStores {
         if updated == 0 {
             return Ok(None);
         }
-        let row: Option<ReferralRow> =
-            sqlx::query_as(concat!("SELECT ", referral_columns!(), " FROM referrals WHERE id = $1"))
-                .bind(id)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(unavailable)?;
-        row.map(referral).transpose()
+        self.referral_by_id(id).await
     }
 }

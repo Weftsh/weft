@@ -26,7 +26,8 @@ pub(super) struct Account {
     pub(super) subscriptions: BTreeMap<String, Value>,
     customers: Vec<String>,
     /// Balance transaction ids by Idempotency-Key (decision 0197).
-    balance_credits: BTreeMap<String, String>,
+    /// Idempotency key → what was first sent under it, and the balance transaction's id.
+    balance_credits: BTreeMap<String, (String, String)>,
     /// The customer made under each Idempotency-Key.
     customers_made: BTreeMap<String, String>,
     pub(super) promo_codes: Vec<Value>,

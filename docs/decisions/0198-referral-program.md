@@ -43,3 +43,18 @@ And `invoice.paid` was in no list of the events an operator's endpoint must send
 credited anyone. The control plane has one list (`STRIPE_EVENTS`), prints it as it starts, and `cargo xtask check`
 holds `docs/self-hosting.md` and `tools/stripe-test.sh` to it. Referrals missed so far are still pending, and the next
 invoice each team pays credits them.
+
+## Changed 21 December 2026: a credit is never more than was paid
+
+The reward was the plan's base month whatever the invoice came to, so where a code took part of it off, the credit was
+more than Weft was paid. It is now what the invoice collected, up to the plan's base month (`credit_for`, which a property
+test holds). A friend who pays in full still earns their referrer a whole month; one who used a code for part
+of it earns what they paid.
+
+The amount is written on the referral before Stripe is asked, once (`settle_award`), because Stripe takes the
+referral's idempotency key again only with the amount it was first sent: a second try for another invoice would
+otherwise be refused for good. The Referrals tab shows the credit earned in dollars where it counted free months, and
+`weft referrals` says it beside the months (`earned_cents` in the API).
+
+Not decided here, as they change the promise again: a most that one person may earn, and taking a credit back when the
+invoice is refunded or disputed.

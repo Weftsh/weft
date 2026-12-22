@@ -1,6 +1,6 @@
 //! Referral codes and attributions in memory (decision 0198).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{GitHubLogin, Referral, ReferralCode, ReferralStanding, TeamId, Timestamp};
@@ -14,6 +14,8 @@ struct Held {
     by_code: BTreeMap<String, GitHubLogin>,
     referrals: BTreeMap<String, Referral>,
     by_team: BTreeMap<TeamId, String>,
+    /// The referrals whose credit is settled.
+    settled: BTreeSet<String>,
 }
 
 /// Referral codes and attributed signups kept in memory.
@@ -70,6 +72,21 @@ impl ReferralStore for MemoryReferrals {
         Ok(listed)
     }
 
+    async fn settle_award(
+        &self,
+        id: &str,
+        cents: u64,
+        _at: Timestamp,
+    ) -> Result<Option<Referral>, ReferralStoreError> {
+        let mut held = lock(&self.0);
+        let Held { referrals, settled, .. } = &mut *held;
+        let Some(referral) = referrals.get_mut(id) else { return Ok(None) };
+        if referral.standing == ReferralStanding::Pending && settled.insert(id.to_owned()) {
+            referral.amount_cents = cents;
+        }
+        Ok(Some(referral.clone()))
+    }
+
     async fn mark_credited(
         &self,
         id: &str,
@@ -90,51 +107,7 @@ impl ReferralStore for MemoryReferrals {
 
 #[cfg(test)]
 mod tests {
-    use weft_domain::{GitHubLogin, Referral, ReferralCode, ReferralStanding, TeamId, Timestamp, mint_code};
-
     use super::*;
 
-    fn login(s: &str) -> GitHubLogin {
-        GitHubLogin::parse(s).unwrap()
-    }
-
-    #[test]
-    fn attributes_once_per_team_and_credits_once() {
-        let store = MemoryReferrals::default();
-        let referrer = login("octocat");
-        let referred = login("hubot");
-        let code = ReferralCode {
-            login: referrer.clone(),
-            code: mint_code(b"wbt_test_token_000001xx"),
-            created_at: Timestamp::from_millis(1),
-        };
-        weft_testkit::block_on(store.ensure_code(&code)).unwrap();
-        let team = TeamId::own(&referred);
-        let row = Referral {
-            id: "rfr_1".into(),
-            referrer: referrer.clone(),
-            referred_team: team,
-            referred_login: referred,
-            code: code.code,
-            standing: ReferralStanding::Pending,
-            amount_cents: 500,
-            stripe_balance_tx: None,
-            created_at: Timestamp::from_millis(2),
-            credited_at: None,
-        };
-        let first = weft_testkit::block_on(store.attribute(row.clone())).unwrap();
-        let again = weft_testkit::block_on(store.attribute(Referral { id: "rfr_2".into(), ..row })).unwrap();
-        assert_eq!(first.id, again.id);
-        let credited =
-            weft_testkit::block_on(store.mark_credited("rfr_1", "cbt_1", Timestamp::from_millis(3)))
-                .unwrap()
-                .unwrap();
-        assert_eq!(credited.standing, ReferralStanding::Credited);
-        assert!(
-            weft_testkit::block_on(store.mark_credited("rfr_1", "cbt_2", Timestamp::from_millis(4)))
-                .unwrap()
-                .is_none()
-        );
-        assert_eq!(weft_testkit::block_on(store.referrals_of(&referrer)).unwrap().len(), 1);
-    }
+    weft_testkit::referral_store_contract!((MemoryReferrals::default(), ()));
 }

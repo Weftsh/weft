@@ -80,7 +80,7 @@ pub use analytics::RecordingAnalytics;
 pub use app_keys::MemoryAppKeys;
 pub use app_states::MemoryAppStates;
 pub use background_jobs::MemoryBackgroundJobs;
-pub use billing::{FakeStripe, PLAN_PRICE};
+pub use billing::{Credited, FakeStripe, PLAN_PRICE};
 pub use billing_store::{HeldBilling, MemoryBilling};
 pub use build_cache::MemoryBuildCache;
 pub use build_tools::{FixtureSource, ScriptedRunner};
