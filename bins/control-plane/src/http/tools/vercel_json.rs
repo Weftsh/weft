@@ -1,8 +1,6 @@
 //! `POST /api/tools/vercel-json-check`: classify a vercel.json with Weft's real parser.
 
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
-use std::time::Instant;
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -14,13 +12,10 @@ use weft_adapter_config_vercel::{CompatibilityReport, analyze};
 use weft_adapter_posthog::APP;
 use weft_domain::Captured;
 
-use super::rate_limit::IpRateLimiter;
-use super::{client_ip, json_response, source_label, tool_source};
+use super::{json_response, source_label, tool_source};
 use crate::state::{AppState, Stores};
 
 pub(super) const LARGEST_BODY: usize = 65_536;
-
-static LIMITER: LazyLock<IpRateLimiter> = LazyLock::new(IpRateLimiter::new);
 
 const USAGE_EVENT: &str = "weft_tool_vercel_json_check";
 const UNSUPPORTED_EVENT: &str = "weft_tool_vercel_json_unsupported";
@@ -48,22 +43,6 @@ pub(super) async fn check<S: Stores>(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let limited = LIMITER.take(&client_ip(&headers), Instant::now());
-    if !limited.allowed {
-        return json_response(
-            StatusCode::TOO_MANY_REQUESTS,
-            json!({
-                "error": "Too many requests. Retry after the Retry-After seconds.",
-                "code": "rate_limited"
-            }),
-            &[
-                ("retry-after", &limited.retry_after_seconds.to_string()),
-                ("x-ratelimit-limit", &limited.limit.to_string()),
-                ("x-ratelimit-remaining", "0"),
-            ],
-        );
-    }
-
     let parsed: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(_) => {
@@ -85,14 +64,7 @@ pub(super) async fn check<S: Stores>(
     let user_agent = headers.get(axum::http::header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("");
     track(&state, &report, source, user_agent);
 
-    json_response(
-        StatusCode::OK,
-        CheckAnswer { report: &report, source },
-        &[
-            ("x-ratelimit-limit", &limited.limit.to_string()),
-            ("x-ratelimit-remaining", &limited.remaining.to_string()),
-        ],
-    )
+    json_response(StatusCode::OK, CheckAnswer { report: &report, source }, &[])
 }
 
 fn schema_value() -> Value {

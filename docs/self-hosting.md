@@ -23,7 +23,10 @@ reaches the server with `WEFT_ADDRESS=<its public address>`, which its agent is 
 install (decision 0050). Running it again keeps the token, the
 key, the data, the ports and any line of your own in `/etc/weft/control-plane.env`. The control plane answers over
 plain HTTP until it is put behind HTTPS and `WEFT_PUBLIC_URL` names that address (decision 0060); from then on every
-answer tells browsers to come back to it over HTTPS alone (decision 0183).
+answer tells browsers to come back to it over HTTPS alone (decision 0183). Name the proxy in front of it too, by the
+address it calls from (`WEFT_TRUSTED_PROXIES=127.0.0.1` for one on the same server, ranges split by commas): only a
+proxy named there is believed about who a visitor is, and without it everyone who comes through it counts as one
+visitor where visitors with no account are held to a rate.
 
 ## Upgrading, and going back
 

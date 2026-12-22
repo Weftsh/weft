@@ -34,6 +34,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   each project that takes background jobs once more: its app holds a key made from them (decision 0176).
 - A script slipped into one of the control plane's own pages never runs, and no browser or proxy keeps an answer that
   may hold a secret.
+- weft.sh's keyless tools hold each visitor to their own rate, thirty calls a minute of each tool, by where they are and
+  not by what a header says. Behind a proxy of your own, name it in `WEFT_TRUSTED_PROXIES` (decision 0211).
 
 ### Dashboard
 ### Releases

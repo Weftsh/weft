@@ -6,6 +6,20 @@
 	auto_https disable_redirects
 	servers {
 		protocols h1 h2
+		# nginx's stream passes a visitor's connection on whole, so without a PROXY header every visitor looks like
+		# 127.0.0.1, and the tools' limit is one for all of them. The header is read from nginx when it sends one
+		# (`proxy_protocol on;` in its stream server) and not missed when it does not, so this goes out first and
+		# nginx changes after it. Never the other way round, nor back: a Caddy without this takes the header for a
+		# broken TLS handshake, and every name behind nginx is down. `fallback_policy` is Caddy 2.8's: an older
+		# Caddy, which would demand the header, refuses this file as install.sh validates it, before anything is
+		# swapped.
+		listener_wrappers {
+			proxy_protocol {
+				allow 127.0.0.1/32
+				fallback_policy skip
+			}
+			tls
+		}
 	}
 }
 
