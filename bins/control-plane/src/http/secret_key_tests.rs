@@ -5,7 +5,7 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use weft_adapter_crypto::key_id;
+use weft_adapter_crypto::SecretKey;
 use weft_application::rekey::Tally;
 use weft_application::{AppKeys, ServerKeys};
 use weft_contracts::SERVER_KEY_HEADER;
@@ -167,7 +167,7 @@ async fn a_switched_control_plane_answers_an_install_key_made_before_the_switch_
 async fn each_server_is_counted_by_the_key_it_last_called_with() {
     let state = state().with_secret_keys(keys(NEW, &[(BEFORE, OLD)]));
     let app = router(state.clone());
-    let new_key = key_id(NEW).unwrap();
+    let new_key = SecretKey::parse(NEW).unwrap().id().clone();
     let off = || async { state.servers.servers_off(&new_key).await.unwrap().len() };
     let (old, new) = (server_key(OLD), server_key(NEW));
     claimed(&app, &new).await;
