@@ -281,8 +281,8 @@ await step("an address that asks too much of the tools with no key waits, told f
 
 // The hosted control plane is reached at two names, app.weft.sh and mcp.weft.sh, the second for MCP alone. Caddy, in
 // front of both, is not on this machine: what its file says of mcp.weft.sh is done here by a few lines of our own.
-const hosted = ownControl(4795);
-const NARROW = "http://localhost:4796";
+const hosted = ownControl(4785);
+const NARROW = "http://localhost:4786";
 function narrow() {
   const site = /^https:\/\/mcp\.weft\.sh \{[\s\S]*?^\}/m.exec(fs.readFileSync(`${TREE}/.github/deploy/Caddyfile`, "utf8"))[0];
   const passes = /@mcp path (.+)/.exec(site)[1].split(" ");
@@ -295,7 +295,7 @@ function narrow() {
     on.on("error", () => r.destroy());
     return q.pipe(on);
   });
-  return new Promise((yes) => server.listen(4796, "localhost", () => yes(server)));
+  return new Promise((yes) => server.listen(4786, "localhost", () => yes(server)));
 }
 await step("a client that knows only mcp.weft.sh signs in at app.weft.sh, which it is led to, and works through mcp.weft.sh", async () => {
   const stop = await hosted.start("hosted-names", { WEFT_MCP_URL: NARROW, WEFT_OPEN_SIGN_UP: "1" });
