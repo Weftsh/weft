@@ -26,6 +26,8 @@ pub(crate) struct McpClient {
     /// What `/v1/mcp` or the registration answered last: its status, its `WWW-Authenticate`, its body.
     answered: Option<(u16, String, Value)>,
     page: Option<Page>,
+    /// The page its person was asked on last.
+    pub(super) asked_on: Option<String>,
 }
 
 pub(super) fn api(world: &Weft) -> String {
@@ -37,7 +39,12 @@ pub(super) fn client(world: &mut Weft) -> &mut McpClient {
 }
 
 /// One request: its status, its `WWW-Authenticate`, and its body as JSON (`null` if it is not).
-async fn send(url: String, kind: &'static str, body: String, token: Option<String>) -> (u16, String, Value) {
+pub(super) async fn send(
+    url: String,
+    kind: &'static str,
+    body: String,
+    token: Option<String>,
+) -> (u16, String, Value) {
     tokio::task::spawn_blocking(move || {
         let http: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
         let mut response = if kind.is_empty() {
@@ -59,7 +66,7 @@ async fn send(url: String, kind: &'static str, body: String, token: Option<Strin
     .unwrap()
 }
 
-async fn mcp(world: &Weft, token: Option<String>, message: &Value) -> (u16, String, Value) {
+pub(super) async fn mcp(world: &Weft, token: Option<String>, message: &Value) -> (u16, String, Value) {
     send(format!("{}/v1/mcp", api(world)), "application/json", message.to_string(), token).await
 }
 
@@ -72,8 +79,8 @@ fn hello() -> Value {
         "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "scenario", "version": "1"}}})
 }
 
-async fn register(world: &mut Weft, redirect: &str) -> (u16, String, Value) {
-    let asked = json!({"client_name": "A scenario's client", "redirect_uris": [redirect]}).to_string();
+async fn register(world: &mut Weft, name: &str, redirect: &str) -> (u16, String, Value) {
+    let asked = json!({"client_name": name, "redirect_uris": [redirect]}).to_string();
     send(format!("{}/oauth/register", api(world)), "application/json", asked, None).await
 }
 
@@ -98,25 +105,42 @@ fn authorize_url(api: &str, client_id: &str, redirect: &str) -> String {
     )
 }
 
-/// `login` in the scenario's browser, answering the client as `browser` does, until it is sent to the client.
+/// `login` in the scenario's browser, answering the client on their machine as `browser` does, until it is sent there.
 async fn sign_in(world: &mut Weft, login: String, browser: Browser) {
     if client(world).client_id.is_none() {
-        let registered = register(world, "http://localhost/callback").await;
-        assert_eq!(registered.0, 201, "{registered:?}");
-        client(world).client_id = registered.2["client_id"].as_str().map(str::to_owned);
+        registers(world, "A scenario's client", "http://localhost/callback").await;
     }
-    let url = authorize_url(&api(world), client(world).client_id.as_deref().unwrap(), REDIRECT);
+    answers(world, login, browser, REDIRECT).await;
+}
+
+/// The same for Claude, registered at `redirect`, which then exchanges its code.
+pub(super) async fn sign_in_at(world: &mut Weft, login: String, browser: Browser, redirect: &'static str) {
+    registers(world, "Claude", redirect).await;
+    answers(world, login, browser, redirect).await;
+    exchange_at(world, VERIFIER, redirect).await;
+    let (status, body) = client(world).exchanged.clone().expect("the client exchanged nothing");
+    assert_eq!(status, 200, "{body}");
+}
+
+async fn registers(world: &mut Weft, name: &str, redirect: &str) {
+    let registered = register(world, name, redirect).await;
+    assert_eq!(registered.0, 201, "{registered:?}");
+    client(world).client_id = registered.2["client_id"].as_str().map(str::to_owned);
+}
+
+async fn answers(world: &mut Weft, login: String, mut browser: Browser, redirect: &'static str) {
+    let url = authorize_url(&api(world), client(world).client_id.as_deref().unwrap(), redirect);
     let github =
         std::sync::Arc::clone(world.github.as_ref().expect("the control plane has no GitHub sign-in"));
-    let page = tokio::task::spawn_blocking(move || {
+    let (page, asked_on) = tokio::task::spawn_blocking(move || {
         let person =
             AtGitHub { github: &github, id: super::sign_in::github_id(&login), login: &login, orgs: &[] };
-        let mut browser = browser;
-        browser.visit_until(&url, Some(&person), |at| at.starts_with(REDIRECT))
+        let page = browser.visit_until(&url, Some(&person), |at| at.starts_with(redirect));
+        (page, browser.asked_on)
     })
     .await
     .unwrap();
-    assert!(page.url.starts_with(REDIRECT), "the browser was not sent to the client: {page:?}");
+    assert!(page.url.starts_with(redirect), "the browser was not sent to the client: {page:?}");
     let field = |name: &str| {
         let query = page.url.split_once('?').map(|(_, q)| q).unwrap_or_default();
         query.split('&').find_map(|pair| pair.strip_prefix(&format!("{name}="))).map(str::to_owned)
@@ -124,7 +148,7 @@ async fn sign_in(world: &mut Weft, login: String, browser: Browser) {
     assert_eq!(field("state").as_deref(), Some("scenario-state"), "{}", page.url);
     let (code, error) = (field("code"), field("error"));
     let client = client(world);
-    (client.code, client.error) = (code, error);
+    (client.code, client.error, client.asked_on) = (code, error, asked_on);
 }
 
 #[when("an MCP client connects with no token")]
@@ -209,6 +233,10 @@ async fn says_no(world: &mut Weft, login: String) {
 }
 
 async fn exchange(world: &mut Weft, verifier: &str) {
+    exchange_at(world, verifier, REDIRECT).await;
+}
+
+async fn exchange_at(world: &mut Weft, verifier: &str, redirect: &str) {
     let api = api(world);
     let client = client(world);
     let code = client.code.clone().expect("the client was sent no code");
@@ -216,7 +244,7 @@ async fn exchange(world: &mut Weft, verifier: &str) {
         "grant_type=authorization_code&code={}&client_id={}&redirect_uri={}&code_verifier={verifier}&resource={}",
         query_value(&code),
         query_value(client.client_id.as_deref().unwrap_or_default()),
-        query_value(REDIRECT),
+        query_value(redirect),
         query_value(&format!("{api}/v1/mcp")),
     );
     let (status, _, body) =
@@ -275,7 +303,7 @@ async fn calls_tool(world: &mut Weft, tool: String, name: String, repo: String) 
 
 #[when(expr = "an MCP client registers to be sent its code at {string}")]
 async fn registers_at(world: &mut Weft, redirect: String) {
-    let answered = register(world, &redirect).await;
+    let answered = register(world, "A scenario's client", &redirect).await;
     client(world).answered = Some(answered);
 }
 

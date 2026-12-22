@@ -112,3 +112,6 @@ sign in?
 
 Decision 0238 serves MCP's revision 2026-07-28, which has no `initialize`, at the same addresses. What this decision says
 of `initialize` and its versions is what a client of 2025-11-25 and before is still answered.
+
+Decision 0241 answers what this one left open: a code may go to two pages on the web too, and a person may let a client in
+to read alone.

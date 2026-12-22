@@ -6,6 +6,7 @@
 use serde_json::{Value, json};
 
 use crate::mcp::Surface;
+use crate::{OPERATIONS, read_only};
 
 /// The type a chat knows such a page by.
 pub const MIME: &str = "text/html;profile=mcp-app";
@@ -115,10 +116,15 @@ const FOR_A_TEAM: &[Page] = &[
     },
 ];
 
-/// The pages `surface` has: none draws a tool that is not offered beside it.
+/// The pages `surface` has: each draws a tool offered beside it, the one its own button calls among them.
 pub(crate) fn on(surface: Surface) -> impl Iterator<Item = &'static Page> {
     let pages = if surface == Surface::Keyless { FOR_ANYONE } else { FOR_A_TEAM };
-    pages.iter()
+    pages.iter().filter(move |page| surface != Surface::Reader || page.draws.iter().any(|tool| read(tool)))
+}
+
+/// Whether a client that only reads is offered `tool`.
+fn read(tool: &str) -> bool {
+    OPERATIONS.iter().any(|op| op.mcp_tool == tool && read_only::reads(op))
 }
 
 pub(crate) fn at(uri: &str, surface: Surface) -> Option<&'static Page> {

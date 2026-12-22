@@ -16,7 +16,7 @@ use crate::mcp_elicitation::Ask;
 use crate::mcp_request::{check_inputs, check_keyless_inputs, tool_error, writes};
 use crate::mcp_revision::{self, Refused, Revision, complete};
 use crate::mcp_tasks::{Following, TaskCall, Told};
-use crate::{ApiError, OPERATIONS, Operation};
+use crate::{ApiError, OPERATIONS, Operation, read_only};
 
 pub use crate::mcp_request::{OperationRequest, request_of, segment};
 pub use crate::mcp_revision::Headers;
@@ -36,6 +36,8 @@ pub enum Surface {
     Stdio,
     /// Authenticated `/v1/mcp`: every contract operation (OAuth 2.1 or bearer; decision 0161).
     Http,
+    /// The same, for a client a person let in to read alone: what `read_only` names, and nothing more (decision 0241).
+    Reader,
     /// Unauthenticated `/v1/mcp/keyless`: the keyless tools in `keyless_mcp` only (decision 0213).
     Keyless,
 }
@@ -265,9 +267,16 @@ fn older(id: Value, method: &str, request: &mut Value, surface: Surface) -> Step
     })
 }
 
+/// Whether `op` is there and not for whoever `surface` serves, who is told so rather than that it does not exist: a client
+/// let in to read alone, asked by its person to deploy, says to sign it in again.
+pub(crate) fn refused_on(surface: Surface, op: &Operation) -> bool {
+    surface == Surface::Reader && !read_only::reads(op)
+}
+
 pub(crate) fn listed(surface: Surface) -> Vec<Value> {
     match surface {
         Surface::Stdio | Surface::Http => OPERATIONS.iter().map(tool).collect(),
+        Surface::Reader => OPERATIONS.iter().filter(|op| read_only::reads(op)).map(tool).collect(),
         Surface::Keyless => keyless_mcp::KEYLESS_TOOLS.iter().map(|t| t.as_mcp_tool()).collect(),
     }
 }
@@ -355,6 +364,7 @@ fn checked_call(
         // On the keyless surface, yield `Call` before input checks so the transport answers 401 + WWW-Authenticate
         // (OAuth 2.1 discovery) instead of a 200 validation error for missing args (decision 0213).
         Named::Operation(_) if surface == Surface::Keyless => {}
+        Named::Operation(op) if refused_on(surface, op) => return Err(tool_error(read_only::ONLY_READS)),
         Named::Operation(op) => check_inputs(op.mcp_tool, op.inputs, writes(op), &arguments)?,
     }
     Ok((tool, arguments))

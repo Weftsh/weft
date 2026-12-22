@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    AgentGrant, AgentScope, ApiToken, GitHubLogin, GitHubUser, Member, ProjectSlug, Reach, SignedIn, TeamId,
-    Timestamp,
+    AgentGrant, AgentScope, ApiToken, ClientAccess, ClientGrant, GitHubLogin, GitHubUser, Member, ProjectId,
+    ProjectSlug, Reach, Readable, SignedIn, TeamId, Timestamp,
 };
 use weft_ports::AccountStore;
 
@@ -136,11 +136,29 @@ pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
 /// One given to an MCP client keeps the client's name, letter for letter (decision 0161).
 pub async fn keeps_the_client_a_token_was_given_to(store: &impl AccountStore) {
     let own = personal_token(Timestamp::from_millis(5), Timestamp::from_millis(7_776_000_005));
-    let given = ApiToken { client: Some("Claude \"Code\" ✳".to_owned()), ..own };
+    let client = ClientGrant { name: "Claude \"Code\" ✳".to_owned(), access: ClientAccess::Full };
+    let given = ApiToken { client: Some(client), ..own };
     store.add_member(&given.team, member("octocat", 1)).await.unwrap();
     assert!(store.add_token(given.clone()).await.unwrap());
     assert_eq!(store.token("digest-1").await.unwrap(), Some(given.clone()));
     assert_eq!(store.tokens(&given.team).await.unwrap(), [given]);
+}
+
+/// One that only reads is kept as that, with the projects it was held to: read back as its member's own, it could do all
+/// that they can (decision 0241).
+pub async fn keeps_what_a_client_that_only_reads_was_let_read(store: &impl AccountStore) {
+    let made = personal_token(Timestamp::from_millis(5), Timestamp::from_millis(7_776_000_005));
+    store.add_member(&made.team, member("octocat", 1)).await.unwrap();
+    let chosen = ["prj_1", "prj_2"].map(|id| ProjectId::parse(id).unwrap());
+    let some = Readable::these(chosen.into_iter().collect()).unwrap();
+    for (n, reads) in [Readable::Every, some].into_iter().enumerate() {
+        let client = ClientGrant { name: "Claude".to_owned(), access: ClientAccess::Read(reads) };
+        let (id, digest) = (format!("tok_{n}"), format!("digest-{n}"));
+        let given = ApiToken { id, digest: digest.clone(), client: Some(client), ..made.clone() };
+        assert!(store.add_token(given.clone()).await.unwrap());
+        assert_eq!(store.token(&digest).await.unwrap(), Some(given.clone()));
+        assert!(store.tokens(&given.team).await.unwrap().contains(&given));
+    }
 }
 
 fn agent_token(id: &str, digest: &str, login: Option<GitHubLogin>, reach: Reach) -> ApiToken {
@@ -201,6 +219,7 @@ macro_rules! account_store_contract {
                 forgets_the_sessions_that_are_over_and_no_other,
                 finds_a_token_by_its_digest,
                 keeps_the_client_a_token_was_given_to,
+                keeps_what_a_client_that_only_reads_was_let_read,
                 keeps_an_agent_token_with_its_scope_and_last_day,
                 lists_tokens_by_id_and_revokes_one,
                 removing_a_member_forgets_their_tokens_for_good,
@@ -231,6 +250,7 @@ macro_rules! account_store_contract {
                 forgets_the_sessions_that_are_over_and_no_other,
                 finds_a_token_by_its_digest,
                 keeps_the_client_a_token_was_given_to,
+                keeps_what_a_client_that_only_reads_was_let_read,
                 keeps_an_agent_token_with_its_scope_and_last_day,
                 lists_tokens_by_id_and_revokes_one,
                 removing_a_member_forgets_their_tokens_for_good,

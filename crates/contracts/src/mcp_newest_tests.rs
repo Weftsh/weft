@@ -43,7 +43,7 @@ fn names<'a>(all: &'a Value, field: &str) -> Vec<&'a str> {
     all.as_array().unwrap().iter().map(|one| one[field].as_str().unwrap()).collect()
 }
 
-const EVERYWHERE: [Surface; 3] = [Surface::Stdio, Surface::Http, Surface::Keyless];
+const EVERYWHERE: [Surface; 4] = [Surface::Stdio, Surface::Http, Surface::Reader, Surface::Keyless];
 
 /// What a server says it offers is there: each surface names its own, and every method behind what it names answers.
 #[test]
@@ -76,7 +76,11 @@ fn says_what_it_offers_and_offers_what_it_says() {
         ] {
             let listed = result(surface, list, json!({}));
             assert!(listed[field].is_array(), "{surface:?} {list}");
-            assert_eq!(listed["cacheScope"], "public", "{list}");
+            // What is offered beside others' is for whoever asked alone: a token that only reads is offered less.
+            let of_its_caller = matches!(surface, Surface::Http | Surface::Reader)
+                && matches!(list, "tools/list" | "resources/list");
+            let scope = if of_its_caller { "private" } else { "public" };
+            assert_eq!(listed["cacheScope"], scope, "{surface:?} {list}");
         }
         assert!(
             said["capabilities"]["prompts"].is_null()

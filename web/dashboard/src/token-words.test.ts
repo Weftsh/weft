@@ -11,6 +11,17 @@ test("says what a token reaches as the CLI does", () => {
   assert.equal(reaches({ id: "t", created_at: 0, project: "shop", reach: "previews" }), "previews of shop");
   assert.equal(reaches({ id: "t", created_at: 0, project: "shop", reach: "production" }), "shop, production included");
   assert.equal(reaches({ id: "t", created_at: 0 }), "everything its person may do");
+  assert.equal(reaches({ id: "t", created_at: 0, client: "Claude", access: "full" }), "everything its person may do");
+});
+
+test("says what a client that only reads may read, as the CLI does", () => {
+  const read = (reads?: readonly string[]) =>
+    reaches({ id: "t", created_at: 0, client: "Claude", access: "read", reads });
+  assert.equal(read(), "every project, to read alone");
+  assert.equal(read(["shop"]), "shop, to read alone");
+  assert.equal(read(["blog", "shop"]), "blog and shop, to read alone");
+  assert.equal(read(["a", "b", "c", "d", "e"]), "a, b, c and 2 more, to read alone");
+  assert.equal(read([]), "no project any more, to read alone");
 });
 
 test("says how long a token lasts, counting part of a day as a day", () => {

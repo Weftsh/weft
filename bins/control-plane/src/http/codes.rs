@@ -1,5 +1,5 @@
-//! The codes a browser carries back to a program on the person's machine, in an address its history keeps: an MCP client's
-//! (decision 0161) and `weft login`'s (decision 0013). Each is what it was given for, sealed, so it is read here alone, and
+//! The codes a browser carries back to a program on the person's machine, or to an AI product on the web, in an address its
+//! history keeps: an MCP client's (decision 0161) and `weft login`'s (decision 0013). Each is what it was given for, sealed, so it is read here alone, and
 //! is taken once.
 
 use axum::http::StatusCode;
@@ -19,7 +19,10 @@ pub(super) struct Codes {
     used: fn() -> IdempotencyScope,
 }
 
-pub(super) const MCP: Codes = Codes { context: "mcp-authorization-code", used: IdempotencyScope::used_codes };
+/// Its second kind says what the client was let do (decision 0241). A control plane from before there was anything to say
+/// would read past it and hand out a token that does everything, so a code of this kind opens as none of its own.
+pub(super) const MCP: Codes =
+    Codes { context: "mcp-authorization-code v2", used: IdempotencyScope::used_codes };
 pub(super) const CLI: Codes = Codes { context: "cli-sign-in-code", used: IdempotencyScope::used_cli_codes };
 /// What a person's yes to an MCP client's question is good for once (decision 0238).
 pub(super) const CONFIRMS: Codes = Codes { context: "mcp-yes", used: IdempotencyScope::used_confirms };

@@ -18,8 +18,8 @@ use crate::http::tests::{State, state};
 
 const HERE: &str = "http://cp.weft.test";
 const RESOURCE: &str = "http://cp.weft.test/v1/mcp";
-const REDIRECT: &str = "http://127.0.0.1:50123/callback";
-const VERIFIER: &str = "a-verifier-of-forty-three-characters-0123456";
+pub(in crate::http) const REDIRECT: &str = "http://127.0.0.1:50123/callback";
+pub(in crate::http) const VERIFIER: &str = "a-verifier-of-forty-three-characters-0123456";
 
 pub(in crate::http) struct Answer {
     pub(in crate::http) status: StatusCode,
@@ -97,10 +97,16 @@ pub(in crate::http) fn asking(client: &str, redirect: &str, state: &str) -> Stri
     )
 }
 
-/// The person's answer to `asked` from this control plane's page: where their browser is sent.
+/// The person's answer to `asked` from this control plane's page, letting the client do all they can: where their browser
+/// is sent.
 pub(in crate::http) async fn answer(app: &Router, jar: &str, asked: &str, decision: &str) -> Answer {
+    choose(app, jar, asked, &format!("access=full&decision={decision}")).await
+}
+
+/// The same with `fields` as the page's form sends them.
+pub(in crate::http) async fn choose(app: &Router, jar: &str, asked: &str, fields: &str) -> Answer {
     let headers = [("cookie", jar), ("origin", HERE)];
-    send(app, Method::POST, "/oauth/authorize", &headers, &format!("{asked}&decision={decision}")).await
+    send(app, Method::POST, "/oauth/authorize", &headers, &format!("{asked}&{fields}")).await
 }
 
 /// The code in where the browser was sent.
@@ -145,7 +151,7 @@ async fn says_where_a_client_signs_in_and_how() {
         let resource = send(&app, Method::GET, path, &[], "").await.json();
         assert_eq!(resource["resource"], RESOURCE);
         assert_eq!(resource["authorization_servers"], json!([HERE]));
-        assert_eq!(resource["scopes_supported"], json!(["team"]));
+        assert_eq!(resource["scopes_supported"], json!(["read", "team"]));
     }
     let server = send(&app, Method::GET, "/.well-known/oauth-authorization-server", &[], "").await.json();
     assert_eq!(server["issuer"], HERE);
@@ -217,7 +223,7 @@ async fn a_member_lets_a_client_in_and_its_code_is_exchanged_once_for_a_token_th
         (token["token_type"].as_str(), token["expires_in"].as_u64()),
         (Some("Bearer"), Some(90 * 86_400))
     );
-    // Whatever it asked for, it is told that it holds all its member can do (RFC 6749, section 5.1).
+    // Whatever it asked for, it is told what its person let it do (RFC 6749, section 5.1).
     assert_eq!(token["scope"], "team");
     let bearer = format!("Bearer {}", token["access_token"].as_str().unwrap());
     let me = send(&app, Method::GET, "/v1/me", &[("authorization", &bearer)], "").await;

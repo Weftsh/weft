@@ -19,10 +19,13 @@ use weft_application::marketplace::password_context;
 use weft_domain::marketplace::{
     Dump, MarketplaceName, MarketplaceService, ServiceStatus, Sha256Hex, TemplateId, WorkEnd,
 };
-use weft_domain::{AccountKind, CloudKind, Installation, ServiceId, TeamId, Timestamp};
+use weft_domain::{
+    AccountKind, ClientAccess, CloudKind, Installation, Readable, ServiceId, TeamId, Timestamp,
+};
 use weft_ports::{CheckoutState, ImportedProject, InstallationStore, MarketplaceStore};
 
 use super::super::billing::tests::SECRET;
+use super::super::oauth_web_tests::let_in_as;
 use super::super::router;
 use super::super::session_tests::signed_in;
 use super::super::team_tests::member_of;
@@ -312,6 +315,7 @@ impl World {
                 post(&app, "/v1/tokens", json!({"name": "ci", "project": project, "reach": reach})).await;
             self.held.insert(who, made["token"].as_str().unwrap().to_owned());
         }
+        self.let_readers_in(&first).await;
         let spare = post(&app, "/v1/tokens", json!({"name": "spare", "project": "acme-shop"})).await;
         self.name("token", id_of(&spare));
         for (who, team, login) in [
@@ -333,6 +337,18 @@ impl World {
             done(&app, &bob, Method::POST, path, theirs).await;
         }
         self.run_a_database(other, "their-db").await;
+    }
+
+    /// Two MCP clients a member let in to read alone: one every project, one blog.
+    async fn let_readers_in(&mut self, team: &TeamId) {
+        let blog = self.state.projects().get(team, "acme-blog").await.unwrap().id;
+        self.state.accounts().add_member(team, "acme-ann").await.unwrap();
+        for (who, reads) in
+            [(Who::Reader, Readable::Every), (Who::ReaderOfBlog, Readable::these([blog].into()).unwrap())]
+        {
+            let token = let_in_as(&self.state, team, "acme-ann", ClientAccess::Read(reads)).await;
+            self.held.insert(who, token);
+        }
     }
 
     /// A database of `team`'s, put straight in the store: the catalog lists each as coming soon, and makes none.

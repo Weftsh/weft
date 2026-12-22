@@ -1,14 +1,19 @@
-//! Signing an MCP client in with OAuth 2.1 and PKCE (decision 0161): a client on the person's own machine, the
-//! loopback redirect it listens on, what an authorization asks for, and what the code it is given must match when it
-//! is exchanged for a token. The control plane is the authorization server and the resource; nothing here does I/O.
+//! Signing an MCP client in with OAuth 2.1 and PKCE (decision 0161): a client, on the person's own machine or one of the
+//! AI products on the web this control plane knows (decision 0241), what an authorization asks for, and what the code it is
+//! given must match when it is exchanged for a token. The control plane is the authorization server and the resource; nothing here does I/O.
 
 use crate::base64url;
+use crate::client_access::READ_SCOPE;
+use crate::one_line::OneLine;
 use crate::time::Timestamp;
 
-pub use self::code::IssuedCode;
+pub use self::code::{Allowed, IssuedCode};
+pub use self::redirect::{LoopbackRedirect, Redirect, WEB_REDIRECTS, WebRedirect};
 
 #[path = "oauth_code.rs"]
 mod code;
+#[path = "oauth_redirect.rs"]
+mod redirect;
 
 /// How long a code may wait to be exchanged: a client exchanges it as soon as its redirect is answered.
 pub const CODE_SECONDS: u64 = 60;
@@ -30,12 +35,16 @@ pub enum ClientRefused {
     #[error(
         "a redirect URI is a program on your own machine: http://127.0.0.1 or http://localhost, a port of 1024 or \
          more (a client registers it with or without one, and picks it at each sign-in) and a path of at most \
-         {LONGEST_REDIRECT} characters, with no query or fragment"
+         {LONGEST_REDIRECT} characters, with no query or fragment; or, letter for letter, one of the pages on the web \
+         this control plane knows: {}",
+        redirect::known()
     )]
-    NotLoopback,
-    #[error("a client registers at most {MOST_REDIRECTS} redirect URIs on your own machine")]
+    NoRedirect,
+    #[error("a client registers at most {MOST_REDIRECTS} redirect URIs")]
     Redirects,
-    #[error("a client's name is at most {LONGEST_NAME} characters, none of them a control character")]
+    #[error(
+        "a client's name is at most {LONGEST_NAME} characters, none of them a control character or one that turns the words around it"
+    )]
     Name,
     #[error("that is not a client id this control plane gave")]
     UnknownClient,
@@ -45,125 +54,28 @@ pub enum ClientRefused {
     State,
 }
 
-/// A redirect a program on the person's own machine listens on (RFC 8252's loopback redirect): `127.0.0.1` or
-/// `localhost` (never `[::1]`, which a page's Content-Security-Policy cannot name), a port, and a path.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LoopbackRedirect {
-    uri: String,
-    host: String,
-    port: Option<u16>,
-    path: String,
-}
-
-impl LoopbackRedirect {
-    /// The redirect a sign-in asks for: `http://127.0.0.1:<port>/<path>` or `http://localhost:<port>/<path>`, with
-    /// the port the client listens on for this one, from 1024 (no leading zero), and a path of letters, digits,
-    /// `-._~/` and percent escapes; nothing else.
-    pub fn parse(uri: &str) -> Result<Self, ClientRefused> {
-        Self::registered(uri).filter(|redirect| redirect.port.is_some()).ok_or(ClientRefused::NotLoopback)
-    }
-
-    /// A redirect as a client registers it: the same, with or without a port, since the client picks its port at
-    /// each sign-in (RFC 8252, section 7.3).
-    #[must_use]
-    pub fn registered(uri: &str) -> Option<Self> {
-        let rest = uri.strip_prefix("http://").filter(|_| uri.len() <= LONGEST_REDIRECT)?;
-        let (authority, path) = rest.split_at(rest.find('/')?);
-        let (host, port) = match authority.split_once(':') {
-            Some((host, port)) => (host, Some(port_of(port)?)),
-            None => (authority, None),
-        };
-        (matches!(host, "127.0.0.1" | "localhost") && plain_path(path)).then(|| Self {
-            uri: uri.to_owned(),
-            host: host.to_owned(),
-            port,
-            path: path.to_owned(),
-        })
-    }
-
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.uri
-    }
-
-    /// Where on the person's machine it listens, as the page that asks them shows it: `127.0.0.1:53682`.
-    #[must_use]
-    pub fn listener(&self) -> String {
-        self.port.map_or_else(|| self.host.clone(), |port| format!("{}:{port}", self.host))
-    }
-
-    /// Its origin, which the page that sends the browser there names in its policy: `http://127.0.0.1:53682`.
-    #[must_use]
-    pub fn origin(&self) -> String {
-        format!("http://{}", self.listener())
-    }
-
-    /// Whether a sign-in may ask for `asked` under this registered redirect: the same host and path, on any port.
-    fn admits(&self, asked: &Self) -> bool {
-        self.host == asked.host && self.path == asked.path
-    }
-
-    /// This redirect with `params` added as its query, each value percent-encoded.
-    #[must_use]
-    pub fn with(&self, params: &[(&str, &str)]) -> String {
-        let query: Vec<String> =
-            params.iter().map(|(name, value)| format!("{name}={}", encoded(value))).collect();
-        format!("{}?{}", self.uri, query.join("&"))
-    }
-}
-
-/// A port a program may listen on without root: 1024 to 65535, written as a browser writes it.
-fn port_of(port: &str) -> Option<u16> {
-    let written =
-        (4..=5).contains(&port.len()) && !port.starts_with('0') && port.bytes().all(|b| b.is_ascii_digit());
-    port.parse::<u16>().ok().filter(|p| written && *p >= 1024)
-}
-
-fn plain_path(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    bytes.iter().enumerate().all(|(at, b)| match b {
-        b'%' => bytes.get(at + 1..at + 3).is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit)),
-        b => b.is_ascii_alphanumeric() || b"-._~/".contains(b),
-    })
-}
-
-/// `value` percent-encoded for a query: unreserved characters as they are, every other byte escaped.
-fn encoded(value: &str) -> String {
-    value
-        .bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
-                char::from(b).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
-}
-
-/// A client that registered: what it calls itself and the redirects on the person's machine it listens on.
+/// A client that registered: what it calls itself, and where a code of its may go.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpClient {
     pub name: String,
-    pub redirects: Vec<LoopbackRedirect>,
+    pub redirects: Vec<Redirect>,
 }
 
 impl McpClient {
-    /// A client from what it registered with: its name (or none) and its redirect URIs, of which only those on the
-    /// person's own machine are kept (an editor that also lists a web redirect still signs in through its own).
+    /// A client from what it registered with: its name (or none) and its redirect URIs, of which only those a
+    /// code may go to are kept (an editor that also lists a web page of its own still signs in through its machine's).
     pub fn register(name: Option<&str>, redirects: &[&str]) -> Result<Self, ClientRefused> {
-        let kept: Vec<LoopbackRedirect> =
-            redirects.iter().filter_map(|r| LoopbackRedirect::registered(r)).collect();
+        let kept: Vec<Redirect> = redirects.iter().filter_map(|r| Redirect::registered(r)).collect();
         Self::new(name, kept)
     }
 
-    fn new(name: Option<&str>, redirects: Vec<LoopbackRedirect>) -> Result<Self, ClientRefused> {
+    fn new(name: Option<&str>, redirects: Vec<Redirect>) -> Result<Self, ClientRefused> {
         let name = name.map(str::trim).filter(|n| !n.is_empty()).unwrap_or(UNNAMED);
-        if name.chars().count() > LONGEST_NAME || name.chars().any(char::is_control) {
+        if OneLine::<LONGEST_NAME>::new(name).as_str() != name {
             return Err(ClientRefused::Name);
         }
         if redirects.is_empty() {
-            return Err(ClientRefused::NotLoopback);
+            return Err(ClientRefused::NoRedirect);
         }
         if redirects.len() > MOST_REDIRECTS {
             return Err(ClientRefused::Redirects);
@@ -174,27 +86,27 @@ impl McpClient {
     /// Its client id, which carries its name and redirects: `wmc1.` and then them, in base64url.
     #[must_use]
     pub fn id(&self) -> String {
-        let redirects = self.redirects.iter().map(LoopbackRedirect::as_str);
+        let redirects = self.redirects.iter().map(Redirect::as_str);
         let lines: Vec<&str> = std::iter::once(self.name.as_str()).chain(redirects).collect();
         format!("{CLIENT_PREFIX}{}", base64url::encode(lines.join("\n").as_bytes()))
     }
 
     /// The client a client id names, every line of it checked again: an id this control plane gave holds only
-    /// redirects on the person's machine, so one that holds anything else was written by someone else.
+    /// redirects a code may go to, so one that holds anything else was written by someone else.
     pub fn from_id(id: &str) -> Result<Self, ClientRefused> {
         let bytes =
             id.strip_prefix(CLIENT_PREFIX).and_then(base64url::decode).ok_or(ClientRefused::UnknownClient)?;
         let text = String::from_utf8(bytes).map_err(|_| ClientRefused::UnknownClient)?;
         let mut lines = text.split('\n');
         let name = lines.next().ok_or(ClientRefused::UnknownClient)?;
-        let redirects = lines.map(LoopbackRedirect::registered).collect::<Option<Vec<_>>>();
+        let redirects = lines.map(Redirect::registered).collect::<Option<Vec<_>>>();
         Self::new(Some(name), redirects.ok_or(ClientRefused::UnknownClient)?)
     }
 
-    /// The redirect a sign-in asks for, if it is on the person's machine under one the client registered.
+    /// The redirect a sign-in asks for, if it is one the client registered.
     #[must_use]
-    pub fn redirect(&self, uri: &str) -> Option<LoopbackRedirect> {
-        let asked = LoopbackRedirect::parse(uri).ok()?;
+    pub fn redirect(&self, uri: &str) -> Option<Redirect> {
+        let asked = Redirect::parse(uri)?;
         self.redirects.iter().any(|registered| registered.admits(&asked)).then_some(asked)
     }
 }
@@ -216,18 +128,28 @@ pub struct AuthorizationAsk<'a> {
     pub code_challenge_method: Option<&'a str>,
     pub state: Option<&'a str>,
     pub resource: Option<&'a str>,
+    pub scope: Option<&'a str>,
 }
 
 /// An authorization that may be put to the person: the client, where its code goes, and the challenge it is bound to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Authorization {
     pub client: McpClient,
-    pub redirect: LoopbackRedirect,
+    pub redirect: Redirect,
     pub challenge: String,
     pub state: Option<String>,
+    /// Whether the client asked to read and for nothing more. What it is given is the person's to say, whatever it asked.
+    pub asks_to_read: bool,
 }
 
 impl Authorization {
+    /// Whether the person is offered reading alone first: for a client on the web, whose token someone else's servers
+    /// keep, and for one that asked for no more.
+    #[must_use]
+    pub const fn reads_unless_said(&self) -> bool {
+        self.asks_to_read || self.redirect.site().is_some()
+    }
+
     /// Where the person's browser goes with `code`.
     #[must_use]
     pub fn code_back(&self, code: &str) -> String {
@@ -272,7 +194,8 @@ pub fn authorize(ask: &AuthorizationAsk<'_>, resources: &[&str]) -> Result<Autho
         return Err(AuthorizeRefused::Shown(ClientRefused::State));
     }
     let challenge = ask.code_challenge.unwrap_or_default().to_owned();
-    let authorization = Authorization { client, redirect, challenge, state };
+    let asks_to_read = ask.scope.is_some_and(|scope| scope.split(' ').all(|word| word == READ_SCOPE));
+    let authorization = Authorization { client, redirect, challenge, state, asks_to_read };
     let refuse = |error: &str, description: &str| AuthorizeRefused::Sent {
         to: authorization.error_back(error, description),
     };

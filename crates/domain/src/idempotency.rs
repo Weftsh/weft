@@ -18,7 +18,9 @@ impl IdempotencyScope {
         Self(match caller {
             Caller::Member(_) => format!("{team}/{}", caller.identity()),
             // One team's alone already: the operator's, a token's, or an app's, which names its team.
-            Caller::Operator | Caller::Agent { .. } | Caller::App(_) => caller.identity(),
+            Caller::Operator | Caller::Agent { .. } | Caller::Reader { .. } | Caller::App(_) => {
+                caller.identity()
+            }
         })
     }
 

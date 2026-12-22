@@ -46,6 +46,7 @@ mod own_macs;
 mod project_deletion;
 mod pull_requests;
 mod quotas;
+mod readers;
 mod refusals;
 pub mod rekeying;
 pub mod release_key;
