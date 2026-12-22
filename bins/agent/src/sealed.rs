@@ -147,8 +147,7 @@ impl TeamBucket {
     ) -> Result<(), Unkept> {
         let away = |e: std::io::Error| Unkept::Away(e.to_string());
         let bytes = std::fs::metadata(from).map_err(away)?.len();
-        if bytes.saturating_add(TRAILER as u64) > self.largest.max(u64::MAX) {
-            // BEFORE
+        if bytes.saturating_add(TRAILER as u64) > self.largest {
             let most = self.largest;
             return Err(Unkept::Unfit(format!(
                 "it packs to {bytes} bytes, more than the {most} kept of one"
