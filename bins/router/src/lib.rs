@@ -59,7 +59,6 @@ mod meter;
 mod middleware;
 mod moving;
 mod names;
-pub mod open_files;
 mod opening;
 mod output;
 mod page_body;

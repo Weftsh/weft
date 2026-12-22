@@ -5,6 +5,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Control plane
+
+- One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
+  piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
+  nothing is closed. An upload that keeps moving works as before, however long it takes.
 ### Deploys and previews
 
 - A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
@@ -146,9 +151,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   the next is asked to come back in a minute, and one who takes nothing for ten minutes is let go (decision 0085).
 - A server whose disk is full for a moment keeps the minutes it could not write, of metrics and of the access log,
   and writes them once there is room, for up to 15 minutes; its apps are scaled as before meanwhile (decision 0099).
-- A server's router may have 65,536 files and connections open, as builds and apps already could, so a busy server has
-  room for its visitors. One address may hold 8,192 connections of them; a proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare
-  and the team's own servers are not held to that (decision 0204).
+- One address may hold 8,192 of the 65,536 connections a server's router has room for, so no one visitor can take them
+  all; a proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare and the team's own servers are not held to that (decision 0204).
 - A server's router no longer grows with every preview it has ever served: what it keeps of a deployment is let go of
   ten minutes after its last address is gone.
 - Revoking a share link or a bypass token, removing a member or protecting production also closes the WebSockets and

@@ -3,7 +3,8 @@
 Date: 2026-12-21. Status: accepted. Adds to decisions 0077 (apps from a Dockerfile with buildah) and 0078
 (the agent's systemd unit and delegated cgroup). Complements the runc adapter's existing `RLIMIT_NOFILE` on
 running containers. Updated the same day: existing servers must pick the fix up on a normal agent/runtime
-release upgrade, not only on a fresh install.
+release upgrade, not only on a fresh install. Changed 21 December 2026: the router and the control plane too, where an
+open file is a connection (see the end).
 
 ## Question
 
@@ -38,10 +39,9 @@ limit is lower than Weft asks for — including on servers whose systemd unit wa
      it does not restart the agent mid-build. Non-root agents skip the drop-in (no permission); their root
      runtime service still writes it. Self-upgrades still do not rewrite the main unit file (0194).
 
-- **The router may have as many, and one address has at most an eighth of them** (added 21 December 2026). Its unit was
-  left out of the above, so it served with systemd's 1,024, too few for a busy server. `weft-router.service` sets
-  `LimitNOFILE=65536`, the drop-in covers it on servers installed before, and the router raises its own soft limit
-  first thing, so its next release is enough. An address (an IPv6 /64) may hold an eighth of the limit open at once,
+- **One address has at most an eighth of the router's** (added 22 December 2026). The router has as many as the rest,
+  by its unit and by raising its own soft limit first thing (below), and the drop-in covers it on servers installed
+  before. An address (an IPv6 /64) may hold an eighth of the limit open at once,
   8,192 connections on such a server and 128 at least: a visitor's connection takes one file and one more to the
   app, so one address never has more than a quarter of them, while an office behind one address, a thousand people with
   a page's six connections each, is nowhere near it. The next connection is closed with nothing said, and the
@@ -66,6 +66,23 @@ an upgraded agent, root vs non-root hard raise) and `nofile_tests` against real 
 argv includes `--ulimit nofile=…`, and a Dockerfile `RUN` sees that `ulimit -n` and opens 3,000 file
 descriptors. The agent's `nofile_limit` tests: drop-in written once and left alone when matching; `raise` safe
 on every start. The install's unit tests: `weft-agent.service` and `weft-runtime.service` keep
-`LimitNOFILE=65536`, and the agent's hold every unit that lasts to it, installed anew or covered by the drop-in. The
-router's `open_files` and `connections` tests: an office is let in, one address holding its part is refused the next
-over a real socket while what it has is answered, and no proxy or server of the team ever is.
+`LimitNOFILE=65536`.
+
+## Changed 21 December 2026: the router and the control plane
+
+`weft-router.service` and the self-hosted `weft-control-plane.service` had systemd's 1,024 as well, and there each open
+file is a connection: about a thousand callers that say nothing left neither able to take another, nor the control
+plane able to reach Postgres. Both units set `LimitNOFILE=65536` now, and both programs raise their own soft limit as
+they start (`raise_open_files`), which covers a unit written before, an operator's own, and a router started by the one
+it takes over from. The control plane also lets go of callers that make it wait, as the router did already: 30 s for a
+connection's first request, 150 s for its next (longer than a proxy in front keeps an idle connection), 30 s for the
+next piece of a body, which must keep up 8 KB a second past its first 30 s, and 60 s for a caller to read some of an
+answer (`bins/control-plane/src/serving.rs`). What the control plane itself takes to answer has no limit: a held claim
+(decision 0043) is not cut.
+
+Held by `serving_tests.rs` in both programs; the rule pack's `server-without-limits`, which refuses `axum::serve` and a
+hyper connection with no `header_read_timeout` in any program; and `cargo xtask check`, which refuses a unit systemd
+keeps running with no `LimitNOFILE` (`xtask/src/security/unit_files.rs`).
+
+The router's `connections` tests: an office is let in, one address holding its part is refused the next over a real
+socket while what it has is answered, and no proxy or server of the team ever is.

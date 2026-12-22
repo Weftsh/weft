@@ -134,7 +134,7 @@ impl RouterState {
             pages: crate::page_cache::PageCache::default(),
             turns: crate::turns::Turns::default(),
             rounds: crate::rounds::Rounds::default(),
-            connections: crate::connections::Connections::within(crate::open_files::limit()),
+            connections: crate::connections::Connections::of_this_process(),
             whole_logs: crate::whole_log::Readers::default(),
         }
     }

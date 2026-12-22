@@ -39,6 +39,12 @@ pub(crate) struct Connections {
 }
 
 impl Connections {
+    /// Holds each address to its part of the files this process may have open now, as `raise_open_files` left them.
+    pub(crate) fn of_this_process() -> Self {
+        let files = rustix::process::getrlimit(rustix::process::Resource::Nofile);
+        Self::within(files.current.unwrap_or(u64::MAX))
+    }
+
     /// Holds each address to its part of the `files` the router may have open.
     pub(crate) fn within(files: u64) -> Self {
         let share = usize::try_from(files / SHARE).unwrap_or(usize::MAX);
