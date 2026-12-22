@@ -141,6 +141,30 @@ await step("one that calls in while the provider lists no such server is not for
   write("(its agent stopped, as it does when it is deleted in the console; a minute later the same command removes it)");
   await none(cloud);
 }, { timeout: 240_000 });
+await step("a dry run gives up on no server: the log says which one it would, once; switched on, it does, and a provider that refuses holds nothing up", async () => {
+  const [cloud] = CLOUDS;
+  const id = await make(cloud);
+  const about = async () => (await quietly(() => eli.weft("activity", { code: 0 }))).out.split("\n").filter((line) => line.includes(id));
+  await eli.weft(["clouds", "scaling", cloud.kind, "dry-run"], { code: 0 });
+  await earlier(id, 16);
+  try {
+    await until("the log to say what it would do", async () => (await about()).some((line) => line.includes(`would give up on ${id}`)), { timeout: 45_000, every: 2000 });
+    await sleep(35_000);
+    equal([(await machines(cloud)).length, await listed(cloud)], [1, [id]], "the machine, and the server Weft lists, after two looks");
+    equal((await about()).filter((line) => line.includes("would give up")).length, 1, "times the log says it");
+  } finally {
+    await next(cloud, { destroy: "refused" });
+    await eli.weft(["clouds", "scaling", cloud.kind, "on"], { code: 0 });
+  }
+  await until("it to be destroyed, though the provider refused at first", async () => !(await listed(cloud)).includes(id), { timeout: 110_000, every: 2000 });
+  await eli.weft(["clouds", "scaling", cloud.kind, "off"], { code: 0 });
+  await sleep(1000);
+  const lines = await about();
+  write(`the log on it: ${lines.length} lines`);
+  check(lines.some((line) => /gave up on/.test(line)), "the log does not say that it gave up on it");
+  for (const s of (await listed(cloud))) await quietly(() => eli.weft(["servers", "destroy", s], { code: 0 }));
+  await none(cloud);
+}, { timeout: 300_000, known: "a dry run gave up on a server whose agent never called in, and destroyed it (#184)" });
 await step("the autoscaler, switched on while one is removed, ends with as many machines as Weft lists", async () => {
   const [cloud] = CLOUDS;
   const id = await make(cloud);

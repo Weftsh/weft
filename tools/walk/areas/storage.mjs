@@ -163,6 +163,19 @@ await step("a folder deployed by a team with a bucket goes through the bucket, a
   await until("the folder's page", async () => (await d.visit(sleeve)).text.includes("album from a folder"), { timeout: 60_000 });
   await until("its upload to be gone from the bucket", async () => (await keys("weft/uploads/")).length === 0, { timeout: 60_000 });
 });
+await step("a project deleted takes the folders sent for it out of the bucket, and leaves everybody else's things there", async () => {
+  await zoe.weft("projects create liner --repo acme/liner", { code: 0 });
+  await quietly(() => run("tar", ["--sort=name", "--mtime=@1700000000", "-czf", `${SCRATCH}/liner.tar.gz`, "-C", `${SCRATCH}/album-folder`, "."]));
+  const bytes = fs.readFileSync(`${SCRATCH}/liner.tar.gz`);
+  const place = (await zoe.weft(["--json", "uploads", "create", "liner", "--bytes", String(bytes.length), "--sha256", sha256(bytes)], { code: 0 })).json();
+  const sent = await ask(new URL(place.url, "http://127.0.0.1:4700").href, { method: place.method ?? "PUT", body: bytes, headers: { "content-type": "application/gzip", "content-length": bytes.length, ...(place.headers ?? {}) }, what: "a folder, never deployed" });
+  check(sent.status < 300, `the folder answered ${sent.status} ${sent.text}`);
+  const others = (await keys()).filter((key) => !key.startsWith("weft/uploads/")).length;
+  equal((await keys("weft/uploads/")).length, 1, "folders in the bucket");
+  await zoe.weft("projects delete liner", { code: 0 });
+  await until("the folder to be gone from the bucket", async () => (await keys("weft/uploads/")).length === 0, { timeout: 60_000 });
+  equal((await keys()).length, others, "what else is in the bucket");
+}, { known: "the folders sent for a deleted project stay in the team's bucket for good (#158)" });
 await step("disconnecting leaves what is in the bucket where it is, and the app serving", async () => {
   const before = (await keys()).length;
   await zoe.weft("storage disconnect", { code: 0 });

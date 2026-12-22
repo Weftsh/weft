@@ -1,7 +1,7 @@
 // Outbound webhooks (decision 0209): an address of a team's that Weft tells of its deploys and servers, from the CLI,
 // from an agent over MCP and from the Team page's Webhooks tab. Its secret is shown once, and nobody outside the team
 // sees or changes it.
-import { api, area, check, deploy, done, equal, includes, lacks, put, commit, push, repo, step, until, write } from "../lib.mjs";
+import { api, area, check, deploy, done, equal, includes, lacks, put, quietly, commit, push, repo, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { removing, reveal } from "../forms.mjs";
 import { agentWith } from "../over-mcp.mjs";
@@ -46,6 +46,18 @@ await step("an address inside a server's own network, over plain HTTP or with a 
   await ann.weft(["webhooks", "create", "--url", "https://hooks.walk.example/weft"], { code: 2 });
   equal((await ann.weft("--json webhooks", { code: 0 })).json().length, 1, "webhooks");
 });
+await step("an address IANA keeps for something else than the public internet is refused, written as IPv4 or inside IPv6", async () => {
+  const kept = ["100.64.0.1", "192.0.0.8", "192.0.2.10", "198.18.0.1", "198.51.100.4", "203.0.113.9", "240.0.0.1", "0.0.0.0", "[64:ff9b::7f00:1]", "[64:ff9b:1::1]", "[2002:7f00:1::1]", "[100::1]", "[2001:db8::1]", "[fc00::1]", "[fe80::1]", "[::]", "[5f00::1]", "[3fff::1]"];
+  const taken = [];
+  for (const host of kept) {
+    const ran = await quietly(() => ann.weft(["webhooks", "create", "--url", `https://${host}/hook`, "--event", "deploy.failed"]));
+    if (ran.code !== 0) continue;
+    taken.push(host);
+    await quietly(() => ann.weft(["webhooks", "delete", /whook_\w+/.exec(ran.out)[0]], { code: 0 }));
+  }
+  equal(taken, [], "addresses taken that lead nowhere public");
+  write(`${kept.length} refused`);
+}, { known: "only the ranges a private network uses were refused, and an address inside IPv6 was read as public (#195)" });
 await step("a test is queued and tried, and a name that leads inside a network is never called", async () => {
   await ann.weft(["webhooks", "test", first], { code: 0 });
   await ann.weft(["webhooks", "test", first, "--event", "server.offline"], { code: 0 });
@@ -54,6 +66,25 @@ await step("a test is queued and tried, and a name that leads inside a network i
   for (const one of tried) includes(one.last_error ?? "", "private", `why ${one.event} was not delivered`);
   await ann.weft(["webhooks", "deliveries", first], { code: 0 });
 });
+await step("a test is an event the webhook asked for; an address longer than one may be, and an event nothing sends yet, are refused", async () => {
+  const made = await ann.weft(["webhooks", "create", "--url", "https://inside.walk.example:9443/other", "--event", "server.offline"], { code: 0 });
+  shown(made.out);
+  const id = /whook_\w+/.exec(made.out)[0];
+  try {
+    await ann.weft(["webhooks", "test", id], { code: 0 });
+    equal(events(await deliveries(id)), ["server.offline"], "what a test of it sends");
+    for (const [what, ...asked] of [
+      ["an address of 2,049 characters", "--url", `https://hooks.walk.example/${"a".repeat(2048)}`, "--event", "deploy.failed"],
+      ["backup.completed", "--url", "https://hooks.walk.example/weft", "--event", "backup.completed"],
+    ]) {
+      const ran = await quietly(() => ann.weft(["webhooks", "create", ...asked]));
+      if (ran.code === 0) await quietly(() => ann.weft(["webhooks", "delete", /whook_\w+/.exec(ran.out)[0]], { code: 0 }));
+      equal(ran.code, 3, what);
+    }
+  } finally {
+    await ann.weft(["webhooks", "delete", id], { code: 0 });
+  }
+}, { known: "a test always sent `deploy.succeeded`, and `backup.completed`, which nothing sends, could be asked for (#199)" });
 const hook = async (path, ...asked) => {
   const made = await ann.weft(["webhooks", "create", "--url", `${TOLD}${path}`, ...asked.flatMap((event) => ["--event", event])], { code: 0 });
   return { id: /whook_\w+/.exec(made.out)[0], secret: shown(made.out) };
