@@ -12,14 +12,15 @@ use axum::response::Response;
 use weft_adapter_crypto::RandomTokens;
 use weft_contracts::Upstreams;
 use weft_domain::{
-    BYPASS_COOKIE, Freshness, OutputRoutes, Prerender, REVALIDATE_HEADER, kept_header, kept_status,
+    BYPASS_COOKIE, CanonicalPath, Freshness, OutputRoutes, Prerender, REVALIDATE_HEADER, kept_header,
+    kept_status,
 };
 use weft_ports::Tokens;
 
 use crate::admitted::{Admitted, Head};
 use crate::names::CACHE_HEADER;
 use crate::page_body::{self, Read};
-use crate::page_cache::{self, Answer, LARGEST, PageCache, Turn};
+use crate::page_cache::{Answer, Key, LARGEST, PageCache, Turn};
 use crate::serve::Target;
 
 /// Marks a render that runs behind a stale answer, which no visitor's browser waits on.
@@ -38,27 +39,20 @@ enum Cause {
 
 /// A request for one prerendered function, and where its answer is kept. Not `Debug`: it holds the visitor's headers.
 struct Page {
-    name: String,
+    /// What the answer is kept by, which is what of the visitor's path and query its render is given.
+    key: Key,
     prerender: Prerender,
-    /// The query the answer is kept by.
-    query_key: String,
     dir: PathBuf,
     file: PathBuf,
     /// The other functions of its group.
     group: Vec<String>,
-    /// What of the visitor's request a render is given.
-    path: String,
-    query: Option<String>,
+    /// The headers its render is given.
     head: Head,
     /// Rendered behind a stale answer: no visitor waits on it.
     behind: bool,
 }
 
 impl Page {
-    fn key(&self) -> String {
-        format!("{}?{}", self.name, self.query_key)
-    }
-
     /// The render's request: a `GET`, whatever the visitor asked with, so a `HEAD` keeps a whole answer.
     fn request(&self) -> Admitted {
         let request = self.head.request(Method::GET, Uri::default());
@@ -88,7 +82,7 @@ pub(crate) async fn answer(
         let turn = cache.wait_turn(&page.file).await;
         return said(render(target, &page, Cause::Revalidate, &turn).await, "REVALIDATED");
     }
-    let (found, fresh) = match PageCache::read(&page.file, &page.key()).await {
+    let (found, fresh) = match PageCache::read(&page.file, &page.key).await {
         Some(kept) => (Some(kept), "HIT"),
         None => (fallback(target, &page).await, "PRERENDER"),
     };
@@ -122,22 +116,19 @@ fn page(
 ) -> Page {
     let route = target.route;
     let dir = target.state.data_dir().join("page-cache").join(&route.project).join(&route.revision);
-    let query_key = prerender.query_key(query);
-    let file = page_cache::file(&dir, &format!("{name}?{query_key}"));
+    let key = Key { name: name.to_owned(), query: prerender.query_key(query), path: CanonicalPath::of(path) };
+    let file = key.file(&dir);
     let group = prerender.group.map(|group| routes.grouped_with(name, group).map(str::to_owned).collect());
     // Only a revalidation that opens the cache is told it is one.
     let passed = |name: &str| prerender.header_passed(name) && name != REVALIDATE_HEADER;
     // Who signed in only where the build asks for it by name: what is rendered for them is kept for everyone.
     let asked = |name: &str| prerender.allow_header.is_some() && prerender.header_passed(name);
     Page {
-        name: name.to_owned(),
+        key,
         prerender: prerender.clone(),
-        query_key,
         dir,
         file,
         group: group.unwrap_or_default(),
-        path: path.to_owned(),
-        query: prerender.query_passed(query),
         head: request.head().passing(passed).naming(request, asked),
         behind: false,
     }
@@ -161,14 +152,14 @@ async fn fallback(target: &Target<'_>, page: &Page) -> Option<Answer> {
     }
     let status = page.prerender.initial_status.unwrap_or(200);
     let rendered_ms = u64::try_from(kept).unwrap_or(u64::MAX);
-    Some(Answer { key: page.key(), status, headers, rendered_ms, body })
+    Some(Answer { key: page.key.to_string(), status, headers, rendered_ms, body })
 }
 
 /// The answer once no other render of the page runs: rendered now, unless one that ended while it waited is fresh.
 async fn wait(target: &Target<'_>, page: &Page, cause: Cause) -> Response {
     let cache = &target.state.pages;
     let turn = cache.wait_turn(&page.file).await;
-    if let Some(kept) = PageCache::read(&page.file, &page.key()).await {
+    if let Some(kept) = PageCache::read(&page.file, &page.key).await {
         let age = target.state.clock.now().as_millis().saturating_sub(kept.rendered_ms) / 1000;
         if page.prerender.freshness(age, cache.marked(&page.file)) == Freshness::Fresh {
             return served(kept, age, "HIT");
@@ -191,10 +182,11 @@ fn behind(target: &Target<'_>, mut page: Page, cause: Cause) {
 }
 
 /// Renders the page, its turn held: keeps what the function answers when it is an answer to keep, and marks the
-/// rest of its group stale when the cause says to.
+/// rest of its group stale when the cause says to, the same page at its other paths with it.
 async fn render(target: &Target<'_>, page: &Page, cause: Cause, turn: &Turn<'_>) -> Response {
     let started = target.state.clock.now().as_millis();
-    let response = target.function(&page.name, &page.path, page.query.as_deref(), page.request()).await;
+    let (key, query) = (&page.key, page.prerender.query_passed(&page.key.query));
+    let response = target.function(&key.name, key.path.as_str(), query, page.request()).await;
     let status = response.status().as_u16();
     if !kept_status(status) {
         return response;
@@ -210,11 +202,12 @@ async fn render(target: &Target<'_>, page: &Page, cause: Cause, turn: &Turn<'_>)
     let headers = parts.headers.iter().filter(|(name, _)| kept_header(name.as_str()));
     let headers =
         headers.filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.to_owned())));
-    let answer = Answer { key: page.key(), status, headers: headers.collect(), rendered_ms: started, body };
+    let answer =
+        Answer { key: key.to_string(), status, headers: headers.collect(), rendered_ms: started, body };
     let cache = &target.state.pages;
     if cache.keep(turn, &answer).await && matches!(cause, Cause::Expired | Cause::Revalidate) {
-        for other in &page.group {
-            cache.mark(&page_cache::file(&page.dir, &format!("{other}?{}", page.query_key))).await;
+        for name in std::iter::once(&key.name).chain(&page.group) {
+            cache.mark(&page.dir, (name, &key.query), &page.file).await;
         }
     }
     served(answer, 0, "MISS")
@@ -246,3 +239,7 @@ mod tests;
 #[cfg(test)]
 #[path = "prerender_links_tests.rs"]
 mod links_tests;
+
+#[cfg(test)]
+#[path = "prerender_spelling_tests.rs"]
+mod spelling_tests;

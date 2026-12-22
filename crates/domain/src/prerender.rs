@@ -82,23 +82,20 @@ impl Prerender {
         self.allow_query.as_ref().is_none_or(|allowed| allowed.iter().any(|a| a == name))
     }
 
-    /// What an answer is kept by: the allowed parameters (all, with no `allowQuery`), sorted, `&` between them.
+    /// What of a query an answer is kept by: the allowed parameters (all, with no `allowQuery`), sorted by name, `&`
+    /// between them. Those of one name stay in the order they came: a function may read the first of them, or the last.
     #[must_use]
     pub fn query_key(&self, query: Option<&str>) -> String {
-        let mut kept: Vec<&str> =
-            pairs(query).filter(|(name, _)| self.allowed(name)).map(|(_, p)| p).collect();
-        kept.sort_unstable();
-        kept.join("&")
+        let mut kept: Vec<(&str, &str)> = pairs(query).filter(|(name, _)| self.allowed(name)).collect();
+        kept.sort_by_key(|(name, _)| *name);
+        kept.into_iter().map(|(_, pair)| pair).collect::<Vec<_>>().join("&")
     }
 
-    /// The query the function is given: none unless `passQuery`, and then only the allowed parameters.
+    /// The query the function is given for the answer kept by `key`: none unless `passQuery`, and then the key itself,
+    /// so what one visitor's query rendered is what every query kept by it would have.
     #[must_use]
-    pub fn query_passed(&self, query: Option<&str>) -> Option<String> {
-        if !self.pass_query {
-            return None;
-        }
-        let kept: Vec<&str> = pairs(query).filter(|(name, _)| self.allowed(name)).map(|(_, p)| p).collect();
-        (!kept.is_empty()).then(|| kept.join("&"))
+    pub fn query_passed<'a>(&self, key: &'a str) -> Option<&'a str> {
+        (self.pass_query && !key.is_empty()).then_some(key)
     }
 
     /// Whether the function, rendering an answer to keep, is given the request header `name`. Never

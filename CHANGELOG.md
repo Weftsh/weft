@@ -150,6 +150,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   sent at its original size, and one from another host is answered `503` for the browser to ask again.
 - The router keeps the routes only of the deployments an address leads to, where it kept in memory those of every one
   it had ever served.
+- A page a function renders once for everyone (SvelteKit's, Astro's and Gatsby's ISR) is rendered from the path and
+  query it is kept by, so every visitor is sent the page of the address they asked for.
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control

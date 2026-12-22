@@ -33,10 +33,11 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
 
 ## Decision
 
-- **What is kept.** The router keeps the answers to `GET` and `HEAD` requests of a function that has a prerender config.
-  It keeps one answer per function and per *query key*: the allowed parameters, or the whole query when `allowQuery`
-  is absent, sorted. The status must be one a page keeps: 200, a redirect (301, 302, 303, 307, 308), 404 or 410. Any
-  other status is answered and not kept, and an older answer stays. `Set-Cookie` is never kept.
+- **What is kept.** The router keeps the answers to `GET` and `HEAD` requests of a function that has a prerender
+  config. It keeps one answer per function, per path and per *query key*: the allowed parameters, or the whole query
+  when `allowQuery` is absent, sorted by name. The status must be one a page keeps: 200, a redirect (301, 302, 303,
+  307, 308), 404 or 410. Any other status is answered and not kept, and an older answer stays. `Set-Cookie` is never
+  kept.
 - **The query a route adds.** A route's destination may carry a query: SvelteKit's adapter (7.0.5) routes every page
   of an ISR route to one function as `dest: "/blog/[slug]?__pathname=$1"`, with `__pathname` in `allowQuery`. The
   router merges a destination's query under the visitor's, as Vercel merges them (`vercel dev` keeps the visitor's
@@ -48,6 +49,12 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
   Changed 21 December 2026: nor what a visitor's `Connection` header names. One that named `x-weft-function` had the
   function host answer 404, which was kept for everyone (decision 0216). Nor, unless `allowHeader` names them, who signed
   in (`x-weft-identity`) or which app called (`x-weft-caller`): what is rendered for one person is kept for everyone.
+- **What it is rendered from is what it is kept by.** (Changed 22 December 2026.) A render that is kept is given its
+  key: the path in the one spelling every rule reads (decision 0049) and, with `passQuery`, the query key itself,
+  those of one name in the order they came. It was kept by the function and its query alone, and rendered with the path
+  as the first visitor wrote it. A path with a slash at its end is another path, whose answer may be a redirect. The
+  adapters written for Vercel carry the visitor's path in the query, but a function may read it from the request, so
+  Weft goes on giving it there: a function many paths lead to is rendered once for each.
 - **When it is fresh.** An answer is fresh for `expiration` seconds from when its render started, and forever when
   `expiration` is `false`. A stale one is answered as it is (`STALE`) and rendered again behind it. Past
   `staleExpiration`, it is rendered again while the visitor waits. With no answer kept, the fallback is the first one,
@@ -60,13 +67,15 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
   (`BYPASS`). An `x-prerender-revalidate` header equal to the token renders the answer again and keeps it
   (`REVALIDATED`). Both are compared with the token in constant time. A config with no token lets nobody skip.
 - **Groups.** A render that ran because its answer expired, or because the app asked, marks stale the answers of the
-  other functions in its group with the same query key. A render that a mark started marks nothing, so a page and its
-  data never keep rendering each other (the model's `EventuallyQuiet`).
-- **Where it lives.** Answers are kept at `<data>/page-cache/<project>/<revision>/`, one file each: a line of JSON (the
-  key, status, headers, when its render started), then the body. Each is written to a new file and renamed into place.
-  A revision keeps at most 10,000 answers and 512 MB of them, none over 8 MB. Past that, answers are served and not
-  kept, and the router's log says so once. Through the agent, the team's bucket keeps them under
-  `isr/<project>/<revision>/router/`, by decision 0106's rules, so an app that moves keeps its rendered pages.
+  other functions in its group with the same query key, and its own at any other path (22 December 2026). A render
+  that a mark started marks nothing, so a page and its data never keep rendering each other (the model's
+  `EventuallyQuiet`).
+- **Where it lives.** Answers are kept at `<data>/page-cache/<project>/<revision>/`, one file each, named by its key's
+  digests (one a release before 22 December 2026 named is removed: no key finds it): a line of JSON (the key, status,
+  headers, when its render started), then the body. Each is written to a new file and renamed into place. A revision
+  keeps at most 10,000 answers and 512 MB of them, none over 8 MB. Past that, answers are served and not kept, and the
+  router's log says so once. Through the agent, the team's bucket keeps them under `isr/<project>/<revision>/router/`,
+  by decision 0106's rules, so an app that moves keeps its rendered pages.
 - The deploy no longer warns "not cached yet". It warns about the keys of a config Weft does not apply
   (`experimentalBypassFor`, `chain`, `onMiss`, `partialFallback`, `experimentalStreamingLambdaPath`), each by name.
 
