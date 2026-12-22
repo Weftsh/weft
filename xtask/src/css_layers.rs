@@ -2,15 +2,16 @@
 //! layer. Tailwind keeps its utilities in one, and a rule in no layer beats every rule in one, whatever either names:
 //! a `button { background: transparent }` once took the look of every button, checkbox and radio in the dashboard, and
 //! no test failed (#55). A rule for a class of its own reaches only what carries it, so it may stand anywhere.
+//!
+//! A sheet is read once, into characters that each know what CSS takes them for (`read`). Everything after works on
+//! those, so nothing here has a rule of its own for a quote, a comment or a backslash.
 
+use std::iter::Peekable;
 use std::path::Path;
+use std::str::Chars;
 
 /// What may stand outside a layer though it names no class: the page itself.
 const THE_PAGE: [&str; 2] = [":root", "body"];
-
-/// The at-rules whose blocks hold no rule in no layer: a layer's own, a utility's (Tailwind puts it in its layer), and
-/// an animation's steps, which read like elements (`from`, `to`).
-const SHELTERS: [&str; 3] = ["@layer", "@utility", "@keyframes"];
 
 pub(crate) fn violations(root: &Path, files: &[String]) -> Vec<String> {
     let sheets: Vec<(&str, String)> = files
@@ -32,190 +33,215 @@ pub(crate) fn violations(root: &Path, files: &[String]) -> Vec<String> {
     found
 }
 
-fn imports_tailwind(sheet: &str) -> bool {
-    sheet.lines().any(|line| line.trim_start().starts_with("@import") && line.contains("tailwindcss"))
-}
-
 /// `web/dashboard` of `web/dashboard/app/globals.css`: the sheets of a package style the same pages.
 fn package(file: &str) -> &str {
     file.match_indices('/').nth(1).and_then(|(at, _)| file.get(..at)).unwrap_or(file)
 }
 
+fn imports_tailwind(sheet: &str) -> bool {
+    let sheet = read(sheet);
+    parts(&sheet).any(|part| at_rule(part) == "@import" && written(part).contains("tailwindcss"))
+}
+
 /// Each selector in no layer that names no class or id of its own, with its line.
 fn outside_a_layer(sheet: &str) -> Vec<(usize, String)> {
+    let sheet = read(sheet);
     let mut found = Vec::new();
     // For each block open here, whether what is in it is in no layer.
     let mut open: Vec<bool> = Vec::new();
-    let mut words = String::new();
-    let (mut line, mut began) = (1, 1);
-    let mut quote = None;
-    let mut chars = sheet.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\n' {
-            line += 1;
-        }
-        if quote.is_some() || c == '"' || c == '\'' {
-            quote = if quote == Some(c) { None } else { quote.or(Some(c)) };
-            words.push(c);
-            continue;
-        }
-        match c {
-            '/' if chars.peek() == Some(&'*') => {
-                let mut before = ' ';
-                for c in chars.by_ref().skip(1) {
-                    if c == '\n' {
-                        line += 1;
-                    }
-                    if before == '*' && c == '/' {
-                        break;
-                    }
-                    before = c;
-                }
-            }
+    for part in parts(&sheet) {
+        let Some((end, named)) = part.split_last() else { continue };
+        match end.read {
             '{' => {
-                let named = words.trim();
-                let bare = open.last().copied().unwrap_or(true) && !SHELTERS.contains(&at_rule(named));
-                if bare && !named.starts_with('@') {
-                    found.extend(selectors(named).filter(|one| of_an_element(one)).map(|one| (began, one)));
+                let at = at_rule(named);
+                let bare = open.last().copied().unwrap_or(true) && !shelters(&at);
+                if bare && at.is_empty() {
+                    let elements = apart(named, |c| c == ',').filter(|one| of_an_element(one));
+                    found.extend(elements.map(|one| (line_of(one), written(one))));
                 }
                 open.push(bare);
-                words.clear();
             }
             '}' => {
                 open.pop();
-                words.clear();
             }
-            ';' => words.clear(),
-            _ => {
-                if words.trim().is_empty() {
-                    began = line;
-                }
-                words.push(c);
-            }
+            _ => {}
         }
     }
     found
 }
 
-/// `@layer` of `@layer base`, and of a selector nothing.
-fn at_rule(named: &str) -> &str {
-    let end =
-        named.find(|c: char| !(c.is_ascii_alphanumeric() || c == '@' || c == '-')).unwrap_or(named.len());
-    named.get(..end).filter(|word| word.starts_with('@')).unwrap_or_default()
-}
-
-/// The selectors of a list, apart at the commas that are not inside a selector's own brackets.
-fn selectors(list: &str) -> impl Iterator<Item = String> + '_ {
-    let mut depth = 0i32;
-    list.split(move |c: char| {
-        depth += i32::from(c == '(' || c == '[') - i32::from(c == ')' || c == ']');
-        c == ',' && depth == 0
-    })
-    .map(|one| one.split_whitespace().collect::<Vec<_>>().join(" "))
+/// Whether the blocks of an at-rule hold no rule in no layer: a layer's own, a utility's (Tailwind puts it in its
+/// layer), and an animation's steps, which read like elements (`from`, `to`).
+fn shelters(at_rule: &str) -> bool {
+    matches!(at_rule, "@layer" | "@utility") || at_rule.ends_with("keyframes")
 }
 
 /// Whether what a selector matches in the end is any element of a kind (`button`, `.card a`, `[disabled]`, `*`), not
 /// one that carries a class or id it names. `&` is the rule around it, judged there.
-fn of_an_element(selector: &str) -> bool {
-    let mut depth = 0i32;
-    let bare: String = selector
-        .chars()
-        .filter(|&c| {
-            depth += i32::from(c == '(' || c == '[');
-            let outside = depth == 0;
-            depth -= i32::from(c == ')' || c == ']');
-            outside
-        })
-        .collect();
-    let matched = bare.split([' ', '>', '+', '~']).rfind(|part| !part.is_empty()).unwrap_or_default();
-    !matched.contains(['.', '#', '&']) && !THE_PAGE.contains(&matched)
+fn of_an_element(selector: &[Char]) -> bool {
+    let compounds = apart(selector, |c| c.is_whitespace() || matches!(c, '>' | '+' | '~'));
+    let Some(matched) = compounds.filter(|one| !one.is_empty()).last() else { return false };
+    let (mut rest, mut own) = (matched, String::new());
+    while let Some((before, held, after)) = bracketed(rest) {
+        own.extend(before.iter().map(|c| c.read.to_ascii_lowercase()));
+        // One of these has a class when each selector it may match has; what `:not` and `:has` name is another's.
+        let one_of = own.ends_with(":is") || own.ends_with(":where");
+        if one_of && !apart(held, |c| c == ',').any(of_an_element) {
+            return false;
+        }
+        rest = after;
+    }
+    own.extend(rest.iter().map(|c| c.read.to_ascii_lowercase()));
+    let page = THE_PAGE
+        .iter()
+        .any(|page| own.strip_prefix(page).is_some_and(|r| r.is_empty() || r.starts_with(':')));
+    !page && !own.contains(['.', '#', '&'])
+}
+
+/// A character of a sheet: as it is written, and as CSS reads it. What a string, a bare `url(...)` or a backslash holds
+/// is an `x` to CSS's own marks, a letter of some name, so no bracket, comma or quote in one is taken for the sheet's.
+#[derive(Debug, Clone, Copy)]
+struct Char {
+    line: usize,
+    written: char,
+    read: char,
+}
+
+/// Where the reader is, when not among the sheet's own marks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum In {
+    Sheet,
+    /// In a string that this quote ends.
+    Quotes(char),
+    /// In a `url(` with no quote, where even `/*` is part of the address.
+    Url,
+}
+
+/// The sheet without its comments, which stand for nothing, not even a space.
+fn read(sheet: &str) -> Vec<Char> {
+    let sheet = sheet.replace("\r\n", "\n");
+    let mut chars = sheet.chars().peekable();
+    let mut all: Vec<Char> = Vec::new();
+    let (mut line, mut within) = (1, In::Sheet);
+    while let Some(written) = chars.next() {
+        let mut read = 'x';
+        match (within, written) {
+            (_, '\\') => {
+                all.push(Char { line, written, read });
+                for written in escaped(&mut chars) {
+                    all.push(Char { line, written, read });
+                    line += usize::from(written == '\n');
+                }
+                continue;
+            }
+            (In::Quotes(quote), _) if written == quote => within = In::Sheet,
+            // A string ends with its line, though its quote was forgotten.
+            (In::Quotes(_), '\n') | (In::Url, ')') => (within, read) = (In::Sheet, written),
+            (In::Quotes(_) | In::Url, _) => {}
+            (In::Sheet, '"' | '\'') => within = In::Quotes(written),
+            (In::Sheet, '/') if chars.peek() == Some(&'*') => {
+                line += comment(&mut chars);
+                continue;
+            }
+            (In::Sheet, _) => {
+                read = written;
+                let quoted =
+                    || chars.clone().find(|c| !c.is_whitespace()).is_some_and(|c| matches!(c, '"' | '\''));
+                if written == '(' && names_a_url(&all) && !quoted() {
+                    within = In::Url;
+                }
+            }
+        }
+        all.push(Char { line, written, read });
+        line += usize::from(written == '\n');
+    }
+    all
+}
+
+/// What a backslash takes with it: a character, or the number of one in hex with the space that ends it.
+fn escaped(chars: &mut Peekable<Chars<'_>>) -> Vec<char> {
+    let mut taken = Vec::new();
+    while taken.len() < 6
+        && let Some(digit) = chars.next_if(char::is_ascii_hexdigit)
+    {
+        taken.push(digit);
+    }
+    let last = if taken.is_empty() { chars.next() } else { chars.next_if(|c| c.is_whitespace()) };
+    taken.extend(last);
+    taken
+}
+
+/// Reads to the end of a comment whose `/` has been read, and says how many lines it goes on for.
+fn comment(chars: &mut Peekable<Chars<'_>>) -> usize {
+    let (mut lines, mut before) = (0, ' ');
+    // The first is the `*` that opens it, which does not close it too: `/*/` is still open.
+    for c in chars.by_ref().skip(1) {
+        lines += usize::from(c == '\n');
+        if before == '*' && c == '/' {
+            break;
+        }
+        before = c;
+    }
+    lines
+}
+
+/// Whether what was read last is the name `url`, and not the end of a longer one.
+fn names_a_url(all: &[Char]) -> bool {
+    let backwards: String = all.iter().rev().take(4).map(|c| c.read.to_ascii_lowercase()).collect();
+    let longer = |before: &str| before.starts_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_');
+    backwards.strip_prefix("lru").is_some_and(|before| !longer(before))
+}
+
+/// The sheet's parts, each with the `{`, `}` or `;` that ends it.
+fn parts(sheet: &[Char]) -> impl Iterator<Item = &[Char]> {
+    sheet.split_inclusive(|c| matches!(c.read, '{' | '}' | ';'))
+}
+
+/// `@layer` of `@layer base`, and of a selector nothing.
+fn at_rule(part: &[Char]) -> String {
+    let named = part.iter().map(|c| c.read.to_ascii_lowercase()).skip_while(|c| c.is_whitespace());
+    let word: String = named.take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '@' | '-')).collect();
+    if word.starts_with('@') { word } else { String::new() }
+}
+
+/// `part` cut wherever `at` says, but for what brackets hold.
+fn apart(part: &[Char], at: impl Fn(char) -> bool) -> impl Iterator<Item = &[Char]> {
+    let mut depth = 0usize;
+    part.split(move |c| {
+        match c.read {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0 && at(c.read)
+    })
+}
+
+/// What is before the first bracket of `part`, in it and after it; nothing where there is none.
+fn bracketed(part: &[Char]) -> Option<(&[Char], &[Char], &[Char])> {
+    let open = part.iter().position(|c| matches!(c.read, '(' | '['))?;
+    let mut depth = 0usize;
+    let closes = part.iter().skip(open).position(|c| {
+        match c.read {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0
+    });
+    let close = closes.map_or(part.len(), |held| open + held);
+    Some((part.get(..open)?, part.get(open + 1..close)?, part.get(close + 1..).unwrap_or_default()))
+}
+
+fn line_of(part: &[Char]) -> usize {
+    part.iter().find(|c| !c.read.is_whitespace()).map_or(0, |c| c.line)
+}
+
+fn written(part: &[Char]) -> String {
+    let all: String = part.iter().map(|c| c.written).collect();
+    all.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The rule of #55, word for word.
-    const OF_55: &str = "@import \"tailwindcss\";
-
-/* Button UA reset (WEF-84): strip ButtonFace gray and outset borders before Tailwind / @weft/ui paint. */
-button {
-  appearance: none;
-  -webkit-appearance: none;
-  margin: 0;
-  background: transparent;
-  border: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-button:disabled {
-  cursor: not-allowed;
-}
-";
-
-    fn names(sheet: &str) -> Vec<String> {
-        outside_a_layer(sheet).into_iter().map(|(_, selector)| selector).collect()
-    }
-
-    #[test]
-    fn refuses_the_button_reset_that_took_the_dashboards_look_away() {
-        assert_eq!(outside_a_layer(OF_55), [(4, "button".to_owned()), (15, "button:disabled".to_owned())]);
-        let in_a_layer = OF_55.replacen("button {", "@layer base {\nbutton {", 1) + "}\n";
-        assert!(names(&in_a_layer).is_empty(), "the same rules in a layer lose to a utility");
-    }
-
-    #[test]
-    fn lets_the_page_an_animation_and_a_class_of_its_own_stand_in_no_layer() {
-        let sheet = ":root { --card: #fff; }
-            @theme inline { --color-card: var(--card); }
-            @media (prefers-color-scheme: dark) { :root { --card: #000; } }
-            @keyframes in { from { opacity: 0 } 50% { opacity: .5 } to { opacity: 1 } }
-            @utility tab { &:hover { color: red } }
-            @font-face { font-family: \"a{b\"; src: url(\"a;b\") }
-            body, .card, button.quiet:hover, .menu > .row::before { color: red; &:focus { color: blue } }";
-        assert!(names(sheet).is_empty(), "{:?}", names(sheet));
-    }
-
-    #[test]
-    fn finds_an_elements_rule_however_it_is_written() {
-        let sheet = "a, .card, input:where([type='a,b'], .c) { color: red }
-            @media print { .card button { color: red } }
-            @supports (display: grid) { * { margin: 0 } }
-            .card { color: red; & > a { color: blue } summary { color: blue } }
-            [type=\"checkbox\"]:not(.plain) { border: 0 }
-            /* button { */ .menu { color: red }";
-        assert_eq!(
-            names(sheet),
-            [
-                "a",
-                "input:where([type='a,b'], .c)",
-                ".card button",
-                "*",
-                "& > a",
-                "summary",
-                "[type=\"checkbox\"]:not(.plain)",
-            ]
-        );
-    }
-
-    #[test]
-    fn judges_every_sheet_of_a_package_with_tailwind_and_no_other() {
-        let root = std::env::temp_dir().join(format!("weft-css-layers-{}", std::process::id()));
-        let sheets = [
-            ("web/dashboard/app/globals.css", "@layer ui-sdk;\n@import \"tailwindcss\";\n"),
-            ("web/dashboard/src/chart.css", "svg {\n  color: red;\n}\n"),
-            ("web/site/src/styles/site.css", "a {\n  color: red;\n}\n"),
-        ];
-        for (file, sheet) in sheets {
-            let path = root.join(file);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, sheet).unwrap();
-        }
-        let found = violations(&root, &sheets.map(|(file, _)| file.to_owned()));
-        std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].starts_with("web/dashboard/src/chart.css:1: `svg` in no layer"), "{found:?}");
-    }
-}
+#[path = "css_layers_tests.rs"]
+mod tests;
