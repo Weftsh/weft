@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use weft_domain::{
     ALERT_BURST_WINDOW, ALERT_LEASE, ALERTS_PER_BURST, ALERTS_PER_HOUR, Alert, AlertAddress, AlertEnd,
-    CONFIRM_WITHIN, EmailAddress, EmailAddressError, GIVE_UP_AFTER, MOST_ALERT_ADDRESSES, TeamAlertSettings,
-    TeamId, Timestamp, alert_mail, burst_digest_entry, burst_digest_key, clamp_downtime_delay,
-    confirmation_mail, incident_project, incident_server, is_burst_digest, is_connection_incident,
-    is_uptime_incident, server_incident_key, uptime_incident_key,
+    CONFIRM_WITHIN, CONFIRMATION_COOLDOWN, CONFIRMATIONS_BY_TEAM, ConfirmationWait, EmailAddress,
+    EmailAddressError, GIVE_UP_AFTER, MOST_ALERT_ADDRESSES, TeamAlertSettings, TeamId, Timestamp, alert_mail,
+    burst_digest_entry, burst_digest_key, clamp_downtime_delay, confirmation_mail, incident_project,
+    incident_server, is_burst_digest, is_connection_incident, is_uptime_incident, server_incident_key,
+    uptime_incident_key,
 };
 use weft_ports::{AddedAddress, AlertStore, AlertStoreError, Clock, Mailer, MailerError, Tokens};
 
@@ -40,7 +41,18 @@ pub enum AlertsError {
     )]
     TooSoon(EmailAddress, Duration),
     #[error(
-        "the confirmation mail to {0} was not sent ({1}): run `weft alerts add {0}` again to send another"
+        "a team has {CONFIRMATIONS_BY_TEAM} confirmation mails sent a day at most, and yours has: name {address} {wait}",
+        address = .0,
+        wait = in_words(.1)
+    )]
+    TeamSpent(EmailAddress, Duration),
+    #[error(
+        "the confirmation mail to {address} was not sent ({why}): run `weft alerts add {address}` again {when} to send \
+         another",
+        address = .0,
+        why = .1,
+        // A mail the relay turned away was still sent to it, and counts; one that never left does not.
+        when = if matches!(.1, MailerError::Refused(_)) { in_words(&CONFIRMATION_COOLDOWN) } else { "now".to_owned() }
     )]
     NotMailed(EmailAddress, MailerError),
     #[error("{0}")]
@@ -112,7 +124,12 @@ where
         match self.store.add_address(team, &address, &digest, now, now.plus(CONFIRM_WITHIN)).await? {
             AddedAddress::AlreadyConfirmed => Ok(Named::AlreadyConfirmed),
             AddedAddress::TooMany => Err(AlertsError::TooMany),
-            AddedAddress::TooSoon(next) => Err(AlertsError::TooSoon(address, next.since(now))),
+            AddedAddress::TooSoon(ConfirmationWait::Address(next)) => {
+                Err(AlertsError::TooSoon(address, next.since(now)))
+            }
+            AddedAddress::TooSoon(ConfirmationWait::Team(next)) => {
+                Err(AlertsError::TeamSpent(address, next.since(now)))
+            }
             AddedAddress::Waiting => {
                 let link = format!("{}/alerts/confirm?token={token}", self.public_url.trim_end_matches('/'));
                 let mail = confirmation_mail(&address, team, &link);

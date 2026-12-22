@@ -5,7 +5,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use weft_domain::{
-    Activity, Alert, AlertAddress, AlertEnd, EmailAddress, TeamAlertSettings, TeamId, Timestamp,
+    Activity, Alert, AlertAddress, AlertEnd, ConfirmationWait, EmailAddress, TeamAlertSettings, TeamId,
+    Timestamp,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -33,9 +34,9 @@ pub enum AddedAddress {
     AlreadyConfirmed,
     /// The team already names `MOST_ALERT_ADDRESSES`, and this is not one of them.
     TooMany,
-    /// Nothing changed, a token it waits for still good: it, or the team, was mailed too often lately to be mailed
-    /// again before this time (`ConfirmationsSent`).
-    TooSoon(Timestamp),
+    /// Nothing changed, a token it waits for still good: the team has had it, or too many others, mailed lately
+    /// (`ConfirmationsSent`).
+    TooSoon(ConfirmationWait),
 }
 
 /// The addresses and the outbox, kept beside the activity log so an alert is written with its entry.

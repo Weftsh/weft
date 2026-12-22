@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use weft_domain::ConfirmationWait::{Address, Team};
 use weft_domain::{Activity, Alert, AlertEnd, EmailAddress, MOST_ALERT_ADDRESSES, TeamId, Timestamp};
 use weft_ports::{ActivityStore, AddedAddress, AlertStore};
 
@@ -112,12 +113,12 @@ pub async fn an_address_that_agreed_to_nothing_is_mailed_only_so_often(
     };
     assert_eq!(name("d0", 0).await, AddedAddress::Waiting);
     assert!(store.remove_address(&ours(), &victim).await.unwrap());
-    assert_eq!(name("d2", 9).await, AddedAddress::TooSoon(at(10)), "removing it forgets no mail");
+    assert_eq!(name("d2", 9).await, AddedAddress::TooSoon(Address(at(10))), "removing it forgets no mail");
     assert!(store.addresses(&ours()).await.unwrap().is_empty());
     for (digest, minutes) in [("d3", 10), ("d4", 20), ("d5", 30)] {
         assert_eq!(name(digest, minutes).await, AddedAddress::Waiting);
     }
-    assert_eq!(name("d6", 40).await, AddedAddress::TooSoon(at(24 * 60)), "four in a day");
+    assert_eq!(name("d6", 40).await, AddedAddress::TooSoon(Address(at(24 * 60))), "four in a day");
     assert_eq!(name("d7", 24 * 60).await, AddedAddress::Waiting);
 }
 
@@ -127,12 +128,15 @@ pub async fn an_address_named_again_too_soon_keeps_the_link_it_was_mailed(
     let ops = address("ops@example.com");
     store.add_address(&ours(), &ops, "d0", at(0), at(60)).await.unwrap();
     let again = store.add_address(&ours(), &ops, "d1", at(9), at(69)).await.unwrap();
-    assert_eq!(again, AddedAddress::TooSoon(at(10)));
+    assert_eq!(again, AddedAddress::TooSoon(Address(at(10))));
     assert!(store.waiting("d0", at(9)).await.unwrap().is_some(), "the link it was mailed still works");
     assert_eq!(store.waiting("d1", at(9)).await.unwrap(), None);
 }
 
-pub async fn a_team_has_so_many_strangers_mailed_a_day_and_one_stranger_is_so_often_whoever_asks(
+/// Until 22 December 2026 this case held that a seventeenth team's first mail to an address was refused once sixteen had
+/// had it mailed that day. A few teams could so keep the address's own from ever confirming it, every day, for the cost
+/// of a mail each; now a team's first goes out whoever else asked, and only what follows it shares the address's day.
+pub async fn a_team_has_so_many_strangers_mailed_a_day_and_its_first_to_one_waits_for_no_other_teams(
     store: &(impl ActivityStore + AlertStore),
 ) {
     let next = at(24 * 60);
@@ -144,14 +148,17 @@ pub async fn a_team_has_so_many_strangers_mailed_a_day_and_one_stranger_is_so_of
     }
     let one_more = address("another@example.com");
     let added = store.add_address(&ours(), &one_more, "late", at(1), at(60)).await.unwrap();
-    assert_eq!(added, AddedAddress::TooSoon(next), "a team's day is spent");
+    assert_eq!(added, AddedAddress::TooSoon(Team(next)), "a team's day is spent");
     for n in 0..16 {
         let (asking, digest) = (team(&format!("team_{n}")), format!("t{n}"));
         let added = store.add_address(&asking, &one_more, &digest, at(0), at(60)).await.unwrap();
         assert_eq!(added, AddedAddress::Waiting);
     }
-    let added = store.add_address(&team("team_z"), &one_more, "z", at(1), at(60)).await.unwrap();
-    assert_eq!(added, AddedAddress::TooSoon(next), "an address's day is spent, by sixteen teams");
+    let theirs = team("team_z");
+    let added = store.add_address(&theirs, &one_more, "z0", at(1), at(60)).await.unwrap();
+    assert_eq!(added, AddedAddress::Waiting, "the first of a team that never had it mailed");
+    let added = store.add_address(&theirs, &one_more, "z1", at(11), at(70)).await.unwrap();
+    assert_eq!(added, AddedAddress::TooSoon(Address(next)), "an address's day is spent, by seventeen teams");
 }
 
 pub async fn a_confirmation_that_was_never_sent_is_not_counted(store: &(impl ActivityStore + AlertStore)) {
@@ -332,7 +339,7 @@ macro_rules! __alert_store_cases {
             a_team_names_so_many_addresses_and_no_more,
             an_address_that_agreed_to_nothing_is_mailed_only_so_often,
             an_address_named_again_too_soon_keeps_the_link_it_was_mailed,
-            a_team_has_so_many_strangers_mailed_a_day_and_one_stranger_is_so_often_whoever_asks,
+            a_team_has_so_many_strangers_mailed_a_day_and_its_first_to_one_waits_for_no_other_teams,
             a_confirmation_that_was_never_sent_is_not_counted,
             each_teams_addresses_are_its_own_and_removing_one_stops_it,
             lists_a_teams_addresses_oldest_first,

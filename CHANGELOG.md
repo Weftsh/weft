@@ -186,8 +186,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   many no longer slows every other team's. A project that already has more keeps them all; it adds another once it is
   under a hundred (decision 0098).
 - Naming an alert address again, or removing it and naming it again, mails it another confirmation link every ten
-  minutes at most and four times a day, and a team has twenty such links a day in all; and an address that refuses mail
-  no longer holds up other teams' alerts (decision 0100).
+  minutes at most and four times a day, and a team has twenty such links a day in all: past either, `weft alerts add`
+  says when to try again and exits with 9. An address that refuses mail no longer holds up other teams' alerts
+  (decision 0100).
 - Where anyone may sign up, `WEFT_GITHUB_TOKEN` comments on the pull requests of the operator's own team alone; other
   teams' comments come from their own installation of the GitHub App. Branch names and what a build says are shown in
   the comment as plain text, never as links, images or mentions (decisions 0032 and 0092).

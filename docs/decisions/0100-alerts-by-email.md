@@ -28,11 +28,15 @@ what, and how is it never sent twice, or to someone who did not ask?
   most with nothing in it a mail header could be split on.
   Changed 21 December 2026: that one mail is counted, because the address it goes to has agreed to nothing and the
   caller only typed it. A team has it mailed at most every ten minutes and four times a day, has twenty addresses
-  mailed a day in all, and an address is mailed sixteen a day whoever asks (`weft_domain::ConfirmationsSent`). The
-  counts are a table of their own (`alert_confirmations`), so removing the address forgets none, taken under a lock
-  per team and per address, so calls side by side count each other. A mail the relay could not be handed is not
-  counted. The refusal says how long to wait and never that another team named the address. `mail-sent-uncounted`
-  holds every other mail to saying what counts it.
+  mailed a day in all, and an address is mailed sixteen a day whoever asks, past each team's first of the day
+  (`weft_domain::ConfirmationsSent`). That first goes out whatever other teams have sent there (22 December 2026):
+  held to the count they share, a few teams could have kept the address's own from ever confirming it, a day at a
+  time. What is left is that every team there is may have one mail a day sent to an address; what bounds that is how
+  many teams a person may make (0088). The counts are a table of their own (`alert_confirmations`), so removing the
+  address forgets none, taken under a lock per team and per address, so calls side by side count each other. A mail
+  the relay could not be handed is not counted; one it turned away is. The refusal says how long to wait, that the
+  address was mailed lately only to a team that had it mailed, and never that another team named it.
+  `mail-sent-uncounted` holds every other mail to saying what counts it.
 - **From an outbox written with the entry.** The entry that tells the team and its alert are written in one
   transaction, so an alert exists exactly when the team was told in the log, once, whichever control plane told it.
   Every control plane looks for alerts to send every half minute, each claimed under a ten-minute lease with a

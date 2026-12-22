@@ -119,6 +119,7 @@ fn an_unsent_confirmation_says_so_and_another_can_be_sent() {
         error.to_string().starts_with("the confirmation mail to ops@example.com was not sent"),
         "{error}"
     );
+    assert!(error.to_string().ends_with("again in 10 minutes to send another"), "it counts: {error}");
     world.clock.advance(Duration::from_secs(600));
     assert_eq!(block_on(world.alerts().add(&team(), "ops@example.com")).unwrap(), Named::Mailed);
 }
@@ -134,6 +135,22 @@ fn an_address_named_ten_times_in_a_row_is_mailed_once() {
     assert_eq!(world.mailer.sent().len(), 1);
     let error = block_on(world.alerts().add(&team(), "victim@example.com")).unwrap_err();
     assert!(error.to_string().ends_with("name it again in 10 minutes"), "{error}");
+}
+
+/// The address was not "mailed lately", and saying so would tell of another team's asking what nobody did.
+#[test]
+fn a_team_out_of_confirmations_is_told_so_and_not_that_the_address_was_mailed() {
+    let world = World::new();
+    for n in 0..20 {
+        let stranger = format!("stranger{n}@example.com");
+        block_on(world.alerts().add(&team(), &stranger)).unwrap();
+        block_on(world.alerts().remove(&team(), &stranger)).unwrap();
+    }
+    let error = block_on(world.alerts().add(&team(), "ops@example.com")).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "a team has 20 confirmation mails sent a day at most, and yours has: name ops@example.com in 24 hours"
+    );
 }
 
 /// A relay that is down, or turns away one address.
@@ -174,7 +191,11 @@ impl World {
 fn a_confirmation_that_never_left_is_not_waited_for() {
     let world = World::new();
     let down = Relay { mailer: &world.mailer, down: true, refuses: "" };
-    block_on(world.alerts_through(&down).add(&team(), "ops@example.com")).unwrap_err();
+    let error = block_on(world.alerts_through(&down).add(&team(), "ops@example.com")).unwrap_err();
+    assert!(
+        error.to_string().ends_with("`weft alerts add ops@example.com` again now to send another"),
+        "{error}"
+    );
     assert_eq!(block_on(world.alerts().add(&team(), "ops@example.com")).unwrap(), Named::Mailed);
 }
 

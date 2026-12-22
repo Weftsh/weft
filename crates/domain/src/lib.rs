@@ -171,7 +171,9 @@ pub use agent_token::{
     AgentScope, DEFAULT_DAYS, MOST_DAYS, Needs, Reach, Refused, TokenError, allows, check_token_name,
     expires_at,
 };
-pub use alert_confirmations::{CONFIRMATIONS_KEPT, ConfirmationsSent};
+pub use alert_confirmations::{
+    CONFIRMATION_COOLDOWN, CONFIRMATIONS_BY_TEAM, CONFIRMATIONS_KEPT, ConfirmationWait, ConfirmationsSent,
+};
 pub use alert_fatigue::{
     ACME_TLS_GRACE, ALERT_BURST_WINDOW, ALERT_FLAP_COOLDOWN, ALERTS_PER_BURST, DEFAULT_DOWNTIME_ALERT_DELAY,
     DEPLOY_ALERT_GRACE, MAX_DOWNTIME_ALERT_DELAY, MIN_DOWNTIME_ALERT_DELAY, OFFLINE_ALERT_AFTER,

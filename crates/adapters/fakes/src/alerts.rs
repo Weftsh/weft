@@ -49,8 +49,8 @@ impl AlertStore for MemoryActivity {
         if named.is_none() && theirs.count() >= MOST_ALERT_ADDRESSES {
             return Ok(AddedAddress::TooMany);
         }
-        if let Some(next) = sent(&log.confirmations, team, address, at).too_soon(at) {
-            return Ok(AddedAddress::TooSoon(next));
+        if let Some(wait) = sent(&log.confirmations, team, address, at).too_soon(at) {
+            return Ok(AddedAddress::TooSoon(wait));
         }
         log.confirmations.push((team.clone(), address.clone(), at));
         if let Some(named) =

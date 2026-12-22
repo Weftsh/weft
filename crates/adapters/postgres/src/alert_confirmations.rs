@@ -3,7 +3,7 @@
 //! so of two teams naming one address at once each counts the other's.
 
 use sqlx::{Postgres, Transaction};
-use weft_domain::{CONFIRMATIONS_KEPT, ConfirmationsSent, EmailAddress, TeamId, Timestamp};
+use weft_domain::{CONFIRMATIONS_KEPT, ConfirmationWait, ConfirmationsSent, EmailAddress, TeamId, Timestamp};
 use weft_ports::AlertStoreError;
 
 use super::unavailable;
@@ -15,7 +15,7 @@ pub(super) async fn count(
     team: &TeamId,
     address: &EmailAddress,
     now: Timestamp,
-) -> Result<Option<Timestamp>, AlertStoreError> {
+) -> Result<Option<ConfirmationWait>, AlertStoreError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('alert_confirmations:' || $1, 0))")
         .bind(address.as_str())
         .execute(&mut **tx)
@@ -44,8 +44,8 @@ pub(super) async fn count(
             sent.to_one.push(at);
         }
     }
-    if let Some(next) = sent.too_soon(now) {
-        return Ok(Some(next));
+    if let Some(wait) = sent.too_soon(now) {
+        return Ok(Some(wait));
     }
     sqlx::query("DELETE FROM alert_confirmations WHERE at <= $1")
         .bind(since)
