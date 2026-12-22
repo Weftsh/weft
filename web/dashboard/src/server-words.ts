@@ -1,7 +1,16 @@
 // What a server's row says of it, apart from the page so a test can hold it: how much of its memory its apps set
 // aside, and whether another app still fits, which is the first thing to look at when a deploy waits for a server.
 
-import type { Domain, KeyRevoked, KeyRotated, Move, Server, ServerDrained, ServerUndrained } from "@weft/sdk";
+import type {
+  BucketKeyHeld,
+  Domain,
+  KeyRevoked,
+  KeyRotated,
+  Move,
+  Server,
+  ServerDrained,
+  ServerUndrained,
+} from "@weft/sdk";
 
 import { fits } from "./app-words.ts";
 import { iso } from "./when.ts";
@@ -58,15 +67,17 @@ export function removed(done: {
   readonly taken_off: boolean;
   readonly left?: string | undefined;
   readonly repoint?: readonly Domain[] | undefined;
+  readonly bucket_key?: BucketKeyHeld | undefined;
 }): string {
+  const held = heldKey(done.bucket_key);
   const said =
     done.left && done.taken_off
-      ? `Removed ${done.id} and took Weft off it. ${done.left}`
+      ? `Removed ${done.id} and took Weft off it.${held} ${done.left}`
       : done.left
-        ? `Removed ${done.id}: its agent is answered no more. ${done.left}.`
+        ? `Removed ${done.id}: its agent is answered no more. ${done.left}.${held}`
         : done.taken_off
-          ? `Removed ${done.id} and took Weft off it.`
-          : `Removed ${done.id}.`;
+          ? `Removed ${done.id} and took Weft off it.${held}`
+          : `Removed ${done.id}.${held}`;
   return withRepoint(said, done.id, done.repoint);
 }
 
@@ -75,8 +86,15 @@ export function destroyed(done: {
   readonly id: string;
   readonly provider: string;
   readonly repoint?: readonly Domain[] | undefined;
+  readonly bucket_key?: BucketKeyHeld | undefined;
 }): string {
-  return withRepoint(`Destroyed ${done.id} in ${done.provider}.`, done.id, done.repoint);
+  const said = `Destroyed ${done.id} in ${done.provider}.${heldKey(done.bucket_key)}`;
+  return withRepoint(said, done.id, done.repoint);
+}
+
+/** What to do about the bucket's key a server that left was handed (decision 0063), when it was. */
+function heldKey(held: BucketKeyHeld | undefined): string {
+  return held ? ` ${held.advice}.` : "";
 }
 
 /** `said`, then each custom domain that still pointed at server `id`, which forwarded it to production until now

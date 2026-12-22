@@ -134,6 +134,24 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   that tried something near it, and now name one that tries the attack itself: a preview's build given a variable
   production alone has, a cloud account's token copied to another team, and a preview's cookies and bypass token
   reaching the app are the three nothing had tried.
+### Your own bucket
+
+- A server runs, or builds from, only what the control plane sealed. What servers keep in your bucket to be used again (a
+  deploy's build, the cache the next build starts from, an app's image and page caches) now carries the control plane's
+  signature, which it gives only to a server that runs or built that app. Anything else there is left alone: the deploy
+  is built from its commit, or a build starts with an empty cache, and the deployment's log says why. The builds of live
+  apps are sent again once, sealed, and each project's next build starts from nothing once. A live app that wrote files of
+  its own into its build is the exception: that is no longer the build that was deployed, so it is not sent again, and
+  another server builds the app from its commit until its next deploy (decision 0227).
+- Of a Next.js app's `.next/server`, only the pages it rendered go to the bucket and come back, never its code.
+- An app started on another server finds every page and image it had cached. They come back several at a time, and two
+  that both had to make the same folder lost one of them, to be rendered again.
+- A server's agent removes, as it starts, the archives an agent stopped mid-way left behind, up to 5 GB each, which
+  nothing removed before; and it reads nothing in your bucket past the most it may be, 5 GB for a build or a build cache.
+  One that packs to more is not sent, and the log says so.
+- `weft servers remove` and `weft servers destroy` (the dashboard and MCP too) name the bucket's key the server was handed,
+  and what to do if you no longer trust the server: that key works until you replace it. A new row in
+  [a secret has leaked](docs/self-hosting.md#a-secret-has-leaked) lists everything such a server may hold.
 
 ### Marketing site
 

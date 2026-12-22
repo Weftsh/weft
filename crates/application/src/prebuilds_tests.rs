@@ -245,3 +245,6 @@ fn the_apps_server_never_builds_a_revision_whose_prebuild_failed_even_before_the
     assert_eq!(found.status, RevisionStatus::Failed);
     assert_eq!(found.failure.as_deref(), Some("built on srv_build: no package.json"));
 }
+
+#[path = "sealing_tests.rs"]
+mod sealing;

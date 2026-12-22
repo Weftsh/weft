@@ -268,3 +268,30 @@ fn never_hands_a_run_whose_server_went_quiet_to_another() {
     assert!(job.expire(at(31)));
     assert!(matches!(job.state, JobState::Failed { .. }));
 }
+
+#[test]
+fn a_job_is_its_servers_while_it_holds_it_and_for_a_day_once_it_succeeded() {
+    let id = JobId::parse("run_1").unwrap();
+    let kind = JobKind::Run {
+        run: id.clone(),
+        project: crate::ProjectId::parse("prj_1").unwrap(),
+        revision: crate::RevisionId::parse("rev_1").unwrap(),
+        environment: crate::EnvTarget::Preview,
+        command: crate::RunCommand::parse("node migrate.js").unwrap(),
+        server: server("s1"),
+    };
+    let mut job = Job { id, kind, lease: Lease::new(2, 10), created_at: at(0) };
+    assert!(!job.is_by(&server("s1"), at(0)), "handed to nobody yet");
+    job.lease.claim(&server("s1"), at(0), LEASE).unwrap();
+    assert!(job.is_by(&server("s1"), at(29)));
+    assert!(!job.is_by(&server("s2"), at(29)));
+    assert!(!job.is_by(&server("s1"), at(30)), "its lease ran out");
+    job.lease.claim(&server("s2"), at(31), LEASE).unwrap();
+    let mut failed = job.clone();
+    failed.lease.finish(&server("s2"), at(40), Err("no".into())).unwrap();
+    assert!(!failed.is_by(&server("s2"), at(41)));
+    job.lease.finish(&server("s2"), at(40), Ok(())).unwrap();
+    assert!(job.is_by(&server("s2"), at(100)));
+    assert!(!job.is_by(&server("s1"), at(100)), "it lost the job before it was done");
+    assert!(!job.is_by(&server("s2"), at(24 * 60 * 60)));
+}

@@ -7,8 +7,10 @@ use crate::answers::{ANSWERS, Schemas};
 /// Fields an answer has that read like a secret and are none Weft keeps, each with why.
 const NO_SECRET: &[(&str, &str)] = &[
     ("AppKeyRotated.key", "what is known of the key, never the key"),
+    ("BucketKeyHeld.access_key_id", "the key's id, which opens nothing without its secret"),
     ("BypassCreated.token", "made by the request itself, and kept as its digest alone"),
     ("BypassList.tokens", "each token's id and scope, never the token"),
+    ("CloudServerDestroyed.bucket_key", "which key the server was handed, by its id"),
     ("DomainRecord.value", "what a DNS record says to everyone"),
     ("HygieneView.ssh_password_auth", "whether the server's SSH takes passwords, never one"),
     ("KeyRotated.add_key", "the command that puts the public half on a server"),
@@ -18,6 +20,7 @@ const NO_SECRET: &[(&str, &str)] = &[
     ("SecretKeyView.values", "how many values are sealed under it"),
     ("ServerConnected.add_key", "the command that puts the public half on a server"),
     ("ServerConnected.public_key", "public"),
+    ("ServerRemoved.bucket_key", "which key the server was handed, by its id"),
     ("ServerView.add_key", "the command that puts the public half on a server"),
     ("ServerView.ssh_key", "the public half"),
     ("StorageView.access_key_id", "the key's id, which opens nothing without its secret"),

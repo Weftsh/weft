@@ -164,6 +164,9 @@ pub struct CloudServerDestroyed {
     /// Custom domains that still reached a production by this server's address, as `ServerRemoved` says.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repoint: Vec<crate::DomainView>,
+    /// The key to the team's bucket it was handed, as `ServerRemoved` says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_key: Option<crate::BucketKeyHeld>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

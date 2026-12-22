@@ -368,6 +368,8 @@ mod answers;
 
 #[path = "client_challenges.rs"]
 mod challenges;
+#[path = "client_seals.rs"]
+mod seals;
 
 #[path = "client_dated.rs"]
 mod dated;

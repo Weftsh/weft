@@ -120,6 +120,7 @@ pub(super) async fn remove<S: Stores>(
         Err(other) => return Err(other.into()),
     }
     let repoint = super::drain::forwarded_by(&state, &team, &id).await?;
+    let bucket_key = super::storage::held_by(&state, &team, &id).await?;
     let by = caller.named();
     let ssh = state.ssh(&team, &id, &by, "removing the server");
     let taken_off = state.removal(&ssh).remove(&team, &id, state.clock.now()).await?;
@@ -135,7 +136,7 @@ pub(super) async fn remove<S: Stores>(
              and apps and remove what they kept"
         )),
     };
-    Ok(Json(ServerRemoved { id, taken_off: done, left, repoint }))
+    Ok(Json(ServerRemoved { id, taken_off: done, left, repoint, bucket_key }))
 }
 
 /// Sets what a server takes, and shows it as `weft servers list` would.

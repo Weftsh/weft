@@ -1,12 +1,14 @@
 use std::path::Path;
 
-use weft_adapter_fakes::MemoryStore;
 use weft_domain::{BucketArea, CommitNote, ConfigKind, DeploySpec, ObjectKey};
 use weft_ports::{ObjectStore, StoreOperation};
 use weft_testkit::{TempDir, block_on};
 
-use super::{Keeping, again, keep, note};
+use super::{Keeping, again, note, seal_anew};
 use crate::archive::Made;
+use crate::sealed::TeamBucket;
+use crate::sealed::tests::Sealing;
+use crate::shelf;
 
 /// `prj_1`'s `rev_1`, built in `data` as a build job leaves it.
 fn built(data: &Path) {
@@ -18,30 +20,34 @@ fn built(data: &Path) {
 }
 
 /// What the build in `bucket` says it was made from, unpacked into `dir`.
-fn made_in_bucket(bucket: &MemoryStore, dir: &Path) -> Made {
-    let key = ObjectKey::new(BucketArea::Images, "prj_1/rev_1.tar.gz").unwrap();
-    let bytes = block_on(ObjectStore::get(bucket, &key)).unwrap().unwrap();
-    let archive = dir.join("taken.tar.gz");
-    std::fs::write(&archive, bytes).unwrap();
-    crate::archive::unpack(&archive, &dir.join("taken")).unwrap().made()
+fn made_in_bucket(bucket: &Sealing, dir: &Path) -> Made {
+    shelf::take(bucket, "prj_1", "rev_1", &dir.join("taken")).unwrap().unwrap().made()
 }
 
-fn in_bucket(bucket: &MemoryStore) -> bool {
-    let key = ObjectKey::new(BucketArea::Images, "prj_1/rev_1.tar.gz").unwrap();
-    block_on(ObjectStore::get(bucket, &key)).unwrap().is_some()
+fn key() -> ObjectKey {
+    ObjectKey::new(BucketArea::Images, "prj_1/rev_1.tar.gz").unwrap()
+}
+
+fn in_bucket(bucket: &Sealing) -> bool {
+    block_on(ObjectStore::get(&*bucket.store, &key())).unwrap().is_some()
+}
+
+/// Keeps `prj_1`'s `rev_1`, which no job is named for.
+fn keep(bucket: Result<&TeamBucket, String>, data: &Path, made: &Made) -> Result<(), String> {
+    super::keep(bucket, data, ("prj_1", "rev_1"), made, None)
 }
 
 #[test]
 fn a_build_the_bucket_refused_reaches_it_once_the_bucket_takes_it_even_after_a_restart() {
-    let (data, bucket) = (TempDir::new("keeping-refused"), MemoryStore::default());
+    let (data, bucket) = (TempDir::new("keeping-refused"), Sealing::default());
     built(data.path());
-    bucket.deny(StoreOperation::Put);
+    bucket.store.deny(StoreOperation::Put);
     let made = Made { commit: Some("abc123".to_owned()), note: Some(CommitNote::new("Fix the cart", "Ada")) };
-    let refused = keep(Ok(&bucket), data.path(), "prj_1", "rev_1", &made).unwrap_err();
+    let refused = keep(Ok(&bucket), data.path(), &made).unwrap_err();
     assert!(refused.contains("sent again each minute"), "{refused}");
     assert!(note(data.path(), "prj_1", "rev_1").is_file(), "noted on disk, so a restart keeps it");
     assert!(again(&bucket, data.path()).is_empty(), "the bucket still refuses");
-    bucket.allow(StoreOperation::Put);
+    bucket.store.allow(StoreOperation::Put);
     assert_eq!(again(&bucket, data.path()), [("prj_1".to_owned(), "rev_1".to_owned())]);
     assert!(in_bucket(&bucket));
     assert_eq!(made_in_bucket(&bucket, data.path()), made, "what it was made from, kept while it waited");
@@ -51,21 +57,21 @@ fn a_build_the_bucket_refused_reaches_it_once_the_bucket_takes_it_even_after_a_r
 
 #[test]
 fn a_build_the_bucket_takes_at_once_is_never_noted() {
-    let (data, bucket) = (TempDir::new("keeping-taken"), MemoryStore::default());
+    let (data, bucket) = (TempDir::new("keeping-taken"), Sealing::default());
     built(data.path());
-    keep(Ok(&bucket), data.path(), "prj_1", "rev_1", &Made::default()).unwrap();
+    keep(Ok(&bucket), data.path(), &Made::default()).unwrap();
     assert!(in_bucket(&bucket));
     assert!(!data.path().join("keeping").exists());
 }
 
 #[test]
 fn a_waiting_build_no_longer_on_the_server_is_forgotten() {
-    let (data, bucket) = (TempDir::new("keeping-gone"), MemoryStore::default());
+    let (data, bucket) = (TempDir::new("keeping-gone"), Sealing::default());
     built(data.path());
-    bucket.deny(StoreOperation::Put);
-    keep(Ok(&bucket), data.path(), "prj_1", "rev_1", &Made::default()).unwrap_err();
+    bucket.store.deny(StoreOperation::Put);
+    keep(Ok(&bucket), data.path(), &Made::default()).unwrap_err();
     std::fs::remove_dir_all(data.path().join("builds/prj_1/rev_1")).unwrap();
-    bucket.allow(StoreOperation::Put);
+    bucket.store.allow(StoreOperation::Put);
     assert!(again(&bucket, data.path()).is_empty());
     assert!(!in_bucket(&bucket));
     assert!(!note(data.path(), "prj_1", "rev_1").exists());
@@ -73,15 +79,10 @@ fn a_waiting_build_no_longer_on_the_server_is_forgotten() {
 
 #[test]
 fn a_build_made_while_the_control_plane_could_not_name_the_bucket_waits_for_it() {
-    let (data, bucket) = (TempDir::new("keeping-unnamed"), MemoryStore::default());
+    let (data, bucket) = (TempDir::new("keeping-unnamed"), Sealing::default());
     built(data.path());
-    let refused = keep(
-        Err("the control plane could not say which".to_owned()),
-        data.path(),
-        "prj_1",
-        "rev_1",
-        &Made::default(),
-    );
+    let unnamed = Err("the control plane could not say which".to_owned());
+    let refused = keep(unnamed, data.path(), &Made::default());
     assert!(refused.unwrap_err().starts_with("the control plane could not say which"));
     assert_eq!(again(&bucket, data.path()), [("prj_1".to_owned(), "rev_1".to_owned())]);
     assert!(in_bucket(&bucket));
@@ -89,28 +90,87 @@ fn a_build_made_while_the_control_plane_could_not_name_the_bucket_waits_for_it()
 
 #[test]
 fn nothing_is_packed_again_while_the_bucket_cannot_be_asked() {
-    let (data, bucket) = (TempDir::new("keeping-away"), MemoryStore::default());
+    let (data, bucket) = (TempDir::new("keeping-away"), Sealing::default());
     built(data.path());
-    bucket.deny(StoreOperation::Put);
-    keep(Ok(&bucket), data.path(), "prj_1", "rev_1", &Made::default()).unwrap_err();
-    bucket.deny(StoreOperation::List);
-    bucket.allow(StoreOperation::Put);
+    bucket.store.deny(StoreOperation::Put);
+    keep(Ok(&bucket), data.path(), &Made::default()).unwrap_err();
+    bucket.store.deny(StoreOperation::List);
+    bucket.store.allow(StoreOperation::Put);
     assert!(again(&bucket, data.path()).is_empty());
     assert!(!in_bucket(&bucket), "not sent while the bucket cannot say what it holds");
     assert!(note(data.path(), "prj_1", "rev_1").is_file());
 }
 
+/// What is at a build's key says nothing of what it is: any server of the team can put something there, and an unsealed
+/// one left there would keep this one from ever being taken.
 #[test]
-fn a_waiting_build_the_bucket_already_holds_is_not_sent_again() {
-    let (data, bucket) = (TempDir::new("keeping-there"), MemoryStore::default());
+fn a_waiting_build_is_sent_over_whatever_the_bucket_already_holds_there() {
+    let (data, bucket) = (TempDir::new("keeping-there"), Sealing::default());
     built(data.path());
-    bucket.deny(StoreOperation::Put);
-    keep(Ok(&bucket), data.path(), "prj_1", "rev_1", &Made::default()).unwrap_err();
-    bucket.allow(StoreOperation::Put);
-    let key = ObjectKey::new(BucketArea::Images, "prj_1/rev_1.tar.gz").unwrap();
-    block_on(ObjectStore::put(&bucket, &key, b"kept by another server".to_vec())).unwrap();
-    assert!(again(&bucket, data.path()).is_empty());
-    assert_eq!(block_on(ObjectStore::get(&bucket, &key)).unwrap().unwrap(), b"kept by another server");
+    bucket.store.deny(StoreOperation::Put);
+    keep(Ok(&bucket), data.path(), &Made::default()).unwrap_err();
+    bucket.store.allow(StoreOperation::Put);
+    block_on(ObjectStore::put(&*bucket.store, &key(), b"put there by another server".to_vec())).unwrap();
+    assert_eq!(again(&bucket, data.path()).len(), 1);
+    assert_eq!(made_in_bucket(&bucket, data.path()), Made::default());
+    assert!(!note(data.path(), "prj_1", "rev_1").exists());
+}
+
+#[test]
+fn a_build_that_is_not_this_servers_to_keep_is_not_sent_and_not_tried_again() {
+    let (data, bucket) = (TempDir::new("keeping-not-its"), Sealing::refusing());
+    built(data.path());
+    let refused = keep(Ok(&bucket), data.path(), &Made::default()).unwrap_err();
+    assert_eq!(refused, "it is not this server's to keep");
+    assert!(!in_bucket(&bucket) && !note(data.path(), "prj_1", "rev_1").exists());
+}
+
+/// A live build with no sealed copy is sent again, each minute until it is: one no server could take back never is.
+#[test]
+fn a_live_build_too_large_to_take_back_is_packed_once_and_not_each_minute() {
+    let (data, bucket) = (TempDir::new("keeping-large"), Sealing::taking_at_most(16));
+    built(data.path());
+    let anew = |bucket: &TeamBucket| seal_anew(bucket, data.path(), "prj_1", "rev_1");
+    let refused = keep(Ok(&bucket), data.path(), &Made::default()).unwrap_err();
+    assert!(refused.contains("more than the 16 kept of one"), "{refused}");
+    assert!(!in_bucket(&bucket) && !note(data.path(), "prj_1", "rev_1").exists());
+    assert!(!anew(&bucket), "it would be refused again");
+    assert!(anew(&Sealing::default()), "asked once more when the control plane's key changes");
+}
+
+/// Kept by an agent from before the control plane sealed builds, or under a key it signs with no more.
+#[test]
+fn a_live_build_kept_before_it_could_be_sealed_is_sent_again_once_so_another_server_takes_it() {
+    let (data, bucket) = (TempDir::new("keeping-before"), Sealing::default());
+    built(data.path());
+    let told = [("VERCEL_GIT_COMMIT_SHA", "abc123"), ("VERCEL_GIT_COMMIT_MESSAGE", "Fix the cart")];
+    let told = told.map(|(name, value)| (name.to_owned(), value.to_owned()));
+    crate::vercel_vars::keep(data.path(), "prj_1", "rev_1", &told).unwrap();
+    block_on(ObjectStore::put(&*bucket.store, &key(), b"from an older agent".to_vec())).unwrap();
+    let anew = |bucket: &TeamBucket| seal_anew(bucket, data.path(), "prj_1", "rev_1");
+    assert!(anew(&bucket));
+    assert!(!anew(&bucket), "it waits already");
+    assert_eq!(again(&bucket, data.path()).len(), 1);
+    let made = Made { commit: Some("abc123".to_owned()), note: Some(CommitNote::new("Fix the cart", "")) };
+    assert_eq!(made_in_bucket(&bucket, data.path()), made);
+    assert!(!anew(&bucket), "sealed, it is sent no more");
+    // The control plane's secret key is changed: it seals under a new one now.
+    let changed = Sealing::default();
+    assert!(anew(&changed));
+    // From a control plane that seals nothing, nothing is gained by sending it.
+    assert!(!anew(&Sealing::older()));
+}
+
+#[test]
+fn a_build_its_app_wrote_into_is_not_sent_as_the_build_that_was_deployed() {
+    let (data, bucket) = (TempDir::new("keeping-wrote"), Sealing::default());
+    built(data.path());
+    let builds = data.path().join("builds/prj_1");
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3_600);
+    let at = |path: &str| std::fs::File::options().write(true).open(builds.join(path)).unwrap();
+    at("rev_1.deploy.json").set_modified(hour_ago).unwrap();
+    std::fs::write(builds.join("rev_1/orders.sqlite"), b"what customers ordered").unwrap();
+    assert!(!seal_anew(&bucket, data.path(), "prj_1", "rev_1"));
     assert!(!note(data.path(), "prj_1", "rev_1").exists());
 }
 

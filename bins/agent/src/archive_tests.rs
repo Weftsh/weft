@@ -1,9 +1,13 @@
 use std::os::unix::fs::{PermissionsExt, symlink};
 
+use weft_contracts::seals::{Seal, TRAILER};
+use weft_domain::kept::KeptObject;
 use weft_domain::{ConfigKind, DeploySpec};
-use weft_testkit::TempDir;
+use weft_ports::ObjectStore;
+use weft_testkit::{TempDir, block_on};
 
 use super::*;
+use crate::sealed::tests::Sealing;
 
 fn built() -> Built {
     Built {
@@ -120,6 +124,39 @@ fn an_archive_with_no_manifest_or_a_linked_one_is_not_a_build() {
     }
 }
 
+/// An agent of the release before looks for no seal, and unpacks what the bucket holds as it is there, its seal still at
+/// the end: with these functions as they are, which are that release's own (v0.1.9), for a build and for a cache.
+#[test]
+fn a_sealed_archive_unpacks_with_its_seal_still_on_as_the_release_before_unpacks_it() {
+    let (dir, bucket) = (TempDir::new("archive-sealed"), Sealing::default());
+    let as_it_is_there = |object: &KeptObject| {
+        let bytes = block_on(ObjectStore::get(&*bucket.store, &object.key())).unwrap().unwrap();
+        let fetched = dir.path().join("fetched.tar.gz");
+        std::fs::write(&fetched, &bytes).unwrap();
+        assert!(Seal::read(&bytes[bytes.len() - TRAILER..]).is_some(), "its seal is still on");
+        fetched
+    };
+    let (workdir, packed) = (dir.path().join("rev_1"), dir.path().join("packed.tar.gz"));
+    checkout(&workdir);
+    pack(&workdir, &built(), &packed).unwrap();
+    let build = crate::shelf::build_of("prj_1", "rev_1").unwrap();
+    bucket.keep_file(&build, &packed, Some("job_1")).unwrap();
+    let elsewhere = dir.path().join("elsewhere");
+    assert_eq!(unpack(&as_it_is_there(&build), &elsewhere).unwrap(), built());
+    assert_eq!(std::fs::read_to_string(elsewhere.join("index.html")).unwrap(), "<h1>v1</h1>");
+    assert_eq!(std::fs::read_to_string(elsewhere.join("node_modules/left-pad/index.js")).unwrap(), "pad");
+
+    pack_folder(&workdir, &packed).unwrap();
+    let cache = KeptObject::BuildCache {
+        project: weft_domain::ProjectId::parse("prj_1").unwrap(),
+        kind: weft_domain::build_cache::CacheKind::Production,
+    };
+    bucket.keep_file(&cache, &packed, Some("job_1")).unwrap();
+    let folder = dir.path().join("cache");
+    unpack_folder(&as_it_is_there(&cache), &folder).unwrap();
+    assert_eq!(std::fs::read_to_string(folder.join("node_modules/left-pad/index.js")).unwrap(), "pad");
+}
+
 /// A build cache (decision 0079): packed with nothing to say what was built, and unpacked in place of a folder.
 #[test]
 fn packs_and_unpacks_a_folder_with_its_links_and_modes() {
@@ -195,4 +232,46 @@ fn a_cache_with_a_read_only_folder_is_replaced_whole() {
     assert_eq!(std::fs::read_to_string(into.join("app/package.json")).unwrap(), "{}");
     assert_eq!(names_in(dir.path()), ["cache", "folder.tar.gz"], "nothing left beside it");
     weft_folders::remove(&into).unwrap();
+}
+
+#[test]
+fn a_build_whose_configuration_could_not_be_read_back_is_not_packed() {
+    let length = serde_json::to_vec(&built()).unwrap().len() as u64;
+    assert!(manifest_of(&built(), length).is_ok());
+    let refused = manifest_of(&built(), length - 1).unwrap_err();
+    assert_eq!(
+        refused.kind(),
+        std::io::ErrorKind::InvalidData,
+        "never kept, rather than sent again each minute"
+    );
+}
+
+/// Killed mid-way, an agent leaves archives half fetched, packed or unpacked. The next one starts without them, and with
+/// every build and cache they were beside.
+#[test]
+fn an_agent_starts_without_what_the_last_one_left_unfinished() {
+    let data = TempDir::new("archive-unfinished");
+    let (builds, cache) = (data.path().join("builds/prj_1"), data.path().join("cache/prj_1"));
+    for folder in [builds.join("rev_1"), builds.join(".rev_2.unpacking/build/shut"), cache.join("production")]
+    {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let shut = builds.join(".rev_2.unpacking/build/shut");
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let left = [
+        builds.join(".rev_2.tar.gz"),
+        builds.join("..rev_2.tar.gz.part"),
+        builds.join(".rev_1.keeping.tar.gz"),
+    ];
+    let caches = [cache.join(".production.rev_1.tar.gz"), cache.join(".production.fetched.tar.gz")];
+    for file in
+        left.iter().chain(&caches).chain(&[builds.join("rev_1.deploy.json"), builds.join("rev_1/.env")])
+    {
+        std::fs::write(file, "x").unwrap();
+    }
+    clear_unfinished(data.path());
+    assert_eq!(names_in(&builds), ["rev_1", "rev_1.deploy.json"]);
+    assert_eq!(names_in(&builds.join("rev_1")), [".env"], "what a build holds is its own");
+    assert_eq!(names_in(&cache), ["production"]);
+    clear_unfinished(&data.path().join("none-yet"));
 }

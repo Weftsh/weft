@@ -38,6 +38,15 @@ pub enum StoreError {
     Unavailable { operation: StoreOperation, detail: String },
 }
 
+impl StoreError {
+    /// Whether a `get_at_most` of `most` bytes was refused for an object larger than that: the store answered, and what
+    /// it holds there is not what whoever asked may hold.
+    pub fn is_too_long(&self, most: u64) -> bool {
+        let too_long = crate::Unread::TooLong(most).to_string();
+        matches!(self, Self::Unavailable { operation: StoreOperation::Get, detail } if *detail == too_long)
+    }
+}
+
 /// The most an object read whole into memory may be: twice the largest an agent keeps to read back so (a page or an
 /// image an app cached, 32 MB). Anything larger moves by `put_file` and `get_file`.
 pub const MOST_HELD: u64 = 64 * 1024 * 1024;

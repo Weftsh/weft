@@ -116,6 +116,18 @@ test("removing or destroying a server says each custom domain that still pointed
   );
 });
 
+test("removing or destroying a server says what to do about the bucket's key it was handed, before a line to copy", () => {
+  const bucket_key = { bucket: "acme-weft", access_key_id: "AKIAACME", advice: "srv_a could read the key AKIAACME" };
+  assert.equal(
+    removed({ id: "srv_a", taken_off: true, left: "remove this line:\n  ssh-ed25519 AAAA", bucket_key }),
+    "Removed srv_a and took Weft off it. srv_a could read the key AKIAACME. remove this line:\n  ssh-ed25519 AAAA",
+  );
+  assert.equal(
+    destroyed({ id: "srv_a", provider: "hetzner", bucket_key }),
+    "Destroyed srv_a in hetzner. srv_a could read the key AKIAACME.",
+  );
+});
+
 const LINE = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldKey weft@srv_a";
 const LEFT = `Weft could not take the key off srv_a (no route to host): remove this line from ~/.ssh/authorized_keys there:\n  ${LINE}`;
 
