@@ -5,10 +5,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
-### Dashboard
+### Releases
 
-- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
-  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
+- A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
+  finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
+  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI attaches afterward
+  with the same `SHA256SUMS` re-signed and every Linux digest unchanged; Intel Mac CLI builds are not shipped.
 
 ### Marketplace
 
@@ -23,6 +25,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
+  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
 - An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
   choosing the code that runs, spending money, removing something and changing production. It still deploys
   previews and sets variables (decision 0042).
