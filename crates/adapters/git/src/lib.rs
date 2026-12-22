@@ -121,9 +121,10 @@ impl GitSource {
         git.args(args)
             // Never wait for a password prompt: a private repository without credentials fails at once.
             .env("GIT_TERMINAL_PROMPT", "0")
-            // Nor on a transfer that has all but stopped: under ten bytes a second for five minutes. A host still putting
-            // a large repository together says little meanwhile, and is waited for.
-            .envs([("GIT_HTTP_LOW_SPEED_LIMIT", "10"), ("GIT_HTTP_LOW_SPEED_TIME", "300")])
+            // Nor on a transfer that has stopped: nothing for five minutes. A host still putting a large repository
+            // together sends git's keepalive meanwhile, five bytes every five seconds, and is waited for: the limit is
+            // the one byte a second that comes to, and no more.
+            .envs([("GIT_HTTP_LOW_SPEED_LIMIT", "1"), ("GIT_HTTP_LOW_SPEED_TIME", "300")])
             .envs(env.iter().map(|(k, v)| (k, v)));
         let output = output_at_most(&mut git, self.within, MOST_PRINTED).map_err(|e| match e.kind() {
             ErrorKind::TimedOut => SourceError::Failed(e.to_string()),

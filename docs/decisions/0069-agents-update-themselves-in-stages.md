@@ -140,7 +140,9 @@ number, though the one that was halted may have been good.
   different releases for a moment. A control plane knows once its release has been in the store (`Listening.named`), so
   another release found there was named after its own: it then hears claims, answers them and presses the kill switch
   for that one, whatever it names itself. Before, each put its own back in turn, and one that still named the halted
-  release would now have started it again. A control plane started again names its release again.
+  release would now have started it again. A control plane started again names its release again. A control plane from before this
+  rule (0.1.11 and earlier) still puts its own back, and a new one beside it takes that for a release named after its own:
+  where several run, stop the old ones before the first new one starts, or restart the new ones once the old are gone.
 
 `specs/tla/AgentRelease.tla` models control planes naming releases in any order and at once, the kill switch pressed
 between any two steps: `NamedLastWins`, `NamedAgainStartsAfresh` and `HaltStands`, with the rule before and a control plane

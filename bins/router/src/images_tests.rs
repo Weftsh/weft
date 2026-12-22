@@ -54,7 +54,9 @@ fn build(upstream: &str, change: impl FnOnce(&mut Value)) -> TempDir {
         std::fs::write(files.join(name), TINY_PNG).unwrap();
     }
     std::fs::write(files.join("private/members.json"), "[\"ada\"]").unwrap();
-    std::fs::write(files.join("logo.svg"), "<svg/>").unwrap();
+    for svg in ["logo.svg", "private/logo.svg"] {
+        std::fs::write(files.join(svg), "<svg/>").unwrap();
+    }
     let mut spec = json!({
         "source": "Vercel", "build": {"output_directory": "out", "env": {}},
         "services": [], "redirects": [], "rewrites": [], "headers": [],
@@ -124,6 +126,10 @@ async fn an_image_the_middleware_keeps_from_a_visitor_is_kept_from_them_here_too
     let (status, headers, body) = optimised(&dir, "/private/photo.png", &member).await;
     assert_eq!((status, ImageFormat::sniff(&body)), (StatusCode::OK, Some(ImageFormat::Webp)));
     assert_eq!(headers["cache-control"], "private, max-age=60, must-revalidate", "kept by no shared cache");
+    // Nor is one sent as it is, whose answer said nothing of who may keep it.
+    let (status, headers, body) = optimised(&dir, "/private/logo.svg", &member).await;
+    assert_eq!((status, body.as_slice()), (StatusCode::OK, &b"<svg/>"[..]));
+    assert_eq!(headers["cache-control"], "private, no-store");
     // After a member's was made and kept, as before: nobody else is given it.
     for url in
         ["/private/photo.png", "/%2570rivate/photo.png", "//private/photo.png", "/x/../private/photo.png"]
@@ -171,6 +177,7 @@ async fn serves_images_and_nothing_else_of_a_build() {
     let (status, headers, body) = optimised(&dir, "/logo.svg", &[TAKES_WEBP]).await;
     assert_eq!((status, headers["content-type"].to_str().unwrap()), (StatusCode::OK, "image/svg+xml"));
     assert_eq!(body, b"<svg/>");
+    assert!(!headers.contains_key("cache-control"), "anyone may have it");
 }
 
 /// Counts the images it makes, and the most it was making at once: each waits a moment for more to join it.

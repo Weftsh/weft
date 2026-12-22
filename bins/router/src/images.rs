@@ -100,12 +100,17 @@ async fn own(target: &Target<'_>, compiled: &Compiled, path: &str, head: &Head) 
 }
 
 /// An image Weft makes no smaller, or cannot now, as the deployment has it; nothing else, for nothing but images is
-/// this route's to serve.
-fn as_it_is(kind: Option<HeaderValue>, body: Body) -> Response {
-    match kind.filter(|kind| is_image(kind.as_bytes())) {
-        Some(kind) => ([(header::CONTENT_TYPE, kind)], body).into_response(),
-        None => text(StatusCode::BAD_REQUEST, "url names no image in this deployment."),
+/// this route's to serve. One the middleware let through for its visitor (`judged`) is kept by no cache others share.
+fn as_it_is(kind: Option<HeaderValue>, body: Body, judged: bool) -> Response {
+    let Some(kind) = kind.filter(|kind| is_image(kind.as_bytes())) else {
+        return text(StatusCode::BAD_REQUEST, "url names no image in this deployment.");
+    };
+    let mut response = ([(header::CONTENT_TYPE, kind)], body).into_response();
+    if judged {
+        let mine = HeaderValue::from_static("private, no-store");
+        response.headers_mut().insert(header::CACHE_CONTROL, mine);
     }
+    response
 }
 
 /// The answer when other images take every turn for too long: the deployment's own image as large as it is, which its
@@ -113,7 +118,7 @@ fn as_it_is(kind: Option<HeaderValue>, body: Body) -> Response {
 fn busy(source: Source) -> Response {
     match source {
         Source::Own(own) if own.kind.as_ref().is_some_and(|kind| is_image(kind.as_bytes())) => {
-            as_it_is(own.kind, own.body)
+            as_it_is(own.kind, own.body, own.judged)
         }
         _ => remote_images::in_a_while(),
     }
@@ -173,7 +178,7 @@ pub(crate) async fn answer(
     // Named by what it is, never by how it was asked for: one image has one name however its path is written.
     let (source, name) = match asked.source {
         ImageSource::Local(path) => match own(target, compiled, &path, &head).await {
-            Ok(own) if own.stays() => return as_it_is(own.kind, own.body),
+            Ok(own) if own.stays() => return as_it_is(own.kind, own.body, own.judged),
             Ok(own) => {
                 let name = format!("{}\n{}", own.file.name.display(), own.file.len);
                 (Source::Own(own), name)
@@ -223,7 +228,7 @@ async fn made(state: &RouterState, wanted: Wanted, source: Source) -> Response {
     let (bytes, own) = match (source, original) {
         (Source::Own(own), _) => match page_body::read(None, own.body, LARGEST).await {
             Read::Whole(bytes) => (Some(bytes), Some(own.kind)),
-            Read::Larger(body) => return as_it_is(own.kind, body),
+            Read::Larger(body) => return as_it_is(own.kind, body, own.judged),
             Read::CutOff => (None, None),
         },
         (Source::Remote(_), Some(original)) => (original.read().await, None),
@@ -235,7 +240,7 @@ async fn made(state: &RouterState, wanted: Wanted, source: Source) -> Response {
     let Some(format) = ImageFormat::sniff(&bytes) else {
         return match own {
             // The deployment's own goes out as it is.
-            Some(kind) => as_it_is(kind, Body::from(bytes)),
+            Some(kind) => as_it_is(kind, Body::from(bytes), how.private),
             // Another host's never does: whatever it is would be served from this deployment's own address.
             None => {
                 text(StatusCode::BAD_REQUEST, "Only PNG, JPEG and WebP images are taken from other hosts.")
