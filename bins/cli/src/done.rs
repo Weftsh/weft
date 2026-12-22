@@ -108,6 +108,7 @@ pub(crate) enum Done {
     Billing(crate::billing::BillingDone),
     Referrals(crate::referrals::ReferralsDone),
     Alerts(crate::alerts::AlertsDone),
+    Webhooks(crate::webhooks::WebhooksDone),
     ShareLinks(crate::share_links::ShareLinksDone),
     AppKey(crate::app_key::AppKeyDone),
     GitHubRepos(weft_contracts::GitHubRepositories),

@@ -2,6 +2,7 @@
 //! and, once a control plane has switched, every value under the key before sealed again under the new one, where it
 //! is kept, by a compare-and-set on the bytes read, so a value a person changed meanwhile keeps their change.
 
+use weft_domain::WebhookEndpointId;
 use weft_ports::{KeyId, SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues, Sealer};
 
 use crate::key_ring::{KeyPhase, KeyRing};
@@ -31,6 +32,11 @@ impl Bound {
                 now(crate::storage::secret_context(team, place, access_key))
             }
             SealedAt::Answer { scope, key } => now(crate::idempotency::context(scope, key)),
+            SealedAt::WebhookSecret { team, endpoint } => match WebhookEndpointId::parse(endpoint) {
+                Ok(id) => now(crate::webhooks::secret_context(team, &id)),
+                // A corrupt id was never sealed: bind it where no secret opens.
+                Err(_) => now(format!("team/{team}/webhook/{endpoint}")),
+            },
         }
     }
 }

@@ -68,6 +68,11 @@ on:
 permissions:
   contents: read
 
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -86,19 +91,22 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
       - run: cargo --version
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: heavy-release
           save-if: false
@@ -111,7 +119,7 @@ jobs:
             target/release/weft target/release/weft-load out/
           chmod 0755 out/*
           ls -l out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: heavy-release-bins
           path: out/
@@ -127,28 +135,31 @@ jobs:
       matrix:
         part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       # The toolchain pinned in rust-toolchain.toml and the dependencies, from the caches main's CI saves; this
       # workflow saves nothing.
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest,cargo-mutants@27.1.0
       - name: Part ${{ matrix.part }} of ten
         run: cargo xtask mutants --shard ${{ matrix.part }}/10 --jobs 2 --out "$RUNNER_TEMP/mutants"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: mutants-${{ matrix.part }}
@@ -161,18 +172,21 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: mutants-*
           path: ${{ runner.temp }}/parts
@@ -189,14 +203,17 @@ jobs:
       matrix:
         target: [agent_protocol, config_files, proxy_header, query, request_values, route_pattern, upload_archive, url_path]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchains
         run: |
-          echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-          echo "NIGHTLY=$(sed -n 's/^pub(crate) const TOOLCHAIN: &str = "\(.*\)";/\1/p' xtask/src/fuzz.rs)" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+          nightly=$(sed -n 's/^pub(crate) const TOOLCHAIN: &str = "\(.*\)";/\1/p' xtask/src/fuzz.rs)
+          echo "NIGHTLY=$nightly" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
@@ -204,12 +221,12 @@ jobs:
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
       - name: The fuzzers' nightly
         run: rustup toolchain install "$NIGHTLY" --profile minimal
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-fuzz@0.13.2
       - name: ${{ matrix.target }} for twenty minutes
         run: cargo xtask fuzz --time 1200 ${{ matrix.target }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
           name: fuzz-${{ matrix.target }}
@@ -221,31 +238,34 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
       - name: The releases to upgrade from
         env:
           FROM: ${{ inputs.from }}
         run: |
-          if [ -z "$FROM" ]; then FROM=$(git tag --list 'v*' --sort=-v:refname | grep -v -- - | head -2 | tac | xargs); fi
+          if [ -z "$FROM" ]; then FROM=$(git tag --list 'v*' --sort=-v:refname | grep -v -- - | sed -n 1,2p | tac | xargs); fi
           # With no release yet, main as it was a week and a day before; where a week back is from before the agent
           # took releases itself (decision 0069), the first commit whose agent does.
           if [ -z "$FROM" ]; then
             takes() { git cat-file -e "$1:bins/agent/src/releases.rs" 2>/dev/null; }
             week=$(git rev-list -1 --before="7 days ago" HEAD) day=$(git rev-list -1 --before="1 day ago" HEAD)
-            takes "$week" || week=$(git rev-list --reverse HEAD -- bins/agent/src/releases.rs | head -1)
+            takes "$week" || week=$(git rev-list --reverse HEAD -- bins/agent/src/releases.rs | sed -n 1p)
             if [ -n "$week" ] && [ "$week" != "$day" ] && takes "$day"; then FROM="$week $day"; fi
           fi
           [ "$(echo $FROM | wc -w)" -ge 2 ] || { echo "two releases before this commit are needed (N-2, N-1): give refs as from"; exit 1; }
@@ -253,7 +273,7 @@ jobs:
       # The cached dependencies are in target/, built as these are.
       - name: From ${{ env.FROM }} to this commit
         run: CARGO_TARGET_DIR="$PWD/target" tools/upgrade-test.sh $FROM
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: upgrade-logs
@@ -266,10 +286,11 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: heavy-release-bins
           path: ${{ runner.temp }}/heavy-bins
@@ -277,7 +298,7 @@ jobs:
         env:
           WEFT_BIN_DIR: ${{ runner.temp }}/heavy-bins
         run: chmod 0755 "$WEFT_BIN_DIR"/* && tools/load-test.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: load-results
@@ -290,10 +311,11 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: heavy-release-bins
           path: ${{ runner.temp }}/heavy-bins
@@ -301,7 +323,7 @@ jobs:
         env:
           WEFT_BIN_DIR: ${{ runner.temp }}/heavy-bins
         run: chmod 0755 "$WEFT_BIN_DIR"/* && tools/cost-test.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: cost-results
@@ -313,25 +335,28 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
       - name: moto, standing in for the team's bucket
         run: python3 -m venv "$HOME/moto" && "$HOME/moto/bin/pip" install --quiet 'moto[server]==5.2.6'
       - name: The control plane down, the bucket out of reach, a partition and a reboot
         run: MOTO_SERVER="$HOME/moto/bin/moto_server" tools/chaos-test.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: chaos-logs
@@ -354,22 +379,25 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-$(uname -m)-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-$(uname -m)
+          echo "TOOLCHAIN=$toolchain-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
       # The dashboard's files, which the control plane's release carries.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: web/.node-version
       - name: The dashboard, built
@@ -382,7 +410,7 @@ jobs:
       # As root, as a person installs Weft on their server; sudo passes nothing of this job's environment on.
       - name: The timed scenario
         run: sudo tools/timed-test.sh ${{ matrix.part }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: timed-${{ matrix.part }}-${{ runner.arch }}
@@ -400,24 +428,27 @@ jobs:
     env:
       TARGET: x86_64-unknown-linux-musl
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
       # Static binaries, as the Release workflow builds them, so they run on each system whatever its C library.
       - name: The toolchain for the release's target
         run: rustup target add "$TARGET"
-      - uses: taiki-e/setup-cross-toolchain-action@v1
+      - uses: taiki-e/setup-cross-toolchain-action@be8cad6b026df20e8391bf21ae06f34a569cf34a # v1.46.1
         with:
           target: ${{ env.TARGET }}
       - name: QEMU, and KVM for this user
@@ -430,7 +461,7 @@ jobs:
         run: tools/vm-test.sh build
       - name: A fresh ${{ matrix.system }}, from install to wake
         run: tools/vm-test.sh ${{ matrix.system }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: vm-${{ matrix.system }}
@@ -447,23 +478,26 @@ jobs:
     env:
       WEFT_VM_TARGET: aarch64-unknown-linux-musl
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
       - name: The toolchain for the release's target
         run: rustup target add "$WEFT_VM_TARGET"
-      - uses: taiki-e/setup-cross-toolchain-action@v1
+      - uses: taiki-e/setup-cross-toolchain-action@be8cad6b026df20e8391bf21ae06f34a569cf34a # v1.46.1
         with:
           target: ${{ env.WEFT_VM_TARGET }}
       - name: This commit, built as an arm64 release
@@ -472,7 +506,7 @@ jobs:
       # signed the release stays here.
       - name: The release, packed
         run: tar -C target/vm-test -czf vm-release-arm64.tar.gz www weft weft-control-plane
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: vm-release-arm64
           path: vm-release-arm64.tar.gz
@@ -488,10 +522,11 @@ jobs:
       matrix:
         system: [ubuntu-24.04, ubuntu-26.04, debian-13]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: vm-release-arm64
       - name: The arm64 release, unpacked where the test reads it
@@ -512,7 +547,7 @@ jobs:
           fi
       - name: A fresh arm64 ${{ matrix.system }}, from install to wake
         run: tools/vm-test.sh ${{ matrix.system }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: vm-${{ matrix.system }}-arm64
@@ -524,22 +559,25 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
       # The dashboard's files, for the control plane to serve and ZAP to scan.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: web/.node-version
       # pnpm run from web/, whose package.json pins its version, so corepack takes that one (as CI does).
@@ -547,7 +585,7 @@ jobs:
         run: corepack enable && cd web && pnpm install --frozen-lockfile && pnpm --dir dashboard run build
       - name: ZAP on the API, the dashboard and what the router serves
         run: tools/zap-scan.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: zap-report
@@ -564,10 +602,11 @@ jobs:
       matrix:
         part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: heavy-release-bins
           path: ${{ runner.temp }}/heavy-bins
@@ -575,7 +614,7 @@ jobs:
         env:
           WEFT_BIN_DIR: ${{ runner.temp }}/heavy-bins
         run: chmod 0755 "$WEFT_BIN_DIR"/* && tools/conformance-test.sh --part ${{ matrix.part }}/10
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: conformance-${{ matrix.part }}
@@ -588,14 +627,15 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
           sparse-checkout: |
             tools/conformance-test.sh
             tools/conformance
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: conformance-*
           path: ${{ runner.temp }}/parts
@@ -608,10 +648,11 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-deny
       - name: The lockfile against RustSec's advisories as they are today
@@ -622,8 +663,9 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Zola's release archives GitHub keeps no digest of, against the sums Weft pins
         env:

@@ -45,6 +45,11 @@ on:
 permissions:
   contents: read
 
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -57,23 +62,26 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       # The toolchain pinned in rust-toolchain.toml and the dependencies, from the caches main's CI saves; this
       # workflow saves nothing.
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest
       # A server of the run's own on port 2297, beside whatever the runner has on 22: its PAM checks the password,
@@ -119,43 +127,56 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
-      WEFT_BUCKET_ENDPOINT: ${{ secrets.WEFT_BUCKET_ENDPOINT }}
-      WEFT_BUCKET_REGION: ${{ secrets.WEFT_BUCKET_REGION }}
-      WEFT_BUCKET_NAME: ${{ secrets.WEFT_BUCKET_NAME }}
-      WEFT_BUCKET_KEY: ${{ secrets.WEFT_BUCKET_KEY }}
-      WEFT_BUCKET_SECRET: ${{ secrets.WEFT_BUCKET_SECRET }}
       WEFT_BUCKET_PREFIX: weft-contract/${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: The bucket's settings
+        env:
+          WEFT_BUCKET_ENDPOINT: ${{ secrets.WEFT_BUCKET_ENDPOINT }}
+          WEFT_BUCKET_REGION: ${{ secrets.WEFT_BUCKET_REGION }}
+          WEFT_BUCKET_NAME: ${{ secrets.WEFT_BUCKET_NAME }}
+          WEFT_BUCKET_KEY: ${{ secrets.WEFT_BUCKET_KEY }}
+          WEFT_BUCKET_SECRET: ${{ secrets.WEFT_BUCKET_SECRET }}
         run: |
           missing=""
           for name in WEFT_BUCKET_ENDPOINT WEFT_BUCKET_REGION WEFT_BUCKET_NAME WEFT_BUCKET_KEY WEFT_BUCKET_SECRET; do
             [ -n "${!name}" ] || missing="$missing $name"
           done
           [ -z "$missing" ] || { echo "::error::set these repository secrets to run the bucket's contract:$missing"; exit 1; }
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest
       - name: The contracts
+        env:
+          WEFT_BUCKET_ENDPOINT: ${{ secrets.WEFT_BUCKET_ENDPOINT }}
+          WEFT_BUCKET_REGION: ${{ secrets.WEFT_BUCKET_REGION }}
+          WEFT_BUCKET_NAME: ${{ secrets.WEFT_BUCKET_NAME }}
+          WEFT_BUCKET_KEY: ${{ secrets.WEFT_BUCKET_KEY }}
+          WEFT_BUCKET_SECRET: ${{ secrets.WEFT_BUCKET_SECRET }}
         run: cargo nextest run -p weft-adapter-s3 --features bucket bucket_tests
       # With the run's key, whose policy lets it list and delete under the prefix and nowhere else.
       - name: What the run wrote, removed
         if: always()
         env:
+          WEFT_BUCKET_ENDPOINT: ${{ secrets.WEFT_BUCKET_ENDPOINT }}
+          WEFT_BUCKET_REGION: ${{ secrets.WEFT_BUCKET_REGION }}
+          WEFT_BUCKET_NAME: ${{ secrets.WEFT_BUCKET_NAME }}
           AWS_ACCESS_KEY_ID: ${{ secrets.WEFT_BUCKET_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.WEFT_BUCKET_SECRET }}
         run: |
@@ -167,36 +188,42 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     env:
-      WEFT_DIGITALOCEAN_TOKEN: ${{ secrets.WEFT_DIGITALOCEAN_TOKEN }}
       WEFT_DIGITALOCEAN_REGION: ${{ vars.WEFT_DIGITALOCEAN_REGION }}
       WEFT_DIGITALOCEAN_SIZE: ${{ vars.WEFT_DIGITALOCEAN_SIZE }}
     steps:
       - name: The account's settings
+        env:
+          WEFT_DIGITALOCEAN_TOKEN: ${{ secrets.WEFT_DIGITALOCEAN_TOKEN }}
         run: |
           missing=""
           for name in WEFT_DIGITALOCEAN_TOKEN WEFT_DIGITALOCEAN_REGION WEFT_DIGITALOCEAN_SIZE; do
             [ -n "${!name}" ] || missing="$missing $name"
           done
           [ -z "$missing" ] || { echo "::error::set these to run the contract in DigitalOcean (the token a secret, the rest variables):$missing"; exit 1; }
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest
       # One case at a time: a new account may hold only a few servers at once, and a case makes two at most.
       - name: The contract
+        env:
+          WEFT_DIGITALOCEAN_TOKEN: ${{ secrets.WEFT_DIGITALOCEAN_TOKEN }}
         run: cargo nextest run -p weft-adapter-cloud --features clouds --test-threads 1 on_real_digitalocean
 
   hetzner:
@@ -204,36 +231,42 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     env:
-      WEFT_HETZNER_TOKEN: ${{ secrets.WEFT_HETZNER_TOKEN }}
       WEFT_HETZNER_REGION: ${{ vars.WEFT_HETZNER_REGION }}
       WEFT_HETZNER_SIZE: ${{ vars.WEFT_HETZNER_SIZE }}
     steps:
       - name: The account's settings
+        env:
+          WEFT_HETZNER_TOKEN: ${{ secrets.WEFT_HETZNER_TOKEN }}
         run: |
           missing=""
           for name in WEFT_HETZNER_TOKEN WEFT_HETZNER_REGION WEFT_HETZNER_SIZE; do
             [ -n "${!name}" ] || missing="$missing $name"
           done
           [ -z "$missing" ] || { echo "::error::set these to run the contract in Hetzner (the token a secret, the rest variables):$missing"; exit 1; }
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest
       # One case at a time: a new account may hold only a few servers at once, and a case makes two at most.
       - name: The contract
+        env:
+          WEFT_HETZNER_TOKEN: ${{ secrets.WEFT_HETZNER_TOKEN }}
         run: cargo nextest run -p weft-adapter-cloud --features clouds --test-threads 1 on_real_hetzner
 
   vultr:
@@ -241,36 +274,42 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     env:
-      WEFT_VULTR_TOKEN: ${{ secrets.WEFT_VULTR_TOKEN }}
       WEFT_VULTR_REGION: ${{ vars.WEFT_VULTR_REGION }}
       WEFT_VULTR_SIZE: ${{ vars.WEFT_VULTR_SIZE }}
     steps:
       - name: The account's settings
+        env:
+          WEFT_VULTR_TOKEN: ${{ secrets.WEFT_VULTR_TOKEN }}
         run: |
           missing=""
           for name in WEFT_VULTR_TOKEN WEFT_VULTR_REGION WEFT_VULTR_SIZE; do
             [ -n "${!name}" ] || missing="$missing $name"
           done
           [ -z "$missing" ] || { echo "::error::set these to run the contract in Vultr (the token a secret, the rest variables):$missing"; exit 1; }
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest
       # One case at a time: a new account may hold only a few servers at once, and a case makes two at most.
       - name: The contract
+        env:
+          WEFT_VULTR_TOKEN: ${{ secrets.WEFT_VULTR_TOKEN }}
         run: cargo nextest run -p weft-adapter-cloud --features clouds --test-threads 1 on_real_vultr
 
   cloudflare:
@@ -278,35 +317,41 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
-      WEFT_CLOUDFLARE_TOKEN: ${{ secrets.WEFT_CLOUDFLARE_TOKEN }}
       WEFT_CLOUDFLARE_DOMAIN: ${{ vars.WEFT_CLOUDFLARE_DOMAIN }}
     steps:
       - name: The zone's settings
+        env:
+          WEFT_CLOUDFLARE_TOKEN: ${{ secrets.WEFT_CLOUDFLARE_TOKEN }}
         run: |
           missing=""
           for name in WEFT_CLOUDFLARE_TOKEN WEFT_CLOUDFLARE_DOMAIN; do
             [ -n "${!name}" ] || missing="$missing $name"
           done
           [ -z "$missing" ] || { echo "::error::set these to run the contract in a Cloudflare zone (the token a secret, the domain a variable):$missing"; exit 1; }
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest
       # One case at a time, as one control plane changes a zone: within the API's limits, whatever the zone holds.
       - name: The contract
+        env:
+          WEFT_CLOUDFLARE_TOKEN: ${{ secrets.WEFT_CLOUDFLARE_TOKEN }}
         run: cargo nextest run -p weft-adapter-cloudflare --features cloudflare --test-threads 1 zone_tests
 
   route53:
@@ -314,37 +359,44 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
-      WEFT_ROUTE53_ACCESS_KEY_ID: ${{ secrets.WEFT_ROUTE53_ACCESS_KEY_ID }}
-      WEFT_ROUTE53_SECRET_ACCESS_KEY: ${{ secrets.WEFT_ROUTE53_SECRET_ACCESS_KEY }}
       WEFT_ROUTE53_DOMAIN: ${{ vars.WEFT_ROUTE53_DOMAIN }}
     steps:
       - name: The zone's settings
+        env:
+          WEFT_ROUTE53_ACCESS_KEY_ID: ${{ secrets.WEFT_ROUTE53_ACCESS_KEY_ID }}
+          WEFT_ROUTE53_SECRET_ACCESS_KEY: ${{ secrets.WEFT_ROUTE53_SECRET_ACCESS_KEY }}
         run: |
           missing=""
           for name in WEFT_ROUTE53_ACCESS_KEY_ID WEFT_ROUTE53_SECRET_ACCESS_KEY WEFT_ROUTE53_DOMAIN; do
             [ -n "${!name}" ] || missing="$missing $name"
           done
           [ -z "$missing" ] || { echo "::error::set these to run the contract in a Route 53 zone (the key secrets, the domain a variable):$missing"; exit 1; }
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest
       # One case at a time: Route 53 takes five changes a second from an account, and says a zone is busy while
       # another change to it is on its way.
       - name: The contract
+        env:
+          WEFT_ROUTE53_ACCESS_KEY_ID: ${{ secrets.WEFT_ROUTE53_ACCESS_KEY_ID }}
+          WEFT_ROUTE53_SECRET_ACCESS_KEY: ${{ secrets.WEFT_ROUTE53_SECRET_ACCESS_KEY }}
         run: cargo nextest run -p weft-adapter-route53 --features route53 --test-threads 1 zone_tests
 
   posthog:
@@ -352,30 +404,36 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
-      WEFT_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
       WEFT_POSTHOG_HOST: ${{ vars.WEFT_POSTHOG_HOST }}
     steps:
       - name: The project's settings
+        env:
+          WEFT_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
         run: |
           [ -n "$WEFT_POSTHOG_KEY" ] || { echo "::error::set the repository secret WEFT_POSTHOG_KEY to run the contract in a PostHog project"; exit 1; }
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest
       - name: The contract
+        env:
+          WEFT_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
         run: cargo nextest run -p weft-adapter-posthog --features posthog project_tests
 
   # One run at a time: two runs in one Stripe account would each see the other's events through Stripe's CLI.
@@ -386,28 +444,31 @@ jobs:
     concurrency:
       group: stripe-test-mode
       cancel-in-progress: false
-    env:
-      WEFT_STRIPE_TEST_KEY: ${{ secrets.WEFT_STRIPE_TEST_KEY }}
     steps:
       - name: The account's settings
+        env:
+          WEFT_STRIPE_TEST_KEY: ${{ secrets.WEFT_STRIPE_TEST_KEY }}
         run: |
           [ -n "$WEFT_STRIPE_TEST_KEY" ] || { echo "::error::set the repository secret WEFT_STRIPE_TEST_KEY (a test mode secret key, sk_test_...) to run Stripe's contract and webhooks"; exit 1; }
           case "$WEFT_STRIPE_TEST_KEY" in sk_test_*) ;; *) echo "::error::WEFT_STRIPE_TEST_KEY must be a test mode secret key (sk_test_...)"; exit 1 ;; esac
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest
       # Stripe's CLI from its newest release, held to the sums the release publishes.
@@ -420,7 +481,7 @@ jobs:
           archive=$(ls *_linux_x86_64.tar.gz)
           grep -h " \*\?$archive\$" *checksums* | sha256sum -c -
           mkdir unpacked && tar -xzf "$archive" -C unpacked
-          cli=$(find "$PWD/unpacked" -type f -name stripe | head -n 1)
+          cli=$(find "$PWD/unpacked" -type f -name stripe | sed -n 1p)
           [ -x "$cli" ] || { echo "::error::no stripe program in $archive"; exit 1; }
           echo "STRIPE_CLI=$cli" >> "$GITHUB_ENV"
           "$cli" version
@@ -429,14 +490,19 @@ jobs:
         run: |
           npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/playwright" playwright-core@1.63.0
           echo "WEFT_PLAYWRIGHT=$RUNNER_TEMP/playwright/node_modules/playwright-core" >> "$GITHUB_ENV"
-          echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          chrome_path=$(command -v google-chrome)
+          echo "CHROME_PATH=$chrome_path" >> "$GITHUB_ENV"
           mkdir -p target/stripe-test/log && echo "WEFT_STRIPE_PAY_DIR=$PWD/target/stripe-test/log" >> "$GITHUB_ENV"
       # One case at a time: a case pays, declines and cancels in the account, and waits on what Stripe does next.
       - name: The contract
+        env:
+          WEFT_STRIPE_TEST_KEY: ${{ secrets.WEFT_STRIPE_TEST_KEY }}
         run: cargo nextest run -p weft-adapter-stripe --features stripe --test-threads 1 account_tests
       - name: The hosted plan through every standing, by Stripe's own webhooks
+        env:
+          WEFT_STRIPE_TEST_KEY: ${{ secrets.WEFT_STRIPE_TEST_KEY }}
         run: tools/stripe-test.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: stripe-logs

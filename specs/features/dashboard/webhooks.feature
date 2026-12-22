@@ -1,0 +1,15 @@
+@browser
+Feature: The dashboard: outbound webhooks
+  A member names an HTTPS endpoint on the Team page's Webhooks tab, and the events it receives. The signing
+  secret is shown once, when the endpoint is added, and the list afterwards holds the address and its events
+  with no secret (decision 0209).
+
+  Background:
+    Given octocat is a member of the team
+
+  Scenario: Adding an endpoint shows its signing secret once, then lists the address without it
+    When I open the team's webhooks signed in as "octocat"
+    And I add the webhook "https://hooks.example.com/weft" for "deploy.succeeded"
+    Then I see a signing secret shown once
+    And the webhooks list has "https://hooks.example.com/weft" for "deploy.succeeded" with no secret
+    And the API lists "https://hooks.example.com/weft" for "deploy.succeeded" with no secret
