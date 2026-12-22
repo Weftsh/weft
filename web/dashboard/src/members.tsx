@@ -2,7 +2,8 @@
 
 // The team's members: who may sign in with GitHub, use the API and open its previews. Add one by GitHub login, or
 // remove one after typing it, as `weft members add` and `weft members remove` do; a removed member's tokens and
-// sessions stop on their next request.
+// sessions stop on their next request. Adding one carries `data-agent-confirm`, as every button here that gives
+// someone or something access does: a browser agent leaves it to a person (decision 0042).
 
 import { call, type Member } from "@weft/sdk";
 import { Badge, Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
@@ -56,7 +57,13 @@ function AddMember({ onAdded }: { onAdded: () => void }) {
         />
         {/* Level with the input: its label is 20px tall, then a 6px gap. */}
         <div className="sm:pt-[26px]">
-          <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={pending}
+            focusableWhenDisabled
+            data-agent-confirm="Whoever has this GitHub login signs in, and sees and changes everything the team has."
+          >
             {pending ? "Adding…" : "Add"}
           </Button>
         </div>

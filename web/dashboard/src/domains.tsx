@@ -67,7 +67,13 @@ function AddDomain({ name, onAdded }: { name: string; onAdded: () => void }) {
         />
         {/* Level with the input: its label is 20px tall, then a 6px gap. */}
         <div className="sm:pt-[26px]">
-          <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={pending}
+            focusableWhenDisabled
+            data-agent-confirm={`${name}'s production answers at the domain once its DNS points here.`}
+          >
             {pending ? "Adding…" : "Add domain"}
           </Button>
         </div>

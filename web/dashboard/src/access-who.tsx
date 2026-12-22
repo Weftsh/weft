@@ -48,7 +48,13 @@ function Allow({ name, onAllowed }: { name: string; onAllowed: () => void }) {
         />
         {/* Level with the input: its label is 20px tall, then a 6px gap. */}
         <div className="sm:pt-[26px]">
-          <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={pending}
+            focusableWhenDisabled
+            data-agent-confirm={`Whoever it names opens ${name}'s previews.`}
+          >
             {pending ? "Letting in…" : "Let in"}
           </Button>
         </div>

@@ -1,0 +1,17 @@
+id: first-page-of-a-cloud-list
+language: Rust
+severity: error
+message: A cloud's list read apart from `Api::list` stops at its first page
+note: |
+  Each provider answers a list a page at a time, however many are asked for. A server on a page Weft did not read passed
+  for one never made: its place under the account's limit was freed, and its owner billed for a machine nobody would
+  remove (decision 0038, changed 21 December 2026). `Api::list` (crates/adapters/cloud/src/pages.rs) reads every page, or
+  answers an error: give it the path without a page size.
+files:
+  - crates/adapters/cloud/src/**/*.rs
+ignores:
+  - crates/adapters/cloud/src/pages.rs
+  - crates/adapters/cloud/src/tests*.rs
+rule:
+  kind: string_content
+  regex: per_page=

@@ -31,7 +31,11 @@ export function TurnOnShareLinks({ name, onChanged }: { name: string; onChanged:
   const { error, turn } = useShareLinks(name, onChanged);
   return (
     <>
-      <Button size="sm" onClick={turn(true)}>
+      <Button
+        size="sm"
+        onClick={turn(true)}
+        data-agent-confirm={`${name}'s previews can then be opened by anyone sent a link to one.`}
+      >
         Turn share links on
       </Button>
       {error ? <Notice tone="error">{error}</Notice> : null}
@@ -95,7 +99,13 @@ export function ShareLink({
           />
         </Advanced>
         <div>
-          <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={pending}
+            focusableWhenDisabled
+            data-agent-confirm="Anyone with the link opens the preview, with no sign-in, until it runs out."
+          >
             {pending ? "Making…" : "Make a link"}
           </Button>
         </div>
@@ -103,6 +113,7 @@ export function ShareLink({
         {link ? (
           <Command
             caption={`Anyone with this link can open the preview for ${lasting(link.expires_at)}.`}
+            secret
             text={link.url}
             what="the share link"
           />

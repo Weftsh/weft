@@ -16,8 +16,9 @@ pub(super) async fn set_backup_config(
         "INSERT INTO marketplace_backup_config \
          (service, team, endpoint, region, bucket, prefix, access_key, sealed_secret, schedule, connected_at) \
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) \
-         ON CONFLICT (service) DO UPDATE SET team=$2, endpoint=$3, region=$4, bucket=$5, prefix=$6, \
-         access_key=$7, sealed_secret=$8, schedule=$9, connected_at=$10",
+         ON CONFLICT (service) DO UPDATE SET endpoint=$3, region=$4, bucket=$5, prefix=$6, \
+         access_key=$7, sealed_secret=$8, schedule=$9, connected_at=$10 \
+         WHERE marketplace_backup_config.team = EXCLUDED.team",
     )
     .bind(config.service.as_str())
     .bind(config.team.as_str())

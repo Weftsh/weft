@@ -59,6 +59,7 @@ impl Sockets {
 /// (`<releases>/<version>/weft-router`) and it is another.
 pub fn successor(exe: &Path) -> Option<PathBuf> {
     let releases = exe.parent()?.parent()?;
+    // ast-grep-ignore: build-path-judged-apart -- the releases folder is the agent's own, which no build can write.
     let next = releases.join("current").join(BINARY).canonicalize().ok()?;
     (next != exe).then_some(next)
 }

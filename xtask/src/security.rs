@@ -1,0 +1,10 @@
+//! Static checks each made for one hole a review found, so the hole cannot come back: each check has a file of its own
+//! and its reason there. `cargo xtask check` runs them all through [`shape`].
+
+use std::path::Path;
+
+mod browser_tells;
+
+pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
+    browser_tells::shape(root, files)
+}

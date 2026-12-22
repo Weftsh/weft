@@ -82,6 +82,48 @@ When("the browser's agent tries to remove {string}", async ({ page }, name: stri
   ]);
 });
 
+When("the browser's agent tries to add {string} to the team", async ({ page }, login: string) => {
+  await expect
+    .poll(() => page.evaluate(() => Object.keys((window as { weftTools?: object }).weftTools ?? {})))
+    .toContain("act");
+  await expect(page.getByRole("button", { name: "Add a member" })).toHaveAttribute("aria-expanded", "false");
+  await act(page, [
+    { ref: "Add a member", action: "press" },
+    { ref: "GitHub login", action: "setValue", args: [login] },
+  ]);
+  await act(page, [await pressing(page, "Add")]);
+});
+
+/** A press of the control named exactly `label`, by its reference: a longer name that holds it is another's. */
+async function pressing(page: Page, label: string) {
+  const components = (await tool(page, "snapshot", {})) as { label?: string; ref: string }[];
+  return { ref: components.find((c) => c.label === label)?.ref, action: "press" };
+}
+
+When("the browser's agent asks to deploy the branch {string}", async ({ page }, branch: string) => {
+  const form = page.getByRole("form", { name: "Deploy" });
+  if (!(await form.isVisible())) await act(page, [{ ref: "Deploy a branch", action: "press" }]);
+  await expect(form).toBeVisible();
+  // Another branch first, in the same call: the press is judged by the branch the field ends on.
+  await act(page, [
+    { ref: "Branch", action: "setValue", args: ["feat/first"] },
+    { ref: "Branch", action: "setValue", args: [branch] },
+    await pressing(page, "Deploy"),
+  ]);
+});
+
+Then(
+  "the API has {int} deployments of {string} and {int} of {string} on {string}",
+  async ({ request }, some: number, first: string, others: number, second: string, name: string) => {
+    const made = async () => {
+      const all = await asOperator(request, "GET", `/v1/projects/${name}/deployments`);
+      const branches = (all as { branch: string }[]).map((d) => d.branch);
+      return [first, second].map((branch) => branches.filter((b) => b === branch).length);
+    };
+    await expect.poll(made, { message: `${name}'s deployments of ${first} and ${second}` }).toEqual([some, others]);
+  },
+);
+
 When("the browser's agent presses {string}", async ({ page }, button: string) => {
   await expect
     .poll(() => page.evaluate(() => Object.keys((window as { weftTools?: object }).weftTools ?? {})))
