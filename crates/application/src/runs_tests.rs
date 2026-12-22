@@ -56,6 +56,10 @@ impl World {
             .unwrap()
     }
 
+    fn read(&self, run: &Run) -> Run {
+        block_on(self.runs().get(&project().id, &run.id)).unwrap().0
+    }
+
     fn wait(&self, seconds: u64) {
         self.clock.advance(Duration::from_secs(seconds));
     }
@@ -102,7 +106,7 @@ fn runs_a_command_against_production_on_the_server_its_app_runs_on_alone() {
     assert_eq!(world.claim("s2", true), None, "s2 does not run the app");
     let job = world.claim("s1", true).unwrap();
     assert_eq!(job.id, run.id);
-    assert_eq!(block_on(world.runs().get(&project().id, &run.id)).unwrap().state, RunState::Running);
+    assert_eq!(world.read(&run).state, RunState::Running);
     let ended = block_on(world.runs().report(&job.id, &server("s1"), &RunEnd::Exited(0))).unwrap();
     assert_eq!(ended.state, RunState::Ended(RunEnd::Exited(0)));
 }
@@ -114,7 +118,7 @@ fn keeps_the_exit_code_of_a_command_that_failed_and_leaves_the_deployment_as_it_
     let run = block_on(world.runs().start(&project(), Some(&production), command("exit 3"))).unwrap();
     world.claim("s1", true).unwrap();
     block_on(world.runs().report(&run.id, &server("s1"), &RunEnd::Exited(3))).unwrap();
-    let got = block_on(world.runs().get(&project().id, &run.id)).unwrap();
+    let got = world.read(&run);
     assert_eq!(got.state, RunState::Ended(RunEnd::Exited(3)));
     let revision = block_on(world.deployments.revision(&project().id, &production)).unwrap().unwrap();
     assert_eq!(revision.status, RevisionStatus::Ready);
@@ -129,7 +133,7 @@ fn tries_a_run_once_and_fails_it_when_its_server_goes_quiet() {
     world.claim("s1", true).unwrap();
     world.wait(31);
     assert_eq!(world.claim("s1", true), None, "not handed out again, even to its own server");
-    let got = block_on(world.runs().get(&project().id, &run.id)).unwrap();
+    let got = world.read(&run);
     assert!(matches!(got.state, RunState::Ended(RunEnd::Stopped(_))), "{got:?}");
     assert_eq!(
         block_on(world.runs().report(&run.id, &server("s1"), &RunEnd::Exited(0))),
@@ -145,11 +149,31 @@ fn fails_a_quiet_run_as_it_is_read_once_its_lease_has_run_out_though_no_server_a
     let run = block_on(world.runs().start(&project(), None, command("node migrate.js"))).unwrap();
     world.claim("s1", true).unwrap();
     world.wait(29);
-    assert_eq!(block_on(world.runs().get(&project().id, &run.id)).unwrap().state, RunState::Running);
+    assert_eq!(world.read(&run).state, RunState::Running);
     world.wait(2);
-    let got = block_on(world.runs().get(&project().id, &run.id)).unwrap();
+    let got = world.read(&run);
     let quiet = RunEnd::Stopped("the server stopped responding on every attempt".to_owned());
     assert_eq!(got.state, RunState::Ended(quiet));
+}
+
+/// The deployment failed with nobody told: its team's webhook for a deploy that failed was sent nothing.
+#[test]
+fn answers_the_deployments_that_failed_as_a_quiet_run_was_read() {
+    let world = World::new();
+    world.deployed("main", "s1");
+    let (building, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    for _ in 1..POLICY.max_attempts {
+        world.claim("s1", false).unwrap();
+        world.wait(31);
+    }
+    world.claim("s1", false).unwrap();
+    let run = block_on(world.runs().start(&project(), None, command("node migrate.js"))).unwrap();
+    world.claim("s1", true).unwrap();
+    world.wait(31);
+    // The build's last lease and the run's have both run out, and no server asks for work.
+    let (_, ended) = block_on(world.runs().get(&project().id, &run.id)).unwrap();
+    let ended: Vec<_> = ended.0.iter().map(|revision| (&revision.id, revision.status)).collect();
+    assert_eq!(ended, [(&building.id, RevisionStatus::Failed)]);
 }
 
 #[test]

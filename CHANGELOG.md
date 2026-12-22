@@ -109,6 +109,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   added or its secret is rotated, and the list afterwards has no secret (decision 0209).
 - One team's webhooks no longer wait for another's: each look sends every team's oldest first, all at once, and goes on
   until nothing is due. A delivery one release cannot read holds up no other (decision 0236).
+- A webhook is sent `deploy.failed` whichever way a deploy fails: also when its server goes quiet, its build passes the
+  time limit, or it fails on a build server. An event is queued once however often it is reported, under one
+  `webhook-id`, so a receiver can tell a repeat.
 - A receiver that answers 2xx is not sent the event again, however its answer ends.
 - `weft webhooks test` is refused while 1,000 deliveries wait for that webhook. A webhook's address holds at most 2,048
   characters in its path and in its query, and none a request cannot carry.

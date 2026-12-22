@@ -38,11 +38,12 @@ pub struct DeployPlan {
     pub server: Result<ServerId, NoPlacement>,
 }
 
-/// A claim: the job handed out, if any, and whether it queued a prebuild (decision 0094).
+/// A claim: the job handed out, if any, whether it queued a prebuild (decision 0094), and the deployments it failed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Claim {
     pub job: Option<Job>,
     pub queued_ahead: bool,
+    pub ended: crate::Ended,
 }
 
 #[derive(Debug)]
@@ -192,11 +193,11 @@ impl<
         bucket: bool,
         ours: impl Fn(&Job) -> bool + Send + Sync,
     ) -> Result<Claim, BuildError> {
-        self.expire().await?;
+        let mut ended = self.expire().await?;
         let now = self.clock.now();
         let waiting: Vec<Job> = self.jobs.waiting(now).await?.into_iter().filter(|job| ours(job)).collect();
         if waiting.is_empty() {
-            return Ok(Claim::default());
+            return Ok(Claim { ended, ..Claim::default() });
         }
         let placing = Placing { servers: self.servers, clock: self.clock };
         // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
@@ -222,11 +223,11 @@ impl<
             else {
                 break;
             };
-            if let Some(job) = self.settle(server, claimed, &ahead).await? {
-                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued });
+            if let Some(job) = self.settle(server, claimed, &ahead, &mut ended).await? {
+                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued, ended });
             }
         }
-        Ok(Claim { job: None, queued_ahead: ahead.queued })
+        Ok(Claim { job: None, queued_ahead: ahead.queued, ended })
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {
@@ -349,7 +350,7 @@ impl<
     }
 
     /// Fails the builds whose last attempt ran out of lease, and returns the revisions that failed with them.
-    pub async fn expire(&self) -> Result<Vec<RevisionId>, BuildError> {
+    pub async fn expire(&self) -> Result<crate::Ended, BuildError> {
         let mut failed = Vec::new();
         // A rebuild that ran out fails nothing: the deployment stands, and the server asks again.
         for job in crate::traced_jobs::Traced(self.jobs)
@@ -360,10 +361,10 @@ impl<
         {
             let revision = self.apply(&job, None, Vec::new(), None, None).await?;
             if revision.status == RevisionStatus::Failed {
-                failed.push(revision.id);
+                failed.push(revision);
             }
         }
-        Ok(failed)
+        Ok(crate::Ended(failed))
     }
 
     /// Ends a job's revision as its job ended: ready, or `skipped` when its server said the project's rules
