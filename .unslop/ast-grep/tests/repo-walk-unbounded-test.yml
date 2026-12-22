@@ -1,0 +1,32 @@
+id: repo-walk-unbounded
+valid:
+  - |
+    fn walk(files: &dyn RepoFiles) -> Result<Vec<String>, PastLimit> {
+        walk_repo(files, "api", LIMITS, |_| Met::LookIn)
+    }
+  - |
+    fn lockfile(files: &dyn RepoFiles) -> bool {
+        for name in files.list("") {
+            if name == "pnpm-lock.yaml" { return true; }
+        }
+        false
+    }
+  - |
+    fn schemas(root: &Value) {
+        for part in root.list("anyOf") { schemas(part); }
+    }
+invalid:
+  - |
+    fn functions(files: &dyn RepoFiles, dir: &str, found: &mut Found) {
+        for name in files.list(dir) {
+            functions(files, &format!("{dir}/{name}"), found);
+        }
+    }
+  - |
+    fn walk(files: &dyn RepoFiles) -> Vec<String> {
+        let (mut found, mut folders) = (Vec::new(), vec!["api".to_owned()]);
+        while let Some(folder) = folders.pop() {
+            folders.extend(files.list(&folder));
+        }
+        found
+    }

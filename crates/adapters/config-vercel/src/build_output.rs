@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 use weft_domain::{
     BuildOutput, ConfigKind, DeploySpec, FileOverride, OutputRoute, RouteEntry, Service, ServiceKind,
 };
-use weft_ports::{ConfigError, ConfigSource, RepoFiles};
+use weft_ports::{ConfigError, ConfigSource, Met, PastLimit, RepoFiles, WalkLimits, walk_repo};
 
 use crate::settings;
 
@@ -141,23 +141,32 @@ struct Found {
     node: bool,
 }
 
-/// The functions under `dir`; edge functions are warned about.
-fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &str, found: &mut Found) {
-    for name in files.list(dir) {
-        let path = format!("{dir}/{name}");
-        let Some(function) = name.strip_suffix(".func") else {
-            if files.list(&path).is_empty() {
-                continue;
+/// What a deploy reads of `functions/`: a page rendered ahead leaves four names there, so far more than any site's.
+const LIMITS: WalkLimits = WalkLimits { files: 200_000, deep: 32 };
+
+/// The functions in `functions/`; edge functions are warned about.
+fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles) -> Result<Found, ConfigError> {
+    // A function's own files are its own: `<path>.func` is taken as one, a folder or a link to another's.
+    let met = |name: &str| if name.ends_with(".func") { Met::Take } else { Met::LookIn };
+    let dir = format!("{DIR}/functions");
+    let paths = walk_repo(files, &dir, LIMITS, met).map_err(|past| {
+        invalid(match past {
+            PastLimit::Files => {
+                format!("functions/ holds more than {} files, more than a deploy reads", LIMITS.files)
             }
-            functions(spec, files, &path, &format!("{prefix}{name}/"), found);
-            continue;
-        };
-        let function = format!("{prefix}{function}");
-        let config = files.read(&format!("{path}/.vc-config.json"));
+            PastLimit::Deep => format!(
+                "functions/ goes more than {} folders deep: a link in it may lead back to a folder above it",
+                LIMITS.deep
+            ),
+        })
+    })?;
+    let mut found = Found::default();
+    for function in paths.iter().filter_map(|path| path.strip_suffix(".func")) {
+        let config = files.read(&format!("{dir}/{function}.func/.vc-config.json"));
         let config: Value =
             config.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or(Value::Null);
         if let Some(seconds) = config.get("maxDuration").and_then(Value::as_u64).filter(|s| *s > 0) {
-            found.limits.insert(function.clone(), seconds);
+            found.limits.insert(function.to_owned(), seconds);
         }
         // ast-grep-ignore: json-as-unwrap-or — .vc-config.json runtime defaults empty (Node) when omitted or wrong
         let runtime = config.get("runtime").and_then(Value::as_str).unwrap_or_default();
@@ -168,15 +177,16 @@ fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &s
             spec.warn(FILE, &at, note);
         }
         if runtime.starts_with("bun") {
-            found.bun.push(function.clone());
+            found.bun.push(function.to_owned());
         } else if !runtime.starts_with("edge") {
             found.node = true;
         }
-        if let Some(prerender) = crate::prerender::read(spec, files, (dir, prefix), &function) {
-            found.prerenders.insert(function.clone(), prerender);
+        if let Some(prerender) = crate::prerender::read(spec, files, &dir, function) {
+            found.prerenders.insert(function.to_owned(), prerender);
         }
-        found.names.push(function);
+        found.names.push(function.to_owned());
     }
+    Ok(found)
 }
 
 impl ConfigSource for BuildOutputApi {
@@ -209,8 +219,7 @@ impl ConfigSource for BuildOutputApi {
                 other => spec.warn(FILE, other, "not applied yet"),
             }
         }
-        let mut found = Found::default();
-        functions(&mut spec, files, &format!("{DIR}/functions"), "", &mut found);
+        let found = functions(&mut spec, files)?;
         if !found.names.is_empty() {
             // On Bun where every function but its edge ones asks for Bun; otherwise on Node, which hands Bun's to a Bun
             // beside it (decision 0159).

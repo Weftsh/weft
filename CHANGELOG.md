@@ -12,6 +12,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   `outputDirectory`, `.` for the project's own (decision 0206).
 - `./dist`, `/dist`, `dist/` and `src/../dist` are one output directory, as on Vercel. One outside the project (`../dist`)
   stops the deploy and says why (decision 0098).
+- A build output whose `functions/` holds a link back to a folder above it fails its deploy with that reason, and holds
+  up no other build (decision 0023).
 
 ### Marketplace
 
