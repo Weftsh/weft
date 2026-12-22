@@ -24,7 +24,9 @@ Keep this file short. When a bullet gains a gate, delete the prose here and poin
 
 ## How a pull request is reviewed
 
-By a separate agent, on every pull request, before it merges (said 22 December 2026):
+On GitHub, on every pull request, before it merges: the review there is waited for unless the maintainer directly says
+otherwise. An agent of the author's own may read it first, by the same rules, and does not stand in for it (both said 22
+December 2026).
 
 - It is given the pull request, its tree and this file, and not the author's opinion: the description is a claim to check.
 - It reads the whole change and the code around it, in this order: does each fix close its hole on every path, and open
@@ -80,7 +82,7 @@ something, or hands something out. For each, the change says the answer or shows
 ## Design review
 
 A verdict of its own, beside the code's, on every new page or screen and every change to how one looks or reads
-(`CLAUDE.md`, "From a feature to main", step 9). It needs screenshots at 1280px and 375px, the homepage's beside them,
+(`docs/working/flow.md`, step 9). It needs screenshots at 1280px and 375px, the homepage's beside them,
 and passes only when each of these does:
 
 - **It could only be Weft's.** Read every heading, paragraph and card as if another company's name were on it. One that is
@@ -91,6 +93,9 @@ and passes only when each of these does:
   One idea to a section, and the one thing to do is plain at first sight.
 - **It is made of the site's own parts.** The type, spacing, colour, motion and drawings of the homepage, from the tokens
   in `web/site/src/styles`, not a poorer copy beside them.
+- **A list is read, not scrolled.** What is true of every row is said once, over the list: a badge on each that says the
+  same is noise, and so is a button on each that leads to the same place. A row with one short line to say takes one
+  line. Look at the whole page at once, at both widths: if it is one block repeated, it needs a shape.
 - **The words are plain and hold up.** No filler, no three adjectives in a row, no "not just X, but Y", nothing the product
   does not do today; what is not built yet is said to be, where it is read first.
 - **It is as good on a phone**, and next to the homepage neither looks like it came from somewhere else.

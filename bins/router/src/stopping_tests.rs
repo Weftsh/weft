@@ -99,3 +99,25 @@ fn leaves_who_it_let_in_and_refused_in_the_minute_in_progress_in_the_access_log_
         "the stopped router's part of the minute is kept beside the next router's"
     );
 }
+
+/// The agent scales each app by the report: one project's folder that took no file left it with none.
+#[test]
+fn tells_the_agent_how_busy_each_app_is_whatever_else_it_cannot_write() {
+    let dir = TempDir::new("router-half-written");
+    let clock = Arc::new(ManualClock::at(TWO + 2 * MINUTE_MS));
+    let router = router(&dir, &clock);
+    answered(&router, 3, TWO);
+    for folder in ["metrics", weft_contracts::ACCESS_LOG_DIR] {
+        std::fs::write(dir.path().join(folder), "in the way").unwrap();
+    }
+    let at = crate::access::At { project: "prj_shop", revision: "rev_1", host: "x--shop.preview.test" };
+    router.access.saw(TWO, at, &crate::access::Seen::BypassToken, None);
+    let why = router.report_load(TWO + 2 * MINUTE_MS).unwrap_err().to_string();
+    assert!(why.contains("the minutes it counted: ") && why.contains("the access log: "), "{why}");
+    assert_eq!(crate::load::last_minutes(dir.path()).len(), 1, "load.json says what it counted");
+
+    // Stopping, it has no other turn: what can be written now is.
+    std::fs::remove_file(dir.path().join(weft_contracts::ACCESS_LOG_DIR)).unwrap();
+    router.stopped(TWO + 2 * MINUTE_MS).unwrap_err();
+    assert_eq!(access_lines(&dir, TWO).len(), 1);
+}

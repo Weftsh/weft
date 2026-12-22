@@ -87,6 +87,8 @@ pub enum RuntimeError {
     Stop { id: String, reason: String },
     #[error("could not change the limits of `{id}`: {reason}")]
     Limit { id: String, reason: String },
+    #[error("could not tell what runs here: {reason}")]
+    List { reason: String },
     #[error("could not snapshot `{id}`: {reason}")]
     Snapshot { id: String, reason: String },
     #[error("could not restore `{id}`: {reason}")]
@@ -104,8 +106,9 @@ pub trait Runtime {
     /// production's. A runtime that holds nothing, or an id it does not run, has nothing to do.
     fn limit(&self, id: &str, limits: AppLimits) -> Result<(), RuntimeError>;
 
-    /// Every process it has started and not stopped, running or exited, sorted by id.
-    fn processes(&self) -> Vec<(String, ProcessStatus)>;
+    /// Every process it has started and not stopped, running or exited, sorted by id. An error when it cannot tell:
+    /// then every process may still be running, and a caller that took it for none would start them all again.
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError>;
 
     /// The end of a process's output so far, running or exited; empty for an unknown id.
     fn output_tail(&self, id: &str) -> String;
@@ -202,7 +205,7 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
         (**self).limit(id, limits)
     }
 
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
         (**self).processes()
     }
 

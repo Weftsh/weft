@@ -136,6 +136,14 @@ export interface KeyRotated {
   readonly left?: string;
 }
 
+/** `BucketKeyHeld`: the key of the team's bucket a server that left was handed, which still opens it (decision 0063). */
+export interface BucketKeyHeld {
+  readonly bucket: string;
+  readonly access_key_id: string;
+  /** What to do about it, for a person to read. */
+  readonly advice: string;
+}
+
 /** `KeyRevoked`: Weft holds no key for the server now. */
 export interface KeyRevoked {
   readonly id: string;
@@ -181,12 +189,17 @@ export interface Cloud {
   /** What one server costs a month, in cents of `currency`; absent when the provider did not say (decision 0073). */
   readonly price_cents?: number;
   readonly currency?: string;
-  /** What the account costs a month at most, in words: `€22.55`. */
+  /**
+   * What the account costs a month at most, in words: `€22.55`. The servers it runs, at what each costs, and one of
+   * `size` for each more its limit allows; absent where one of those prices is not known.
+   */
   readonly most_a_month?: string;
   /** `room`, `near` (one server short of its limit) or `at-limit`. */
   readonly headroom: string;
   /** What one click raises the limit to; absent at the largest limit. */
   readonly raise_to?: number;
+  /** What the account costs a month at most once raised to `raise_to`, in words. */
+  readonly raised_a_month?: string;
   /** The size of the servers Weft makes there, as the provider names it: the one picked, or the one Weft picks. */
   readonly size?: string;
   /**
@@ -241,8 +254,10 @@ export interface Edge {
   /** The server that takes it when the holder stops. */
   readonly standby?: string;
   readonly since: number;
-  /** When it was turned off: names point at their servers again from then. */
+  /** When it was turned off: names point at their servers again from the next pass over them. */
   readonly ending?: number;
-  /** When the address is given back to the provider, once it was turned off. */
+  /** When the address is given back to the provider: absent until the last of Weft's names has left it. */
   readonly given_back_at?: number;
+  /** `edge.disable`'s: each custom domain whose A record may still be the address, with the record it needs now. */
+  readonly repoint?: readonly Domain[];
 }

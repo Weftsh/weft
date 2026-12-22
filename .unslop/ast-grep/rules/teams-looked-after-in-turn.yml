@@ -1,0 +1,30 @@
+id: teams-looked-after-in-turn
+language: Rust
+severity: error
+message: A pass over every team waits on one team's cloud or bucket before it comes to the next, so one that is slow holds up everyone after it
+note: |
+  What a team connected answers when it likes. Take the teams side by side through `crate::side_by_side::each_team`,
+  with a limit on what one team's bucket may take (decision 0111).
+files:
+  - bins/control-plane/src/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  kind: await_expression
+  any:
+    - pattern: $BUCKET.open(&$STATE.buckets).await
+    - pattern: $EDGE.pass($PROVIDER).await
+    - pattern: $SCALING.tick($$$ARGS).await
+    - pattern: autoscale_once($$$ARGS).await
+    - pattern: $UPLOADS.remove($UPLOAD, bucket.as_ref()).await
+  inside:
+    stopBy: end
+    kind: for_expression
+    not:
+      inside:
+        stopBy: end
+        kind: function_item
+        has:
+          stopBy: end
+          field: name
+          regex: ^of_a_bucket$

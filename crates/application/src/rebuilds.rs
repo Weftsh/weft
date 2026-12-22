@@ -9,12 +9,14 @@
 //! (`specs/tla/Promotion.tla`), with the variables it was made with (decision 0065).
 
 use weft_domain::{
-    EnvTarget, Job, JobId, JobKind, Lease, Project, Rebuild, Revision, RevisionId, RevisionStatus, ServerId,
+    EnvTarget, Job, JobId, JobKind, Lease, Move, Placement, Project, Rebuild, Revision, RevisionId,
+    RevisionStatus, ServerId, ServerRecord,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
 use crate::deployments::DeployError;
+use crate::free_gate::PlanGate;
 
 /// The most rebuilds one server asks for at once.
 pub const MOST_AT_ONCE: usize = 50;
@@ -25,7 +27,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// A build of `revision` again, for `server` alone, which lacks it in the data folder `folder`. None when
     /// it is not a ready revision of an app placed on `server`, moving to it with room held there or, for production,
@@ -103,12 +106,31 @@ impl<
             return Ok(true);
         }
         let moving = self.servers.moving_in(&project.team).await?;
-        Ok(moving.iter().any(|m| {
+        let here = |m: &&Move| {
             m.phase.holds_room()
                 && m.project == project.id
                 && apps.contains(&m.environment)
                 && &m.to == server
-        }))
+        };
+        for m in moving.iter().filter(here) {
+            // ast-grep-ignore: app-by-what-a-deploy-was-made-as -- where its previews are, beside every app it runs as above.
+            let made_as = revision.environment;
+            let previews = |p: &&Placement| p.environment == made_as;
+            let shares_what_it_leaves =
+                m.environment != made_as && placed.iter().filter(previews).any(|p| p.server == m.from);
+            if !shares_what_it_leaves || self.can_be_parted(m).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether the server `leaves` starts from lets production go while the previews of the same revision stay on it. On
+    /// one of an earlier release the move waits for the build it is not given, and is called off with production
+    /// answering where it is.
+    async fn can_be_parted(&self, leaves: &Move) -> Result<bool, BuildError> {
+        let servers = self.servers.list(&leaves.team).await?;
+        Ok(servers.iter().find(|s| s.id == leaves.from).is_some_and(ServerRecord::parts_a_promoted_preview))
     }
 }
 

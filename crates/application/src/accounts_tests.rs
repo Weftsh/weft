@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryAccounts, SequentialIds, TestTokens};
+use weft_domain::{ProjectSlug, Readable};
 use weft_testkit::block_on;
 
 use super::*;
@@ -126,10 +127,12 @@ fn a_token_given_to_an_mcp_client_acts_as_its_member_and_is_kept_with_the_client
     let world = World::new();
     let (login, account) = (octocat().login, octocat().account());
     let client = McpClient::register(Some("Claude Code"), &["http://127.0.0.1/callback"]).unwrap();
-    let refused = block_on(world.accounts().issue_client_token(&team(), &account, &client));
+    let refused =
+        block_on(world.accounts().issue_client_token(&team(), &account, &client, ClientAccess::Full));
     assert_eq!(refused, Err(AccountError::NotAMember(login.clone())));
     block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
-    let given = block_on(world.accounts().issue_client_token(&team(), &account, &client)).unwrap();
+    let given = block_on(world.accounts().issue_client_token(&team(), &account, &client, ClientAccess::Full))
+        .unwrap();
     let held = block_on(world.accounts().holder_of(&given.token)).unwrap().unwrap();
     assert_eq!(held.caller, Caller::Member(login));
     let through = held.through.unwrap();
@@ -138,6 +141,38 @@ fn a_token_given_to_an_mcp_client_acts_as_its_member_and_is_kept_with_the_client
     assert_eq!(block_on(world.accounts().holder_of(&own.token)).unwrap().unwrap().through, None);
     block_on(world.accounts().remove_member(&team(), "octocat")).unwrap();
     assert_eq!(block_on(world.accounts().holder_of(&given.token)), Ok(None));
+}
+
+/// Let in to read alone, it is no member: it is a caller of its own, that says which client it is, whose, and what it may
+/// read, and it goes when its member does.
+#[test]
+fn a_client_let_in_to_read_alone_is_not_its_member() {
+    let world = World::new();
+    let (login, account) = (octocat().login, octocat().account());
+    let client = McpClient::register(Some("Claude"), &["https://claude.ai/api/mcp/auth_callback"]).unwrap();
+    block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
+    let chosen = Readable::these([ProjectId::parse("prj_1").unwrap()].into()).unwrap();
+    for reads in [Readable::Every, chosen] {
+        let access = ClientAccess::Read(reads.clone());
+        let given =
+            block_on(world.accounts().issue_client_token(&team(), &account, &client, access)).unwrap();
+        let held = block_on(world.accounts().holder_of(&given.token)).unwrap().unwrap();
+        let reader = Caller::Reader { id: given.id, client: "Claude".to_owned(), of: login.clone(), reads };
+        assert_eq!((&held.caller, &held.through), (&reader, &None));
+        // Nor can it make itself a token that does more.
+        let ask = crate::agent_tokens::NewAgentToken {
+            name: "more".to_owned(),
+            project: ProjectSlug::parse("shop").unwrap(),
+            reach: None,
+            days: None,
+        };
+        let made = block_on(world.accounts().make_agent_token(&team(), &reader, ask));
+        assert!(matches!(made, Err(AccountError::AgentsCannotMakeTokens)), "{made:?}");
+    }
+    let tokens = block_on(world.accounts().tokens(&team())).unwrap();
+    block_on(world.accounts().remove_member(&team(), "octocat")).unwrap();
+    assert_eq!(tokens.len(), 2);
+    assert_eq!(block_on(world.accounts().tokens(&team())), Ok(Vec::new()));
 }
 
 #[test]

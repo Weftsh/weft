@@ -89,7 +89,7 @@ pub(crate) fn output_of(fixture: &Fixture, command: &str) -> String {
     let runtime = fixture.runtime();
     let build = build(fixture, "rev_1");
     runtime.start(&spec("prj_1.rev_1.web", command, &build)).unwrap();
-    eventually(|| matches!(runtime.processes().first(), Some((_, ProcessStatus::Exited { .. }))));
+    eventually(|| matches!(runtime.processes().unwrap().first(), Some((_, ProcessStatus::Exited { .. }))));
     runtime.read_output("prj_1.rev_1.web", 0).0
 }
 
@@ -184,7 +184,7 @@ fn checks_that_it_can_make_a_container_and_leaves_none_behind() {
     let runtime = fixture.runtime();
     assert_eq!(runtime.check(), Ok(()));
     assert!(runtime.list().unwrap().is_empty(), "the test container is removed");
-    assert_eq!(runtime.processes(), []);
+    assert_eq!(runtime.processes().unwrap(), []);
 }
 
 /// What a shell does once a fork is refused differs (dash stops, bash tries again for a while), so this waits for
@@ -209,7 +209,7 @@ fn a_fork_bomb_stays_inside_its_app() {
                 "it said {:?}; {:?} processes of {limit:?}; {:?}",
                 said(),
                 processes(),
-                runtime.processes()
+                runtime.processes().unwrap()
             )
         };
         assert!(
@@ -247,7 +247,7 @@ fn raises_a_running_apps_limits_without_restarting_it() {
     assert_eq!(memory_limit(&fixture, "prj_1.rev_1.web"), Some(256 * 1024 * 1024));
     runtime.limit("prj_1.rev_1.web", AppLimits::for_environment(EnvTarget::Production)).unwrap();
     assert_eq!(memory_limit(&fixture, "prj_1.rev_1.web"), Some(512 * 1024 * 1024));
-    assert_eq!(runtime.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
     eventually(|| runtime.read_output("prj_1.rev_1.web", 0).0 == "started\n");
 }
 
@@ -280,7 +280,7 @@ fn takes_over_what_an_earlier_runtime_left_running_and_keeps_it() {
     fixture.runtime().hand_over();
     drop(fixture.runtime.take());
     let next = RuncRuntime::new(fixture.dir.path().join("run"), &fixture.cgroups).unwrap();
-    assert_eq!(next.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(next.processes().unwrap(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
     next.start(&web).unwrap();
     eventually(|| next.read_output("prj_1.rev_1.web", 0).0 == "started\n");
     // Started another way, it is replaced.
@@ -312,7 +312,7 @@ fn holds_what_it_takes_over_to_the_limits_it_last_had() {
 fn reports_an_app_that_exits_with_the_end_of_its_output() {
     let fixture = fixture();
     output_of(&fixture, "echo boom >&2; exit 3");
-    let status = fixture.runtime().processes();
+    let status = fixture.runtime().processes().unwrap();
     assert_eq!(
         status,
         [(
@@ -329,7 +329,7 @@ fn says_why_a_container_could_not_start() {
     let web = spec("prj_1.rev_1.web", "true", &build.join("missing"));
     let error = fixture.runtime().start(&web).unwrap_err().to_string();
     assert!(error.contains("missing"), "{error}");
-    assert!(fixture.runtime().processes().is_empty());
+    assert!(fixture.runtime().processes().unwrap().is_empty());
 }
 
 /// Says whether it has an io_uring open, after reading a file and listening, as a server does.

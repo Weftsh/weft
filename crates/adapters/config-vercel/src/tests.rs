@@ -72,6 +72,40 @@ fn keeps_rewrites_and_redirects_in_order_with_vercels_status_codes() {
 }
 
 #[test]
+fn a_rewrite_that_is_neither_a_path_nor_an_https_url_deploys_as_a_path_and_says_so() {
+    let to = |destination: &str| {
+        load(&format!(
+            r#"{{"rewrites": [{{"source": "/a/:path*", "destination": "{destination}", "env": ["API"]}}]}}"#
+        ))
+    };
+    for fine in [
+        "/b/:path*",
+        "/proxy/https://example.com/:path*",
+        "https://api.example.com/:path*",
+        "http://api.example.com",
+        "HTTPS://api.example.com",
+        "https://:tenant.example.com/",
+        "$API/:path*",
+        "//b",
+    ] {
+        assert_eq!(warned_keys(&to(fine).unwrap().unwrap()), Vec::<&str>::new(), "{fine}");
+    }
+    for relative in [
+        "index.html",
+        ":path*",
+        "$1",
+        "$OTHER/x",
+        "@192.0.2.7/$1",
+        ":80@192.0.2.7/$1",
+        "ftp://files.example.com/a",
+    ] {
+        let read = to(relative).unwrap().unwrap();
+        assert_eq!(warned_keys(&read), ["rewrites[0].destination"], "{relative}");
+        assert!(read.warnings[0].message.ends_with(&format!("`/{relative}`")), "{:?}", read.warnings);
+    }
+}
+
+#[test]
 fn keeps_has_and_missing_conditions_on_routes() {
     let s = spec(
         r#"{"rewrites": [{"source": "/(.*)", "destination": "/mobile/$1",

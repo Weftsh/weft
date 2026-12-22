@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
-    AgentReport, BucketAway, ConnectionKey, EnvTarget, Move, MoveId, Placement, ProjectId, ServerConnection,
-    ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
+    AgentReport, BucketAway, ConnectionKey, EnvTarget, Held, Move, MoveId, NeedsPlan, Placement, ProjectId,
+    ServerCap, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
+    without_nul,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -53,7 +54,8 @@ impl ServerStore for MemoryServers {
         if &record.team != team {
             return Ok(false);
         }
-        record.agent_version.clone_from(&report.agent_version);
+        record.held = Held::after(record, report.address, report.router_key.as_ref(), now);
+        record.agent_version = without_nul(report.agent_version.as_str());
         record.last_seen = now;
         record.memory_mb = report.memory_mb;
         record.cpus = report.cpus;
@@ -67,7 +69,8 @@ impl ServerStore for MemoryServers {
         record.plain_processes = report.plain_processes;
         record.takes_spreads = report.takes_spreads;
         let since = record.bucket_away.as_ref().map_or(now, |away| away.since);
-        record.bucket_away = report.bucket_away.clone().map(|why| BucketAway { since, why });
+        record.bucket_away =
+            report.bucket_away.clone().map(|why| BucketAway { since, why: without_nul(why) });
         Ok(true)
     }
 
@@ -91,9 +94,26 @@ impl ServerStore for MemoryServers {
         Ok(lock(&self.0).get(server).map(|s| s.team.clone()))
     }
 
-    async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
-        lock(&self.1).insert(connection.id.clone(), connection);
-        Ok(())
+    /// Counts against `cap` the servers it holds itself: those reserved in the team's clouds are in another store here,
+    /// where Postgres counts all of them in one step.
+    async fn connect(
+        &self,
+        connection: ServerConnection,
+        cap: Option<ServerCap>,
+    ) -> Result<Result<(), NeedsPlan>, ServerStoreError> {
+        let servers = lock(&self.0);
+        let mut connections = lock(&self.1);
+        let connected = connections.values().filter(|c| c.team == connection.team).map(|c| &c.id);
+        let called = servers.values().filter(|s| s.team == connection.team).map(|s| &s.id);
+        let held: BTreeSet<&ServerId> = connected
+            .chain(called)
+            .filter(|id| servers.get(id).is_none_or(|s| s.standing != Standing::Retired))
+            .collect();
+        if let Some(Err(why)) = cap.map(|cap| cap.one_more(held.len() as u64)) {
+            return Ok(Err(why));
+        }
+        connections.insert(connection.id.clone(), connection);
+        Ok(Ok(()))
     }
 
     async fn connections(&self, team: &TeamId) -> Result<Vec<ServerConnection>, ServerStoreError> {
@@ -231,6 +251,7 @@ impl ServerStore for MemoryServers {
             plain_processes: false,
             takes_spreads: false,
             router_key: None,
+            held: Held::default(),
             offline_since: None,
             bucket_away: None,
             router_version: None,

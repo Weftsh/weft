@@ -1,5 +1,5 @@
 use sqlx::{Postgres, Transaction};
-use weft_domain::ProjectId;
+use weft_domain::{ProjectId, without_nul};
 use weft_ports::{
     BUILD_PROCESS, KEPT_BUILD_LINES, KEPT_BUILDS, KEPT_LOG_LINES, LogLine, LogStore, LogStoreError,
     NewLogLine,
@@ -28,6 +28,8 @@ impl LogStore for PgStores {
         if lines.is_empty() {
             return Ok(());
         }
+        let lines: Vec<NewLogLine> =
+            lines.into_iter().map(|line| NewLogLine { text: without_nul(line.text), ..line }).collect();
         let revisions: Vec<&str> = lines.iter().map(|l| l.revision.as_str()).collect();
         let processes: Vec<&str> = lines.iter().map(|l| l.process.as_str()).collect();
         let at: Vec<i64> = lines.iter().map(|l| millis(l.at)).collect();

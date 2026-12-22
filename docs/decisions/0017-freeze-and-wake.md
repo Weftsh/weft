@@ -17,7 +17,10 @@ they agree, and what does frozen mean while apps are plain processes (decision 0
   longer than its route's `freeze_after_seconds`. It marks the app frozen first, so it holds every request
   that arrives from then on, and only then asks the agent to freeze it. A request for a frozen app is held
   while the router asks the agent to wake it. An answer counts as in flight until its body has gone back,
-  so a long download or a stream is never cut.
+  so a long download or a stream is never cut. A request counts as held until it goes to the app or its visitor
+  leaves. (Changed 21 December 2026: hyper drops a request whose visitor leaves where it waits, and one that left
+  while its app woke stayed counted, so that app never froze again. What a request counts is given back when the
+  request is dropped, wherever that is; `FreezeWakeMC.must-fail-leaky.cfg` is the version before.)
 - **They talk over a Unix socket in the data directory** (`<data>/agent.sock`), one JSON command a
   connection (`weft_contracts::AgentCommand`: hello, freeze, wake). The agent records a freeze in
   `<data>/frozen.json` before it stops anything, and clears it only once a woken app listens, so its reconcile

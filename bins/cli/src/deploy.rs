@@ -9,6 +9,8 @@ use weft_contracts::{
     ApiError, CreateUpload, DeployPlan, DeploymentView, ErrorCode, StartDeploy, UploadReceived, UploadView,
 };
 
+use weft_ports::{MOST_REFUSAL, text_at_most};
+
 use crate::Done;
 use crate::args::{DeployArgs, UploadsCommand};
 use crate::blobs::{bucket, refused, unreachable};
@@ -99,7 +101,7 @@ fn send(client: &Client, upload: &UploadView, archive: &[u8]) -> Result<(), ApiE
     if (200..300).contains(&status) {
         return Ok(());
     }
-    let body = answer.body_mut().read_to_string().unwrap_or_default();
+    let body = text_at_most(answer.body_mut().as_reader(), MOST_REFUSAL).unwrap_or_default();
     let why = format!("the bucket refused the folder's archive ({})", refused(status, &body));
     Err(ApiError::new(ErrorCode::Unavailable, why))
 }

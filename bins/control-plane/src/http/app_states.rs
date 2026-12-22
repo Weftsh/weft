@@ -9,8 +9,8 @@ use axum::extract::{Extension, State};
 use weft_application::SpreadsServed;
 use weft_contracts::{AppView, AppsReport, ErrorCode, StatesView};
 use weft_domain::{
-    Awake, ProjectId, SaidTls, ServerApp, ServerApps, ServerId, ServerRecord, ServerTls, Standing, TeamId,
-    Timestamp, failover, most_awake,
+    Awake, ProjectId, ServerApp, ServerApps, ServerId, ServerRecord, Standing, TeamId, Timestamp, failover,
+    most_awake,
 };
 use weft_ports::{AppStateStore, AppStateStoreError, Clock};
 
@@ -41,7 +41,7 @@ pub(super) async fn record<S: Stores>(
     let server = agent.speaking_for(&state, &report.server).await?;
     let mut by_project: BTreeMap<String, Vec<weft_contracts::ReportedApp>> = BTreeMap::new();
     for app in report.apps {
-        by_project.entry(app.project.clone()).or_default().push(app);
+        by_project.entry(app.project.to_string()).or_default().push(app);
     }
     let ours = state.projects().list(&agent.team).await?;
     let mut apps = Vec::new();
@@ -51,11 +51,11 @@ pub(super) async fn record<S: Stores>(
             continue;
         };
         let known = known_deployments(&state, &project, said.iter().map(|a| a.revision.as_str())).await?;
-        for app in said.into_iter().filter(|a| known.contains(&a.revision)) {
+        for app in said.into_iter().filter(|a| known.contains(a.revision.as_str())) {
             let Some(awake) = Awake::parse(&app.state) else { continue };
             apps.push(ServerApp {
                 project: project.clone(),
-                revision: app.revision,
+                revision: app.revision.into(),
                 awake,
                 last_visit: app.last_visit.map(Timestamp::from_millis),
                 freeze_after: app.freeze_after_seconds.map(std::time::Duration::from_secs),
@@ -63,9 +63,7 @@ pub(super) async fn record<S: Stores>(
         }
     }
     let kept = apps.len();
-    // Held to a size here: it is kept in a database every team shares, and read with every list of servers.
-    let tls = ServerTls::held(report.tls.into_iter().map(SaidTls::from));
-    let said = ServerApps { server, at: state.clock.now(), apps, tls };
+    let said = ServerApps { server, at: state.clock.now(), apps, tls: report.tls };
     state.app_states.record(&agent.team, said.clone()).await?;
     // A spread starting here serves once its production's current revision runs here (decision 0178): the names and
     // the app's other routers then send to it, so every server of the team reads its table again.

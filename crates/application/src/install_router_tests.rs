@@ -160,15 +160,12 @@ fn leaves_a_router_already_on_the_release_serving() {
 }
 
 #[test]
-fn waits_for_a_router_whose_release_was_installed_again_over_it() {
-    // The same release again: the router serving runs a program removed since, which is not the one installed.
-    let reinstalled = reinstall_over("0.2.0", "all", true, 2);
-    assert!(!reinstalled.restarted_the_router(), "{:?}", reinstalled.calls);
-    assert_eq!(
-        reinstalled.asked_for_its_process(),
-        2,
-        "until the router hands over to the program installed"
-    );
+fn restarts_at_once_a_router_whose_program_was_replaced_by_another_of_its_release() {
+    // A router looks for a release of another name (`successor` in the router's `handover.rs`), so this one never moves.
+    let reinstalled = reinstall_over("0.2.0", "all", true, 1000);
+    assert!(reinstalled.restarted_the_router(), "{:?}", reinstalled.calls);
+    assert_eq!(reinstalled.asked_for_its_process(), 1, "no wait for a move that never comes");
+    assert!(reinstalled.said.contains("runs a program of 0.2.0 that is replaced"), "{}", reinstalled.said);
 }
 
 #[test]

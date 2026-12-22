@@ -10,6 +10,7 @@ use core::net::IpAddr;
 use serde::{Deserialize, Serialize};
 
 use crate::custom_domain::is_hostname;
+use crate::text::kept_chars;
 use crate::time::Timestamp;
 
 /// The most hosts one server's word is kept of, those with something wrong first.
@@ -95,7 +96,7 @@ impl HostTls {
         };
         let trouble = why.map(|why| TlsTrouble {
             why,
-            detail: said.detail.unwrap_or_default().chars().take(MAX_TLS_DETAIL).map(shown).collect(),
+            detail: kept_chars(&said.detail.unwrap_or_default(), MAX_TLS_DETAIL).chars().map(shown).collect(),
             retry_at: said.retry_at.map(Timestamp::from_millis),
         });
         Some(Self { host: said.host, until: until.map(Timestamp::from_millis), trouble })
@@ -194,6 +195,10 @@ impl ServerTls {
 
     pub fn iter(&self) -> impl Iterator<Item = &HostTls> {
         self.0.iter()
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 }
 

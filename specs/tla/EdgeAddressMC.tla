@@ -5,4 +5,5 @@ EXTENDS EdgeAddress
 
 MCPlanes == {"p1", "p2"}
 MCServers == {"s1", "s2", "s3"}
+MCNear == MCServers
 =============================================================================

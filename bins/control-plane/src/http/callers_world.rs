@@ -19,10 +19,13 @@ use weft_application::marketplace::password_context;
 use weft_domain::marketplace::{
     Dump, MarketplaceName, MarketplaceService, ServiceStatus, Sha256Hex, TemplateId, WorkEnd,
 };
-use weft_domain::{AccountKind, CloudKind, Installation, ServiceId, TeamId, Timestamp};
-use weft_ports::{ImportedProject, InstallationStore, MarketplaceStore};
+use weft_domain::{
+    AccountKind, ClientAccess, CloudKind, Installation, Readable, ServiceId, TeamId, Timestamp,
+};
+use weft_ports::{CheckoutState, ImportedProject, InstallationStore, MarketplaceStore};
 
 use super::super::billing::tests::SECRET;
+use super::super::oauth_web_tests::let_in_as;
 use super::super::router;
 use super::super::session_tests::signed_in;
 use super::super::team_tests::member_of;
@@ -122,7 +125,12 @@ pub(super) async fn world() -> World {
     for project in ["shop", "blog"] {
         world.make_project(project).await;
     }
+    // With no plan one app at a time may be live. Those that are stay so once it has ended.
+    world.pay_for_the_plan().await;
     world.deploy_them().await;
+    for plan in world.stripe.subscriptions_for(&TeamId::first()) {
+        world.stripe.set_status(&plan.id, "canceled");
+    }
     for project in ["shop", "blog"] {
         world.furnish(project).await;
     }
@@ -156,7 +164,8 @@ impl World {
         for hello in calls {
             assert_eq!(agent(&app, "/v1/agent/claim", hello).await.0, StatusCode::OK);
         }
-        let connected = self.state.connect().connect(&TeamId::first(), SSH_HOST, None, None).await.unwrap();
+        let connected =
+            self.state.connect().connect(&TeamId::first(), None, SSH_HOST, None, None).await.unwrap();
         self.name("ssh", connected.id.to_string());
     }
 
@@ -182,8 +191,20 @@ impl World {
         self.name(&format!("{project}_upload"), id_of(&upload));
     }
 
-    /// Production and a preview of each project, all asked for before one is live (the first app is free), then built
-    /// and served by the first server. The keys the builds are given are the apps' own.
+    /// The team pays for the plan at Stripe.
+    pub(super) async fn pay_for_the_plan(&self) {
+        let checkout = async || post(&self.app, "/v1/billing/checkout", json!({})).await;
+        checkout().await;
+        let sessions = self.stripe.sessions_for(&TeamId::first());
+        for session in sessions.iter().filter(|session| session.state == CheckoutState::Open) {
+            self.stripe.pay(&session.id);
+        }
+        let on = checkout().await;
+        assert_eq!(on["on"], json!(true), "{on}");
+    }
+
+    /// Production and a preview of each project, built and served by the first server. The keys the builds are given are
+    /// the apps' own.
     async fn deploy_them(&mut self) {
         let mut asked = BTreeMap::new();
         for (project, branch, name) in [
@@ -213,7 +234,7 @@ impl World {
         }
     }
 
-    /// What a project has once it is served: a run, a bypass token, a share link and a domain.
+    /// What a project has once it is served: a run, a bypass token of each scope, a share link and a domain.
     async fn furnish(&mut self, project: &str) {
         let app = self.app.clone();
         let path = format!("/v1/projects/acme-{project}");
@@ -221,6 +242,9 @@ impl World {
         self.name(&format!("{project}_run"), id_of(&run));
         let bypass = post(&app, &format!("{path}/bypass-tokens"), json!({})).await;
         self.name(&format!("{project}_bypass"), id_of(&bypass));
+        let live = json!({"scope": "previews-and-production"});
+        let live = post(&app, &format!("{path}/bypass-tokens"), live).await;
+        self.name(&format!("{project}_live_bypass"), id_of(&live));
         post(&app, &format!("{path}/access/allow"), json!({"who": "share-links"})).await;
         post(&app, &format!("{path}/share"), json!({"branch": "feature"})).await;
         let links = authed(&app, Method::GET, &format!("{path}/share-links"), None).await.1;
@@ -291,6 +315,7 @@ impl World {
                 post(&app, "/v1/tokens", json!({"name": "ci", "project": project, "reach": reach})).await;
             self.held.insert(who, made["token"].as_str().unwrap().to_owned());
         }
+        self.let_readers_in(&first).await;
         let spare = post(&app, "/v1/tokens", json!({"name": "spare", "project": "acme-shop"})).await;
         self.name("token", id_of(&spare));
         for (who, team, login) in [
@@ -312,6 +337,18 @@ impl World {
             done(&app, &bob, Method::POST, path, theirs).await;
         }
         self.run_a_database(other, "their-db").await;
+    }
+
+    /// Two MCP clients a member let in to read alone: one every project, one blog.
+    async fn let_readers_in(&mut self, team: &TeamId) {
+        let blog = self.state.projects().get(team, "acme-blog").await.unwrap().id;
+        self.state.accounts().add_member(team, "acme-ann").await.unwrap();
+        for (who, reads) in
+            [(Who::Reader, Readable::Every), (Who::ReaderOfBlog, Readable::these([blog].into()).unwrap())]
+        {
+            let token = let_in_as(&self.state, team, "acme-ann", ClientAccess::Read(reads)).await;
+            self.held.insert(who, token);
+        }
     }
 
     /// A database of `team`'s, put straight in the store: the catalog lists each as coming soon, and makes none.

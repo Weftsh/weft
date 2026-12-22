@@ -1,0 +1,9 @@
+id: unlisted-taken-for-none
+valid:
+  - 'fn reconcile(&self) -> Vec<String> { let Some(actual) = self.listed() else { return Vec::new() }; plan(&actual) }'
+  - 'fn known(&self) -> BTreeSet<String> { self.filled.list().into_iter().collect() }'
+  - 'fn stop(&self) -> Result<(), RuntimeError> { for (id, _) in self.runtime.processes()? { self.halt(&id); } Ok(()) }'
+invalid:
+  - 'fn take_over(&self) { for id in self.list().unwrap_or_default().into_keys() { self.halt(&id); } }'
+  - 'fn reconcile(&self) { let actual = self.runtime.processes().unwrap_or_default(); plan(&actual); }'
+  - 'fn reconcile(&self) { let actual = self.runtime.processes().unwrap_or_else(|_| Vec::new()); plan(&actual); }'

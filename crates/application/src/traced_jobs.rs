@@ -79,16 +79,25 @@ impl<J: JobQueue + ?Sized> Traced<'_, J> {
         Ok(expired)
     }
 
-    /// The builds that failed a while ago with their deployment still to be ended with them.
+    /// The builds that ended a while ago with something that follows from it still to be done.
     pub(crate) async fn untold(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
         let untold = self.0.untold(now).await?;
         for job in &untold {
-            span(job).in_scope(|| tracing::warn!("ended, and its deployment was not: ending it"));
+            span(job).in_scope(|| tracing::warn!("ended, and nobody was told: carrying it on"));
         }
         Ok(untold)
     }
 
-    /// The job's deployment has ended with it.
+    /// Queues a build that succeeded again, what it built never having been told, or fails it once it may be tried no
+    /// more.
+    pub(crate) async fn build_again(&self, id: &JobId, now: Timestamp) -> Result<Job, JobQueueError> {
+        let job = self.0.build_again(id, now).await?;
+        span(&job).in_scope(|| tracing::warn!("its server's report was lost, so nobody knows what it built"));
+        ended(&job, now);
+        Ok(job)
+    }
+
+    /// The job's deployment has ended with it, and its team is told.
     pub(crate) async fn told(&self, id: &JobId) -> Result<(), JobQueueError> {
         self.0.told(id).await
     }

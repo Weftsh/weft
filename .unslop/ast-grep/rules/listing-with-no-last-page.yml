@@ -1,0 +1,30 @@
+id: listing-with-no-last-page
+language: Rust
+severity: error
+message: A listing is walked for as long as whoever answers says there is another page
+note: |
+  Who answers also says whether there is more, and a bucket or a vendor may always say so: the walk never ends, and what
+  it gathers grows until memory does. Walk `for _ in 0..MOST_PAGES` (`weft_ports::MOST_PAGES`, or a most of the
+  adapter's own), and past the last say the listing never ended (decision 0111).
+  The rule goes by the names a page is kept under: a loop over something held already (a parser's tokens) takes
+  `// ast-grep-ignore: listing-with-no-last-page` on the line before, with why.
+files:
+  - crates/adapters/**/*.rs
+  - bins/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests.rs"
+  - "**/stand_in*.rs"
+  - crates/adapters/fakes/**
+rule:
+  any:
+    - kind: loop_expression
+    - kind: while_expression
+  has:
+    stopBy: end
+    any:
+      - kind: assignment_expression
+      - kind: compound_assignment_expr
+    has:
+      field: left
+      regex: ^(page|page_number|token|cursor|marker|next_page|next_token|continuation|start_after)$

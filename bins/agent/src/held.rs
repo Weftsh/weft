@@ -108,6 +108,7 @@ impl Agent {
                 }
             }
         }
+        self.leave_owed();
     }
 
     /// Background jobs (decision 0057): claims held while none is due, each delivery on a thread of its own. A

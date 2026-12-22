@@ -7,7 +7,7 @@ use core::net::IpAddr;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use crate::cloud::CloudKind;
+use crate::cloud::{CloudKind, CloudServer};
 use crate::dns::RECORD_TTL_SECONDS;
 use crate::ids::{ServerId, TeamId};
 use crate::placement::{Placement, ServerCapacity, capacities};
@@ -23,17 +23,23 @@ pub struct EdgeRecord {
     /// The provider's own id for the address.
     pub address_id: String,
     pub address: IpAddr,
+    /// The region it was made in, which the account's may no longer be; `None` for one made before Weft kept it.
+    pub region: Option<String>,
     /// The server the address is to be routed to; `None` while no server of the account can hold it.
     pub holder: Option<ServerId>,
     /// The server that takes it next.
     pub standby: Option<ServerId>,
-    /// Moves on with each change of the holder or the standby: what the store's compare-and-set compares.
+    /// Moves on with each change of the holder or the standby, and as it is turned off: what the store's
+    /// compare-and-set compares.
     pub revision: u64,
     /// When edge mode was turned on.
     pub since: Timestamp,
-    /// When it was turned off: names point at their servers again from then, and the address is given back once
-    /// resolvers have let it go (`given_back_at`).
+    /// When it was turned off: names point at their servers again from the next pass over them, and the address is
+    /// given back once resolvers have let it go (`given_back_at`).
     pub ending: Option<Timestamp>,
+    /// When a pass over the team's names first finished that read the edge as it stands (`revision`) and none of them
+    /// belonging at the address (`has_names`): none that Weft publishes is there since. Forgotten as the edge changes.
+    pub names_left: Option<Timestamp>,
 }
 
 impl EdgeRecord {
@@ -48,10 +54,37 @@ impl EdgeRecord {
         self.ending.is_none()
     }
 
-    /// When the address may be given back: two of DNS's TTLs after it was turned off, so a resolver that answered
-    /// with the address just before has let it go, while the edge servers go on passing what still reaches it.
+    /// Whether the team's names belong at the address: while the edge is on and a server holds it.
+    pub const fn has_names(&self) -> bool {
+        self.on() && self.holder.is_some()
+    }
+
+    /// When nobody is led to the address any more: two of DNS's TTLs after the names left it, so a resolver that
+    /// answered with it just before has let it go. `None` until they have. Until then the servers that carried it go on
+    /// answering there (`specs/tla/EdgeGivenBack.tla`).
+    pub fn leads_nobody_at(&self) -> Option<Timestamp> {
+        self.names_left.map(|at| at.plus(Duration::from_secs(u64::from(2 * RECORD_TTL_SECONDS))))
+    }
+
+    /// When that is, as a person is told.
+    pub fn leads_nobody_when(&self) -> String {
+        self.leads_nobody_at().map_or_else(
+            || "two minutes after the last of Weft's names has left it".to_owned(),
+            |at| format!("at {}", at.iso8601()),
+        )
+    }
+
+    /// When the address of an edge turned off may be given back: not while anybody is led there, as the provider hands
+    /// it to its next customer, who would answer for them.
     pub fn given_back_at(&self) -> Option<Timestamp> {
-        self.ending.map(|at| at.plus(Duration::from_secs(u64::from(2 * RECORD_TTL_SECONDS))))
+        self.ending?;
+        self.leads_nobody_at()
+    }
+
+    /// When it is given back, as a person is told, once edge mode was turned off.
+    pub fn given_back_when(&self) -> Option<String> {
+        self.ending?;
+        Some(self.leads_nobody_when())
     }
 }
 
@@ -62,6 +95,20 @@ impl CloudKind {
     pub const fn edge_on_interface(self) -> bool {
         matches!(self, Self::Hetzner | Self::Vultr)
     }
+
+    /// Whether the provider routes an address made in the region `address` to a server in `server`: a DigitalOcean or
+    /// Vultr Reserved IP within its own region alone, and a Hetzner Floating IP within its location's network zone.
+    pub fn routes_between(self, address: &str, server: &str) -> bool {
+        address.eq_ignore_ascii_case(server)
+            || self == Self::Hetzner
+                && network_zone(address).is_some_and(|zone| Some(zone) == network_zone(server))
+    }
+}
+
+/// The network zone of a Hetzner location that has more than one, as Hetzner's list of locations gives them; any other
+/// location is taken to be alone in its own.
+fn network_zone(location: &str) -> Option<&'static str> {
+    ["fsn1", "nbg1", "hel1"].iter().any(|l| l.eq_ignore_ascii_case(location)).then_some("eu-central")
 }
 
 /// Why a server cannot hold the edge address, or must give it up.
@@ -69,6 +116,10 @@ impl CloudKind {
 pub enum Unfit {
     /// Not one of the servers Weft made in the account.
     Elsewhere,
+    /// The provider has not said yet which machine it is, so nothing can be routed to it.
+    NotSaidYet,
+    /// In a region the provider does not route the address to.
+    AnotherRegion,
     /// Draining or retired: on its way out of the pool.
     Leaving,
     /// Not labelled `prod`.
@@ -86,6 +137,10 @@ impl Unfit {
     pub fn why(self, server: &ServerId) -> String {
         match self {
             Self::Elsewhere => format!("{server} is not in the account"),
+            Self::NotSaidYet => format!("the cloud has not said yet which machine {server} is"),
+            Self::AnotherRegion => {
+                format!("{server} is in another region, where the provider does not route the address")
+            }
             Self::Leaving => format!("{server} is leaving the pool"),
             Self::NotProduction => format!("{server} no longer takes production"),
             Self::Offline => format!("{server} went offline"),
@@ -95,17 +150,20 @@ impl Unfit {
     }
 }
 
-/// Whether `server` may hold the edge address of an account of `cloud`, being one of the servers Weft made there or
-/// not (`in_account`): active, labelled `prod`, online, its router answering, and able to add the address to itself
-/// where the provider needs that.
+/// Whether `server` may hold an edge address made in `region` of an account of `cloud` (`None` where that is not
+/// known), Weft having made it there in the region `made_in`, or not at all: in a region the provider routes the address
+/// to, active, labelled `prod`, online, its router answering, and able to add the address to itself where the provider
+/// needs that.
 pub fn fitness(
     server: &ServerRecord,
-    in_account: bool,
+    made_in: Option<&str>,
     cloud: CloudKind,
+    region: Option<&str>,
     now: Timestamp,
 ) -> Result<(), Unfit> {
-    if !in_account {
-        Err(Unfit::Elsewhere)
+    let Some(made_in) = made_in else { return Err(Unfit::Elsewhere) };
+    if region.is_some_and(|region| !cloud.routes_between(region, made_in)) {
+        Err(Unfit::AnotherRegion)
     } else if server.standing != Standing::Active {
         Err(Unfit::Leaving)
     } else if !server.labels.iter().any(|label| label.as_str() == "prod") {
@@ -128,18 +186,23 @@ pub fn by_headroom(mut fit: Vec<ServerCapacity>) -> Vec<ServerId> {
 }
 
 /// A team's servers as edge mode sees them, for an account of `cloud` in which Weft made `made`: those that may hold
-/// the address, in placement's order (`placements` saying what each has set aside), and why each other cannot.
+/// an address made in `region`, in placement's order (`placements` saying what each has set aside), and why each other
+/// cannot.
 pub fn sort_out(
     servers: &[ServerRecord],
     placements: &[Placement],
-    made: &[ServerId],
+    made: &[CloudServer],
     cloud: CloudKind,
+    region: Option<&str>,
     now: Timestamp,
 ) -> (Vec<ServerId>, BTreeMap<ServerId, Unfit>) {
     let mut unfit = BTreeMap::new();
     let mut fit = BTreeSet::new();
     for server in servers {
-        if let Err(why) = fitness(server, made.contains(&server.id), cloud, now) {
+        let row = made.iter().find(|m| m.id == server.id);
+        let named = || row.is_some_and(|m| m.machine.is_some());
+        let fits = fitness(server, row.map(|m| m.region.as_str()), cloud, region, now);
+        if let Err(why) = fits.and_then(|()| if named() { Ok(()) } else { Err(Unfit::NotSaidYet) }) {
             unfit.insert(server.id.clone(), why);
         } else {
             fit.insert(server.id.clone());
@@ -214,6 +277,19 @@ pub fn changed(
         |s| format!("{s} stands by for the edge address {address}"),
     );
     Some((what, why))
+}
+
+/// The activity log's words for a provider that answered that it does not route the address to the server that holds it.
+/// `what` is the same each time it says so, whatever `error` does.
+pub fn not_routed(edge: &EdgeRecord, holder: &ServerId, error: &dyn std::fmt::Display) -> (String, String) {
+    let (kind, address) = (edge.cloud.as_str(), edge.address);
+    (
+        format!("{kind} refuses to route the edge address {address} to {holder}"),
+        format!(
+            "{error}. Every app's name points at that address: put it right in {kind}, or turn edge mode off with \
+             `weft edge disable`, and each app answers at its own server's address"
+        ),
+    )
 }
 
 /// The activity log's words for edge mode turned off.

@@ -1,5 +1,5 @@
-//! The codes a browser carries back to a program on the person's machine, in an address its history keeps: an MCP client's
-//! (decision 0161) and `weft login`'s (decision 0013). Each is what it was given for, sealed, so it is read here alone, and
+//! The codes a browser carries back to a program on the person's machine, or to an AI product on the web, in an address its
+//! history keeps: an MCP client's (decision 0161) and `weft login`'s (decision 0013). Each is what it was given for, sealed, so it is read here alone, and
 //! is taken once.
 
 use axum::http::StatusCode;
@@ -19,8 +19,13 @@ pub(super) struct Codes {
     used: fn() -> IdempotencyScope,
 }
 
-pub(super) const MCP: Codes = Codes { context: "mcp-authorization-code", used: IdempotencyScope::used_codes };
+/// Its second kind says what the client was let do (decision 0241). A control plane from before there was anything to say
+/// would read past it and hand out a token that does everything, so a code of this kind opens as none of its own.
+pub(super) const MCP: Codes =
+    Codes { context: "mcp-authorization-code v2", used: IdempotencyScope::used_codes };
 pub(super) const CLI: Codes = Codes { context: "cli-sign-in-code", used: IdempotencyScope::used_cli_codes };
+/// What a person's yes to an MCP client's question is good for once (decision 0238).
+pub(super) const CONFIRMS: Codes = Codes { context: "mcp-yes", used: IdempotencyScope::used_confirms };
 
 impl Codes {
     /// The code as the browser carries it: what it was given for, sealed, in base64url.
@@ -52,5 +57,18 @@ impl Codes {
         if let Err(error) = kept.finish(&(self.used)(), nonce, status.as_u16(), "exchanged", false).await {
             eprintln!("{}: its use could not be kept: {error}", self.context);
         }
+    }
+
+    /// Takes it and keeps at once that it was used, whatever comes of what it was for: false for one taken before.
+    pub(super) async fn use_up<S: Stores>(
+        &self,
+        state: &AppState<S>,
+        nonce: &str,
+    ) -> Result<bool, IdempotencyError> {
+        let first = self.take(state, nonce).await?;
+        if first {
+            self.taken(state, nonce, StatusCode::OK).await;
+        }
+        Ok(first)
     }
 }

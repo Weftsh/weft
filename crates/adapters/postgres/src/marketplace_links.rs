@@ -9,9 +9,9 @@ use weft_domain::marketplace::{MarketplaceLink, MarketplaceName, MarketplaceServ
 use weft_domain::{EnvTarget, ProjectId, ServiceId, TeamId};
 use weft_ports::{MarketplaceStoreError, NewLink, Relinked, StoredEnv};
 
-use crate::PgStores;
 use crate::marketplace::{ServiceRow, bad, ended, millis, read_service, service_columns, unavailable};
 use crate::marketplace_backups::leave_backups;
+use crate::{PgStores, readable};
 
 type Tx<'a> = Transaction<'a, Postgres>;
 
@@ -32,7 +32,7 @@ pub(super) async fn links_of(
             .fetch_all(executor)
             .await
             .map_err(unavailable)?;
-    rows.iter().map(|(project, target)| read_link(project, target)).collect()
+    Ok(readable(rows, |(project, target)| read_link(&project, &target)).into_iter().collect())
 }
 
 /// The team's service of that name, its row held until the transaction ends.
@@ -183,8 +183,8 @@ pub(super) async fn unlink(
         .map_err(unavailable)?;
     tx.commit().await.map_err(unavailable)?;
     service.links.retain(|link| link.project != *project || !targets.contains(&link.target));
-    let changed = taken.iter().map(|(p, t)| read_link(p, t).map(|link| link.target));
-    Ok(Some(Relinked { service, changed: changed.collect::<Result<_, _>>()? }))
+    let changed = readable(taken, |(project, target)| read_link(&project, &target).map(|link| link.target));
+    Ok(Some(Relinked { service, changed: changed.into_iter().collect() }))
 }
 
 pub(super) async fn delete(
@@ -212,5 +212,5 @@ pub(super) async fn delete(
         .map_err(unavailable)?;
     leave_backups(&mut tx, team).await?;
     tx.commit().await.map_err(unavailable)?;
-    taken.iter().map(|(project, target)| read_link(project, target)).collect::<Result<_, _>>().map(Some)
+    Ok(Some(readable(taken, |(project, target)| read_link(&project, &target)).into_iter().collect()))
 }

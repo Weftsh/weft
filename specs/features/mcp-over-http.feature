@@ -56,3 +56,23 @@ Feature: MCP from the control plane, signed in in the browser
     Then the MCP client's "whoami" tool says "octocat"
     When I run `weft members remove octocat`
     Then the MCP client is told to sign in again
+
+  Scenario: A client of MCP's newest revision and one of before use the same address
+    When octocat lets the MCP client in from the browser
+    And the MCP client exchanges its code
+    And the MCP client of the newest revision asks what is offered
+    Then it is told of "2026-07-28" and "2025-11-25"
+    And it reads the page "ui://weft/deploy-status.html" and the skill "skill://deploy-to-weft/SKILL.md"
+    And the MCP client's "whoami" tool says "octocat"
+
+  Scenario: The person is asked before their agent deletes a project
+    When octocat lets the MCP client in from the browser
+    And the MCP client exchanges its code
+    And the MCP client calls its "create_project" tool for "shop" from "acme/shop"
+    And the MCP client of the newest revision asks to delete "shop"
+    Then its person is asked, and told it is "shop"
+    When the person says no
+    Then `weft projects list` shows "shop"
+    When the MCP client of the newest revision asks to delete "shop"
+    And the person says yes
+    Then `weft projects list` does not show "shop"

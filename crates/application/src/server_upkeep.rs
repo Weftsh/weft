@@ -1,16 +1,50 @@
-//! What the autoscaler settles before it looks at the pool (`specs/tla/ServerLifecycle.tla`, decision 0038):
-//! reservations whose provider answer was lost, found or freed by listing the provider; and servers whose agent
-//! never called in by their boot deadline, given up on with a tombstone (`ServerStore::bury`) so that the next
-//! pass destroys them, and so that they stop holding the autoscaler in "a server is booting".
+//! What each of a team's cloud accounts is owed at every look, before the pool is weighed
+//! (`specs/tla/ServerLifecycle.tla`, decision 0038), whichever account the autoscaler scales and however each is scaled:
+//! a reservation whose provider's answer was lost is found or freed, by listing the provider; a server retired earlier
+//! that still stands is destroyed; and a server whose agent never called in by its boot deadline is given up on where
+//! scaling is on (a tombstone, `ServerStore::bury`, so that the next look destroys it), and is said to be billed where
+//! only a person removes servers. What one account's provider refuses keeps nothing else waiting: it is said once, and
+//! mailed where only a person can put it right, as the machine is billed until then.
 
-use weft_domain::{Activity, CloudKind, CloudServer, ServerRecord, lost};
+use weft_domain::{Activity, CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId, ServerPhase};
+use weft_domain::{ServerRecord, lost, phase_of};
 use weft_ports::{
-    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, Ids, JobQueue, ProjectStore, Sealer,
-    ServerStore,
+    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, Ids, JobQueue, ProjectStore,
+    ProviderError, Sealer, ServerStore,
 };
 
 use crate::autoscaling::{AutoscaleError, Autoscaling};
 use crate::clouds::CloudError;
+
+/// What one look at a team's servers came to.
+#[derive(Debug, Default)]
+pub struct LookedAfter {
+    /// The entries it wrote in the team's activity log, in order.
+    pub wrote: Vec<Activity>,
+    /// What it could not do, and why, a line each: the rest was done all the same.
+    pub failed: Vec<String>,
+}
+
+impl LookedAfter {
+    /// Whether it changed something, so that what it read of the pool is out of date.
+    pub(crate) fn changed(&self) -> bool {
+        self.wrote.iter().any(|entry| entry.done)
+    }
+}
+
+/// Something about one server that stands until its provider, or a person, acts.
+struct Unfinished<'a> {
+    server: &'a ServerId,
+    /// What stands, the same at each look, so that it is written once.
+    what: String,
+    /// The other words it may have been written in, where the provider's answer has changed since.
+    other: Option<String>,
+    /// What more there is to say of it now: the provider's own words, which may differ at each look.
+    detail: String,
+    why: String,
+    /// Whether it waits for a person, who is mailed.
+    mail: bool,
+}
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
@@ -26,62 +60,140 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
-    /// The upkeep one pass does before deciding anything: what it did, in the activity log's words, if anything.
-    pub(crate) async fn upkeep(
+    /// The upkeep of every account in `accounts`: what it wrote, and what each provider would not do. What still stands
+    /// is taken out of `recent`, so that the last word on the pool is found behind it.
+    pub(crate) async fn upkeep<'p, P: ComputeProvider + 'p>(
         &self,
-        provider: &impl ComputeProvider,
-        kind: CloudKind,
+        accounts: &[CloudAccount],
+        provider_for: impl Fn(CloudKind) -> Option<&'p P>,
         made: &[CloudServer],
         records: &[ServerRecord],
-    ) -> Result<Option<(String, String, bool)>, AutoscaleError> {
-        let settled = self.cloud().settle(provider, kind, made, records).await?;
-        if !settled.is_empty() {
-            return Ok(Some(said(&settled)));
-        }
-        let now = self.clock.now();
-        let record = |row: &CloudServer| records.iter().find(|r| r.id == row.id);
-        for row in made.iter().filter(|row| lost(row, record(row), now)) {
-            if self.servers.bury(&row.id, self.team, now).await? {
-                let minutes = weft_domain::BOOT_DEADLINE.as_secs() / 60;
-                return Ok(Some((
-                    format!("gave up on {}", row.id),
-                    format!(
-                        "its agent never called in within {minutes} minutes of its creation; it will be destroyed"
-                    ),
-                    true,
-                )));
+        recent: &mut Vec<Activity>,
+    ) -> Result<LookedAfter, AutoscaleError> {
+        let mut looked = LookedAfter::default();
+        for account in accounts {
+            let Some(provider) = provider_for(account.kind) else { continue };
+            match self.cloud().settle(provider, account.kind, made, records).await {
+                Ok(settled) if settled.is_empty() => {}
+                Ok(settled) => {
+                    let why =
+                        "the cloud's answer to creating it never came, so the cloud was asked what it holds";
+                    looked.wrote.push(self.enter(settled.join("; "), why.to_owned(), true, false).await?);
+                }
+                Err(error) => looked.failed.push(format!("{}: {error}", account.kind.as_str())),
+            }
+            for server in made.iter().filter(|server| server.kind == account.kind) {
+                let record = records.iter().find(|record| record.id == server.id);
+                let wrote = if phase_of(server, record) == ServerPhase::Retired {
+                    self.finish_retired(provider, server, recent).await?
+                } else if lost(server, record, self.clock.now()) {
+                    self.give_up_on(account.scaling, server, recent).await?
+                } else {
+                    None
+                };
+                looked.wrote.extend(wrote);
             }
         }
-        Ok(None)
+        Ok(looked)
     }
 
-    /// Settles the reservations in `kinds`, the accounts Weft makes no server in by itself: a server a person asked for
-    /// there is as real, and as billed, as one the autoscaler made. Nothing else is done in them.
-    pub(crate) async fn settle_rest<'p, P: ComputeProvider + 'p>(
+    /// A server retired earlier that its provider has not destroyed yet is asked for again.
+    async fn finish_retired(
         &self,
-        kinds: impl Iterator<Item = CloudKind>,
-        provider_for: impl Fn(CloudKind) -> Option<&'p P>,
+        provider: &impl ComputeProvider,
+        server: &CloudServer,
+        recent: &mut Vec<Activity>,
     ) -> Result<Option<Activity>, AutoscaleError> {
-        let made = self.clouds.servers(self.team).await.map_err(CloudError::from)?;
-        let records = self.servers.list(self.team).await?;
-        let (mut settled, mut failed) = (Vec::new(), None);
-        for kind in kinds {
-            let Some(provider) = provider_for(kind) else { continue };
-            match self.cloud().settle(provider, kind, &made, &records).await {
-                Ok(done) => settled.extend(done),
-                Err(error) => failed = Some(error),
+        let (id, kind) = (&server.id, server.kind.as_str());
+        let retired = format!("{id} was retired: it runs no apps and takes none");
+        let Err(error) = self.destroy_server(provider, server).await else {
+            return Ok(Some(self.enter(destroyed(server), retired, true, false).await?));
+        };
+        let mail = waits_for_a_person(&error);
+        let refuses = format!("retired {id}, which {kind} refuses to destroy");
+        let not_yet = format!("retired {id}, which {kind} has not destroyed yet");
+        let (what, other) = if mail { (refuses, not_yet) } else { (not_yet, refuses) };
+        let unfinished = Unfinished {
+            server: id,
+            what,
+            other: Some(other),
+            detail: format!(": {error}"),
+            why: format!("{retired}, and is billed until it is gone: Weft asks again at every look"),
+            mail,
+        };
+        self.stands(recent, unfinished).await
+    }
+
+    /// A server whose agent never called in by its boot deadline: given up on where the autoscaler may remove servers,
+    /// and elsewhere said to be billed, with how to remove it. `None` when its agent called in just now, or it has been
+    /// said.
+    async fn give_up_on(
+        &self,
+        scaling: ScalingMode,
+        server: &CloudServer,
+        recent: &mut Vec<Activity>,
+    ) -> Result<Option<Activity>, AutoscaleError> {
+        let (id, kind) = (&server.id, server.kind.as_str());
+        let minutes = weft_domain::BOOT_DEADLINE.as_secs() / 60;
+        let never = format!("its agent never called in within {minutes} minutes of its creation");
+        let what = match scaling {
+            ScalingMode::On => {
+                if !self.servers.bury(id, self.team, self.clock.now()).await? {
+                    return Ok(None);
+                }
+                let what = format!("gave up on {id}");
+                return Ok(Some(
+                    self.enter(what, format!("{never}; it will be destroyed"), true, false).await?,
+                ));
             }
+            ScalingMode::DryRun => format!("would give up on {id} and destroy it in {kind}"),
+            ScalingMode::Off => format!("{id} never called in, and stands in {kind} still"),
+        };
+        let why =
+            format!("{never}, and it is billed until it is gone: remove it with `weft servers destroy {id}`");
+        let detail = String::new();
+        self.stands(recent, Unfinished { server: id, what, other: None, detail, why, mail: true }).await
+    }
+
+    /// Writes `unfinished`, unless it is the last word on its server already, in either of its words: a provider that
+    /// refuses at one look and does not answer at the next is one trouble. Only what a person has not been mailed of is
+    /// written again, once it waits for one.
+    async fn stands(
+        &self,
+        recent: &mut Vec<Activity>,
+        unfinished: Unfinished<'_>,
+    ) -> Result<Option<Activity>, AutoscaleError> {
+        let Unfinished { server, what, other, detail, why, mail } = unfinished;
+        let in_other_words =
+            |entry: &Activity| other.as_ref().is_some_and(|other| entry.what.starts_with(other));
+        let says_it =
+            |entry: &Activity| !entry.done && (entry.what.starts_with(&what) || in_other_words(entry));
+        let last = recent.iter().find(|entry| names(&entry.what, server));
+        let said = last.is_some_and(|entry| says_it(entry) && !(mail && in_other_words(entry)));
+        recent.retain(|entry| !(names(&entry.what, server) && says_it(entry)));
+        if said {
+            return Ok(None);
         }
-        match (settled.is_empty(), failed) {
-            (false, _) => self.write(&[], said(&settled), false).await,
-            (true, Some(error)) => Err(error.into()),
-            (true, None) => Ok(None),
-        }
+        Ok(Some(self.enter(format!("{what}{detail}"), why, false, mail).await?))
     }
 }
 
-/// What settling came to, in the activity log's words, and why it was asked.
-fn said(settled: &[String]) -> (String, String, bool) {
-    let why = "the cloud's answer to creating it never came, so the cloud was asked what it holds";
-    (settled.join("; "), why.to_owned(), true)
+/// A server its provider removed, in the log's words.
+pub(crate) fn destroyed(server: &CloudServer) -> String {
+    format!("destroyed {} in {}", server.id, server.kind.as_str())
+}
+
+/// Whether asking again changes nothing until a person acts: the provider answered, and said no.
+fn waits_for_a_person(error: &CloudError) -> bool {
+    matches!(
+        error,
+        CloudError::TokenRefused { .. }
+            | CloudError::TokenDoesNotOpen
+            | CloudError::Provider(ProviderError::Refused(_) | ProviderError::Rejected(_))
+    )
+}
+
+/// Whether an entry's words name `server`, whole.
+fn names(what: &str, server: &ServerId) -> bool {
+    what.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|word| word == server.as_str())
 }

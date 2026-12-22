@@ -140,6 +140,9 @@ impl std::fmt::Debug for BuildTools<'_> {
 }
 
 pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
+    if let Err(reason) = crate::build_root::known(request.root) {
+        return BuildOutcome::failed(reason, None);
+    }
     // Live run timeline: clone covers git fetch and folder archive unpack alike (decision 0224).
     (tools.say)("weft:progress step=clone");
     match tools.source.fetch(request.repo, request.branch, request.commit, request.token, request.workdir) {

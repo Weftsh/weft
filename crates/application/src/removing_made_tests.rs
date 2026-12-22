@@ -6,7 +6,7 @@ use super::*;
 fn lost_answer(world: &World, kind: CloudKind) -> CloudServer {
     world.cloud.lose_next_answer();
     let autoscaling = world.autoscaling();
-    let asked = block_on(autoscaling.cloud().create_server(&world.cloud, kind, &test_release()));
+    let asked = block_on(autoscaling.cloud().create_server(&world.cloud, kind, &test_release(), None));
     assert!(matches!(asked, Err(CloudError::Unanswered { .. })), "{asked:?}");
     let row = kept(world).pop().unwrap();
     assert_eq!((row.machine.clone(), world.machines()), (None, 1), "a machine nobody has the id of");
@@ -102,8 +102,10 @@ fn frees_a_place_whose_machine_was_never_made_when_it_is_removed() {
         machine: None,
         region: "fra1".to_owned(),
         created_at: world.clock.now(),
+        size: None,
+        price: None,
     };
-    assert!(block_on(world.clouds.reserve(row.clone())).unwrap());
+    assert_eq!(block_on(world.clouds.reserve(row.clone(), None)), Ok(weft_ports::Reserved::Kept));
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     remove(&world, &row).unwrap();
     assert!(kept(&world).is_empty());
@@ -183,7 +185,7 @@ fn removes_a_server_still_booting_at_once_and_buries_it() {
     let world = World::new(4096, "2", ScalingMode::Off);
     let autoscaling = world.autoscaling();
     let (made, _) =
-        block_on(autoscaling.cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release()))
+        block_on(autoscaling.cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None))
             .unwrap();
     remove(&world, &made).unwrap();
     assert_eq!((world.machines(), kept(&world).len()), (0, 0));
@@ -201,31 +203,37 @@ fn asks_after_a_lost_answer_where_scaling_is_off_and_does_nothing_else_there() {
     assert_eq!(found.what, format!("found {}: hetzner made it, though its answer was lost", row.id));
     assert!(kept(&world)[0].machine.is_some());
     world.clock.advance(weft_domain::BOOT_DEADLINE);
-    assert_eq!(world.tick(), None, "never given up on by itself: scaling is off");
+    let billed = world.tick().expect("it says that it is billed");
+    assert_eq!(billed.what, format!("{} never called in, and stands in hetzner still", row.id));
+    assert!(!billed.done, "never given up on by itself: scaling is off");
     assert_eq!(world.machines(), 1);
 }
 
 /// One account's trouble is not another's: the machine in the account it scales nothing in is found while the other's
-/// provider is away, whose trouble is still said once nothing else is.
+/// token its provider refuses, whose own trouble is said too.
 #[test]
-fn asks_after_a_lost_answer_beside_an_account_whose_provider_is_away() {
+fn asks_after_a_lost_answer_beside_an_account_whose_token_is_refused() {
     let world = World::new(4096, "2", ScalingMode::On);
     let autoscaling = world.autoscaling();
     let clouds = autoscaling.cloud();
     block_on(clouds.connect(&world.cloud, CloudKind::Vultr, "fra1", "2", "provider-token")).unwrap();
     lost_answer(&world, CloudKind::Vultr);
-    block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+    block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     let locked_out = FakeCloud::for_token("another-token");
-    let tick = || {
-        let provider = |kind| Some(if kind == CloudKind::Hetzner { &locked_out } else { &world.cloud });
-        block_on(autoscaling.tick(provider, &test_release()))
+    let look = || {
+        let looked =
+            world.look(|kind| Some(if kind == CloudKind::Hetzner { &locked_out } else { &world.cloud }));
+        assert!(looked.failed.is_empty(), "{looked:?}");
+        looked.wrote.into_iter().map(|entry| entry.what).collect::<Vec<_>>()
     };
     world.clock.advance(weft_domain::BOOT_DEADLINE);
-    let gave_up = tick().unwrap().expect("the account it scales comes first");
-    assert!(gave_up.what.starts_with("gave up on"), "{gave_up:?}");
-    let away = tick().unwrap().expect("it says what it could not destroy");
-    assert!(!away.done && away.what.contains("has not destroyed yet"), "{away:?}");
-    let found = tick().unwrap().expect("said once, so the other account is asked");
-    assert!(found.what.ends_with("vultr made it, though its answer was lost"), "{found:?}");
+    let wrote = look();
+    assert!(wrote[0].starts_with("gave up on"), "{wrote:?}");
+    assert!(wrote[1].ends_with("vultr made it, though its answer was lost"), "in the same look: {wrote:?}");
+    let wrote = look();
+    assert!(
+        wrote[0].contains("which hetzner refuses to destroy"),
+        "it says what it could not destroy: {wrote:?}"
+    );
 }

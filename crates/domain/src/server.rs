@@ -1,13 +1,13 @@
 //! Servers as the control plane sees them: what their agent last told it, and when.
 
-use std::time::Duration;
-
 use std::collections::BTreeSet;
+use std::time::Duration;
 // `core::net` holds addresses alone, no sockets: the domain does no I/O with it.
 use core::net::IpAddr;
 
 use crate::bucket_away::BucketAway;
 use crate::failover::Unanswered;
+use crate::held::Held;
 use crate::ids::{ServerId, TeamId};
 use crate::placement::ServerLabel;
 use crate::time::Timestamp;
@@ -61,6 +61,8 @@ pub struct ServerRecord {
     pub router_key: Option<String>,
     /// The release its router runs, as its agent last said (decision 0115); `None` when nobody said.
     pub router_version: Option<String>,
+    /// Since when it has said where it is and its router's key (decision 0167).
+    pub held: Held,
     /// Its team was last told it went offline (decision 0074), its agent having last called then; `None` while the
     /// team was last told it is online, or told nothing. Only the store's compare-and-sets change it.
     pub offline_since: Option<Timestamp>,
@@ -181,6 +183,7 @@ impl ServerRecord {
             takes_spreads: report.takes_spreads,
             router_key: report.router_key.clone(),
             router_version: report.router_version.clone(),
+            held: Held::first(report, at),
             offline_since: None,
             bucket_away: None,
         }

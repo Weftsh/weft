@@ -2,6 +2,7 @@
 
 use serde::de::DeserializeOwned;
 use weft_contracts::{ApiError, ErrorCode};
+use weft_ports::{Unread, text_at_most};
 
 use super::Client;
 
@@ -19,13 +20,13 @@ impl Client {
         })?;
         self.heard(response.headers());
         let status = response.status().as_u16();
-        let whole = response.body_mut().with_config().limit(LARGEST).lossy_utf8(true).read_to_string();
-        let text = whole.map_err(|error| match error {
-            ureq::Error::BodyExceedsLimit(most) => ApiError::new(
+        let whole = text_at_most(response.body_mut().as_reader(), LARGEST);
+        let text = whole.map_err(|unread| match unread {
+            Unread::TooLong(most) => ApiError::new(
                 ErrorCode::Internal,
                 format!("the control plane's answer is over the {} MB this agent reads", most >> 20),
             ),
-            error => ApiError::new(ErrorCode::Unavailable, error.to_string()),
+            Unread::BrokenOff(error) => ApiError::new(ErrorCode::Unavailable, error.to_string()),
         })?;
         if (200..300).contains(&status) {
             return serde_json::from_str(&text)

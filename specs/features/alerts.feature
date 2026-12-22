@@ -21,6 +21,17 @@ Feature: Alerts by email
     And Weft sends its alerts
     Then ops@example.com was mailed nothing more
 
+  Scenario: An address that has not confirmed is mailed another link only every ten minutes
+    Given I ran `weft alerts add ops@example.com`
+    When I run `weft alerts add ops@example.com`
+    Then the command fails with exit code 9 saying "ops@example.com was mailed lately: name it again in 10 minutes"
+    When I run `weft alerts remove ops@example.com`
+    And I run `weft alerts add ops@example.com`
+    Then the command fails with exit code 9 saying "name it again in 10 minutes"
+    When 10 minutes pass
+    And I run `weft alerts add ops@example.com`
+    Then it prints "ops@example.com will get alerts once it confirms: a link is on its way"
+
   Scenario: A confirmed address is mailed once when a server goes offline, and once when it is back
     Given ops@example.com confirmed Weft's alerts
     When two minutes pass

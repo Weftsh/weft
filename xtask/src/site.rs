@@ -69,6 +69,7 @@ pub(crate) fn gate(root: &Path, mode: Mode, pages: &Pages) -> Result {
         gates::run(root, &cargo(), &["build", "--locked", "-p", "weft-control-plane"])?;
     }
     pnpm(&web, &["install", "--frozen-lockfile", "--prefer-offline"], &env)?;
+    pnpm(&web.join("guardrails"), &["run", "test"], &[])?;
     pnpm(&site, &["run", "build"], &env)?;
     pnpm(&site, &["run", "test"], &env)?;
     match pages {

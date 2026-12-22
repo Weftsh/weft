@@ -502,6 +502,28 @@
         ],
         "type": "object"
       },
+      "BucketKeyHeld": {
+        "description": "The key of the team's bucket, which a server that leaves was handed and Weft cannot take back (decision 0063): the\nbucket takes it from anywhere until someone deletes it there.",
+        "properties": {
+          "access_key_id": {
+            "description": "Which key it is, never its secret.",
+            "type": "string"
+          },
+          "advice": {
+            "description": "What to do about it where the server is no longer trusted, for a person to read.",
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "access_key_id",
+          "advice"
+        ],
+        "type": "object"
+      },
       "BucketNamed": {
         "description": "A team's bucket, by where it is alone.",
         "properties": {
@@ -730,6 +752,17 @@
       },
       "CloudServerDestroyed": {
         "properties": {
+          "bucket_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BucketKeyHeld",
+                "description": "The key to the team's bucket it was handed, as `ServerRemoved` says."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -780,7 +813,7 @@
             "type": "integer"
           },
           "most_a_month": {
-            "description": "What the account costs a month at most, every server its limit allows, in words: `€22.55`.",
+            "description": "What the account costs a month at most, in words: `€22.55`. The servers it runs, at what each costs, and one of\n`size` for each more its limit allows; absent where one of those prices is not known.",
             "type": [
               "string",
               "null"
@@ -804,6 +837,13 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "raised_a_month": {
+            "description": "What the account costs a month at most once raised to `raise_to`, in words, as `most_a_month` is.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -1326,7 +1366,7 @@
             "type": "string"
           },
           "ending": {
-            "description": "When it was turned off, if it was: names point at their servers again from then.",
+            "description": "When it was turned off, if it was: names point at their servers again from the next pass over them.",
             "format": "int64",
             "minimum": 0,
             "type": [
@@ -1335,7 +1375,7 @@
             ]
           },
           "given_back_at": {
-            "description": "When the address is given back to the provider, once it was turned off.",
+            "description": "When the address is given back to the provider, once it was turned off and no name leads there: absent until the\nlast of Weft's names has left it, which its DNS provider being out of reach puts off.",
             "format": "int64",
             "minimum": 0,
             "type": [
@@ -1349,6 +1389,13 @@
               "string",
               "null"
             ]
+          },
+          "repoint": {
+            "description": "`edge.disable`'s: each custom domain that may be pointed at the address by an A record made by hand, with the\nrecord it needs now. The provider gives the address to another customer once it is given back.",
+            "items": {
+              "$ref": "#/components/schemas/DomainView"
+            },
+            "type": "array"
           },
           "since": {
             "description": "When it was turned on, in milliseconds since the epoch.",
@@ -3072,13 +3119,19 @@
             "type": "string"
           },
           "converted": {
-            "description": "Those whose first paid invoice credited a free month.",
+            "description": "Those whose first paid invoice credited this person.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "earned_cents": {
+            "description": "The credit earned, in cents: for each converted referral what their first paid invoice collected, up to one\nmonth at the plan's base price.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "free_months": {
-            "description": "Free months earned (one per converted referral).",
+            "description": "Whole months at the plan's base price that the credit earned comes to.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -3227,6 +3280,7 @@
             "type": "array"
           },
           "halted": {
+            "description": "Whether no server takes it any more and those that did go back.",
             "type": "boolean"
           },
           "halted_because": {
@@ -3235,6 +3289,13 @@
               "string",
               "null"
             ]
+          },
+          "held_back": {
+            "description": "The teams it is held back from, as one of a team's servers took it and was unhealthy: that team's servers go\nback, and no other's do.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "moving": {
             "description": "How many servers the rollout moves, those that took it included.",
@@ -3848,6 +3909,17 @@
       "ServerRemoved": {
         "description": "A server removed from its team (decision 0063): its key reaches nothing now, and Weft holds no way into it.",
         "properties": {
+          "bucket_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BucketKeyHeld",
+                "description": "The key to the team's bucket it was handed, which still opens it. None where the team has no bucket, or the\nserver's agent never called in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -4812,6 +4884,13 @@
       "TokenView": {
         "description": "A token as listed: what it is and reaches, never the token.",
         "properties": {
+          "access": {
+            "description": "For a client's: `full`, all that its member can do, or `read`, projects, deployments, logs and metrics alone\n(decision 0241).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "client": {
             "description": "The MCP client a member's token was given to, by the name that client gave itself (decision 0161); absent for\n`weft login`'s own and for an agent's.",
             "type": [
@@ -4863,6 +4942,16 @@
               "string",
               "null"
             ]
+          },
+          "reads": {
+            "description": "For a client let in to read chosen projects alone: those there still are.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4898,6 +4987,13 @@
           },
           "server": {
             "type": "string"
+          },
+          "team": {
+            "description": "The team it is (a control plane before this one does not say).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -6027,7 +6123,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link",
+        "summary": "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link; with a promotion code, a new one, and the link before closes",
         "tags": [
           "billing"
         ],
@@ -6137,6 +6233,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "leave_servers": {
+                    "description": "Connect again with a token that does not see the servers Weft made: they are gone, or yours to remove at the provider",
+                    "type": "boolean"
+                  },
                   "max_servers": {
                     "description": "The most servers Weft may run in the account",
                     "type": "string"
@@ -6687,7 +6787,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes later",
+        "summary": "Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes after Weft's names have left it, for the provider to give to another customer. Answers each custom domain whose A record may still be the address, with the record to make in its place",
         "tags": [
           "edge"
         ],
@@ -6884,7 +6984,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "events": {
-                    "description": "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert, backup.completed",
+                    "description": "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert",
                     "type": "string"
                   },
                   "url": {
@@ -6924,7 +7024,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Name an HTTPS address that receives Standard Webhooks when a deploy ends or a server goes offline. The signing secret is shown once, in this answer",
+        "summary": "Name an HTTPS address that receives Standard Webhooks when a deploy starts or ends, or a server goes offline or needs attention. The signing secret is shown once, in this answer",
         "tags": [
           "webhooks"
         ],
@@ -7240,7 +7340,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "event": {
-                    "description": "The event to send; deploy.succeeded when left out",
+                    "description": "The event to send; the first the webhook asked for when left out",
                     "type": "string"
                   }
                 },
@@ -7273,7 +7373,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Queue a test delivery to an outbound webhook. It is deploy.succeeded when no event is named",
+        "summary": "Queue a test delivery to an outbound webhook. It is of the first event the webhook asked for when none is named",
         "tags": [
           "webhooks"
         ],
@@ -9896,7 +9996,7 @@
         ],
         "x-weft-cli": "weft bypass revoke",
         "x-weft-mcp-tool": "revoke_bypass_token",
-        "x-weft-token": "one that reaches the project's production"
+        "x-weft-token": "one that reaches the project; production's for a token that opens production"
       }
     },
     "/v1/projects/{name}/deployments": {

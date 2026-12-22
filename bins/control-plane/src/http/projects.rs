@@ -78,8 +78,13 @@ async fn default_branch<S: Stores>(state: &AppState<S>, team: &TeamId, repo: &st
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    axum::Extension(caller): axum::Extension<weft_domain::Caller>,
 ) -> Result<Json<Vec<ProjectView>>, Failure> {
-    let projects = state.projects().list(&team).await?;
+    let mut projects = state.projects().list(&team).await?;
+    // A client a person let read some projects is told of no other (decision 0241).
+    if let weft_domain::Caller::Reader { reads, .. } = &caller {
+        projects.retain(|project| reads.reaches(&project.id));
+    }
     Ok(Json(standing(&state, &projects).await?))
 }
 
@@ -303,7 +308,7 @@ pub(super) async fn delete<S: Stores + crate::project_deletion::DeleteProject>(
 ) -> Result<Json<ProjectDeleted>, Failure> {
     // Guarded as production's, as every operation on a project's path is; but deleting takes production itself, so
     // only a person or the operator does it, never an agent token that reaches production (decision 0193).
-    if matches!(caller, weft_domain::Caller::Agent { .. } | weft_domain::Caller::App(_)) {
+    if !matches!(caller, weft_domain::Caller::Operator | weft_domain::Caller::Member(_)) {
         return Err(Failure::new(
             ErrorCode::Forbidden,
             "only a person or the operator deletes a project, never an agent token or an app's key"

@@ -38,7 +38,7 @@ Human-readable pricing: ${SITE.url}/pricing
 - [Moving from Vercel](${SITE.url}/move-from-vercel): what carries over from a Vercel project, and what to do about what does not
 - [Server hygiene & patch status](${SITE.url}/server-hygiene): seven read-only host probes (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift); it reads and reports, and changes nothing: you own your server's security
 - [Pricing](${SITE.url}/pricing): self-hosting is free; what the hosted control plane costs
-- [Marketplace](${SITE.url}/marketplace): not open yet: the self-hosted apps being built to run on your servers (Neon, Valkey, Lago, Svix and more). None can be installed today
+- [Marketplace](${SITE.url}/marketplace): the databases, sign-in, queues and search being built to run on your own servers, Postgres first; none can be installed yet
 - [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents
 - [Deployed with Weft badge](${SITE.url}/badge.svg): static SVG for READMEs (\`${SITE.url}/tools/badge\`)
 - Tools with a page and no API, which work in a person's browser and send nothing they are given anywhere: [Railway, Render or Heroku against your own server](${SITE.url}/tools/paas-bill-calculator), [compose file to projects](${SITE.url}/tools/compose-to-weft), [check a .env file](${SITE.url}/tools/env-linter), [read a cron schedule](${SITE.url}/tools/cron-healthcheck)

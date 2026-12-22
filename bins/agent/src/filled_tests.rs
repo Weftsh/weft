@@ -50,10 +50,10 @@ fn stops_an_app_with_its_files_and_nothing_starts_it_again_not_even_the_next_age
     let runtime = Arc::new(MemoryRuntime::default());
     let first = apps(&data, &runtime);
     assert!(first.reconcile(&routing("rev_1")).is_empty());
-    assert!(first.running_apps().contains("prj_1/rev_1"));
+    assert!(first.running_apps().unwrap().contains("prj_1/rev_1"));
 
     first.stop_for_disk("prj_1/rev_1", "this server's disk is nearly full").unwrap();
-    assert!(first.running_apps().is_empty(), "its processes are stopped");
+    assert!(first.running_apps().unwrap().is_empty(), "its processes are stopped");
     assert!(data.path().join("builds/prj_1/rev_1").is_dir(), "its files are kept");
     assert_eq!(told_the_router(&data), ["prj_1/rev_1"]);
     let written = std::fs::read_to_string(data.path().join("filled-disk.json")).unwrap();
@@ -63,11 +63,11 @@ fn stops_an_app_with_its_files_and_nothing_starts_it_again_not_even_the_next_age
     let next = apps(&data, &runtime);
     assert!(next.is_stopped("prj_1", "rev_1"));
     assert!(next.reconcile(&routing("rev_1")).is_empty());
-    assert!(next.running_apps().is_empty(), "its turn starts nothing");
+    assert!(next.running_apps().unwrap().is_empty(), "its turn starts nothing");
     assert_eq!(next.freeze("prj_1/rev_1"), Ok(()));
     let woken = next.wake("prj_1/rev_1").unwrap_err();
     assert!(woken.contains("filling its server's disk"), "{woken}");
-    assert!(next.running_apps().is_empty(), "nothing woke it");
+    assert!(next.running_apps().unwrap().is_empty(), "nothing woke it");
     let spec = next.spec("prj_1", "rev_1").unwrap();
     assert!(next.launch(("prj_1", "rev_1"), &spec, 1, true, false, None).is_err(), "nor a launch");
     assert_eq!(told_the_router(&data), ["prj_1/rev_1"]);
@@ -84,7 +84,7 @@ fn a_deploy_runs_the_new_revision_and_forgets_the_stopped_one_once_nothing_route
     apps.stop_for_disk("prj_1/rev_1", "this server's disk is nearly full").unwrap();
 
     assert!(apps.reconcile(&routing("rev_2")).is_empty());
-    assert_eq!(apps.running_apps().into_iter().collect::<Vec<_>>(), ["prj_1/rev_2"]);
+    assert_eq!(apps.running_apps().unwrap().into_iter().collect::<Vec<_>>(), ["prj_1/rev_2"]);
     assert!(!apps.is_stopped("prj_1", "rev_1"), "forgotten once no table routes it");
     assert!(told_the_router(&data).is_empty());
 }

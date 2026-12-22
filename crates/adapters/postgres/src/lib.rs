@@ -17,6 +17,7 @@ mod challenges;
 mod changes;
 mod clouds;
 mod deployments;
+mod deployments_row;
 mod disk_writes;
 mod domains;
 mod edges;
@@ -48,7 +49,9 @@ mod projects;
 mod projects_fields;
 mod referrals;
 mod rollouts;
+mod rows;
 mod sealed;
+mod server_cap;
 mod server_rows;
 mod servers;
 mod share_links;
@@ -57,13 +60,15 @@ mod storage;
 mod tells;
 mod uploads;
 mod uptime;
+mod webhook_outbox;
 mod webhooks;
 
 use std::time::Duration;
 
 pub use changes::PgChangeFeed;
-pub use locks::PgLock;
+pub use locks::{MOST_DEPLOY_LOCKS, MOST_LOCKS, PgLock};
 pub use project_deletion::Deletion;
+use rows::readable;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use weft_domain::Timestamp;
@@ -73,6 +78,8 @@ use weft_domain::Timestamp;
 pub struct PgStores {
     pool: PgPool,
     locks: locks::Locks,
+    /// The same, for deploys to go live under.
+    deploy_locks: locks::Locks,
 }
 
 /// How long a call waits for a connection of the pool, and for a lock another call holds in Postgres, before it is
@@ -89,8 +96,8 @@ impl PgStores {
         Self::connect_with_max_connections(url, Self::DEFAULT_MAX_CONNECTIONS).await
     }
 
-    /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections, and up to four
-    /// more while teams' locks are held (`locks`).
+    /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections, and up to
+    /// [`MOST_LOCKS`] and [`MOST_DEPLOY_LOCKS`] more while teams' locks are held (`locks`).
     pub async fn connect_with_max_connections(url: &str, max_connections: u32) -> Result<Self, sqlx::Error> {
         let options = PgPoolOptions::new().max_connections(max_connections).acquire_timeout(GIVES_UP);
         // Set once connected, not as it connects: poolers in front of a database refuse start-up settings.
@@ -105,7 +112,8 @@ impl PgStores {
         });
         let pool = options.connect(url).await?;
         migrate::migrate(&pool).await?;
-        Ok(Self { locks: locks::Locks::beside(&pool), pool })
+        let locks = locks::Locks::beside(&pool);
+        Ok(Self { deploy_locks: locks.for_deploys(&pool), locks, pool })
     }
 }
 
@@ -117,7 +125,6 @@ fn timestamp(ms: i64) -> Timestamp {
     Timestamp::from_millis(u64::try_from(ms).unwrap_or(0))
 }
 
-/// A row that does not parse back into the domain: say which, rather than serve something wrong.
 /// A deployment's or build's environment as kept (decision 0065): null for one a control plane from before
 /// the decision wrote, which meant production's for `main` alone.
 fn environment(kept: Option<&str>, branch: &str) -> Result<weft_domain::EnvTarget, String> {
@@ -127,6 +134,7 @@ fn environment(kept: Option<&str>, branch: &str) -> Result<weft_domain::EnvTarge
     }
 }
 
+/// A row that does not parse back into the domain: say which, rather than serve something wrong.
 fn corrupt(table: &str, what: impl std::fmt::Display) -> String {
     format!("a row in `{table}` does not read back: {what}")
 }
@@ -138,6 +146,10 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests_unreadable.rs"]
+mod tests_unreadable;
 
 #[cfg(test)]
 mod pool_tests {

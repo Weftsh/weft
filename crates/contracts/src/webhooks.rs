@@ -4,6 +4,8 @@
 //! `events` is a JSON array from the CLI and a comma-separated string from MCP, which sends every input as a
 //! string. Both decode to the same list.
 
+use std::fmt;
+
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +32,12 @@ pub struct WebhookCreated {
     pub secret: String,
 }
 
+impl fmt::Debug for WebhookCreated {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WebhookCreated").field("id", &self.id).field("url", &self.url).finish_non_exhaustive()
+    }
+}
+
 /// A signing secret just replaced. The previous secret stops working.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct WebhookSecretRotated {
@@ -37,26 +45,9 @@ pub struct WebhookSecretRotated {
     pub secret: String,
 }
 
-/// Without the secret: whoever reads a log could sign as Weft.
-impl std::fmt::Debug for WebhookCreated {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { id, url, events, enabled, created_at, updated_at, secret: _ } = self;
-        f.debug_struct("WebhookCreated")
-            .field("id", id)
-            .field("url", url)
-            .field("events", events)
-            .field("enabled", enabled)
-            .field("created_at", created_at)
-            .field("updated_at", updated_at)
-            .finish_non_exhaustive()
-    }
-}
-
-/// Without the secret, as [`WebhookCreated`].
-impl std::fmt::Debug for WebhookSecretRotated {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { id, secret: _ } = self;
-        f.debug_struct("WebhookSecretRotated").field("id", id).finish_non_exhaustive()
+impl fmt::Debug for WebhookSecretRotated {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WebhookSecretRotated").field("id", &self.id).finish_non_exhaustive()
     }
 }
 
@@ -116,7 +107,7 @@ pub struct UpdateWebhook {
     pub enabled: Option<String>,
 }
 
-/// Queue one event. Left out, the delivery is `deploy.succeeded`.
+/// Queue one event. Left out, it is the first the webhook asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct TestWebhook {
@@ -165,6 +156,35 @@ mod tests {
         let update: UpdateWebhook = serde_json::from_str(r#"{"enabled":"off"}"#).unwrap();
         assert_eq!(update.events, None);
         assert_eq!(update.enabled.as_deref(), Some("off"));
+    }
+
+    /// `{"enable": "off"}` was answered 200 with nothing changed, so whoever sent it took the webhook for off.
+    #[test]
+    fn a_field_that_is_not_one_is_refused_rather_than_ignored() {
+        let url = "https://hooks.example.com/weft";
+        let create = format!(r#"{{"url":"{url}","events":["deploy.failed"],"enabled":"off"}}"#);
+        assert!(serde_json::from_str::<CreateWebhook>(&create).is_err());
+        assert!(serde_json::from_str::<UpdateWebhook>(r#"{"enable":"off"}"#).is_err());
+        assert!(serde_json::from_str::<TestWebhook>(r#"{"events":"deploy.failed"}"#).is_err());
+        assert_eq!(serde_json::from_str::<TestWebhook>("{}").unwrap(), TestWebhook::default());
+    }
+
+    #[test]
+    fn a_secret_just_shown_is_in_the_answer_and_in_no_debug_output() {
+        let secret = "whsec_c2hvd24gb25jZQ==".to_owned();
+        let rotated = WebhookSecretRotated { id: "whook_1".to_owned(), secret: secret.clone() };
+        let created = WebhookCreated {
+            id: "whook_1".to_owned(),
+            url: "https://hooks.example.com/weft".to_owned(),
+            events: vec![],
+            enabled: true,
+            created_at: 1,
+            updated_at: 1,
+            secret: secret.clone(),
+        };
+        assert!(serde_json::to_string(&created).unwrap().contains(&secret));
+        let shown = format!("{created:?} {rotated:?}");
+        assert!(shown.contains("whook_1") && !shown.contains("whsec_"), "{shown}");
     }
 
     #[test]

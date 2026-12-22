@@ -1,0 +1,41 @@
+id: count-given-back-by-hand
+valid:
+  - |
+    impl Drop for Holding {
+        fn drop(&mut self) {
+            if let Some(app) = self.lifecycle.lock().apps.get_mut(&self.key) {
+                app.held = app.held.saturating_sub(1);
+            }
+        }
+    }
+  - |
+    pub async fn record(&self, line: &mut String) {
+        let mut cut = MAX_LINE_LEN;
+        while !line.is_char_boundary(cut) {
+            cut -= 1;
+        }
+    }
+invalid:
+  - |
+    async fn admit(self: &Arc<Self>, key: &str) -> Admission {
+        self.lock().app(key).held += 1;
+        if tokio::time::timeout_at(deadline, changed).await.is_err() {
+            if let Some(app) = self.lock().apps.get_mut(key) {
+                app.held = app.held.saturating_sub(1);
+            }
+            return Admission::StillWaking;
+        }
+    }
+  - |
+    async fn turn(host: &Host) {
+        host.waiting.fetch_add(1, Ordering::Relaxed);
+        host.gate.acquire().await;
+        host.waiting.fetch_sub(1, Ordering::Relaxed);
+    }
+  - |
+    fn start(self: Arc<Self>) {
+        tokio::spawn(async move {
+            self.answer().await;
+            self.lock().busy -= 1;
+        });
+    }

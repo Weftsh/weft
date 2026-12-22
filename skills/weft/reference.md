@@ -256,6 +256,7 @@ Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in i
 | `max_servers` | required | The most servers Weft may run in the account |
 | `token` | required | An API token for the account, allowed to create and delete servers |
 | `size` | optional | The size of the servers Weft makes there, as the provider names it [default: 2 vCPUs and about 4 GB] |
+| `leave_servers` | flag | Connect again with a token that does not see the servers Weft made: they are gone, or yours to remove at the provider |
 
 ## `weft clouds list`
 
@@ -397,7 +398,7 @@ Show the team's plan: whether this control plane bills, where the plan stands, t
 
 ## `weft billing checkout`
 
-Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link.
+Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link; with a promotion code, a new one, and the link before closes.
 
 - HTTP: `POST /v1/billing/checkout`
 - MCP tool: `start_checkout`
@@ -453,7 +454,7 @@ Turn edge mode on: one permanent address every app answers at, held by an online
 
 ## `weft edge disable`
 
-Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes later.
+Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes after Weft's names have left it, for the provider to give to another customer. Answers each custom domain whose A record may still be the address, with the record to make in its place.
 
 - HTTP: `DELETE /v1/edge`
 - MCP tool: `disable_edge`
@@ -1188,7 +1189,7 @@ Revoke a bypass token; routers refuse it from their next refresh.
 
 - HTTP: `DELETE /v1/projects/{name}/bypass-tokens/{id}`
 - MCP tool: `revoke_bypass_token`
-- Token: one that reaches the project's production
+- Token: one that reaches the project; production's for a token that opens production
 
 | Input | | What it is |
 | --- | --- | --- |
@@ -1544,7 +1545,7 @@ List the team's outbound webhooks: each HTTPS address and the events it receives
 
 ## `weft webhooks create`
 
-Name an HTTPS address that receives Standard Webhooks when a deploy ends or a server goes offline. The signing secret is shown once, in this answer.
+Name an HTTPS address that receives Standard Webhooks when a deploy starts or ends, or a server goes offline or needs attention. The signing secret is shown once, in this answer.
 
 - HTTP: `POST /v1/hooks`
 - MCP tool: `create_webhook`
@@ -1553,7 +1554,7 @@ Name an HTTPS address that receives Standard Webhooks when a deploy ends or a se
 | Input | | What it is |
 | --- | --- | --- |
 | `url` | required | The HTTPS address to POST events to, with no username or password and not a private or local address |
-| `events` | required | Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert, backup.completed |
+| `events` | required | Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert |
 
 ## `weft webhooks show`
 
@@ -1608,7 +1609,7 @@ Replace an outbound webhook's signing secret. The new secret is shown once, and 
 
 ## `weft webhooks test`
 
-Queue a test delivery to an outbound webhook. It is deploy.succeeded when no event is named.
+Queue a test delivery to an outbound webhook. It is of the first event the webhook asked for when none is named.
 
 - HTTP: `POST /v1/hooks/{id}/test`
 - MCP tool: `test_webhook`
@@ -1617,7 +1618,7 @@ Queue a test delivery to an outbound webhook. It is deploy.succeeded when no eve
 | Input | | What it is |
 | --- | --- | --- |
 | `id` | required | The webhook's id, from `weft webhooks` |
-| `event` | optional | The event to send; deploy.succeeded when left out |
+| `event` | optional | The event to send; the first the webhook asked for when left out |
 
 ## `weft webhooks deliveries`
 

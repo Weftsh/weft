@@ -36,7 +36,7 @@ pub(super) async fn record<S: Stores>(
     agent.as_server(&report.server)?;
     let mut by_project: BTreeMap<String, Vec<(String, DiskWrites)>> = BTreeMap::new();
     for app in report.apps {
-        by_project.entry(app.project).or_default().push((app.revision, app.writes));
+        by_project.entry(app.project.into()).or_default().push((app.revision.into(), app.writes));
     }
     let ours = state.projects().list(&agent.team).await?;
     let now = state.clock.now().as_millis();

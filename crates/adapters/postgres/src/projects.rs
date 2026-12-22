@@ -2,12 +2,12 @@ use sqlx::Row as _;
 use sqlx::postgres::PgRow;
 use weft_domain::FirewallChange;
 use weft_domain::{
-    AccessPolicy, FreezeAfter, FreezePolicy, Grantee, Project, ProjectBuild, ProjectId, ProjectSlug, RepoRef,
-    RootDirectory, TeamId,
+    FreezeAfter, FreezePolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId,
 };
-use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
+use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 
-use crate::{PgStores, corrupt, is_unique_violation, millis, timestamp};
+use crate::projects_fields::{access, build, root};
+use crate::{PgStores, corrupt, is_unique_violation, millis, readable, timestamp};
 
 /// The columns a project is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
@@ -20,20 +20,9 @@ macro_rules! columns {
     };
 }
 
-/// A policy as kept: who it lets in, as people name them, space-separated; `None` for the default.
-fn access(grantees: Option<&str>, protect_production: bool, private: bool) -> Result<AccessPolicy, String> {
-    let Some(grantees) = grantees else {
-        return Ok(AccessPolicy { protect_production, private, ..AccessPolicy::default() });
-    };
-    let grantees: Vec<Grantee> = grantees
-        .split_whitespace()
-        .map(Grantee::parse)
-        .collect::<Result<_, _>>()
-        .map_err(|e| e.to_string())?;
-    Ok(AccessPolicy { private, ..AccessPolicy::from_grantees(&grantees, protect_production) })
-}
-
-/// A project from its row, read by column name: there are more columns than sqlx reads into a tuple.
+/// A project from its row, read by column name: there are more columns than sqlx reads into a tuple. What of it this
+/// release cannot read is read closed (`projects_fields`): the project is there to see, set right and delete, and
+/// nothing of it is served, let in or built that should not be. Only a row whose names do not read is no project.
 fn project(row: &PgRow) -> Result<Project, ProjectStoreError> {
     let bad = |e: &dyn std::fmt::Display| ProjectStoreError::Unavailable(corrupt("projects", e));
     let text = |column: &str| row.try_get::<String, _>(column).map_err(|e| bad(&e));
@@ -41,27 +30,24 @@ fn project(row: &PgRow) -> Result<Project, ProjectStoreError> {
     let flag = |column: &str| row.try_get::<bool, _>(column).map_err(|e| bad(&e));
     let number = |column: &str| row.try_get::<Option<i32>, _>(column).map_err(|e| bad(&e));
     let after = |column: &str| -> Result<FreezeAfter, ProjectStoreError> {
-        let minutes = number(column)?.map(u32::try_from).transpose().map_err(|e| bad(&e))?;
-        Ok(FreezeAfter::from_stored(minutes))
+        Ok(FreezeAfter::from_stored(number(column)?.and_then(|minutes| u32::try_from(minutes).ok())))
     };
-    let access = access(maybe("access_grantees")?.as_deref(), flag("protect_production")?, flag("private")?);
-    let firewall = crate::firewall::read(
-        &text("firewall_rules")?,
-        number("rate_limit_requests")?,
-        number("rate_limit_seconds")?,
-    );
     Ok(Project {
         id: ProjectId::parse(&text("id")?).map_err(|e| bad(&e))?,
         team: TeamId::parse(&text("team")?).map_err(|e| bad(&e))?,
         name: ProjectSlug::parse(&text("name")?).map_err(|e| bad(&e))?,
         repo: RepoRef::parse(&text("repo")?).map_err(|e| bad(&e))?,
-        root: RootDirectory::parse(&maybe("root_directory")?.unwrap_or_default()).map_err(|e| bad(&e))?,
-        access: access.map_err(|e| bad(&e))?,
+        root: root(maybe("root_directory")?.as_deref()),
+        access: access(maybe("access_grantees")?.as_deref(), flag("protect_production")?, flag("private")?),
         freeze: FreezePolicy {
             previews: after("freeze_previews_minutes")?,
             production: after("freeze_production_minutes")?,
         },
-        firewall: firewall.map_err(|e| bad(&e))?,
+        firewall: crate::firewall::read(
+            &text("firewall_rules")?,
+            number("rate_limit_requests")?,
+            number("rate_limit_seconds")?,
+        ),
         production_branch: text("production_branch")?,
         branch_previews_enabled: flag("branch_previews_enabled")?,
         auto_deploy: flag("auto_deploy")?,
@@ -69,18 +55,11 @@ fn project(row: &PgRow) -> Result<Project, ProjectStoreError> {
         uptime_alerts_enabled: flag("uptime_alerts_enabled")?,
         uptime_recovery_alerts: flag("uptime_recovery_alerts")?,
         downtime_alert_delay_seconds: number("downtime_alert_delay_seconds")?
-            .map(u32::try_from)
-            .transpose()
-            .map_err(|e| bad(&e))?,
+            .and_then(|seconds| u32::try_from(seconds).ok()),
         pause_alerts_during_deploy: row
             .try_get::<Option<bool>, _>("pause_alerts_during_deploy")
             .map_err(|e| bad(&e))?,
-        build: maybe("build_settings")?
-            .as_deref()
-            .map(serde_json::from_str)
-            .transpose()
-            .map_err(|e| bad(&e))?
-            .unwrap_or_default(),
+        build: build(maybe("build_settings")?.as_deref()),
         imported_from: maybe("imported_from")?,
         created_at: timestamp(row.try_get::<i64, _>("created_at").map_err(|e| bad(&e))?),
     })
@@ -176,7 +155,7 @@ impl ProjectStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.iter().map(project).collect()
+        Ok(readable(&rows, project))
     }
 
     async fn all(&self) -> Result<Vec<Project>, ProjectStoreError> {
@@ -184,7 +163,7 @@ impl ProjectStore for PgStores {
             .fetch_all(&self.pool)
             .await
             .map_err(unavailable)?;
-        rows.iter().map(project).collect()
+        Ok(readable(&rows, project))
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<Project>, ProjectStoreError> {
@@ -194,7 +173,7 @@ impl ProjectStore for PgStores {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.iter().map(project).collect()
+        Ok(readable(&rows, project))
     }
 
     async fn set_root(
@@ -315,45 +294,26 @@ impl ProjectStore for PgStores {
         Ok(updated.rows_affected() > 0)
     }
 
-    async fn set_access(
+    async fn change_settings(
         &self,
-        project: &ProjectId,
-        access: &AccessPolicy,
-    ) -> Result<bool, ProjectStoreError> {
-        let updated = sqlx::query(
-            "UPDATE projects SET access_grantees = $2, protect_production = $3, private = $4 WHERE id = $1",
-        )
-        .bind(project.as_str())
-        .bind(crate::projects_fields::grantees(access))
-        .bind(access.protect_production)
-        .bind(access.private)
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(updated.rows_affected() > 0)
-    }
-
-    async fn set_freeze(&self, project: &ProjectId, freeze: FreezePolicy) -> Result<bool, ProjectStoreError> {
-        let updated = sqlx::query(
-            "UPDATE projects SET freeze_previews_minutes = $2, freeze_production_minutes = $3 WHERE id = $1",
-        )
-        .bind(project.as_str())
-        .bind(crate::projects_fields::stored(freeze.previews))
-        .bind(crate::projects_fields::stored(freeze.production))
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(updated.rows_affected() > 0)
-    }
-
-    async fn set_build(&self, project: &ProjectId, build: &ProjectBuild) -> Result<bool, ProjectStoreError> {
-        let updated = sqlx::query("UPDATE projects SET build_settings = $2 WHERE id = $1")
-            .bind(project.as_str())
-            .bind(crate::projects_fields::build_settings(build))
-            .execute(&self.pool)
-            .await
-            .map_err(unavailable)?;
-        Ok(updated.rows_affected() > 0)
+        id: &ProjectId,
+        change: &mut (dyn FnMut(&mut Settings) -> bool + Send),
+    ) -> Result<Option<Project>, ProjectStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let row: Option<PgRow> =
+            sqlx::query(concat!("SELECT ", columns!(), " FROM projects WHERE id = $1 FOR UPDATE"))
+                .bind(id.as_str())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        let Some(mut found) = row.as_ref().map(project).transpose()? else { return Ok(None) };
+        let (had, mut settings) = (Settings::of(&found), Settings::of(&found));
+        if change(&mut settings) {
+            crate::projects_fields::keep(&mut tx, id, &had, &settings).await.map_err(unavailable)?;
+            settings.set(&mut found);
+        }
+        tx.commit().await.map_err(unavailable)?;
+        Ok(Some(found))
     }
 
     async fn set_imported_from(&self, project: &ProjectId, vercel: &str) -> Result<bool, ProjectStoreError> {

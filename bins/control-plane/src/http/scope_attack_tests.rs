@@ -133,3 +133,30 @@ async fn the_activity_log_says_which_project_variables_were_copied_from() {
     assert_eq!(copies.len(), 2, "{trail:?}");
     assert!(copies.iter().all(|entry| entry.why.contains("from blog")), "{copies:?}");
 }
+
+/// A token held to previews makes room again by taking back one that opens previews, and never one that opens
+/// production.
+#[tokio::test]
+async fn a_previews_token_makes_as_many_bypass_tokens_as_a_project_may_have_and_takes_back_only_those() {
+    let (app, token) = previews_of_shop().await;
+    let path = "/v1/projects/shop/bypass-tokens";
+    let both = Some(json!({"scope": "previews-and-production"}));
+    let (_, opens_production) = authed(&app, Method::POST, path, both).await;
+    let mut last = Value::Null;
+    for _ in 1..weft_domain::MAX_BYPASS_TOKENS {
+        let (status, made) = call(&app, Method::POST, path, None, Some(&token)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        last = made;
+    }
+    let (status, refused) = call(&app, Method::POST, path, None, Some(&token)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert!(refused["message"].as_str().unwrap().contains("`weft bypass revoke`"), "{refused}");
+
+    let revoke = |id: &Value| format!("{path}/{}", id.as_str().unwrap());
+    let of_production = revoke(&opens_production["id"]);
+    let (status, refused) = call(&app, Method::DELETE, &of_production, None, Some(&token)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    let (status, revoked) = call(&app, Method::DELETE, &revoke(&last["id"]), None, Some(&token)).await;
+    assert_eq!((status, &revoked["revoked"]), (StatusCode::OK, &json!(true)));
+    assert_eq!(call(&app, Method::POST, path, None, Some(&token)).await.0, StatusCode::CREATED);
+}

@@ -1,11 +1,12 @@
-//! Which key each server and each revision's app holds (decision 0176), in `servers.keyed` and `revisions.app_key`.
+//! Which key each server and each revision's app holds (decision 0176), in `servers.keyed` and `revisions.app_key`. What
+//! is still on another key is read whole or not at all: an operator retires the old key once these lists are empty.
 
 use weft_domain::{ProjectId, RevisionId, ServerId, TeamId};
 use weft_ports::{
     DeploymentStoreError, InService, KeyId, KeyedRevisions, KeyedServers, ServerOnKey, ServerStoreError,
 };
 
-use crate::deployments::unavailable as revisions_away;
+use crate::deployments_row::unavailable as revisions_away;
 use crate::servers::unavailable as servers_away;
 use crate::{PgStores, corrupt};
 
@@ -33,6 +34,7 @@ impl KeyedServers for PgStores {
         .await
         .map_err(servers_away)?;
         let bad = |e: &dyn std::fmt::Display| servers_away(corrupt("servers", e));
+        // ast-grep-ignore: list-read-fails-whole
         rows.into_iter()
             .map(|(server, team)| {
                 let server = ServerId::parse(&server).map_err(|e| bad(&e))?;
@@ -90,6 +92,7 @@ impl KeyedRevisions for PgStores {
         .await
         .map_err(revisions_away)?;
         let bad = |e: &dyn std::fmt::Display| revisions_away(corrupt("revisions", e));
+        // ast-grep-ignore: list-read-fails-whole
         rows.into_iter()
             .map(|(project, revision)| {
                 let project = ProjectId::parse(&project).map_err(|e| bad(&e))?;

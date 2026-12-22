@@ -1,0 +1,24 @@
+id: count-given-back-by-hand
+language: Rust
+severity: error
+message: A count is given back by hand in async code, so whoever leaves while it waits stays counted
+note: |
+  hyper drops a request's future where it waits when its visitor leaves, as a timeout and a `select!` do to theirs:
+  nothing after that await runs. A count raised before it and lowered after it stays raised, and an app so held was
+  never frozen again. Give the count back in the `Drop` of a guard that goes wherever the work does: `Holding` and
+  `InFlight` in `bins/router/src/lifecycle.rs` do.
+files:
+  - bins/**/*.rs
+  - crates/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  any:
+    - pattern: $OF.$COUNT = $OF.$COUNT.saturating_sub($$$)
+    - pattern: $OF.$COUNT -= $LESS
+    - pattern: $COUNT.fetch_sub($$$)
+  inside:
+    stopBy: end
+    any:
+      - { kind: function_item, has: { kind: function_modifiers, regex: async } }
+      - { kind: async_block }

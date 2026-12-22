@@ -6,6 +6,9 @@
 use std::path::Path;
 use std::process::Command;
 
+#[path = "deploy_scripts_settings.rs"]
+mod settings;
+
 /// Where the deploy scripts live.
 pub(crate) const DIR: &str = ".github/deploy";
 const INSTALL: &str = ".github/deploy/install.sh";
@@ -20,6 +23,7 @@ const INSTALL_NEEDLES: &[&str] = &[
     "--adapter caddyfile",
     "reload caddy",
     "keep/Caddyfile",
+    "keep/control-plane.public.env",
     "keep/deployed",
     "heal_etc_weft",
     "verify_etc_weft",
@@ -45,6 +49,7 @@ const ETC_WEFT_NEEDLES: &[&str] = &[
 /// verify the whole `/etc/weft` tree after deploy (decision 0205).
 const DEPLOY_NEEDLES: &[&str] = &[
     "cp .github/deploy/Caddyfile dist/Caddyfile",
+    "cp .github/deploy/control-plane.public.env dist/control-plane.public.env",
     "keep/Caddyfile",
     "keep/deployed",
     "reload caddy",
@@ -57,9 +62,11 @@ const DEPLOY_NEEDLES: &[&str] = &[
     "steps.etc_weft.outcome",
 ];
 
-/// verify-live.sh must assert the referral short-link redirect (HTTP 302 + Location), not only page 200s.
+/// verify-live.sh must assert the referral short-link redirect (HTTP 302 + Location), not only page 200s, and that an MCP
+/// client can sign in at the name it is told to connect to (decision 0213).
 const VERIFY_LIVE: &str = ".github/deploy/verify-live.sh";
 const VERIFY_NEEDLES: &[&str] = &[
+    "check_mcp_sign_in \"$MCP_URL\"",
     "check_referral_redirect",
     "code=smoke-check",
     "/r/${code}",
@@ -77,6 +84,9 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
     problems.extend(file_has(root, ETC_WEFT, ETC_WEFT_NEEDLES));
     problems.extend(file_has(root, DEPLOY_YML, DEPLOY_NEEDLES));
     problems.extend(file_has(root, VERIFY_LIVE, VERIFY_NEEDLES));
+    problems.extend(settings::shape(root));
+    problems
+        .extend(std::fs::read_to_string(root.join(VERIFY_LIVE)).iter().flat_map(|text| asked_by_hand(text)));
     for rel in [DEPLOY_YML, INSTALL, ETC_WEFT, VERIFY_LIVE] {
         problems
             .extend(std::fs::read_to_string(root.join(rel)).iter().flat_map(|text| staged_in_tmp(rel, text)));
@@ -129,6 +139,24 @@ fn staged_in_tmp(rel: &str, text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Every line of `verify-live.sh` that runs curl outside the two functions that ask again when nothing answers: a deploy
+/// was put back for one lost request.
+fn asked_by_hand(text: &str) -> Vec<String> {
+    let mut within = "";
+    let mut found = Vec::new();
+    for (at, line) in (1..).zip(text.lines()) {
+        within = line.strip_suffix("() {").unwrap_or(if line == "}" { "" } else { within });
+        let asks = !line.trim_start().starts_with('#') && line.contains("curl -");
+        if asks && !["fetch_200", "status_of"].contains(&within) {
+            found.push(format!(
+                "{VERIFY_LIVE}:{at}: ask through `status_of` or `fetch_200`: one request lost on its way is no answer, and \
+                 what this script calls wrong is put back"
+            ));
+        }
+    }
+    found
+}
+
 fn file_has(root: &Path, rel: &str, needles: &[&str]) -> Vec<String> {
     let text = match std::fs::read_to_string(root.join(rel)) {
         Ok(text) => text,
@@ -152,6 +180,14 @@ mod tests;
 #[cfg(test)]
 #[path = "deploy_scripts_etc_weft_tests.rs"]
 mod etc_weft_tests;
+
+#[cfg(test)]
+#[path = "deploy_scripts_settings_tests.rs"]
+mod settings_tests;
+
+#[cfg(test)]
+#[path = "deploy_scripts_live_tests.rs"]
+mod live_tests;
 
 #[cfg(test)]
 #[path = "deploy_scripts_build_tests.rs"]

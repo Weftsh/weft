@@ -5,27 +5,22 @@ import type { Page } from "./content";
 
 export const MARKETPLACE_PAGE = {
   path: "/marketplace",
-  title: "Marketplace: apps for your servers, not open yet · Weft",
+  title: "Marketplace: services for the servers you own · Weft",
   description:
-    "The self-hosted apps we are building for servers you own: Postgres, Valkey, Lago, Svix and more. None of them can be installed yet.",
+    "The databases, sign-in, queues and search we are building for servers you own, starting with Postgres. None can be installed yet.",
 } as const satisfies Page;
 
 export const MARKETPLACE = {
-  headline: "Marketplace",
-  lead: "Not open yet: none of these apps can be installed today. This is the list we are building, to run on servers you own. Until then, point your project at the database you already have.",
-  searchLabel: "Search apps",
-  searchPlaceholder: "Search by name, category, or capability",
-  categoryLabel: "Category",
-  categoryAll: "All categories",
-  empty: "No apps match that search.",
-  available: "Available",
-  comingSoon: "Coming soon",
-  exportsLabel: "Wires into projects",
-  configLabel: "Config",
-  deployAvailable: "Sign in to deploy",
-  deploySoon: "Sign in to browse",
-  provisionHint: "Then provision with",
-  openCode:
-    "Weft Deploy is open code / source-available under FSL-1.1-ALv2. Marketplace apps will run on servers you bring, with no markup on them.",
+  headline: "Services for the servers you own",
+  lead: "Your app needs a database, somewhere to sign people in, a queue. We are building these to run right beside it.",
+  /** Said once, over the list, while nothing on it can be installed. */
+  soon: "None can be installed yet. Postgres comes first.",
+  drawing: {
+    alt: "A server and a bucket drawn solid: your server, with your app on it, and your bucket. Dashed, as planned and not built: a Postgres 16 beside the app on the same server, joined to it by DATABASE_URL and to the bucket by its dumps.",
+    caption: "Solid is yours already. Dashed is what we are building.",
+  },
+  ask: "Want one of these sooner, or one that is not here?",
+  askLink: "Tell us on GitHub",
+  askHref: "https://github.com/weftsh/weft/issues/new?title=Marketplace%3A%20",
   finalTitle: "Deploy your app while we build these",
 } as const;
