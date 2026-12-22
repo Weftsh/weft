@@ -21,7 +21,7 @@ pub enum AbuseCommand {
     /// Take a project down: its names leave DNS and its servers stop serving and running it within a minute,
     /// deploys are refused, its open reports close, and its team is shown why
     Takedown {
-        /// The project's name
+        /// The project: its address, its team and name (`team_acme/shop`), its id, or its name while one team alone has it
         project: String,
         /// Why, in words its team is shown: "Phishing for a bank's customers"
         #[arg(long)]
@@ -29,7 +29,7 @@ pub enum AbuseCommand {
     },
     /// Put a project taken down back: its names and routes return, and the reputation check leaves it alone from then
     Restore {
-        /// The project's name
+        /// The project: its address, its team and name (`team_acme/shop`), its id, or its name while one team alone has it
         project: String,
     },
     /// Close a report with nothing done: the app was not what it said
@@ -78,8 +78,8 @@ pub(crate) fn text(done: &AbuseDone) -> String {
         AbuseDone::Shown(view, now) => shown(view, *now),
         AbuseDone::TakenDown(view) => format!(
             "Took {} down: its names leave DNS and its servers stop serving it within a minute, and deploys are \
-             refused. Its team is shown: {}.\nPut it back with `weft abuse restore {}`.",
-            view.project, view.said, view.project
+             refused. Its team is shown: {}.\nPut it back with `weft abuse restore {}/{}`.",
+            view.project, view.said, view.team, view.project
         ),
         AbuseDone::Restored(restored) => format!(
             "Put {} back: its names and routes return within a minute, and the reputation check leaves it alone \
@@ -110,12 +110,12 @@ fn shown(view: &AbuseView, now: u64) -> String {
             let when = ago(now.saturating_sub(down.at / 1000));
             lines.push(format!("  {} ({}), {when}: {}", down.project, down.team, down.said));
         }
-        lines.push("Put one back with `weft abuse restore <project>`.".to_owned());
+        lines.push("Put one back with `weft abuse restore <team>/<project>`.".to_owned());
     }
     if !view.reports.is_empty() {
         lines.push(String::new());
         lines.push(
-            "Take a project down with `weft abuse takedown <project> --reason <why>`, or dismiss a report with \
+            "Take a project down with `weft abuse takedown <address> --reason <why>`, or dismiss a report with \
              `weft abuse dismiss <id>`."
                 .to_owned(),
         );

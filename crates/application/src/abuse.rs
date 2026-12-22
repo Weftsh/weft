@@ -8,7 +8,7 @@ use weft_domain::abuse::{
     NewReport, Report, ReportError, ReportReason, Reporter, Takedown, TakedownError, TakenDownBy,
     project_scoped_by, report_contact, report_details, reported_address, takedown_reason,
 };
-use weft_domain::{Activity, OurDomains, Project, ProjectId, ProjectSlug, TeamId};
+use weft_domain::{Activity, CustomDomain, OurDomains, Project, ProjectId, ProjectSlug, TeamId};
 use weft_ports::{
     AbuseStore, AbuseStoreError, ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore,
     DomainStoreError, Ids, ProjectStore, ProjectStoreError, ReputationError,
@@ -23,8 +23,13 @@ pub enum AbuseError {
     Report(#[from] ReportError),
     #[error("{0}")]
     Takedown(#[from] TakedownError),
-    #[error("no project called {0}")]
+    #[error(
+        "no project is {0}: name it by its address, by its team and name (`team_acme/shop`), or by its id"
+    )]
     NoProject(String),
+    /// Two teams may both have a `shop` (decision 0195): the operator says whose they mean.
+    #[error("{} teams have a {name}: say whose, as {}", .teams.len(), whose(.name, .teams))]
+    Ambiguous { name: ProjectSlug, teams: Vec<TeamId> },
     #[error("no open report {0}: it was dealt with already, or never made")]
     NoReport(String),
     #[error("{0} is not taken down")]
@@ -33,6 +38,12 @@ pub enum AbuseError {
     Reputation(#[from] ReputationError),
     #[error("reports and takedowns are unavailable right now: {0}")]
     Unavailable(String),
+}
+
+/// `team_a/shop or team_b/shop`: each project of a name, as the operator may name it.
+fn whose(name: &ProjectSlug, teams: &[TeamId]) -> String {
+    let each: Vec<String> = teams.iter().map(|team| format!("{team}/{name}")).collect();
+    each.join(" or ")
 }
 
 macro_rules! unavailable_from {
@@ -129,10 +140,8 @@ where
             };
             return Ok((project.name == slug).then_some(project));
         }
-        let domains = self.domains.all().await?;
-        let Some((_, id)) = domains.into_iter().find(|(domain, _)| domain.as_str() == host) else {
-            return Ok(None);
-        };
+        let Ok(domain) = CustomDomain::parse(host, &[]) else { return Ok(None) };
+        let Some(id) = self.domains.holder(&domain).await? else { return Ok(None) };
         Ok(self.projects.by_id(&id).await?)
     }
 
@@ -153,9 +162,10 @@ where
 
     /// The operator takes a project down: its names leave DNS and its routes every routing table from the next pass,
     /// its open reports close, and its team sees why in its activity. The takedown, with the project's name and team.
-    pub async fn take_down(&self, name: &str, reason: &str) -> Result<TakedownOf, AbuseError> {
+    /// `said` is how the operator names it: see [`Self::meant`].
+    pub async fn take_down(&self, said: &str, reason: &str) -> Result<TakedownOf, AbuseError> {
         let reason = takedown_reason(reason)?;
-        let project = self.project_named(name).await?;
+        let project = self.meant(said).await?;
         let takedown =
             Takedown { project: project.id.clone(), by: TakenDownBy::Operator, reason, at: self.clock.now() };
         self.store.take_down(&takedown).await?;
@@ -165,8 +175,8 @@ where
     }
 
     /// The operator puts a project back; from then the reputation check leaves it alone. The project put back.
-    pub async fn restore(&self, name: &str) -> Result<Project, AbuseError> {
-        let project = self.project_named(name).await?;
+    pub async fn restore(&self, said: &str) -> Result<Project, AbuseError> {
+        let project = self.meant(said).await?;
         if !self.store.restore(&project.id).await? {
             return Err(AbuseError::NotDown(project.name.to_string()));
         }
@@ -183,10 +193,32 @@ where
         }
     }
 
-    async fn project_named(&self, name: &str) -> Result<Project, AbuseError> {
-        let missing = || AbuseError::NoProject(name.to_owned());
-        let slug = ProjectSlug::parse(name.trim()).map_err(|_| missing())?;
-        self.projects.named(&slug).await?.ok_or_else(missing)
+    /// The project the operator means by `said`: an address it is served at, as a report names it; its team and name,
+    /// `team_acme/shop`; its id; or its name alone, while only one team has a project of that name. Taking the first
+    /// project of a name would take an honest team's app down and leave the one reported up.
+    async fn meant(&self, said: &str) -> Result<Project, AbuseError> {
+        let said = said.trim();
+        let missing = || AbuseError::NoProject(said.to_owned());
+        if let Some((team, name)) = said.split_once('/')
+            && let (Ok(team), Ok(name)) = (TeamId::parse(team), ProjectSlug::parse(name))
+        {
+            return self.projects.find(&team, &name).await?.ok_or_else(missing);
+        }
+        if let Ok(address) = reported_address(said) {
+            return self.served_at(&address.host).await?.ok_or_else(missing);
+        }
+        if said.starts_with("prj_") {
+            let id = ProjectId::parse(said).map_err(|_| missing())?;
+            return self.projects.by_id(&id).await?.ok_or_else(missing);
+        }
+        let name = ProjectSlug::parse(said).map_err(|_| missing())?;
+        let mut of_name = self.projects.all().await?;
+        of_name.retain(|project| project.name == name);
+        if of_name.len() > 1 {
+            let teams = of_name.into_iter().map(|project| project.team).collect();
+            return Err(AbuseError::Ambiguous { name, teams });
+        }
+        of_name.pop().ok_or_else(missing)
     }
 
     async fn log(&self, project: &Project, what: String, why: String) -> Result<(), AbuseError> {

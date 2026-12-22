@@ -26,8 +26,8 @@ takedown does and how fast, and what a reputation check looks at?
   was last made, so a thousand reports of one page are one line for the operator.
 - **Takedown is the operator's, with the control plane's own token.** `weft abuse` (`abuse.list`, MCP `list_abuse`)
   shows the open reports, newest first, with the project and team each is about, and the projects taken down.
-  `weft abuse takedown <project> --reason "..."` (`abuse.takedown`) takes a project down, closing its open reports;
-  `weft abuse restore <project>` (`abuse.restore`) puts it back; `weft abuse dismiss <report>` (`abuse.dismiss`) closes a
+  `weft abuse takedown <address> --reason "..."` (`abuse.takedown`) takes a project down, closing its open reports;
+  `weft abuse restore <team>/<project>` (`abuse.restore`) puts it back; `weft abuse dismiss <report>` (`abuse.dismiss`) closes a
   report with nothing done. These are the operator's alone, as the agent rollout's kill switch is (decision 0069): a
   member's token is refused with exit 4. A self-hosted operator may use them too.
 - **A takedown removes the names within a minute and stops the app.** The zone is worked out from where apps run

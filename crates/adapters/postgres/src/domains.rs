@@ -64,6 +64,15 @@ impl DomainStore for PgStores {
         Ok(done.rows_affected() > 0)
     }
 
+    async fn holder(&self, name: &CustomDomain) -> Result<Option<ProjectId>, DomainStoreError> {
+        let owner: Option<String> = sqlx::query_scalar("SELECT project FROM domains WHERE domain = $1")
+            .bind(name.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        owner.as_deref().map(project).transpose()
+    }
+
     async fn list(&self, project_id: &ProjectId) -> Result<Vec<CustomDomain>, DomainStoreError> {
         let rows: Vec<(String,)> =
             sqlx::query_as("SELECT domain FROM domains WHERE project = $1 ORDER BY domain")

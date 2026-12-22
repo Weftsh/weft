@@ -324,13 +324,13 @@ refused with exit code 9, saying when it can be added. Servers the autoscaler ad
 On a control plane open to sign-up, anyone can report an app by its address, with no account, at `/report` (a form,
 or JSON from a program); reports of one app for one reason count as one, and an address the control plane does not
 serve is refused (decision 0089). The operator reads them with `weft abuse`, takes a project down with
-`weft abuse takedown <project> --reason "..."` (its names leave DNS and its servers stop serving it within a minute,
-deploys are refused, and its team sees why) and puts it back with `weft abuse restore <project>`. A project name that
-reads like a brand's sign-in page (`paypal-login`) is refused. Given `WEFT_WEB_RISK_KEY`, a Google Cloud key for the
-Web Risk API, each production's address is asked about every half hour in its first week and daily after, and one
-Google lists as phishing, malware or unwanted software is taken down at once; one the operator restored is left
-alone. Web Risk bills each lookup past its free tier to the key's project. The e2e stack runs it against a stand-in
-with `WEFT_E2E_WEB_RISK=1 tools/e2e/up.sh` (`tools/e2e/webrisk.mjs`).
+`weft abuse takedown <address> --reason "..."` (its names leave DNS and its servers stop serving it within a minute,
+deploys are refused, and its team sees why) and puts it back with `weft abuse restore <team>/<project>`.
+A project name that reads like a brand's sign-in page (`paypal-login`) is refused. Given `WEFT_WEB_RISK_KEY`, a Google
+Cloud key for the Web Risk API, each production's address is asked about every half hour in its first week and daily
+after, and one Google lists as phishing, malware or unwanted software is taken down at once; one the operator restored
+is left alone. Web Risk bills each lookup past its free tier to the key's project. The e2e stack runs it against a
+stand-in with `WEFT_E2E_WEB_RISK=1 tools/e2e/up.sh` (`tools/e2e/webrisk.mjs`).
 
 ## When something goes wrong
 

@@ -162,3 +162,29 @@ fn names_what_it_cannot_find_or_change() {
     assert_eq!(block_on(world.abuse().dismiss(&report.id)), Ok(()));
     assert!(block_on(world.abuse().overview()).unwrap().reports.is_empty());
 }
+
+/// Two teams may both have a `shop` (decision 0195), and a phishing app may copy an honest one's name.
+#[test]
+fn takes_down_the_project_meant_and_never_another_teams_of_the_same_name() {
+    let world = World::default();
+    let honest = world.project("prj_honest01", "team_a", "shop");
+    let phishing = world.project("prj_phishing", "team_b", "shop");
+    block_on(world.domains.add(&phishing.id, &CustomDomain::parse("bank.example", &[]).unwrap())).unwrap();
+    let refused = block_on(world.abuse().take_down("shop", "Phishing")).unwrap_err();
+    assert_eq!(refused.to_string(), "2 teams have a shop: say whose, as team_a/shop or team_b/shop");
+    assert!(
+        block_on(world.abuse().overview()).unwrap().taken_down.is_empty(),
+        "neither, until it is said whose"
+    );
+    let address = format!("https://shop-{}.weft.app/login", project_scope(&phishing.id));
+    for said in [address.as_str(), "https://bank.example/pay?now=1", "team_b/shop", " prj_phishing "] {
+        let taken = block_on(world.abuse().take_down(said, "Phishing")).unwrap();
+        assert_eq!((&taken.takedown.project, taken.team.as_str()), (&phishing.id, "team_b"), "{said}");
+        assert_eq!(block_on(world.abuse().restore(said)).unwrap().id, phishing.id, "{said}");
+    }
+    assert_eq!(block_on(takedown_refusal(&world.store, &honest)), Ok(None));
+    for nobodys in ["team_c/shop", "prj_nobody", "shop-00000000.weft.app", "bank.example.org", "prj_"] {
+        let refused = block_on(world.abuse().take_down(nobodys, "Phishing"));
+        assert_eq!(refused, Err(AbuseError::NoProject(nobodys.to_owned())));
+    }
+}

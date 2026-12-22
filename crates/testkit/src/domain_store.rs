@@ -79,6 +79,16 @@ pub async fn moves_a_domain_only_from_the_project_holding_it(store: &impl Domain
     assert_eq!(store.all().await.unwrap().len(), 1, "a move adds nothing");
 }
 
+pub async fn finds_the_project_that_holds_a_domain(store: &impl DomainStore) {
+    let www = domain("www.shop.example");
+    store.add(&project("prj_shop"), &www).await.unwrap();
+    store.add(&project("prj_blog"), &domain("blog.example")).await.unwrap();
+    assert_eq!(store.holder(&www).await.unwrap(), Some(project("prj_shop")));
+    assert_eq!(store.holder(&domain("shop.example")).await.unwrap(), None, "a domain above it is another");
+    store.remove(&project("prj_shop"), &www).await.unwrap();
+    assert_eq!(store.holder(&www).await.unwrap(), None);
+}
+
 #[macro_export]
 macro_rules! domain_store_contract {
     (async $make:expr, $run:path) => {
@@ -87,7 +97,7 @@ macro_rules! domain_store_contract {
             use super::*;
             $crate::__contract_cases!(domain_store; async $make, $run; lists_a_projects_domains_and_every_domain,
                 gives_a_domain_to_one_project_only, removes_only_the_projects_own_domain,
-                moves_a_domain_only_from_the_project_holding_it);
+                moves_a_domain_only_from_the_project_holding_it, finds_the_project_that_holds_a_domain);
         }
     };
     ($make:expr) => {
@@ -96,7 +106,7 @@ macro_rules! domain_store_contract {
             use super::*;
             $crate::__contract_cases!(domain_store; sync $make; lists_a_projects_domains_and_every_domain,
                 gives_a_domain_to_one_project_only, removes_only_the_projects_own_domain,
-                moves_a_domain_only_from_the_project_holding_it);
+                moves_a_domain_only_from_the_project_holding_it, finds_the_project_that_holds_a_domain);
         }
     };
 }

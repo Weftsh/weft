@@ -47,6 +47,20 @@ async fn a_project_taken_down_has_no_routes_and_no_deploys_and_says_why_until_it
     assert_eq!(status, StatusCode::ACCEPTED);
 }
 
+/// As the CLI and MCP send what the operator pasted: one segment of the path, its slashes escaped.
+#[tokio::test]
+async fn takes_down_the_project_an_escaped_address_or_team_and_name_says() {
+    let (app, _) = project_with_builds(&[("main", true)]).await;
+    let team = TeamId::first();
+    for said in ["https%3A%2F%2Fshop-1757ems0.weft.test%2Flogin%3Fa%3Db", &format!("{team}%2Fshop")] {
+        let path = format!("/v1/abuse/takedowns/{said}");
+        let (status, down) = authed(&app, Method::POST, &path, Some(json!({"reason": "Phishing"}))).await;
+        assert_eq!((status, &down["project"]), (StatusCode::OK, &json!("shop")), "{said}: {down}");
+        let (status, back) = authed(&app, Method::DELETE, &path, None).await;
+        assert_eq!((status, back), (StatusCode::OK, json!({"project": "shop"})), "{said}");
+    }
+}
+
 #[tokio::test]
 async fn says_what_it_cannot_do_with_the_code_a_script_branches_on() {
     let (app, _) = project_with_builds(&[]).await;
