@@ -1,0 +1,130 @@
+---
+// Ops/wiring preview for /marketplace/<slug> heroes (non-Neon): provision, env, ports.
+import type { MarketplaceApp } from "../data/marketplace";
+import type { MarketplaceDetail } from "../content-marketplace-details";
+
+interface Props {
+  app: MarketplaceApp;
+  detail: MarketplaceDetail;
+}
+
+const { app, detail } = Astro.props;
+const provision =
+  app.provision && app.provision.length > 0 ? app.provision : `weft marketplace provision ${app.id} <name>`;
+const envNames = app.exports.length > 0 ? app.exports.map((exp) => exp.name) : ["(env wiring when Available)"];
+---
+
+<figure class="mkt-wiring-preview">
+  <figcaption>{app.status_label} · on your VPS</figcaption>
+  <div class="log" role="img" aria-label={`Wiring preview for ${app.name}`}>
+    <p class="prompt" style="--i:0">
+      <span>$ {provision}</span>
+    </p>
+    <p style="--i:1">
+      <span class="tick" aria-hidden="true">
+        →
+      </span>
+      <span>status</span>
+      <span class="note">{app.status_label}</span>
+    </p>
+    <p style="--i:2">
+      <span class="tick" aria-hidden="true">
+        →
+      </span>
+      <span>ports</span>
+      <span class="note">{detail.technical.ports}</span>
+    </p>
+    {envNames.map((name, i) => (
+      <p style={`--i:${3 + i}`}>
+        <span class="tick" aria-hidden="true">
+          →
+        </span>
+        <span>injects</span>
+        <span class="note">
+          <code>{name}</code>
+        </span>
+      </p>
+    ))}
+    <p class="live" style={`--i:${3 + envNames.length}`}>
+      Footprint · {detail.technical.footprint}
+    </p>
+  </div>
+</figure>
+
+<style>
+  .mkt-wiring-preview {
+    max-width: 780px;
+    margin: 8px 0 0;
+    padding: 24px 30px 26px;
+    border: 1px solid var(--rule);
+    border-radius: 14px;
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .mkt-wiring-preview figcaption {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    color: var(--muted);
+    font: italic 400 17px var(--serif);
+  }
+
+  .mkt-wiring-preview figcaption::before {
+    content: "";
+    width: 22px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--clay);
+  }
+
+  .mkt-wiring-preview .log {
+    color: var(--ink);
+    font: 14.5px/1.95 var(--mono);
+  }
+
+  .mkt-wiring-preview .log p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    margin: 0;
+  }
+
+  .mkt-wiring-preview .prompt {
+    color: var(--muted);
+  }
+
+  .mkt-wiring-preview .tick {
+    color: var(--clay-ink);
+    min-width: 1em;
+  }
+
+  .mkt-wiring-preview .note {
+    color: var(--muted);
+  }
+
+  .mkt-wiring-preview .note code {
+    color: var(--ink);
+    font: inherit;
+  }
+
+  .mkt-wiring-preview .live {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--rule);
+    color: var(--clay-ink);
+    font-weight: 600;
+  }
+
+  @media (max-width: 560px) {
+    .mkt-wiring-preview {
+      padding-left: 18px;
+      padding-right: 18px;
+    }
+
+    .mkt-wiring-preview .log {
+      font-size: 13px;
+    }
+  }
+</style>

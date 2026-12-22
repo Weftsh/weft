@@ -88,12 +88,13 @@ export const PAGES = {
   marketplace: MARKETPLACE_PAGE,
 } satisfies Record<string, Page>;
 
+/** Short labels keep the desktop header on one line at 1280px; full names live in the footer. */
 export const NAV = [
   { label: "Pricing", href: PAGES.pricing.path },
   { label: "Marketplace", href: PAGES.marketplace.path },
-  { label: "Move from Vercel", href: PAGES.move.path },
+  { label: "Move", href: PAGES.move.path, title: "Move from Vercel" },
   { label: "Starter", href: PAGES.starter.path },
-  { label: "Server hygiene", href: PAGES.hygiene.path },
+  { label: "Hygiene", href: PAGES.hygiene.path },
   { label: "Tools", href: PAGES.tools.path },
   { label: "Docs", href: LINKS.docs },
   { label: "GitHub", href: LINKS.repo },

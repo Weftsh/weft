@@ -1,0 +1,170 @@
+---
+import Base from "../../layouts/Base.astro";
+import Cta from "../../components/Cta.astro";
+import FinalCta from "../../components/FinalCta.astro";
+import MarketplaceNeon from "../../components/MarketplaceNeon.astro";
+import MarketplaceWiring from "../../components/MarketplaceWiring.astro";
+import { NO_CARD, SITE } from "../../content";
+import { MARKETPLACE } from "../../content-marketplace";
+import { detailFor, marketplaceAppPage } from "../../content-marketplace-details";
+import { catalog } from "../../data/marketplace";
+import "../../styles/home.css";
+import "../../styles/marketplace.css";
+
+export function getStaticPaths() {
+  return catalog.apps.map((app) => ({
+    params: { slug: app.id },
+    props: { app },
+  }));
+}
+
+const { app } = Astro.props;
+const detail = detailFor(app.id);
+const page = marketplaceAppPage(app);
+const isNeon = app.id === "neon";
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: app.name,
+  description: app.summary,
+  applicationCategory: app.category_label,
+  url: new URL(page.path, SITE.url).toString(),
+  isPartOf: {
+    "@type": "CollectionPage",
+    name: "Weft Marketplace",
+    url: new URL("/marketplace", SITE.url).toString(),
+  },
+};
+---
+
+<Base page={page}>
+  {/* nosemgrep: astro-set-html -- build-time JSON-LD from domain-held catalog, < escaped */}
+  <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />
+  <section class="wrap hero mkt-hero" aria-labelledby="app-title">
+    <div class="hero-head">
+      <p class="eyebrow">
+        <a class="mkt-back" href="/marketplace">
+          {MARKETPLACE.detail.back}
+        </a>
+      </p>
+      <div class="mkt-badges mkt-hero-badges">
+        <span class="mkt-badge">{app.category_label}</span>
+        <span class={`mkt-badge status-${app.status}`}>{app.status_label}</span>
+      </div>
+      <h1 id="app-title">{app.name}</h1>
+    </div>
+    <div class="hero-body">
+      <div class="hero-copy">
+        <p class="lead">{detail.pitch}</p>
+        <p class="mkt-summary-hero">{app.summary}</p>
+        <div class="cta-row">
+          <Cta position="hero" variant="large" icon />
+          <a class="secondary" href="#tech-title" data-cta="marketplace-tech" data-position={app.id}>
+            {MARKETPLACE.detail.techLink}
+          </a>
+        </div>
+        <p class="price-line">
+          {NO_CARD}
+          {app.provision && (
+            <>
+              . {MARKETPLACE.provisionHint} <code>{app.provision}</code>
+            </>
+          )}
+        </p>
+      </div>
+      {isNeon ? <MarketplaceNeon /> : <MarketplaceWiring app={app} detail={detail} />}
+    </div>
+  </section>
+
+  <section class="section-band" aria-labelledby="fit-title">
+    <div class="wrap section split mkt-split reveal">
+      <div class="split-copy">
+        <h2 id="fit-title">{MARKETPLACE.detail.fitTitle}</h2>
+        <p>{detail.fit}</p>
+      </div>
+      <div class="split-copy">
+        <h2 id="vs-title">{MARKETPLACE.detail.vsTitle}</h2>
+        <p>{detail.vsManaged}</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section reveal" aria-labelledby="tech-title">
+    <h2 id="tech-title">{MARKETPLACE.detail.techTitle}</h2>
+    <dl class="mkt-tech">
+      <div>
+        <dt>{MARKETPLACE.detail.runs}</dt>
+        <dd>{detail.technical.runs}</dd>
+      </div>
+      <div>
+        <dt>{MARKETPLACE.detail.footprint}</dt>
+        <dd>{detail.technical.footprint}</dd>
+      </div>
+      <div>
+        <dt>{MARKETPLACE.detail.storage}</dt>
+        <dd>{detail.technical.storage}</dd>
+      </div>
+      <div>
+        <dt>{MARKETPLACE.detail.ports}</dt>
+        <dd>{detail.technical.ports}</dd>
+      </div>
+      <div>
+        <dt>{MARKETPLACE.detail.env}</dt>
+        <dd>
+          {detail.technical.env}
+          {app.exports.length > 0 && (
+            <span class="mkt-wiring mkt-wiring-block">
+              {app.exports.map((exp) => (
+                <code title={exp.summary}>{exp.name}</code>
+              ))}
+            </span>
+          )}
+          {app.config.length > 0 && (
+            <span class="mkt-wiring mkt-wiring-block">
+              {app.config.map((field) => (
+                <code>
+                  {field.key}
+                  {field.default ? `=${field.default}` : ""}
+                  {field.required ? " (required)" : ""}
+                </code>
+              ))}
+            </span>
+          )}
+        </dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="section-band" aria-labelledby="steps-title">
+    <div class="wrap section reveal">
+      <h2 id="steps-title">{MARKETPLACE.detail.stepsTitle}</h2>
+      <ol class="steps steps-down">
+        {detail.steps.map((step, i) => (
+          <li>
+            <span class="num" aria-hidden="true">
+              {i + 1}
+            </span>
+            <h3>{step.title}</h3>
+            <p>{step.body}</p>
+          </li>
+        ))}
+      </ol>
+      <p class="mkt-browse-all">
+        <a class="secondary" href="/marketplace">
+          {MARKETPLACE.detail.browseAll}
+        </a>
+      </p>
+    </div>
+  </section>
+
+  <p class="wrap mkt-note">{MARKETPLACE.openCode}</p>
+
+  <FinalCta title={MARKETPLACE.finalTitle} note={NO_CARD} />
+</Base>
+
+<style>
+  .mkt-browse-all {
+    margin: 8px 0 0;
+  }
+</style>

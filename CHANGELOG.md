@@ -112,6 +112,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   wrote; and each deploys again what it changed, or says what it would change with `--dry-run`.
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
   catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
+- Every Marketplace catalog app has a dedicated **weft.sh/marketplace/<slug>** detail page (ops footprint,
+  BYO-S3 / ports / env wiring, why it fits a boring VPS vs managed, and a getting-started walkthrough),
+  linked from the catalog cards and included in the sitemap.
 
 ### Docs
 
@@ -127,6 +130,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
+- Redesigned **weft.sh/marketplace**, **/starter**, **/server-hygiene**, and **/tools** to match the homepage
+  craft (hero storytelling, live product visuals, stronger hierarchy); footer keeps Marketplace and Starter
+  links; desktop header nav stays on one line at 1280px.
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
 - New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on

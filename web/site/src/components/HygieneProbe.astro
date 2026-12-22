@@ -1,0 +1,126 @@
+---
+// Patch-status terminal: seven read-only probes as the agent would report them.
+const lines = [
+  { ok: true, text: "security_updates_pending", note: "2" },
+  { ok: true, text: "unattended_upgrades", note: "active" },
+  { ok: false, text: "reboot_required", note: "true" },
+  { ok: true, text: "ssh_password_auth", note: "false" },
+  { ok: true, text: "firewall_active", note: "true" },
+  { ok: true, text: "tls_cert_expires_in_days", note: "47" },
+  { ok: true, text: "version_drift", note: "false" },
+];
+---
+
+<figure class="hygiene-term">
+  <figcaption>Idle house-keeping · seven file probes</figcaption>
+  <div class="log" role="img" aria-label="Example hygiene probe output">
+    <p class="prompt" style="--i:0">
+      $ weft servers list
+    </p>
+    {lines.map((line, i) => (
+      <p style={`--i:${i + 1}`}>
+        <span class="tick" aria-hidden="true">
+          {line.ok ? "✓" : "!"}
+        </span>
+        <span>{line.text}</span>
+        <span class="note">{line.note}</span>
+      </p>
+    ))}
+    <p class="live" style={`--i:${lines.length + 1}`}>
+      Visibility only · you keep root
+    </p>
+  </div>
+</figure>
+
+<style>
+  .hygiene-term {
+    max-width: 780px;
+    margin: 8px 0 0;
+    padding: 24px 30px 26px;
+    border: 1px solid var(--rule);
+    border-radius: 14px;
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .hygiene-term figcaption {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    color: var(--muted);
+    font: italic 400 17px var(--serif);
+  }
+
+  .hygiene-term figcaption::before {
+    content: "";
+    width: 22px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--clay);
+  }
+
+  .hygiene-term .log {
+    max-width: 100%;
+    color: var(--ink);
+    font: 14.5px/1.95 var(--mono);
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .hygiene-term .log p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    margin: 0;
+    min-width: 0;
+  }
+
+  .hygiene-term .prompt {
+    color: var(--muted);
+  }
+
+  .hygiene-term .tick {
+    color: var(--clay-ink);
+    min-width: 1em;
+  }
+
+  .hygiene-term .note {
+    color: var(--muted);
+  }
+
+  .hygiene-term .live {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--rule);
+    color: var(--clay-ink);
+    font-weight: 600;
+  }
+
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .hygiene-term .log p {
+        animation: hygiene-in linear both;
+        animation-timeline: view();
+        animation-range: entry calc(20% + var(--i) * 6%) entry calc(55% + var(--i) * 6%);
+      }
+    }
+  }
+
+  @keyframes hygiene-in {
+    from {
+      transform: translateX(-14px);
+    }
+  }
+
+  @media (max-width: 560px) {
+    .hygiene-term {
+      padding-left: 18px;
+      padding-right: 18px;
+    }
+
+    .hygiene-term .log {
+      font-size: 13px;
+    }
+  }
+</style>

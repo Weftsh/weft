@@ -3,24 +3,32 @@ import Base from "../layouts/Base.astro";
 import Cta from "../components/Cta.astro";
 import Faq from "../components/Faq.astro";
 import FinalCta from "../components/FinalCta.astro";
+import StarterFlow from "../components/StarterFlow.astro";
 import { NO_CARD, PAGES, STARTER, STARTER_REPO } from "../content";
 import "../styles/home.css";
 ---
 
 <Base page={PAGES.starter}>
-  <section class="wrap move-head" aria-labelledby="starter-title">
-    <p class="eyebrow">{STARTER.eyebrow}</p>
-    <h1 id="starter-title">{STARTER.headline}</h1>
-    <p class="lead">{STARTER.lead}</p>
-    <div class="cta-row">
-      <a class="btn btn-primary cta-large" href={STARTER_REPO} data-cta="clone-starter" data-position="hero">
-        {STARTER.cloneLabel}
-      </a>
-      <Cta position="hero" variant="large" icon />
+  <section class="wrap hero" aria-labelledby="starter-title">
+    <div class="hero-head">
+      <p class="eyebrow">{STARTER.eyebrow}</p>
+      <h1 id="starter-title">{STARTER.headline}</h1>
     </div>
-    <p class="price-line">
-      {NO_CARD}. {STARTER.licenceNote}
-    </p>
+    <div class="hero-body">
+      <div class="hero-copy">
+        <p class="lead">{STARTER.lead}</p>
+        <div class="cta-row">
+          <Cta position="hero" variant="large" icon />
+          <a class="btn btn-secondary cta-large" href={STARTER_REPO} data-cta="clone-starter" data-position="hero">
+            {STARTER.cloneLabel}
+          </a>
+        </div>
+        <p class="price-line">
+          {NO_CARD}. {STARTER.licenceNote}
+        </p>
+      </div>
+      <StarterFlow />
+    </div>
   </section>
 
   <section id="apps" class="section-band" aria-labelledby="apps-title">
@@ -77,42 +85,42 @@ import "../styles/home.css";
     </div>
   </section>
 
-  <section class="wrap section reveal" aria-labelledby="deploy-title">
-    <div class="section-intro">
+  <section class="wrap section split reveal" aria-labelledby="deploy-title">
+    <div class="split-copy">
       <h2 id="deploy-title">{STARTER.deployTitle}</h2>
       <p class="lead">{STARTER.deployLead}</p>
-    </div>
-    <ol class="steps steps-three">
-      {STARTER.deploy.map((item, i) => (
-        <li>
-          <span class="num" aria-hidden="true">
-            {i + 1}
-          </span>
-          <h3>{item.title}</h3>
-          <p>{item.body}</p>
-        </li>
-      ))}
-    </ol>
-    <p class="deploy-ci">
-      A GitHub Actions workflow (<code>{STARTER.deployCi.workflow}</code>) deploys to Weft with a{" "}
-      <code>{STARTER.deployCi.token}</code> secret and optional <code>{STARTER.deployCi.apiUrl}</code> variable
-      (defaults to <code>https://app.weft.sh</code>); on a fresh clone it skips cleanly until those are set.
-    </p>
-  </section>
-
-  <section class="section-band" aria-labelledby="quick-title">
-    <div class="wrap section reveal">
-      <div class="section-intro">
-        <h2 id="quick-title">{STARTER.quickTitle}</h2>
-        <p class="lead">{STARTER.quickLead}</p>
-      </div>
-      <pre class="quick" tabindex="0"><code>{STARTER.commands.join("\n")}</code></pre>
-      <p class="clone-again">
-        <a class="btn btn-secondary" href={STARTER_REPO} data-cta="clone-starter" data-position="quickstart">
-          {STARTER.cloneLabel}
-        </a>
+      <ol class="steps steps-down">
+        {STARTER.deploy.map((item, i) => (
+          <li>
+            <span class="num" aria-hidden="true">
+              {i + 1}
+            </span>
+            <h3>{item.title}</h3>
+            <p>{item.body}</p>
+          </li>
+        ))}
+      </ol>
+      <p class="deploy-ci">
+        A GitHub Actions workflow (<code>{STARTER.deployCi.workflow}</code>) deploys to Weft with a{" "}
+        <code>{STARTER.deployCi.token}</code> secret and optional <code>{STARTER.deployCi.apiUrl}</code> variable
+        (defaults to <code>https://app.weft.sh</code>); on a fresh clone it skips cleanly until those are set.
       </p>
     </div>
+    <figure class="transcript">
+      <figcaption>{STARTER.quickTitle}</figcaption>
+      <div class="log">
+        {STARTER.commands.map((line, i) => (
+          <p class="prompt" style={`--i:${i}`}>
+            <span>$ {line}</span>
+          </p>
+        ))}
+      </div>
+      <p class="clone-again">
+        <a class="secondary" href={STARTER_REPO} data-cta="clone-starter" data-position="quickstart">
+          View on GitHub →
+        </a>
+      </p>
+    </figure>
   </section>
 
   <Faq title={STARTER.faqTitle} items={[...STARTER.faq]} />
@@ -203,19 +211,6 @@ import "../styles/home.css";
     color: var(--ink);
   }
 
-  .quick {
-    margin: 0;
-    max-width: 100%;
-    padding: 22px 24px;
-    overflow-x: auto;
-    border: 1px solid var(--rule);
-    border-radius: 12px;
-    background: var(--card);
-    color: var(--ink);
-    font: 400 14px/1.65 var(--mono);
-    -webkit-overflow-scrolling: touch;
-  }
-
   .deploy-ci {
     margin: 8px 0 0;
     max-width: 46em;
@@ -229,7 +224,13 @@ import "../styles/home.css";
   }
 
   .clone-again {
-    margin: 8px 0 0;
+    margin: 14px 0 0;
+    padding-top: 12px;
+    border-top: 1px dashed var(--rule);
+  }
+
+  .cta-row .btn {
+    min-width: min(100%, 14rem);
   }
 
   .related {

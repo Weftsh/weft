@@ -1,0 +1,159 @@
+---
+// Expressive architecture sketch for Self-Hosted Neon: droplet compute + S3 WAL/dumps.
+import { MARKETPLACE } from "../content-marketplace";
+---
+
+<figure class="neon-arch">
+  <svg viewBox="0 0 560 340" role="img" aria-labelledby="neon-arch-title">
+    <title id="neon-arch-title">{MARKETPLACE.visualCaption}</title>
+    <defs>
+      <linearGradient id="neon-sea" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--band)"></stop>
+        <stop offset="100%" stop-color="var(--paper)"></stop>
+      </linearGradient>
+    </defs>
+    <rect width="560" height="340" fill="url(#neon-sea)" rx="16"></rect>
+    <!-- droplet -->
+    <g class="droplet" transform="translate(70 36)">
+      <rect class="box" x="0" y="36" width="160" height="200" rx="14"></rect>
+      <text class="label" x="80" y="28">
+        your VPS
+      </text>
+      <rect class="inner" x="24" y="64" width="112" height="72" rx="8"></rect>
+      <text class="mono" x="80" y="98">
+        Postgres 16
+      </text>
+      <text class="mono muted" x="80" y="118">
+        :5432
+      </text>
+      <rect class="inner" x="24" y="152" width="112" height="56" rx="8"></rect>
+      <text class="mono" x="80" y="178">
+        WAL · data
+      </text>
+      <text class="mono muted" x="80" y="196">
+        local disk
+      </text>
+    </g>
+    <!-- thread to bucket (ends on the left wall) -->
+    <path class="thread" pathLength="1" d="M230 148 C300 148 320 134 376 134" fill="none"></path>
+    <!-- S3 bucket: lid matches body; drawn before knot so the knot sits on the seam -->
+    <g class="bucket" transform="translate(360 66)">
+      <path class="box" d="M16 68 l14-28 h132 l14 28 v120 h-160 z"></path>
+      <path class="lid" d="M16 68 h160 l-14-28 h-132 z"></path>
+      <text class="label" x="96" y="28">
+        your S3
+      </text>
+      <text class="mono" x="96" y="118">
+        pg_dump
+      </text>
+      <text class="mono muted" x="96" y="138">
+        scheduled
+      </text>
+      <text class="mono" x="96" y="168">
+        restore ←
+      </text>
+    </g>
+    <circle class="knot" cx="376" cy="134" r="5"></circle>
+    <!-- app link: centered under the droplet (droplet center x=150), not middle-anchored at x=70 -->
+    <text class="mono app-link" x="150" y="302" text-anchor="middle">
+      DATABASE_URL → linked project
+    </text>
+  </svg>
+  <figcaption>{MARKETPLACE.visualCaption}</figcaption>
+</figure>
+
+<style>
+  .neon-arch {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .neon-arch svg {
+    width: 100%;
+    height: auto;
+    overflow: hidden;
+  }
+
+  .neon-arch .box,
+  .neon-arch .lid {
+    fill: var(--card);
+    stroke: var(--ink);
+    stroke-width: 1.6;
+  }
+
+  .neon-arch .inner {
+    fill: var(--paper);
+    stroke: var(--rule);
+    stroke-width: 1.2;
+  }
+
+  .neon-arch .label {
+    fill: var(--muted);
+    font: 500 13px var(--mono);
+    text-anchor: middle;
+  }
+
+  .neon-arch .mono {
+    fill: var(--ink);
+    font: 500 13px var(--mono);
+    text-anchor: middle;
+  }
+
+  .neon-arch .mono.muted {
+    fill: var(--muted);
+    font-weight: 400;
+  }
+
+  .neon-arch .mono.app-link {
+    text-anchor: middle;
+  }
+
+  .neon-arch .thread {
+    stroke: var(--clay);
+    stroke-width: 6;
+    stroke-linecap: round;
+  }
+
+  .neon-arch .knot {
+    fill: var(--paper);
+    stroke: var(--clay);
+    stroke-width: 3.5;
+  }
+
+  .neon-arch figcaption {
+    max-width: 32em;
+    color: var(--muted);
+    font: italic 400 17px/1.5 var(--serif);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .neon-arch .thread {
+      stroke-dasharray: 1;
+      stroke-dashoffset: 1;
+      animation: neon-weave 1.4s var(--ease) forwards;
+      animation-delay: 0.2s;
+    }
+
+    .neon-arch .knot {
+      transform-box: fill-box;
+      transform-origin: center;
+      transform: scale(0);
+      animation: neon-knot 0.45s var(--ease) forwards;
+      animation-delay: 1.3s;
+    }
+  }
+
+  @keyframes neon-weave {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes neon-knot {
+    to {
+      transform: scale(1);
+    }
+  }
+</style>

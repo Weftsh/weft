@@ -18,6 +18,7 @@
   --olive: #6f7548;
   --olive-ink: #4f5534;
   --night-muted: #b9b3a6;
+  --shadow-card: 0 30px 60px -40px rgb(31 30 27 / 0.45);
   --serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --sans: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -140,9 +141,9 @@ a {
 
 .site-header {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 14px 26px;
+  gap: 12px 20px;
   padding-top: 22px;
   padding-bottom: 22px;
 }
@@ -151,6 +152,7 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  flex: none;
   color: var(--ink);
   font: 400 27px/1 var(--serif);
   letter-spacing: -0.01em;
@@ -159,10 +161,16 @@ a {
 
 .nav {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 26px;
+  gap: 16px;
   margin-left: auto;
-  font-size: 15px;
+  font-size: 14.5px;
+  white-space: nowrap;
+}
+
+.site-header > .cta {
+  flex: none;
 }
 
 .nav a {
@@ -485,7 +493,12 @@ a {
   font-style: italic;
 }
 
-@media (max-width: 860px) {
+/* Header needs ~930px for logo + nav + CTA; wrap before that so 861–930 never overflow. */
+@media (max-width: 980px) {
+  .site-header {
+    flex-wrap: wrap;
+  }
+
   .site-header > .cta {
     order: 1;
     margin-left: auto;
@@ -495,12 +508,16 @@ a {
     order: 2;
     width: 100%;
     margin-left: 0;
-    gap: 22px;
+    flex-wrap: wrap;
+    white-space: normal;
+    gap: 14px 18px;
     padding-top: 12px;
     border-top: 1px solid var(--rule);
     font-size: 14.5px;
   }
+}
 
+@media (max-width: 860px) {
   .plans {
     grid-template-columns: 1fr;
   }
