@@ -269,6 +269,8 @@ EnvironmentFile=/etc/weft/control-plane.env
 ExecStart=/usr/local/bin/weft-control-plane
 Restart=always
 RestartSec=2
+# Each connection is an open file, and systemd's own limit is 1,024 (decision 0204).
+LimitNOFILE=65536
 NoNewPrivileges=yes
 ProtectSystem=full
 ProtectHome=yes

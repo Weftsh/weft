@@ -252,10 +252,11 @@ framework's `dev` script) (decision 0033).
 `weft deploy shop --folder .` deploys a folder as it is on this machine, committed or not, a git checkout or not
 (decision 0096): what `git add -A` would commit, or outside git everything but `.git`, `node_modules`, `.weft` and
 `.env` files, at most 100 MB packed. It goes straight to the team's bucket by a URL the control plane signs, or,
-for a team with no bucket, to the control plane, which holds it only until its build has ended; the server that
-builds it checks it against what was packed before unpacking it. Add `--branch feature/login` for a preview, or
-`--dry-run` to see what it would deploy and send nothing. A folder deploy has no commit, so it is never built again
-from source on another server: with a bucket its build is kept there, as every build is.
+for a team with no bucket, to the control plane, which holds it only until its build has ended, and at most 20 folders
+of a team at once (500 MB of them); the server that builds it checks it against what was packed before unpacking it.
+Add `--branch feature/login` for a preview, or `--dry-run` to see what it would deploy and send nothing. A folder
+deploy has no commit, so it is never built again from source on another server: with a bucket its build is kept there,
+as every build is.
 
 ### Going back
 
