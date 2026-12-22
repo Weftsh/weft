@@ -39,8 +39,9 @@ Human-readable pricing: ${SITE.url}/pricing
 - [Server hygiene & patch status](${SITE.url}/server-hygiene): seven read-only host probes (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift); visibility only — you own your server's security
 - [Pricing](${SITE.url}/pricing): self-hosting is free; what the hosted control plane costs
 - [Marketplace](${SITE.url}/marketplace): curated apps on your servers (Self-Hosted Neon with BYO-S3 backup, Valkey, Lago, Svix, and Coming Soon roadmap entries)
-- [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents
+- [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents, plus client-side helpers (PaaS bill, compose→Weft, .env linter, cron/healthcheck)
 - [Deployed with Weft badge](${SITE.url}/badge.svg): static SVG for READMEs (\`${SITE.url}/tools/badge\`)
+- Client-side only (no upload): [PaaS bill calculator](${SITE.url}/tools/paas-bill-calculator), [compose→Weft](${SITE.url}/tools/compose-to-weft), [.env linter](${SITE.url}/tools/env-linter), [cron & healthcheck](${SITE.url}/tools/cron-healthcheck)
 
 ## Keyless tool APIs
 

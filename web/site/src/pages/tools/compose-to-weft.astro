@@ -1,0 +1,243 @@
+---
+import Base from "../../layouts/Base.astro";
+import FinalCta from "../../components/FinalCta.astro";
+import { NO_CARD, PAGES } from "../../content";
+---
+
+<Base page={PAGES.composeToWeft}>
+  <section class="wrap page-head" aria-labelledby="compose-title">
+    <p class="eyebrow">
+      <a href={PAGES.tools.path}>Tools</a> · Compose
+    </p>
+    <h1 id="compose-title">docker-compose → Weft</h1>
+    <p class="lead">
+      Paste a <code>docker-compose.yml</code> (or pick an example). Everything runs in your browser: project create, env
+      sets, web vs worker roles, and notes for databases, volumes and ports.
+    </p>
+  </section>
+
+  <section class="wrap tool" aria-label="Compose converter" data-compose-to-weft>
+    <div class="controls">
+      <label class="field grow">
+        <span>Example</span>
+        <select id="compose-preset">
+          <option value="node-api" selected>
+            Node API + worker + Postgres
+          </option>
+          <option value="static-redis">Nginx + Redis</option>
+          <option value="">Custom paste</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Project name</span>
+        <input id="compose-project" type="text" placeholder="auto from services" autocomplete="off" />
+      </label>
+    </div>
+
+    <label class="field block">
+      <span>docker-compose.yml</span>
+      <textarea id="compose-source" rows="18" spellcheck="false" aria-label="docker-compose.yml source"></textarea>
+    </label>
+
+    <p class="status" id="compose-status" role="status" aria-live="polite">
+      Ready.
+    </p>
+
+    <div id="compose-results" class="results" hidden>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Commands</h2>
+          <button type="button" class="button-quiet" id="compose-copy-commands">
+            Copy
+          </button>
+        </div>
+        <ol id="compose-commands" class="cmd-list"></ol>
+      </div>
+
+      <div class="panel">
+        <h2>Services</h2>
+        <div id="compose-services" class="svc-grid"></div>
+      </div>
+
+      <div class="panel">
+        <h2>Notes</h2>
+        <ul id="compose-notes" class="note-list"></ul>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>platform.json sketch</h2>
+          <button type="button" class="button-quiet" id="compose-copy-platform">
+            Copy
+          </button>
+        </div>
+        <pre tabindex="0"><code id="compose-platform"></code></pre>
+      </div>
+    </div>
+  </section>
+
+  <FinalCta title="Ship on servers you own" note={NO_CARD} />
+</Base>
+
+<script>
+  import "../../scripts/compose-to-weft.ts";
+</script>
+
+<style>
+  .eyebrow {
+    margin: 0 0 12px;
+    color: var(--muted);
+    font-size: 14px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .eyebrow a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .eyebrow a:hover {
+    color: var(--clay-ink);
+  }
+  .lead :global(code) {
+    font: 500 0.95em/1.3 var(--mono);
+  }
+  .tool {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    padding-bottom: 88px;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 24px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .field.grow {
+    flex: 1 1 220px;
+  }
+  .field.block {
+    width: 100%;
+  }
+  .field input,
+  .field select,
+  .field textarea {
+    padding: 12px 14px;
+    border: 1px solid var(--rule);
+    border-radius: 0;
+    background: var(--card);
+    color: var(--ink);
+    font: 400 15px/1.45 var(--mono);
+  }
+  .field textarea {
+    min-height: 280px;
+    resize: vertical;
+  }
+  .status {
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .status[data-tone="error"] {
+    color: var(--clay-ink);
+  }
+  .results {
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+    border-top: 1px solid var(--ink);
+    padding-top: 28px;
+    min-width: 0;
+  }
+  .panel {
+    min-width: 0;
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .panel h2 {
+    font: 500 18px/1.3 var(--sans);
+  }
+  .panel-head .button-quiet {
+    width: auto;
+    padding: 8px 14px;
+    border-color: var(--rule);
+  }
+  .cmd-list {
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .cmd-list :global(li) {
+    padding: 10px 12px;
+    background: var(--ink);
+    color: var(--paper);
+    font: 400 13px/1.45 var(--mono);
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .cmd-list :global(code) {
+    display: block;
+    overflow-wrap: anywhere;
+    white-space: inherit;
+  }
+  .svc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    gap: 16px;
+    margin-top: 12px;
+    min-width: 0;
+  }
+  .svc-grid :global(.svc) {
+    border-top: 3px solid var(--clay);
+    background: var(--card);
+    padding: 16px 16px 18px;
+  }
+  .svc-grid :global(h3) {
+    font: 500 16px/1.3 var(--sans);
+  }
+  .svc-grid :global(p),
+  .svc-grid :global(li) {
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .svc-grid :global(ul) {
+    margin: 8px 0 0;
+    padding-left: 1.1em;
+  }
+  .note-list {
+    margin: 12px 0 0;
+    padding-left: 1.15em;
+    color: var(--ink-soft);
+    max-width: 48em;
+  }
+  .note-list :global(li + li) {
+    margin-top: 8px;
+  }
+  pre {
+    margin-top: 12px;
+    padding: 16px;
+    overflow-x: auto;
+    background: var(--ink);
+    color: var(--paper);
+    font: 400 13px/1.45 var(--mono);
+    max-width: 100%;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+</style>

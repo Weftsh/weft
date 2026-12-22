@@ -1,14 +1,20 @@
 @browser
-Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, domain check, Dockerfile, badge
-  Micro-tools (WEF-62–64) live under /tools. Each calculator/generator calls keyless /api/tools/*
-  with source web-widget. Agents discover the APIs from /llms.txt. The badge is a static SVG.
+Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, domain check, Dockerfile, badge, Wave 2 helpers
+  Micro-tools (WEF-62–64) live under /tools. API-backed calculators call keyless /api/tools/*
+  with source web-widget. Wave 2 helpers run client-side. Agents discover the APIs from /llms.txt.
+  The badge is a static SVG.
 
   Scenario: The tools index lists every micro-tool and its API
     When a visitor opens "/tools"
     Then the page links to "/tools/vercel-calculator"
     And the page mentions "POST /api/tools/vercel-savings"
+    And the page links to "/tools/paas-bill-calculator"
+    And the page mentions "client-side (no upload)"
     And the page links to "/tools/vercel-json-check"
     And the page mentions "POST /api/tools/vercel-json-check"
+    And the page links to "/tools/compose-to-weft"
+    And the page links to "/tools/env-linter"
+    And the page links to "/tools/cron-healthcheck"
     And the page links to "/tools/vps-size"
     And the page mentions "POST /api/tools/vps-size"
     And the page links to "/tools/domain-check"
@@ -154,6 +160,49 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, dom
   Scenario: The badge page shows Markdown and HTML snippets
     When a visitor opens "/tools/badge" on a desktop
     Then the badge page shows the SVG and Markdown snippet
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+
+  Scenario: The PaaS bill calculator compares providers on desktop and phone
+    When a visitor opens the PaaS bill calculator on a desktop
+    Then the PaaS comparison shows Railway Render Heroku and Weft totals
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+    When they open the same PaaS bill calculator URL on a phone
+    Then the PaaS comparison shows Railway Render Heroku and Weft totals
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+
+  Scenario: The compose converter emits weft commands on desktop and phone
+    When a visitor opens the compose-to-Weft tool with preset "node-api" on a desktop
+    Then the compose results show weft projects create and a data service note
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+    When they open the same compose-to-Weft URL on a phone
+    Then the compose results show weft projects create and a data service note
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+
+  Scenario: The env linter stays client-side and flags weak secrets
+    When a visitor opens the env linter on a desktop
+    Then the env linter shows a SESSION_SECRET error and weft env set commands
+    And the page says nothing was uploaded
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+    When they open the same env linter URL on a phone
+    Then the env linter shows a SESSION_SECRET error and weft env set commands
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+
+  Scenario: The cron and healthcheck builder shows next runs and curl
+    When a visitor opens the cron healthcheck tool on a desktop
+    Then the cron summary and next runs are visible
+    And the healthcheck curl snippet is visible
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+    When they open the same cron healthcheck URL on a phone
+    Then the cron summary and next runs are visible
+    And the healthcheck curl snippet is visible
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
 
