@@ -16,6 +16,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   up no other build (decision 0023).
 - An image `url` over 3,072 characters answers 400, as in Next.js, and a `remotePatterns` host or path over 256 characters
   stops the deploy, as on Vercel. Patterns with several `**` are matched in one pass (decision 0026).
+- A cron schedule with a very large step (`5/4294967295`) runs at the one minute it names, and at no other.
 
 ### Marketplace
 
