@@ -1,0 +1,18 @@
+id: first-page-of-a-github-list
+language: Rust
+severity: error
+message: A list of GitHub's read apart from `every_page` stops at its first page
+note: |
+  GitHub answers a list 100 at a time at most. Someone in more organisations than that was turned away from a preview that
+  named one of the others, and Weft did not find its own comment on a long pull request, so it added one at each deploy.
+  `every_page` (crates/adapters/github/src/pages.rs) reads every page, or answers an error: give it the path without a
+  page size. An installation's repositories come wrapped in an object, and `app.rs` reads those pages itself.
+files:
+  - crates/adapters/github/src/**/*.rs
+ignores:
+  - crates/adapters/github/src/pages.rs
+  - crates/adapters/github/src/app.rs
+  - crates/adapters/github/src/*tests.rs
+rule:
+  kind: string_content
+  regex: per_page=

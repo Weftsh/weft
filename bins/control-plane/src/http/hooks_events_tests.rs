@@ -130,6 +130,23 @@ async fn a_build_past_its_time_limit_is_told_failed() {
     assert_eq!(told(&app).await, ["deploy.started", "deploy.failed"]);
 }
 
+/// The control plane stopped once the deploy was kept ready, and its server is gone with what it had to say.
+#[tokio::test]
+async fn a_deploy_left_ready_as_the_control_plane_stopped_is_told_succeeded_once() {
+    let (app, state, clock) = shop().await;
+    let job = claimed(&app, "srv_1").await.unwrap();
+    state.deployments.lose_write(2);
+    assert_eq!(report(&app, &job, "srv_1", true).await, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(told(&app).await, ["deploy.started"]);
+    for _ in 0..2 {
+        clock.advance(Duration::from_secs(60));
+        crate::hooks::fail_quiet_deploys(&state).await;
+        assert_eq!(told(&app).await, ["deploy.started", "deploy.succeeded"]);
+    }
+    assert_eq!(report(&app, &job, "srv_1", true).await, StatusCode::OK, "its server was there after all");
+    assert_eq!(told(&app).await, ["deploy.started", "deploy.succeeded"]);
+}
+
 /// A deploy built ahead ends with its prebuild when that fails, and its own job is never handed out (decision 0094).
 #[tokio::test]
 async fn a_deploy_whose_prebuild_fails_is_told_failed() {
@@ -251,8 +268,8 @@ async fn an_alert_lost_on_the_way_is_made_up_for_by_the_next_report() {
 /// Where each event a webhook may ask for is raised: the file, and the call in it.
 const RAISED: [(WebhookEventType, &str, &str); 5] = [
     (WebhookEventType::DeployStarted, include_str!("agent.rs"), "hooks::deploy_started("),
-    (WebhookEventType::DeploySucceeded, include_str!("agent.rs"), "hooks::deploy_ended("),
-    (WebhookEventType::DeployFailed, include_str!("agent.rs"), "hooks::deploy_ended("),
+    (WebhookEventType::DeploySucceeded, include_str!("agent_report.rs"), "hooks::deploys_ended("),
+    (WebhookEventType::DeployFailed, include_str!("agent_report.rs"), "hooks::deploys_ended("),
     (WebhookEventType::ServerOffline, include_str!("../offline.rs"), "hooks::servers_offline("),
     (WebhookEventType::ServerHygieneAlert, include_str!("hygiene.rs"), "hooks::server_needs_attention("),
 ];

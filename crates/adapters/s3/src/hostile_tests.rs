@@ -9,6 +9,7 @@ use axum::extract::RawQuery;
 use axum::response::IntoResponse;
 use tokio::sync::Semaphore;
 use weft_ports::{BlobStore, MOST_HELD, ObjectStore, StoreError};
+use weft_testkit::TempDir;
 use weft_testkit::endless::Endless;
 
 use super::{KEY, S3Location, S3Store, SECRET, key, run};
@@ -150,4 +151,15 @@ fn a_call_that_finds_no_turn_says_which_there_was_none_of() {
         let _held = own.acquire().await.unwrap();
         assert_eq!(said(store.list("").await), "its own are taken");
     });
+}
+
+/// `get_file` names S3's own most, which no test can send: this names a small one.
+#[test]
+fn a_file_without_end_is_given_up_on_and_nothing_of_it_is_left_on_the_disk() {
+    let (dir, bucket) = (TempDir::new("s3-endless"), Endless::start());
+    let to = dir.path().join("fetched.tar.gz");
+    let refused = at(&bucket.url).get_file_now("cache/probe", &to, 4096);
+    assert_eq!(said(refused), "it sent more than the 4096 bytes it may");
+    bucket.assert_cut_off_at(4096);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }

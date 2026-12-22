@@ -62,6 +62,7 @@ pub mod project_store;
 pub mod pull_requests;
 pub mod real;
 pub mod redirect;
+pub mod referral_store;
 pub mod remote_shell;
 pub mod repo_files;
 pub mod rollout_store;

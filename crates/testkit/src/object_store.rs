@@ -82,6 +82,7 @@ pub async fn refuses_to_hold_an_object_larger_than_the_most_it_was_given(store: 
         ),
         "{refused:?}"
     );
+    assert!(refused.unwrap_err().is_too_long(6), "the store answered: what it holds is not what may be held");
 }
 
 /// A file of `len` bytes that are not all the same, in `dir`.

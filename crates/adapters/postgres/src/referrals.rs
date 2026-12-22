@@ -13,13 +13,14 @@ macro_rules! code_columns {
 
 macro_rules! referral_columns {
     () => {
-        "id, referrer_login, referred_team, referred_login, code, standing, amount_cents, stripe_balance_tx, \
-         created_at, credited_at"
+        "id, referrer_login, referred_team, referred_login, code, standing, amount_cents, award_customer, \
+         stripe_balance_tx, created_at, credited_at"
     };
 }
 
 type CodeRow = (String, String, i64);
-type ReferralRow = (String, String, String, String, String, String, i64, Option<String>, i64, Option<i64>);
+type ReferralRow =
+    (String, String, String, String, String, String, i64, Option<String>, Option<String>, i64, Option<i64>);
 
 fn unavailable(error: impl std::fmt::Display) -> ReferralStoreError {
     ReferralStoreError::Unavailable(error.to_string())
@@ -43,6 +44,7 @@ fn referral(
         code,
         standing,
         amount_cents,
+        award_customer,
         stripe_balance_tx,
         created_at,
         credited_at,
@@ -57,10 +59,23 @@ fn referral(
         code,
         standing: ReferralStanding::parse(&standing).ok_or_else(|| bad(&standing))?,
         amount_cents: u64::try_from(amount_cents).map_err(|e| bad(&e))?,
+        award_customer,
         stripe_balance_tx,
         created_at: timestamp(created_at),
         credited_at: credited_at.map(timestamp),
     })
+}
+
+impl PgStores {
+    async fn referral_by_id(&self, id: &str) -> Result<Option<Referral>, ReferralStoreError> {
+        let row: Option<ReferralRow> =
+            sqlx::query_as(concat!("SELECT ", referral_columns!(), " FROM referrals WHERE id = $1"))
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        row.map(referral).transpose()
+    }
 }
 
 impl ReferralStore for PgStores {
@@ -104,7 +119,7 @@ impl ReferralStore for PgStores {
         sqlx::query(concat!(
             "INSERT INTO referrals (",
             referral_columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (referred_team) DO NOTHING"
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (referred_team) DO NOTHING"
         ))
         .bind(&made.id)
         .bind(made.referrer.as_str())
@@ -113,6 +128,7 @@ impl ReferralStore for PgStores {
         .bind(&made.code)
         .bind(made.standing.as_str())
         .bind(i64::try_from(made.amount_cents).unwrap_or(i64::MAX))
+        .bind(&made.award_customer)
         .bind(&made.stripe_balance_tx)
         .bind(millis(made.created_at))
         .bind(made.credited_at.map(millis))
@@ -150,6 +166,27 @@ impl ReferralStore for PgStores {
         Ok(readable(rows, referral))
     }
 
+    async fn settle_award(
+        &self,
+        id: &str,
+        customer: &str,
+        cents: u64,
+        at: Timestamp,
+    ) -> Result<Option<Referral>, ReferralStoreError> {
+        sqlx::query(
+            "UPDATE referrals SET amount_cents = $2, award_set_at = $3, award_customer = $4 \
+             WHERE id = $1 AND standing = 'pending' AND award_set_at IS NULL",
+        )
+        .bind(id)
+        .bind(i64::try_from(cents).unwrap_or(i64::MAX))
+        .bind(millis(at))
+        .bind(customer)
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        self.referral_by_id(id).await
+    }
+
     async fn mark_credited(
         &self,
         id: &str,
@@ -170,12 +207,6 @@ impl ReferralStore for PgStores {
         if updated == 0 {
             return Ok(None);
         }
-        let row: Option<ReferralRow> =
-            sqlx::query_as(concat!("SELECT ", referral_columns!(), " FROM referrals WHERE id = $1"))
-                .bind(id)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(unavailable)?;
-        row.map(referral).transpose()
+        self.referral_by_id(id).await
     }
 }

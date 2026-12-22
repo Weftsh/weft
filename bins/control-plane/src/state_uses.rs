@@ -10,6 +10,7 @@ use weft_application::{
 use weft_domain::{CloudKind, OurDomains, TeamId};
 use weft_ports::{Clock, Ids, MessageAuth, Sealer, SshKeys, Tokens};
 
+use crate::billing::BillingOf;
 use crate::cloud::Cloud;
 use crate::shell::Shell;
 use crate::state::{AbuseOf, AppState, AutoscalingOf, MovingOf, Stores};
@@ -17,6 +18,17 @@ use crate::state::{AbuseOf, AppState, AutoscalingOf, MovingOf, Stores};
 /// The SSH sessions one request opens on one of a team's servers, each in the team's audit trail under who asked
 /// (decision 0016). The use cases that reach a server over SSH take nothing else, so no session goes unwritten.
 pub(crate) type Ssh<'a, S> = Audited<'a, Shell, <S as Stores>::Activity, dyn Clock>;
+
+/// Builds, each deploy among them judged again by its team's plan where this control plane bills (decision 0087).
+pub(crate) type BuildsOf<'a, S> = Builds<
+    'a,
+    <S as Stores>::Jobs,
+    <S as Stores>::Deployments,
+    <S as Stores>::Servers,
+    dyn Ids,
+    dyn Clock,
+    Option<BillingOf<'a, S>>,
+>;
 
 /// A project's custom domains, with what proves one another team holds (decision 0182).
 pub(crate) type CustomDomainsOf<'a, S> = CustomDomains<
@@ -262,7 +274,7 @@ impl<S: Stores> AppState<S> {
             ids: &*self.ids,
             clock: &*self.clock,
             policy: weft_domain::ScalingPolicy::default(),
-            plan: Ok(()),
+            plan: Ok(None),
             stranded: &[],
         }
     }
@@ -281,7 +293,7 @@ impl<S: Stores> AppState<S> {
         }
     }
 
-    pub fn builds(&self) -> Builds<'_, S::Jobs, S::Deployments, S::Servers, dyn Ids, dyn Clock> {
+    pub fn builds(&self) -> BuildsOf<'_, S> {
         Builds {
             jobs: &self.jobs,
             deployments: &self.deployments,
@@ -289,6 +301,7 @@ impl<S: Stores> AppState<S> {
             ids: &*self.ids,
             clock: &*self.clock,
             policy: self.build_policy,
+            gate: self.plan(),
         }
     }
 

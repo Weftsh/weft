@@ -150,9 +150,13 @@ const server = http.createServer(async (req, res) => {
       return refuse(res, 422, "invalid_input", `location '${body.home_location}' not found`);
     }
     const id = next++;
-    const made = { id, ip: `95.217.0.${50 + (id % 200)}`, server: null, description: body.description ?? "" };
+    const made = { id, ip: `95.217.0.${50 + (id % 200)}`, server: null, type: "ipv4", description: body.description ?? "" };
     floating.set(id, made);
     return send(res, 201, { floating_ip: made });
+  }
+  if (req.method === "GET" && url.pathname === "/v1/floating_ips") {
+    const all = [...floating.values()];
+    return send(res, 200, { floating_ips: all, meta: { pagination: { page: 1, next_page: null } } });
   }
   const ip = url.pathname.match(/^\/v1\/floating_ips\/(\d+)(\/actions\/assign)?$/);
   const address = ip && floating.get(Number(ip[1]));

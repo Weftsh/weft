@@ -116,6 +116,108 @@ fn a_report_repeated_once_it_was_answered_leaves_production_where_a_person_put_i
     assert_eq!(ended.lease.state, JobState::Succeeded);
 }
 
+/// A production deploy live, and a newer one whose build was kept ready as the store failed, before production moved to
+/// it. Its server never says so again.
+fn kept_ready_and_never_live(world: &World) -> (RevisionId, RevisionId) {
+    let (older, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    report(world, &claimed(world), BuildEnd::Ready).unwrap();
+    let (newer, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    world.deployments.lose_write(2);
+    report(world, &claimed(world), BuildEnd::Ready).unwrap_err();
+    assert_eq!(
+        (world.status(&newer.id), world.production()),
+        (RevisionStatus::Ready, Some(older.id.clone()))
+    );
+    world.wait(60);
+    (older.id, newer.id)
+}
+
+#[test]
+fn a_build_kept_ready_goes_live_though_its_server_never_reports_again() {
+    let world = World::new();
+    let (_, newer) = kept_ready_and_never_live(&world);
+    assert!(told(&world).contains(&newer), "its team is told");
+    assert_eq!(world.production(), Some(newer));
+    world.wait(60);
+    assert_eq!(told(&world), Vec::new(), "once");
+}
+
+#[test]
+fn a_build_kept_ready_leaves_production_where_a_person_put_it_meanwhile() {
+    for rolled_back in [false, true] {
+        let world = World::new();
+        let (first, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+        report(&world, &claimed(&world), BuildEnd::Ready).unwrap();
+        let (_, newer) = kept_ready_and_never_live(&world);
+        let (builds, project) = (world.builds(), project().id);
+        let put = if rolled_back {
+            block_on(builds.deployments().rollback(&project))
+        } else {
+            block_on(builds.deployments().promote(&project, &first.id))
+        };
+        assert_eq!(put.unwrap().id, first.id);
+        assert!(told(&world).contains(&newer), "its team is told of it all the same");
+        assert_eq!(world.production(), Some(first.id), "rolled back: {rolled_back}");
+    }
+}
+
+#[test]
+fn a_build_kept_ready_never_takes_production_back_from_a_newer_one() {
+    let world = World::new();
+    let [kept, newer] =
+        [(); 2].map(|()| block_on(world.builds().deploy(&project(), "main", None)).unwrap().0.id);
+    let [first, second] = [(); 2].map(|()| claimed(&world));
+    world.deployments.lose_write(2);
+    report(&world, &first, BuildEnd::Ready).unwrap_err();
+    report(&world, &second, BuildEnd::Ready).unwrap();
+    world.wait(60);
+    assert_eq!((world.status(&kept), told(&world).contains(&kept)), (RevisionStatus::Ready, true));
+    assert_eq!(world.production(), Some(newer));
+}
+
+/// Whether it was built or skipped was in the report alone, with its warnings and what it runs.
+#[test]
+fn a_build_whose_report_was_lost_is_built_again_and_never_called_ready() {
+    let world = World::new();
+    let (deploy, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let lost = claimed(&world);
+    world.deployments.lose_write(1);
+    report(&world, &lost, BuildEnd::Skipped("nothing changed".to_owned())).unwrap_err();
+    world.wait(60);
+    assert_eq!(told(&world), Vec::new(), "nothing of it is over");
+    assert_eq!((world.status(&deploy.id), world.production()), (RevisionStatus::Building, None));
+    let again = claimed(&world);
+    assert_eq!((&again.id, again.lease.attempts), (&lost.id, 2), "the same build, tried again");
+    report(&world, &again, BuildEnd::Ready).unwrap();
+    assert_eq!(world.production(), Some(deploy.id));
+}
+
+#[test]
+fn a_build_whose_every_report_was_lost_fails_and_says_so() {
+    let world = World::new();
+    let policy = BuildPolicy { max_attempts: 1, ..POLICY };
+    let (deploy, _) = block_on(Builds { policy, ..world.builds() }.deploy(&project(), "main", None)).unwrap();
+    world.deployments.lose_write(1);
+    report(&world, &claimed(&world), BuildEnd::Ready).unwrap_err();
+    world.wait(60);
+    assert_eq!(told(&world), std::slice::from_ref(&deploy.id));
+    let failed = block_on(world.deployments.revision(&project().id, &deploy.id)).unwrap().unwrap();
+    assert_eq!(failed.status, RevisionStatus::Failed);
+    assert!(failed.failure.unwrap().contains("deploy it again"), "what to do about it");
+}
+
+/// Whoever took the report, or closed the build, may stop before the team's webhooks have it.
+#[test]
+fn holds_a_reported_build_until_its_team_is_told() {
+    let world = World::new();
+    let (deploy, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    report(&world, &claimed(&world), BuildEnd::Failed("npm said no".to_owned())).unwrap();
+    world.wait(60);
+    assert_eq!(told(&world), [deploy.id], "nobody had told it");
+    world.wait(60);
+    assert_eq!(told(&world), Vec::new());
+}
+
 /// The release before this one ended the job and stopped before its deployment, marking nothing: the job reads as told.
 #[test]
 fn a_build_the_release_before_left_half_ended_ends_as_its_server_reports_again() {

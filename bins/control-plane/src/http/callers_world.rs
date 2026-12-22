@@ -20,7 +20,7 @@ use weft_domain::marketplace::{
     Dump, MarketplaceName, MarketplaceService, ServiceStatus, Sha256Hex, TemplateId, WorkEnd,
 };
 use weft_domain::{AccountKind, CloudKind, Installation, ServiceId, TeamId, Timestamp};
-use weft_ports::{ImportedProject, InstallationStore, MarketplaceStore};
+use weft_ports::{CheckoutState, ImportedProject, InstallationStore, MarketplaceStore};
 
 use super::super::billing::tests::SECRET;
 use super::super::router;
@@ -122,7 +122,12 @@ pub(super) async fn world() -> World {
     for project in ["shop", "blog"] {
         world.make_project(project).await;
     }
+    // With no plan one app at a time may be live. Those that are stay so once it has ended.
+    world.pay_for_the_plan().await;
     world.deploy_them().await;
+    for plan in world.stripe.subscriptions_for(&TeamId::first()) {
+        world.stripe.set_status(&plan.id, "canceled");
+    }
     for project in ["shop", "blog"] {
         world.furnish(project).await;
     }
@@ -156,7 +161,8 @@ impl World {
         for hello in calls {
             assert_eq!(agent(&app, "/v1/agent/claim", hello).await.0, StatusCode::OK);
         }
-        let connected = self.state.connect().connect(&TeamId::first(), SSH_HOST, None, None).await.unwrap();
+        let connected =
+            self.state.connect().connect(&TeamId::first(), None, SSH_HOST, None, None).await.unwrap();
         self.name("ssh", connected.id.to_string());
     }
 
@@ -182,8 +188,20 @@ impl World {
         self.name(&format!("{project}_upload"), id_of(&upload));
     }
 
-    /// Production and a preview of each project, all asked for before one is live (the first app is free), then built
-    /// and served by the first server. The keys the builds are given are the apps' own.
+    /// The team pays for the plan at Stripe.
+    pub(super) async fn pay_for_the_plan(&self) {
+        let checkout = async || post(&self.app, "/v1/billing/checkout", json!({})).await;
+        checkout().await;
+        let sessions = self.stripe.sessions_for(&TeamId::first());
+        for session in sessions.iter().filter(|session| session.state == CheckoutState::Open) {
+            self.stripe.pay(&session.id);
+        }
+        let on = checkout().await;
+        assert_eq!(on["on"], json!(true), "{on}");
+    }
+
+    /// Production and a preview of each project, built and served by the first server. The keys the builds are given are
+    /// the apps' own.
     async fn deploy_them(&mut self) {
         let mut asked = BTreeMap::new();
         for (project, branch, name) in [

@@ -65,6 +65,7 @@ pub mod domain_record;
 pub mod domain_status;
 mod dotenv;
 pub mod edge;
+pub mod edge_asked;
 pub mod env;
 pub mod failover;
 mod filled;
@@ -79,6 +80,7 @@ pub mod github_ids;
 pub mod glob;
 pub mod grantee;
 pub mod held;
+mod host_checks;
 pub mod host_tls;
 pub mod hostname;
 pub mod hygiene;
@@ -92,6 +94,7 @@ pub mod images;
 pub mod install_key;
 pub mod ip_net;
 pub mod job;
+pub mod kept;
 pub mod lifecycle;
 pub mod limits;
 mod local_env;
@@ -206,7 +209,7 @@ pub use background_job::{
     BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,
     JobInputError, JobPath, JobRequest, LastAnswer, MAX_ATTEMPTS, MOST_WAITING, Outcome, backoff,
 };
-pub use billing::{NeedsPlan, PlanStanding, PriceTiers, TeamBilling, Tier};
+pub use billing::{BranchApp, NeedsPlan, PlanStanding, PriceTiers, ServerCap, TeamBilling, Tier};
 pub use blob::{
     BlobError, BlobPath, MOST_LISTED, MOST_PATH_BYTES, MOST_URL_LASTS, UPLOAD_LASTS, URL_LASTS, blob_prefix,
     url_lasts,
@@ -255,6 +258,7 @@ pub use domain_record::{DnsRecord, Production, RecordType, name_in_zone, points_
 pub use domain_status::{DomainStatus, Pointing, Resolved, can_have_public_certificate, pointing, to_ask};
 pub use dotenv::dotenv_line;
 pub use edge::{EdgeRecord, Unfit};
+pub use edge_asked::EdgeAsked;
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};
 pub use firewall::{
     Firewall, FirewallChange, FirewallError, IpAction, IpRule, MAX_IP_RULES, MAX_LIMIT_REQUESTS,
@@ -268,20 +272,11 @@ pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused
 pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError, MAX_GRANTEES};
 pub use held::{Held, holder_of_address, holder_of_key};
+pub use host_checks::*;
 pub use host_tls::{HostTls, SaidTls, ServerTls, TlsTrouble, TlsWhy};
 pub use hostname::{
     AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host, routed_as,
 };
-pub use hygiene::{
-    CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneCheck, HygieneStanding, ServerHygiene,
-    TLS_ATTENTION_DAYS, UnattendedStanding,
-};
-pub use hygiene_apt::{apt_reads, apt_upgrades_itself};
-pub use hygiene_parse::{
-    HostFile, apt_check, cert_days_left, nft_has_table, reboot_required, ufw_active, unattended_standing,
-    updates_available,
-};
-pub use hygiene_sshd::sshd_takes_passwords;
 pub use idempotency::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{
     BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId,
@@ -295,8 +290,8 @@ pub use images::{
 pub use install_key::{InstallKey, InstallStamps};
 pub use ip_net::{IpNet, IpNetError, canonical, rate_key};
 pub use job::{
-    Job, JobKind, JobState, Lease, LeaseError, MOST_WAITING_JOBS, RAN_TOO_LONG, REBUILD_ROUND, Rebuild,
-    STOPPED_RESPONDING,
+    Job, JobKind, JobState, Lease, LeaseError, MOST_WAITING_JOBS, RAN_TOO_LONG, REBUILD_ROUND, REPORT_LOST,
+    Rebuild, STOPPED_RESPONDING,
 };
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
@@ -338,8 +333,8 @@ pub use project_build::{
 pub use rate_counts::RateCounts;
 pub use referral::{
     CODE_LEN, CODE_MAX, CODE_MIN, InvalidReferralCode, Referral, ReferralCode, ReferralStanding,
-    ReferralStats, is_referral_code, is_self_referral, mint_code, referral_code_of, reward_cents, share_link,
-    share_path,
+    ReferralStats, credit_for, is_referral_code, is_self_referral, mint_code, referral_code_of, reward_cents,
+    share_link, share_path,
 };
 pub use related_projects::{MOST_RELATED, Related, RelatedProject, related_projects};
 pub use remote_images::{RemotePattern, RemoteUrl};

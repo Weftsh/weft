@@ -46,7 +46,8 @@ pub struct CloudView {
     /// `price_cents`' currency, ISO 4217: `USD`, `EUR`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
-    /// What the account costs a month at most, every server its limit allows, in words: `€22.55`.
+    /// What the account costs a month at most, in words: `€22.55`. The servers it runs, at what each costs, and one of
+    /// `size` for each more its limit allows; absent where one of those prices is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub most_a_month: Option<String>,
     /// How close it is to its limit: `room`, `near` (one server short of it) or `at-limit`.
@@ -55,6 +56,9 @@ pub struct CloudView {
     /// What one click raises the limit to: two more; absent at the largest limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raise_to: Option<u32>,
+    /// What the account costs a month at most once raised to `raise_to`, in words, as `most_a_month` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raised_a_month: Option<String>,
     /// The size of the servers Weft makes there, as the provider names it: the one picked, or the one Weft picks.
     #[serde(default)]
     pub size: String,
@@ -164,6 +168,9 @@ pub struct CloudServerDestroyed {
     /// Custom domains that still reached a production by this server's address, as `ServerRemoved` says.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repoint: Vec<crate::DomainView>,
+    /// The key to the team's bucket it was handed, as `ServerRemoved` says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_key: Option<crate::BucketKeyHeld>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

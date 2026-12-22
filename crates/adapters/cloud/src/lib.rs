@@ -17,6 +17,11 @@ macro_rules! address_calls {
             blocking(move || $module::create(&api, &token, &region, &label)).await
         }
 
+        async fn addresses(&self, token: &str) -> Result<Vec<weft_ports::FloatingAddress>, ProviderError> {
+            let (api, token) = (self.api.clone(), token.to_owned());
+            blocking(move || $module::list(&api, &token)).await
+        }
+
         async fn address(&self, token: &str, id: &str) -> Result<weft_ports::FloatingAddress, ProviderError> {
             let (api, token, id) = (self.api.clone(), token.to_owned(), id.to_owned());
             blocking(move || $module::get(&api, &token, &id)).await

@@ -1,28 +1,13 @@
 use std::collections::{BTreeSet, HashMap};
 
 use weft_domain::{
-    GitHubIds, ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest,
-    without_nul,
+    ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest, without_nul,
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 
-use crate::{PgStores, corrupt, millis, readable, timestamp};
+use crate::deployments_row::{Row, github_json, json, revision, smoke_json, status_text, unavailable};
+use crate::{PgStores, corrupt, millis, readable};
 
-type Row = (
-    String,
-    String,
-    String,
-    Option<String>,
-    String,
-    Option<String>,
-    Vec<String>,
-    i64,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-);
 /// The columns a revision is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
     () => {
@@ -39,87 +24,9 @@ macro_rules! joined_columns {
     };
 }
 
-pub(crate) fn unavailable(error: impl std::fmt::Display) -> DeploymentStoreError {
-    DeploymentStoreError::Unavailable(error.to_string())
-}
-
-/// What a revision runs, as its column keeps it: JSON, in the domain's own shape.
-fn json(running: &Running) -> Result<String, DeploymentStoreError> {
-    serde_json::to_string(running).map_err(unavailable)
-}
-
-/// How a revision's smoke test went, as its column keeps it: JSON, in the domain's own shape.
-fn smoke_json(smoke: &SmokeTest) -> Result<String, DeploymentStoreError> {
-    serde_json::to_string(smoke).map_err(unavailable)
-}
-
-/// What GitHub said of a revision, as its column keeps it: JSON, in the domain's own shape (decision 0142).
-fn github_json(github: &GitHubIds) -> Result<String, DeploymentStoreError> {
-    serde_json::to_string(github).map_err(unavailable)
-}
-
-fn status_text(status: RevisionStatus) -> &'static str {
-    match status {
-        RevisionStatus::Building => "building",
-        RevisionStatus::Ready => "ready",
-        RevisionStatus::Failed => "failed",
-        RevisionStatus::Skipped => "skipped",
-    }
-}
-
-/// What a revision says of itself, or nothing where this release cannot read it. Nothing that serves the revision rests
-/// on these, and leaving the revision out would take its app down.
-fn facts<T>(id: &str, read: Option<Result<T, serde_json::Error>>) -> Option<T> {
-    read?
-        .inspect_err(
-            |error| tracing::error!(revision = %id, %error, "what a revision says of itself does not read"),
-        )
-        .ok()
-}
-
-fn revision(
-    (
-        id,
-        project,
-        branch,
-        commit,
-        status,
-        failure,
-        warnings,
-        created_at,
-        environment,
-        running,
-        smoke,
-        github,
-        commit_message,
-    ): Row,
-) -> Result<Revision, DeploymentStoreError> {
-    let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("revisions", e));
-    Ok(Revision {
-        id: RevisionId::parse(&id).map_err(|e| bad(&e))?,
-        project: ProjectId::parse(&project).map_err(|e| bad(&e))?,
-        environment: crate::environment(environment.as_deref(), &branch).map_err(|e| bad(&e))?,
-        branch,
-        commit,
-        commit_message,
-        status: match status.as_str() {
-            "building" => RevisionStatus::Building,
-            "ready" => RevisionStatus::Ready,
-            "failed" => RevisionStatus::Failed,
-            "skipped" => RevisionStatus::Skipped,
-            other => return Err(bad(&format!("status `{other}`"))),
-        },
-        failure,
-        warnings,
-        running: facts(&id, running.map(|json| serde_json::from_str(&json))),
-        smoke: facts(&id, smoke.map(|json| serde_json::from_str(&json))),
-        github: facts(&id, github.map(|json| serde_json::from_str(&json))),
-        created_at: timestamp(created_at),
-    })
-}
-
-/// An alias as its row holds it: current, previous (oldest first), keep, version and whether it was rolled back.
-type AliasRow = (Option<String>, Vec<String>, i32, i64, bool);
+/// An alias as its row holds it: current, previous (oldest first), keep, version, whether it was rolled back, and the
+/// builds passed over.
+type AliasRow = (Option<String>, Vec<String>, i32, i64, bool, Vec<String>);
 
 impl DeploymentStore for PgStores {
     async fn add_revision(&self, r: Revision) -> Result<(), DeploymentStoreError> {
@@ -264,25 +171,27 @@ impl DeploymentStore for PgStores {
 
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
         let row: Option<AliasRow> = sqlx::query_as(
-            "SELECT current, previous, keep, version, rolled_back FROM aliases WHERE project = $1",
+            "SELECT current, previous, keep, version, rolled_back, passed_over FROM aliases WHERE project = $1",
         )
         .bind(project.as_str())
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        let Some((current, previous, keep, version, rolled_back)) = row else {
+        let Some((current, previous, keep, version, rolled_back, passed_over)) = row else {
             return Ok(ProductionAlias::default());
         };
         let parse = |id: &str| RevisionId::parse(id).map_err(|e| unavailable(corrupt("aliases", e)));
-        Ok(ProductionAlias::from_parts(
+        // One project's own alias, written back as it is read: whole, or not at all.
+        // ast-grep-ignore: list-read-fails-whole
+        let all = |ids: &[String]| ids.iter().map(|id| parse(id)).collect::<Result<Vec<_>, _>>();
+        let alias = ProductionAlias::from_parts(
             current.as_deref().map(parse).transpose()?,
-            // One project's own alias, written back as it is read: whole, or not at all.
-            // ast-grep-ignore: list-read-fails-whole
-            previous.iter().map(|id| parse(id)).collect::<Result<_, _>>()?,
+            all(&previous)?,
             usize::try_from(keep).unwrap_or(0),
             u64::try_from(version).unwrap_or(0),
             rolled_back,
-        ))
+        );
+        Ok(alias.passing_over(all(&passed_over)?))
     }
 
     /// The compare-and-set: written only if the stored version is still `read_at` (no row counts as 0).
@@ -294,24 +203,25 @@ impl DeploymentStore for PgStores {
     ) -> Result<(), DeploymentStoreError> {
         let read = i64::try_from(read_at).map_err(unavailable)?;
         let sql = if read == 0 {
-            "INSERT INTO aliases (project, current, previous, keep, version, rolled_back) \
-             VALUES ($1, $2, $3, $4, $5, $7) \
+            "INSERT INTO aliases (project, current, previous, keep, version, rolled_back, passed_over) \
+             VALUES ($1, $2, $3, $4, $5, $7, $8) \
              ON CONFLICT (project) DO UPDATE SET current = EXCLUDED.current, previous = EXCLUDED.previous, \
-             keep = EXCLUDED.keep, version = EXCLUDED.version, rolled_back = EXCLUDED.rolled_back \
-             WHERE aliases.version = $6"
+             keep = EXCLUDED.keep, version = EXCLUDED.version, rolled_back = EXCLUDED.rolled_back, \
+             passed_over = EXCLUDED.passed_over WHERE aliases.version = $6"
         } else {
-            "UPDATE aliases SET current = $2, previous = $3, keep = $4, version = $5, rolled_back = $7 \
-             WHERE project = $1 AND version = $6"
+            "UPDATE aliases SET current = $2, previous = $3, keep = $4, version = $5, rolled_back = $7, \
+             passed_over = $8 WHERE project = $1 AND version = $6"
         };
-        let previous: Vec<&str> = alias.previous().iter().map(RevisionId::as_str).collect();
+        let ids = |ids: &[RevisionId]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
         let done = sqlx::query(sql)
             .bind(project.as_str())
             .bind(alias.current().map(RevisionId::as_str))
-            .bind(previous)
+            .bind(ids(alias.previous()))
             .bind(i32::try_from(alias.keep()).unwrap_or(i32::MAX))
             .bind(i64::try_from(alias.version()).map_err(unavailable)?)
             .bind(read)
             .bind(alias.rolled_back())
+            .bind(ids(alias.passed_over()))
             .execute(&self.pool)
             .await
             .map_err(unavailable)?;

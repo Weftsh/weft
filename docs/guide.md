@@ -37,7 +37,10 @@ time, and a server that presents another later is sent nothing. `weft servers in
 root@<host> bash` does the same by hand. `weft servers remove <id>` takes a server back out of the team: refused while
 an app runs on it, it takes Weft off the server over SSH with the `weft-uninstall` every install leaves there, forgets
 the server's SSH key and refuses its agent's key from then on; a server it cannot reach is removed all the same, and
-the answer says to run `sudo weft-uninstall` there (decision 0063). `weft servers rotate-key <id>` replaces the key
+the answer says to run `sudo weft-uninstall` there (decision 0063). Where the team has a bucket, the answer also names
+the bucket's key the server was handed, which goes on working: if you no longer trust the server, make a new key and
+connect the bucket again with it ([a secret has leaked](self-hosting.md#a-secret-has-leaked)).
+`weft servers rotate-key <id>` replaces the key
 Weft holds for a server: the new one goes on and is checked before the old one comes off, so Weft is never locked out,
 and the server's other keys are left as they were. `weft servers revoke-key <id>` forgets it and takes it off the
 server; the agent carries on over its own connection, and rotating afterwards makes a key to add by hand. A server that
@@ -149,8 +152,8 @@ and a refused region is answered with the regions it does have. Give Weft the na
   project, so a project of its own keeps Weft out of everything else.
 - **Vultr**: an API key of an organization user kept for Weft, whose policy allows `compute.instance.Create`,
   `compute.instance.Read`, `compute.instance.List`, `compute.instance.Delete` and `account.plan.List`, and for an
-  edge address `network.reservedip.Create`, `Read`, `Update` and `Delete`. Give it an expiration date, and connect
-  again with a new key before it runs out.
+  edge address `network.reservedip.Create`, `Read`, `List`, `Update` and `Delete`. Give it an expiration date, and
+  connect again with a new key before it runs out.
 
 ### Scaling
 
@@ -879,7 +882,9 @@ weft storage show                                       # the place and the key'
 ```
 
 Each server then keeps every build it makes in the bucket, and a server that lacks one (a new disk, an app moved
-to it) takes it from there instead of building again; variables stay with the control plane. The apps' image and page
+to it) takes it from there instead of building again; variables stay with the control plane. A server runs, or builds
+from, only what the control plane sealed for the app's own servers: anything else it finds there it leaves, says so in
+the deployment's log, and builds the commit again. The apps' image and page
 caches go there too, once a minute (the router's optimised images, and Next.js's optimised images, fetch cache and the
 pages it renders again), and come back with the build, so an image is made once and a page rendered again before a
 move is the page served after it (decision 0106). A control plane checks

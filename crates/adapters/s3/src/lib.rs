@@ -164,7 +164,7 @@ impl S3Store {
         }
     }
 
-    fn get_file_now(&self, key: &str, to: &Path) -> Result<bool, StoreError> {
+    fn get_file_now(&self, key: &str, to: &Path, most: u64) -> Result<bool, StoreError> {
         let full = self.full(key);
         let url = self.bucket.get_object(Some(&self.credentials), &full).sign(SIGNED_FOR);
         let mut response = match answered(StoreOperation::Get, self.http.get(url.as_str()).call()) {
@@ -174,8 +174,7 @@ impl S3Store {
         };
         let part = part_beside(to);
         let copied = std::fs::File::create(&part).and_then(|mut file| {
-            copy_at_most(response.body_mut().as_reader(), &mut file, LARGEST_FILE)
-                .map_err(std::io::Error::other)?;
+            copy_at_most(response.body_mut().as_reader(), &mut file, most).map_err(std::io::Error::other)?;
             file.sync_all()
         });
         match copied.and_then(|()| std::fs::rename(&part, to)) {
@@ -366,7 +365,7 @@ impl ObjectStore for S3Store {
 
     fn get_file(&self, key: &ObjectKey, to: &Path) -> impl Future<Output = Result<bool, StoreError>> + Send {
         let (key, to) = (key.to_string(), to.to_owned());
-        blocking(self.clone(), StoreOperation::Get, move |store| store.get_file_now(&key, &to))
+        blocking(self.clone(), StoreOperation::Get, move |store| store.get_file_now(&key, &to, LARGEST_FILE))
     }
 }
 

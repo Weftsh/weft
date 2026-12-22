@@ -11,13 +11,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, PoisonError};
 
 use weft_adapter_fs::FsBuildCache;
+use weft_domain::ProjectId;
 use weft_domain::build_cache::{BUILD_CACHE_LIMIT_BYTES, CacheKind, forced_cold};
-use weft_domain::{BucketArea, ObjectKey};
+use weft_domain::kept::KeptObject;
 use weft_ports::{BuildCache, BuildCacheError};
 
 use crate::Agent;
 use crate::archive;
-use crate::shelf::{Shelf, line};
+use crate::sealed::{Taken, TeamBucket};
+use crate::shelf::line;
 use crate::work::say;
 
 /// One build's cache: where it is, where it may come from, and the build's log.
@@ -26,7 +28,7 @@ pub(crate) struct ProjectCache {
     kind: CacheKind,
     folder: PathBuf,
     forced: bool,
-    bucket: Option<Arc<dyn Shelf>>,
+    bucket: Option<TeamBucket>,
     log: PathBuf,
     ready: OnceLock<Result<FsBuildCache, String>>,
 }
@@ -58,11 +60,11 @@ impl Agent {
     }
 
     /// After the build is reported: what it kept, packed here and sent to the team's bucket on a thread of its own.
-    pub(crate) fn send_cache(&self, cache: &ProjectCache, revision: &str) {
+    pub(crate) fn send_cache(&self, cache: &ProjectCache, revision: &str, job: &str) {
         let (Some(bucket), Some(Ok(kept))) = (cache.bucket.clone(), cache.ready.get()) else { return };
-        let Some(key) = key(&cache.project, cache.kind) else { return };
+        let Some(object) = cache_of(&cache.project, cache.kind) else { return };
         let notes = self.apps.notes();
-        let (project, revision) = (cache.project.clone(), revision.to_owned());
+        let (project, revision, job) = (cache.project.clone(), revision.to_owned(), job.to_owned());
         let packed = cache.folder.join(format!(".{}.{revision}.tar.gz", cache.kind.name()));
         if let Err(error) = archive::pack_folder(kept.root(), &packed) {
             let text = format!("could not pack what this build keeps for the next one: {error}");
@@ -73,7 +75,7 @@ impl Agent {
         let keeping = Arc::clone(&self.keeping.one);
         std::thread::spawn(move || {
             let _one_at_a_time = keeping.lock().unwrap_or_else(PoisonError::into_inner);
-            let sent = bucket.put_file(&key, &packed);
+            let sent = bucket.keep_file(&object, &packed, Some(&job));
             let _ = std::fs::remove_file(&packed);
             let text = match sent {
                 Ok(()) => "kept what this build keeps for the next one in the team's bucket".to_owned(),
@@ -130,23 +132,23 @@ impl ProjectCache {
         open(self.kind)
     }
 
-    /// Unpacks into `cache` what the team's bucket kept for `kind`: whether there was something to unpack.
+    /// Unpacks into `cache` what the team's bucket kept for `kind`, as the control plane sealed it: whether there was
+    /// something to unpack.
     fn fetch(&self, kind: CacheKind, cache: &FsBuildCache) -> bool {
-        let (Some(bucket), Some(key)) = (&self.bucket, key(&self.project, kind)) else { return false };
-        let download = archive::beside(cache.root(), "fetched.tar.gz");
-        let fetched = bucket.get_file(&key, &download).and_then(|found| {
-            found
-                .then(|| archive::unpack_folder(&download, cache.root()).map_err(|e| e.to_string()))
-                .transpose()
-        });
-        let _ = std::fs::remove_file(&download);
-        match fetched {
-            Ok(found) => found.is_some(),
-            Err(reason) => {
-                say(&self.log, &format!("could not take the build cache from the team's bucket: {reason}"));
-                false
-            }
-        }
+        let (Some(bucket), Some(object)) = (&self.bucket, cache_of(&self.project, kind)) else {
+            return false;
+        };
+        let fetched = match bucket.take_file(&object, archive::beside(cache.root(), "fetched.tar.gz")) {
+            Ok(Taken::Nothing) => return false,
+            Ok(Taken::Sealed(archive)) => archive.unpack_folder(cache.root()).map_err(|e| e.to_string()),
+            Ok(Taken::Unsealed(why)) => Err(why.to_owned()),
+            Err(why) => Err(why),
+        };
+        fetched
+            .inspect_err(|why| {
+                say(&self.log, &format!("could not take the build cache from the team's bucket: {why}"));
+            })
+            .is_ok()
     }
 
     /// After the build succeeded: a cache grown past the limit is dropped, for the next build to start afresh.
@@ -187,9 +189,9 @@ impl BuildCache for ProjectCache {
     }
 }
 
-/// Where the team's bucket keeps a project's cache of `kind`.
-fn key(project: &str, kind: CacheKind) -> Option<ObjectKey> {
-    ObjectKey::new(BucketArea::Cache, &format!("{project}/{}.tar.gz", kind.name())).ok()
+/// A project's cache of `kind`, as the team's bucket keeps it.
+fn cache_of(project: &str, kind: CacheKind) -> Option<KeptObject> {
+    Some(KeptObject::BuildCache { project: ProjectId::parse(project).ok()?, kind })
 }
 
 #[cfg(test)]

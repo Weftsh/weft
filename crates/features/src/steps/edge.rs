@@ -254,8 +254,8 @@ async fn drain(world: &mut Weft, memory_mb: u64) {
 /// its servers`.
 pub(super) async fn look_at_the_edge(world: &Weft) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    for (team, outcome) in weft_control_plane::edge::edge_every_team(state).await {
-        outcome.unwrap_or_else(|error| panic!("{team}'s edge: {error}"));
+    for (whose, outcome) in weft_control_plane::edge::edge_every_team(state).await {
+        outcome.unwrap_or_else(|error| panic!("{whose:?}'s edge: {error}"));
     }
 }
 

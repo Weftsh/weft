@@ -38,8 +38,9 @@ the customer's own; what does removing one do, and what must it stop?
   one-key edit of decision 0070, so nothing of Weft's is left on the box; when it cannot, the answer names the line to
   take out by hand. (Added 5 December 2026: flow 53 found the line left behind.)
 - **Then Weft forgets the SSH key**, whatever the server answered: after a removal Weft holds no way into the box.
-- **A server Weft cannot reach is removed all the same.** Its key stops working either way, which is what keeps the
-  team safe; the answer says why Weft could not take itself off (the box is gone, it presents another host key, sudo
+- **A server Weft cannot reach is removed all the same.** Its key stops working either way, so it is handed nothing
+  more (what it was handed before is another matter: see the change of 21 December 2026 below); the answer says why
+  Weft could not take itself off (the box is gone, it presents another host key, sudo
   wants a password) and to run `sudo weft-uninstall` there. The dashboard says the same.
 - **Removing a removed server says so** (409, "was removed already") rather than pretending to do it again.
 
@@ -49,3 +50,18 @@ the customer's own; what does removing one do, and what must it stop?
   uninstall run it is gone anyway.
 - `weft servers list` still shows a removed server, as "removed", as it shows a destroyed one.
 - A box removed and wanted back is connected again: a new id, a new key, a fresh install.
+
+## Changed 21 December 2026: removing a server says which key it keeps
+
+Refusing a removed server's key ends what it is handed next, and this decision took that for all of it. Its team's
+bucket's secret, which it could ask for from its first call, was handed over already: the bucket takes that key from
+anywhere until someone deletes it there. So `servers.remove` and `servers.destroy` answer with `bucket_key` where the team
+has a bucket and the server had called in: the bucket, the key's id (never its secret), and what to do where the server is
+no longer trusted, which is to make a new key, connect the bucket again with it and delete the old one. The command, the
+dashboard and an MCP client show it. An autoscaler removing a quiet server says nothing: nobody asked, and no one stopped
+trusting it. Servers ask for the bucket each time they use it (decision 0046), so a new key stops nothing that runs.
+
+What another server runs is no longer in that key's reach (decision 0227); reading, writing over and deleting what
+the bucket holds still is, which would end only with servers that are handed a signed URL for one object at a time. The
+other things a server was handed, and what ends each, are listed beside a test that reads the agent's answers for them
+(`LEFT_WITH_A_SERVER`, crates/contracts/src/left_with_a_server_tests.rs), and in the self-hosting guide under "A secret has leaked".

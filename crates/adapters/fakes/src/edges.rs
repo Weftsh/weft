@@ -4,19 +4,39 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::poll_fn;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Poll, Waker};
 
-use weft_domain::{EdgeRecord, ServerId, ServerRecord, Standing, TeamId, Timestamp};
+use weft_domain::{EdgeAsked, EdgeRecord, ServerId, ServerRecord, Standing, TeamId, Timestamp};
 use weft_ports::{EdgeStore, EdgeWritten, ServerStoreError};
 
 use crate::lock;
 use crate::servers::MemoryServers;
 
-/// The edges, by team, and the teams whose edge lock is held, with whoever waits for one.
+/// The edges, by team, what was asked of a provider for one, by team and label, and the teams whose edge lock is held,
+/// with whoever waits for one.
 #[derive(Debug, Default)]
 pub(crate) struct Edges {
     records: Mutex<BTreeMap<TeamId, EdgeRecord>>,
+    asked: Mutex<BTreeMap<(TeamId, String), EdgeAsked>>,
     held: Mutex<(BTreeSet<TeamId>, Vec<Waker>)>,
+    unread: Unread,
+}
+
+/// Whether every team's edges, and what every team asked for, cannot be read, or which address was made not kept.
+#[derive(Debug, Default)]
+struct Unread {
+    edges: AtomicBool,
+    asked: AtomicBool,
+    made: AtomicBool,
+}
+
+/// Refuses as a store that cannot be reached does, where a test says so.
+fn readable(unread: &AtomicBool) -> Result<(), ServerStoreError> {
+    if unread.load(Ordering::SeqCst) {
+        return Err(ServerStoreError::Unavailable("it does not answer".to_owned()));
+    }
+    Ok(())
 }
 
 /// The team's edge lock, held.
@@ -35,6 +55,23 @@ fn not_active(
     })
 }
 
+impl MemoryServers {
+    /// Makes every later read of every team's edges fail (`true`), or work again (`false`).
+    pub fn fail_edges(&self, failing: bool) {
+        self.4.unread.edges.store(failing, Ordering::SeqCst);
+    }
+
+    /// The same of the addresses asked for.
+    pub fn fail_addresses(&self, failing: bool) {
+        self.4.unread.asked.store(failing, Ordering::SeqCst);
+    }
+
+    /// Makes keeping which address a provider made for what was asked of it fail, or work again.
+    pub fn fail_made_addresses(&self, failing: bool) {
+        self.4.unread.made.store(failing, Ordering::SeqCst);
+    }
+}
+
 impl EdgeStore for MemoryServers {
     type EdgeLock = HeldEdge;
 
@@ -43,6 +80,7 @@ impl EdgeStore for MemoryServers {
     }
 
     async fn edges(&self) -> Result<Vec<EdgeRecord>, ServerStoreError> {
+        readable(&self.4.unread.edges)?;
         Ok(lock(&self.4.records).values().cloned().collect())
     }
 
@@ -121,6 +159,25 @@ impl EdgeStore for MemoryServers {
             return Ok(false);
         }
         Ok(records.remove(team).is_some())
+    }
+
+    async fn ask_address(&self, asked: &EdgeAsked) -> Result<(), ServerStoreError> {
+        if asked.made.is_some() {
+            readable(&self.4.unread.made)?;
+        }
+        let mut all = lock(&self.4.asked);
+        all.insert((asked.team.clone(), asked.label.clone()), asked.clone());
+        Ok(())
+    }
+
+    async fn addresses_asked(&self) -> Result<Vec<EdgeAsked>, ServerStoreError> {
+        readable(&self.4.unread.asked)?;
+        Ok(lock(&self.4.asked).values().cloned().collect())
+    }
+
+    async fn address_settled(&self, asked: &EdgeAsked) -> Result<(), ServerStoreError> {
+        lock(&self.4.asked).remove(&(asked.team.clone(), asked.label.clone()));
+        Ok(())
     }
 
     async fn lock_edge(&self, team: &TeamId) -> Result<HeldEdge, ServerStoreError> {

@@ -3,6 +3,12 @@ valid:
   - 'fn f() { placements.iter().find(|p| apps.contains(&p.environment)); }'
   - 'fn f() { if found.environment == EnvTarget::Production { go() } }'
   - 'fn f() { moving.iter().any(|m| m.environment == placement.environment); }'
+  - 'fn f() { let job = JobKind::Build { environment: found.environment, branch }; }'
+  - 'fn f() { said(revision.environment.as_str()) }'
+  - 'fn f() { let apps = self.deployments().runs_as(&found).await?; }'
 invalid:
   - 'fn f() { placements.iter().find(|p| p.project == project.id && p.environment == revision.environment); }'
   - 'fn f() { moving.iter().any(|m| found.environment == m.environment); }'
+  - 'fn f() { let environment = match object.of() { Whose::Builds(environment) => environment, Whose::Revision(revision) => { found.environment } }; }'
+  - 'fn f() { self.serves(project, found.environment, server) }'
+  - 'fn f() { moving.iter().any(|m| m.environment != revision.environment); }'

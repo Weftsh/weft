@@ -19,6 +19,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Deploys and previews
 
+- A production build that finished as the control plane stopped goes live once it is back, even with its server gone
+  (decision 0040).
 - A server's first preview has its screenshot, however long Chrome's image takes to fetch.
 - A repository whose Dockerfile, `package.json` or other file Weft reads is a link out of it fails its deploy and names the
   file. It was taken for one that is not there, and a repository with such a Dockerfile served as a site (decision 0221).
@@ -54,6 +56,36 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Deleting a project leaves none of its deployments, variables, domains or keys behind, and a new project of its name takes
   none of them; the control plane keeps its name and when it went, and the operator's reports of it. One the operator has
   taken down is deleted only once it is put back (decision 0193).
+
+### Hosted plan
+
+- `weft billing checkout --promo-code <code>` starts the plan with a promotion code from the terminal, as the
+  dashboard's Plan tab does. A code Stripe does not have is refused, and the link given before still works.
+- A referral's credit no longer writes over a plan paid for at the same moment, and a checkout opened with a promotion
+  code closes the payment link given before it, so a team cannot pay for two plans. A mistyped code closes nothing.
+- What Stripe says of a plan is taken only when all of it is there. An answer that leaves out its price, its status or
+  what is paid for changes nothing: the plan stays as it was, the control plane's log names what was missing, and
+  Stripe is asked again. Before, some gaps read as a plan that had lapsed, or as a price that was the plan's.
+- Two servers are free without a card, however many are added at the same moment: before, servers connected or made in
+  a cloud at once could each find room for one and all stay. A team that has more keeps every one.
+- A plan that ended or changed at Stripe is found out even when Stripe's word of it never arrives: as someone opens the
+  plan, as the team asks to pay, and once its month is over. Before, such a team stayed on a plan that was no more, and
+  was told it had one when it wanted to pay again.
+- The person who referred a team is credited when that team first pays, whichever of Stripe's messages about the payment
+  comes first. Before, the credit was usually missed until the next month's invoice, or for good. Operators: your
+  Stripe endpoint must send `invoice.paid`; the control plane names the events it needs as it starts.
+- A referral credits what the referred team's first invoice collected, at most the plan's month of $5: a friend who pays
+  in full still earns their referrer a free month, one who paid $1 with a code earns them $1. The dashboard's Referrals
+  tab and `weft referrals` say what was earned in dollars.
+- A team can pay again when Stripe no longer has the customer or the plan kept of it (deleted in Stripe's dashboard, or
+  an operator who moved from test keys to live ones), once its plan is off. Before, every try was refused.
+- One app at a time is free without a card, and that is now held to however the deploys arrive: of several asked for before any is live
+  (a push to a repository three projects build), the first to go live is the free one, and the others end saying they
+  need a card, in `weft deployments` and the activity log. Deleting that app makes room for another, as before.
+  Everything a team has live stays live, and a team on the plan notices nothing.
+- Many of a team's deploys ending at the same moment no longer keep the control plane from answering other teams. They
+  end one after another, and a server whose turn is far off reports its deploy again by itself. A person who opens a
+  checkout at such a moment is told to try again.
 
 ### Dashboard
 
@@ -137,6 +169,25 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   that tried something near it, and now name one that tries the attack itself: a preview's build given a variable
   production alone has, a cloud account's token copied to another team, and a preview's cookies and bypass token
   reaching the app are the three nothing had tried.
+### Your own bucket
+
+- A server runs, or builds from, only what the control plane sealed. What servers keep in your bucket to be used again (a
+  deploy's build, the cache the next build starts from, an app's image and page caches) now carries the control plane's
+  signature, which it gives only to a server that runs or built that app. Anything else there is left alone: the deploy
+  is built from its commit, or a build starts with an empty cache, and the deployment's log says why. The builds of live
+  apps are sent again once, sealed, and each project's next build starts from nothing once. A live app that wrote files of
+  its own into its build is the exception: that is no longer the build that was deployed, so it is not sent again, and
+  another server builds the app from its commit until its next deploy, and one deployed from a folder, which has no
+  commit, stays on its server until then (decision 0227).
+- Of a Next.js app's `.next/server`, only the pages it rendered go to the bucket and come back, never its code.
+- An app started on another server finds every page and image it had cached. They come back several at a time, and two
+  that both had to make the same folder lost one of them, to be rendered again.
+- A server's agent removes, as it starts, the archives an agent stopped mid-way left behind, up to 5 GB each, which
+  nothing removed before; and it reads nothing in your bucket past the most it may be, 5 GB for a build or a build cache.
+  One that packs to more is not sent, and the log says so.
+- `weft servers remove` and `weft servers destroy` (the dashboard and MCP too) name the bucket's key the server was handed,
+  and what to do if you no longer trust the server: that key works until you replace it. A new row in
+  [a secret has leaked](docs/self-hosting.md#a-secret-has-leaked) lists everything such a server may hold.
 
 ### Marketing site
 
@@ -270,6 +321,17 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - The last server carrying the edge address can be removed: it is destroyed once no other server can take the address
   and two minutes have passed since Weft's names left it, and the next server you add is given it. It was retired,
   billed and never destroyed until edge mode was turned off.
+- An address a cloud provider made for an edge that never came on is given back, and billed no more: when the provider's
+  answer was lost, when it did not take the address back at once, or when Weft stopped half-way. Such an address was
+  billed for ever and shown nowhere. One the provider keeps is named in the answer and mailed to your team, and so is an
+  address DigitalOcean, which names none, may have made. A Vultr key needs `network.reservedip.List` for this.
+- Disconnecting a cloud account is refused while a server is being made in it, even at that very moment. Before, a server
+  the autoscaler started just then was made, and billed, in an account whose token Weft had forgotten.
+- What a cloud account costs a month at most counts each server at its own price. After you picked a smaller size, Weft
+  counted the larger servers it still ran at the smaller one's price, and named less than you were already paying.
+- Signing in reads every organisation and team GitHub lists for you, not the first hundred, so a preview that lets in one
+  of the others opens. Weft also finds its own comment on a pull request however many comments came before it, and edits it
+  where it added another at every deploy.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)
@@ -466,6 +528,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
+- The autoscaler counts what a production that runs a promoted preview uses as production's. It took it for the previews'
+  own, so a server it kept busy looked idle, and its busiest app was never the one moved.
 - `weft servers drain` finishes where a project's production runs a promoted preview, and production stays up while the
   two move: before, the drain stood still and production was not started again if it stopped (decision 0071).
 - A promoted preview of a commit is built on the server production runs on, so production no longer answers 503 after

@@ -308,13 +308,16 @@ live URL, by team and never by person. Without the key nothing is sent anywhere.
 A hosted control plane given Stripe's keys bills each team for its plan (decision 0087): `WEFT_STRIPE_SECRET_KEY`,
 `WEFT_STRIPE_WEBHOOK_SECRET` (Stripe's webhook pointed at `/v1/webhooks/stripe`) and `WEFT_STRIPE_PRICE`, a monthly
 price by connected servers ($5.00 for the first two, $3.00 for each after, as graduated tiers the control plane checks
-as it starts). A team is free until its first app is live; after that, new deploys and a third server wait for a
-card. `weft billing` says where the plan stands, `weft billing checkout` prints a link to pay at and
-`weft billing portal` one to Stripe's own portal; the dashboard has the same on the Team page's Plan tab. Stripe's checkout page offers a promotion code field, so a team can type a code for a coupon the operator made in Stripe, such as one for 100% off. Without the
+as it starts). A team has one app live for free, and may delete it for another; past that, new deploys and a third server
+wait for a card. `weft billing` says where the plan stands, `weft billing checkout` prints a link to pay at and
+`weft billing portal` one to Stripe's own portal; the dashboard has the same on the Team page's Plan tab. Stripe's
+checkout page offers a promotion code field, so a team can type a code for a coupon the operator made in Stripe, such as
+one for 100% off, or give it first (`weft billing checkout --promo-code <code>`). Without the
 keys nobody is billed, and a self-hosted control plane never is. The webhook reads each checkout session and
-subscription it is sent, so its endpoint sends `checkout.session.completed` and `customer.subscription.created`,
-`.updated` and `.deleted`. Stripe's account needs a business name before Checkout opens, and its customer portal's
-settings saved once before a portal link does. The e2e stack runs one against a stand-in for Stripe with
+subscription it is sent, and credits whoever referred a team when that team first pays, so its endpoint sends
+`checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`,
+`customer.subscription.deleted` and `invoice.paid` (the control plane lists them as it starts). Stripe's account needs
+a business name before Checkout opens, and its customer portal's settings saved once before a portal link does. The e2e stack runs one against a stand-in for Stripe with
 `WEFT_E2E_STRIPE=1 tools/e2e/up.sh` (`tools/e2e/stripe.mjs`), and `tools/stripe-test.sh` runs the whole plan against
 Stripe itself with a test mode key and Stripe's CLI.
 
@@ -456,6 +459,7 @@ its own and the wildcard is asked for again an hour later ([the guide](guide.md#
 | A share link | `weft share-links list <project>` shows each link, who made it and until when, and the project's logs name the link each visitor came in by; `weft share-links revoke <project> <id>` (or Revoke beside it on the project's Access tab) stops that one within seconds, in browsers that already opened it too. `weft access deny <project> share-links` stops every link at once, those made before links had ids too (decision 0186) |
 | Weft's SSH key for a server | `weft servers rotate-key <id>` puts a new key on and takes the old one off; `weft servers revoke-key <id>` takes it off and forgets it. The agent carries on over its own connection |
 | A server's own key (`/var/lib/weft/server-key` on the server) | Alone it opens nothing: every call with it must be signed by the key pair its agent made (`call-key`, beside it), and the control plane logs each call that is not. If both files were taken, install the server again: its agent makes a new key pair, which the new install's first call binds, and the old pair opens nothing from then on. `weft servers remove <id>` stops both at once (decisions 0180, 0181) |
+| A whole server was broken into, or was never yours to keep | `weft servers remove <id>` stops its key and hands it nothing more. What it was handed before still works, so replace each: the bucket's key, which the removal names, as below; the value of each variable of the apps it ran, at its source and with `weft env set`; and those apps' own keys with `weft app-key rotate <project>` |
 | A cloud account's token | Make a new token at the provider, in the same account and, on Hetzner, the same project, `weft clouds connect` again with it (how the account is scaled is kept), then delete the old one there. A token that does not see the servers Weft made is refused |
 | The bucket's key | Make a new key at the provider, `weft storage connect` again with it, then delete the old one there |
 | The operator's token, or `WEFT_AGENT_TOKEN` | Write a new value (`openssl rand -hex 32`) in `/etc/weft/control-plane.env`, and the operator's in `/etc/weft/token` too, then `systemctl restart weft-control-plane`: apps keep serving while it restarts. An agent started by hand with `WEFT_AGENT_TOKEN` is started again with the new one; servers Weft installed call in with keys of their own |

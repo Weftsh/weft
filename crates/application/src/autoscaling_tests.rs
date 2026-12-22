@@ -28,7 +28,7 @@ struct World {
     ids: SequentialIds,
     clock: ManualClock,
     cloud: FakeCloud,
-    plan: Result<(), weft_domain::NeedsPlan>,
+    plan: Result<Option<weft_domain::ServerCap>, weft_domain::NeedsPlan>,
 }
 
 impl World {
@@ -48,7 +48,7 @@ impl World {
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),
             cloud: FakeCloud::for_token("provider-token"),
-            plan: Ok(()),
+            plan: Ok(None),
         };
         let report = AgentReport::new("0.1.0", Some(memory_mb));
         block_on(world.servers.seen(&id("srv_own"), &TeamId::first(), &report, world.clock.now())).unwrap();
@@ -148,25 +148,6 @@ fn adds_a_server_when_apps_set_aside_most_of_the_memory_and_says_why() {
     assert_eq!(world.machines(), 1);
     assert_eq!(world.tick(), None, "the new server is booting: nothing more until it calls in");
     assert_eq!(world.machines(), 1);
-}
-
-/// A team that needs the plan for a third server is told so once, and nothing is made in its cloud.
-#[test]
-fn holds_back_a_server_the_teams_plan_does_not_cover_and_says_so_once() {
-    let mut world = World::new(1024, "4", ScalingMode::On);
-    world.plan = Err(weft_domain::NeedsPlan::ThirdServer);
-    world.place("prj_1", 1000);
-    let entry = world.tick().expect("it says");
-    assert_eq!(
-        (entry.what.as_str(), entry.done),
-        (
-            "held back from adding a server in hetzner: A third server needs a plan: $5 a month with 2 servers, $3 \
-             for each after (weft billing checkout)",
-            false
-        )
-    );
-    assert_eq!(world.machines(), 0);
-    assert_eq!(world.tick(), None, "the same again is not written twice");
 }
 
 #[test]
@@ -298,6 +279,7 @@ impl World {
             &self.cloud,
             CloudKind::Hetzner,
             &test_release(),
+            None,
         ))
         .unwrap();
         block_on(self.servers.seen(
@@ -343,5 +325,7 @@ mod alerts;
 mod load;
 #[path = "autoscaling_moves_tests.rs"]
 mod moves;
+#[path = "autoscaling_plan_tests.rs"]
+mod plan;
 #[path = "removing_made_tests.rs"]
 mod removing_made;

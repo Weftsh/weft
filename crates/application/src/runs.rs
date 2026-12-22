@@ -13,6 +13,7 @@ use weft_ports::{
 
 use crate::builds::{BuildError, BuildPolicy, Builds};
 use crate::deployments::{DeployError, Deployments};
+use crate::free_gate::Unbilled;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RunError {
@@ -40,6 +41,7 @@ impl From<BuildError> for RunError {
             BuildError::Queue(error) => Self::Queue(error),
             BuildError::Deploy(error) => Self::Deploy(error),
             BuildError::Servers(error) => Self::Servers(error),
+            busy @ BuildError::Busy => Self::Deploy(DeployError::Unavailable(busy.to_string())),
         }
     }
 }
@@ -161,7 +163,10 @@ impl<
         if job.as_ref().is_some_and(ran_out) {
             let (jobs, deployments, servers, ids, clock) =
                 (self.jobs, self.deployments, self.servers, self.ids, self.clock);
-            ended = Builds { jobs, deployments, servers, ids, clock, policy: self.policy }.expire().await?;
+            // Only what ran out is ended here, as failed: no gate is asked about that.
+            let gate = Unbilled;
+            ended =
+                Builds { jobs, deployments, servers, ids, clock, policy: self.policy, gate }.expire().await?;
             job = self.jobs.get(id).await?;
         }
         job.as_ref()

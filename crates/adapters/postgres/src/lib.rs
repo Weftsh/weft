@@ -17,6 +17,7 @@ mod challenges;
 mod changes;
 mod clouds;
 mod deployments;
+mod deployments_row;
 mod disk_writes;
 mod domains;
 mod edges;
@@ -50,6 +51,7 @@ mod referrals;
 mod rollouts;
 mod rows;
 mod sealed;
+mod server_cap;
 mod server_rows;
 mod servers;
 mod share_links;
@@ -64,7 +66,7 @@ mod webhooks;
 use std::time::Duration;
 
 pub use changes::PgChangeFeed;
-pub use locks::{MOST_LOCKS, PgLock};
+pub use locks::{MOST_DEPLOY_LOCKS, MOST_LOCKS, PgLock};
 pub use project_deletion::Deletion;
 use rows::readable;
 use sqlx::PgPool;
@@ -76,6 +78,8 @@ use weft_domain::Timestamp;
 pub struct PgStores {
     pool: PgPool,
     locks: locks::Locks,
+    /// The same, for deploys to go live under.
+    deploy_locks: locks::Locks,
 }
 
 /// How long a call waits for a connection of the pool, and for a lock another call holds in Postgres, before it is
@@ -93,7 +97,7 @@ impl PgStores {
     }
 
     /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections, and up to
-    /// [`MOST_LOCKS`] more while teams' locks are held (`locks`).
+    /// [`MOST_LOCKS`] and [`MOST_DEPLOY_LOCKS`] more while teams' locks are held (`locks`).
     pub async fn connect_with_max_connections(url: &str, max_connections: u32) -> Result<Self, sqlx::Error> {
         let options = PgPoolOptions::new().max_connections(max_connections).acquire_timeout(GIVES_UP);
         // Set once connected, not as it connects: poolers in front of a database refuse start-up settings.
@@ -108,7 +112,8 @@ impl PgStores {
         });
         let pool = options.connect(url).await?;
         migrate::migrate(&pool).await?;
-        Ok(Self { locks: locks::Locks::beside(&pool), pool })
+        let locks = locks::Locks::beside(&pool);
+        Ok(Self { deploy_locks: locks.for_deploys(&pool), locks, pool })
     }
 }
 

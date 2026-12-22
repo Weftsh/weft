@@ -76,3 +76,9 @@ arrive at once?
 - **Across the upgrade that brings this**, once: the same request sent again under a key answered before it is refused
   (`400`, use a new key), as a plain digest says nothing to the new check; a person's key is under a new name, so the
   same request runs again. Both last a day.
+
+## Changed 22 December 2026: an answer that says to ask again later gives the key back
+
+A write told that too many wait before it (`429`, decision 0087) has changed nothing, and its answer says when to send it
+again. Kept under the key, that answer would be the retry's for a day. So a `429` gives the key back as a failure does,
+where nothing was written.
