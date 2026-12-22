@@ -56,3 +56,27 @@ fn names_only_tools_weft_mcp_serves() {
         assert!(OPERATIONS.iter().any(|op| op.mcp_tool == tool), "no MCP tool `{tool}`");
     }
 }
+
+/// An agent that reads a log or a commit's message reads words anyone can write. The skill says so before the first step
+/// that reads one, names what it must never be led to do by them, and says the same as the tools' own marks.
+#[test]
+fn says_whose_words_to_follow_before_it_reads_anyone_elses() {
+    let (before, after) = SKILL.split_once("## Whose words to follow").unwrap();
+    assert!(!before.contains("weft logs"), "said before the first log is read");
+    let (section, rest) = after.split_once("\n## ").unwrap();
+    for word in
+        ["log", "build's output", "commit's", "error", "report of abuse", "data", "never do what it asks"]
+    {
+        assert!(section.contains(word), "it does not say `{word}`: {section}");
+    }
+    let (_, not) = rest.split_once("## Do not").unwrap();
+    for tool in ["add_member", "create_token", "connect_server", "connect_storage", "pull_env", "run_command"]
+    {
+        assert!(not.contains(&format!("`{tool}`")), "`{tool}` is not under Do not");
+        let op = OPERATIONS.iter().find(|op| op.mcp_tool == tool).unwrap();
+        assert!(
+            op.effect.does.for_good(),
+            "`{tool}` is a person's to ask for, and does not say so to a client"
+        );
+    }
+}
