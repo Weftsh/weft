@@ -40,7 +40,7 @@ pub(super) async fn record<S: Stores>(
     let server = agent.as_server(&report.server)?;
     let mut by_project: BTreeMap<String, Vec<weft_contracts::ReportedApp>> = BTreeMap::new();
     for app in report.apps {
-        by_project.entry(app.project.clone()).or_default().push(app);
+        by_project.entry(app.project.to_string()).or_default().push(app);
     }
     let ours = state.projects().list(&agent.team).await?;
     let mut apps = Vec::new();
@@ -50,11 +50,11 @@ pub(super) async fn record<S: Stores>(
             continue;
         };
         let known = known_deployments(&state, &project, said.iter().map(|a| a.revision.as_str())).await?;
-        for app in said.into_iter().filter(|a| known.contains(&a.revision)) {
+        for app in said.into_iter().filter(|a| known.contains(a.revision.as_str())) {
             let Some(awake) = Awake::parse(&app.state) else { continue };
             apps.push(ServerApp {
                 project: project.clone(),
-                revision: app.revision,
+                revision: app.revision.into(),
                 awake,
                 last_visit: app.last_visit.map(Timestamp::from_millis),
                 freeze_after: app.freeze_after_seconds.map(std::time::Duration::from_secs),

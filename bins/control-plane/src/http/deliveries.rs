@@ -89,9 +89,9 @@ async fn report<S: Stores>(
         .map_err(|_| Failure::new(ErrorCode::NotFound, format!("no background job {id}")))?;
     let outcome = match (report.status, report.why) {
         (Some(status), _) => Outcome::Answered(status),
-        (None, why) => Outcome::Unanswered(
-            why.unwrap_or_else(|| "no answer".to_owned()).chars().take(LONGEST_WHY).collect(),
-        ),
+        (None, why) => {
+            Outcome::Unanswered(weft_domain::kept_chars(why.as_deref().unwrap_or("no answer"), LONGEST_WHY))
+        }
     };
     let now = state.clock.now();
     let job = state

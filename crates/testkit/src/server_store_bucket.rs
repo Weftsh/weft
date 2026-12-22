@@ -35,3 +35,13 @@ pub async fn keeps_when_the_bucket_stopped_answering_a_server_until_its_agent_st
     assert_eq!(says(store, 4_000, None).await, None, "a call that does not say so forgets it");
     assert_eq!(says(store, 5_000, Some("refused to put")).await, away(5_000, "refused to put"));
 }
+
+/// An agent says its version and what its bucket answered, whatever that is.
+pub async fn takes_text_whatever_a_program_put_in_it(store: &impl ServerStore) {
+    let why = Some(crate::HOSTILE.to_owned());
+    let report = AgentReport { bucket_away: why, ..AgentReport::new(crate::HOSTILE, Some(2048)) };
+    assert!(store.seen(&server("srv_1"), &ours(), &report, Timestamp::from_millis(1)).await.unwrap());
+    let kept = store.list(&ours()).await.unwrap().remove(0);
+    assert_eq!(kept.agent_version, crate::HOSTILE_KEPT);
+    assert_eq!(kept.bucket_away.map(|away| away.why).as_deref(), Some(crate::HOSTILE_KEPT));
+}

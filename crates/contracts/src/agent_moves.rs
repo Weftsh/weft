@@ -63,6 +63,6 @@ pub enum MoveReached {
 /// What an agent says of one move, with every claim until its routing table shows the move has gone past it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveReport {
-    pub id: String,
+    pub id: crate::bounded::Name,
     pub reached: MoveReached,
 }

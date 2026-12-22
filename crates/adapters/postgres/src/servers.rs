@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use weft_domain::{
     AgentReport, ConnectionKey, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord,
-    SshTarget, Standing, TeamId, Timestamp,
+    SshTarget, Standing, TeamId, Timestamp, without_nul,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -73,7 +73,7 @@ impl ServerStore for PgStores {
         )
         .bind(server.as_str())
         .bind(team.as_str())
-        .bind(&report.agent_version)
+        .bind(without_nul(report.agent_version.as_str()))
         .bind(millis(now))
         .bind(report.memory_mb.map(megabytes))
         .bind(report.address.map(|a| a.to_string()))
@@ -84,7 +84,7 @@ impl ServerStore for PgStores {
         .bind(report.builds_ahead)
         .bind(&report.router_key)
         .bind(report.plain_processes)
-        .bind(&report.bucket_away)
+        .bind(report.bucket_away.clone().map(without_nul))
         .bind(report.takes_spreads)
         .execute(&self.pool)
         .await

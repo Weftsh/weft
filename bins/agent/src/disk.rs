@@ -65,11 +65,7 @@ impl DiskWatch {
         });
         let apps = apps.filter_map(|(key, (_, writes))| {
             let (project, revision) = key.split_once('/')?;
-            Some(AppDiskWrites {
-                project: project.to_owned(),
-                revision: revision.to_owned(),
-                writes: writes.clone(),
-            })
+            Some(AppDiskWrites { project: project.into(), revision: revision.into(), writes: writes.clone() })
         });
         ToSend { apps: apps.collect(), all }
     }

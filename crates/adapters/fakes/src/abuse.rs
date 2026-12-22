@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use weft_domain::abuse::{NewReport, Report, ReportState, Takedown};
 use weft_domain::reputation::Threat;
-use weft_domain::{ProjectId, Timestamp};
+use weft_domain::{ProjectId, Timestamp, without_nul};
 use weft_ports::{AbuseStore, AbuseStoreError, ReputationError, UrlReputation};
 
 use crate::lock;
@@ -55,8 +55,8 @@ impl AbuseStore for MemoryAbuse {
             project,
             team,
             reason,
-            details,
-            contact,
+            details: without_nul(details),
+            contact: contact.map(without_nul),
             by,
             times: 1,
             first_at: at,

@@ -59,7 +59,7 @@ fn load(seen: &[(&str, &str, u64)]) -> RouterLoad {
 }
 
 fn states(serving: &[ReportedApp]) -> Vec<(String, String, Option<u64>)> {
-    serving.iter().map(|a| (a.revision.clone(), a.state.clone(), a.freeze_after_seconds)).collect()
+    serving.iter().map(|a| (a.revision.to_string(), a.state.to_string(), a.freeze_after_seconds)).collect()
 }
 
 #[test]
@@ -144,9 +144,9 @@ fn says_what_the_router_says_of_an_app_it_is_freezing_or_waking() {
 fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
     let report = |state: &str| {
         vec![ReportedApp {
-            project: "prj_1".to_owned(),
-            revision: "rev_1".to_owned(),
-            state: state.to_owned(),
+            project: "prj_1".into(),
+            revision: "rev_1".into(),
+            state: state.into(),
             last_visit: Some(NOW),
             freeze_after_seconds: Some(900),
         }]

@@ -214,6 +214,15 @@ pub async fn hands_out_only_what_the_caller_accepts_and_lists_what_waits(queue: 
     assert_eq!(queue.claim(&server("s1"), at(0), LEASE, &only_two).await.unwrap(), None);
 }
 
+/// A build's last lines are why it failed.
+pub async fn takes_text_whatever_a_program_put_in_it(queue: &impl JobQueue) {
+    queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    let held = queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap().unwrap();
+    queue.finish(&held.id, &server("s1"), at(1), Err(crate::HOSTILE.to_owned())).await.unwrap();
+    let kept = queue.get(&held.id).await.unwrap().unwrap().lease.state;
+    assert_eq!(kept, JobState::Failed { reason: crate::HOSTILE_KEPT.to_owned() });
+}
+
 #[macro_export]
 macro_rules! job_queue_contract {
     (async $make:expr, $run:path) => {
@@ -221,7 +230,7 @@ macro_rules! job_queue_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(job_queue; async $make, $run; keeps_everything_a_job_asks_for,
-                enqueues_the_same_work_once,
+                takes_text_whatever_a_program_put_in_it, enqueues_the_same_work_once,
                 keeps_a_rebuild_apart_from_the_deploys_build,
                 queues_a_prebuild_beside_its_deploys_build_once,
                 queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once,
@@ -238,7 +247,7 @@ macro_rules! job_queue_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(job_queue; sync $make; keeps_everything_a_job_asks_for,
-                enqueues_the_same_work_once,
+                takes_text_whatever_a_program_put_in_it, enqueues_the_same_work_once,
                 keeps_a_rebuild_apart_from_the_deploys_build,
                 queues_a_prebuild_beside_its_deploys_build_once,
                 queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once,

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use weft_domain::{PLAIN_VARIABLES, ProjectId, RevisionId, SiteProgram};
+use weft_domain::{PLAIN_VARIABLES, ProjectId, RevisionId, SiteProgram, Text};
 use weft_ports::{KEPT_BUILD_LINES, LogLine, LogStore, LogStoreError, NewLogLine};
 
 /// Values shorter than this are not redacted: a variable set to `1` or `true` would blank half the log.
@@ -56,16 +56,7 @@ impl<S: LogStore> Logs<'_, S> {
         }
         let lines = lines
             .into_iter()
-            .map(|mut line| {
-                if line.text.len() > MAX_LINE_LEN {
-                    let mut cut = MAX_LINE_LEN;
-                    while !line.text.is_char_boundary(cut) {
-                        cut -= 1;
-                    }
-                    line.text.truncate(cut);
-                }
-                line
-            })
+            .map(|line| NewLogLine { text: Text::<MAX_LINE_LEN>::from(line.text).into(), ..line })
             .collect();
         Ok(self.store.append(project, lines).await?)
     }

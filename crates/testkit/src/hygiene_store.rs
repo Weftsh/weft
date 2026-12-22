@@ -76,6 +76,13 @@ pub async fn keeps_teams_apart(store: &impl HygieneStore) {
     assert!(store.read(&team("team_b"), NOW).await.unwrap().is_empty());
 }
 
+pub async fn takes_text_whatever_a_program_put_in_it(store: &impl HygieneStore) {
+    let mut word = said("srv_a", NOW, None);
+    word.runtime_version = Some(crate::HOSTILE.to_owned());
+    store.record(&team("team_a"), word).await.unwrap();
+    assert_eq!(store.read(&team("team_a"), NOW).await.unwrap().len(), 1);
+}
+
 /// The operator's agent token may name any server (decision 0041): a report said for a team that is not the server's
 /// leaves the row the team's whose server it is.
 pub async fn another_teams_server_report_does_not_take_over_the_row(store: &impl HygieneStore) {
@@ -101,7 +108,7 @@ macro_rules! hygiene_store_contract {
                 keeps_a_servers_report_and_reads_it_back,
                 keeps_a_servers_last_report_in_place_of_what_it_said_before,
                 never_puts_an_older_report_back, reads_only_the_reports_said_since,
-                keeps_each_server_apart, keeps_teams_apart,
+                keeps_each_server_apart, keeps_teams_apart, takes_text_whatever_a_program_put_in_it,
                 another_teams_server_report_does_not_take_over_the_row);
         }
     };
@@ -113,7 +120,7 @@ macro_rules! hygiene_store_contract {
                 keeps_a_servers_report_and_reads_it_back,
                 keeps_a_servers_last_report_in_place_of_what_it_said_before,
                 never_puts_an_older_report_back, reads_only_the_reports_said_since,
-                keeps_each_server_apart, keeps_teams_apart,
+                keeps_each_server_apart, keeps_teams_apart, takes_text_whatever_a_program_put_in_it,
                 another_teams_server_report_does_not_take_over_the_row);
         }
     };

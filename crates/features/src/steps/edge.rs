@@ -26,25 +26,25 @@ const WORKS: Says = Says { edge_ready: true, router_down: false, spreads: false 
 
 async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
     let hello = AgentHello {
-        server: server.to_owned(),
-        version: Some("0.1.0".to_owned()),
+        server: server.into(),
+        version: Some("0.1.0".into()),
         memory_mb: Some(memory_mb),
         cpus: None,
         address: Some(core::net::IpAddr::from([198, 51, 100, u8::try_from(memory_mb / 1024).unwrap()])),
         folder: None,
-        missing: Vec::new(),
+        missing: Vec::new().into(),
         wait_seconds: None,
         routes: None,
         updates_itself: false,
         router_down: says.router_down,
         edge_ready: says.edge_ready,
         went_back: None,
-        moves: Vec::new(),
+        moves: Vec::new().into(),
         runs: false,
         builds_ahead: false,
         spreads: says.spreads,
         plain_processes: false,
-        router_key: Some(router_key(memory_mb)),
+        router_key: Some(router_key(memory_mb).into()),
         bucket_away: None,
     };
     agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap())).await;

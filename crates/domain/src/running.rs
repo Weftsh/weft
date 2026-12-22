@@ -92,7 +92,7 @@ impl Running {
     /// Held to what a deployment keeps: each list to `RUNNING_LIST_LIMIT`, each text to 300 characters. What an
     /// agent says passes through this before it is kept, so a misbehaving one cannot fill the store.
     pub fn bounded(self) -> Self {
-        let cut = |text: String| text.chars().take(TEXT_LIMIT).collect::<String>();
+        let cut = |text: String| crate::text::kept_chars(&text, TEXT_LIMIT);
         let site = match self.site {
             Site::Files { directory } => Site::Files { directory: directory.map(cut) },
             Site::Server { command, framework } => {

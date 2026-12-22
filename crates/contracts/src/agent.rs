@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::bounded::{First, Name, Text, Why, Word};
 use crate::operations::Method;
 pub use crate::work::{AssignedJob, Work};
 
@@ -34,9 +35,9 @@ pub const WEBHOOK_ROUTES: &[(Method, &str)] =
 /// Who is calling: the server the agent runs on, and the agent's version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentHello {
-    pub server: String,
+    pub server: Name,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
+    pub version: Option<Word>,
     /// The server's memory, which placement weighs (decision 0024); absent from an agent that cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
@@ -50,10 +51,10 @@ pub struct AgentHello {
     pub address: Option<core::net::IpAddr>,
     /// The id of the agent's data folder, made when the folder was: a server that loses its folder has a new one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub folder: Option<String>,
+    pub folder: Option<Name>,
     /// Revisions routed to this server that it has no build for, to be built again here (decision 0036).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub missing: Vec<MissingBuild>,
+    #[serde(default, skip_serializing_if = "First::is_empty")]
+    pub missing: First<MissingBuild, MOST_NAMED>,
     /// On a claim: how long the control plane may hold it while there is nothing to do (decision 0043), at most
     /// `MAX_HOLD_SECONDS`; absent, it is answered at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -61,7 +62,7 @@ pub struct AgentHello {
     /// On a held claim: the `ETag` of the routing table the agent has, so a table that has moved since is
     /// answered at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub routes: Option<String>,
+    pub routes: Option<Name>,
     /// The agent can take a release itself (decision 0069): it was built with Weft's release key and runs from
     /// the releases folder. Only such servers are moved by an agent rollout.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -78,8 +79,8 @@ pub struct AgentHello {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub went_back: Option<WentBack>,
     /// How far this server has got with each move its routing table gives it a part in (decision 0071).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub moves: Vec<crate::MoveReport>,
+    #[serde(default, skip_serializing_if = "First::is_empty")]
+    pub moves: First<crate::MoveReport, MOST_NAMED>,
     /// The agent runs one-off commands (decision 0083): only such an agent is handed a run.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub runs: bool,
@@ -98,18 +99,21 @@ pub struct AgentHello {
     /// The public half of the key the server's router proves itself with to the team's other routers
     /// (`ed25519:<hex>`, decision 0167); absent from an agent before them, whose server no call from another reaches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub router_key: Option<String>,
+    pub router_key: Option<Name>,
     /// Why the team's bucket does not answer this server (decision 0169): the last call of some kind (writing,
     /// reading, deleting, listing) failed, and none of that kind has been answered since. Absent while it answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bucket_away: Option<String>,
+    pub bucket_away: Option<Why>,
 }
+
+/// The most revisions without a build, or moves, one call names: more than the control plane acts on at once.
+pub const MOST_NAMED: usize = 100;
 
 /// A release a server tried and went back from, with why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WentBack {
-    pub version: String,
-    pub why: String,
+    pub version: Word,
+    pub why: Why,
 }
 
 /// The longest a claim is held (decision 0043): a server counts as offline after a minute without one.
@@ -122,8 +126,8 @@ pub const SERVER_KEY_HEADER: &str = "x-weft-server-key";
 /// A revision a server is routed to and has no build for.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct MissingBuild {
-    pub project: String,
-    pub revision: String,
+    pub project: Name,
+    pub revision: Name,
 }
 
 /// Who asks for the routing table: a server gets the routes of the apps placed on it, and of apps placed
@@ -136,27 +140,27 @@ pub struct RoutesFor {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
-    pub server: String,
+    pub server: Name,
     pub succeeded: bool,
     /// Why it failed, in a line a person can act on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
+    pub detail: Option<Why>,
     /// What the build's configuration asked for that Weft did not do, one line each.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "First::is_empty")]
+    pub warnings: First<Why, MOST_NAMED>,
     /// The commit it built, once it had the code: a deploy of a branch learns which commit that was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub commit: Option<String>,
+    pub commit: Option<Name>,
     /// The commit's whole message, once it had the code (decision 0199): kept on the revision when it has none yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub commit_message: Option<String>,
+    pub commit_message: Option<Text<8_192>>,
     /// What skipped it, when the project's own rules did (decision 0068). `succeeded` is false beside it, and
     /// `detail` says the same, so a control plane from before skipped deploys fails it rather than put a build
     /// that was never made live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub skipped: Option<String>,
+    pub skipped: Option<Why>,
     /// What the build found it runs, when it succeeded (decision 0080).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::bounded::running")]
     pub running: Option<weft_domain::Running>,
     /// A run's exit code, when its command ran to its end (decision 0083); absent, `detail` says why it did not.
     #[serde(default, skip_serializing_if = "Option::is_none")]

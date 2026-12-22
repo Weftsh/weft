@@ -2,7 +2,7 @@
 //! apps placed on them, and the minutes their agents send of what each app did, as a server's router and agent would.
 
 use cucumber::{given, when};
-use weft_contracts::{AgentMinute, MetricBatch, Work};
+use weft_contracts::{AgentMinute, Batch, MetricBatch, Work};
 use weft_domain::{MinuteTotals, ScalingPolicy, TeamId};
 use weft_ports::MINUTE_MS;
 
@@ -85,8 +85,8 @@ async fn sent(world: &mut Weft, project: &str, server: &str, minutes: Vec<(u64, 
         .into_iter()
         .zip(0..)
         .map(|((requests, p95_ms, cpu_ms), i)| AgentMinute {
-            project: id.to_string(),
-            revision: revision.clone(),
+            project: id.as_str().into(),
+            revision: revision.as_str().into(),
             minute: first + i * MINUTE_MS,
             totals: MinuteTotals {
                 requests,
@@ -97,7 +97,8 @@ async fn sent(world: &mut Weft, project: &str, server: &str, minutes: Vec<(u64, 
             },
         })
         .collect();
-    let batch = serde_json::to_value(MetricBatch { server: server.to_owned(), minutes }).unwrap();
+    let minutes = Batch::split(minutes).remove(0);
+    let batch = serde_json::to_value(MetricBatch { server: server.into(), minutes }).unwrap();
     let kept: serde_json::Value =
         serde_json::from_str(&agent_call(world, "POST", "/v1/agent/metrics".to_owned(), Some(batch)).await)
             .unwrap();

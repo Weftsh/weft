@@ -98,6 +98,18 @@ pub async fn keeps_one_of_two_saves_from_the_same_read(store: &impl RolloutStore
     assert_eq!(current, saves[kept[0]]);
 }
 
+/// A server's word of why it could not run the release, and the rollout it halts.
+pub async fn takes_text_whatever_a_program_put_in_it(store: &impl RolloutStore) {
+    let mut rollout = Rollout::new("1.4.0", 500);
+    let (srv, of) = (server("srv_a"), team("team_a"));
+    rollout.took((&srv, &of), "1.3.0", 600);
+    rollout.heard(&srv, "1.3.0", Some(("1.4.0", crate::HOSTILE)));
+    store.save(&rollout, None).await.unwrap();
+    let (kept, _) = store.current().await.unwrap().unwrap();
+    let why = format!("did not run 1.4.0: {}", crate::HOSTILE_KEPT);
+    assert_eq!(kept.taken()[&srv].detail.as_deref(), Some(why.as_str()));
+}
+
 #[macro_export]
 macro_rules! rollout_store_contract {
     (async $make:expr, $run:path) => {
@@ -106,7 +118,7 @@ macro_rules! rollout_store_contract {
             use super::*;
             $crate::__contract_cases!(rollout_store; async $make, $run;
                 keeps_nothing_until_a_rollout_is_saved, saves_a_rollout_whole_and_reads_it_back,
-                keeps_when_a_rollout_finished_until_another_starts,
+                takes_text_whatever_a_program_put_in_it, keeps_when_a_rollout_finished_until_another_starts,
                 refuses_a_save_from_a_stale_read, keeps_only_the_servers_the_saved_rollout_holds,
                 keeps_one_of_two_saves_from_the_same_read);
         }
@@ -117,7 +129,7 @@ macro_rules! rollout_store_contract {
             use super::*;
             $crate::__contract_cases!(rollout_store; sync $make;
                 keeps_nothing_until_a_rollout_is_saved, saves_a_rollout_whole_and_reads_it_back,
-                keeps_when_a_rollout_finished_until_another_starts,
+                takes_text_whatever_a_program_put_in_it, keeps_when_a_rollout_finished_until_another_starts,
                 refuses_a_save_from_a_stale_read, keeps_only_the_servers_the_saved_rollout_holds,
                 keeps_one_of_two_saves_from_the_same_read);
         }

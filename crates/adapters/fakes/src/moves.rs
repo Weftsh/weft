@@ -4,6 +4,7 @@
 use weft_domain::moves::busy;
 use weft_domain::{
     EnvTarget, Move, MoveEvent, MoveId, MovePhase, Placement, ServerId, SpreadPhase, Standing, Timestamp,
+    without_nul,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
@@ -67,7 +68,7 @@ impl MoveStore for MemoryServers {
         moving.phase = next;
         moving.changed_at = now;
         if event == MoveEvent::Cancel {
-            moving.why = why.map(str::to_owned);
+            moving.why = why.map(without_nul);
         }
         Ok(true)
     }

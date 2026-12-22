@@ -109,6 +109,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   or when servers of two teams or more, and at least a quarter of the teams that took it, cannot run it; and never once
   every server has had an hour with it. `weft agents rollout` and the API say which teams it is held back from
   (`held_back`). A server that calls in and never takes the release holds a stage up for an hour at most.
+- A line with a NUL byte in it, or thousands of long lines at once, no longer stops every log of the server that printed
+  it from being sent. A server sends its logs in smaller parts, remembers each as it is taken, and leaves out a part the
+  control plane refuses, with a line in the project's logs that says so; the server's whole log still has it.
+- What a server says is held to what is kept of it: an id, a reason or a warning past its length is cut, and a list past
+  its length is read as far as it goes. A server's whole log still keeps every line whole.
 
 ## 0.1.9 (2026-12-21)
 

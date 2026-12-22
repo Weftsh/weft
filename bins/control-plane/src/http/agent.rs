@@ -9,7 +9,7 @@ use weft_application::MoveStep;
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, MoveReached, Report};
 use weft_domain::{
     BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, OurDomains, Project, RevisionId, RevisionStatus,
-    ServerId, TeamId, previous_commit,
+    ServerId, TeamId, kept_chars, previous_commit,
 };
 use weft_ports::{JobQueue, ServerStore};
 
@@ -168,7 +168,7 @@ async fn rebuild_missing<S: Stores>(
     let Some(folder) = hello.folder.as_deref().filter(|_| !hello.missing.is_empty()) else { return Ok(()) };
     let projects = state.projects().list(team).await?;
     for missing in hello.missing.iter().take(weft_application::rebuilds::MOST_AT_ONCE) {
-        let project = projects.iter().find(|p| p.id.as_str() == missing.project);
+        let project = projects.iter().find(|p| missing.project == p.id.as_str());
         let revision = weft_domain::RevisionId::parse(&missing.revision);
         if let (Some(project), Ok(revision)) = (project, revision) {
             state.builds().rebuild(project, &revision, server, folder).await?;
@@ -259,19 +259,21 @@ pub(super) async fn report<S: Stores>(
     }
     // What skipped it wins over `succeeded`, which an agent sets false beside it for older control planes.
     let end = match (report.skipped, report.succeeded) {
-        (Some(why), _) => BuildEnd::Skipped(why.chars().take(500).collect()),
+        (Some(why), _) => BuildEnd::Skipped(kept_chars(&why, 500)),
         (None, true) => BuildEnd::Ready,
-        (None, false) => BuildEnd::Failed(report.detail.unwrap_or_else(|| "the build failed".into())),
+        (None, false) => {
+            BuildEnd::Failed(report.detail.map_or_else(|| "the build failed".to_owned(), String::from))
+        }
     };
     // A report is small: a misbehaving agent cannot fill the store with warnings.
     let warnings: Vec<String> =
-        report.warnings.into_iter().take(MAX_WARNINGS).map(|w| w.chars().take(500).collect()).collect();
+        report.warnings.iter().take(MAX_WARNINGS).map(|w| kept_chars(w, 500)).collect();
     let failed = match &end {
         BuildEnd::Failed(why) => Some(why.clone()),
         BuildEnd::Ready | BuildEnd::Skipped(_) => None,
     };
-    let revision =
-        state.builds().report(&job, &server, end, warnings, report.commit, report.commit_message).await?;
+    let (commit, message) = (report.commit.map(String::from), report.commit_message.map(String::from));
+    let revision = state.builds().report(&job, &server, end, warnings, commit, message).await?;
     // What a ready build runs, for a person to see (decision 0080): the report was its lease holder's, or refused.
     if let Some(running) = report.running {
         state.deployments().describe(&revision.project, &revision.id, running).await?;

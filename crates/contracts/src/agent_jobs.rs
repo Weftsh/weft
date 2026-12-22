@@ -3,13 +3,15 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::bounded::{Name, Why};
+
 /// The most deliveries one server makes at once; a claim asks for what it has room for.
 pub const MOST_DELIVERING: usize = 8;
 
 /// A claim of due deliveries for the apps whose production is placed on `server`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeliveryClaim {
-    pub server: String,
+    pub server: Name,
     /// How many it may be handed, at most `MOST_DELIVERING`.
     pub most: usize,
     /// How long the control plane may hold the claim while none is due, at most `MAX_HOLD_SECONDS`; absent, it is
@@ -42,10 +44,10 @@ pub struct Deliveries {
 /// How one delivery went: the app's answer, or why none came.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeliveryReport {
-    pub server: String,
+    pub server: Name,
     pub attempt: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub why: Option<String>,
+    pub why: Option<Why>,
 }

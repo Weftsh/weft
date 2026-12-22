@@ -301,7 +301,7 @@ fn sends_the_routers_access_minutes_as_the_access_process_and_removes_each_once_
     let whole = data.path().join(weft_contracts::WHOLE_LOG_DIR).join("prj_1");
     assert!(!whole.exists(), "nor kept in the project's whole log");
 
-    let collected = agent.apps.collect_logs(0);
+    let mut collected = agent.apps.collect_logs(0);
     let said: Vec<(&str, &str)> =
         collected.lines.iter().map(|l| (l.process.as_str(), l.text.as_str())).collect();
     assert_eq!(
@@ -312,7 +312,8 @@ fn sends_the_routers_access_minutes_as_the_access_process_and_removes_each_once_
         ],
         "oldest minute first, and every line from the folder is the access log's, whatever it says"
     );
-    agent.apps.sent(collected);
+    let all = collected.lines.len();
+    agent.apps.taken(&mut collected, all);
     let left: Vec<String> =
         std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     assert_eq!(left, [".240000.json.tmp"], "the minute still being written waits");

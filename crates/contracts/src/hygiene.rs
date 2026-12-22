@@ -2,6 +2,9 @@
 //! You own your server's security; this is informational posture, not managed security.
 
 use serde::{Deserialize, Serialize};
+use weft_domain::kept;
+
+use crate::bounded::Name;
 
 /// Agent route that keeps a server's hygiene report.
 pub const HYGIENE_ROUTE: (crate::operations::Method, &str) =
@@ -19,7 +22,8 @@ pub struct CveSummaryView {
 /// Body of `POST /v1/agent/hygiene`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HygieneReport {
-    pub server: String,
+    pub server: Name,
+    #[serde(deserialize_with = "crate::bounded::hygiene")]
     pub hygiene: HygienePayload,
 }
 
@@ -46,6 +50,25 @@ pub struct HygienePayload {
     pub runtime_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cve_summary: Option<CveSummaryView>,
+}
+
+impl HygienePayload {
+    /// The report held to what is kept of one: a word or two for each, and a note to read.
+    pub(crate) fn bounded(self) -> Self {
+        let word = |said: String| kept(&said, 64);
+        let cve_summary = self.cve_summary.map(|c| CveSummaryView {
+            source: word(c.source),
+            findings: c.findings,
+            note: c.note.map(|note| kept(&note, 500)),
+        });
+        Self {
+            unattended_upgrades: word(self.unattended_upgrades),
+            agent_version: self.agent_version.map(word),
+            runtime_version: self.runtime_version.map(word),
+            cve_summary,
+            ..self
+        }
+    }
 }
 
 /// What `servers.list` shows of a server's hygiene when a fresh report exists.

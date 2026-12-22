@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
+use weft_domain::{
+    ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest, without_nul,
+};
 use weft_ports::{DeploymentStore, DeploymentStoreError};
 
 use crate::lock;
@@ -21,6 +23,8 @@ pub struct MemoryDeployments(pub(crate) Mutex<Data>);
 
 impl DeploymentStore for MemoryDeployments {
     async fn add_revision(&self, revision: Revision) -> Result<(), DeploymentStoreError> {
+        let commit_message = revision.commit_message.map(without_nul);
+        let revision = Revision { commit_message, ..revision };
         lock(&self.0).revisions.entry(revision.project.clone()).or_default().push(revision);
         Ok(())
     }
@@ -41,10 +45,10 @@ impl DeploymentStore for MemoryDeployments {
             data.revisions.get_mut(project).and_then(|all| all.iter_mut().find(|r| &r.id == revision));
         let found = found.ok_or_else(|| DeploymentStoreError::UnknownRevision(revision.clone()))?;
         found.status = status;
-        found.failure = failure;
-        found.warnings = warnings;
+        found.failure = failure.map(without_nul);
+        found.warnings = warnings.into_iter().map(without_nul).collect();
         found.commit = found.commit.take().or(commit);
-        found.commit_message = found.commit_message.take().or(commit_message);
+        found.commit_message = found.commit_message.take().or(commit_message.map(without_nul));
         Ok(())
     }
 

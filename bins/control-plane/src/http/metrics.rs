@@ -6,10 +6,10 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, Query, State};
 use serde::Deserialize;
-use weft_application::Metrics;
+use weft_application::{DeployError, Metrics};
 use weft_contracts::{ErrorCode, MetricBatch, MetricsView, MinuteView};
 use weft_domain::{ProjectId, RevisionId};
-use weft_ports::{Clock, MetricRow};
+use weft_ports::{Clock, DeploymentStore, MetricRow};
 
 use super::Team;
 use super::agent_caller::AgentCaller;
@@ -59,9 +59,9 @@ pub(super) async fn record<S: Stores>(
     agent.as_server(&batch.server)?;
     let mut by_project: BTreeMap<String, Vec<MetricRow>> = BTreeMap::new();
     for minute in batch.minutes {
-        by_project.entry(minute.project).or_default().push(MetricRow {
-            revision: minute.revision,
-            server: batch.server.clone(),
+        by_project.entry(minute.project.into()).or_default().push(MetricRow {
+            revision: minute.revision.into(),
+            server: batch.server.to_string(),
             minute: minute.minute,
             totals: minute.totals,
         });
@@ -82,18 +82,14 @@ pub(super) async fn record<S: Stores>(
     Ok(Json(serde_json::json!({ "kept": kept })))
 }
 
-/// The revisions among `revisions` that are deployments of `project`.
+/// The revisions among `revisions` that are deployments of `project`, asked of the store once however many a server
+/// names.
 pub(super) async fn known_deployments<S: Stores>(
     state: &AppState<S>,
     project: &ProjectId,
     revisions: impl Iterator<Item = &str>,
 ) -> Result<BTreeSet<String>, Failure> {
-    let mut known = BTreeSet::new();
-    for revision in revisions.collect::<BTreeSet<_>>() {
-        let Ok(id) = RevisionId::parse(revision) else { continue };
-        if state.deployments().get(project, &id).await?.is_some() {
-            known.insert(revision.to_owned());
-        }
-    }
-    Ok(known)
+    let named: BTreeSet<RevisionId> = revisions.filter_map(|id| RevisionId::parse(id).ok()).collect();
+    let known = state.deployments.known(project, &named).await.map_err(DeployError::from)?;
+    Ok(known.iter().map(ToString::to_string).collect())
 }

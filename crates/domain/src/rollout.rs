@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ids::{ServerId, TeamId};
+use crate::text::without_nul;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
@@ -283,7 +284,7 @@ impl Rollout {
             taken.health = Some(Health::Healthy);
         } else if let Some((version, why)) = failed.filter(|(version, _)| *version == self.version) {
             taken.health = Some(Health::Unhealthy);
-            taken.detail = Some(format!("did not run {version}: {why}"));
+            taken.detail = Some(without_nul(format!("did not run {version}: {why}")));
         }
     }
 

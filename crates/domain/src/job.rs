@@ -11,6 +11,7 @@ use crate::env::EnvTarget;
 use crate::ids::{JobId, ProjectId, RevisionId, ServerId};
 use crate::project::{RepoRef, RootDirectory};
 use crate::run::RunCommand;
+use crate::text::without_nul;
 use crate::time::Timestamp;
 
 /// What a job asks an agent to do.
@@ -250,7 +251,7 @@ impl Lease {
         self.check_holder(server, now)?;
         self.state = match outcome {
             Ok(()) => JobState::Succeeded,
-            Err(reason) => JobState::Failed { reason },
+            Err(reason) => JobState::Failed { reason: without_nul(reason) },
         };
         Ok(())
     }

@@ -34,7 +34,7 @@ fn recorded(data: &TempDir) -> bool {
 }
 
 fn logged(agent: &Agent) -> Vec<String> {
-    agent.apps.collect_logs(0).lines.into_iter().map(|line| line.text).collect()
+    agent.apps.collect_logs(0).lines.into_iter().map(|line| line.text.into()).collect()
 }
 
 #[test]

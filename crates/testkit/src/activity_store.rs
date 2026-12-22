@@ -51,6 +51,12 @@ pub async fn keeps_each_teams_log_apart(store: &impl ActivityStore) {
     assert_eq!(their_log.iter().map(|e| e.what.as_str()).collect::<Vec<_>>(), ["added srv_b"]);
 }
 
+/// What a server said of itself is in the log's words.
+pub async fn takes_text_whatever_a_program_put_in_it(store: &impl ActivityStore) {
+    store.record(entry(1, crate::HOSTILE, true)).await.unwrap();
+    assert_eq!(store.recent(&ours(), 10).await.unwrap(), [entry(1, crate::HOSTILE_KEPT, true)]);
+}
+
 #[macro_export]
 macro_rules! activity_store_contract {
     (async $make:expr, $run:path) => {
@@ -58,7 +64,7 @@ macro_rules! activity_store_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(activity_store; async $make, $run;
-                keeps_every_entry_and_gives_the_newest_first,
+                takes_text_whatever_a_program_put_in_it, keeps_every_entry_and_gives_the_newest_first,
                 gives_one_authors_newest_entries_alone,
                 keeps_each_teams_log_apart);
         }
@@ -68,7 +74,7 @@ macro_rules! activity_store_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(activity_store; sync $make;
-                keeps_every_entry_and_gives_the_newest_first,
+                takes_text_whatever_a_program_put_in_it, keeps_every_entry_and_gives_the_newest_first,
                 gives_one_authors_newest_entries_alone,
                 keeps_each_teams_log_apart);
         }

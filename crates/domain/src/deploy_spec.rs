@@ -206,7 +206,7 @@ impl Cron {
 impl CronTask {
     /// Its path or command, held to `limit` characters.
     pub fn cut(self, limit: usize) -> Self {
-        let cut = |text: String| text.chars().take(limit).collect();
+        let cut = |text: String| crate::text::kept_chars(&text, limit);
         match self {
             Self::Path(path) => Self::Path(cut(path)),
             Self::Command(command) => Self::Command(cut(command)),

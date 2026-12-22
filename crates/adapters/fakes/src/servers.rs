@@ -3,7 +3,7 @@ use std::sync::Mutex;
 
 use weft_domain::{
     AgentReport, BucketAway, ConnectionKey, EnvTarget, Move, MoveId, Placement, ProjectId, ServerConnection,
-    ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
+    ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp, without_nul,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -49,7 +49,7 @@ impl ServerStore for MemoryServers {
         if &record.team != team {
             return Ok(false);
         }
-        record.agent_version.clone_from(&report.agent_version);
+        record.agent_version = without_nul(report.agent_version.as_str());
         record.last_seen = now;
         record.memory_mb = report.memory_mb;
         record.cpus = report.cpus;
@@ -62,7 +62,8 @@ impl ServerStore for MemoryServers {
         record.plain_processes = report.plain_processes;
         record.takes_spreads = report.takes_spreads;
         let since = record.bucket_away.as_ref().map_or(now, |away| away.since);
-        record.bucket_away = report.bucket_away.clone().map(|why| BucketAway { since, why });
+        record.bucket_away =
+            report.bucket_away.clone().map(|why| BucketAway { since, why: without_nul(why) });
         Ok(true)
     }
 

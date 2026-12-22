@@ -1,6 +1,6 @@
 //! `ActivityStore` on Postgres: an append-only table, each team's entries read newest first.
 
-use weft_domain::{Activity, TeamId, Timestamp};
+use weft_domain::{Activity, TeamId, Timestamp, without_nul};
 use weft_ports::{ActivityStore, ActivityStoreError};
 
 use crate::{PgStores, millis, timestamp};
@@ -17,8 +17,8 @@ impl ActivityStore for PgStores {
         .bind(entry.team.as_str())
         .bind(millis(entry.at))
         .bind(&entry.by)
-        .bind(&entry.what)
-        .bind(&entry.why)
+        .bind(without_nul(entry.what))
+        .bind(without_nul(entry.why))
         .bind(entry.done)
         .execute(&self.pool)
         .await

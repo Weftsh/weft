@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use weft_domain::{Awake, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp};
+use weft_domain::{Awake, HostTls, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp};
 use weft_ports::AppStateStore;
 
 /// 6 December 2026, in milliseconds.
@@ -91,6 +91,22 @@ pub async fn keeps_teams_apart(store: &impl AppStateStore) {
     assert!(store.read(&team("team_b"), NOW).await.unwrap().is_empty());
 }
 
+pub async fn takes_text_whatever_a_program_put_in_it(store: &impl AppStateStore) {
+    let host = HostTls {
+        host: "shop.example.com".to_owned(),
+        state: "refused".to_owned(),
+        detail: Some(crate::HOSTILE.to_owned()),
+        not_after: None,
+        failures: Some(1),
+        retry_at: None,
+        observed: Vec::new(),
+        expected: Vec::new(),
+    };
+    let word = ServerApps { tls: vec![host], ..said("srv_a", NOW, vec![app("rev_1", Awake::Running)]) };
+    store.record(&team("team_a"), word.clone()).await.unwrap();
+    assert_eq!(store.read(&team("team_a"), NOW).await.unwrap(), [word]);
+}
+
 /// The operator's agent token may name any server (decision 0041): a word said for a team that is not the server's leaves
 /// the row, and the apps under it, the team's whose server it is.
 pub async fn another_teams_server_word_does_not_take_over_the_row(store: &impl AppStateStore) {
@@ -116,8 +132,8 @@ macro_rules! app_state_store_contract {
                 keeps_a_servers_word_and_reads_it_back,
                 keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen,
                 keeps_a_servers_last_word_in_place_of_all_it_said_before, never_puts_an_older_word_back,
-                reads_only_the_words_said_since, keeps_each_server_apart, keeps_teams_apart,
-                another_teams_server_word_does_not_take_over_the_row);
+                reads_only_the_words_said_since, takes_text_whatever_a_program_put_in_it, keeps_each_server_apart,
+                keeps_teams_apart, another_teams_server_word_does_not_take_over_the_row);
         }
     };
     ($make:expr) => {
@@ -128,8 +144,8 @@ macro_rules! app_state_store_contract {
                 keeps_a_servers_word_and_reads_it_back,
                 keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen,
                 keeps_a_servers_last_word_in_place_of_all_it_said_before, never_puts_an_older_word_back,
-                reads_only_the_words_said_since, keeps_each_server_apart, keeps_teams_apart,
-                another_teams_server_word_does_not_take_over_the_row);
+                reads_only_the_words_said_since, takes_text_whatever_a_program_put_in_it, keeps_each_server_apart,
+                keeps_teams_apart, another_teams_server_word_does_not_take_over_the_row);
         }
     };
 }

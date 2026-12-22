@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::{Activity, AlertAddress, EmailAddress, TeamAlertSettings, TeamId, Timestamp};
+use weft_domain::{Activity, AlertAddress, EmailAddress, TeamAlertSettings, TeamId, Timestamp, without_nul};
 use weft_ports::{ActivityStore, ActivityStoreError};
 
 use crate::lock;
@@ -47,7 +47,8 @@ pub(crate) struct Outboxed {
 
 impl ActivityStore for MemoryActivity {
     async fn record(&self, entry: Activity) -> Result<(), ActivityStoreError> {
-        lock(&self.0).entries.push(entry);
+        let (what, why) = (without_nul(entry.what), without_nul(entry.why));
+        lock(&self.0).entries.push(Activity { what, why, ..entry });
         Ok(())
     }
 
