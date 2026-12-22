@@ -1,134 +1,92 @@
-// docker-compose.yml → Weft converter: examples, client-side parse + commands.
+// The compose converter: a file in, the projects, files and commands it is on Weft out. All of it in this page.
 
-import { COMPOSE_EXAMPLES, convertCompose } from "../tools/compose-to-weft/convert.ts";
-import { parseCompose } from "../tools/compose-to-weft/parse.ts";
+import { convertCompose } from "../tools/compose-to-weft/convert.ts";
+import { COMPOSE_EXAMPLES } from "../tools/compose-to-weft/examples.ts";
+import { ComposeError, parseCompose } from "../tools/compose-to-weft/parse.ts";
+import { REPO_PLACEHOLDER } from "../tools/common/commands.ts";
+import { copies, keep, kept, made, part, sheet, worded } from "./tool-parts.ts";
 
-function root(): HTMLElement | null {
-  return document.querySelector("[data-compose-to-weft]");
-}
+function start(root: HTMLElement): void {
+  const source = part<HTMLTextAreaElement>(root, "compose-source");
+  const example = part<HTMLSelectElement>(root, "compose-example");
+  const repo = part<HTMLInputElement>(root, "compose-repo");
+  const name = part<HTMLInputElement>(root, "compose-name");
+  const status = part(root, "compose-status");
+  const results = part(root, "compose-results");
+  const rows = part(root, "compose-services");
 
-function render(): void {
-  const el = root();
-  if (!el) return;
-  const source = el.querySelector("#compose-source") as HTMLTextAreaElement;
-  const project = el.querySelector("#compose-project") as HTMLInputElement;
-  const status = el.querySelector("#compose-status") as HTMLElement;
-  const commands = el.querySelector("#compose-commands") as HTMLElement;
-  const services = el.querySelector("#compose-services") as HTMLElement;
-  const notes = el.querySelector("#compose-notes") as HTMLElement;
-  const platform = el.querySelector("#compose-platform") as HTMLElement;
-  const results = el.querySelector("#compose-results") as HTMLElement;
-
-  const parsed = parseCompose(source.value);
-  const result = convertCompose(parsed, project.value);
-  results.hidden = false;
-
-  commands.replaceChildren(
-    ...result.commands.map((line) => {
-      const li = document.createElement("li");
-      const code = document.createElement("code");
-      code.textContent = line;
-      li.append(code);
-      return li;
-    }),
-  );
-
-  services.replaceChildren(
-    ...result.services.map((service) => {
-      const article = document.createElement("article");
-      article.className = "svc";
-      const h = document.createElement("h3");
-      h.textContent = `${service.name} · ${service.role}`;
-      article.append(h);
-      if (service.ports.length) {
-        const p = document.createElement("p");
-        p.textContent = `Host ports: ${service.ports.join(", ")}`;
-        article.append(p);
-      }
-      const ul = document.createElement("ul");
-      for (const note of service.notes) {
-        const li = document.createElement("li");
-        li.textContent = note;
-        ul.append(li);
-      }
-      article.append(ul);
-      return article;
-    }),
-  );
-
-  notes.replaceChildren(
-    ...result.notes.map((note) => {
-      const li = document.createElement("li");
-      li.textContent = note;
-      return li;
-    }),
-  );
-  platform.textContent = result.platform_json_snippet;
-  status.dataset.tone = parsed.services.length === 0 ? "error" : "";
-  status.textContent =
-    parsed.services.length === 0
-      ? (parsed.warnings[0] ?? "Nothing to convert.")
-      : `Converted ${parsed.services.length} service${parsed.services.length === 1 ? "" : "s"} → project ${result.project_name}.`;
-}
-
-function boot(): void {
-  const el = root();
-  if (!el) return;
-  const source = el.querySelector("#compose-source") as HTMLTextAreaElement;
-  const project = el.querySelector("#compose-project") as HTMLInputElement;
-  const presets = el.querySelector("#compose-preset") as HTMLSelectElement;
-
-  const url = new URL(location.href);
-  const preset = url.searchParams.get("preset");
-  if (preset && COMPOSE_EXAMPLES[preset]) {
-    presets.value = preset;
-    source.value = COMPOSE_EXAMPLES[preset]!;
-  } else if (!source.value.trim()) {
-    source.value = COMPOSE_EXAMPLES["node-api"]!;
-  }
-  const name = url.searchParams.get("project");
-  if (name) project.value = name;
-
-  const syncUrl = () => {
-    const next = new URL(location.href);
-    if (presets.value) next.searchParams.set("preset", presets.value);
-    else next.searchParams.delete("preset");
-    if (project.value.trim()) next.searchParams.set("project", project.value.trim());
-    else next.searchParams.delete("project");
-    history.replaceState(null, "", next);
+  const show = () => {
+    try {
+      const moved = convertCompose(parseCompose(source.value), { name: name.value, repo: repo.value });
+      const stays = moved.rows.length - moved.projects;
+      status.dataset.tone = "";
+      status.textContent = `${moved.projects} ${moved.projects === 1 ? "project" : "projects"} on Weft${
+        stays > 0 ? `, and ${stays} that ${stays === 1 ? "stays" : "stay"} behind` : ""
+      }.`;
+      rows.replaceChildren(
+        ...moved.rows.flatMap((row) => [
+          made("dt", "", row.service),
+          made(
+            "dd",
+            row.project ? "" : "tool-stays",
+            made("p", "tool-becomes", ...worded(row.becomes)),
+            ...row.notes.map((note) => made("p", "", ...worded(note))),
+          ),
+        ]),
+      );
+      part(root, "compose-files-part").hidden = moved.files.length === 0;
+      part(root, "compose-files").replaceChildren(
+        ...moved.files.map((file) => {
+          const says = file.copyOf
+            ? `Copy \`${file.copyOf}\` to \`${file.path}\`, and end the copy with:`
+            : `A new file, \`${file.path}\`:`;
+          return made("div", "", made("p", "tool-says", ...worded(says)), sheet(file.path, file.lines));
+        }),
+      );
+      part(root, "compose-commands").textContent = moved.commands;
+      part(root, "compose-owner").hidden = !moved.commands.includes(REPO_PLACEHOLDER);
+      part(root, "compose-asked-part").hidden = moved.asked.length === 0;
+      part(root, "compose-asked").replaceChildren(
+        ...moved.asked.map((ask) => made("li", "", ...worded(`\`${ask.name}\` for ${ask.project}: ${ask.why}.`))),
+      );
+      part(root, "compose-left-part").hidden = moved.left.length === 0;
+      part(root, "compose-left").replaceChildren(...moved.left.map((left) => made("li", "", ...worded(left))));
+      results.hidden = false;
+    } catch (error) {
+      if (!(error instanceof ComposeError)) throw error;
+      status.dataset.tone = "error";
+      status.textContent = error.message;
+      rows.replaceChildren();
+      results.hidden = true;
+    }
   };
 
-  presets.addEventListener("change", () => {
-    const example = COMPOSE_EXAMPLES[presets.value];
-    if (example) source.value = example;
-    syncUrl();
-    render();
+  const address = kept();
+  const wanted = address.get("example") ?? "node-api";
+  example.value = wanted in COMPOSE_EXAMPLES ? wanted : "node-api";
+  source.value = COMPOSE_EXAMPLES[example.value] ?? "";
+  repo.value = address.get("repo") ?? "";
+  name.value = address.get("name") ?? "";
+  const remember = () => keep({ example: example.value, repo: repo.value.trim(), name: name.value.trim() });
+
+  example.addEventListener("change", () => {
+    source.value = COMPOSE_EXAMPLES[example.value] ?? "";
+    remember();
+    show();
   });
   source.addEventListener("input", () => {
-    presets.value = "";
-    render();
+    example.value = "";
+    show();
   });
-  project.addEventListener("input", () => {
-    syncUrl();
-    render();
-  });
-
-  el.querySelector("#compose-copy-commands")?.addEventListener("click", async () => {
-    const lines = [...el.querySelectorAll<HTMLElement>("#compose-commands code")].map((n) => n.textContent ?? "");
-    await navigator.clipboard.writeText(lines.join("\n"));
-    const status = el.querySelector("#compose-status") as HTMLElement;
-    status.dataset.tone = "";
-    status.textContent = "Commands copied.";
-  });
-  el.querySelector("#compose-copy-platform")?.addEventListener("click", async () => {
-    const platform = el.querySelector("#compose-platform") as HTMLElement;
-    await navigator.clipboard.writeText(platform.textContent ?? "");
-    const status = el.querySelector("#compose-status") as HTMLElement;
-    status.dataset.tone = "";
-    status.textContent = "platform.json snippet copied.";
-  });
-
-  render();
+  for (const field of [repo, name]) {
+    field.addEventListener("input", () => {
+      remember();
+      show();
+    });
+  }
+  copies(part<HTMLButtonElement>(root, "compose-copy"), () => part(root, "compose-commands").textContent ?? "");
+  show();
 }
 
-boot();
+const root = document.querySelector<HTMLElement>("[data-compose-to-weft]");
+if (root) start(root);

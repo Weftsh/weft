@@ -1,228 +1,270 @@
-// Turn a parsed docker-compose.yml into concrete Weft setup steps (CLI commands and notes).
-// Command shapes match `bins/cli` clap: `projects create <name> --repo`, `env set <project> <key> [value]`,
-// `deploy [project]`.
+// A compose file as Weft runs it: one project for each app in it, the Dockerfiles that say how each starts, the
+// commands that make them, and in words what stays behind. Each command is one the CLI takes as it is written
+// (`convert.test.ts` holds them to its rules).
 
-import type { ComposeFile, ComposeService } from "./parse.ts";
+import { inOnePaste, projectName, REPO_PLACEHOLDER, repository, shellQuote } from "../common/commands.ts";
+import type { ComposeFile, Service } from "./parse.ts";
+import { filledIn, hosts, settle, type Became } from "./variables.ts";
 
-export interface WeftConversion {
-  project_name: string;
-  commands: string[];
-  services: {
-    name: string;
-    role: "web" | "worker" | "data" | "unknown";
-    ports: number[];
-    notes: string[];
-  }[];
+/** A service of the file, and what becomes of it. */
+export interface Row {
+  service: string;
+  /** The project it becomes, or none where it stays behind. */
+  project?: string;
+  becomes: string;
   notes: string[];
-  platform_json_snippet: string;
 }
 
-const DATA_IMAGES = /postgres|mysql|mariadb|mongo|redis|valkey|memcached|elastic|rabbitmq|kafka/i;
-
-/** Placeholder GitHub repo for `weft projects create --repo` (required by clap). */
-export const REPO_PLACEHOLDER = "owner/repo";
-
-function hostPort(mapping: string): number | null {
-  // "8080:80", "127.0.0.1:8080:80", "80", "8080:80/tcp"
-  const cleaned = mapping.replace(/\/\w+$/, "");
-  const parts = cleaned.split(":");
-  const host = parts.length === 1 ? parts[0] : parts.length === 2 ? parts[0] : parts[1];
-  const n = Number(host);
-  return Number.isFinite(n) && n > 0 ? n : null;
+/** A file to commit before the first deploy. */
+export interface NewFile {
+  path: string;
+  /** The file it starts as a copy of, when the visitor's own Dockerfile is what it changes. */
+  copyOf?: string;
+  lines: string;
 }
 
-function containerPort(mapping: string): number | null {
-  const cleaned = mapping.replace(/\/\w+$/, "");
-  const parts = cleaned.split(":");
-  const target = parts[parts.length - 1];
-  const n = Number(target);
-  return Number.isFinite(n) && n > 0 ? n : null;
+/** A variable whose value the visitor types when its command asks. */
+export interface Asked {
+  project: string;
+  name: string;
+  why: string;
 }
 
-function roleOf(service: ComposeService): "web" | "worker" | "data" | "unknown" {
-  if (service.image && DATA_IMAGES.test(service.image)) return "data";
-  if (service.ports.length > 0 || service.expose.length > 0) return "web";
-  if (service.command && /worker|sidekiq|celery|bull|queue|cron/i.test(service.command)) return "worker";
-  if (/worker|sidekiq|celery|bull|queue|cron/i.test(service.name)) return "worker";
-  if (service.image || service.build) return "unknown";
-  return "unknown";
+export interface Conversion {
+  rows: Row[];
+  files: NewFile[];
+  /** Every command, as one paste. */
+  commands: string;
+  asked: Asked[];
+  left: string[];
+  projects: number;
 }
 
-function projectName(services: ComposeService[]): string {
-  const web = services.find((s) => roleOf(s) === "web");
-  const base = (web ?? services[0])?.name ?? "app";
-  return (
-    base
-      .replace(/[^a-zA-Z0-9-]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .toLowerCase() || "app"
+/** What a compose file runs beside its apps and Weft does not: named by an image's last part. */
+const DATA = new Set(
+  (
+    "postgres postgresql postgis pgvector timescaledb mysql mariadb mongo mongodb redis redis-stack redis-stack-server " +
+    "valkey keydb dragonfly memcached elasticsearch opensearch meilisearch typesense qdrant weaviate clickhouse " +
+    "clickhouse-server cassandra couchdb couchbase influxdb neo4j rabbitmq kafka zookeeper nats minio etcd consul vault"
+  ).split(" "),
+);
+/** Images whose work Weft's router does. */
+const PROXIES = new Set(["traefik", "caddy", "nginx-proxy", "nginx-proxy-manager", "certbot", "acme-companion"]);
+
+/** `ghcr.io/acme/postgres:16@sha256:...` is `postgres`. */
+function imageName(image: string): string {
+  return (image.split("@")[0]!.split("/").at(-1) ?? "").split(":")[0]!.toLowerCase();
+}
+
+const isData = (service: Service) => !service.build && DATA.has(imageName(service.image ?? ""));
+
+/** A path as Weft takes one: inside the repository, with no `.` or `..` in it; empty for the folder itself. */
+function inside(path: string): string | undefined {
+  const parts = path.split("/").filter((part, i) => part !== "." && !(part === "" && i > 0));
+  const bad = path.startsWith("/") || path.length > 250 || /[\\:$\n\t]/.test(path);
+  return bad || parts.some((part) => part === ".." || part === ".git") ? undefined : parts.join("/");
+}
+
+const either = (items: readonly (string | number)[]) =>
+  items.length < 2 ? String(items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+/** The project each app becomes: the service's own name, after the app's where one is given. */
+function projectNames(apps: Service[], app: string | undefined): Map<string, string> {
+  const taken = new Set<string>();
+  return new Map(
+    apps.map((service) => {
+      const own = apps.length === 1 && app ? app : [app, service.name].filter(Boolean).join("-");
+      const name = projectName(own) ?? "app";
+      let free = name;
+      for (let n = 2; taken.has(free); n += 1) free = projectName(`${name.slice(0, 26)}-${n}`)!;
+      taken.add(free);
+      return [service.name, free];
+    }),
   );
 }
 
-function lowestExposedPort(services: ComposeService[]): number | null {
-  const ports: number[] = [];
-  for (const service of services) {
-    for (const p of service.ports) {
-      const host = hostPort(p);
-      if (host !== null) ports.push(host);
-    }
-    for (const p of service.expose) {
-      const n = Number(p);
-      if (Number.isFinite(n) && n > 0) ports.push(n);
-    }
-  }
-  if (ports.length === 0) return null;
-  return Math.min(...ports);
-}
-
-/** Quote a value for a POSIX shell (empty → `''`). */
-export function shellQuote(value: string): string {
-  if (value === "") return "''";
-  if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(value)) return value;
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
-/** Convert a parsed compose file into Weft project commands and notes. */
-export function convertCompose(file: ComposeFile, nameOverride?: string): WeftConversion {
-  const notes = [...file.warnings];
-  const name = nameOverride?.trim() || projectName(file.services);
-  const commands: string[] = [`weft projects create ${shellQuote(name)} --repo ${REPO_PLACEHOLDER}`];
-  const seenEnvKeys = new Set<string>();
-
-  const pushEnv = (key: string, value: string) => {
-    if (seenEnvKeys.has(key)) return;
-    seenEnvKeys.add(key);
-    commands.push(`weft env set ${shellQuote(name)} ${key} ${shellQuote(value)}`);
-  };
-
-  const services = file.services.map((service) => {
-    const role = roleOf(service);
-    const ports = service.ports.map(hostPort).filter((n): n is number => n !== null);
-    const serviceNotes: string[] = [];
-
-    if (role === "data") {
-      serviceNotes.push(
-        "Managed data image: run Postgres/Redis on your VPS or Marketplace app, then point DATABASE_URL / REDIS_URL at it. Weft does not start sibling database containers from compose.",
-      );
-      notes.push(
-        `${service.name}: treat as external data — provision beside Weft, do not expect compose volumes to migrate automatically.`,
-      );
-    } else if (role === "web") {
-      const listen = service.ports.map(containerPort).find((n) => n !== null) ?? ports[0];
-      if (listen) {
-        serviceNotes.push(`Map the process to listen on PORT (compose container port ${listen}).`);
-        pushEnv("PORT", String(listen));
-      } else {
-        serviceNotes.push("Expose a web port and listen on Weft's PORT.");
-      }
-    } else if (role === "worker") {
-      serviceNotes.push("Model as a worker process (no public port) in platform.json / Procfile.");
-    }
-
-    if (service.healthcheck?.test) {
-      serviceNotes.push(`Healthcheck from compose: ${service.healthcheck.test}`);
-    }
-    if (service.volumes.length > 0) {
-      serviceNotes.push(
-        `Volumes (${service.volumes.join(", ")}): use object storage or a persistent disk on the server — Weft containers do not keep anonymous compose volumes.`,
-      );
-      notes.push(`${service.name}: volumes need an explicit persistence plan.`);
-    }
-    if (service.depends_on.length > 0) {
-      serviceNotes.push(`Depends on: ${service.depends_on.join(", ")} (start order is your app's concern on Weft).`);
-    }
-
-    // App env only — skip data-container vars (POSTGRES_PASSWORD, etc.).
-    if (role !== "data") {
-      for (const [key, value] of Object.entries(service.environment)) {
-        if (key === "PORT") continue;
-        pushEnv(key, value);
-      }
-    }
-
-    return { name: service.name, role, ports, notes: serviceNotes };
+/** The file's apps as they are reached. Between containers no port need be opened, so one whose port the file never
+ *  names, and another's variable does (`http://api:3000`), listens on that. */
+function reached(apps: Service[]): Service[] {
+  const named = new Map(apps.map((service) => [service.name, service]));
+  const calls = apps.flatMap((service) =>
+    [...service.environment].flatMap(([key, value]) => hosts(key, value ?? "", named)),
+  );
+  return apps.map((service) => {
+    const call = calls.find((host) => host.service === service.name && (host.port || host.scheme === "http"));
+    if (service.ports.length > 0 || !call) return service;
+    return { ...service, ports: [call.port ?? 80], inside: true };
   });
-
-  const lowest = lowestExposedPort(file.services);
-  if (lowest !== null) {
-    notes.push(`Lowest exposed host port in compose: ${lowest} (Weft routes by hostname; apps still listen on PORT).`);
-  } else {
-    notes.push("No host ports found — set PORT for the web process Weft should route.");
-  }
-  notes.push(`Replace --repo ${REPO_PLACEHOLDER} with your GitHub owner/name before running create.`);
-
-  const web = services.filter((s) => s.role === "web");
-  const workers = services.filter((s) => s.role === "worker");
-  const processes: Record<string, string> = {};
-  if (web[0]) processes.web = "npm start";
-  for (const worker of workers) {
-    processes[worker.name.replace(/[^a-zA-Z0-9]+/g, "_") || "worker"] = "npm run worker";
-  }
-
-  const platform = {
-    $schema: "https://weft.sh/schema/platform.json",
-    processes: Object.keys(processes).length > 0 ? processes : { web: "npm start" },
-  };
-
-  commands.push(`# Deploy from the linked repo once the Dockerfile or build is ready`);
-  commands.push(`weft deploy ${shellQuote(name)}`);
-
-  if (file.services.some((s) => s.build)) {
-    notes.push("Services with build: keep a Dockerfile at the repo root (or set the build context Weft should use).");
-  }
-  if (file.services.some((s) => s.image && !DATA_IMAGES.test(s.image))) {
-    notes.push("Image-only app services can deploy as Dockerfile/image apps on Weft; pin digests in production.");
-  }
-
-  return {
-    project_name: name,
-    commands,
-    services,
-    notes,
-    platform_json_snippet: `${JSON.stringify(platform, null, 2)}\n`,
-  };
 }
 
-export const COMPOSE_EXAMPLES: Record<string, string> = {
-  "node-api": `services:
-  api:
-    build: .
-    ports:
-      - "3000:3000"
-    environment:
-      NODE_ENV: production
-      DATABASE_URL: postgres://app:secret@db:5432/app
-    depends_on:
-      - db
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-  worker:
-    build: .
-    command: npm run worker
-    environment:
-      DATABASE_URL: postgres://app:secret@db:5432/app
-    depends_on:
-      - db
-  db:
-    image: postgres:16
-    environment:
-      POSTGRES_PASSWORD: secret
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-volumes:
-  pgdata:
-`,
-  "static-redis": `services:
-  web:
-    image: nginx:alpine
-    ports:
-      - "8080:80"
-  cache:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-`,
-};
+/** The lines that make an image start as the compose file starts it. */
+function starting(service: Service): string[] {
+  const exec = (words: string[]) => `[${words.map((word) => JSON.stringify(word.replaceAll("$$", "$"))).join(", ")}]`;
+  const lines = service.ports.slice(0, 1).map((port) => `EXPOSE ${port}`);
+  if (service.entrypoint) lines.push(`ENTRYPOINT ${exec(service.entrypoint)}`);
+  // An ENTRYPOINT of Compose's own drops the image's CMD, where one further down a Dockerfile would keep it.
+  if (service.command || service.entrypoint) lines.push(`CMD ${exec(service.command ?? [])}`);
+  return lines;
+}
+
+/** One app as a project: what to commit, how it is made, and what to look at. */
+function app(
+  service: Service,
+  project: string,
+  repo: string,
+): { file?: NewFile | undefined; create: string; notes: string[] } {
+  const notes: string[] = [];
+  const context = service.build && inside(service.build.context);
+  const root = context || "";
+  if (service.build && context === undefined) {
+    notes.push(`It is built from \`${service.build.context}\`, outside this repository: name the one it is in.`);
+  }
+  const named = service.build?.dockerfile && inside(service.build.dockerfile);
+  if (service.build?.dockerfile && !named) {
+    notes.push(`Its Dockerfile, \`${service.build.dockerfile}\`, is outside the folder it is built from: move it in.`);
+  }
+  const theirs = named || "Dockerfile";
+  const starts = starting(service);
+  let file: NewFile | undefined;
+  let dockerfile = named || undefined;
+  if (!service.build) {
+    file = { path: `Dockerfile.${project}`, lines: [`FROM ${service.image ?? "scratch"}`, ...starts].join("\n") };
+    dockerfile = file.path;
+  } else if (service.command || service.entrypoint) {
+    dockerfile = `${theirs}.${project}`;
+    const at = (path: string) => (root ? `${root}/${path}` : path);
+    file = { path: at(dockerfile), copyOf: at(theirs), lines: starts.join("\n") };
+  } else if (service.ports.length > 0) {
+    notes.push(
+      `Its Dockerfile has to say \`EXPOSE ${service.ports[0]}\`: Weft sends requests to the lowest port it names.`,
+    );
+  }
+  if (service.build?.target) {
+    notes.push(`The file builds the stage \`${service.build.target}\`. Weft builds a Dockerfile's last stage.`);
+  }
+  if (service.ports.length > 1) {
+    notes.push(`It opens ${either(service.ports)}. Weft sends requests to one port, the lowest its image exposes.`);
+  }
+  if ([service.image ?? "", ...(service.command ?? []), ...(service.entrypoint ?? [])].some(filledIn)) {
+    notes.push("Its image or command has a `$` that Compose fills in from your machine: write the value in.");
+  }
+  if (PROXIES.has(imageName(service.image ?? ""))) {
+    notes.push("Weft's router already answers HTTPS with certificates of its own, so you may not need this one.");
+  }
+  const create = [
+    `weft projects create ${project} --repo ${repo}`,
+    ...(root ? [`--root-directory ${shellQuote(root)}`] : []),
+    ...(dockerfile ? [`--dockerfile ${shellQuote(dockerfile)}`] : []),
+  ].join(" ");
+  return { file, create, notes };
+}
+
+/** What the file says that no project carries, each said once, with the services it is said of. */
+function leftBehind(file: ComposeFile, apps: Service[], skipped: string[]): string[] {
+  const named = (has: (service: Service) => boolean) => either(apps.filter(has).map((service) => service.name));
+  const out: string[] = [];
+  if (file.aliases.length > 0) {
+    out.push(
+      `Line ${file.aliases.slice(0, 10).join(", ")}: a part of the file repeated with \`*\`, which this page does not ` +
+        "read. Run `docker compose config`, which writes such parts out, and paste what it prints.",
+    );
+  }
+  const volumes = named((service) => service.volumes);
+  if (volumes) {
+    out.push(`Volumes (${volumes}): Weft mounts none, and what an app writes to its disk is gone at its next deploy.`);
+  }
+  const files = either(
+    [...new Set(apps.flatMap((service) => service.envFiles))].slice(0, 10).map((file) => `\`${file}\``),
+  );
+  if (files)
+    out.push(
+      `The variables in ${files}: the \`.env\` checker beside this page makes commands of its own from that file.`,
+    );
+  const checks = named((service) => service.healthcheck);
+  if (checks) {
+    out.push(
+      `Healthchecks (${checks}): a deploy goes live once the app listens on its port, and Weft asks production from ` +
+        "outside once a minute.",
+    );
+  }
+  for (const service of apps) {
+    if (service.rest.length > 0)
+      out.push(`${service.name}: ${either(service.rest.map((key) => `\`${key}\``))}, which Weft has no setting for.`);
+  }
+  out.push(...skipped);
+  if (apps.length > 1) out.push("The order they start in: each app has to try again until what it calls answers.");
+  return out;
+}
+
+/** What `file` is on Weft. `asked.name` goes before each project's name; `asked.repo` is the visitor's repository. */
+export function convertCompose(file: ComposeFile, wanted: { name?: string; repo?: string } = {}): Conversion {
+  const repo = repository(wanted.repo ?? "") ?? REPO_PLACEHOLDER;
+  const apps = reached(file.services.filter((service) => !isData(service)));
+  const prefix = projectName(wanted.name ?? "") ?? projectName(file.name ?? "");
+  const names = projectNames(apps, prefix);
+  const became = new Map<string, Became>(
+    file.services.map((service) => {
+      const project = names.get(service.name);
+      return [service.name, project ? { project } : { data: true }];
+    }),
+  );
+  const made: Row[] = [];
+  const files: NewFile[] = [];
+  const [creates, setups, sets, asks, deploys]: string[][] = [[], [], [], [], []];
+  const asked: Asked[] = [];
+  const skipped: string[] = [];
+  const linked = new Set<string>();
+
+  for (const held of file.services) {
+    const project = names.get(held.name);
+    const service = apps.find((app) => app.name === held.name);
+    if (!project || !service) {
+      const becomes = "Stays where it is. Weft runs no databases, caches or queues today.";
+      made.push({ service: held.name, becomes, notes: [] });
+      continue;
+    }
+    const { file: added, create, notes } = app(service, project, repo);
+    if (added) files.push(added);
+    creates!.push(create);
+    let becomes = `The project ${project}, at an address of its own.`;
+    if (service.ports.length === 0) {
+      becomes = `The project ${project}, a background worker: the file gives it no port.`;
+      setups!.push(`weft projects update ${project} --worker-only on`);
+    } else if (service.inside) {
+      becomes = `The project ${project}, with no public address: the file opens it inside the machine alone.`;
+      notes.push(`To give it a public address, leave out \`weft access private ${project} on\`.`);
+      setups!.push(`weft access private ${project} on`);
+    }
+    for (const [key, given] of new Map([...(service.build?.args ?? []), ...service.environment])) {
+      const settled = settle(key, given, became);
+      if (settled.how === "skip") {
+        skipped.push(`\`${key}\` for ${service.name}: ${settled.why}.`);
+        continue;
+      }
+      if (settled.calls && settled.calls !== service.name) {
+        linked.add(project);
+        linked.add(names.get(settled.calls)!);
+      }
+      if (settled.how === "set") sets!.push(`weft env set ${project} ${key} ${shellQuote(settled.value)}`);
+      else {
+        asks!.push(`weft env set ${project} ${key}`);
+        asked.push({ project, name: key, why: settled.why });
+      }
+    }
+    deploys!.push(`weft deploy ${project}`);
+    made.push({ service: service.name, project, becomes, notes });
+  }
+  if (linked.size > 0) {
+    const joined = [...names.values()].filter((name) => linked.has(name));
+    const network = prefix ?? projectName(`${joined[0]!.slice(0, 26)}-net`)!;
+    setups!.push(`weft networks create ${network}`, `weft networks add ${network} ${joined.join(" ")}`);
+  }
+  return {
+    rows: made,
+    files,
+    commands: inOnePaste([creates, setups, sets, asks, deploys].flat() as string[]),
+    asked,
+    left: leftBehind(file, apps, skipped.slice(0, 40)),
+    projects: apps.length,
+  };
+}

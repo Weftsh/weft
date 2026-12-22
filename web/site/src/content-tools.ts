@@ -51,9 +51,9 @@ export const TOOL_PAGES = {
   },
   composeToWeft: {
     path: "/tools/compose-to-weft",
-    title: "docker-compose.yml → Weft · Weft",
+    title: "What your compose file becomes · Weft",
     description:
-      "Paste a docker-compose.yml and get weft projects create, env set commands, worker mapping and data/volume notes.",
+      "Paste a docker-compose.yml: the project each app in it becomes on Weft, the Dockerfile lines and commands that make them, and what stays behind.",
   },
   envLinter: {
     path: "/tools/env-linter",
@@ -93,10 +93,10 @@ export const TOOLS = [
   },
   {
     id: "compose-to-weft",
-    title: "docker-compose.yml → Weft",
-    body: "Convert compose services into weft projects create, env set, workers and data/volume notes — in the browser.",
+    title: "Compose file to projects",
+    body: "Paste a docker-compose.yml: a project for each app in it, the commands that make them, and what stays behind.",
     href: "/tools/compose-to-weft",
-    api: "client-side",
+    api: null,
   },
   {
     id: "env-linter",

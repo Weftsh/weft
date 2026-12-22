@@ -173,15 +173,45 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, dom
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
 
-  Scenario: The compose converter emits weft commands on desktop and phone
-    When a visitor opens the compose-to-Weft tool with preset "node-api" on a desktop
-    Then the compose results show weft projects create and a data service note
+  Scenario: A compose file becomes projects, and what stays behind is said
+    When a visitor pastes into the compose converter on a desktop:
+      """
+      services:
+        shop:
+          build: .
+          command: gunicorn shop:app
+          ports: ["8000:8000"]
+          environment:
+            PORT: 8000
+            LOG_LEVEL: info
+            DATABASE_URL: postgres://shop:hunter2@db:5432/shop
+        db:
+          image: postgres:16
+      """
+    Then the commands in one paste are:
+      """
+      weft projects create shop --repo owner/repo --dockerfile Dockerfile.shop &&
+      weft env set shop LOG_LEVEL info &&
+      weft env set shop DATABASE_URL &&
+      weft deploy shop
+      """
+    And the file to commit starts the app with "gunicorn"
+    And "db" stays where it is
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
-    When they open the same compose-to-Weft URL on a phone
-    Then the compose results show weft projects create and a data service note
+    When they paste the same file on a phone
+    Then "db" stays where it is
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
+
+  Scenario: What a visitor types into a tool that works in the browser alone goes nowhere
+    When a visitor names the repository "acme/not-public" in the compose converter
+    Then the page's address keeps "acme/not-public" in its fragment alone
+    And no request carried "not-public"
+
+  Scenario: A paste far larger than any compose file is turned away before it is read
+    When a visitor pastes 5 MB into the compose converter
+    Then the compose converter says "compose files of up to 256 KB"
 
   Scenario: The env linter stays client-side and flags weak secrets
     When a visitor opens the env linter on a desktop

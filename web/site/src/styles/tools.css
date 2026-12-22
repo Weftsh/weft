@@ -1,0 +1,212 @@
+/* The tools under /tools that answer in the page: what a visitor gives on one side, what it comes to on the other, and
+   the files and commands they take away on the paper the home page writes its own on. Most of an answer is made by a
+   script, so these are plain classes, which reach what a script makes. */
+
+.tool-eyebrow {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.tool-eyebrow a {
+  color: inherit;
+}
+
+.wrap.tool {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  padding-bottom: 104px;
+}
+
+/* What is hidden stays so, whatever its class lays out. */
+.tool [hidden] {
+  display: none;
+}
+
+.tool h2 {
+  font-size: clamp(27px, 2.6vw, 34px);
+  line-height: 1.15;
+}
+
+.tool code {
+  font: 400 0.92em/1.4 var(--mono);
+}
+
+/* What a visitor gives */
+
+.tool-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 20px 24px;
+  align-items: end;
+}
+
+.tool-fields label,
+.tool-paste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.tool input,
+.tool select,
+.tool textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--ink);
+  font: 400 16px/1.4 var(--sans);
+}
+
+.tool textarea {
+  flex: 1;
+  min-height: 260px;
+  padding: 16px;
+  font: 400 14px/1.6 var(--mono);
+  resize: vertical;
+}
+
+.tool-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 32px clamp(32px, 5vw, 72px);
+}
+
+/* What it comes to */
+
+.tool-status {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.tool-status[data-tone="error"] {
+  color: var(--clay-ink);
+}
+
+.tool-rows {
+  margin: 20px 0 0;
+}
+
+/* Each service's name with a thread beside what it becomes, as the home page annotates a vercel.json. */
+.tool-rows dt {
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+  color: var(--ink);
+  font: 400 15px/1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.tool-rows dd {
+  margin: 6px 0 18px;
+  padding-left: 16px;
+  border-left: 2px solid var(--clay);
+  font-size: 15px;
+}
+
+.tool-rows .tool-stays {
+  border-left-color: var(--rule);
+}
+
+.tool-rows dd p + p {
+  margin-top: 6px;
+}
+
+.tool-becomes {
+  color: var(--ink);
+}
+
+.tool-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 56px;
+  padding-top: 16px;
+}
+
+.tool-parts > section {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.tool-stack {
+  display: grid;
+  gap: 24px;
+}
+
+.tool-says {
+  max-width: 44em;
+  margin-bottom: 10px;
+}
+
+.tool-list {
+  max-width: 48em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tool-list li {
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+/* A file, or a terminal, to copy from. */
+.tool-sheet {
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.tool-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 20px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+  font: 400 14px/1.4 var(--mono);
+}
+
+.tool-sheet-head p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tool-copy {
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font: 500 14px/1.2 var(--sans);
+}
+
+.tool-sheet pre {
+  margin: 0;
+  padding: 18px 20px 22px;
+  color: var(--ink);
+  font: 400 14px/1.7 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-sheet pre code {
+  font: inherit;
+}
+
+@media (max-width: 860px) {
+  .tool-pair {
+    grid-template-columns: 1fr;
+  }
+}

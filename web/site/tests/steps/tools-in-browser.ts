@@ -30,28 +30,6 @@ Then("the PaaS comparison shows Railway Render Heroku and Weft totals", async ({
   expect(savingsText).not.toMatch(/vs (railway|render|heroku)\b/);
 });
 
-When("a visitor opens the compose-to-Weft tool with preset {string} on a desktop", async ({ page }, preset: string) => {
-  await page.setViewportSize(DESKTOP);
-  await page.goto(`/tools/compose-to-weft?preset=${preset}`);
-  await expect(page.locator("#compose-results")).toBeVisible({ timeout: 15_000 });
-});
-
-When("they open the same compose-to-Weft URL on a phone", async ({ page }) => {
-  const url = page.url();
-  await page.setViewportSize(PHONE);
-  await page.goto(url);
-  await expect(page.locator("#compose-results")).toBeVisible({ timeout: 15_000 });
-});
-
-Then("the compose results show weft projects create and a data service note", async ({ page }) => {
-  await expect(page.locator("#compose-commands")).toContainText("weft projects create");
-  await expect(page.locator("#compose-commands")).toContainText("--repo");
-  await expect(page.locator("#compose-commands")).toContainText("weft env set");
-  await expect(page.locator("#compose-commands")).not.toContainText("--project");
-  await expect(page.locator("#compose-services")).toContainText("data");
-  await expect(page.locator("#compose-platform")).toContainText("$schema");
-});
-
 When("a visitor opens the env linter on a desktop", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   await page.goto("/tools/env-linter");

@@ -22,9 +22,7 @@ import { NO_CARD, PAGES, TOOLS } from "../../content";
           </h2>
           <p>{tool.body}</p>
         </div>
-        <p class="tool-api">
-          <code>{tool.api}</code>
-        </p>
+        <p class="tool-api">{tool.api ? <code>{tool.api}</code> : "In your browser alone"}</p>
       </article>
     ))}
   </section>

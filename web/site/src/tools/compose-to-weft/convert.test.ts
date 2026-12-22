@@ -1,66 +1,213 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { COMPOSE_EXAMPLES, convertCompose, REPO_PLACEHOLDER, shellQuote } from "./convert.ts";
-import { parseCompose } from "./parse.ts";
+import { convertCompose, type Conversion } from "./convert.ts";
+import { COMPOSE_EXAMPLES } from "./examples.ts";
+import { ComposeError, parseCompose, words } from "./parse.ts";
 
-describe("parseCompose + convertCompose", () => {
-  it("parses the node-api example into web, worker and data roles", () => {
-    const parsed = parseCompose(COMPOSE_EXAMPLES["node-api"]!);
-    assert.equal(parsed.services.length, 3);
-    const result = convertCompose(parsed);
-    assert.equal(result.project_name, "api");
-    assert.ok(result.commands.some((c) => c.startsWith("weft projects create")));
-    assert.ok(result.commands.some((c) => c.includes(`--repo ${REPO_PLACEHOLDER}`)));
-    assert.ok(result.commands.some((c) => c.includes("weft env set api DATABASE_URL ")));
-    assert.ok(result.commands.some((c) => c.includes("weft env set api PORT 3000")));
-    assert.ok(result.commands.some((c) => c === "weft deploy api"));
-    const roles = Object.fromEntries(result.services.map((s) => [s.name, s.role]));
-    assert.equal(roles.api, "web");
-    assert.equal(roles.worker, "worker");
-    assert.equal(roles.db, "data");
-    assert.ok(result.notes.some((n) => /Lowest exposed host port/.test(n)));
-    assert.match(result.platform_json_snippet, /"web"/);
+const convert = (text: string, wanted?: { name?: string; repo?: string }) => convertCompose(parseCompose(text), wanted);
+const lines = (made: Conversion) => made.commands.split(" &&\n");
+const row = (made: Conversion, service: string) => made.rows.find((held) => held.service === service);
+
+function refused(text: string): string {
+  try {
+    parseCompose(text);
+  } catch (error) {
+    assert.ok(error instanceof ComposeError);
+    return error.message;
+  }
+  return "";
+}
+
+describe("a compose file as Weft runs it", () => {
+  it("makes a project of each app, runs a worker as one, and leaves the database where it is", () => {
+    const made = convert(COMPOSE_EXAMPLES["node-api"]!, { repo: "acme/shop" });
+    assert.deepEqual(lines(made), [
+      "weft projects create api --repo acme/shop",
+      "weft projects create worker --repo acme/shop --dockerfile Dockerfile.worker",
+      "weft projects update worker --worker-only on",
+      "weft networks create api-net",
+      "weft networks add api-net api worker",
+      "weft env set api NODE_ENV production",
+      "weft env set worker API_URL http://api.internal",
+      "weft env set api DATABASE_URL",
+      "weft env set worker DATABASE_URL",
+      "weft deploy api",
+      "weft deploy worker",
+    ]);
+    assert.equal(made.projects, 2);
+    assert.match(row(made, "db")!.becomes, /Stays where it is/);
+    assert.match(row(made, "api")!.notes.join(), /EXPOSE 3000/);
   });
 
-  it("emits clap-compatible CLI: create --repo, env set project key value, deploy project", () => {
-    const parsed = parseCompose(COMPOSE_EXAMPLES["node-api"]!);
-    const result = convertCompose(parsed, "shop");
-    assert.equal(result.commands[0], `weft projects create shop --repo ${REPO_PLACEHOLDER}`);
-    assert.ok(result.commands.includes("weft env set shop PORT 3000"));
-    assert.ok(result.commands.includes("weft env set shop NODE_ENV production"));
-    assert.ok(result.commands.some((c) => /^weft env set shop DATABASE_URL /.test(c)));
-    assert.equal(result.commands.at(-1), "weft deploy shop");
-    // No KEY=VALUE / --project forms
-    assert.ok(!result.commands.some((c) => /--project/.test(c)));
-    assert.ok(!result.commands.some((c) => /weft env set \w+=/.test(c)));
+  it("uses the command the file names, never one of its own", () => {
+    const made = convert(`services:
+  app:
+    build:
+      context: ./server
+      dockerfile: docker/prod.Dockerfile
+    command: gunicorn "shop app:app" -b 0.0.0.0:8000
+    ports: ["8000:8000"]
+  jobs:
+    build: ./server
+    entrypoint: ["celery", "-A", "shop"]
+`);
+    assert.deepEqual(made.files, [
+      {
+        path: "server/docker/prod.Dockerfile.app",
+        copyOf: "server/docker/prod.Dockerfile",
+        lines: 'EXPOSE 8000\nCMD ["gunicorn", "shop app:app", "-b", "0.0.0.0:8000"]',
+      },
+      {
+        path: "server/Dockerfile.jobs",
+        copyOf: "server/Dockerfile",
+        lines: 'ENTRYPOINT ["celery", "-A", "shop"]\nCMD []',
+      },
+    ]);
+    assert.ok(
+      lines(made).includes(
+        "weft projects create app --repo owner/repo --root-directory server --dockerfile docker/prod.Dockerfile.app",
+      ),
+    );
+    assert.doesNotMatch(JSON.stringify(made), /npm/);
   });
 
-  it("dedupes shared env keys and skips data-container env", () => {
-    const parsed = parseCompose(COMPOSE_EXAMPLES["node-api"]!);
-    const result = convertCompose(parsed);
-    const dbUrl = result.commands.filter((c) => c.includes("DATABASE_URL"));
-    assert.equal(dbUrl.length, 1);
-    assert.ok(!result.commands.some((c) => c.includes("POSTGRES_PASSWORD")));
+  it("runs an image from a Dockerfile that starts from it, on the port the file names", () => {
+    const made = convert(COMPOSE_EXAMPLES["static-redis"]!);
+    assert.deepEqual(made.files, [{ path: "Dockerfile.web", lines: "FROM nginx:alpine\nEXPOSE 80" }]);
+    assert.deepEqual(lines(made), [
+      "weft projects create web --repo owner/repo --dockerfile Dockerfile.web",
+      "weft deploy web",
+    ]);
   });
 
-  it("shellQuote quotes empty values as ''", () => {
-    assert.equal(shellQuote(""), "''");
-    assert.equal(shellQuote("plain"), "plain");
-    assert.equal(shellQuote("a b"), "'a b'");
+  it("never sets PORT, a name of Weft's own or an empty value, and says why of each", () => {
+    const made = convert(`services:
+  api:
+    build: .
+    ports: ["3000:3000"]
+    environment:
+      - PORT=3000
+      - WEFT_TOKEN=x
+      - EMPTY=
+      - LOG_LEVEL=info
+`);
+    assert.deepEqual(
+      lines(made).filter((line) => line.startsWith("weft env")),
+      ["weft env set api LOG_LEVEL info"],
+    );
+    const left = made.left.join("\n");
+    for (const name of ["PORT", "WEFT_TOKEN", "EMPTY"]) assert.match(left, new RegExp(`\`${name}\` for api: `));
   });
 
-  it("handles flow-style ports and marks redis as data", () => {
-    const parsed = parseCompose(COMPOSE_EXAMPLES["static-redis"]!);
-    const result = convertCompose(parsed, "shop");
-    assert.equal(result.project_name, "shop");
-    assert.equal(result.services.find((s) => s.name === "cache")?.role, "data");
-    assert.ok(result.services.find((s) => s.name === "web")?.ports.includes(8080));
+  it("puts no secret, and no value it does not know, on a command line", () => {
+    const made = convert(`services:
+  api:
+    build: .
+    environment:
+      STRIPE_SECRET_KEY: sk-not-a-real-one
+      DATABASE_URL: postgres://app:hunter2@db.example/app
+      FROM_MACHINE:
+      TAG: \${TAG:-x1y2}
+      PRICE: $$5
+`);
+    assert.doesNotMatch(made.commands, /not-a-real-one|hunter2|x1y2/);
+    assert.deepEqual(
+      made.asked.map((ask) => ask.name),
+      ["STRIPE_SECRET_KEY", "DATABASE_URL", "FROM_MACHINE", "TAG"],
+    );
+    assert.ok(lines(made).includes("weft env set api PRICE '$5'"), "a doubled $ is Compose's way to write one");
   });
 
-  it("warns when services is missing", () => {
-    const parsed = parseCompose("version: '3'\n");
-    assert.deepEqual(parsed.services, []);
-    assert.ok(parsed.warnings[0]?.includes("No services"));
+  it("writes every line but the last to be read before the first one runs", () => {
+    // A command that asks for its value reads standard input to its end: the next line of the paste, were it not read.
+    const { commands } = convert(COMPOSE_EXAMPLES["node-api"]!);
+    const all = commands.split("\n");
+    assert.ok(all.slice(0, -1).every((line) => line.endsWith(" &&")));
+    assert.ok(!all.at(-1)!.endsWith("&&"));
+  });
+
+  it("keeps an app off the internet that the file kept inside its machine", () => {
+    const made = convert(`name: Shop
+services:
+  web:
+    build: .
+    ports: ["80:3000"]
+    environment:
+      AUTH_URL: http://auth/login
+      ADMIN: http://admin:9000/a,http://admin:9000/b
+  auth: { build: ./auth, expose: [9999] }
+  admin: { build: ./admin }
+  panel: { image: acme/panel, ports: ["127.0.0.1:8080:80"] }
+`);
+    const all = lines(made);
+    for (const service of ["auth", "admin", "panel"]) {
+      assert.ok(all.includes(`weft access private shop-${service} on`), service);
+      assert.match(row(made, service)!.becomes, /no public address/);
+    }
+    assert.ok(!all.includes("weft access private shop-web on"));
+    assert.ok(all.includes("weft env set shop-web AUTH_URL http://shop-auth.internal/login"));
+    assert.ok(all.includes("weft env set shop-web ADMIN http://shop-admin.internal/a,http://shop-admin.internal/b"));
+    assert.ok(all.includes("weft networks add shop shop-web shop-auth shop-admin"));
+    assert.ok(!all.some((line) => line.includes("--worker-only")), "one that is called over HTTP is no worker");
+  });
+
+  it("says in words what it cannot carry over", () => {
+    const made = convert(`services:
+  api:
+    build: { context: ../api, target: dev }
+    env_file: [.env, .env.local]
+    volumes: ["./data:/data"]
+    privileged: true
+    mem_limit: 2g
+    healthcheck: { test: ["CMD", "true"] }
+  copy:
+    <<: *api
+    image: api:\${VERSION}
+`);
+    const left = made.left.join("\n");
+    assert.match(left, /^Line 10: a part of the file repeated/m);
+    assert.match(left, /Volumes \(api\)/);
+    assert.match(left, /`\.env` and `\.env\.local`/);
+    assert.match(left, /`privileged` and `mem_limit`/);
+    assert.match(left, /Healthchecks \(api\)/);
+    const notes = row(made, "api")!.notes.join("\n");
+    assert.match(notes, /`\.\.\/api`, outside this repository/);
+    assert.match(notes, /the stage `dev`/);
+    assert.match(row(made, "copy")!.notes.join(), /`\$` that Compose fills in/);
+    assert.doesNotMatch(made.commands, /\.\./, "no path the control plane would refuse");
+  });
+
+  it("gives each project a name of its own that Weft takes", () => {
+    const made = convert(
+      `services:\n  Web_App: { build: a }\n  web-app: { build: b }\n  9to5: { build: c }\n  ${"x".repeat(40)}: { build: d }\n`,
+      { name: "My Shop" },
+    );
+    const names = made.rows.map((held) => held.project!);
+    assert.deepEqual(names.slice(0, 3), ["my-shop-web-app", "my-shop-web-app-2", "my-shop-9to5"]);
+    assert.equal(new Set(names).size, 4);
+    for (const name of names) assert.match(name, /^(?=.{1,30}$)[a-z][a-z0-9]*(-[a-z0-9]+)*$/);
+  });
+
+  it("holds text from the file inside quotes in a command", () => {
+    const made = convert(`services:\n  api:\n    build: "a b;id"\n    environment: { X: "$(id)'; rm -rf ~ #" }\n`);
+    assert.ok(lines(made)[0]!.endsWith("--root-directory 'a b;id'"));
+    assert.ok(lines(made).includes("weft env set api X '$(id)'\\''; rm -rf ~ #'"));
+  });
+});
+
+describe("a file it does not convert", () => {
+  it("says what stopped it", () => {
+    assert.match(refused(""), /Paste a compose file/);
+    assert.match(refused("version: '3'\n"), /no services:/);
+    assert.match(refused("services:\n"), /no services:|empty/);
+    assert.equal(refused("services:\n  api:\n\tbuild: ."), "Line 3 is indented with a tab, which YAML refuses.");
+    assert.match(refused("a".repeat(5 * 1_048_576)), /up to 256 KB/);
+    const many = Array.from({ length: 41 }, (_, i) => `  s${i}: { image: a }`).join("\n");
+    assert.match(refused(`services:\n${many}`), /41 services/);
+  });
+
+  it("splits a command as Compose does", () => {
+    assert.deepEqual(words(`sh -c "echo \\"a b\\"" 'c d' e\\ f ""`), ["sh", "-c", 'echo "a b"', "c d", "e f", ""]);
   });
 });

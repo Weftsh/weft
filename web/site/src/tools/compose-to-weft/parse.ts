@@ -1,247 +1,169 @@
-// Minimal docker-compose.yml subset parser for the converter. Handles the common Compose v2/v3
-// shapes people paste (services, ports, environment, healthcheck, volumes, depends_on). Not a
-// full YAML 1.1 implementation — exotic anchors and merge keys are refused with a clear note.
+// What a compose file says of each service that matters to moving it, in the words Compose reads it by
+// (https://docs.docker.com/reference/compose-file/services/).
 
-export interface ComposeHealthcheck {
-  test?: string;
-  interval?: string;
-  timeout?: string;
-  retries?: number;
+import { tooMuch } from "../common/pasted.ts";
+import { readYaml, YamlError, type Yaml } from "./yaml.ts";
+
+export interface Build {
+  /** The folder it is built from, relative to the compose file. */
+  context: string;
+  /** Its Dockerfile, relative to that folder, when the file names one. */
+  dockerfile?: string | undefined;
+  target?: string | undefined;
+  args: Map<string, string | null>;
 }
 
-export interface ComposeService {
+export interface Service {
   name: string;
-  image?: string;
-  build?: string;
-  command?: string;
-  ports: string[];
-  expose: string[];
-  environment: Record<string, string>;
-  volumes: string[];
-  depends_on: string[];
-  healthcheck?: ComposeHealthcheck;
-  restart?: string;
+  image?: string | undefined;
+  build?: Build | undefined;
+  /** As Compose runs it: a list as it stands, text split into words, never a shell. */
+  command?: string[] | undefined;
+  entrypoint?: string[] | undefined;
+  /** The TCP ports the container listens on, in the file's order. */
+  ports: number[];
+  /** Nothing outside the machine reached it: `expose` alone, or `ports` on 127.0.0.1. */
+  inside: boolean;
+  /** A value the file leaves to the machine it runs on (`KEY:`, `- KEY`) is none. */
+  environment: Map<string, string | null>;
+  envFiles: string[];
+  volumes: boolean;
+  healthcheck: boolean;
+  /** Keys Weft has nothing for, as the file writes them. */
+  rest: string[];
 }
 
 export interface ComposeFile {
-  services: ComposeService[];
-  warnings: string[];
+  /** The file's own `name:`, or none. */
+  name?: string | undefined;
+  services: Service[];
+  /** Lines that repeat another part of the file, whose values are not read. */
+  aliases: number[];
 }
 
-function stripComment(line: string): string {
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]!;
-    if (ch === "'" && !inDouble) inSingle = !inSingle;
-    else if (ch === '"' && !inSingle) inDouble = !inDouble;
-    else if (ch === "#" && !inSingle && !inDouble) return line.slice(0, i).trimEnd();
-  }
-  return line;
-}
+/** A file this page cannot read, and why, in words for the visitor. */
+export class ComposeError extends Error {}
 
-function indentOf(line: string): number {
-  const match = /^( *)/.exec(line);
-  return match ? match[1]!.length : 0;
-}
+/** More than any one machine's compose file, and few enough to draw. */
+export const MOST_SERVICES = 40;
 
-function unquote(value: string): string {
-  const trimmed = value.trim();
-  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
-}
+/** Read here, or true of every project on Weft with nothing to say about it. */
+const KNOWN = new Set(
+  (
+    "image build command entrypoint ports expose environment env_file volumes healthcheck depends_on links networks " +
+    "restart container_name hostname stdin_open tty init pull_policy platform labels logging attach stop_grace_period"
+  ).split(" "),
+);
 
-function parseScalar(raw: string): string {
-  return unquote(raw.trim());
-}
+const isMap = (value: Yaml | undefined): value is Map<string, Yaml> => value instanceof Map;
+const text = (value: Yaml | undefined): string | undefined => (typeof value === "string" ? value : undefined);
+const list = (value: Yaml | undefined): Yaml[] => (Array.isArray(value) ? value : value == null ? [] : [value]);
+const texts = (value: Yaml | undefined): string[] => list(value).filter((item) => typeof item === "string");
 
-function parseFlowList(raw: string): string[] {
-  const inner = raw.trim().replace(/^\[/, "").replace(/\]$/, "");
-  if (!inner.trim()) return [];
-  return inner.split(",").map((part) => parseScalar(part));
-}
-
-type Block = { key: string; indent: number; value: string; children: Block[] };
-
-function parseBlocks(lines: string[]): Block[] {
-  const root: Block[] = [];
-  const stack: { indent: number; children: Block[] }[] = [{ indent: -1, children: root }];
-
-  for (const original of lines) {
-    const line = stripComment(original);
-    if (!line.trim()) continue;
-    const indent = indentOf(line);
-    const trimmed = line.trim();
-    if (trimmed === "---" || trimmed.startsWith("%")) continue;
-
-    while (stack.length > 1 && indent <= stack[stack.length - 1]!.indent) {
-      stack.pop();
-    }
-    const parent = stack[stack.length - 1]!;
-
-    if (trimmed.startsWith("- ")) {
-      const item = trimmed.slice(2);
-      // Mapping list items look like `- KEY: value`. Quoted scalars such as `- "8080:80"`
-      // also contain a colon — keep those as plain list values.
-      const mapping =
-        !item.startsWith('"') && !item.startsWith("'") && !item.startsWith("[") && /^[A-Za-z_][\w.-]*\s*:/.test(item);
-      if (mapping) {
-        const colon = item.indexOf(":");
-        const key = item.slice(0, colon).trim();
-        const value = item.slice(colon + 1).trim();
-        const block: Block = { key: `- ${key}`, indent, value, children: [] };
-        parent.children.push(block);
-        stack.push({ indent, children: block.children });
-      } else {
-        parent.children.push({ key: "-", indent, value: item, children: [] });
-      }
-      continue;
-    }
-
-    const colon = trimmed.indexOf(":");
-    if (colon < 0) {
-      parent.children.push({ key: trimmed, indent, value: "", children: [] });
-      continue;
-    }
-    const key = trimmed.slice(0, colon).trim();
-    const value = trimmed.slice(colon + 1).trim();
-    const block: Block = { key, indent, value, children: [] };
-    parent.children.push(block);
-    stack.push({ indent, children: block.children });
-  }
-  return root;
-}
-
-function findChild(blocks: Block[], key: string): Block | undefined {
-  return blocks.find((b) => b.key === key);
-}
-
-function listValues(block: Block | undefined): string[] {
-  if (!block) return [];
-  if (block.value.startsWith("[")) return parseFlowList(block.value);
-  if (block.value && block.children.length === 0) return [parseScalar(block.value)];
+/** `text` as Compose splits a command: on spaces, quotes and backslashes read as a shell reads them. */
+export function words(line: string): string[] {
   const out: string[] = [];
-  for (const child of block.children) {
-    if (child.key === "-") out.push(parseScalar(child.value));
-    else if (child.key.startsWith("- ")) out.push(parseScalar(child.value || child.key.slice(2)));
+  let word: string | undefined;
+  let quote = "";
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]!;
+    if (quote) {
+      if (ch === quote) quote = "";
+      else word += ch === "\\" && quote === '"' && i + 1 < line.length ? line[(i += 1)]! : ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      word ??= "";
+    } else if (/\s/.test(ch)) {
+      if (word !== undefined) out.push(word);
+      word = undefined;
+    } else word = (word ?? "") + (ch === "\\" && i + 1 < line.length ? line[(i += 1)]! : ch);
   }
+  if (word !== undefined) out.push(word);
   return out;
 }
 
-function envMap(block: Block | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!block) return out;
-  if (block.value.startsWith("[")) {
-    for (const item of parseFlowList(block.value)) {
-      const eq = item.indexOf("=");
-      if (eq > 0) out[item.slice(0, eq)] = item.slice(eq + 1);
-      else out[item] = "";
-    }
-    return out;
-  }
-  for (const child of block.children) {
-    if (child.key === "-") {
-      const item = parseScalar(child.value);
-      const eq = item.indexOf("=");
-      if (eq > 0) out[item.slice(0, eq)] = item.slice(eq + 1);
-      else out[item] = "";
-      continue;
-    }
-    if (child.key.startsWith("- ")) {
-      const key = child.key.slice(2).trim();
-      out[key] = parseScalar(child.value);
-      continue;
-    }
-    out[child.key] = parseScalar(child.value);
-  }
-  return out;
+function command(value: Yaml | undefined): string[] | undefined {
+  const line = text(value);
+  const read = line === undefined ? texts(value) : words(line);
+  return read.length > 0 ? read : undefined;
 }
 
-function parseHealthcheck(block: Block | undefined): ComposeHealthcheck | undefined {
-  if (!block) return undefined;
-  const testBlock = findChild(block.children, "test");
-  let test: string | undefined;
-  if (testBlock) {
-    if (testBlock.value.startsWith("[")) test = parseFlowList(testBlock.value).join(" ");
-    else if (testBlock.value) test = parseScalar(testBlock.value);
-    else test = listValues(testBlock).join(" ");
-  }
-  const interval = findChild(block.children, "interval")?.value;
-  const timeout = findChild(block.children, "timeout")?.value;
-  const retriesRaw = findChild(block.children, "retries")?.value;
-  const retries = retriesRaw ? Number(retriesRaw) : undefined;
+/** `KEY: value` or `- KEY=value`, in the file's order. */
+function variables(value: Yaml | undefined): Map<string, string | null> {
+  if (isMap(value)) return new Map([...value].map(([key, held]) => [key, text(held) ?? null]));
+  return new Map(
+    texts(value).map((item) => {
+      const at = item.indexOf("=");
+      return at < 0 ? [item, null] : [item.slice(0, at), item.slice(at + 1)];
+    }),
+  );
+}
+
+/** The container's side of a port mapping, and whether the machine opened it to itself alone. */
+function port(entry: Yaml): { number: number; loopback: boolean } | undefined {
+  const mapping = text(entry) ?? (isMap(entry) ? text(entry.get("target")) : undefined);
+  if (mapping === undefined) return undefined;
+  const [address = "", protocol = isMap(entry) ? text(entry.get("protocol")) : undefined] = mapping.split("/");
+  if (protocol && protocol !== "tcp") return undefined;
+  const host = isMap(entry) ? (text(entry.get("host_ip")) ?? "") : address;
+  const number = Number(address.slice(address.lastIndexOf(":") + 1).split("-")[0]);
+  if (!Number.isInteger(number) || number < 1 || number > 65_535) return undefined;
+  return { number, loopback: /^(127\.|localhost|\[?::1\]?)/.test(host) };
+}
+
+function build(value: Yaml | undefined): Build | undefined {
+  if (typeof value === "string") return { context: value, args: new Map() };
+  if (!isMap(value)) return undefined;
   return {
-    test,
-    interval: interval ? parseScalar(interval) : undefined,
-    timeout: timeout ? parseScalar(timeout) : undefined,
-    retries: Number.isFinite(retries) ? retries : undefined,
+    context: text(value.get("context")) ?? ".",
+    dockerfile: text(value.get("dockerfile")),
+    target: text(value.get("target")),
+    args: variables(value.get("args")),
   };
 }
 
-function serviceFromBlock(name: string, block: Block): ComposeService {
-  const image = findChild(block.children, "image")?.value;
-  const buildBlock = findChild(block.children, "build");
-  let build: string | undefined;
-  if (buildBlock) {
-    if (buildBlock.value) build = parseScalar(buildBlock.value);
-    else {
-      const context = findChild(buildBlock.children, "context")?.value;
-      build = context ? parseScalar(context) : ".";
-    }
-  }
-  const commandBlock = findChild(block.children, "command");
-  let command: string | undefined;
-  if (commandBlock) {
-    if (commandBlock.value.startsWith("[")) command = parseFlowList(commandBlock.value).join(" ");
-    else if (commandBlock.value) command = parseScalar(commandBlock.value);
-    else command = listValues(commandBlock).join(" ");
-  }
-  const depends = findChild(block.children, "depends_on");
-  let depends_on: string[] = [];
-  if (depends) {
-    if (depends.value.startsWith("[")) depends_on = parseFlowList(depends.value);
-    else if (depends.children.some((c) => c.key === "-" || c.key.startsWith("- "))) {
-      depends_on = listValues(depends);
-    } else {
-      depends_on = depends.children.map((c) => c.key);
-    }
-  }
+function service(name: string, block: Map<string, Yaml>): Service {
+  const ports = list(block.get("ports")).flatMap((entry) => port(entry) ?? []);
+  const exposed = list(block.get("expose")).flatMap((entry) => port(entry) ?? []);
+  const numbers = [...new Set([...ports, ...exposed].map((held) => held.number))];
   return {
     name,
-    image: image ? parseScalar(image) : undefined,
-    build,
-    command,
-    ports: listValues(findChild(block.children, "ports")),
-    expose: listValues(findChild(block.children, "expose")),
-    environment: envMap(findChild(block.children, "environment")),
-    volumes: listValues(findChild(block.children, "volumes")),
-    depends_on,
-    healthcheck: parseHealthcheck(findChild(block.children, "healthcheck")),
-    restart: findChild(block.children, "restart")?.value
-      ? parseScalar(findChild(block.children, "restart")!.value)
-      : undefined,
+    image: text(block.get("image")),
+    build: build(block.get("build")),
+    command: command(block.get("command")),
+    entrypoint: command(block.get("entrypoint")),
+    ports: numbers,
+    inside: numbers.length > 0 && ports.every((held) => held.loopback),
+    environment: variables(block.get("environment")),
+    envFiles: list(block.get("env_file")).flatMap((file) => text(isMap(file) ? file.get("path") : file) ?? []),
+    volumes: list(block.get("volumes")).length > 0,
+    healthcheck: isMap(block.get("healthcheck")),
+    rest: [...block.keys()].filter((key) => !KNOWN.has(key) && !key.startsWith("x-")).slice(0, 20),
   };
 }
 
-/** Parse a docker-compose.yml string into services and warnings. */
-export function parseCompose(text: string): ComposeFile {
-  const warnings: string[] = [];
-  if (/^\s*&\w+/m.test(text) || /\*\w+/.test(text) || /<<\s*:/.test(text)) {
-    warnings.push("YAML anchors, aliases or merge keys were ignored — paste an expanded compose file.");
+/** Reads a compose file, or throws a [`ComposeError`] that says what stopped it. */
+export function parseCompose(source: string): ComposeFile {
+  const refused = tooMuch(source, "compose files");
+  if (refused) throw new ComposeError(refused);
+  if (!source.trim()) throw new ComposeError("Paste a compose file, or pick an example.");
+  let read;
+  try {
+    read = readYaml(source);
+  } catch (error) {
+    if (error instanceof YamlError) throw new ComposeError(`Line ${error.line} ${error.message}.`);
+    throw error;
   }
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const blocks = parseBlocks(lines);
-  const servicesBlock = findChild(blocks, "services");
-  if (!servicesBlock) {
-    return { services: [], warnings: ["No services: block found."] };
+  const services = isMap(read.value) ? read.value.get("services") : undefined;
+  if (!isMap(services)) throw new ComposeError("There is no services: in this file, and that is what Weft would run.");
+  const named = [...services].flatMap(([name, block]) => (isMap(block) ? [service(name, block)] : []));
+  if (named.length === 0) throw new ComposeError("services: is empty.");
+  if (named.length > MOST_SERVICES) {
+    throw new ComposeError(`This file has ${named.length} services. This page reads ${MOST_SERVICES} at most.`);
   }
-  const services: ComposeService[] = [];
-  for (const child of servicesBlock.children) {
-    if (child.key === "-" || child.key.startsWith("- ")) continue;
-    services.push(serviceFromBlock(child.key, child));
-  }
-  if (services.length === 0) warnings.push("services: was empty.");
-  return { services, warnings };
+  return {
+    name: isMap(read.value) ? text(read.value.get("name")) : undefined,
+    services: named,
+    aliases: [...new Set(read.aliases)],
+  };
 }
