@@ -4,7 +4,7 @@
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::Next;
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use weft_application::{AccountError, AppKeys, Holder, SessionCaller};
 use weft_contracts::ErrorCode;
 use weft_domain::{Caller, TeamId};
@@ -110,7 +110,7 @@ pub(super) async fn hold_sessions_to_own_pages<S: Stores>(
         return Failure::new(ErrorCode::Forbidden, why).into_response();
     }
     let body = format!("<p>Nothing was done: {why}, at {}.</p>", escape(&state.public_url));
-    (StatusCode::FORBIDDEN, Html(page("Not from this control plane", &body))).into_response()
+    (StatusCode::FORBIDDEN, page("Not from this control plane", &body)).into_response()
 }
 
 /// A browser's session: a member, for their first team.

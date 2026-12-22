@@ -6,6 +6,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
+use tower::ServiceExt;
 use weft_adapter_fakes::{FakeGitHub, ManualClock};
 use weft_domain::{GitHubAccount, GitHubLogin, TeamId};
 use weft_ports::ActivityStore;
@@ -50,6 +51,19 @@ async fn alice_asked_bob() -> (AppState<InMemory>, Arc<FakeGitHub>, String) {
     (state, github, alice)
 }
 
+/// What the page's form is answered: its status, and where the page that answers goes on to by itself.
+async fn says(state: &AppState<InMemory>, cookie: &str, fields: &str) -> (StatusCode, Option<String>) {
+    let request = form("/v1/auth/join", cookie, HERE, fields);
+    let answer = crate::http::router(state.clone()).oneshot(request).await.unwrap();
+    assert_eq!(
+        answer.headers().get(header::LOCATION),
+        None,
+        "a form's redirects are held to its page's policy"
+    );
+    let refresh = answer.headers().get(header::REFRESH).map(|to| to.to_str().unwrap().to_owned());
+    (answer.status(), refresh)
+}
+
 /// The team `cookie`'s browser acts for, as `auth.whoami` says it.
 async fn team_of(state: &AppState<InMemory>, cookie: &str) -> Option<String> {
     let (_, me) = api(state, cookie, "/v1/me").await;
@@ -73,9 +87,8 @@ async fn someone_asked_onto_a_team_acts_for_none_until_they_press_its_button() {
     for said in ["<strong>alice</strong> asked you", "Join alice's team", "Start a team of my own"] {
         assert!(page.contains(said), "{said}: {page}");
     }
-    let yes = form("/v1/auth/join", &browser, HERE, "team=team_gh_alice&next=%2Fservers");
-    let (status, location, _, _) = send(&state, yes).await;
-    assert_eq!((status, location.as_deref()), (StatusCode::SEE_OTHER, Some("/servers")));
+    let (status, on_to) = says(&state, &browser, "team=team_gh_alice&next=%2Fservers").await;
+    assert_eq!((status, on_to.as_deref()), (StatusCode::OK, Some("0; url=/servers")));
     assert_eq!(team_of(&state, &browser).await.as_deref(), Some("team_gh_alice"));
     let activity = state.activity.recent(&hers(), 5).await.unwrap();
     assert_eq!((activity[0].by.as_str(), activity[0].what.as_str()), ("bob", "joined the team"));
@@ -90,13 +103,16 @@ async fn someone_asked_starts_a_team_of_their_own_and_joins_the_other_later() {
     let clock = Arc::new(ManualClock::at(1_000_000));
     state.clock = clock.clone();
     let (browser, _) = signs_in(&state, &github, BOB).await;
-    let (status, _, _, _) = send(&state, form("/v1/auth/join", &browser, HERE, "own=yes")).await;
-    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(says(&state, &browser, "own=yes").await, (StatusCode::OK, Some("0; url=/".to_owned())));
     assert_eq!(team_of(&state, &browser).await.as_deref(), Some("team_gh_bob"));
     let own = TeamId::parse("team_gh_bob").unwrap();
     let told = state.activity.recent(&own, 5).await.unwrap().len();
-    let (status, _, _, _) = send(&state, form("/v1/auth/join", &browser, HERE, "own=yes")).await;
-    assert_eq!(status, StatusCode::SEE_OTHER, "a second click goes on as the first did");
+    let again = says(&state, &browser, "own=yes").await;
+    assert_eq!(
+        again,
+        (StatusCode::OK, Some("0; url=/".to_owned())),
+        "a second click goes on as the first did"
+    );
     assert_eq!(state.activity.recent(&own, 5).await.unwrap().len(), told, "and nobody joined again");
     let (_, landed) = signs_in(&state, &github, BOB).await;
     assert_eq!(landed, "/", "on a team, they are not asked again as they sign in");
@@ -123,6 +139,15 @@ async fn nobody_joins_a_team_that_did_not_ask_them_nor_by_another_sites_form() {
     let (status, again) = adds(&state, &alice, "bob").await;
     assert_eq!((status, &again["added"]), (StatusCode::OK, &json!(false)));
     assert!(again["join_at"].is_string(), "not a member already: {again}");
+}
+
+/// Its server hears of its team's new member first, so they are not met by a refusal there.
+#[tokio::test]
+async fn someone_who_joins_on_the_way_to_a_preview_goes_on_to_it_a_moment_later() {
+    let (state, github, _) = alice_asked_bob().await;
+    let (browser, _) = signs_in(&state, &github, BOB).await;
+    let on_to = says(&state, &browser, "team=team_gh_alice&next=%2Fv1%2Fauth%2Fpreview%3Fhost%3Dx").await;
+    assert_eq!(on_to, (StatusCode::OK, Some("2; url=/v1/auth/preview?host=x".to_owned())));
 }
 
 /// What sends someone to sign in with somewhere to go brings them back there once they have said.

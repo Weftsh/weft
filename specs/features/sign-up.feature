@@ -53,6 +53,20 @@ Feature: Signing up with GitHub
     And `weft members list` with their saved token does not say "not on the team yet"
     And octocat is on 1 team
 
+  Scenario: Someone asked onto a team says yes on the way to its preview, and is in it
+    Given the repository acme/shop builds with "mkdir -p dist && echo '<h1>The login preview</h1>' > dist/index.html" into "dist"
+    And a server is connected
+    And I ran `weft deploy shop --branch feature/login`
+    And the server took its next job
+    And I ran `weft members add monalisa`
+    And monalisa ran `weft login` and signed in with GitHub in the browser
+    And `weft members add octocat` with their saved token succeeds
+    When octocat opens "feature-login--shop.preview.test/" and signs in with GitHub
+    Then octocat is on 1 team
+    When the server refreshes its routes
+    And octocat opens "feature-login--shop.preview.test/" again
+    Then the browser shows "<h1>The login preview</h1>"
+
   Scenario: Whoever starts a team and is removed from it by a member does not get it back
     Given monalisa ran `weft login` and signed in with GitHub in the browser
     And `weft members add octocat` with their saved token succeeds

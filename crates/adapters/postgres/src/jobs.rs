@@ -23,8 +23,6 @@ macro_rules! columns {
     };
 }
 
-#[path = "jobs_run.rs"]
-mod run;
 #[path = "jobs_told.rs"]
 mod told;
 

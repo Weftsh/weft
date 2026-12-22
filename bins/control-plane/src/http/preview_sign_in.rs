@@ -101,7 +101,7 @@ fn over_plain_http(ask: &Ask) -> Response {
          router, and nobody is asked this again.</p>",
         escape(&there)
     );
-    (StatusCode::BAD_REQUEST, Html(page("Not over plain HTTP", &body))).into_response()
+    (StatusCode::BAD_REQUEST, page("Not over plain HTTP", &body)).into_response()
 }
 
 /// The project `host` belongs to, whichever team's it is, and which deployment: a preview on the previews domain, or production

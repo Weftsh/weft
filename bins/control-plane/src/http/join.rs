@@ -5,9 +5,10 @@
 use axum::Router;
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use weft_application::{AccountError, JOIN_PATH};
+use weft_contracts::SIGN_IN_PATH;
 use weft_domain::{GitHubUser, Invitation, LocalPath, Member, Membership, TeamId};
 
 use super::cli_login::session;
@@ -32,7 +33,20 @@ fn said(status: StatusCode, title: &str, message: &str, next: &LocalPath) -> Res
         escape(message),
         escape(next.as_str())
     );
-    (status, Html(page(title, &body))).into_response()
+    (status, page(title, &body)).into_response()
+}
+
+/// Seconds the page that goes on to a preview waits: its server hears of its team's new member first.
+const HEARD: u8 = 2;
+
+/// On to `next` from the page's form, by a page that goes there itself. Browsers hold a form's redirects to its page's
+/// `form-action` all the way, and `next` may end at a preview's own host or at GitHub: a redirect there leaves the
+/// person where they were, told nothing.
+fn go_on(next: &LocalPath) -> Response {
+    let wait = if next.as_str().starts_with(SIGN_IN_PATH) { HEARD } else { 0 };
+    let refresh = format!("{wait}; url={}", next.as_str());
+    let body = format!("<p>Taking you on. <a href=\"{}\">Go there now</a></p>", escape(next.as_str()));
+    ([(header::REFRESH, refresh)], page("You are on the team", &body)).into_response()
 }
 
 /// The page, coming back to `next` once it is answered.
@@ -108,7 +122,7 @@ async fn ask<S: Stores>(
         return see_other(&format!("/v1/auth/github?next={}", query_value(&before(next.as_str()))));
     };
     match offers(&state, &signed_in.user, &next).await {
-        Ok(Some(body)) => Html(page("You are asked onto a team", &body)).into_response(),
+        Ok(Some(body)) => page("You are asked onto a team", &body).into_response(),
         Ok(None) => see_other(next.as_str()),
         Err(error) => unavailable(&error, &next),
     }
@@ -150,7 +164,7 @@ async fn offers<S: Stores>(
 }
 
 /// `POST /v1/auth/join`: the person's answer, from this control plane's own page (`auth::hold_sessions_to_own_pages`):
-/// on the team that asked, or on one of their own, and on to where they were going.
+/// on the team that asked, or on one of their own, and on to where they were going (`go_on`).
 async fn answer<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap, body: String) -> Response {
     let next = next_of(&body);
     let Some(signed_in) = session(&state, &headers).await else {
@@ -161,7 +175,7 @@ async fn answer<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap,
     let own = team.is_none() && form_field(&body, "own").is_some();
     // Asked for once more, by a second click or by hand, it is no news to the team they are on.
     if own && state.accounts().memberships(&user.account()).await.is_ok_and(|on| !on.is_empty()) {
-        return see_other(next.as_str());
+        return go_on(&next);
     }
     let on = match team {
         Some(team) => state.accounts().join(&user.account(), &team).await,
@@ -171,7 +185,7 @@ async fn answer<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap,
     match on {
         Ok(Some(on)) => {
             joined(&state, &on).await;
-            see_other(next.as_str())
+            go_on(&next)
         }
         Ok(None) => {
             let why = "That invitation is no longer open: ask whoever sent it to add you again.";

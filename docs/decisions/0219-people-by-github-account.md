@@ -30,15 +30,17 @@ compared with nothing. Who is a member, then, and what is a login for?
   both removed. `specs/tla/LastMember.tla` holds it, and the store's contract.)
 - **Open to sign-up, being added is being asked.** Someone acts for the first team they are on, and there anyone may
   start a team, so which it is has to be theirs to say. A member who adds a login asks it (`invitations`, a table of
-  its own, so that nothing which reads who is on a team takes them for a member), and its account is on the team once it
-  has said yes on a page of the control plane's (`/v1/auth/join`), which names who asked and who is on the team. Someone
-  on no team is
-  brought to that page as they sign in, `weft login` and an MCP client's consent page included, and acts for no team
-  until they have joined the one that asked or started one of their own. Someone on a team already goes on acting for it,
-  and joins the other to open its previews. The answer to `members.add` says where to send them (`join_at`), as Weft
-  tells them nowhere else; `members.list` lists them with who asked (`invited_by`), and `members.remove` takes it back.
-  The operator's token still adds a member outright, and so does everyone where sign-up is closed: whoever is let in
-  there was let in by a member.
+  its own, so that nothing which reads who is on a team takes them for a member), and its account is on the team once
+  it has said yes on a page of the control plane's (`/v1/auth/join`), which names who asked and who is on the team.
+  The page that answers goes on by itself (`Refresh`) to where they were going, a moment later where that is a
+  preview, whose server hears of them first: a redirect would be the form's own, which browsers hold to the page's
+  `form-action` (decision 0120), and a preview is on another host. Someone on no team is brought to that page as they
+  sign in, `weft login` and an MCP client's consent page included, and acts for no team until they have joined the one
+  that asked or started one of their own. Someone on a team already goes on acting for it, and joins the other to open
+  its previews. The answer to `members.add` says where to send them (`join_at`), as Weft tells them nowhere else;
+  `members.list` lists them with who asked (`invited_by`), and `members.remove` takes it back. The operator's token
+  still adds a member outright, and so does everyone where sign-up is closed: whoever is let in there was let in by a
+  member.
 - **Previews go by the number too.** A grant carries it (`github_id`), and a server's routing table says each member's
   (`member_ids`), beside the logins it had. A router compares numbers where both have one, and logins only where one of
   them does not: a member nobody has signed in as yet, a grant signed before the upgrade, a control plane a release behind.
