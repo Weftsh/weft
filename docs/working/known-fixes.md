@@ -559,3 +559,13 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - `openat2` with `RESOLVE_IN_ROOT` or `RESOLVE_BENEATH` failed once in a coverage run with "Resource temporarily
   unavailable" on a link that climbs with `..`: the kernel answers `EAGAIN` when anything on the whole machine is renamed or
   mounted while it follows one, and means it: ask again (`crates/folders/src/rooted.rs`, whose test renames beside it).
+- `https.feature`'s "answers over HTTPS" then failed on CI with the same words after no bytes at all (run 51062250512):
+  cucumber polls every scenario on one thread, and the step's own TLS client ran on it, so another scenario's step that
+  kept that thread busy held up its handshake past the ten seconds the router gives one. A client a features step runs
+  is spawned (`tokio::spawn`), away from that thread (`ask` in `crates/features/src/steps/https.rs`).
+- A scenario's second server could not start: "srv_2's router cannot listen at 127.0.0.2: Address already in use" (`main`,
+  run 51100211406). The pool's port was free at the first address and taken at the second. A pool holds its port at every
+  address from its first server on (`places` in `crates/features/src/steps/pool.rs`).
+- A scenario's step that stands in for a timer waited out the servers' held claims (20 s) and met its time limit on GitHub's
+  runner: it changed what they wait for and told nobody. Such a step announces what it did, as the timer does
+  (`state.changes.announce`). Told at once, `moves.feature` then failed every time, on a fault the wait had hidden.
