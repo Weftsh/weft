@@ -39,7 +39,7 @@ pub(crate) struct Client {
 }
 
 /// What a job's report says besides its outcome.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Ending {
     pub(crate) warnings: Vec<String>,
     /// The commit a build built.
