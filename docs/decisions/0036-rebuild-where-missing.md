@@ -26,6 +26,45 @@ the same gap: the target has no build. How does a server get a build it lacks, a
 - **A rebuild changes nothing about the deployment.** Its report, whatever it says, and its lease running
   out, leave the revision and production as they were. The job is keyed by revision, server and folder, so
   asking again from the same folder is the same job, and a folder lost again is answered again.
+- **Until it is built, what was served is served** (Changed 22 December 2026). Production rolled back to a revision
+  whose build this server had removed answered 503 from the moment the server read its routing table until the build was
+  made again. The table the agent writes for its router and its apps now names, for such an app, the revision it named
+  before, as long as that one's build is here (`bins/agent/src/unbuilt.rs`): the processes, the crons and the files are
+  its own until the job that builds the other has ended, and a line in the project's log says so. So such a rollback
+  takes effect once that build is there, and never while it cannot be made (a commit that is gone, a build that fails
+  each round, decision 0039; a folder's deploy, which has no commit): visitors keep what was rolled back from.
+  Everything else in the table is as the control plane says at once: who may open the app, its firewall, its revoked
+  links, and every app that is routed no more. What is said to the control plane (the builds it lacks, how far a move
+  has got) goes by the table as it was sent. A production's spread whose next revision another of its servers runs sends
+  its visitors there, as before (decision 0178), except while a job holds its own build up.
+
+Changed 21 December 2026: a deployment runs as what it was made as and, while production serves it, as production
+(`Revision::runs_as`), so a promoted preview is built again wherever production is placed, moves to, spreads to or
+fails over to, with the variables it was made with (decision 0065). It was judged by what it was made as alone, and
+production's server was refused the build for ever: production answered 503 until someone rolled back. And promoting a
+preview in a project that never built production places production: with the previews, whose server has the build, if it
+fits there, else where a production deploy would go. `specs/tla/Promotion.tla` models both.
+
+One case waits for the server's own release: production moving off a server that its previews, which run the same
+revision, stay on. An agent up to 0.1.11 takes both for one app, and would hold production's visitors for a stop that never
+comes. While such a server (or a router on it of such a release) is the one left, the target is not given the build, so
+production goes on answering where it is and the move is called off at its deadline. A later release parts the two
+(decision 0071), and the move goes on.
+
+Changed 22 December 2026: a preview deployed from a folder has no commit, so no server is asked to build it again, with
+a bucket or without one. Promoted where production is placed nowhere, it takes production to the previews' server, which
+has its build, whatever that server is labelled for and however full it is; it could be placed where a production deploy
+would go, which answered 503 until a rollback. Where production is placed on another server already, a promote moves no
+app, and that server goes on serving the deployment it served before, for good: the guide says to deploy the folder to
+production.
+
+Changed 21 December 2026: a rebuild does not run the deployment's release command. It ran where the deployment was first
+built, and a deployment is built again only once that succeeded. It ran again on every server that lacked the build, for
+a move, a failover or a rollback: an older deployment's migrations ran against what a newer one had left, and one that
+refuses to run twice kept the app from starting on the server it moved to. A deploy a build server built ahead
+(decision 0094) whose build the app's server then cannot take from the bucket is built there without it too. What a
+release command writes into its build folder is therefore on the server that first built it alone, as it is with
+spreads (decision 0178).
 
 ## Why
 
@@ -44,3 +83,8 @@ the same gap: the target has no build. How does a server get a build it lacks, a
   move too, and that needs managed DNS or routing between servers (PRD, "Self-hosted entry points").
 - Revisions deployed before commits were kept have none: such a revision is not rebuilt, and deploying it
   again fixes that.
+
+## Changed 21 December 2026: only a sealed build is restored
+
+A server takes a build from the bucket only where the control plane sealed it (decision 0227), and builds the
+revision again from its commit otherwise, saying so in its log.

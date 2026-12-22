@@ -4,5 +4,6 @@ source: crates/features/src/snapshots.rs
 GET /v1/me
 200
 {
-  "operator": true
+  "operator": true,
+  "team": "team_default"
 }

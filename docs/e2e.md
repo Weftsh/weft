@@ -3036,7 +3036,8 @@ $W projects create site2 --repo acme/site
 $W projects update site2 --build-command "echo built by the project command" --output-directory nowhere
 $W deploy site2 && ready site2 && r site2.weft.localhost /about && $W deployments logs site2 <id>
 cd <a clone of acme/plain> && $W dev plain               # refused
-$W projects update plain --dev-command 'python3 -m http.server $PORT' && $W dev plain   # then curl it
+$W projects update plain --dev-command 'python3 -m http.server $PORT' && $W dev plain   # refused until --accept-command
+$W dev plain --accept-command   # then curl it (decision 0033, changed 21 December 2026)
 ```
 
 `projects update plain` showed `install (the repository's or its framework's)`, `build mkdir -p out && ...`, `output

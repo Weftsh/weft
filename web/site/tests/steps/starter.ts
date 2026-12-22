@@ -1,24 +1,25 @@
-// /starter promises (specs/features/site/pages.feature): apps, packages, clone link, no sideways scroll.
+// /starter promises (specs/features/site/pages.feature): apps, packages, the commands, the clone link, no sideways scroll.
 
 import { assertNoHorizontalOverflow, GUARDRAIL_VIEWPORTS } from "@weft/guardrails";
 import { expect } from "@playwright/test";
 
-import { STARTER, STARTER_REPO } from "../../src/content";
+import { STARTER, STARTER_PUBLIC, STARTER_REPO } from "../../src/content";
 import { DESKTOP, PHONE, Then } from "./common";
 
 Then("the page names the three starter apps and seven packages", async ({ page }) => {
   for (const app of STARTER.apps) {
     await expect(page.getByText(app.path, { exact: true })).toBeVisible();
   }
-  await expect(page.getByText(/nginx Dockerfile listens on ports 80 and 8080/i)).toBeVisible();
-  for (const name of STARTER.packages) {
-    await expect(page.getByText(`packages/${name}`, { exact: true })).toBeVisible();
+  const packages = page.locator("dl.gates dd").first();
+  for (const name of ["domain", "config", "db", "billing", "webhooks", "queue", "ui"]) {
+    await expect(packages).toContainText(new RegExp(`\\b${name}\\b`));
   }
-  const quick = page.locator("pre.quick");
-  await expect(quick).toContainText("weft login");
-  await expect(quick).toContainText("weft projects create");
-  await expect(quick).toContainText("weft deploy");
-  await expect(quick).not.toContainText("weft up");
+  const commands = page.locator("figure.annotated");
+  await expect(commands).toContainText("weft login");
+  await expect(commands).toContainText("weft projects create");
+  await expect(commands).toContainText("--worker-only on");
+  await expect(commands).toContainText("weft deploy");
+  await expect(commands).not.toContainText("weft up");
   const deployCi = page.locator("p.deploy-ci");
   await expect(deployCi.locator("code", { hasText: "deploy-weft.yml" })).toBeVisible();
   await expect(deployCi.locator("code", { hasText: "WEFT_TOKEN" })).toBeVisible();
@@ -26,9 +27,15 @@ Then("the page names the three starter apps and seven packages", async ({ page }
   expect(await deployCi.innerText()).not.toMatch(/`/);
 });
 
-Then("it links to the MIT starter repository on GitHub", async ({ page }) => {
-  const clones = page.locator(`a[href="${STARTER_REPO}"]`);
-  expect(await clones.count()).toBeGreaterThan(0);
+// The page told visitors to clone a repository GitHub answered 404 for: it was private.
+Then("it links to the starter's repository only once anyone can open it", async ({ page }) => {
+  const clones = page.locator(`a[href^="${STARTER_REPO}"]`);
+  if (STARTER_PUBLIC) {
+    expect(await clones.count()).toBeGreaterThan(0);
+  } else {
+    await expect(clones).toHaveCount(0);
+    await expect(page.locator("main")).toContainText("repository is not public yet");
+  }
   await expect(page.getByText(/MIT-licensed/i).first()).toBeVisible();
   await expect(page.locator("body")).not.toContainText(/open[\s\u00a0-]+source/i);
 });

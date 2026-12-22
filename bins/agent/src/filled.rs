@@ -3,7 +3,7 @@
 //! starts it again (`specs/tla/DiskFloor.tla`). A deploy starts its new revision; once the stopped one is no longer
 //! routed here, it is forgotten.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::PoisonError;
 
 use weft_contracts::Upstreams;
@@ -17,16 +17,18 @@ impl Apps {
     pub(crate) fn stop_for_disk(&self, app: &str, refusal: &str) -> Result<(), String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
         let (project, revision) = app.split_once('/').ok_or_else(|| format!("`{app}` is not an app"))?;
+        // Not told what runs, it stops nothing: an app recorded stopped that ran on would go on filling the disk.
+        let processes = self.runtime.processes().map_err(|e| e.to_string())?;
         self.filled.change(|apps| {
             apps.insert(app.to_owned());
         })?;
-        for (id, _) in self.runtime.processes() {
+        for (id, _) in processes {
             if split_id(&id).is_some_and(|(p, r, _)| p == project && r == revision) {
                 self.stop(&id);
             }
         }
         let said = format!(
-            "stopped this app: it was writing to its folder while {refusal}. Its files are kept; deploy again to start it"
+            "stopped this app: it was writing files or output while {refusal}. Its files are kept; deploy again to start it"
         );
         self.note(project, revision, "disk", said);
         self.write_upstreams().map(|_| ())
@@ -42,16 +44,28 @@ impl Apps {
         self.filled.list().into_iter().collect()
     }
 
-    /// The apps with a process running now, by `<project>/<revision>`.
-    pub(crate) fn running_apps(&self) -> BTreeSet<String> {
-        self.runtime
-            .processes()
-            .into_iter()
-            .filter(|(_, status)| *status == ProcessStatus::Running)
-            .filter_map(|(id, _)| {
-                split_id(&id).map(|(project, revision, _)| Upstreams::key(project, revision))
-            })
-            .collect()
+    /// The apps with a process running now, by `<project>/<revision>`; `None` when the runtime cannot tell.
+    pub(crate) fn running_apps(&self) -> Option<BTreeSet<String>> {
+        let running = self.listed()?.into_iter().filter(|(_, status)| *status == ProcessStatus::Running);
+        let app = |id: &str| split_id(id).map(|(project, revision, _)| Upstreams::key(project, revision));
+        Some(running.filter_map(|(id, _)| app(&id)).collect())
+    }
+
+    /// `running_apps`, each with what the output of each of its processes takes of the disk, in bytes: it is written for
+    /// the app, outside its folder, and is let go of as it is sent (`weft_os::output`).
+    pub(crate) fn running_outputs(&self) -> Option<BTreeMap<String, Vec<u64>>> {
+        let listed = self.listed()?;
+        let app = |id: &str| split_id(id).map(|(project, revision, _)| Upstreams::key(project, revision));
+        let running = listed.iter().filter(|(_, status)| *status == ProcessStatus::Running);
+        let mut outputs: BTreeMap<_, _> =
+            running.filter_map(|(id, _)| Some((app(id)?, Vec::new()))).collect();
+        for (id, _) in &listed {
+            let of_app = app(id).and_then(|app| outputs.get_mut(&app));
+            if let (Some(of_app), Some(bytes)) = (of_app, self.runtime.output_bytes(id)) {
+                of_app.push(bytes);
+            }
+        }
+        Some(outputs)
     }
 }
 

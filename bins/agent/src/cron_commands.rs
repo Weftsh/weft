@@ -66,7 +66,7 @@ impl OneOff {
             Some(refusal) => Err(refusal),
             None => self.run_in_copy(project, revision, command, &env, &copy, &log),
         };
-        let _ = crate::tree::remove(&copy);
+        let _ = weft_folders::remove(&copy);
         let said = ended(command, ran, started.elapsed(), self.timeout);
         if let Err(error) = append(&log, &redact(&said, secrets(&env))) {
             eprintln!("cannot say how the cron `{command}` of {project} ended: {error}");

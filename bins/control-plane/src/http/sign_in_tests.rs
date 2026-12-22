@@ -11,11 +11,12 @@ use weft_adapter_fakes::{
     MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
 
+use super::reused_login_tests::{form, signing_in, signs_in_from};
 use crate::config::Config;
 use crate::http::router;
 use crate::state::{AppState, InMemory};
 
-fn state() -> AppState<InMemory> {
+pub(super) fn state() -> AppState<InMemory> {
     let config = Config {
         listen: "127.0.0.1:0".parse().unwrap(),
         platform_domain: "weft.test".to_owned(),
@@ -46,12 +47,14 @@ fn state() -> AppState<InMemory> {
         abuse: Default::default(),
         github_urls: crate::config::GitHubUrls::github_com(),
     };
+    let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
+    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env);
     let stores = (
-        MemoryProjects::default(),
+        projects,
         MemoryDeployments::default(),
         MemoryJobs::default(),
         MemoryServers::default(),
-        MemoryEnv::default(),
+        env,
         MemoryLogs::default(),
         MemoryDomains::default(),
         MemoryBypass::default(),
@@ -71,7 +74,7 @@ fn state() -> AppState<InMemory> {
         weft_adapter_fakes::MemoryUploads::default(),
         weft_adapter_fakes::MemoryAppStates::default(),
         weft_adapter_fakes::MemoryNetworks::default(),
-        weft_adapter_fakes::MemoryMarketplace::default(),
+        marketplace,
         weft_adapter_fakes::MemoryShareLinks::default(),
         weft_adapter_fakes::MemoryAppKeys::default(),
         weft_adapter_fakes::MemoryReferrals::default(),
@@ -81,7 +84,7 @@ fn state() -> AppState<InMemory> {
     AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)
 }
 
-async fn send(
+pub(super) async fn send(
     state: &AppState<InMemory>,
     request: Request<Body>,
 ) -> (StatusCode, Option<String>, Vec<String>, String) {
@@ -98,7 +101,7 @@ async fn send(
     (status, location, cookies, body)
 }
 
-fn get(path: &str) -> Request<Body> {
+pub(super) fn get(path: &str) -> Request<Body> {
     Request::builder().uri(path).body(Body::empty()).unwrap()
 }
 
@@ -130,10 +133,29 @@ async fn hands_no_token_for_a_session_cookie_it_never_issued() {
         .method("POST")
         .uri("/v1/auth/cli")
         .header(header::COOKIE, "__Host-weft_session=wbt_test_token_000099")
+        .header(header::ORIGIN, "https://cp.weft.test")
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from("port=50123&state=abcdef0123456789abcd"))
         .unwrap();
     assert_eq!(send(&state, request).await.0, StatusCode::UNAUTHORIZED);
+}
+
+/// An app on a host beside the control plane's is no other site to a browser, so the session cookie goes with a form
+/// it sends: what it is after is a token of the person's own, sent to a port it listens on.
+#[tokio::test]
+async fn hands_no_token_to_a_form_an_app_on_the_same_site_sends() {
+    let github = Arc::new(FakeGitHub::default());
+    let state = state().with_github(Arc::clone(&github));
+    state.accounts().add_member(&weft_domain::TeamId::first(), "octocat").await.unwrap();
+    let jar = format!("__Host-weft_session={}", sign_in_again(&state, &github, None).await);
+    let asks = "port=50123&state=abcdef0123456789abcd";
+    let forged = form("/v1/auth/cli", &jar, "https://shop.weft.test", asks);
+    let (status, location, _, _) = send(&state, forged).await;
+    assert_eq!((status, location), (StatusCode::FORBIDDEN, None));
+    let own = form("/v1/auth/cli", &jar, "https://cp.weft.test", asks);
+    let (status, location, _, _) = send(&state, own).await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "the page's own button");
+    assert!(location.unwrap().starts_with("http://127.0.0.1:50123/callback?"));
 }
 
 #[tokio::test]
@@ -194,7 +216,8 @@ async fn signs_in_only_to_this_teams_own_hosts() {
 async fn keeps_where_someone_came_from_through_sign_in() {
     let github = Arc::new(FakeGitHub::default());
     let analytics = weft_adapter_fakes::RecordingAnalytics::default();
-    let state = state().with_github(Arc::clone(&github)).with_analytics(analytics.clone());
+    let mut state = state().with_github(Arc::clone(&github)).with_analytics(analytics.clone());
+    state.open_sign_up = true;
     let start = "/v1/auth/github?utm_source=x&utm_campaign=launch&ref=https%3A%2F%2Fnews.example&visitor=anon-1&evil=1";
     let (_, location, cookies, _) = send(&state, get(start)).await;
     let nonce = location.unwrap().split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
@@ -214,6 +237,24 @@ async fn keeps_where_someone_came_from_through_sign_in() {
     let identify = events.iter().find(|e| e.event == "$identify").expect("$identify");
     assert_eq!(identify.properties["$anon_distinct_id"], "anon-1");
     assert_eq!(identify.distinct_id, signed.distinct_id);
+}
+
+/// The attack: a new account signs in by its own referral code where a team needs an older one. It is on no team, so it
+/// is not the operator's first team that was referred, whose next invoice would then pay the referrer.
+#[tokio::test]
+async fn a_sign_in_that_gets_no_team_is_nobodys() {
+    let (mut state, github) = signing_in(true);
+    state.abuse.min_account_days = Some(30);
+    let analytics = weft_adapter_fakes::RecordingAnalytics::default();
+    let state = state.with_analytics(analytics.clone());
+    let mallory = weft_domain::GitHubLogin::parse("mallory").unwrap();
+    let code = state.referrals().ensure_code(&mallory).await.unwrap().code;
+    signs_in_from(&state, &github, (66, "mallory-too"), &format!("/v1/auth/github?ref={code}")).await;
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(state.referrals().show(&mallory).await.unwrap().stats.signed_up, 0);
+    assert_eq!(analytics.captured(), [], "and no team's funnel counts it");
 }
 
 /// Goes through GitHub as `login` with the browser's `session` cookie, if it has one: the session cookie it is given.
@@ -287,16 +328,19 @@ async fn over_https_a_session_planted_under_the_plain_name_signs_nobody_in() {
 async fn a_sign_in_that_names_nowhere_lands_on_the_dashboard() {
     let github = Arc::new(FakeGitHub::default());
     let state = state().with_github(Arc::clone(&github));
-    let (status, location, cookies, _) = send(&state, get("/v1/auth/github")).await;
-    assert_eq!(status, StatusCode::SEE_OTHER);
-    let nonce = location.unwrap().split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
-    let code = github.sign_in_as(1, "octocat", &["acme"], &[]).unwrap();
-    let mut back = get(&format!("/v1/auth/github/callback?code={code}&state={nonce}"));
-    let cookie = cookies.first().unwrap().split(';').next().unwrap().to_owned();
-    back.headers_mut().insert(header::COOKIE, cookie.parse().unwrap());
-    let (status, location, _, _) = send(&state, back).await;
-    assert_eq!(status, StatusCode::SEE_OTHER);
-    assert_eq!(location.as_deref(), Some("/"), "the dashboard, not the plain Signed in page");
+    // And one that names another site, however it is written: browsers drop a tab before they read a URL.
+    for asked in ["/v1/auth/github", "/v1/auth/github?next=/%09/evil.example/sign-in"] {
+        let (status, location, cookies, _) = send(&state, get(asked)).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        let nonce = location.unwrap().split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
+        let code = github.sign_in_as(1, "octocat", &["acme"], &[]).unwrap();
+        let mut back = get(&format!("/v1/auth/github/callback?code={code}&state={nonce}"));
+        let cookie = cookies.first().unwrap().split(';').next().unwrap().to_owned();
+        back.headers_mut().insert(header::COOKIE, cookie.parse().unwrap());
+        let (status, location, _, _) = send(&state, back).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        assert_eq!(location.as_deref(), Some("/"), "the dashboard, not the plain Signed in page: {asked}");
+    }
 }
 
 /// Someone already signed in who clicks Sign in on weft.sh goes straight to the dashboard, not through GitHub and
@@ -317,9 +361,12 @@ async fn a_browser_already_signed_in_goes_straight_to_the_dashboard() {
     assert_eq!((status, location.as_deref()), (StatusCode::SEE_OTHER, Some("/")));
     let (_, location, _, _) = send(&state, with_session("/v1/auth/github?next=/servers")).await;
     assert_eq!(location.as_deref(), Some("/servers"));
-    let (_, location, _, _) =
-        send(&state, with_session("/v1/auth/github?next=https://evil.example/steal")).await;
-    assert_eq!(location.as_deref(), Some("/"), "never off this control plane");
+    for next in
+        ["https://evil.example/steal", "//evil.example", "/%09/evil.example", "/%5Cevil.example", "/%0A/x"]
+    {
+        let (_, location, _, _) = send(&state, with_session(&format!("/v1/auth/github?next={next}"))).await;
+        assert_eq!(location.as_deref(), Some("/"), "never off this control plane: {next}");
+    }
     // Not signed in, or with a session it never issued: off to GitHub, as before.
     for cookie in [None, Some("__Host-weft_session=wbt_test_token_000099")] {
         let mut request = get("/v1/auth/github");

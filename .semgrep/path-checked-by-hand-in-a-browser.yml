@@ -1,0 +1,8 @@
+rules:
+  - id: path-checked-by-hand-in-a-browser
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Not starting with `//` does not keep a path on this site: a browser reads `/\evil.example` as another one, and
+      drops tabs before it reads, so `/<tab>/evil.example` too. Test it as `signInUrl` in web/sdk/src/auth.ts does.
+    pattern: '!$PATH.startsWith("//")'

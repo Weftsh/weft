@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::config_warning::ConfigWarning;
 use crate::glob::glob_matches;
 use crate::output_directory::OutputDirectory;
 use crate::project::{RootDirectory, RootDirectoryError};
@@ -208,7 +209,7 @@ impl Cron {
 impl CronTask {
     /// Its path or command, held to `limit` characters.
     pub fn cut(self, limit: usize) -> Self {
-        let cut = |text: String| text.chars().take(limit).collect();
+        let cut = |text: String| crate::text::kept_chars(&text, limit);
         match self {
             Self::Path(path) => Self::Path(cut(path)),
             Self::Command(command) => Self::Command(cut(command)),
@@ -217,10 +218,16 @@ impl CronTask {
 }
 
 /// Settings for the functions whose files match `pattern`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FunctionRule {
     pub pattern: String,
     pub timeout: Option<Duration>,
+    /// Whether they stop as soon as their visitor leaves (`supportsCancellation`), where the rule says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancels: Option<bool>,
+    /// The bytes a request to one may carry (platform.json's `maxBodySize`), where the rule says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub most_body: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -250,16 +257,6 @@ pub struct BranchRules {
     pub deployments_enabled: bool,
     /// Per-branch overrides, by branch name or glob.
     pub per_branch: BTreeMap<String, bool>,
-}
-
-/// Something in the config that Weft did not apply. The deploy continues and its summary lists these.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConfigWarning {
-    /// The file it came from: `vercel.json`.
-    pub file: String,
-    /// The key or line: `regions`, `functions.api/*.js.memory`.
-    pub key: String,
-    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -359,11 +356,7 @@ impl DeploySpec {
     }
 
     pub fn warn(&mut self, file: &str, key: &str, message: &str) {
-        self.warnings.push(ConfigWarning {
-            file: file.to_owned(),
-            key: key.to_owned(),
-            message: message.to_owned(),
-        });
+        ConfigWarning::new(file, key, message).add_to(&mut self.warnings);
     }
 
     /// Whether a push to `branch` deploys: a per-branch rule wins over the global switch.

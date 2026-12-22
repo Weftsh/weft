@@ -15,7 +15,9 @@ async fn the_autoscaler_looks(world: &mut Weft) {
     let looks = weft_control_plane::autoscaler::autoscale_every_team(state).await;
     let mut entry = None;
     for (_, look) in looks {
-        entry = entry.or(look.expect("the autoscaler could not look"));
+        let look = look.expect("the autoscaler could not look");
+        assert!(look.failed.is_empty(), "the autoscaler could not do part of it: {:?}", look.failed);
+        entry = entry.or(look.wrote.into_iter().next());
     }
     // "added srv_x in hetzner": the server it made, for the steps that look at it.
     let added = entry.filter(|e| e.done).and_then(|e| e.what.strip_prefix("added ").map(str::to_owned));

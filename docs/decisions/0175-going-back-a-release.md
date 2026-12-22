@@ -32,10 +32,16 @@ router following it back, and the apps serving through it. What is going back, a
   with `WEFT_VERSION`). The install script (`crates/application/src/install_router.rs`) does two things:
   - It stops the agent while it lays the release out, then starts it again at once. Otherwise an agent told to take
     the same release could be taking it into the same folder, and its prune removes every folder but `current`'s and
-    `previous`'s, the install's half-made one too.
+    `previous`'s, the install's half-made one too. A release the agent has taken already, whole and the same as the one
+    the install fetched, stays as it is (added 22 December 2026): a self-hoster's control plane names the new release
+    before the install has fetched its packages, so on a server where those take a while the agent and the router have
+    moved by then. The install used to lay the folder out again under that router, wait 200 seconds for a move that had
+    been made, then restart it, refusing the visitors of that moment.
   - It leaves a serving router to hand itself over (decision 0115) and waits 200 seconds at most for that: longer
     than the new router waits for the agent the install has just restarted (150). It restarts the router only when it
-    is not running, when its unit as systemd loaded it lacks `NotifyAccess=all`, or when the wait passes with no move.
+    is not running, when its unit as systemd loaded it lacks `NotifyAccess=all`, when its program is of this release and
+    was replaced by another build of it (a router looks for a release of another name, so it never moves), or when the
+    wait passes with no move.
     A restart would refuse every visitor until the new router listens.
 - **It is not the kill switch.** `weft agents halt` sends a rollout's servers back to the release they ran before,
   with the control plane where it is (decision 0069). Going back moves the control plane too.

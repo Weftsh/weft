@@ -1,0 +1,87 @@
+---
+// An app's own page: what is decided of it while it is coming, what the catalog says of it once it can be installed.
+import Annotated from "../../components/Annotated.astro";
+import Base from "../../layouts/Base.astro";
+import Cta from "../../components/Cta.astro";
+import FinalCta from "../../components/FinalCta.astro";
+import MarketplaceNeon from "../../components/MarketplaceNeon.astro";
+import Transcript from "../../components/Transcript.astro";
+import { NO_CARD, PAGES } from "../../content";
+import { MARKETPLACE } from "../../content-marketplace";
+import { marketplaceAppPages } from "../../content-marketplace-details";
+import { catalog } from "../../data/marketplace";
+import ownPostgres from "../../data/own-postgres.txt?raw";
+import "../../styles/home.css";
+import "../../styles/marketplace.css";
+
+export function getStaticPaths() {
+  return marketplaceAppPages(catalog.apps).map((page) => ({ params: { slug: page.app.id }, props: { page } }));
+}
+
+const { page } = Astro.props;
+const { app, today } = page;
+const said = MARKETPLACE.app;
+---
+
+<Base page={page}>
+  <section class="wrap hero" aria-labelledby="app-title">
+    <div class="hero-head">
+      <p class="tool-eyebrow">
+        <a href={PAGES.marketplace.path}>{said.list}</a> · {app.category_label}
+      </p>
+      <h1 id="app-title">{app.name}</h1>
+    </div>
+    <div class="hero-body">
+      <div class="hero-copy">
+        <p class="lead">{page.lead}</p>
+        <div class="cta-row">
+          <Cta position="hero" variant="large" icon />
+        </div>
+        <p class="price-line">{NO_CARD}</p>
+      </div>
+      {app.id === "neon" && !page.available && <MarketplaceNeon />}
+      {page.available && <Annotated title={said.startTitle} lines={[{ code: app.provision, note: said.startNote }]} />}
+    </div>
+  </section>
+
+  {page.rows.length > 0 && (
+    <section class="section-band" aria-labelledby="rows-title">
+      <div class="wrap section reveal">
+        <div class="mkt-intro">
+          <h2 id="rows-title">{page.available ? said.rowsTitle : said.planTitle}</h2>
+          {!page.available && (
+            <p class="lead">
+              {said.planLead}{" "}
+              <a class="link" href={said.planHref}>
+                {said.planLink}
+              </a>
+            </p>
+          )}
+        </div>
+        <dl class="mkt-rows">
+          {page.rows.map((row) => (
+            <div>
+              <dt>{row.what}</dt>
+              <dd>{row.how}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  )}
+
+  {today && (
+    <section class="wrap section split reveal" aria-labelledby="today-title">
+      <div class="split-copy">
+        <h2 id="today-title">{today.title}</h2>
+        <p>{today.body}</p>
+        <a class="link" href={`${PAGES.guide.path}#environment-variables`}>
+          {today.link}
+        </a>
+      </div>
+      <Transcript title={today.terminal} captured={ownPostgres} />
+    </section>
+  )}
+
+  <FinalCta title={page.final} note={NO_CARD} />
+</Base>

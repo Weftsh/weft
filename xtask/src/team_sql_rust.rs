@@ -10,14 +10,14 @@ const BUILT: [&str; 4] = ["AssertSqlSafe", "QueryBuilder", "include_str", "raw_s
 
 /// What a file of Rust says in strings.
 #[derive(Default)]
-pub(super) struct Written {
+pub(crate) struct Written {
     pub literals: Vec<String>,
     /// Each of [`BUILT`] its code names.
     pub built: Vec<&'static str>,
 }
 
 /// Rust string / byte-string / raw-string literals, skipping comments and `'…'` / `b'…'` chars.
-pub(super) fn written(text: &str) -> Written {
+pub(crate) fn written(text: &str) -> Written {
     let bytes = text.as_bytes();
     let mut out = Written::default();
     // The text of the `concat!` being read, and how many brackets deep in it.

@@ -16,6 +16,11 @@ Feature: weft.sh: what every page of the marketing site promises
   Scenario: The share picture is there, at the size its tags say
     Then the share picture is a PNG of the width and height its tags say
 
+  # A face that comes after the first paint is never swapped in, so one the browser finds late is one a first visit
+  # is set without: the italic and the medium were, on every network.
+  Scenario: A first visit is set in every face the site has
+    Then each page asks for every font it names before its words need them
+
   Scenario: Every call to action sends its event
     When a visitor clicks each call to action on each page
     Then each click sent the call to action's event, saying which page and where on it
@@ -24,6 +29,8 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens each page
     Then each page's footer links "Report abuse" to "/report"
     And each page's footer links the changelog and the roadmap, files the repository has
+    And each page's footer links "Marketplace" to "/marketplace"
+    And each page's footer links "Starter" to "/starter"
 
   Scenario: Every link to sign-in is a tracked call to action
     When a visitor opens each page
@@ -33,13 +40,16 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens each page
     Then every call to action to deploy says the same words, with the no-card line beside it but in the header
 
+  # Axe reads every page twice: four more tools took it past a scenario's usual time on the runner (run 50938748833).
+  @timeout:120000
   Scenario: Axe finds nothing wrong, on a desktop and on a phone
     When a visitor opens each page on a desktop and on a phone
     Then axe finds nothing wrong on any of them
 
-  Scenario: Every page fits a phone without scrolling sideways
+  Scenario: Every page fits a phone without scrolling sideways, and opens with the home page's room
     When a visitor opens each page on a phone
     Then no page scrolls sideways
+    And every page's hero has the room the home page's has, and no section meant in two halves is one
 
   Scenario: Without an analytics key, no page fetches anything from anywhere else
     When a visitor opens each page and waits for it to settle
@@ -56,17 +66,17 @@ Feature: weft.sh: what every page of the marketing site promises
     Then the page says "$5/month hosted"
     And its questions answer SSH, Weft going away, DigitalOcean, Next.js and what you pay in total
 
-  Scenario: The starter page names the apps, packages and clone path
+  Scenario: The starter page names the apps, the packages and the commands
     When a visitor opens "/starter"
     Then the page names the three starter apps and seven packages
-    And it links to the MIT starter repository on GitHub
+    And it links to the starter's repository only once anyone can open it
     And it fits a phone and a desktop without scrolling sideways
 
   Scenario: No page ships placeholder copy still in brackets
-    # The Pricing page shipped the mockups' "[Team price]" until the Teams plan said "Email for pricing" instead.
+    # The Pricing page shipped the mockups' "[Team price]", then "Email for pricing" with no address to write to.
     When a visitor opens each page and an agent reads the Markdown the site serves
     Then no page shows bracketed placeholder copy such as "[Team price]"
-    And the Teams plan on "/pricing" says "Email for pricing"
+    And the Teams plan on "/pricing" says "No price yet"
 
   Scenario: Social proof stays out until there is real proof
     When a visitor opens "/"
@@ -97,10 +107,11 @@ Feature: weft.sh: what every page of the marketing site promises
     And no copy in the repository that weft.sh or its readers see calls Weft open source
     And the home page's description and badge, and llms.txt, call Weft open code
 
-  Scenario: Server hygiene names the seven probes and the security boundary
+  Scenario: Server hygiene names the seven checks and the security boundary
     When a visitor opens "/server-hygiene"
-    Then the page says "Seven read-only host probes"
+    Then the page says "Seven checks, and the file behind each"
+    And it lists each check with what it reads and what Weft says of it
     And the page says "You keep root"
     And the page says "What Weft does not claim"
     And the page says "0-day protection"
-    And the page says "POST /v1/agent/hygiene"
+    And the page says "the report goes to the control plane on a call of its own"

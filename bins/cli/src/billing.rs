@@ -15,10 +15,15 @@ pub struct BillingArgs {
     pub command: Option<BillingCommand>,
 }
 
-#[derive(Debug, Clone, Copy, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum BillingCommand {
     /// A link to pay for the plan at Stripe: $5 a month with 2 servers, $3 for each after, prorated
-    Checkout,
+    Checkout {
+        /// A Stripe promotion code to start the plan with. The link given before stops working, so a team never pays
+        /// at two
+        #[arg(long)]
+        promo_code: Option<String>,
+    },
     /// A link to Stripe's portal, where the card is changed, invoices are read and the plan is cancelled
     Portal,
 }
@@ -34,8 +39,12 @@ pub(crate) enum BillingDone {
 pub(crate) fn execute(client: &Client, command: Option<BillingCommand>) -> Result<Done, ApiError> {
     let done = match command {
         None => BillingDone::Shown(client.get("/v1/billing")?),
-        Some(BillingCommand::Checkout) => {
-            BillingDone::Checkout(client.post("/v1/billing/checkout", &serde_json::json!({}))?)
+        Some(BillingCommand::Checkout { promo_code }) => {
+            let asked = match promo_code {
+                Some(code) => serde_json::json!({ "promo_code": code }),
+                None => serde_json::json!({}),
+            };
+            BillingDone::Checkout(client.post("/v1/billing/checkout", &asked)?)
         }
         Some(BillingCommand::Portal) => {
             BillingDone::Portal(client.post("/v1/billing/portal", &serde_json::json!({}))?)

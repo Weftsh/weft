@@ -130,10 +130,7 @@ pub(crate) async fn publish_challenges<D: Dns, S: ChallengeStore>(
     mut published: Challenges,
     now: Timestamp,
 ) -> Result<ChallengesPass, NamesError> {
-    let mut wanted = Challenges::new();
-    for kept in store.live_challenges(now).await? {
-        wanted.entry(kept.name).or_default().insert(kept.value);
-    }
+    let wanted = kept_challenges(store, now).await?;
     let mut pass = ChallengesPass::default();
     for change in challenge_changes(&published, &wanted) {
         let done = match change.adds {
@@ -153,11 +150,23 @@ pub(crate) async fn publish_challenges<D: Dns, S: ChallengeStore>(
                 pass.changed.push(change);
             }
             Err(refused @ DnsError::Refused(_)) => pass.refused.push((change, refused)),
-            Err(down @ DnsError::Unavailable(_)) => return Err(down.into()),
+            Err(down @ (DnsError::Unavailable(_) | DnsError::Limited { .. })) => return Err(down.into()),
         }
     }
     pass.published = published;
     Ok(pass)
+}
+
+/// The values servers keep now, by the challenge's name: what should be published.
+pub(crate) async fn kept_challenges<S: ChallengeStore>(
+    store: &S,
+    now: Timestamp,
+) -> Result<Challenges, ServerStoreError> {
+    let mut kept = Challenges::new();
+    for challenge in store.live_challenges(now).await? {
+        kept.entry(challenge.name).or_default().insert(challenge.value);
+    }
+    Ok(kept)
 }
 
 #[cfg(test)]

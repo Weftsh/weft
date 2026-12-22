@@ -1,12 +1,15 @@
 ---
-// A vercel.json a few lines at a time, with what Weft does with each part written in the margin.
-import { HOME } from "../content";
+// A file or a few commands, a few lines at a time, with what Weft does with each part written in the margin.
+interface Props {
+  title: string;
+  lines: readonly { code: string; note: string }[];
+}
 
-const { file, lines } = HOME.vercelJson;
+const { title, lines } = Astro.props;
 ---
 
 <figure class="annotated">
-  <figcaption class="file">{file}</figcaption>
+  <figcaption class="file">{title}</figcaption>
   <ol>
     {lines.map((line) => (
       <li class={line.note ? "noted" : undefined}>

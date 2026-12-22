@@ -23,9 +23,9 @@ const SETTLE_MS: u64 = 30_000;
 pub struct Minutes {
     /// Each row of the window, with its project.
     pub rows: Vec<(ProjectId, MetricRow)>,
-    /// The environment of each revision whose project has both its production and its previews placed: a project
-    /// with one of them placed has only its minutes.
-    pub environments: BTreeMap<String, EnvTarget>,
+    /// The apps each revision runs as, whose project has both its production and its previews placed: a project with
+    /// one of them placed has only its minutes.
+    pub apps: BTreeMap<String, Vec<EnvTarget>>,
     /// Each project's name, for the activity log.
     pub names: BTreeMap<ProjectId, String>,
     /// The projects only their networks reach (decision 0167), whose production never spreads (decision 0178).
@@ -34,7 +34,7 @@ pub struct Minutes {
 
 impl Minutes {
     /// The team's minutes the autoscaler weighs (decision 0093): those of its apps placed on servers, over the window
-    /// it reads, with the environment of each revision of a project whose production and previews are both placed.
+    /// it reads, with what each revision runs as of a project whose production and previews are both placed.
     pub(crate) async fn read<Me: MetricStore, Dp: DeploymentStore>(
         (metrics, deployments): (&Me, &Dp),
         policy: &ScalingPolicy,
@@ -48,14 +48,15 @@ impl Minutes {
             return Ok(Self::default());
         }
         let rows = metrics.read_projects(&ours, window_start(policy, now)).await?;
-        let mut environments = BTreeMap::new();
+        let mut apps = BTreeMap::new();
         for project in both_placed(&whereabouts.placements).iter().filter(|p| ours.contains(p)) {
+            let alias = deployments.alias(project).await?;
             let revisions = deployments.revisions(project).await?;
-            environments.extend(revisions.into_iter().map(|r| (r.id.to_string(), r.environment)));
+            apps.extend(revisions.iter().map(|r| (r.id.to_string(), r.runs_as(alias.current()).collect())));
         }
         let names = projects.iter().map(|p| (p.id.clone(), p.name.to_string())).collect();
         let private = projects.iter().filter(|p| p.access.private).map(|p| p.id.clone()).collect();
-        Ok(Self { rows, environments, names, private })
+        Ok(Self { rows, apps, names, private })
     }
 }
 
@@ -121,8 +122,9 @@ pub fn add_loads(
         if i >= trend {
             continue;
         }
-        let environment = minutes.environments.get(&row.revision).or_else(|| placed_alone.get(project));
-        let Some(environment) = environment.copied() else { continue };
+        let alone = || placed_alone.get(project).copied();
+        let ran_as = minutes.apps.get(&row.revision).and_then(|apps| ran_as(apps, project, row, whereabouts));
+        let Some(environment) = ran_as.or_else(alone) else { continue };
         let app =
             asked.entry((project.clone(), environment)).or_insert_with(|| (vec![0; trend], vec![0; trend]));
         if let (Some(requests), Some(p95)) = (app.0.get_mut(i), app.1.get_mut(i)) {
@@ -160,6 +162,27 @@ pub fn add_loads(
         let apps = apps_on(&server.id, whereabouts, minutes, &seen);
         server.load = ServerLoad { cpus: record.and_then(|r| r.cpus), cpu_ms, apps };
     }
+}
+
+/// Which of `apps`, those `row`'s revision runs as, its minute is: a promoted preview is production's app wherever it
+/// ran, but for the server that has the project's previews and not its production, where it runs as the preview it was
+/// made as.
+fn ran_as(
+    apps: &[EnvTarget],
+    project: &ProjectId,
+    row: &MetricRow,
+    whereabouts: &Whereabouts,
+) -> Option<EnvTarget> {
+    let [made_as, promoted @ ..] = apps else { return None };
+    let placed_there = |environment| {
+        let mut placements = whereabouts.placements.iter();
+        placements
+            .any(|p| &p.project == project && p.environment == environment && p.server.as_str() == row.server)
+    };
+    let spread_there =
+        whereabouts.spreads.iter().any(|s| &s.project == project && s.server.as_str() == row.server);
+    let only_previews = placed_there(*made_as) && !placed_there(EnvTarget::Production) && !spread_there;
+    if only_previews { Some(*made_as) } else { promoted.first().or(Some(made_as)).copied() }
 }
 
 /// What the window's minutes say of each app: its requests and slowest p95 each minute wherever it ran, and the CPU

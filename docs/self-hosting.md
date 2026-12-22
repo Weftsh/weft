@@ -11,10 +11,12 @@ To self-host, run one command on a fresh Ubuntu or Debian server with systemd:
 curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo bash
 ```
 
-It installs the control plane with Postgres (or uses the database `WEFT_DATABASE_URL` names), makes the operator's
-token (kept in `/etc/weft/token`, root alone) and the key that seals secrets, and runs it under systemd on port 4700,
-or the next free one. It then connects the server to itself and installs its agent and router as on any other
-server, waits for it to come online, and says where the dashboard is and how to set up GitHub sign-in. Apps are named
+It checks the release it downloads against Weft's signature, with the key it carries, and installs nothing that is not
+signed with it (decision 0189). It installs the control plane with Postgres (or uses the database `WEFT_DATABASE_URL`
+names), makes the operator's token (kept in `/etc/weft/token`, root alone) and the key that seals secrets, and runs it
+under systemd on port 4700, or the next free one. It then connects the server to itself and installs its agent and
+router as on any other server, waits for it to come online, and says where the dashboard is and how to set up GitHub
+sign-in. Apps are named
 under `<address>.sslip.io`, which reaches the server with no DNS to set up, unless `WEFT_DOMAIN` names a domain of
 your own. Settings go after `sudo`: `... | sudo WEFT_DOMAIN=example.com bash`. Behind NAT, say where the internet
 reaches the server with `WEFT_ADDRESS=<its public address>`, which its agent is told too, then and at every later
@@ -72,8 +74,9 @@ them over plain HTTP on `127.0.0.1`. The control plane keeps its data in memory 
 `WEFT_DATABASE_URL` to a Postgres database, which it migrates at start, and `WEFT_SECRET_KEY`
 (`openssl rand -hex 32`) to seal environment variables under.
 
-The control plane opens 10 connections to its database at most. Set `WEFT_DATABASE_MAX_CONNECTIONS` to change
-that, for a database shared with others or reached through a connection pooler with a small pool of its own;
+The control plane opens 10 connections to its database at most, and up to 4 more for the moments it holds a team's
+lock while it asks Stripe or a cloud about it. Set `WEFT_DATABASE_MAX_CONNECTIONS` to change the 10, for a database
+shared with others or reached through a connection pooler with a small pool of its own;
 it must be 2 or more, because listening for changes other control planes announce holds one connection of the
 pool for as long as the control plane runs, and anything else stops it at start with what it takes.
 
@@ -105,15 +108,20 @@ A server's install script downloads a release, which the hand-started
 Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds, with a
 `SHA256SUMS` beside them (`sha256sum -- * > SHA256SUMS`). The script checks `SHA256SUMS.sig` against the release key
 the control plane was built with before it unpacks anything, so a released control plane installs only releases Weft
-signed; one built without a key checks the sums alone and says so (decision 0189). The release is unpacked in
-`/var/lib/weft/releases/<version>/`, and both services start `current` there. When the control plane names another
-release, its servers' agents move to it in stages, as they claim work: the canary (1% of servers, at least one), then
+signed; one built without a key checks the sums alone, and says so as it starts and with each server it installs
+(decision 0189). `self-host.sh` and `install.sh` check it with the key their release wrote into them: with
+`WEFT_RELEASES_URL` naming builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key for them too. The release is
+unpacked in `/var/lib/weft/releases/<version>/`, and both services start `current` there. When the control plane names
+another release, its servers' agents move to it in stages, as they claim work: the canary (1% of servers, at least one), then
 10%, then all, each stage once every server it reached runs the release. An agent takes a release only once Weft's
 signature on its `SHA256SUMS` (`SHA256SUMS.sig`) checks against the key it was built with, keeps the release before
 it, and goes back to it by itself when the new one will not start three times or cannot reach the control plane. A
-server that goes back halts the rollout, and `weft agents halt` does the same: every server that took it goes back.
-`weft agents rollout` says where it stands, and which servers cannot update themselves and must be installed again
-(both are the operator's, with `WEFT_TOKEN`; decision 0069). Your own builds are checked as they install, and
+server that goes back halts the rollout for its team, servers of several teams for everyone, and `weft agents halt`
+does the same at once: every server that took it goes back. A halted release [can be started
+again](#a-release-of-weft-breaks-it).
+`weft agents rollout` says where it stands, which servers cannot update themselves and must be installed again, and
+which serve by a router that did not move to its agent's release (both are the operator's, with `WEFT_TOKEN`; decisions
+0069 and 0115). Your own builds are checked as they install, and
 update themselves, only when built (the control plane too) with `WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public
 key, hex) and their `SHA256SUMS` signed with its private half
 (`openssl pkeyutl -sign -rawin -inkey key.pem -in SHA256SUMS -out SHA256SUMS.sig`).
@@ -123,15 +131,19 @@ key, hex) and their `SHA256SUMS` signed with its private half
 People sign in with GitHub (decision 0013). Create a GitHub OAuth app whose callback is
 `<WEFT_PUBLIC_URL>/v1/auth/github/callback`, give the control plane `WEFT_GITHUB_CLIENT_ID`,
 `WEFT_GITHUB_CLIENT_SECRET` and `WEFT_PUBLIC_URL`, and add the team's members by GitHub login with the
-operator's token: `cargo run -p weft-cli -- members add <login>`. On GitHub Enterprise Server, set
+operator's token: `cargo run -p weft-cli -- members add <login>`. The first GitHub account to sign in under that login
+is the member from then on, whatever its login becomes. On GitHub Enterprise Server, set
 `WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL` (`https://github.example.com` and `.../api/v3`) as well. A member
 then runs `weft login`, signs in in the browser, and the CLI keeps a token of their own (in
 `~/.config/weft/credentials.json`), which works for 90 days, then `weft login` makes a new one (decision 0066).
 Anyone can sign in with GitHub, but only members get a token, and removing a member stops their token on its next
 use. A control plane open to everyone, as the hosted one is, sets
 `WEFT_OPEN_SIGN_UP=1`: then someone who signs in and is on no team gets a team of their own, named for their login,
-as its first member, and connects their own servers to it (decision 0041). Without it, only people a member adds may
-act.
+as its first member, and connects their own servers to it (decision 0041). Whoever a member adds there is asked first: they
+sign in, see who asked and who is on the team, and join it or start their own, at `<WEFT_PUBLIC_URL>/v1/auth/join`. The
+operator's token still adds a member at once. Without `WEFT_OPEN_SIGN_UP`, only people a member adds may act, and they are
+members at once. With it, `WEFT_GITHUB_TOKEN` comments on the pull requests of the operator's own team alone: every other
+team's comments come from its own installation of the GitHub App (decision 0092).
 
 Private repositories are read through Weft's GitHub App (decision 0045). Register a GitHub App with "Contents:
 read", "Metadata: read" and "Pull requests: Read and write" (decision 0092), the push, pull request and installation events sent to the same webhook URL with the
@@ -142,6 +154,14 @@ account, or on an organisation they are an admin of, comes back through sign-in,
 their team's alone: `weft github repos` lists what it covers. Each build then clones with a token GitHub gives for
 that one repository, read-only, for an hour, a push the App delivers deploys only that team's projects, and each
 pull request's comment is written with a token that writes that repository's pull requests alone.
+
+Keep that key where the control plane's own user reads it and nothing else does. `/etc/weft` is not that place: once
+this server runs apps too, the folder is their user's to enter (`weft`), and not the control plane's:
+
+```sh
+sudo install -d -g weft-control-plane -m 0750 /etc/weft-control-plane
+sudo install -g weft-control-plane -m 0640 <the key you downloaded>.pem /etc/weft-control-plane/github-app.pem
+```
 
 One GitHub App can be both: give it the callback `<WEFT_PUBLIC_URL>/v1/auth/github/callback` as well, and
 point `WEFT_GITHUB_CLIENT_ID` and `WEFT_GITHUB_CLIENT_SECRET` at it. Then also give it "Members: Read-only" under
@@ -176,9 +196,9 @@ temporary key) for a key allowed `route53:ListHostedZonesByName`, `route53:ListR
 `route53:ChangeResourceRecordSets` and nothing more: each name Weft keeps there has a TXT record beside it that
 says so, Weft never changes a name without one, and a name where you have records of your own is left to you
 (the control plane's log says which). If they are DigitalOcean Domains (as `weft.cx` is on the hosted plane),
-set `WEFT_DIGITALOCEAN_DNS_TOKEN` to a personal access token that can read and write DNS for that zone
-(optional `WEFT_DIGITALOCEAN_DNS_API_URL` for a stand-in): each name Weft keeps has a TXT mark beside it the
-same way Route 53 does. Names are published in one of these places, never two.
+set `WEFT_DIGITALOCEAN_DNS_TOKEN` to a personal access token with the scopes `domain:read`, `domain:create` and
+`domain:delete` (optional `WEFT_DIGITALOCEAN_DNS_API_URL` for a stand-in): each name Weft keeps has a TXT mark beside
+it the same way Route 53 does. Names are published in one of these places, never two.
 Where the control plane publishes names (any of these) and sign-up is closed, the routing table offers the
 operator's servers the previews wildcard, `*.<previews domain>`, to prove by DNS-01: a server's agent hands each
 challenge's value to the control plane (`PUT /v1/agent/challenges`), which publishes it where the names go,
@@ -194,7 +214,7 @@ On the hosted machine, `/etc/weft/control-plane.env` needs at least:
 WEFT_PLATFORM_DOMAIN=weft.cx
 WEFT_PREVIEWS_DOMAIN=preview.weft.cx
 WEFT_PUBLIC_URL=https://app.weft.sh
-WEFT_DIGITALOCEAN_DNS_TOKEN=<token with Domains read/write on weft.cx>
+WEFT_DIGITALOCEAN_DNS_TOKEN=<token with domain:read, domain:create and domain:delete>
 ```
 
 `WEFT_PUBLIC_URL` stays on `app.weft.sh`. Do not set `WEFT_DNS_LISTEN`, `WEFT_CLOUDFLARE_TOKEN`, or
@@ -288,33 +308,37 @@ live URL, by team and never by person. Without the key nothing is sent anywhere.
 A hosted control plane given Stripe's keys bills each team for its plan (decision 0087): `WEFT_STRIPE_SECRET_KEY`,
 `WEFT_STRIPE_WEBHOOK_SECRET` (Stripe's webhook pointed at `/v1/webhooks/stripe`) and `WEFT_STRIPE_PRICE`, a monthly
 price by connected servers ($5.00 for the first two, $3.00 for each after, as graduated tiers the control plane checks
-as it starts). A team is free until its first app is live; after that, new deploys and a third server wait for a
-card. `weft billing` says where the plan stands, `weft billing checkout` prints a link to pay at and
-`weft billing portal` one to Stripe's own portal; the dashboard has the same on the Team page's Plan tab. Stripe's checkout page offers a promotion code field, so a team can type a code for a coupon the operator made in Stripe, such as one for 100% off. Without the
+as it starts). A team has one app live for free, and may delete it for another; past that, new deploys and a third server
+wait for a card. `weft billing` says where the plan stands, `weft billing checkout` prints a link to pay at and
+`weft billing portal` one to Stripe's own portal; the dashboard has the same on the Team page's Plan tab. Stripe's
+checkout page offers a promotion code field, so a team can type a code for a coupon the operator made in Stripe, such as
+one for 100% off, or give it first (`weft billing checkout --promo-code <code>`). Without the
 keys nobody is billed, and a self-hosted control plane never is. The webhook reads each checkout session and
-subscription it is sent, so its endpoint sends `checkout.session.completed` and `customer.subscription.created`,
-`.updated` and `.deleted`. Stripe's account needs a business name before Checkout opens, and its customer portal's
-settings saved once before a portal link does. The e2e stack runs one against a stand-in for Stripe with
+subscription it is sent, and credits whoever referred a team when that team first pays, so its endpoint sends
+`checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`,
+`customer.subscription.deleted` and `invoice.paid` (the control plane lists them as it starts). Stripe's account needs
+a business name before Checkout opens, and its customer portal's settings saved once before a portal link does. The e2e stack runs one against a stand-in for Stripe with
 `WEFT_E2E_STRIPE=1 tools/e2e/up.sh` (`tools/e2e/stripe.mjs`), and `tools/stripe-test.sh` runs the whole plan against
 Stripe itself with a test mode key and Stripe's CLI.
 
 A hosted control plane holds back what free subdomains attract with three settings, each off when unset (decision
 0088). `WEFT_SIGN_UP_MIN_ACCOUNT_DAYS=30`, beside `WEFT_OPEN_SIGN_UP=1`, gives a team of their own only to someone
-whose GitHub account is at least that many days old; anyone younger is told how long to wait, and a team may still add
-them as a member at once. `WEFT_PROJECTS_PER_DAY` and `WEFT_SERVERS_PER_DAY` are how many projects and servers each team
+whose GitHub account is at least that many days old; anyone younger is told how long to wait, and may still join a team
+that asks them. `WEFT_PROJECTS_PER_DAY` and `WEFT_SERVERS_PER_DAY` are how many projects and servers each team
 may add in any 24 hours: what was added counts for those 24 hours whether or not it is still there, and the next is
 refused with exit code 9, saying when it can be added. Servers the autoscaler adds are not counted.
 
 On a control plane open to sign-up, anyone can report an app by its address, with no account, at `/report` (a form,
 or JSON from a program); reports of one app for one reason count as one, and an address the control plane does not
 serve is refused (decision 0089). The operator reads them with `weft abuse`, takes a project down with
-`weft abuse takedown <project> --reason "..."` (its names leave DNS and its servers stop serving it within a minute,
-deploys are refused, and its team sees why) and puts it back with `weft abuse restore <project>`. A project name that
-reads like a brand's sign-in page (`paypal-login`) is refused. Given `WEFT_WEB_RISK_KEY`, a Google Cloud key for the
-Web Risk API, each production's address is asked about every half hour in its first week and daily after, and one
-Google lists as phishing, malware or unwanted software is taken down at once; one the operator restored is left
-alone. Web Risk bills each lookup past its free tier to the key's project. The e2e stack runs it against a stand-in
-with `WEFT_E2E_WEB_RISK=1 tools/e2e/up.sh` (`tools/e2e/webrisk.mjs`).
+`weft abuse takedown <address> --reason "..."` (its names leave DNS and its servers stop serving it within a minute,
+deploys are refused, its background jobs wait, its team sees why and cannot delete it) and puts it back with
+`weft abuse restore <team>/<project>`. A project name that reads like a brand's sign-in page (`paypal-login`) is
+refused. Given `WEFT_WEB_RISK_KEY`, a Google Cloud key for the Web Risk API, each production's address is asked about
+every half hour in its first week and daily after, and one Google lists as phishing, malware or unwanted software is
+taken down at once; one the operator restored is left alone. Web Risk bills each lookup past its free tier to the
+key's project. The e2e stack runs it against a stand-in with `WEFT_E2E_WEB_RISK=1 tools/e2e/up.sh`
+(`tools/e2e/webrisk.mjs`).
 
 ## When something goes wrong
 
@@ -326,10 +350,11 @@ said last, and systemd starts each again whenever it stops.
 
 ### A deploy breaks production
 
-`weft rollback <project>` puts production back on the deployment it served before, and `weft promote <project> <id>`
-on any ready one, without building anything; production then stays put until someone promotes
-([going back](guide.md#going-back)). `weft uptime <project>` says whether production answers from outside, and when it
-went down.
+`weft rollback <project>` puts production back on the deployment it served before, and `weft promote <project> <id>` on
+any ready one, without building anything where the server still has that deployment's build. Where it does not, visitors
+go on getting the broken one until it is built again: `weft logs <project>` says so. Production then stays put until
+someone promotes ([going back](guide.md#going-back)). `weft uptime <project>` says whether production answers from
+outside, and when it went down.
 
 ### A release of Weft breaks it
 
@@ -341,8 +366,12 @@ before's `weft-control-plane` with the same settings and database.
 If only servers' agents misbehave on a new release, `weft agents rollout` (the operator's) says which release they are
 moving to and how each server that took it is doing, and `weft agents halt` stops it: no server takes it from then
 on, and each that did goes back to the release it ran before. A server whose agent will not start the new release
-three times, or cannot reach the control plane on it, goes back by itself and halts the rollout too. A halted rollout
-stays halted until the control plane names another release, as it does once it is upgraded to one.
+three times, or cannot reach the control plane on it, goes back by itself and halts the rollout too, unless it was the
+control plane that was away: that server is offered the release again. A halted rollout stays halted, through
+restarts too, until the control plane names another release, as it does once it is upgraded to one. To start the same
+release again, once you know why it was halted, have the control plane name the release before (`WEFT_RELEASE_VERSION`,
+or the self-host script run with it), wait until a server has called in, and name this one again: it goes out afresh,
+the canary first.
 
 ### The control plane is down
 
@@ -382,7 +411,9 @@ by the failed server's address starts elsewhere too, and its entry says which re
 server has room for waits, counted by the autoscaler as one waiting for a server. The entry that says the server went
 offline says which of these became of its apps. `weft servers diagnose <id>` bundles what Weft knows of it.
 
-On the server, `systemctl status weft-agent weft-router` and their journals say what stopped. A server that restarts
+On the server, `systemctl status weft-agent weft-router` and their journals say what stopped. An agent that says it
+`cannot read its routing table` is older than its control plane: its apps serve on as they were, and it takes the release
+the control plane runs by itself, or by the install command run again where it cannot. A server that restarts
 starts both again and serves its apps as before. To move its apps to the team's other servers while it still serves,
 `weft servers drain <id>` moves them one at a time with no request failing; `weft servers undrain <id>` stops it. A
 drain needs the server's agent to take part; a server that never comes back has failed, and its apps have started
@@ -428,7 +459,8 @@ its own and the wildcard is asked for again an hour later ([the guide](guide.md#
 | A share link | `weft share-links list <project>` shows each link, who made it and until when, and the project's logs name the link each visitor came in by; `weft share-links revoke <project> <id>` (or Revoke beside it on the project's Access tab) stops that one within seconds, in browsers that already opened it too. `weft access deny <project> share-links` stops every link at once, those made before links had ids too (decision 0186) |
 | Weft's SSH key for a server | `weft servers rotate-key <id>` puts a new key on and takes the old one off; `weft servers revoke-key <id>` takes it off and forgets it. The agent carries on over its own connection |
 | A server's own key (`/var/lib/weft/server-key` on the server) | Alone it opens nothing: every call with it must be signed by the key pair its agent made (`call-key`, beside it), and the control plane logs each call that is not. If both files were taken, install the server again: its agent makes a new key pair, which the new install's first call binds, and the old pair opens nothing from then on. `weft servers remove <id>` stops both at once (decisions 0180, 0181) |
-| A cloud account's token | Make a new token at the provider, `weft clouds connect` again with it (how the account is scaled is kept), then delete the old one there |
+| A whole server was broken into, or was never yours to keep | `weft servers remove <id>` stops its key and hands it nothing more. What it was handed before still works, so replace each: the bucket's key, which the removal names, as below; the value of each variable of the apps it ran, at its source and with `weft env set`; and those apps' own keys with `weft app-key rotate <project>` |
+| A cloud account's token | Make a new token at the provider, in the same account and, on Hetzner, the same project, `weft clouds connect` again with it (how the account is scaled is kept), then delete the old one there. A token that does not see the servers Weft made is refused |
 | The bucket's key | Make a new key at the provider, `weft storage connect` again with it, then delete the old one there |
 | The operator's token, or `WEFT_AGENT_TOKEN` | Write a new value (`openssl rand -hex 32`) in `/etc/weft/control-plane.env`, and the operator's in `/etc/weft/token` too, then `systemctl restart weft-control-plane`: apps keep serving while it restarts. An agent started by hand with `WEFT_AGENT_TOKEN` is started again with the new one; servers Weft installed call in with keys of their own |
 | GitHub's OAuth secret, the GitHub App's key or the webhook secret | Make a new one in the app's settings on GitHub, put it in `/etc/weft/control-plane.env` (the App's key is the file `WEFT_GITHUB_APP_KEY` names), restart the control plane, then delete the old one on GitHub |

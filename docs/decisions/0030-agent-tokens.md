@@ -31,7 +31,8 @@ may a token made for an agent do, and how is that held?
     rules, share links, the project's settings, removing a variable (it goes from every environment).
   - Decided by the request: a deploy (`Branch`) is production's when it deploys the production branch; a
     variable set (`Environments`) when it sets production's value; a pull (`Environment`) when it reads
-    production's values; a bypass token (`BypassScope`) when it opens production.
+    production's values; a bypass token, made (`BypassScope`) or revoked (`BypassToken`), when it opens
+    production.
   A dry run needs what the change needs: it shows production's plan and its variables' names.
 - **A refusal is `403 forbidden`** (exit code 4, as a refused token), saying what the token reaches and what
   the request needed, so an agent can tell its person what token to make.

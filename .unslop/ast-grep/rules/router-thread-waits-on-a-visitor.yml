@@ -1,0 +1,23 @@
+id: router-thread-waits-on-a-visitor
+language: Rust
+severity: error
+message: A thread the router serves files from waits here for as long as whoever is on the other end likes
+note: |
+  `spawn_blocking` has a few hundred threads for the whole router: every static file, image and report needs one. One
+  that waits for a channel to be read or written waits for the visitor behind it, who may never read a byte. Read or
+  make one piece on such a thread, give the thread back, and await the send: `whole_log.rs` does.
+files:
+  - bins/router/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  any:
+    - pattern: $CHANNEL.blocking_send($$$)
+    - pattern: $CHANNEL.blocking_recv($$$)
+    - pattern: $CHANNEL.blocking_recv_many($$$)
+    - all:
+        - pattern: $RUNTIME.block_on($$$)
+        - inside:
+            stopBy: end
+            kind: call_expression
+            has: { field: function, regex: spawn_blocking$ }

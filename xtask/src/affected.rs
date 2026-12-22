@@ -21,7 +21,7 @@ const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", CI_WORKFLOW, "xtask/"];
 /// What only the static checks and the rule pack read, both of which every run starts with on every file: a change to
 /// a rule runs xtask's own tests, which hold each rule to what broke it, and no crate's, which it cannot move. Before,
 /// a new rule cost a full run, which is a reason not to write one (decision 0215).
-const RULES_ALONE: [&str; 26] = [
+const RULES_ALONE: [&str; 27] = [
     ".unslop/ast-grep/",
     ".unslop/sgconfig.yml",
     ".unslop/requirements.txt",
@@ -41,6 +41,7 @@ const RULES_ALONE: [&str; 26] = [
     "xtask/src/secret_shapes",
     "xtask/src/security",
     "xtask/src/site_cli",
+    "xtask/src/site_copy",
     "xtask/src/site_prose",
     "xtask/src/team_sql",
     "xtask/src/tool_hosts",

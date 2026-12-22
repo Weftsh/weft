@@ -1,0 +1,42 @@
+:root {
+  color-scheme: light;
+  --paper: #f4f1ea; --band: #ebe5d8; --card: #fbf9f4; --ink: #1f1e1b;
+  --ink-soft: #45423b; --muted: #68645b; --rule: #d6cebd; --clay: #c96442;
+  --clay-ink: #a1462a; --serif: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; padding: 16px; background: var(--paper); color: var(--ink-soft);
+  font: 400 15px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 480px; margin: 0 auto; padding: 18px; background: var(--card);
+  border: 1px solid var(--rule); border-radius: 8px;
+}
+h1 { margin: 0 0 8px; color: var(--ink); font: 400 1.45rem/1.2 var(--serif); letter-spacing: -0.015em; }
+p { margin: 0 0 16px; color: var(--muted); }
+label { display: block; margin: 12px 0 6px; color: var(--ink); font-weight: 600; font-size: 13px; }
+select, input {
+  display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--rule);
+  border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit;
+}
+button {
+  appearance: none; display: inline-flex; align-items: center; margin-top: 16px; padding: 10px 18px;
+  border: 1px solid var(--ink); border-radius: 8px; background: var(--ink); color: var(--paper);
+  font: 500 15px/1.2 var(--sans); cursor: pointer;
+}
+button:hover:not(:disabled) { background: #33312c; border-color: #33312c; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+#out { margin-top: 16px; }
+#out.said { padding: 12px 14px; border: 1px solid var(--rule); border-radius: 8px; background: var(--band); color: var(--muted); }
+#out.refused { padding: 12px 14px; border: 1px solid var(--rule); border-radius: 8px; color: var(--clay-ink); background: var(--paper); }
+dl { margin: 0; }
+dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+dl > div:last-child { border-bottom: 0; }
+dt { min-width: 0; overflow-wrap: anywhere; }
+dt small { display: block; color: var(--muted); font-size: 13px; }
+dt strong { color: var(--ink); font-weight: 600; }
+dd { max-width: 60%; margin: 0; color: var(--ink); font-weight: 600; text-align: right; overflow-wrap: break-word; }

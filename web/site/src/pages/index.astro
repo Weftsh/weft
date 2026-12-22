@@ -10,6 +10,7 @@ import Receipt from "../components/Receipt.astro";
 import Spot from "../components/Spot.astro";
 import Transcript from "../components/Transcript.astro";
 import { EXPERIMENTS, HOME, MOVING_LABEL, NO_CARD, PAGES } from "../content";
+import onePush from "../data/one-push.txt?raw";
 import "../styles/home.css";
 
 const spots = ["bill", "branch", "unlock"] as const;
@@ -92,7 +93,7 @@ const spots = ["bill", "branch", "unlock"] as const;
           ))}
         </ol>
       </div>
-      <Transcript />
+      <Transcript title={HOME.terminalTitle} captured={onePush} without="STATUS" marked={/https:\/\/\S+/} />
     </div>
   </section>
 
@@ -104,7 +105,7 @@ const spots = ["bill", "branch", "unlock"] as const;
         {HOME.vercelJson.link}
       </a>
     </div>
-    <Annotated />
+    <Annotated title={HOME.vercelJson.file} lines={HOME.vercelJson.lines} />
   </section>
 
   <section class="section-band" aria-labelledby="bill-title">
@@ -122,22 +123,5 @@ const spots = ["bill", "branch", "unlock"] as const;
 
   <Faq title={HOME.faqTitle} items={HOME.faq} />
 
-  <p class="wrap related-hygiene">
-    See also:{" "}
-    <a class="link" href={PAGES.hygiene.path}>
-      Server hygiene &amp; patch status
-    </a>{" "}
-    — seven read-only host probes on servers you own.
-  </p>
-
   <FinalCta title={HOME.final} note={NO_CARD} />
 </Base>
-
-<style>
-  .related-hygiene {
-    margin: 0 auto 8px;
-    padding-bottom: clamp(40px, 5vw, 64px);
-    color: var(--muted);
-    font-size: 16px;
-  }
-</style>

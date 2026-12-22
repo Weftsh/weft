@@ -33,8 +33,11 @@ export function standing(edge: Edge | undefined): string {
     return "Each app answers at its own server's address. Edge mode gives every app one permanent address, starting with one online production server and automatically adding failover standby when a second joins.";
   }
   if (edge.ending !== undefined) {
-    const when = edge.given_back_at === undefined ? "once a pass looks" : `at ${at(edge.given_back_at)}`;
-    return `Edge mode is off: every app answers at its own server's address again, and \`${edge.address}\` is given back to ${edge.cloud} ${when}, once resolvers have let it go.`;
+    const when =
+      edge.given_back_at === undefined
+        ? "two minutes after the last of Weft's names has left it"
+        : `at ${at(edge.given_back_at)}, once resolvers have let it go`;
+    return `Edge mode is off: every app answers at its own server's address again, and \`${edge.address}\` is given back to ${edge.cloud} ${when}.`;
   }
   return `Every app answers at \`${edge.address}\`, ${held(edge)}.`;
 }
@@ -42,4 +45,17 @@ export function standing(edge: Edge | undefined): string {
 /** What turning it on says beside where every app now answers: what is left for the person to do. */
 export function turnedOn(edge: Edge): string {
   return `Weft's names point at \`${edge.address}\` now: point each custom domain's A record there too.`;
+}
+
+/** What turning it off leaves for the person to do: each custom domain whose A record may still be the address, which
+ * the provider gives to another customer; undefined with none. */
+export function turnedOff(edge: Edge): string | undefined {
+  const domains = (edge.repoint ?? []).map((domain) => {
+    const values = (domain.records ?? []).map((record) => `\`${record.value}\``).join(" and ");
+    const to = values || "the server its production runs on, whose agent has not said its address yet";
+    return `Point \`${domain.domain}\` at ${to}.`;
+  });
+  if (domains.length === 0) return undefined;
+  const then = `${edge.cloud} gives \`${edge.address}\` to another customer then. If it is the A record of a custom domain, change that now.`;
+  return [then, ...domains].join(" ");
 }

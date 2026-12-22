@@ -211,6 +211,57 @@ fn sends_a_large_answer_truncated_over_udp_and_whole_over_tcp() {
     assert_eq!((tcp.metadata.truncation, tcp.answers.len()), (false, 50));
 }
 
+/// A query's bytes with the longest name there is and `questions` questions about it, the first spelling it and each
+/// other pointing back at it: six bytes a question, which an encoder writes out again at 259.
+fn many_questions(questions: u16, flags: u16, edns_version: Option<u8>) -> Vec<u8> {
+    let additionals = u16::from(edns_version.is_some());
+    let mut bytes: Vec<u8> =
+        [7, flags, questions, 0, 0, additionals].into_iter().flat_map(u16::to_be_bytes).collect();
+    for length in [63_u8, 63, 63, 61] {
+        bytes.push(length);
+        bytes.resize(bytes.len() + usize::from(length), b'a');
+    }
+    bytes.extend([0, 0, 1, 0, 1]);
+    for _ in 1..questions {
+        bytes.extend([0xC0, 12, 0, 1, 0, 1]);
+    }
+    if let Some(version) = edns_version {
+        bytes.extend([0, 0, 41, 0x10, 0, 0, version, 0, 0, 0, 0]);
+    }
+    bytes
+}
+
+/// The address a datagram says it is from is its sender's word alone, so a refusal never carries more than was sent.
+#[test]
+fn sends_nobody_more_than_they_asked_with_whatever_is_wrong_with_the_query() {
+    let snapshot = Snapshot { zone: &Zone::new(), challenges: &Challenges::new(), serial: 1 };
+    let (query, update) = (0, u16::from(u8::from(OpCode::Update)) << 11);
+    let asked = [
+        ("many questions", many_questions(201, query, None), ResponseCode::FormErr),
+        ("many questions, with EDNS", many_questions(201, query, Some(0)), ResponseCode::FormErr),
+        ("an update", many_questions(201, update, None), ResponseCode::NotImp),
+        ("no question", many_questions(0, query, None)[..12].to_vec(), ResponseCode::FormErr),
+    ];
+    for (what, request, refusal) in asked {
+        for transport in [Transport::Udp, Transport::Tcp] {
+            let reply = answer(&request, &authority(), &snapshot, transport).unwrap();
+            assert!(reply.len() <= request.len().min(512), "{what}: {} for {}", reply.len(), request.len());
+            assert_eq!(Message::from_vec(&reply).unwrap().metadata.response_code, refusal, "{what}");
+        }
+    }
+    // The last kind of refusal, which EDNS spells in two parts: a version nobody speaks.
+    let later = many_questions(201, query, Some(1));
+    let reply = answer(&later, &authority(), &snapshot, Transport::Udp).unwrap();
+    assert!(reply.len() <= 512, "a later EDNS: {} for {}", reply.len(), later.len());
+    let one = many_questions(1, query, Some(0));
+    let refused = answer(&one, &authority(), &snapshot, Transport::Udp).unwrap();
+    assert_eq!(
+        refused.len(),
+        one.len(),
+        "the longest name there is, refused and asked in one question, is echoed"
+    );
+}
+
 #[test]
 fn answers_a_challenge_with_each_of_its_values_and_nothing_else() {
     let (a, b) = ("a".repeat(43), "b".repeat(43));

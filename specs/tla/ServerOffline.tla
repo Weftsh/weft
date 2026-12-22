@@ -1,7 +1,7 @@
 ---------------------------- MODULE ServerOffline ----------------------------
 (***************************************************************************)
 (* A server going offline and coming back, told to its team once each      *)
-(* (decisions 0074 and 0177; ServerStore::went_offline and came_back,      *)
+(* (decisions 0074 and 0177; TellsOfServers in crates/ports/src/tells.rs,  *)
 (* crates/application/src/offline.rs).                                     *)
 (*                                                                         *)
 (* The server's agent calls the control plane, or time passes without a    *)
@@ -9,8 +9,9 @@
 (* looks at the server every half minute, with no lock between them: it    *)
 (* reads what it can (how long since the last call, how many calls, what   *)
 (* the team was last told and the calls then) and, when they disagree,     *)
-(* asks the store to change what the team was told. The one whose change   *)
-(* the store makes writes the entry in the activity log. A server quiet    *)
+(* asks the store to change what the team was told, with the entry in the  *)
+(* activity log that tells them: both or neither, so that a look whose     *)
+(* store fails on the way leaves the change to the next one. A server quiet *)
 (* whose router does not answer has failed: a control plane's failover     *)
 (* pass starts its apps elsewhere, and one whose move took asks the store  *)
 (* to tell its team it went offline then, its last call the one the        *)
@@ -25,12 +26,16 @@
 (* its own read, checking nothing again. "minute": back is judged by the   *)
 (* minute alone, as it was before a failover told anything. "untold": a    *)
 (* failover tells the team nothing, as before (flow 176 in docs/e2e.md).   *)
+(* "split": the store makes the change and the plane then writes the entry, *)
+(* as before 21 December 2026: a store that fails between the two, or a    *)
+(* plane that stops, leaves the team told of nothing for good.             *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
 CONSTANTS
     Planes,
     Calls,      \* how many times the agent may call again: keeps the model finite
+    Faults,     \* how many writes the store may fail: keeps it finite too
     Mode
 
 VARIABLES
@@ -44,10 +49,12 @@ VARIABLES
     moved,      \* a failover has started the server's apps elsewhere
     untold,     \* it has, and no offline entry has been written since
     seen,       \* seen[p]: what plane p read
+    owed,       \* owed[p]: the entry plane p has yet to write of a change made ("split" alone), or "none"
+    faults,     \* writes that failed
     took,       \* took[p]: plane p's failover moved the apps, by a compare-and-set that took
     pc          \* pc[p]: "idle", "read" once it has read, or "failed" once its failover pass is done
 
-vars == <<age, calls, router, told, since, log, wrong, moved, untold, seen, took, pc>>
+vars == <<age, calls, router, told, since, log, wrong, moved, untold, seen, owed, faults, took, pc>>
 
 Init ==
     /\ age = "recent"
@@ -60,6 +67,8 @@ Init ==
     /\ moved = FALSE
     /\ untold = FALSE
     /\ seen = [p \in Planes |-> [age |-> "recent", calls |-> 0, told |-> "online", since |-> 0, moved |-> FALSE]]
+    /\ owed = [p \in Planes |-> "none"]
+    /\ faults = 0
     /\ took = [p \in Planes |-> FALSE]
     /\ pc = [p \in Planes |-> "idle"]
 
@@ -67,20 +76,20 @@ Init ==
 Tick ==
     /\ age /= "gone"
     /\ age' = IF age = "recent" THEN "quiet" ELSE "gone"
-    /\ UNCHANGED <<calls, router, told, since, log, wrong, moved, untold, seen, took, pc>>
+    /\ UNCHANGED <<calls, router, told, since, log, wrong, moved, untold, seen, took, pc, owed, faults>>
 
 \* The agent calls.
 Call ==
     /\ calls < Calls
     /\ age' = "recent"
     /\ calls' = calls + 1
-    /\ UNCHANGED <<router, told, since, log, wrong, moved, untold, seen, took, pc>>
+    /\ UNCHANGED <<router, told, since, log, wrong, moved, untold, seen, took, pc, owed, faults>>
 
 Read(p) ==
     /\ pc[p] = "idle"
     /\ seen' = [seen EXCEPT ![p] = [age |-> age, calls |-> calls, told |-> told, since |-> since, moved |-> moved]]
     /\ pc' = [pc EXCEPT ![p] = "read"]
-    /\ UNCHANGED <<age, calls, router, told, since, log, wrong, moved, untold, took>>
+    /\ UNCHANGED <<age, calls, router, told, since, log, wrong, moved, untold, took, owed, faults>>
 
 \* Whether what plane p read is a failed server whose apps are still on it.
 Failing(p) == seen[p].age /= "recent" /\ ~router /\ ~seen[p].moved
@@ -112,31 +121,63 @@ MakesOnline ==
       [] Mode = "minute" -> told = "offline" /\ age /= "gone"
       [] OTHER -> told = "offline" /\ age /= "gone" /\ calls > since
 
+\* The entry `said` of a change plane p's store makes: written with it, or, "split", owed by the plane.
+Says(p, said) ==
+    IF Mode = "split"
+       THEN owed' = [owed EXCEPT ![p] = said] /\ UNCHANGED log
+       ELSE log' = Append(log, said) /\ UNCHANGED owed
+
 \* The store tells the team it went offline after the agent's `last` call: an entry, true only if `true`.
-Offline(last, true) ==
+Offline(p, last, true) ==
     /\ told' = "offline"
     /\ since' = last
-    /\ log' = Append(log, "offline")
+    /\ Says(p, "offline")
     /\ wrong' = (wrong \/ ~true)
     /\ untold' = FALSE
 
 \* The store tells the team it is back: an entry, true only if the agent has called since and is not gone.
-Online ==
+Online(p) ==
     /\ told' = "online"
-    /\ log' = Append(log, "online")
+    /\ Says(p, "online")
     /\ wrong' = (wrong \/ ~(calls > since /\ age /= "gone"))
     /\ UNCHANGED <<since, untold>>
 
 \* The plane's look: what it read disagrees with what the team was told.
 Look(p) ==
     /\ pc[p] = "read"
+    /\ owed[p] = "none"
     /\ ~Failing(p)
     /\ Wants(p) /= "none"
     /\ IF Wants(p) = "offline"
-          THEN IF MakesOffline THEN Offline(calls, age /= "recent") ELSE UNCHANGED <<told, since, log, wrong, untold>>
-          ELSE IF MakesOnline THEN Online ELSE UNCHANGED <<told, since, log, wrong, untold>>
+          THEN IF MakesOffline THEN Offline(p, calls, age /= "recent") ELSE UNCHANGED <<told, since, log, wrong, untold, owed>>
+          ELSE IF MakesOnline THEN Online(p) ELSE UNCHANGED <<told, since, log, wrong, untold, owed>>
     /\ pc' = [pc EXCEPT ![p] = "idle"]
-    /\ UNCHANGED <<age, calls, router, moved, seen, took>>
+    /\ UNCHANGED <<age, calls, router, moved, seen, faults, took>>
+
+\* The store fails as the plane's look asks it: the change and its entry are both not made.
+LookFails(p) ==
+    /\ pc[p] = "read"
+    /\ ~Failing(p)
+    /\ Wants(p) /= "none"
+    /\ faults < Faults
+    /\ faults' = faults + 1
+    /\ pc' = [pc EXCEPT ![p] = "idle"]
+    /\ UNCHANGED <<age, calls, router, told, since, log, wrong, moved, untold, seen, owed, took>>
+
+\* "split": the plane writes the entry of the change its store made,
+Write(p) ==
+    /\ owed[p] /= "none"
+    /\ log' = Append(log, owed[p])
+    /\ owed' = [owed EXCEPT ![p] = "none"]
+    /\ UNCHANGED <<age, calls, router, told, since, wrong, moved, untold, seen, faults, took, pc>>
+
+\* or the store fails first, or the plane stops, and nothing remembers that it was owed.
+Lose(p) ==
+    /\ owed[p] /= "none"
+    /\ faults < Faults
+    /\ faults' = faults + 1
+    /\ owed' = [owed EXCEPT ![p] = "none"]
+    /\ UNCHANGED <<age, calls, router, told, since, log, wrong, moved, untold, seen, took, pc>>
 
 \* Nothing to do this time.
 Pass(p) ==
@@ -144,7 +185,7 @@ Pass(p) ==
     /\ ~Failing(p)
     /\ Wants(p) = "none"
     /\ pc' = [pc EXCEPT ![p] = "idle"]
-    /\ UNCHANGED <<age, calls, router, told, since, log, wrong, moved, untold, seen, took>>
+    /\ UNCHANGED <<age, calls, router, told, since, log, wrong, moved, untold, seen, took, owed, faults>>
 
 \* The failover pass: the apps start elsewhere by the store's compare-and-set, judged against the last call as the
 \* store holds it (ServerFailover.tla), unless another plane's took first.
@@ -157,29 +198,31 @@ Fail(p) ==
                /\ took' = [took EXCEPT ![p] = TRUE]
           ELSE UNCHANGED <<moved, untold, took>>
     /\ pc' = [pc EXCEPT ![p] = "failed"]
-    /\ UNCHANGED <<age, calls, router, told, since, log, wrong, seen>>
+    /\ UNCHANGED <<age, calls, router, told, since, log, wrong, seen, owed, faults>>
 
 \* After its pass, a failover whose move took asks the store to tell the team the server went offline after the call
 \* it judged the failure by. The entry is true: the apps were moved because the agent was quiet then.
 FailTell(p) ==
     /\ pc[p] = "failed"
+    /\ owed[p] = "none"
     /\ IF took[p] /\ MakesFailed
-          THEN Offline(seen[p].calls, moved)
-          ELSE UNCHANGED <<told, since, log, wrong, untold>>
+          THEN Offline(p, seen[p].calls, moved)
+          ELSE UNCHANGED <<told, since, log, wrong, untold, owed>>
     /\ took' = [took EXCEPT ![p] = FALSE]
     /\ pc' = [pc EXCEPT ![p] = "idle"]
-    /\ UNCHANGED <<age, calls, router, moved, seen>>
+    /\ UNCHANGED <<age, calls, router, moved, seen, faults>>
 
 Next ==
     \/ Tick
     \/ Call
-    \/ \E p \in Planes : Read(p) \/ Look(p) \/ Pass(p) \/ Fail(p) \/ FailTell(p)
+    \/ \E p \in Planes : Read(p) \/ Look(p) \/ LookFails(p) \/ Write(p) \/ Lose(p) \/ Pass(p) \/ Fail(p) \/ FailTell(p)
 
 \* The planes keep looking; time and the agent are left free, so a server may stay quiet for ever.
 Spec ==
     /\ Init /\ [][Next]_vars
     /\ \A p \in Planes :
-        WF_vars(Read(p)) /\ WF_vars(Look(p)) /\ WF_vars(Pass(p)) /\ WF_vars(Fail(p)) /\ WF_vars(FailTell(p))
+        WF_vars(Read(p)) /\ WF_vars(Look(p)) /\ WF_vars(Write(p)) /\ WF_vars(Pass(p)) /\ WF_vars(Fail(p))
+        /\ WF_vars(FailTell(p))
 
 -----------------------------------------------------------------------------
 TypeOK ==
@@ -192,6 +235,8 @@ TypeOK ==
     /\ wrong \in BOOLEAN
     /\ moved \in BOOLEAN
     /\ untold \in BOOLEAN
+    /\ owed \in [Planes -> {"none", "offline", "online"}]
+    /\ faults \in 0..Faults
     /\ took \in [Planes -> BOOLEAN]
     /\ pc \in [Planes -> {"idle", "read", "failed"}]
 
@@ -203,6 +248,10 @@ OnceEach ==
 \* No entry says a server went offline while its agent was calling (or, for a failover's, when nothing failed over),
 \* nor that it is back before it called again.
 NeverWrong == ~wrong
+
+\* What the store holds the team was told, the activity log tells them, whatever the store failed on the way.
+LogSaysSo ==
+    (\A p \in Planes : owed[p] = "none") => told = IF Len(log) = 0 THEN "online" ELSE log[Len(log)]
 
 \* Once the agent keeps calling, or stays gone, the team is told so in the end.
 ToldInTheEnd ==

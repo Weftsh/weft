@@ -2,6 +2,13 @@
    Removes the browser's ButtonFace gray (#efefef / rgb(239,239,239)) and UA outset borders.
    Primary uses Weft ink (near #181715); secondary is warm-bordered; ghost/link/danger complete the set. */
 
+/* What only a button is: the ink it lifts to under the pointer, and the red of a thing that cannot be undone. */
+:root {
+  --ink-lifted: #33312c;
+  --danger: #b3261e;
+  --danger-deep: #921f19;
+}
+
 button {
   appearance: none;
   -webkit-appearance: none;
@@ -52,8 +59,8 @@ button:disabled {
 
 .btn-primary:hover,
 .cta:hover {
-  background: #33312c;
-  border-color: #33312c;
+  background: var(--ink-lifted);
+  border-color: var(--ink-lifted);
   transform: translateY(-1px);
   box-shadow:
     0 1px 0 rgb(31 30 27 / 0.12),
@@ -108,14 +115,14 @@ button:disabled {
 }
 
 .btn-danger {
-  background: #b3261e;
-  color: #fff;
-  border-color: #b3261e;
+  background: var(--danger);
+  color: var(--card);
+  border-color: var(--danger);
 }
 
 .btn-danger:hover {
-  background: #921f19;
-  border-color: #921f19;
+  background: var(--danger-deep);
+  border-color: var(--danger-deep);
 }
 
 .cta-large {
@@ -136,8 +143,8 @@ button:disabled {
 }
 
 .cta-inverse:hover {
-  background: #fffdf8;
-  border-color: #fffdf8;
+  background: var(--card);
+  border-color: var(--card);
 }
 
 .button-quiet {

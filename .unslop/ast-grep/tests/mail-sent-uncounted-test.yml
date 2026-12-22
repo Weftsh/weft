@@ -1,0 +1,6 @@
+id: mail-sent-uncounted
+valid:
+  - 'async fn f() { state.mailer.is_some(); channel.send(event).await; }'
+invalid:
+  - 'async fn f() { let link = link(&token); let mail = confirmation_mail(&address, team, &link); mailer.send(&mail).await.map_err(|e| AlertsError::NotMailed(address, e))?; }'
+  - 'async fn f() { Mailer::send(mailer.as_ref(), &mail).await?; }'

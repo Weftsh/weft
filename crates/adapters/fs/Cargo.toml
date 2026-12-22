@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 libc.workspace = true
+weft-folders.workspace = true
 weft-ports.workspace = true
 
 [dev-dependencies]

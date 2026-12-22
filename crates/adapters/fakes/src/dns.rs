@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use weft_domain::{Challenges, Zone, is_challenge_name, is_challenge_value};
-use weft_ports::{Dns, DnsError};
+use weft_ports::{Allowance, Dns, DnsError, DnsListing};
 
 use crate::lock;
 
@@ -60,9 +60,12 @@ impl MemoryDns {
 }
 
 impl Dns for MemoryDns {
-    async fn published(&self) -> Result<Zone, DnsError> {
+    const ALLOWANCE: Option<Allowance> = None;
+
+    async fn listed(&self) -> Result<DnsListing, DnsError> {
         self.up()?;
-        Ok(lock(&self.zone).clone())
+        let (names, challenges) = (lock(&self.zone).clone(), lock(&self.challenges).clone());
+        Ok(DnsListing { names, challenges, calls: 0 })
     }
 
     async fn publish(&self, name: &str, addresses: &BTreeSet<IpAddr>) -> Result<(), DnsError> {
@@ -77,11 +80,6 @@ impl Dns for MemoryDns {
             zone.insert(name.to_owned(), addresses.clone());
         }
         Ok(())
-    }
-
-    async fn challenges(&self) -> Result<Challenges, DnsError> {
-        self.up()?;
-        Ok(lock(&self.challenges).clone())
     }
 
     async fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {

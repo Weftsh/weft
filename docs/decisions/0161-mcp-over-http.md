@@ -107,3 +107,11 @@ sign in?
 - The control plane answers `/.well-known/…` and `/oauth/…` for anyone, as it answers `/healthz`. None of them reads
   or writes a store, except the token endpoint (one insert-if-absent, one token) and the consent page's answer (the
   member's team).
+
+## Changed 22 December 2026: a revision after these is served beside them
+
+Decision 0238 serves MCP's revision 2026-07-28, which has no `initialize`, at the same addresses. What this decision says
+of `initialize` and its versions is what a client of 2025-11-25 and before is still answered.
+
+Decision 0241 answers what this one left open: a code may go to two pages on the web too, and a person may let a client in
+to read alone.

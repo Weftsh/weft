@@ -5,16 +5,17 @@
 use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use weft_application::AppError;
 use weft_contracts::{ErrorCode, GitHubRepositories, GitHubRepository};
 use weft_domain::{GitHubUser, ProjectId, RepoRef, RepoToken, TeamId};
-use weft_ports::{GitHubError, NewLogLine};
+use weft_ports::{GitHubError, Linked, NewLogLine};
 
 use super::failure::Failure;
 use super::pages::{escape, page};
 use super::team::Team;
+use crate::audit;
 use crate::state::{AppState, Stores};
 
 /// Where GitHub sends a browser once someone installs the App: the App's "Setup URL".
@@ -64,7 +65,7 @@ pub(super) struct Installed {
 }
 
 fn plain(status: StatusCode, title: &str, message: &str) -> Response {
-    (status, Html(page(title, &format!("<p>{}</p>", escape(message))))).into_response()
+    (status, page(title, &format!("<p>{}</p>", escape(message)))).into_response()
 }
 
 /// `GET /v1/github/installed?installation_id=&setup_action=`: GitHub sends the browser here once the App is
@@ -97,14 +98,18 @@ pub(super) async fn installed<S: Stores>(
 /// may not be linked.
 pub(super) async fn link<S: Stores>(state: &AppState<S>, user: &GitHubUser, id: u64) -> Result<(), String> {
     let Some(app) = &state.weft_app else { return Err(NOT_SET_UP.to_owned()) };
-    let team = state.accounts().team_of(&user.login, user.created_at).await.map_err(|e| e.to_string())?;
-    let Some(team) = team else {
+    let on = state.accounts().team_of(user).await.map_err(|e| e.to_string())?;
+    let Some(on) = on else {
         return Err(format!(
             "{} is on no team here, so the App's installation was not connected: a member adds you first.",
             user.login.as_str()
         ));
     };
-    app.apps().link(user, &team, id).await.map(drop).map_err(|e| e.to_string())
+    if app.apps().link(user, &on.team, id).await.map_err(|e| e.to_string())? == Linked::Now {
+        let what = format!("connected installation {id} of Weft's GitHub App");
+        audit::on_a_page(state, &on.team, &on.login, what).await;
+    }
+    Ok(())
 }
 
 /// The team whose installation sent a delivery, when the delivery names one: `Ok(None)` for a repository's own
@@ -141,14 +146,11 @@ pub(super) async fn token_for_build<S: Stores>(
                  only while it is public",
                 crate::github_app::why_no_token(&error)
             );
-            let line = NewLogLine {
-                revision: revision.to_owned(),
-                process: "build".to_owned(),
-                at: state.clock.now(),
-                text,
-            };
+            let now = state.clock.now();
+            let (revision, process) = (revision.to_owned(), "build".to_owned());
+            let line = NewLogLine { revision, process, at: now, text };
             // The note is for a person reading the log; the build goes on whether or not it was kept.
-            let _ = state.logs().record(project, vec![line]).await;
+            let _ = state.logs().record(project, vec![line], now).await;
             None
         }
     }

@@ -34,6 +34,7 @@ fn view(shown: weft_application::ReferralShown) -> ReferralView {
         signed_up: shown.stats.signed_up,
         converted: shown.stats.converted,
         free_months: shown.stats.free_months,
+        earned_cents: shown.stats.earned_cents,
     }
 }
 

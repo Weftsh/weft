@@ -1,0 +1,27 @@
+weft projects create api --repo acme/shop
+weft projects create worker --repo acme/shop --dockerfile Dockerfile.worker
+weft projects update worker --worker-only on
+weft networks create api-net
+weft networks add api-net api worker
+weft env set api NODE_ENV production
+weft env set worker API_URL http://api.internal
+weft env set api DATABASE_URL
+weft env set worker DATABASE_URL
+weft deploy api
+weft deploy worker
+weft projects create web --repo acme/shop --dockerfile Dockerfile.web
+weft deploy web
+weft projects create shop --repo acme/shop --root-directory apps/shop --dockerfile docker/prod.Dockerfile
+weft projects create jobs --repo acme/shop --root-directory apps/jobs --dockerfile Dockerfile.jobs
+weft projects create admin --repo acme/shop --root-directory apps/admin
+weft projects update jobs --worker-only on
+weft access private admin on
+weft deploy shop
+weft deploy jobs
+weft deploy admin
+weft env set shop NODE_ENV --no-redeploy
+weft env set shop DATABASE_URL --no-redeploy
+weft env set shop SESSION_SECRET --no-redeploy
+weft env set shop STRIPE_SECRET_KEY --no-redeploy
+weft env set shop MAIL_FROM --no-redeploy
+weft env set shop CURRENCY

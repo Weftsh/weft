@@ -30,7 +30,14 @@ pub(super) fn equipped(world: &Weft, mut agent: Agent, data: &std::path::Path) -
                 Some(&bucket.prefix),
             )
             .map_err(|e| e.to_string())?;
-            weft_ports::Buckets::open(&*buckets, &place, &bucket.access_key_id, &bucket.secret_access_key)
+            let team = weft_domain::TeamId::first();
+            weft_ports::Buckets::open(
+                &*buckets,
+                &team,
+                &place,
+                &bucket.access_key_id,
+                &bucket.secret_access_key,
+            )
         });
     }
     agent

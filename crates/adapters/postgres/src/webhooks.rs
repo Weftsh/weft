@@ -1,29 +1,21 @@
-//! `WebhookStore` on Postgres (decision 0209). A claim takes due deliveries with a skipped row lock and counts
-//! itself in `tries`, which `end` is judged by, so a claim whose lease ran out and was taken again writes nothing.
+//! `WebhookStore` on Postgres (decision 0209): the endpoints a team names, counted as each is made and changed a field
+//! at a time, so that two changes at once both land. Their outbox is `webhook_outbox.rs`.
 
 use std::time::Duration;
 
-use sqlx::PgPool;
 use weft_domain::{
-    TeamId, Timestamp, WebhookDelivery, WebhookDeliveryEnd, WebhookDeliveryStatus, WebhookEndpoint,
+    MOST_WEBHOOKS, TeamId, Timestamp, WebhookChange, WebhookDelivery, WebhookDeliveryEnd, WebhookEndpoint,
     WebhookEndpointId, WebhookEventType, WebhookUrl,
 };
-use weft_ports::{WebhookStore, WebhookStoreError};
+use weft_ports::{WebhookMessage, WebhookQueued, WebhookStore, WebhookStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp, webhook_outbox};
 
-const ENDPOINT: &str = "webhook_endpoints";
-const DELIVERY: &str = "webhook_deliveries";
-
-fn unavailable(error: impl std::fmt::Display) -> WebhookStoreError {
+pub(crate) fn unavailable(error: impl std::fmt::Display) -> WebhookStoreError {
     WebhookStoreError::Unavailable(error.to_string())
 }
 
-fn bad(table: &str, what: impl std::fmt::Display) -> WebhookStoreError {
-    unavailable(corrupt(table, what))
-}
-
-fn limit(n: usize) -> i64 {
+pub(crate) fn limit(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
@@ -33,72 +25,21 @@ fn names(events: &[WebhookEventType]) -> Vec<String> {
 
 type EndpointRow = (String, String, String, Vec<String>, bool, Vec<u8>, i64, i64);
 
+/// An event a later release added is one this one never sends: the endpoint listens for the rest, and keeps it. Its
+/// address is read as it was kept, whatever is asked now of one a person names.
 fn endpoint(
     (id, team, url, events, enabled, sealed_secret, created_at, updated_at): EndpointRow,
-) -> Result<WebhookEndpoint, WebhookStoreError> {
-    let events = events
-        .iter()
-        .map(|event| WebhookEventType::parse(event).ok_or_else(|| bad(ENDPOINT, format!("event `{event}`"))))
-        .collect::<Result<Vec<_>, _>>()?;
+) -> Result<WebhookEndpoint, String> {
+    let bad = |what: String| corrupt("webhook_endpoints", what);
     Ok(WebhookEndpoint {
-        id: WebhookEndpointId::parse(&id).map_err(|e| bad(ENDPOINT, e))?,
-        team: TeamId::parse(&team).map_err(|e| bad(ENDPOINT, e))?,
-        url: WebhookUrl::parse(&url).map_err(|e| bad(ENDPOINT, e))?,
-        events,
+        id: WebhookEndpointId::parse(&id).map_err(|e| bad(e.to_string()))?,
+        team: TeamId::parse(&team).map_err(|e| bad(e.to_string()))?,
+        url: WebhookUrl::kept(&url).map_err(|e| bad(e.to_string()))?,
+        events: events.iter().filter_map(|event| WebhookEventType::parse(event)).collect(),
         enabled,
         sealed_secret,
         created_at: timestamp(created_at),
         updated_at: timestamp(updated_at),
-    })
-}
-
-type DeliveryRow = (
-    i64,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    i32,
-    i64,
-    Option<i32>,
-    Option<String>,
-    i64,
-    Option<i64>,
-);
-
-fn delivery(row: DeliveryRow) -> Result<WebhookDelivery, WebhookStoreError> {
-    let (
-        id,
-        endpoint_id,
-        team,
-        event,
-        msg_id,
-        payload,
-        status,
-        tries,
-        due,
-        code,
-        last_error,
-        created_at,
-        delivered_at,
-    ) = row;
-    Ok(WebhookDelivery {
-        id,
-        endpoint_id: WebhookEndpointId::parse(&endpoint_id).map_err(|e| bad(DELIVERY, e))?,
-        team: TeamId::parse(&team).map_err(|e| bad(DELIVERY, e))?,
-        event: WebhookEventType::parse(&event).ok_or_else(|| bad(DELIVERY, format!("event `{event}`")))?,
-        msg_id,
-        payload,
-        status: WebhookDeliveryStatus::parse(&status)
-            .ok_or_else(|| bad(DELIVERY, format!("status `{status}`")))?,
-        tries: u32::try_from(tries).map_err(|e| bad(DELIVERY, e))?,
-        due: timestamp(due),
-        last_status_code: code.map(|code| u16::try_from(code).map_err(|e| bad(DELIVERY, e))).transpose()?,
-        last_error,
-        created_at: timestamp(created_at),
-        delivered_at: delivered_at.map(timestamp),
     })
 }
 
@@ -111,18 +52,23 @@ macro_rules! endpoints {
     };
 }
 
-macro_rules! deliveries {
-    ($rest:literal) => {
-        concat!(
-            "SELECT id, endpoint_id, team, event, msg_id, payload, status, tries, due, last_status_code, \
-             last_error, created_at, delivered_at FROM webhook_deliveries ",
-            $rest
-        )
-    };
-}
-
 impl WebhookStore for PgStores {
-    async fn create(&self, endpoint: &WebhookEndpoint) -> Result<(), WebhookStoreError> {
+    async fn create(&self, endpoint: &WebhookEndpoint) -> Result<bool, WebhookStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('webhook_endpoints:' || $1, 0))")
+            .bind(endpoint.team.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let (held,): (i64,) = sqlx::query_as("SELECT count(*) FROM webhook_endpoints WHERE team = $1")
+            .bind(endpoint.team.as_str())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        if held >= limit(MOST_WEBHOOKS) {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(false);
+        }
         sqlx::query(
             "INSERT INTO webhook_endpoints \
              (id, team, url, events, enabled, sealed_secret, created_at, updated_at) \
@@ -136,10 +82,11 @@ impl WebhookStore for PgStores {
         .bind(&endpoint.sealed_secret)
         .bind(millis(endpoint.created_at))
         .bind(millis(endpoint.updated_at))
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        tx.commit().await.map_err(unavailable)?;
+        Ok(true)
     }
 
     async fn get(
@@ -153,7 +100,7 @@ impl WebhookStore for PgStores {
             .fetch_optional(&self.pool)
             .await
             .map_err(unavailable)?;
-        row.map(endpoint).transpose()
+        row.map(endpoint).transpose().map_err(unavailable)
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<WebhookEndpoint>, WebhookStoreError> {
@@ -162,25 +109,35 @@ impl WebhookStore for PgStores {
             .fetch_all(&self.pool)
             .await
             .map_err(unavailable)?;
-        rows.into_iter().map(endpoint).collect()
+        Ok(readable(rows, endpoint))
     }
 
-    async fn update(&self, endpoint: &WebhookEndpoint) -> Result<bool, WebhookStoreError> {
-        // Secret and created_at stay; only set_secret / reseal_secret write them.
-        let done = sqlx::query(
-            "UPDATE webhook_endpoints SET url = $3, events = $4::text[], enabled = $5, updated_at = $6 \
-             WHERE team = $1 AND id = $2",
+    async fn change(
+        &self,
+        team: &TeamId,
+        id: &WebhookEndpointId,
+        change: &WebhookChange,
+        at: Timestamp,
+    ) -> Result<Option<WebhookEndpoint>, WebhookStoreError> {
+        // The events this release does not know stay, whichever of those it knows are asked for.
+        let row: Option<EndpointRow> = sqlx::query_as(
+            "UPDATE webhook_endpoints SET url = COALESCE($3, url), enabled = COALESCE($5, enabled), \
+             updated_at = $6, events = CASE WHEN $4::text[] IS NULL THEN events ELSE $4::text[] || \
+             ARRAY(SELECT event FROM unnest(events) event WHERE event <> ALL($7::text[])) END \
+             WHERE team = $1 AND id = $2 \
+             RETURNING id, team, url, events, enabled, sealed_secret, created_at, updated_at",
         )
-        .bind(endpoint.team.as_str())
-        .bind(endpoint.id.as_str())
-        .bind(endpoint.url.to_url())
-        .bind(names(&endpoint.events))
-        .bind(endpoint.enabled)
-        .bind(millis(endpoint.updated_at))
-        .execute(&self.pool)
+        .bind(team.as_str())
+        .bind(id.as_str())
+        .bind(change.url.as_ref().map(WebhookUrl::to_url))
+        .bind(change.events.as_deref().map(names))
+        .bind(change.enabled)
+        .bind(millis(at))
+        .bind(names(&WebhookEventType::ALL))
+        .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        Ok(done.rows_affected() == 1)
+        row.map(endpoint).transpose().map_err(unavailable)
     }
 
     async fn delete(&self, team: &TeamId, id: &WebhookEndpointId) -> Result<bool, WebhookStoreError> {
@@ -217,26 +174,10 @@ impl WebhookStore for PgStores {
         &self,
         team: &TeamId,
         endpoint_id: &WebhookEndpointId,
-        event: WebhookEventType,
-        msg_id: &str,
-        payload: &str,
-        due: Timestamp,
-    ) -> Result<i64, WebhookStoreError> {
-        let (id,): (i64,) = sqlx::query_as(
-            "INSERT INTO webhook_deliveries \
-             (endpoint_id, team, event, msg_id, payload, status, tries, due, created_at, lease_until) \
-             VALUES ($1, $2, $3, $4, $5, 'pending', 0, $6, $6, 0) RETURNING id",
-        )
-        .bind(endpoint_id.as_str())
-        .bind(team.as_str())
-        .bind(event.as_str())
-        .bind(msg_id)
-        .bind(payload)
-        .bind(millis(due))
-        .fetch_one(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(id)
+        message: &WebhookMessage<'_>,
+        most: usize,
+    ) -> Result<WebhookQueued, WebhookStoreError> {
+        webhook_outbox::enqueue(&self.pool, (team, endpoint_id), message, most).await
     }
 
     async fn claim(
@@ -245,67 +186,11 @@ impl WebhookStore for PgStores {
         lease: Duration,
         n: usize,
     ) -> Result<Vec<WebhookDelivery>, WebhookStoreError> {
-        let rows: Vec<DeliveryRow> = sqlx::query_as(
-            "UPDATE webhook_deliveries SET tries = tries + 1, status = 'delivering', due = $2, lease_until = $2 \
-             WHERE id IN (SELECT id FROM webhook_deliveries WHERE due <= $1 AND status IN \
-             ('pending', 'failed', 'delivering') ORDER BY due, id LIMIT $3 FOR UPDATE SKIP LOCKED) RETURNING id, \
-             endpoint_id, team, event, msg_id, payload, status, tries, due, last_status_code, last_error, \
-             created_at, delivered_at",
-        )
-        .bind(millis(now))
-        .bind(millis(now.plus(lease)))
-        .bind(limit(n))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        let mut rows = rows.into_iter().map(delivery).collect::<Result<Vec<_>, _>>()?;
-        rows.sort_by_key(|row| row.id);
-        Ok(rows)
+        webhook_outbox::claim(&self.pool, now, lease, n).await
     }
 
     async fn end(&self, row: &WebhookDelivery, end: WebhookDeliveryEnd) -> Result<bool, WebhookStoreError> {
-        let tries = i32::try_from(row.tries).unwrap_or(i32::MAX);
-        let done = match end {
-            WebhookDeliveryEnd::Sent { at, status_code } => sqlx::query(
-                "UPDATE webhook_deliveries SET status = 'succeeded', delivered_at = $4, last_status_code = $5, \
-                 last_error = NULL, lease_until = 0 WHERE id = $1 AND team = $2 AND tries = $3",
-            )
-            .bind(row.id)
-            .bind(row.team.as_str())
-            .bind(tries)
-            .bind(millis(at))
-            .bind(i32::from(status_code))
-            .execute(&self.pool)
-            .await,
-            WebhookDeliveryEnd::Retry { due, status_code, error } => sqlx::query(
-                "UPDATE webhook_deliveries SET status = 'failed', due = $4, last_status_code = $5, last_error = $6, \
-                 lease_until = 0 WHERE id = $1 AND team = $2 AND tries = $3",
-            )
-            .bind(row.id)
-            .bind(row.team.as_str())
-            .bind(tries)
-            .bind(millis(due))
-            .bind(status_code.map(i32::from))
-            .bind(error)
-            .execute(&self.pool)
-            .await,
-            WebhookDeliveryEnd::GaveUp { error } => sqlx::query(
-                "UPDATE webhook_deliveries SET status = 'gave_up', last_error = $4, lease_until = 0 \
-                 WHERE id = $1 AND team = $2 AND tries = $3",
-            )
-            .bind(row.id)
-            .bind(row.team.as_str())
-            .bind(tries)
-            .bind(error)
-            .execute(&self.pool)
-            .await,
-        }
-        .map_err(unavailable)?;
-        if done.rows_affected() == 1 {
-            prune_oldest(&self.pool, &row.team, &row.endpoint_id).await?;
-            return Ok(true);
-        }
-        Ok(false)
+        webhook_outbox::end(&self.pool, row, end).await
     }
 
     async fn deliveries(
@@ -314,15 +199,7 @@ impl WebhookStore for PgStores {
         endpoint_id: &WebhookEndpointId,
         n: usize,
     ) -> Result<Vec<WebhookDelivery>, WebhookStoreError> {
-        let rows: Vec<DeliveryRow> =
-            sqlx::query_as(deliveries!("WHERE team = $1 AND endpoint_id = $2 ORDER BY id DESC LIMIT $3"))
-                .bind(team.as_str())
-                .bind(endpoint_id.as_str())
-                .bind(limit(n))
-                .fetch_all(&self.pool)
-                .await
-                .map_err(unavailable)?;
-        rows.into_iter().map(delivery).collect()
+        webhook_outbox::deliveries(&self.pool, team, endpoint_id, n).await
     }
 
     async fn listening(
@@ -337,25 +214,6 @@ impl WebhookStore for PgStores {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.into_iter().map(endpoint).collect()
+        Ok(readable(rows, endpoint))
     }
-}
-
-async fn prune_oldest(
-    pool: &PgPool,
-    team: &TeamId,
-    endpoint_id: &WebhookEndpointId,
-) -> Result<(), WebhookStoreError> {
-    sqlx::query(
-        "DELETE FROM webhook_deliveries WHERE team = $1 AND endpoint_id = $2 AND id IN (\
-         SELECT id FROM webhook_deliveries WHERE team = $1 AND endpoint_id = $2 \
-         AND status IN ('succeeded', 'gave_up') ORDER BY id DESC OFFSET $3)",
-    )
-    .bind(team.as_str())
-    .bind(endpoint_id.as_str())
-    .bind(limit(weft_domain::WEBHOOK_DELIVERIES_KEPT))
-    .execute(pool)
-    .await
-    .map_err(unavailable)?;
-    Ok(())
 }

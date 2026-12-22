@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use weft_domain::base64url;
 use weft_ports::Signer;
 
+use crate::SecretKey;
 use crate::ed25519::{Ed25519Signer, hex};
 
 /// What the key is derived for, so its bytes sign nothing else.
@@ -69,9 +70,10 @@ pub(crate) fn kept_signer(path: &Path, purpose: &[u8]) -> std::io::Result<Ed2551
         Err(error) if error.kind() == ErrorKind::NotFound => make(path)?,
         Err(error) => return Err(error),
     };
-    Ed25519Signer::derived_for(&secret, purpose).map_err(|_| {
+    let secret = SecretKey::parse(&secret).map_err(|_| {
         std::io::Error::new(ErrorKind::InvalidData, format!("{} does not hold a key", path.display()))
-    })
+    })?;
+    Ok(Ed25519Signer::derived_for(&secret, purpose))
 }
 
 fn random_hex(bytes: usize) -> String {
@@ -161,8 +163,8 @@ mod tests {
         let dir = weft_testkit::TempDir::new("identity-purpose");
         let path = dir.path().join("identity-key");
         let key = IdentityKey::kept_at(&path).unwrap();
-        let secret = std::fs::read_to_string(&path).unwrap();
-        assert_ne!(key.public_key(), Ed25519Signer::derived_from(&secret).unwrap().public_key());
+        let secret = SecretKey::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_ne!(key.public_key(), Ed25519Signer::derived_from(&secret).public_key());
     }
 
     #[test]

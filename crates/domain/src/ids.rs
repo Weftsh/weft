@@ -70,6 +70,10 @@ id!(
     /// One BYO-S3 backup of a marketplace service (decision 0214).
     BackupId
 );
+id!(
+    /// One backup or restore a server was asked to run on a marketplace service: what it answers with (decision 0214).
+    ServiceWorkId
+);
 
 impl TeamId {
     /// The team a fresh install starts with, before GitHub sign-in creates teams of their own.
@@ -77,9 +81,11 @@ impl TeamId {
         Self("team_default".to_owned())
     }
 
-    /// The team open sign-up makes for `login` (decision 0041, `specs/tla/SignUp.tla`): named for the login, so
-    /// every request that signs them up names the same team, under a prefix no other team has. A GitHub login is
-    /// at most 39 lowercase letters, digits and hyphens, so the name is always an id.
+    /// The team open sign-up makes for the first account to come under `login` (decision 0041,
+    /// `specs/tla/SignUp.tla`): named for the login, under a prefix no other team has. Another account that comes
+    /// under it later gets a team with an id of its own (`AccountStore::found_team`), so this name alone never says
+    /// whose team it is. A GitHub login is at most 39 lowercase letters, digits and hyphens, so the name is always an
+    /// id.
     pub fn own(login: &crate::GitHubLogin) -> Self {
         Self(format!("team_gh_{}", login.as_str()))
     }

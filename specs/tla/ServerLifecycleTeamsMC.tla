@@ -8,4 +8,6 @@ EXTENDS ServerLifecycle
 MCIds == {"a1", "b1"}
 MCPlanes == {"p1", "p2"}
 MCTeamOf == [s \in MCIds |-> IF s = "a1" THEN "t1" ELSE "t2"]
+MCAccountOf == [s \in MCIds |-> IF s = "a1" THEN 1 ELSE 2]
+MCAccountsOf == [t \in {"t1", "t2"} |-> IF t = "t1" THEN {1} ELSE {2}]
 =============================================================================

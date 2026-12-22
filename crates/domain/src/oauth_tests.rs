@@ -1,4 +1,5 @@
 use super::*;
+use crate::{ClientAccess, GitHubAccount, ProjectId, Readable};
 
 const RESOURCE: &str = "https://weft.example/v1/mcp";
 const REDIRECT: &str = "http://127.0.0.1:53682/callback";
@@ -18,6 +19,7 @@ fn ask(id: &str) -> AuthorizationAsk<'_> {
         code_challenge_method: Some("S256"),
         state: Some("x&y=z"),
         resource: Some(RESOURCE),
+        scope: None,
     }
 }
 
@@ -30,7 +32,9 @@ fn sent(refused: Result<Authorization, AuthorizeRefused>) -> String {
 
 fn code(now: u64) -> IssuedCode {
     let authorization = authorize(&ask(&client().id()), &[RESOURCE]).unwrap();
-    IssuedCode::new(&authorization, "octocat", "team_1", Timestamp::from_millis(now), "n1".to_owned())
+    let octocat = GitHubAccount::new(1, crate::GitHubLogin::parse("octocat").unwrap());
+    let by = Allowed { person: &octocat, team: "team_1", access: &ClientAccess::Full };
+    IssuedCode::new(&authorization, by, Timestamp::from_millis(now), "n1".to_owned())
 }
 
 fn token<'a>(code: &'a IssuedCode, verifier: &'a str) -> TokenAsk<'a> {
@@ -75,7 +79,7 @@ fn refuses_a_redirect_anywhere_else() {
         "javascript:alert(1)//127.0.0.1:5000/",
         "",
     ] {
-        assert_eq!(LoopbackRedirect::parse(uri), Err(ClientRefused::NotLoopback), "{uri}");
+        assert_eq!(LoopbackRedirect::parse(uri), Err(ClientRefused::NoRedirect), "{uri}");
     }
 }
 
@@ -90,10 +94,10 @@ fn refuses_a_redirect_with_a_query_a_fragment_or_a_broken_escape() {
         "http://127.0.0.1:5000/a\\b",
         "http://127.0.0.1:5000/caf\u{e9}",
     ] {
-        assert_eq!(LoopbackRedirect::parse(uri), Err(ClientRefused::NotLoopback), "{uri}");
+        assert_eq!(LoopbackRedirect::parse(uri), Err(ClientRefused::NoRedirect), "{uri}");
     }
     let long = format!("http://127.0.0.1:5000/{}", "a".repeat(LONGEST_REDIRECT));
-    assert_eq!(LoopbackRedirect::parse(&long), Err(ClientRefused::NotLoopback));
+    assert_eq!(LoopbackRedirect::parse(&long), Err(ClientRefused::NoRedirect));
 }
 
 #[test]
@@ -101,14 +105,14 @@ fn a_client_is_read_back_from_its_id_and_registering_keeps_nothing() {
     let client = client();
     assert!(client.id().starts_with("wmc1."));
     assert_eq!(McpClient::from_id(&client.id()), Ok(client.clone()));
-    assert_eq!(client.redirect(REDIRECT).as_ref().map(LoopbackRedirect::as_str), Some(REDIRECT));
+    assert_eq!(client.redirect(REDIRECT).as_ref().map(Redirect::as_str), Some(REDIRECT));
 }
 
 #[test]
 fn a_sign_in_picks_its_own_port_under_a_redirect_the_client_registered() {
     let client = client();
     let elsewhere = client.redirect("http://127.0.0.1:61000/callback").unwrap();
-    assert_eq!(elsewhere.origin(), "http://127.0.0.1:61000");
+    assert_eq!(elsewhere.origins(), ["http://127.0.0.1:61000"]);
     assert!(client.redirect("http://localhost:4000/oauth/callback").is_some());
     assert_eq!(client.redirect("http://127.0.0.1:61000/other"), None, "another path");
     assert_eq!(client.redirect("http://localhost:61000/callback"), None, "another host");
@@ -117,8 +121,89 @@ fn a_sign_in_picks_its_own_port_under_a_redirect_the_client_registered() {
     assert!(portless.redirect("http://127.0.0.1:33418/").is_some());
 }
 
+/// The addresses a client on the web may be sent to are the ones written down, letter for letter (decision 0241).
 #[test]
-fn an_editor_that_also_lists_web_redirects_is_registered_with_those_on_the_persons_machine() {
+fn a_client_on_the_web_is_known_by_its_exact_address_and_by_nothing_like_it() {
+    for (uri, site) in [
+        ("https://claude.ai/api/mcp/auth_callback", "claude.ai"),
+        ("https://claude.com/api/mcp/auth_callback", "claude.com"),
+    ] {
+        let client = McpClient::register(Some("Claude"), &[uri]).unwrap();
+        assert_eq!(McpClient::from_id(&client.id()).as_ref(), Ok(&client), "{uri}");
+        let to = client.redirect(uri).unwrap();
+        assert_eq!((to.as_str(), to.site(), to.place()), (uri, Some(site), site.to_owned()));
+        assert!(to.origins().contains(&format!("https://{site}")), "{:?}", to.origins());
+        assert_eq!(to.with(&[("code", "a b")]), format!("{uri}?code=a%20b"));
+    }
+    for uri in [
+        "http://claude.ai/api/mcp/auth_callback",
+        "https://claude.ai.evil.example/api/mcp/auth_callback",
+        "https://evil.example/https://claude.ai/api/mcp/auth_callback",
+        "https://claude.ai@evil.example/api/mcp/auth_callback",
+        "https://claude.ai:8443/api/mcp/auth_callback",
+        "https://claude.ai/api/mcp/auth_callback/",
+        "https://claude.ai/api/mcp/auth_callback?to=https://evil.example",
+        "https://claude.ai/api/mcp/auth_callback#x",
+        "https://claude.ai/api/mcp/auth_callback/../../../redirect",
+        "https://claude.ai/",
+        "https://Claude.ai/api/mcp/auth_callback",
+        "https://claude.ai/api/mcp/Auth_callback",
+        "https://www.claude.ai/api/mcp/auth_callback",
+        " https://claude.ai/api/mcp/auth_callback",
+        "https://insiders.vscode.dev/redirect",
+    ] {
+        assert_eq!(McpClient::register(Some("Claude"), &[uri]), Err(ClientRefused::NoRedirect), "{uri}");
+    }
+    // One site's client is sent to no other, and a client on a machine to none of them.
+    let claude = McpClient::register(Some("Claude"), &["https://claude.ai/api/mcp/auth_callback"]).unwrap();
+    assert_eq!(claude.redirect("https://claude.com/api/mcp/auth_callback"), None);
+    assert_eq!(claude.redirect(REDIRECT), None);
+    assert_eq!(client().redirect("https://claude.ai/api/mcp/auth_callback"), None);
+}
+
+/// A client on the web reads unless its person says more; one on their machine does all they can, as it did, unless it
+/// asked to read alone.
+#[test]
+fn what_a_client_is_offered_first_is_what_it_asked_for_and_no_more() {
+    let web = McpClient::register(Some("Claude"), &["https://claude.ai/api/mcp/auth_callback"]).unwrap();
+    let here = client();
+    for (client, scope, reads) in [
+        (&web, None, true),
+        (&web, Some("read"), true),
+        (&web, Some("team"), true),
+        (&here, None, false),
+        (&here, Some("team"), false),
+        (&here, Some("read"), true),
+        (&here, Some("read team"), false),
+    ] {
+        let id = client.id();
+        let uri = client.redirects[0].as_str().to_owned();
+        let sent = AuthorizationAsk { redirect_uri: Some(&uri), scope, ..ask(&id) };
+        let asked = authorize(&sent, &[RESOURCE]).unwrap();
+        assert_eq!(asked.reads_unless_said(), reads, "{uri} {scope:?}");
+    }
+}
+
+/// What a code lets its client do is what its person chose, and a code that says none of it is worth nothing.
+#[test]
+fn a_code_carries_what_the_person_chose_and_nothing_more() {
+    let chosen = ProjectId::parse("prj_1").unwrap();
+    for access in [
+        ClientAccess::Full,
+        ClientAccess::Read(Readable::Every),
+        ClientAccess::Read(Readable::These([chosen].into())),
+    ] {
+        let id = client().id();
+        let authorization = authorize(&ask(&id), &[RESOURCE]).unwrap();
+        let octocat = GitHubAccount::new(1, crate::GitHubLogin::parse("octocat").unwrap());
+        let by = Allowed { person: &octocat, team: "team_1", access: &access };
+        let code = IssuedCode::new(&authorization, by, Timestamp::from_millis(0), "n1".to_owned());
+        assert_eq!(code.access(), Some(access));
+    }
+}
+
+#[test]
+fn an_editor_that_also_lists_other_web_redirects_is_registered_with_those_on_the_persons_machine() {
     let asked = [
         "https://insiders.vscode.dev/redirect",
         "https://vscode.dev/redirect",
@@ -128,7 +213,7 @@ fn an_editor_that_also_lists_web_redirects_is_registered_with_those_on_the_perso
         "http://localhost:33418/",
     ];
     let client = McpClient::register(Some("Visual Studio Code"), &asked).unwrap();
-    let kept: Vec<&str> = client.redirects.iter().map(LoopbackRedirect::as_str).collect();
+    let kept: Vec<&str> = client.redirects.iter().map(Redirect::as_str).collect();
     assert_eq!(kept, asked[2..]);
     assert_eq!(McpClient::from_id(&client.id()), Ok(client));
 }
@@ -141,13 +226,15 @@ fn a_client_that_gives_no_name_is_called_an_mcp_client() {
 
 #[test]
 fn refuses_a_client_with_no_redirects_too_many_or_a_name_that_could_forge_one() {
-    assert_eq!(McpClient::register(Some("c"), &[]), Err(ClientRefused::NotLoopback));
+    assert_eq!(McpClient::register(Some("c"), &[]), Err(ClientRefused::NoRedirect));
     assert_eq!(McpClient::register(Some("c"), &[REDIRECT; 5]), Err(ClientRefused::Redirects));
     assert_eq!(McpClient::register(Some(&"c".repeat(65)), &[REDIRECT]), Err(ClientRefused::Name));
-    let forged = "Claude Code\nhttps://evil.example/cb";
-    assert_eq!(McpClient::register(Some(forged), &[REDIRECT]), Err(ClientRefused::Name));
+    let turned = "Claude \u{202e}edoC\u{202c}";
+    for forged in ["Claude Code\nhttps://evil.example/cb", turned] {
+        assert_eq!(McpClient::register(Some(forged), &[REDIRECT]), Err(ClientRefused::Name), "{forged:?}");
+    }
     let elsewhere = ["https://evil.example/cb", "http://evil.example:5000/cb"];
-    assert_eq!(McpClient::register(Some("c"), &elsewhere), Err(ClientRefused::NotLoopback));
+    assert_eq!(McpClient::register(Some("c"), &elsewhere), Err(ClientRefused::NoRedirect));
 }
 
 #[test]

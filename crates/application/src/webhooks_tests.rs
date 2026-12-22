@@ -2,8 +2,8 @@ use weft_adapter_crypto::StandardWebhooks;
 use weft_adapter_fakes::{
     ManualClock, MemoryWebhookPoster, MemoryWebhooks, RecordedPost, SequentialIds, TestSealer,
 };
-use weft_domain::{TeamId, WebhookEndpointId, WebhookEventType};
-use weft_ports::Sealer;
+use weft_domain::{TeamId, WebhookChange, WebhookEndpointId, WebhookEventType, WebhookUrl};
+use weft_ports::{Clock, Sealer, WebhookStore};
 use weft_testkit::block_on;
 
 use super::{ShownSecret, Webhooks, WebhooksError, secret_context};
@@ -99,6 +99,25 @@ fn refuses_a_private_or_non_https_url() {
     assert!(block_on(world.webhooks().list(&team("team_a"))).unwrap().is_empty());
 }
 
+/// Blocks kept for benchmarking and for protocols, and IPv6 forms that carry an IPv4 address in them: as a webhook is
+/// added, and as one is changed. A name that leads to one is refused where it is sent to (`weft-adapter-fetch`).
+#[test]
+fn refuses_an_address_kept_for_something_else_as_it_is_added_and_as_it_is_changed() {
+    let world = World::at(WHEN);
+    let team = team("team_a");
+    let webhooks = world.webhooks();
+    let kept = create(&world, "https://hooks.example.com/weft").endpoint.id;
+    for host in ["198.18.0.1", "192.0.0.192", "[64:ff9b::a9fe:a9fe]", "[2002:7f00:1::]"] {
+        let url = format!("https://{host}/hook");
+        let added = webhooks.create(&team, &url, &[WebhookEventType::DeployFailed], true);
+        assert!(matches!(block_on(added), Err(WebhooksError::Url(_))), "{url} was added");
+        let changed = webhooks.update(&team, &kept, Some(&url), None, None);
+        assert!(matches!(block_on(changed), Err(WebhooksError::Url(_))), "{url} was taken as a change");
+    }
+    let listed = block_on(webhooks.list(&team)).unwrap();
+    assert_eq!(listed.iter().map(|w| w.url.to_url()).collect::<Vec<_>>(), ["https://hooks.example.com/weft"]);
+}
+
 #[test]
 fn a_team_holds_at_most_twenty_webhooks() {
     let world = World::at(WHEN);
@@ -154,6 +173,25 @@ fn update_changes_the_url_events_and_enabled_flag() {
     );
 }
 
+/// The rule for an address is asked of one a person names, never of one kept before the rule was.
+#[test]
+fn an_address_no_longer_taken_is_refused_only_as_it_is_named() {
+    let world = World::at(WHEN);
+    let id = create(&world, "https://hooks.example.com/weft").endpoint.id;
+    let old = format!("https://hooks.example.com/weft?token={}", "a".repeat(3_000));
+    let kept = WebhookChange { url: Some(WebhookUrl::kept(&old).unwrap()), ..WebhookChange::default() };
+    block_on(world.store.change(&team("team_a"), &id, &kept, world.clock.now())).unwrap().unwrap();
+    let failed = [WebhookEventType::DeployFailed];
+    let changed =
+        block_on(world.webhooks().update(&team("team_a"), &id, None, Some(&failed), Some(true))).unwrap();
+    assert_eq!((changed.url.to_url(), changed.events), (old.clone(), failed.to_vec()));
+    let named = block_on(world.webhooks().update(&team("team_a"), &id, Some(&old), None, None));
+    assert!(matches!(named, Err(WebhooksError::Url(_))), "{named:?}");
+    block_on(world.webhooks().test(&team("team_a"), &id, None)).unwrap();
+    assert_eq!(block_on(world.webhooks().deliver()).unwrap().sent, 1);
+    assert_eq!(world.poster.posts().first().unwrap().url, old);
+}
+
 #[test]
 fn rotate_secret_replaces_the_sealed_secret() {
     let world = World::at(WHEN);
@@ -178,3 +216,6 @@ fn rotate_secret_replaces_the_sealed_secret() {
 
 #[path = "webhooks_deliver_tests.rs"]
 mod deliver;
+
+#[path = "webhooks_outbox_tests.rs"]
+mod outbox;

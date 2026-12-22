@@ -5,7 +5,8 @@ import { existsSync, readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
-import { CTA_EVENT, CTA_LABEL, EXPERIMENTS, NO_CARD, PAGES, SHARE_IMAGE, SITE } from "../../src/content";
+import { CTA_EVENT, CTA_LABEL, EXPERIMENTS, NO_CARD, SHARE_IMAGE, SITE } from "../../src/content";
+import { SITE_PAGES } from "../site-pages";
 import {
   DESKTOP,
   gathered,
@@ -23,6 +24,7 @@ import {
 } from "./common";
 
 const DEPLOY = '[data-cta="deploy-with-github"]';
+
 const recorded = (page: Page) => page.evaluate(() => (window.weftEvents ?? []) as Recorded[]);
 
 /** What a page says of itself, its footer's links, its links to sign-in and its calls to action to deploy. */
@@ -30,7 +32,7 @@ async function look(page: Page, path: string) {
   await page.goto(path);
   const meta = (selector: string) => page.locator(selector).getAttribute("content");
   const footer: Record<string, string | null> = {};
-  for (const name of ["Report abuse", "Changelog", "Roadmap"]) {
+  for (const name of ["Report abuse", "Changelog", "Roadmap", "Marketplace", "Starter"]) {
     footer[name] = await page.locator("footer").getByRole("link", { name, exact: true }).getAttribute("href");
   }
   state.seen.push({
@@ -61,13 +63,12 @@ async function look(page: Page, path: string) {
 }
 
 Then("no two pages share a title or a description", () => {
-  const pages = Object.values(PAGES);
-  expect(new Set(pages.map((p) => p.title)).size).toBe(pages.length);
-  expect(new Set(pages.map((p) => p.description)).size).toBe(pages.length);
+  expect(new Set(SITE_PAGES.map((p) => p.title)).size).toBe(SITE_PAGES.length);
+  expect(new Set(SITE_PAGES.map((p) => p.description)).size).toBe(SITE_PAGES.length);
 });
 
 Then("every title is at most 65 characters, and every description 70 to 160", () => {
-  for (const { path, title, description } of Object.values(PAGES)) {
+  for (const { path, title, description } of SITE_PAGES) {
     expect(title.length, `${path}: title`).toBeLessThanOrEqual(65);
     expect(description.length, `${path}: description`).toBeGreaterThanOrEqual(70);
     expect(description.length, `${path}: description`).toBeLessThanOrEqual(160);
@@ -92,7 +93,7 @@ Then("they are sent to {string} with status {int}", async ({}, location: string,
 Then("each page carries its own title and description", () => {
   const titles = gathered("title");
   for (const { path, value: meta } of gathered("meta")) {
-    const own = Object.values(PAGES).find((p) => p.path === path);
+    const own = SITE_PAGES.find((p) => p.path === path);
     expect(titles.find((t) => t.path === path)?.value, `${path}: title`).toBe(own?.title);
     expect(meta.description, `${path}: description`).toBe(own?.description);
   }
@@ -109,6 +110,16 @@ Then("the share picture is a PNG of the width and height its tags say", () => {
   const png = readFileSync(new URL(`../../dist${SHARE_IMAGE.path}`, import.meta.url));
   expect(png.subarray(1, 4).toString()).toBe("PNG");
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([SHARE_IMAGE.width, SHARE_IMAGE.height]);
+});
+
+Then("each page asks for every font it names before its words need them", async ({ request }) => {
+  for (const path of PATHS) {
+    const html = await (await request.get(path)).text();
+    const named = [...html.matchAll(/@font-face\{[^}]*?url\(([^)]+)\)/g)].map((face) => face[1]);
+    const asked = [...html.matchAll(/<link rel="preload" href="([^"]+)" as="font"/g)].map((link) => link[1]);
+    expect(named.length, `${path}: fonts named`).toBeGreaterThan(0);
+    expect(asked, `${path}: fonts asked for in the head`).toEqual(expect.arrayContaining(named));
+  }
 });
 
 When("a visitor clicks each call to action on each page", async ({ page }) => {
@@ -206,12 +217,34 @@ When("a visitor opens each page on a phone", async ({ page }) => {
     state.seen.push({
       path,
       overflow: await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      layout: await page.evaluate(() => {
+        const hero = document.querySelector("main .hero");
+        const style = hero && getComputedStyle(hero);
+        const halves = [...document.querySelectorAll("main .split")];
+        return {
+          hero: style && { above: style.paddingTop, below: style.paddingBottom },
+          whole: halves.filter((section) => getComputedStyle(section).display !== "grid").length,
+        };
+      }),
     });
   }
 });
 
 Then("no page scrolls sideways", () => {
   for (const { path, value: overflow } of gathered("overflow")) expect(overflow, path).toBeLessThanOrEqual(0);
+});
+
+// /starter, /server-hygiene and /tools were built with site.css after home.css: `.wrap` took their heroes' room away
+// and `.section` put the halves of a split one under the other, where the home page, built the other way round, had both.
+Then("every page's hero has the room the home page's has, and no section meant in two halves is one", () => {
+  const layouts = gathered("layout");
+  const home = layouts.find(({ path }) => path === "/")?.value.hero;
+  expect(parseFloat(home?.above ?? "0"), "the home page's hero: room above").toBeGreaterThan(0);
+  expect(parseFloat(home?.below ?? "0"), "the home page's hero: room below").toBeGreaterThan(0);
+  for (const { path, value } of layouts) {
+    if (value.hero) expect(value.hero, `${path}: room around its hero`).toEqual(home);
+    expect(value.whole, `${path}: sections meant in two halves`).toBe(0);
+  }
 });
 
 When("a visitor opens each page and waits for it to settle", async ({ page, baseURL }) => {
@@ -253,6 +286,14 @@ Then("platform.json's schema is served at its $id", async ({ request }) => {
 
 Then("the page says {string}", async ({ page }, words: string) => {
   await expect(page.locator("main")).toContainText(words);
+});
+
+Then("it lists each check with what it reads and what Weft says of it", async ({ page }) => {
+  const rows = await page
+    .locator("table.checks tbody tr")
+    .evaluateAll((all) => all.map((tr) => [...tr.children].map((cell) => cell.textContent?.trim() ?? "")));
+  expect(rows).toHaveLength(7);
+  for (const row of rows) expect(row.filter(Boolean), row[0]).toHaveLength(3);
 });
 
 Then("its questions answer SSH, Weft going away, DigitalOcean, Next.js and what you pay in total", async ({ page }) => {

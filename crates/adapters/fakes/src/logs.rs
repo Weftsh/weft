@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 
-use weft_domain::ProjectId;
+use weft_domain::{ProjectId, without_nul};
 use weft_ports::{
     BUILD_PROCESS, KEPT_BUILD_LINES, KEPT_BUILDS, KEPT_LOG_LINES, LogLine, LogStore, LogStoreError,
     NewLogLine,
@@ -47,7 +47,7 @@ impl LogStore for MemoryLogs {
                 revision: line.revision,
                 process: line.process,
                 at: line.at,
-                text: line.text,
+                text: without_nul(line.text),
             };
             if line.process == BUILD_PROCESS {
                 data.keep_build_line(project, &line);

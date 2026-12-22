@@ -12,9 +12,11 @@ fn row(machine: &str, created_s: u64) -> CloudServer {
         id: ServerId::parse("srv_1").unwrap(),
         team: crate::ids::TeamId::first(),
         kind: CloudKind::Hetzner,
-        machine: machine.to_owned(),
+        machine: crate::machine_id::MachineId::parse(machine).ok(),
         region: "fra1".to_owned(),
         created_at: Timestamp::from_millis(created_s * 1_000),
+        size: None,
+        price: None,
     }
 }
 
@@ -37,8 +39,10 @@ fn record(standing: Standing) -> ServerRecord {
         plain_processes: false,
         takes_spreads: false,
         router_key: None,
+        held: Default::default(),
         offline_since: None,
         bucket_away: None,
+        router_version: None,
     }
 }
 
@@ -120,4 +124,16 @@ fn settles_a_reservation_only_once_no_answer_can_still_be_on_its_way() {
 #[test]
 fn names_the_machine_after_the_server() {
     assert_eq!(machine_name(&ServerId::parse("srv_k3vq9x2m").unwrap()), "weft-srv-k3vq9x2m");
+}
+
+#[test]
+fn keeps_a_reservation_in_no_list_until_it_is_retired_and_quiet() {
+    let quiet = Timestamp::from_millis(crate::server::OFFLINE_AFTER.as_millis() as u64);
+    let calling = Timestamp::from_millis(0);
+    for standing in [Standing::Active, Standing::Draining] {
+        assert!(kept_unlisted(Some(&record(standing)), quiet), "an app may be placed on it: {standing:?}");
+    }
+    assert!(kept_unlisted(Some(&record(Standing::Retired)), calling), "its machine is there: it calls in");
+    assert!(!kept_unlisted(Some(&record(Standing::Retired)), quiet));
+    assert!(!kept_unlisted(None, calling), "never made");
 }

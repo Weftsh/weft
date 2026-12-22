@@ -1,0 +1,45 @@
+id: map-that-only-grows
+valid:
+  - |
+    struct Checking { kept: Arc<Mutex<HashMap<String, Kept>>> }
+    impl Checking {
+        fn keep(&self, domain: String, check: Kept) {
+            let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.retain(|_, old| check.at.since(old.at) < KEPT_FOR);
+            kept.insert(domain, check);
+        }
+    }
+  - |
+    struct Waiting(Mutex<BTreeMap<TeamId, u32>>);
+    impl Waiting {
+        fn done(&self, team: &TeamId) { self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(team); }
+    }
+  - |
+    struct Stranded(Mutex<BTreeMap<TeamId, Vec<Placement>>>);
+    impl Stranded {
+        fn keep(&self, now: BTreeMap<TeamId, Vec<Placement>>) {
+            *self.0.lock().unwrap_or_else(PoisonError::into_inner) = now;
+        }
+    }
+  - |
+    struct Table { names: BTreeMap<ProjectId, ProjectSlug> }
+invalid:
+  # The control plane's custom-domain checks (`domain-check-cache-never-pruned`).
+  - |
+    struct DomainChecking { kept: Arc<Mutex<HashMap<String, Kept>>> }
+    impl DomainChecking {
+        fn statuses(&self, domain: String, kept: Kept) {
+            self.kept.lock().unwrap_or_else(PoisonError::into_inner).insert(domain, kept);
+        }
+    }
+  - |
+    pub struct Recorded(Mutex<HashMap<ServerId, (KeyId, Instant)>>);
+    impl Recorded {
+        pub fn wrote(&self, server: &ServerId, key: &KeyId, now: Instant) {
+            let mut written = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            written.insert(server.clone(), (key.clone(), now));
+        }
+    }
+  - |
+    static SEEN: LazyLock<RwLock<HashSet<IpAddr>>> = LazyLock::new(RwLock::default);
+    fn saw(address: IpAddr) { SEEN.write().unwrap().insert(address); }

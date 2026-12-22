@@ -1,0 +1,23 @@
+id: pool-asked-in-a-transaction
+language: Rust
+severity: error
+message: A second connection asked for while a transaction holds the first
+note: |
+  Enough calls at once that each hold one connection of the pool and wait for another take every connection there is,
+  and then none of them ends. A call's queries all go through the one transaction it began. A lock held while other code
+  asks the stores (a team's, while a provider is called) is held on a connection of its own, by `locks.rs`, which alone
+  may keep a transaction in a value.
+files:
+  - crates/adapters/postgres/src/**/*.rs
+ignores:
+  - crates/adapters/postgres/src/tests*.rs
+  - crates/adapters/postgres/src/locks.rs
+rule:
+  any:
+    - all:
+        - kind: function_item
+        - has: { stopBy: end, any: [{ pattern: $OWNER.pool.begin() }, { pattern: pool.begin() }, { pattern: locked($$$) }] }
+        - has: { stopBy: end, any: [{ pattern: "&$OTHER.pool" }, { pattern: $OTHER.pool.acquire() }] }
+    - all:
+        - kind: struct_item
+        - has: { stopBy: end, kind: type_identifier, regex: ^(Tx|Transaction|PoolConnection)$ }

@@ -136,3 +136,61 @@ fn stops_writing_once_a_day_of_minutes_waits_for_the_agent() {
     std::fs::remove_file(folder.join("0.json")).unwrap();
     write(dir.path(), MINUTE, &[]).unwrap();
 }
+
+/// The lines beside the agent, by the minute each is in.
+fn beside_the_agent(dir: &Path) -> Vec<(u64, usize)> {
+    let Ok(entries) = std::fs::read_dir(dir.join(ACCESS_DIR)) else { return Vec::new() };
+    let mut minutes: Vec<(u64, usize)> = entries
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_file())
+        .map(|path| {
+            let lines: Vec<AgentLogLine> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            let start: u64 = path.file_stem().unwrap().to_str().unwrap().parse().unwrap();
+            ((start - MINUTE) / MINUTE_MS, lines.len())
+        })
+        .collect();
+    minutes.sort_unstable();
+    minutes
+}
+
+/// Every minute that had ended was taken out of memory before the first was written: one that could not be lost who
+/// opened every project's previews in it, and in the minutes after it.
+#[test]
+fn a_minute_that_cannot_be_written_is_written_later_and_keeps_no_other_from_the_agent() {
+    let dir = weft_testkit::TempDir::new("router-access-unwritten");
+    let log = AccessLog::default();
+    log.saw(MINUTE, shop("a.test"), &Seen::BypassToken, None);
+    log.saw(MINUTE + MINUTE_MS, shop("a.test"), &Seen::BypassToken, None);
+    let in_the_way = dir.path().join(ACCESS_DIR).join(format!("{MINUTE}.json"));
+    std::fs::create_dir_all(&in_the_way).unwrap();
+    log.write_closed(dir.path(), MINUTE + 2 * MINUTE_MS).unwrap_err();
+    assert_eq!(beside_the_agent(dir.path()), [(1, 1)]);
+
+    std::fs::remove_dir(&in_the_way).unwrap();
+    log.write_closed(dir.path(), MINUTE + 3 * MINUTE_MS).unwrap();
+    log.write_closed(dir.path(), MINUTE + 4 * MINUTE_MS).unwrap();
+    assert_eq!(beside_the_agent(dir.path()), [(0, 1), (1, 1)], "each once");
+}
+
+#[test]
+fn lets_go_of_what_the_agents_folder_has_no_room_for_and_of_the_oldest_a_disk_never_takes() {
+    let dir = weft_testkit::TempDir::new("router-access-let-go");
+    let folder = dir.path().join(ACCESS_DIR);
+    let log = AccessLog::default();
+    std::fs::write(&folder, "in the way").unwrap();
+    for minute in 0..20 {
+        log.saw(MINUTE + minute * MINUTE_MS, shop("a.test"), &Seen::BypassToken, None);
+        let written = log.write_closed(dir.path(), MINUTE + minute * MINUTE_MS);
+        assert_eq!(written.is_err(), minute >= 1);
+    }
+    assert_eq!(log.unwritten.lock().unwrap().minutes.len(), 14, "a quarter of an hour of them");
+
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    for waiting in 0..KEPT_MINUTES {
+        std::fs::write(folder.join(format!("{waiting}.json")), "[]").unwrap();
+    }
+    let full = log.write_closed(dir.path(), MINUTE + 20 * MINUTE_MS).unwrap_err();
+    assert!(full.to_string().contains("a day of access lines the agent has not taken"), "{full}");
+    assert!(log.unwritten.lock().unwrap().minutes.is_empty(), "left out on purpose: not tried again");
+}

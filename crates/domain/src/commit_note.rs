@@ -76,14 +76,7 @@ pub fn commit_body(message: &str) -> Option<&str> {
 
 /// `text` without its NULs, cut at the last whole character within [`COMMIT_NOTE_BYTES`].
 fn held(text: &str) -> String {
-    let mut kept = String::new();
-    for c in text.chars().filter(|c| *c != '\0') {
-        if kept.len() + c.len_utf8() > COMMIT_NOTE_BYTES {
-            break;
-        }
-        kept.push(c);
-    }
-    kept
+    crate::text::kept(text, COMMIT_NOTE_BYTES)
 }
 
 #[cfg(test)]

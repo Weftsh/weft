@@ -2,7 +2,8 @@
 
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::{ProjectId, Timestamp};
-use weft_ports::AbuseStore;
+use weft_ports::{AbuseStore, TellsOfTakedowns};
+use weft_testkit::tells_of_servers::word;
 
 use super::{fresh, run};
 
@@ -26,11 +27,13 @@ fn the_check_never_undoes_a_restore_made_while_it_runs() {
                 let phishing =
                     Takedown { by: TakenDownBy::Operator, reason: "Phishing".into(), ..listed.clone() };
                 let (check, operator) = (stores.clone(), stores.clone());
-                let checking =
-                    tokio::spawn(async move { check.take_down_unless_cleared(&listed).await.unwrap() });
+                let checking = tokio::spawn(async move {
+                    let took = word(1, "took it down");
+                    check.take_down_unless_cleared(&check, &listed, &took).await.unwrap()
+                });
                 let restoring = tokio::spawn(async move {
                     operator.take_down(&phishing).await.unwrap();
-                    operator.restore(&project).await.unwrap()
+                    operator.restore(&operator, &project, &word(2, "put it back")).await.unwrap()
                 });
                 (checking, restoring)
             })

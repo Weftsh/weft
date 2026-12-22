@@ -21,8 +21,9 @@ struct Limits {
     kept_ms: u64,
 }
 
+/// The size is the one that what a process printed is held to while it waits to be sent, which joins the log after.
 const LIMITS: Limits =
-    Limits { file_bytes: 16 * 1024 * 1024, kept_bytes: 256 * 1024 * 1024, kept_ms: 14 * 86_400_000 };
+    Limits { file_bytes: 16 * 1024 * 1024, kept_bytes: weft_os::output::WAITING, kept_ms: 14 * 86_400_000 };
 
 /// Appends `lines` to their projects' whole logs, then lets go of what is past keeping. A line whose project is not a
 /// project's id is left out: it names a folder.

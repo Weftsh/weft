@@ -5,6 +5,7 @@ import {
   headerLines,
   inStandIns,
   inWebFonts,
+  repeatedButtons,
   roomOfWords,
   runTogether,
   sidewaysScroll,
@@ -31,6 +32,7 @@ const LARGE_PHONE = 600;
 interface Tour {
   health: PageHealth;
   uaButtons: string[];
+  repeated: string[];
   proseBackticks: string[];
   runTogether: string[];
   stretched: string[];
@@ -91,6 +93,7 @@ When("a visitor opens each marketing and tools page under the guardrails", async
   const seen: Tour = {
     health: watchPage(page),
     uaButtons: [],
+    repeated: [],
     proseBackticks: [],
     runTogether: [],
     stretched: [],
@@ -118,6 +121,9 @@ When("a visitor opens each marketing and tools page under the guardrails", async
     for (const finding of await uaStyledButtons(page)) {
       seen.uaButtons.push(`${path}: ${finding.html} (bg=${finding.backgroundColor}, border=${finding.borderTopStyle})`);
     }
+    for (const said of await repeatedButtons(page)) {
+      seen.repeated.push(`${path}: ${said}`);
+    }
     for (const finding of await proseBacktickFindings(page)) {
       seen.proseBackticks.push(`${path}: ${finding}`);
     }
@@ -128,6 +134,11 @@ When("a visitor opens each marketing and tools page under the guardrails", async
 Then("no visible button uses the browser's default face", () => {
   expect(tour.current, "the guardrails When ran").toBeDefined();
   expect(tour.current!.uaButtons, "UA-default buttons").toEqual([]);
+});
+
+Then("no page puts the same button beside everything on it", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect(tour.current?.repeated).toEqual([]);
 });
 
 Then("no page request answered 4xx or 5xx", () => {

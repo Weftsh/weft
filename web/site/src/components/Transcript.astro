@@ -1,24 +1,77 @@
 ---
-// One push, as the server reports it: what Weft found, where it built, and the live URL at the end.
-import { HOME } from "../content";
+// What a command printed, line for line. Captured, never written: each file in src/data says in its first lines how it
+// was run. A line too long for the paper folds, so a table may leave out the names of its columns (`without`).
+interface Props {
+  title: string;
+  captured: string;
+  /** Lines with these words in them are left out: the names of a table's columns, once its rows fold. */
+  without?: string;
+  /** What a reader came for in it, in clay. */
+  marked?: RegExp;
+}
+
+const { title, captured, without, marked } = Astro.props;
+
+let asked = "";
+const lines = captured
+  .split("\n")
+  .filter((line) => line !== "" && !line.startsWith("#") && !(without && line.includes(without)))
+  .map((line) => {
+    // A command goes on after a backslash, and until each quote it opened is closed.
+    const prompt = asked !== "" || line.startsWith("$ ");
+    const command = asked + line;
+    const more = prompt && (line.endsWith("\\") || (command.split("'").length - 1) % 2 === 1);
+    asked = more ? command : "";
+    const text = line.trimStart();
+    const found = prompt ? undefined : marked?.exec(text);
+    const at = found ? found.index : text.length;
+    return {
+      prompt,
+      indent: line.length - text.length,
+      before: text.slice(0, at),
+      mark: found?.[0],
+      after: text.slice(at + (found?.[0].length ?? 0)),
+    };
+  });
 ---
 
 <figure class="transcript">
-  <figcaption>{HOME.terminalTitle}</figcaption>
+  <figcaption>{title}</figcaption>
   <div class="log">
-    {HOME.terminal.map((line, i) => (
-      <p class={line.prompt ? "prompt" : undefined} style={`--i:${i}`}>
-        {!line.prompt && (
-          <span class="tick" aria-hidden="true">
-            ✓
-          </span>
-        )}
-        <span>{line.prompt ? line.text : line.text.replace(/^✓\s*/, "")}</span>
-        {line.note && <span class="note">{line.note}</span>}
+    {lines.map((line, i) => (
+      <p class={line.prompt ? "prompt" : undefined} style={`--i:${i};--indent:${line.indent}`}>
+        <code>
+          {line.before}
+          {line.mark && <span class="mark">{line.mark}</span>}
+          {line.after}
+        </code>
       </p>
     ))}
-    <p class="live" style={`--i:${HOME.terminal.length}`}>
-      {HOME.terminalLive}
-    </p>
   </div>
 </figure>
+
+<style>
+  /* Each line as the terminal prints it; one too long for the paper goes on under itself. */
+  .log p {
+    display: block;
+    padding-left: calc((var(--indent) + 2) * 1ch);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-indent: -2ch;
+  }
+
+  .log code {
+    font: inherit;
+  }
+
+  .mark {
+    color: var(--clay-ink);
+    font-weight: 500;
+  }
+
+  @media (max-width: 560px) {
+    .log p {
+      white-space: normal;
+    }
+  }
+</style>

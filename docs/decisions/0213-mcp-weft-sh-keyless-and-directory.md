@@ -15,6 +15,10 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
 - **One control plane, two MCP paths.** `https://mcp.weft.sh` is a Caddy TLS name that reverse-proxies the same
   `weft-control-plane` as `app.weft.sh`. Set `WEFT_MCP_URL=https://mcp.weft.sh` so OAuth resource metadata and Origin
   checks accept that host. There is no second MCP binary.
+  *Changed 22 December 2026:* the hosted server never had that setting, so `mcp.weft.sh` called itself `app.weft.sh` and
+  every client that checks what it is told (RFC 9728, section 3.3) refused to sign in there. The deploy now brings it
+  (`.github/deploy/control-plane.public.env`, public settings alone, which the service reads last), and the live check puts
+  back a deploy after which an MCP client could not sign in at either name.
   *Changed 21 December 2026:* the name passes on only what an MCP client asks for: `/v1/mcp`, `/v1/mcp/keyless`,
   `/.well-known/*` and `/healthz`. It passed on everything, so it was a second front door to the whole API, the agents'
   calls and the dashboard. Signing in happens at `app.weft.sh`, which the metadata names. `cargo xtask check` holds every
@@ -70,3 +74,8 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
   (keyless) with one health check and clear read vs write classification.
 - Self-hosters leave `WEFT_MCP_URL` unset and use `WEFT_PUBLIC_URL` paths only.
 - Adding a keyless tool means one `/api/tools/*` handler and one row in `KEYLESS_TOOLS`.
+
+## Changed 22 December 2026: the calculators have a page each
+
+Three of the keyless tools name a page that a chat with MCP Apps can show their answer on, and the endpoint serves those
+pages and Weft's skills to a client of the newest revision (decision 0238). It still needs no token and changes nothing.

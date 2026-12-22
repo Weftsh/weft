@@ -179,7 +179,7 @@ pub(crate) async fn report_server_errors<S: Stores>(
         now,
     );
     response.extensions_mut().insert(ServerErrorReported);
-    tokio::spawn(async move {
+    crate::loops::aside(async move {
         if let Err(error) = analytics.capture_boxed(vec![event]).await {
             eprintln!("error tracking: {error}");
         }
@@ -270,7 +270,7 @@ pub(crate) async fn client_error<S: Stores>(
             },
             now,
         );
-        tokio::spawn(async move {
+        crate::loops::aside(async move {
             if let Err(error) = analytics.capture_boxed(vec![event]).await {
                 eprintln!("error tracking: {error}");
             }

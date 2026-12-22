@@ -11,6 +11,10 @@ use crate::{Agent, Moved, Releases};
 /// How long a release on trial may go without a claim answered before the agent goes back by itself.
 pub(crate) const TRIAL_REACH: Duration = Duration::from_secs(5 * 60);
 
+/// What it notes then. The release before it, started again, reads the note and says so (`WentBack::unanswered`), so
+/// these words stay as they are.
+pub(crate) const UNANSWERED: &str = "it could not reach the control plane for five minutes";
+
 impl Agent {
     /// The same agent, taking releases into and from `releases` (tests use a folder and a key of their own).
     #[must_use]
@@ -58,7 +62,7 @@ impl Agent {
         if started.elapsed() < TRIAL_REACH {
             return false;
         }
-        let why = "it could not reach the control plane for five minutes";
+        let why = UNANSWERED;
         match self.releases.go_back(Some((&version, why))) {
             Ok(()) => {
                 eprintln!("went back from release {version}: {why}");

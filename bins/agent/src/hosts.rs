@@ -3,24 +3,22 @@
 //! server in Vercel's zero-config shape (decision 0133), which runs the functions in `api/` beside it when the build has
 //! any (decision 0136), and the preload that loads them into a framework's own server (decision 0137). Beside them go
 //! what puts the functions beside a server, what runs them (with the Bun beside a host on Node for those a build
-//! output gives to Bun, decision 0159), Vercel's helpers for a Node function and how a
-//! project's TypeScript is loaded, which they import. Each is written
+//! output gives to Bun, decision 0159), Vercel's helpers for a Node function, how a
+//! project's TypeScript is loaded and how each answers for a function, which they import. Each is written
 //! within the build through no link: a repository, or the build it ran, can leave `.weft`, or a folder on the way to
 //! the project, as a link to anywhere on the server, and nothing is written there.
 
 use std::path::Path;
-use std::time::SystemTime;
 
 use std::collections::BTreeMap;
 
 use weft_adapter_config_vercel::{FUNCTION_HOST, FUNCTION_LIMITS};
 use weft_adapter_frameworks::{
-    BESIDE, BESIDE_SCRIPT, FUNCTIONS_PRELOAD, FUNCTIONS_PRELOAD_SCRIPT, SERVER_HOST, SERVER_HOST_SCRIPT,
-    TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT,
+    ANSWERING, ANSWERING_SCRIPT, BESIDE, BESIDE_SCRIPT, FUNCTIONS_PRELOAD, FUNCTIONS_PRELOAD_SCRIPT,
+    SERVER_HOST, SERVER_HOST_SCRIPT, TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT,
 };
 use weft_domain::{API_MANIFEST, DeploySpec};
-
-use crate::caches_files::{millis, write_within};
+use weft_folders::Folder;
 
 const FUNCTION_HOST_SCRIPT: &str = include_str!("function-host.mjs");
 /// What runs the functions, which the function host serves and the server host loads beside its server.
@@ -29,6 +27,13 @@ const FUNCTIONS_SCRIPT: &str = include_str!("functions.mjs");
 /// Where Vercel's helpers for a Node function go, beside the function host that imports them.
 const NODE_HELPERS: &str = ".weft/node-helpers.mjs";
 const NODE_HELPERS_SCRIPT: &str = include_str!("node-helpers.mjs");
+/// What the bodies of requests to functions may hold of the process's memory (decision 0233).
+const REQUEST_BODIES: &str = ".weft/request-bodies.mjs";
+const REQUEST_BODIES_SCRIPT: &str = include_str!("request-bodies.mjs");
+/// Bytes a request to a function may carry, by name, for each whose project says so (`maxBodySize`).
+const BODY_LIMITS: &str = ".weft/function-body-limits.json";
+/// The functions that stop as soon as their visitor leaves (decision 0023), by name.
+const FUNCTION_CANCELS: &str = ".weft/function-cancels.json";
 /// The Bun beside a host on Node, for the functions a build output gives to Bun (decision 0159).
 const ON_BUN: &str = ".weft/on-bun.mjs";
 const ON_BUN_SCRIPT: &str = include_str!("on-bun.mjs");
@@ -42,21 +47,28 @@ pub(crate) fn write(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
         return Ok(());
     }
     // The agent's own folder may be reached through a link of the operator's; nothing in the build may.
-    let base =
-        std::fs::canonicalize(workdir).map_err(|e| format!("built, but could not find its folder: {e}"))?;
+    let base = std::fs::canonicalize(workdir)
+        .and_then(|base| Folder::open(&base))
+        .map_err(|e| format!("built, but could not find its folder: {e}"))?;
     let root = spec.root().ok().flatten().map(|root| format!("{}/", root.as_str())).unwrap_or_default();
-    let now = millis(Some(SystemTime::now()));
-    let put = |path: &str, bytes: &[u8]| write_within(&base, &format!("{root}{path}"), bytes, now);
+    let put = |path: &str, bytes: &[u8]| base.write(&format!("{root}{path}"), bytes, None);
     put(TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT.as_bytes())
-        .map_err(|e| format!("built, but could not write the hosts' TypeScript hooks: {e}"))?;
-    if output.is_some() || api.is_some() {
-        let limits =
-            output.map_or_else(|| api.map(|api| &api.time_limits), |output| Some(&output.time_limits));
-        let limits = serde_json::to_vec(&limits).unwrap_or_default();
+        .and_then(|()| put(ANSWERING, ANSWERING_SCRIPT.as_bytes()))
+        .map_err(|e| format!("built, but could not write the scripts the hosts share: {e}"))?;
+    // What the project says of each function: its time limit, whether it stops with its visitor, and what it may be sent.
+    let said = output.map(|output| (&output.time_limits, &output.cancels, &output.body_limits));
+    let said = said.or_else(|| api.map(|api| (&api.time_limits, &api.cancels, &api.body_limits)));
+    if let Some((limits, cancels, bodies)) = said {
+        let limits = serde_json::to_vec(limits).unwrap_or_default();
+        let cancels = serde_json::to_vec(cancels).unwrap_or_default();
+        let bodies = serde_json::to_vec(bodies).unwrap_or_default();
         put(FUNCTIONS, FUNCTIONS_SCRIPT.as_bytes())
             .and_then(|()| put(NODE_HELPERS, NODE_HELPERS_SCRIPT.as_bytes()))
             .and_then(|()| put(ON_BUN, ON_BUN_SCRIPT.as_bytes()))
             .and_then(|()| put(FUNCTION_LIMITS, &limits))
+            .and_then(|()| put(FUNCTION_CANCELS, &cancels))
+            .and_then(|()| put(REQUEST_BODIES, REQUEST_BODIES_SCRIPT.as_bytes()))
+            .and_then(|()| put(BODY_LIMITS, &bodies))
             .map_err(|e| format!("built, but could not write the function host: {e}"))?;
     }
     // Beside a server, the server host runs them in its own process, with no host of their own.
@@ -87,3 +99,19 @@ pub(crate) fn write(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
 #[cfg(test)]
 #[path = "hosts_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hosts_running_tests.rs"]
+mod running_tests;
+
+#[cfg(test)]
+#[path = "hosts_body_tests.rs"]
+mod body_tests;
+
+#[cfg(test)]
+#[path = "hosts_bun_tests.rs"]
+mod bun_tests;
+
+#[cfg(test)]
+#[path = "hosts_visitor_tests.rs"]
+mod visitor_tests;

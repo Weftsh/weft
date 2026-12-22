@@ -44,3 +44,7 @@ log live without spamming the outbox?
 - `AlertStore` gains `enqueue_alert`, `withdraw_unsent`, `note_incident` and `last_incident`; Postgres keeps
   `alert_incidents`. Offline and failover share `connection_alerts`. Features that expect an offline mail after
   two minutes wait until the debounce is due.
+
+Changed 21 December 2026: `enqueue_alert` and `withdraw_unsent` are gone from `AlertStore`. An alert that waits, or that
+is taken back, is said in the word its change is made with (`Mail` in `crates/ports/src/tells.rs`), and the store writes
+the change, the entry and the outbox in one step, both here and for uptime (decision 0197).

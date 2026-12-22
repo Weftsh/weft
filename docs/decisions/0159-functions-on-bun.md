@@ -59,3 +59,9 @@ output may give some functions to Bun and others to Node.
   function runs on Node is gone.
 - A deployment that mixes both runs two processes for its functions once a Bun function has been asked for, in the
   one app's container and its limits; one that gives every function to Bun runs one.
+
+Changed 22 December 2026: a Bun that ends in the middle of an answer, as one short of memory may, left that answer open,
+its visitor waiting for a rest that never came and the request counted as under way. It is cut off now, as a function
+host cuts off its own (decision 0148), and the project's logs say so. One that ends before it has answered is a 502 that
+says where to look. `cargo xtask check` refuses `.pipe` in the scripts written beside a build, as it says nothing of a
+stream that stops. A visitor who leaves stops nothing on Bun either, as decision 0023 says.

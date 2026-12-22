@@ -3,14 +3,19 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 
-use weft_domain::{Activity, AlertAddress, EmailAddress, TeamAlertSettings, TeamId, Timestamp};
+use weft_domain::{Activity, AlertAddress, EmailAddress, TeamAlertSettings, TeamId, Timestamp, without_nul};
 use weft_ports::{ActivityStore, ActivityStoreError};
 
 use crate::lock;
 
 #[derive(Debug, Default)]
-pub struct MemoryActivity(pub(crate) Mutex<Log>);
+pub struct MemoryActivity(
+    pub(crate) Mutex<Log>,
+    /// Whether the next word is not written (`fail_next_word`).
+    pub(crate) AtomicBool,
+);
 
 #[derive(Debug, Default)]
 pub(crate) struct Log {
@@ -19,11 +24,24 @@ pub(crate) struct Log {
     pub(crate) outbox: Vec<Outboxed>,
     /// Each alert mail sent: its team and when.
     pub(crate) mails: Vec<(TeamId, Timestamp)>,
+    /// Each confirmation mail counted: its team, its address and when, removed or not.
+    pub(crate) confirmations: Vec<(TeamId, EmailAddress, Timestamp)>,
     /// When a connection incident was last mailed, by team and key (decision 0196).
     pub(crate) incidents: Vec<(TeamId, String, Timestamp)>,
     /// Team uptime alert defaults (decision 0197).
     pub(crate) team_settings: BTreeMap<TeamId, TeamAlertSettings>,
     pub(crate) next_alert: u64,
+    /// The team whose entries a test has refused.
+    pub(crate) refusing: Option<TeamId>,
+}
+
+pub(crate) const REFUSED: &str = "the fake log was told to refuse them";
+
+impl MemoryActivity {
+    /// From now on `team`'s entries cannot be written, as when a store fails part of the way through a pass.
+    pub fn refuse_for(&self, team: &TeamId) {
+        lock(&self.0).refusing = Some(team.clone());
+    }
 }
 
 /// An address a team named, with its token's digest and how long it works while it waits.
@@ -47,7 +65,12 @@ pub(crate) struct Outboxed {
 
 impl ActivityStore for MemoryActivity {
     async fn record(&self, entry: Activity) -> Result<(), ActivityStoreError> {
-        lock(&self.0).entries.push(entry);
+        let mut log = lock(&self.0);
+        if log.refusing.as_ref() == Some(&entry.team) {
+            return Err(ActivityStoreError::Unavailable(REFUSED.to_owned()));
+        }
+        let (what, why) = (without_nul(entry.what), without_nul(entry.why));
+        log.entries.push(Activity { what, why, ..entry });
         Ok(())
     }
 

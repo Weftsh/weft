@@ -1,7 +1,9 @@
 //! A production spread across its team's servers (decision 0178), as the control plane tells each server its part
 //! and takes what their agents say of the app.
 
+use std::pin::pin;
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use axum::Router;
@@ -11,8 +13,10 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::ManualClock;
-use weft_domain::{ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, failover};
-use weft_ports::{Clock, SpreadStore};
+use weft_domain::{
+    AccessPolicy, AgentReport, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, failover,
+};
+use weft_ports::{Clock, MoveStore, ServerStore, SpreadStore};
 
 use super::router;
 use super::routing_table::challenges_passed_tests::passed_among;
@@ -242,4 +246,68 @@ async fn a_spread_is_listed_under_its_server_and_on_production_as_it_starts_serv
     assert_eq!(listed("srv_2", &servers), (Vec::new(), 0), "gone, and its room with it");
     let (_, deployments) = authed(&plane.app, Method::GET, "/v1/projects/shop/deployments", None).await;
     assert_eq!(runs_on(&deployments), None);
+}
+
+/// The failover makes srv_2, which holds the only copy left, the home between the two reads its table is built from: the
+/// table names shop there all the same, where its agent would otherwise stop it (`specs/tla/SpreadTable.tla`).
+#[tokio::test]
+async fn a_table_read_as_a_failover_lands_names_the_app_on_the_server_left_running_it() {
+    let plane = plane().await;
+    plane.spread().await;
+    plane.says("srv_2", "running").await;
+    let servers = &plane.state.servers;
+    let (srv_2, quiet) = (ServerId::parse("srv_2").unwrap(), plane.state.clock.now());
+    let later = quiet.plus(Duration::from_secs(1));
+    let calls =
+        AgentReport { address: Some("203.0.113.2".parse().unwrap()), ..AgentReport::new("0.1.0", None) };
+    servers.seen(&srv_2, &TeamId::first(), &calls, later).await.unwrap();
+    let home = servers.placements().await.unwrap().remove(0);
+    servers.after_the_next_read(move |servers| {
+        let failing = pin!(servers.fail_over(&home, &srv_2, quiet, later, "srv_1 failed"));
+        // The fake answers at once.
+        let done = failing.poll(&mut Context::from_waker(Waker::noop()));
+        assert!(matches!(done, Poll::Ready(Ok(true))), "shop starts again on srv_2");
+    });
+
+    let route = plane.route("srv_2", "shop-1757ems0.weft.test").await.expect("srv_2 still runs shop");
+    assert_eq!((route.get("spread_from"), route.get("servers")), (None, None), "as its home, alone");
+    assert_eq!(plane.phase().await, None, "its spread went with the failover");
+}
+
+/// A private production runs on its home alone, and nothing of one taken down runs: its spread goes with it, rather than
+/// hold memory on srv_2 until both servers are quiet.
+#[tokio::test]
+async fn a_production_made_private_or_taken_down_gives_back_the_room_its_spread_held() {
+    let plane = plane().await;
+    plane.spread().await;
+    plane.says("srv_2", "running").await;
+    crate::moving::step_every_team(&plane.state).await;
+    assert_eq!(plane.phase().await, Some(SpreadPhase::Serving), "an open production keeps its spread");
+    authed(&plane.app, Method::DELETE, "/v1/projects/shop/domains/shop.example.com", None).await;
+    let access = "/v1/projects/shop/access/private";
+    let (status, shown) = authed(&plane.app, Method::PUT, access, Some(json!({"private": "on"}))).await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    assert_eq!(plane.phase().await, Some(SpreadPhase::Leaving), "ended with the change");
+
+    let plane = self::plane().await;
+    plane.spread().await;
+    plane.says("srv_2", "running").await;
+    let takedown = Some(json!({"reason": "a report"}));
+    let (status, down) = authed(&plane.app, Method::POST, "/v1/abuse/takedowns/shop", takedown).await;
+    assert_eq!(status, StatusCode::OK, "{down}");
+    crate::moving::step_every_team(&plane.state).await;
+    assert_eq!(plane.phase().await, Some(SpreadPhase::Leaving), "ended by the loop's next turn");
+}
+
+/// A spread the autoscaler makes as the policy changes is missed by the change itself.
+#[tokio::test]
+async fn the_loop_ends_a_spread_made_as_its_production_became_private() {
+    let plane = plane().await;
+    let project = ProjectId::parse(&plane.project).unwrap();
+    let private = AccessPolicy { private: true, ..AccessPolicy::default() };
+    assert!(weft_testkit::with_access(&*plane.state.projects, &project, &private).await.unwrap());
+    plane.spread().await;
+    let turns = crate::moving::step_every_team(&plane.state).await;
+    assert_eq!(turns, [(TeamId::first(), Ok(true))]);
+    assert_eq!(plane.phase().await, None, "one still starting goes at once");
 }

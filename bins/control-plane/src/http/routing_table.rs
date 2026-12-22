@@ -2,12 +2,14 @@
 //! digest of the bytes it sent: a held claim carries it back, and is answered at once when the table has moved
 //! since (decision 0043).
 
+use std::collections::BTreeSet;
+
 use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use weft_contracts::{
-    BypassDigest, HostRoute, PreviewSignIn, ProjectAccess, ProjectFirewall, RouteEnvironment, RouteMove,
-    RoutesFor, RoutingTable,
+    BypassDigest, HostRoute, LARGE_TABLE, PreviewSignIn, ProjectAccess, ProjectFirewall, RouteEnvironment,
+    RouteMove, RoutesFor, RoutingTable,
 };
 use weft_domain::{
     CustomDomain, EnvTarget, OurDomains, Project, ProjectId, RevisionId, ServerId, TeamId, app_names,
@@ -20,7 +22,7 @@ use super::failure::Failure;
 use super::routing_calls::calls;
 use super::routing_edge::EdgeParts;
 use super::routing_moves::Parts;
-use super::routing_routers::routers;
+use super::routing_routers::{forwarding, routers};
 use super::routing_spreads::{SpreadParts, team_spreads};
 use crate::state::{AppState, Stores};
 
@@ -32,12 +34,20 @@ pub(super) async fn routes<S: Stores>(
     let asking = agent.asking_as(asking.server.as_deref())?;
     let table = table_for(&state, &agent.team, asking.as_ref()).await?;
     let (body, etag) = tagged(&state, &table);
+    say_if_large(&agent.team, body.len());
     let mut response =
         ([(header::CONTENT_TYPE, HeaderValue::from_static("application/json"))], body).into_response();
     if let Ok(etag) = HeaderValue::try_from(etag) {
         response.headers_mut().insert(header::ETAG, etag);
     }
     Ok(response)
+}
+
+/// Says which team's table is large while its agents still read it: past what one reads, no change reaches it.
+fn say_if_large(team: &TeamId, bytes: usize) {
+    if bytes > LARGE_TABLE {
+        tracing::error!(%team, bytes, "a team's routing table is large: past 10 MB an agent may not read it");
+    }
 }
 
 /// The table as it is sent, and its `ETag`: a SHA-256 of those bytes, quoted.
@@ -63,10 +73,13 @@ pub(super) async fn table_for<S: Stores>(
     asking: Option<&ServerId>,
 ) -> Result<RoutingTable, Failure> {
     let (projects, ids) = routed_projects(state, team).await?;
-    let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
-    let parts = Parts::of(state, team, asking).await?;
-    let open = projects.iter().filter(|p| !p.access.private).map(|p| p.id.clone()).collect();
+    // The spreads before the placements: a failover that lands between the two makes a spread's server the home, which
+    // is then read as both, and never as neither, which would stop the app there (`specs/tla/SpreadTable.tla`).
+    let open: Vec<_> = projects.iter().filter(|p| !p.access.private).map(|p| p.id.clone()).collect();
     let team_spreads = team_spreads(state, team, asking, &open).await?;
+    let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
+    let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
+    let parts = Parts::of(state, team, asking, &domains, &placements).await?;
     let edge = EdgeParts::of(state, team, asking, (&placements, &team_spreads)).await?;
     let spreads = SpreadParts::of(state, team, asking, &placements, &team_spreads).await?;
     let serves = |project: &ProjectId, environment: EnvTarget| {
@@ -78,7 +91,6 @@ pub(super) async fn table_for<S: Stores>(
                 .find(|p| &p.project == project && p.environment == environment)
                 .is_none_or(|p| &p.server == asking)
     };
-    let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
     let revoked = state.share_links().named_revoked(&ids).await.map_err(unavailable)?;
     let (access, firewalls) = guards(&projects, &domains, &revoked);
     let routed = state.deployments.routed(&ids).await.map_err(unavailable)?;
@@ -94,7 +106,7 @@ pub(super) async fn table_for<S: Stores>(
     // The team's servers are read only for a team with a network, which alone carries calls between them.
     let servers =
         if networks.is_empty() { Vec::new() } else { state.servers.list(team).await.map_err(unavailable)? };
-    let calls = calls(&projects, &routed, &placements, &networks, &servers, ours);
+    let calls = calls(&projects, &routed, &placements, &networks, (&servers, state.clock.now()), ours);
     let (bypass, sign_in) = openers(state, team, &ids).await?;
     let key = Some(state.signer.public_key());
     // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
@@ -109,6 +121,9 @@ pub(super) async fn table_for<S: Stores>(
     let (edge, forwarders) = edge.role(&routes, &elsewhere, &placements, parts.forwarders);
     let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
     let addresses = reachable(state, team, asking, &records, &servers, team_edge).await?;
+    let now = state.clock.now();
+    let forwarding = forwarding(&forwarders, &records, now);
+    let forwarders: BTreeSet<_> = forwarding.iter().filter_map(|server| server.address).collect();
     let mut table = RoutingTable {
         routes,
         bypass,
@@ -117,7 +132,8 @@ pub(super) async fn table_for<S: Stores>(
         firewalls,
         key,
         keys: keys.unwrap_or_default(),
-        forwarders,
+        forwarders: forwarders.into_iter().collect(),
+        forwarding,
         edge,
         wildcard,
         addresses,
@@ -125,7 +141,7 @@ pub(super) async fn table_for<S: Stores>(
         calls,
         routers: Vec::new(),
     };
-    table.routers = routers(&table, &records);
+    table.routers = routers(&table, &records, now);
     Ok(table)
 }
 
@@ -278,15 +294,17 @@ fn on_domains(
 }
 
 /// The team's projects that have routes, with their ids: a project taken down has none, so no server serves or runs
-/// it (decision 0089).
-async fn routed_projects<S: Stores>(
+/// it, or delivers its jobs (decision 0089).
+pub(super) async fn routed_projects<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
 ) -> Result<(Vec<weft_domain::Project>, Vec<weft_domain::ProjectId>), Failure> {
     let mut projects = state.projects().list(team).await?;
-    let down = state.reports.taken_down().await.map_err(unavailable)?;
-    projects.retain(|project| !down.iter().any(|t| t.project == project.id));
-    let ids = projects.iter().map(|project| project.id.clone()).collect();
+    let mut ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
+    let down = state.reports.taken_down_of(&ids).await.map_err(unavailable)?;
+    let up = |id: &ProjectId| !down.iter().any(|takedown| &takedown.project == id);
+    projects.retain(|project| up(&project.id));
+    ids.retain(up);
     Ok((projects, ids))
 }
 
@@ -302,7 +320,14 @@ fn guards(
         .filter(|project| project.access != weft_domain::AccessPolicy::default())
         .map(|project| ProjectAccess {
             project: project.id.to_string(),
-            allowed: project.access.grantees().iter().map(ToString::to_string).collect(),
+            // Never one this release cannot read: a router of an earlier release lets the whole team in for it.
+            allowed: project
+                .access
+                .grantees()
+                .iter()
+                .filter(|who| !matches!(who, weft_domain::Grantee::Unread(_)))
+                .map(ToString::to_string)
+                .collect(),
             protect_production: project.access.protect_production,
             revoked_links: revoked
                 .iter()
@@ -346,11 +371,18 @@ async fn openers<S: Stores>(
         })
         .collect();
     let sign_in = match state.github {
-        Some(_) => Some(PreviewSignIn {
-            url: state.public_url.clone(),
-            key: state.signer.public_key(),
-            members: state.accounts().members(team).await?.into_iter().map(|m| m.login.to_string()).collect(),
-        }),
+        Some(_) => {
+            let members = state.accounts().members(team).await?;
+            Some(PreviewSignIn {
+                url: state.public_url.clone(),
+                key: state.signer.public_key(),
+                member_ids: members
+                    .iter()
+                    .filter_map(|m| Some((m.login.to_string(), m.github_id?)))
+                    .collect(),
+                members: members.into_iter().map(|m| m.login.to_string()).collect(),
+            })
+        }
         None => None,
     };
     Ok((bypass, sign_in))

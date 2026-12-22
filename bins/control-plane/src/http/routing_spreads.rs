@@ -37,13 +37,14 @@ pub(super) async fn team_spreads<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     asking: Option<&ServerId>,
-    open: &BTreeSet<ProjectId>,
+    open: &[ProjectId],
 ) -> Result<Vec<Spread>, Failure> {
     if asking.is_none() {
         return Ok(Vec::new());
     }
-    let spreads: Vec<Spread> = state.servers.spreads().await.map_err(unavailable)?;
-    Ok(spreads.into_iter().filter(|s| &s.team == team && open.contains(&s.project)).collect())
+    let mut spreads = state.servers.spreads_of(open).await.map_err(unavailable)?;
+    spreads.retain(|spread| &spread.team == team);
+    Ok(spreads)
 }
 
 impl SpreadParts {
@@ -137,7 +138,8 @@ fn parted(
         }
         let of_app = |phase: fn(SpreadPhase) -> bool| {
             let spreads = spreads.iter().filter(move |s| s.project == home.project && phase(s.phase));
-            spreads.map(|s| &s.server)
+            // One that a failover made the home while the table was read is the home alone.
+            spreads.map(|s| &s.server).filter(move |server| *server != &home.server)
         };
         let serving = of_app(|phase| phase == SpreadPhase::Serving).map(|server| (server, true));
         // One starting or leaving is named running nothing: never sent to, but believed about what it sends on.

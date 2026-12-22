@@ -199,6 +199,7 @@ where
         if busy(from, &moving) {
             return Ok(None);
         }
+        let spreads = self.servers.spreads().await?;
         let placements = self.servers.placements().await?;
         let in_flight = |p: &&Placement| moving.iter().any(|m| m.phase.in_flight() && m.of(p));
         let Some(next) = placements.iter().filter(|p| &p.server == from).find(|p| !in_flight(p)).cloned()
@@ -206,14 +207,14 @@ where
             return Ok(None);
         };
         if cause == MoveCause::Autoscaler && next.environment == EnvTarget::Production {
-            let pinned = pinned_productions(self.domains, self.published).await?;
+            let its = std::slice::from_ref(&next.project);
+            let pinned = pinned_productions(self.domains, its, self.published).await?;
             if let Some(domain) = pinned.get(&next.project).and_then(|domains| domains.first()) {
                 let app = self.app(&next.project, next.environment).await?;
                 return Err(MoveError::Pinned { server: from.to_string(), app, domain: domain.to_string() });
             }
         }
         let records = self.servers.list(self.team).await?;
-        let spreads = self.servers.spreads().await?;
         let room = with_bookings(capacities(&records, &placements, None, self.clock.now()), &moving);
         // No move takes an app onto a server that runs a spread of it, which the store refuses (decision 0178).
         let spread_on = |id: &ServerId| {
@@ -255,6 +256,8 @@ where
                     "it did not switch within 45 minutes of its booking".to_owned()
                 };
                 changed |= self.cancel(moving, &why).await?;
+            } else if moving.start_overdue(now) {
+                changed |= self.start_unreported(moving).await?;
             } else if matches!(moving.phase, MovePhase::Switched | MovePhase::Started)
                 && moving.names_at.is_none()
                 && !names_published
@@ -274,12 +277,7 @@ where
         // Read again: a move cancelled above stopped its drain, and books nothing more.
         let records = self.servers.list(self.team).await?;
         for draining in records.iter().filter(|r| r.standing == Standing::Draining) {
-            let cause = self.cause_of(&draining.id).await?;
-            match self.next(&draining.id, cause, cause.as_str()).await {
-                Ok(booked) => changed |= booked.is_some(),
-                Err(MoveError::FitsNowhere { .. } | MoveError::Pinned { .. }) => changed = true,
-                Err(other) => return Err(other),
-            }
+            changed |= self.drain_on(&draining.id).await?;
         }
         Ok(changed)
     }
@@ -306,18 +304,18 @@ where
         Ok(self.servers.advance(id, event, self.clock.now(), None).await?)
     }
 
-    /// A build of `project`'s `environment` again for `server` failed: if it was for a move onto `server` that still
-    /// holds room there, the move is cancelled as if `server` had said it could not stage it.
+    /// A build again for `server` of a revision of `project` that runs as `apps` failed: if it was for a move onto
+    /// `server` that still holds room there, the move is cancelled as if `server` had said it could not stage it.
     pub async fn stage_failed(
         &self,
         server: &ServerId,
         project: &ProjectId,
-        environment: EnvTarget,
+        apps: &[EnvTarget],
         why: &str,
     ) -> Result<bool, MoveError> {
         let moving = self.servers.moving().await?;
         let arriving = moving.into_iter().find(|m| {
-            m.phase.holds_room() && &m.to == server && &m.project == project && m.environment == environment
+            m.phase.holds_room() && &m.to == server && &m.project == project && apps.contains(&m.environment)
         });
         let Some(arriving) = arriving else { return Ok(false) };
         self.report(server, &arriving.id, MoveStep::Failed(why.to_owned())).await
@@ -325,7 +323,7 @@ where
 
     /// Cancels `moving`, which stops the drain it was part of, if any, as an app that fits nowhere does: the server it
     /// was leaving runs it again and takes apps again. Draining it again tries once more.
-    async fn cancel(&self, moving: &Move, why: &str) -> Result<bool, MoveError> {
+    pub(crate) async fn cancel(&self, moving: &Move, why: &str) -> Result<bool, MoveError> {
         if !self.servers.advance(&moving.id, MoveEvent::Cancel, self.clock.now(), Some(why)).await? {
             return Ok(false);
         }
@@ -340,7 +338,7 @@ where
 
     /// Who began the drain of `server`: the newest move booked off it, over or not, since a drain books its first
     /// move as it begins; a person, if none was.
-    async fn cause_of(&self, server: &ServerId) -> Result<MoveCause, MoveError> {
+    pub(crate) async fn cause_of(&self, server: &ServerId) -> Result<MoveCause, MoveError> {
         Ok(self.servers.moves_off(server).await?.first().map_or(MoveCause::Drain, |m| m.cause))
     }
 

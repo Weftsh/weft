@@ -56,8 +56,11 @@ const fonts = [
     <meta name="twitter:image" content={image} />
     <meta name="theme-color" content="#f4f1ea" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {/* The two faces most of a page is set in come first; the italic and the medium in what is left of the line. */}
     <link rel="preload" href={serifRegular} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={sansRegular} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={serifItalic} as="font" type="font/woff2" crossorigin fetchpriority="low" />
+    <link rel="preload" href={sansMedium} as="font" type="font/woff2" crossorigin fetchpriority="low" />
     {/* nosemgrep: astro-set-html -- the page's own font faces, written in this file */}
     <style is:inline set:html={fonts}></style>
     {/* The first paint waits for the footer, so it holds the whole page: a page that came in two pieces

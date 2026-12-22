@@ -1,5 +1,6 @@
-//! Holds an agent token to its scope (decision 0030), and an app's own key to what it may do (decision 0057), in
-//! front of every API route. What a request needs comes
+//! Holds an agent token to its scope (decision 0030), an app's own key to what it may do (decision 0057), and an MCP
+//! client let in to read alone to the reads its person chose (`crate::readers`, decision 0241), in front of every API
+//! route. What a request needs comes
 //! from its operation's `Guard` in the contract, read with the request's own project and the one input that decides it;
 //! whether the token reaches that is the domain's rule (`weft_domain::allows`). People's and the operator's
 //! tokens pass straight through, but for the control plane's own operations (`Guard::Operator`), which only the
@@ -11,10 +12,11 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use weft_contracts::secrets::refused_to_a_session;
 use weft_contracts::{ErrorCode, Guard, Operation, operation_at};
-use weft_domain::{AgentScope, AppAsks, Caller, EnvTarget, Needs, Reach, TokenScope, allows};
+use weft_domain::{AgentScope, AppAsks, Caller, EnvTarget, Needs, Reach, Readable, TokenScope, allows};
 
 use crate::http::{BySession, Failure, Team};
 use crate::inputs::{Inputs, Said};
+use crate::readers;
 use crate::state::{AppState, Stores};
 
 /// Why anyone but the operator is refused the control plane's own operations.
@@ -44,6 +46,7 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     let held = match caller {
         Some(Caller::Agent { scope, .. }) => Held::Agent(scope.clone()),
         Some(Caller::App(key)) => Held::App(key.clone()),
+        Some(Caller::Reader { reads, .. }) => Held::Reader(reads.clone()),
         _ => return next.run(request).await,
     };
     let team = request.extensions().get::<Team>().map(|team| team.0.clone());
@@ -51,6 +54,13 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     let inputs = request.extensions().get::<Inputs>().cloned().unwrap_or_default();
     let project = inputs.text("name").map(str::to_owned);
     let verdict = match held {
+        Held::Reader(reads) => {
+            let asks = readers::Asks { operation, team: team.as_ref(), project: project.as_deref() };
+            match readers::hold(&state, &reads, asks).await {
+                Ok(()) => return next.run(request).await,
+                Err(refused) => return refused.into_response(),
+            }
+        }
         // An app's own key may queue its own production's background jobs and keep its blobs, and nothing else
         // (decisions 0057 and 0058).
         Held::App(key) => {
@@ -77,7 +87,13 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
                 }
                 _ => None,
             };
-            let found = Found { production_branch: production_branch.as_deref(), deployment };
+            let bypass = match (guard, &team, project.as_deref()) {
+                (Some(Guard::BypassToken(input)), Some(team), Some(name)) => {
+                    bypass_scope(&state, team, name, inputs.text(input)).await
+                }
+                _ => None,
+            };
+            let found = Found { production_branch: production_branch.as_deref(), deployment, bypass };
             let needs = guard.map_or(Needs::Team, |guard| needs(guard, project, &inputs, found));
             allows(&scope, &needs)
                 .and_then(|()| each_project_named(operation, &inputs, &needs, &scope))
@@ -119,18 +135,20 @@ fn each_project_named(
     Ok(())
 }
 
-/// Whose token a request carries, of the two this holds.
+/// Whose token a request carries, of those this holds.
 enum Held {
+    Reader(Readable),
     Agent(AgentScope),
     App(weft_domain::AppKey),
 }
 
-/// What the project itself says of what a request names: its production branch, and the environment of the deployment
-/// named.
+/// What the project itself says of what a request names: its production branch, the environment of the deployment
+/// named, and what the bypass token named opens.
 #[derive(Debug, Clone, Copy, Default)]
 struct Found<'a> {
     production_branch: Option<&'a str>,
     deployment: Option<EnvTarget>,
+    bypass: Option<TokenScope>,
 }
 
 /// What a request needs, from its operation's guard and what it says for the one input that decides it. Anything that
@@ -169,6 +187,9 @@ fn needs(guard: Guard, project: Option<String>, inputs: &Inputs, found: Found<'_
             };
             production_if(scope != Some(TokenScope::Previews))
         }
+        // Whoever may make a previews token may take one back, or one held to previews could fill the project's and
+        // never make room (decision 0009).
+        Guard::BypassToken(_) => production_if(found.bypass != Some(TokenScope::Previews)),
     };
     match project {
         Some(project) => Needs::Project { project, reach },
@@ -185,7 +206,21 @@ async fn deployment_environment<S: Stores>(
 ) -> Option<EnvTarget> {
     let id = weft_domain::RevisionId::parse(deployment?).ok()?;
     let project = state.projects().get(team, name).await.ok()?;
-    state.deployments().get(&project.id, &id).await.ok().flatten().map(|revision| revision.environment)
+    let found = state.deployments().get(&project.id, &id).await.ok().flatten();
+    // ast-grep-ignore: app-by-what-a-deploy-was-made-as -- a command runs with the variables it was made with, no others.
+    found.map(|revision| revision.environment)
+}
+
+/// What the bypass token a request names by `id` opens, when it names one this project has.
+async fn bypass_scope<S: Stores>(
+    state: &AppState<S>,
+    team: &weft_domain::TeamId,
+    name: &str,
+    id: Option<&str>,
+) -> Option<TokenScope> {
+    let project = state.projects().get(team, name).await.ok()?;
+    let tokens = state.bypass().list(&project.id).await.ok()?;
+    tokens.into_iter().find(|kept| Some(kept.id.as_str()) == id).map(|kept| kept.scope)
 }
 
 const fn production_if(touches_production: bool) -> Reach {

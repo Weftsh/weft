@@ -5,13 +5,14 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use weft_adapter_crypto::key_id;
+use weft_adapter_crypto::SecretKey;
 use weft_application::rekey::Tally;
 use weft_application::{AppKeys, ServerKeys};
 use weft_contracts::SERVER_KEY_HEADER;
 use weft_domain::{ServerId, TeamId};
 use weft_ports::{KeyedServers, SealedKind};
 
+use super::marketplace_tests::keep_service;
 use super::router;
 use super::tests::{AGENT_TOKEN, State, TOKEN, authed, call, state};
 use crate::rekeying;
@@ -67,6 +68,41 @@ async fn a_switched_control_plane_seals_every_value_again_under_the_new_key() {
     let settled = old.clone().with_secret_keys(keys(NEW, &[]));
     assert_eq!(tally(&settled, SealedKind::Variables).await, Tally { kept: 2, ..Tally::default() });
     assert!(greeting(&settled).await.to_string().contains("hello"));
+}
+
+/// Keeps a marketplace service, and gives it a bucket to be backed up to.
+async fn with_a_backed_up_service(state: &State) {
+    keep_service(state, "shop-db").await;
+    let bucket = json!({"endpoint": "https://s3.example.com", "region": "auto", "bucket": "backups",
+        "access_key": "AKIAEXAMPLE", "secret": "secret-key-value"});
+    let path = "/v1/marketplace/services/shop-db/backup";
+    let (status, said) = authed(&router(state.clone()), Method::PUT, path, Some(bucket)).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+}
+
+#[tokio::test]
+async fn a_change_of_the_key_takes_marketplace_services_secrets_along() {
+    let buckets = std::sync::Arc::new(weft_adapter_fakes::FakeBuckets::default());
+    buckets.make("backups", "AKIAEXAMPLE", "secret-key-value");
+    let old = state().with_buckets(buckets).with_secret_keys(keys(OLD, &[]));
+    with_a_backed_up_service(&old).await;
+    let ended_too_early = old.clone().with_secret_keys(keys(NEW, &[]));
+    let held = ended_too_early.secret_keys.clone().unwrap();
+    let refused = rekeying::said(&held, &rekeying::standing(&ended_too_early, &held.sealer).await.unwrap())
+        .unwrap_err();
+    assert!(
+        refused.starts_with("1 service password and 1 backup secret are sealed under no key"),
+        "{refused}"
+    );
+
+    let switched = old.clone().with_secret_keys(keys(NEW, &[(BEFORE, OLD)]));
+    for kind in [SealedKind::ServicePasswords, SealedKind::BackupSecrets] {
+        assert_eq!(tally(&switched, kind).await, Tally { leaving: 1, ..Tally::default() }, "{kind:?}");
+    }
+    rekeying::pass(&switched, &switched.secret_keys.clone().unwrap().sealer).await;
+    for kind in [SealedKind::ServicePasswords, SealedKind::BackupSecrets] {
+        assert_eq!(tally(&ended_too_early, kind).await, Tally { kept: 1, ..Tally::default() }, "{kind:?}");
+    }
 }
 
 #[tokio::test]
@@ -167,7 +203,7 @@ async fn a_switched_control_plane_answers_an_install_key_made_before_the_switch_
 async fn each_server_is_counted_by_the_key_it_last_called_with() {
     let state = state().with_secret_keys(keys(NEW, &[(BEFORE, OLD)]));
     let app = router(state.clone());
-    let new_key = key_id(NEW).unwrap();
+    let new_key = SecretKey::parse(NEW).unwrap().id().clone();
     let off = || async { state.servers.servers_off(&new_key).await.unwrap().len() };
     let (old, new) = (server_key(OLD), server_key(NEW));
     claimed(&app, &new).await;

@@ -3,8 +3,8 @@
 // Who this browser is signed in as, and the frame every page sits in: the header, and what to show instead of the
 // page when nobody is signed in (sign in with GitHub) or the person is on no team (how to be added).
 
-import { SIGN_OUT_URL, type WhoAmI } from "@weft/sdk";
-import { Button, Card, Notice, Words } from "@weft/ui";
+import { JOIN_URL, SIGN_OUT_URL, type WhoAmI } from "@weft/sdk";
+import { Button, buttonClass, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { AgentBridge } from "./agent-bridge.tsx";
@@ -104,6 +104,32 @@ function Header({ login, signedIn, page }: { login?: string | undefined; signedI
   );
 }
 
+/** Someone signed in and on no team: how to be on one, or the way to answer a team that asked them. */
+function OnNoTeam({ message }: { message: string }) {
+  if (message.includes(JOIN_URL)) {
+    return (
+      <Card className="mx-auto max-w-lg" title="You are asked onto a team">
+        <p className="text-sm">
+          Say yes to it, or start a team of your own: either way, you say before anything is made.
+        </p>
+        <a href={JOIN_URL} className={`${buttonClass("primary")} mt-4`}>
+          See who asked
+        </a>
+      </Card>
+    );
+  }
+  return (
+    <Card className="mx-auto max-w-lg" title="You are not on a team yet">
+      <p className="text-sm">
+        <Words text={message} />
+      </p>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Once you are added, reload this page. Each team has its own servers; nothing is shared between teams.
+      </p>
+    </Card>
+  );
+}
+
 /** The page's frame; `children` is drawn only for a member, with who they are. */
 export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) => ReactNode; page?: Page }) {
   const session = useSession();
@@ -121,16 +147,7 @@ export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) 
           </p>
         ) : null}
         {session.state === "signed-out" ? <SignIn /> : null}
-        {session.state === "on-no-team" ? (
-          <Card className="mx-auto max-w-lg" title="You are not on a team yet">
-            <p className="text-sm">
-              <Words text={session.message} />
-            </p>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Once you are added, reload this page. Each team has its own servers; nothing is shared between teams.
-            </p>
-          </Card>
-        ) : null}
+        {session.state === "on-no-team" ? <OnNoTeam message={session.message} /> : null}
         {session.state === "unreachable" ? <Notice tone="error">{session.message}</Notice> : null}
         {session.state === "member" ? children(session.me) : null}
       </main>

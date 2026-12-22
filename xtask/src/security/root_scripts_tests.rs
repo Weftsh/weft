@@ -1,0 +1,62 @@
+use super::*;
+
+/// The lines a reinstall ran as root until 21 December 2026, word for word.
+const FOLLOWED: &str = r#"install -d -o "$weft_user" -g "$weft_group" -m 0755 "$releases"
+rm -rf "$releases/.{version}.partial"
+install -d -o "$weft_user" -g "$weft_group" -m 0755 "$releases/.{version}.partial"
+install -o "$weft_user" -g "$weft_group" -m 0755 "$tmp/weft-agent" "$tmp/weft-router" "$releases/.{version}.partial/"
+rm -rf "$releases/{version}"
+mv "$releases/.{version}.partial" "$releases/{version}"
+  ln -sfn "$was" "$releases/.previous.new"
+  mv -Tf "$releases/.previous.new" "$releases/previous"
+ln -sfn "{version}" "$releases/.current.new"
+mv -Tf "$releases/.current.new" "$releases/current"
+rm -f "$releases/trial" "$releases/went-back"
+"#;
+
+#[test]
+fn finds_every_line_a_reinstall_once_ran_as_root_below_the_weft_users_folder() {
+    let found: Vec<_> = followed_as_root(FOLLOWED).into_iter().map(|(number, _)| number).collect();
+    assert_eq!(found, (1..=FOLLOWED.lines().count()).collect::<Vec<_>>());
+    for line in [
+        "chown -R weft:weft /var/lib/weft/edge",
+        "echo hello > /var/lib/weft/edge/addresses",
+        "[ -d x ] || mkdir -p \"$root/var/lib/weft/apps\"",
+        "rm -rf /var/lib/weft/releases/0.1.0",
+        "tar -xzf weft.tar.gz -C /var/lib/weft/releases",
+    ] {
+        assert_eq!(followed_as_root(line).len(), 1, "{line}");
+    }
+}
+
+#[test]
+fn leaves_alone_what_the_weft_user_does_what_only_reads_and_the_folder_itself() {
+    let fine = r#"
+# install -d -o weft /var/lib/weft/releases
+install -d -o weft -g weft -m 0750 /var/lib/weft
+releases=/var/lib/weft/releases
+as_weft() { env -i PATH="$PATH" setsid -w runuser -u weft -- bash -s -- "$@"; }
+as_weft "$releases" 3<"$tmp/weft-agent" <<'WEFT_RELEASES'
+mkdir -p "$releases"
+cat <&3 > "$releases/weft-agent"
+WEFT_RELEASES
+rm -f /var/lib/weft/server-key /var/lib/weft/call-key
+rm -rf "$root/var/lib/weft" "$root/var/lib/weft-runtime"
+router_moves "$(readlink "$releases/current")" || systemctl restart weft-router
+curl -fsSL "$releases/v$version/$file" -o "$tmp/$file" || fail "no $file"
+ExecStart=/var/lib/weft/releases/current/weft-agent
+"#;
+    assert_eq!(followed_as_root(fine), Vec::<(usize, &str)>::new());
+    let after = format!("{fine}ln -s x \"$releases/current\"\n");
+    assert_eq!(followed_as_root(&after).len(), 1, "a block ends where its tag stands");
+}
+
+#[test]
+fn reads_the_scripts_that_run_as_root_and_not_their_tests() {
+    for file in ["crates/application/src/install.rs", "install/self-host.sh", ".github/deploy/install.sh"] {
+        assert!(scripts(file), "{file}");
+    }
+    for file in ["crates/application/src/install_tests.rs", "bins/agent/src/releases.rs", NOT_ROOT[0]] {
+        assert!(!scripts(file), "{file}");
+    }
+}

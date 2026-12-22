@@ -1,0 +1,5 @@
+{
+  "bashOutputMaxChars": 10000,
+  "autoCompactWindow": 200000,
+  "workflowSizeGuideline": "small"
+}

@@ -1,0 +1,6 @@
+id: datagram-from-anyone-unfuzzed
+valid:
+  - 'async fn f() { socket.connect(server).await?; let length = socket.recv(&mut buffer).await?; }'
+invalid:
+  - 'async fn f() { let Ok((length, from)) = socket.recv_from(&mut buffer).await else { continue }; }'
+  - 'fn f() { let (length, from) = socket.try_recv_from(&mut buffer)?; }'

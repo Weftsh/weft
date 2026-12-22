@@ -21,8 +21,7 @@ use crate::lifecycle::{Admission, CheckAdmission};
 use crate::load::Matched;
 use crate::meter::ForApp;
 use crate::moving;
-use crate::output;
-use crate::preview;
+use crate::preview::{self, let_in::LetIn};
 use crate::proxy::{self, plain as text};
 use crate::routed;
 use crate::state::RouterState;
@@ -100,10 +99,12 @@ pub(crate) async fn for_route(
     let internal = call.as_ref().map(|call| call.label.as_str());
     let asked =
         preview::Asked { method: &method, uri: &uri, headers: request.headers(), this_server, internal };
+    let let_in = LetIn::of(state, &route, &asked);
     let passed = match preview::gate(state, &route, &asked, address) {
         Ok(passed) => passed,
         Err(answered) => return answered,
     };
+    let_in.stay_with(&mut request);
     // Before the build's middleware, routes or app see it: what of it is theirs to see, and no more.
     let secure = request.extensions().get::<Secure>().is_some();
     let who = Who { host, secure, person: passed.person.as_deref(), call };
@@ -125,15 +126,14 @@ pub(crate) async fn for_route(
         return text(StatusCode::METHOD_NOT_ALLOWED, "static deployments answer GET and HEAD only");
     }
     let site = state.site(&route, &compiled.spec);
-    if let Some(settings) = compiled.spec.images.as_ref().filter(|_| uri.path() == images::IMAGE_PATH) {
-        return images::answer(state, &route, settings, site.as_ref(), &uri, request.headers()).await;
-    }
     let (route, matched, site) = (&route, &matched, site.as_ref());
     let target = Target { state, route, matched, site, app, api, nothing, host };
-    let (mut response, headers) = match &compiled.output {
-        Some(routes) => output::answer(&target, routes, request).await,
-        None => routed::answer(&target, &compiled, request).await,
-    };
+    if let Some(settings) = compiled.spec.images.as_ref().filter(|_| uri.path() == images::IMAGE_PATH) {
+        return images::answer(&target, &compiled, settings, request).await;
+    }
+    let (mut response, headers) = routed::answer(&target, &compiled, request).await;
+    // By what the app says of its answer, before the deploy's own headers take the place of any it sent.
+    let_in.end_with(&mut response);
     finish(&mut response, headers, passed.cookies);
     if method == Method::HEAD {
         *response.body_mut() = Body::empty();
@@ -237,6 +237,9 @@ impl<'a> Target<'a> {
 
     /// The app, with `path` and `query`.
     pub(crate) async fn to_app(&self, path: &str, query: Option<&str>, request: Admitted) -> Response {
+        if images::only_files(&request) {
+            return not_found(None).await;
+        }
         // An app stopped for filling the disk stays stopped, whoever asks (decision 0185).
         if self.state.filled_disk(self.route) {
             return waking::filled_disk();
@@ -301,12 +304,14 @@ pub(crate) fn wants_a_page(request: &Request) -> bool {
 /// The build's own `404.html` (with status 404), or a plain 404.
 pub(crate) async fn not_found(site: Option<&Site>) -> Response {
     let page = match site {
-        Some(site) => site.read(&site.root.path().join("404.html")).await,
+        Some(site) => site.missing_page().await,
         None => None,
     };
     match page {
-        Some(page) => (StatusCode::NOT_FOUND, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], page)
-            .into_response(),
+        Some(page) => {
+            let kind = [(header::CONTENT_TYPE, "text/html; charset=utf-8")];
+            (StatusCode::NOT_FOUND, kind, Body::new(page)).into_response()
+        }
         None => text(StatusCode::NOT_FOUND, "Not found."),
     }
 }

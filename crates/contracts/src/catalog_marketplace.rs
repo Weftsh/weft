@@ -1,6 +1,8 @@
-//! Marketplace operations (decision 0214): browse the catalog, provision Self-Hosted Neon, link projects,
-//! and BYO-S3 backup & restore. Listed in `OPERATIONS`.
+//! Marketplace operations (decision 0214): browse the catalog, provision what it lists as available, link projects, and
+//! BYO-S3 backup & restore. Listed in `OPERATIONS`. While nothing is available, those that need a service say so, for the
+//! agents that read them: a test holds it.
 
+use crate::catalog_env::{DRY_RUN, NO_REDEPLOY};
 use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
@@ -53,9 +55,14 @@ pub(crate) const PROVISION: Operation = Operation {
     cli: &["marketplace", "provision"],
     mcp_tool: "provision_marketplace_service",
     effect: Effect::ADDS.outside(),
-    summary: "Provision an Available marketplace template on the team",
+    summary: "Provision an Available marketplace template on the team (Coming soon: nothing can be provisioned yet)",
     inputs: &[
-        Input { name: "template", summary: "Catalog id, such as neon", required: true, flag: false },
+        Input {
+            name: "template",
+            summary: "Catalog id of a template the catalog lists as available",
+            required: true,
+            flag: false,
+        },
         Input {
             name: "name",
             summary: "Lowercase letters, digits and hyphens, up to 30",
@@ -73,28 +80,30 @@ pub(crate) const DELETE: Operation = Operation {
     cli: &["marketplace", "delete"],
     mcp_tool: "delete_marketplace_service",
     effect: Effect::OVERWRITES,
-    summary: "Delete a marketplace service and its backup config records",
-    inputs: &[SERVICE],
+    summary: "Delete a marketplace service, but not its backups, which another service of its template can be restored from",
+    inputs: &[SERVICE, DRY_RUN, NO_REDEPLOY],
 };
 
 pub(crate) const LINK: Operation = Operation {
     id: "marketplace.link",
     guard: Guard::Team,
-    method: Method::Post,
-    path: "/v1/marketplace/services/{service}/links",
+    method: Method::Put,
+    path: "/v1/marketplace/services/{service}/links/{project}",
     cli: &["marketplace", "link"],
     mcp_tool: "link_marketplace_service",
     effect: Effect::OVERWRITES,
-    summary: "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL)",
+    summary: "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL), never in place of one the project has (Coming soon: nothing can be provisioned yet)",
     inputs: &[
         SERVICE,
         PROJECT,
         Input {
             name: "environment",
-            summary: "production, preview, or both (default both)",
+            summary: "production, preview, or both (default production: a preview would share its data)",
             required: false,
             flag: false,
         },
+        DRY_RUN,
+        NO_REDEPLOY,
     ],
 };
 
@@ -112,10 +121,12 @@ pub(crate) const UNLINK: Operation = Operation {
         PROJECT,
         Input {
             name: "environment",
-            summary: "production, preview, or both (default both)",
+            summary: "production, preview, or both (default wherever it is linked)",
             required: false,
             flag: false,
         },
+        DRY_RUN,
+        NO_REDEPLOY,
     ],
 };
 
@@ -127,7 +138,7 @@ pub(crate) const BACKUP_CONFIG: Operation = Operation {
     cli: &["marketplace", "backup-config"],
     mcp_tool: "configure_marketplace_backup",
     effect: Effect::OVERWRITES.outside(),
-    summary: "Configure BYO-S3 backup credentials for a stateful marketplace service",
+    summary: "Configure BYO-S3 backup credentials for a stateful marketplace service (Coming soon: nothing can be provisioned yet)",
     inputs: &[
         SERVICE,
         Input { name: "endpoint", summary: "S3 endpoint URL", required: true, flag: false },
@@ -153,7 +164,7 @@ pub(crate) const BACKUP: Operation = Operation {
     cli: &["marketplace", "backup"],
     mcp_tool: "backup_marketplace_service",
     effect: Effect::ADDS.every_time().outside(),
-    summary: "Start an on-demand backup to the service's BYO-S3 bucket",
+    summary: "Start an on-demand backup to the service's BYO-S3 bucket (Coming soon: nothing can be provisioned yet)",
     inputs: &[SERVICE],
 };
 
@@ -165,7 +176,7 @@ pub(crate) const BACKUPS: Operation = Operation {
     cli: &["marketplace", "backups"],
     mcp_tool: "list_marketplace_backups",
     effect: Effect::READS,
-    summary: "List backups for a marketplace service (newest first)",
+    summary: "List a marketplace service's backups, and those that deleted services of its template left (newest first)",
     inputs: &[SERVICE],
 };
 
@@ -177,6 +188,6 @@ pub(crate) const RESTORE: Operation = Operation {
     cli: &["marketplace", "restore"],
     mcp_tool: "restore_marketplace_service",
     effect: Effect::OVERWRITES.every_time().outside(),
-    summary: "One-click restore a marketplace service from a completed BYO-S3 backup",
+    summary: "Restore a marketplace service from a completed backup in its bucket, in place of what it holds (Coming soon: nothing can be provisioned yet)",
     inputs: &[SERVICE, Input { name: "backup", summary: "Backup id (bak_…)", required: true, flag: false }],
 };

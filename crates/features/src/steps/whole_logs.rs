@@ -13,7 +13,7 @@ use crate::world::{TOKEN, Weft};
 
 /// Reads `url` from the router at `router` (`127.0.0.1:<port>`), its host sent as `host`, or the link's own: its
 /// status and body.
-fn get(router: &str, url: &str, host: Option<&str>) -> Result<(u16, Box<dyn Read>), String> {
+fn get(router: &str, url: &str, host: Option<&str>) -> Result<(u16, Box<dyn Read + Send>), String> {
     let rest = url.strip_prefix("https://").ok_or_else(|| format!("not a link a router answers: {url}"))?;
     let (named, path) = rest.split_once('/').unwrap_or((rest, ""));
     let http: ureq::Agent = ureq::Agent::config_builder()
@@ -31,7 +31,7 @@ fn get(router: &str, url: &str, host: Option<&str>) -> Result<(u16, Box<dyn Read
 }
 
 /// What the CLI reads a router's link with in a scenario: the scenario's router, whatever host the link names.
-pub(crate) fn opener(router: Option<String>) -> impl Fn(&str) -> Result<Box<dyn Read>, String> {
+pub(crate) fn opener(router: Option<String>) -> impl Fn(&str) -> Result<Box<dyn Read + Send>, String> {
     move |url: &str| {
         let router = router.as_deref().ok_or("no router is running in this scenario")?;
         match get(router, url, None)? {
