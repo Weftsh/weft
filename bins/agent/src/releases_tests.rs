@@ -11,13 +11,13 @@ use super::*;
 use crate::release_check::target;
 
 /// A server with release 1.3.0 installed and running, and a folder releases are published to.
-struct Server {
-    data: TempDir,
+pub(crate) struct Server {
+    pub(crate) data: TempDir,
     published: TempDir,
     weft: Ed25519Signer,
 }
 
-fn server() -> Server {
+pub(crate) fn server() -> Server {
     let server = Server {
         data: TempDir::new("releases-data"),
         published: TempDir::new("releases-published"),
@@ -35,17 +35,17 @@ impl Server {
         self.data.path().join("releases")
     }
 
-    fn releases(&self) -> Releases {
+    pub(crate) fn releases(&self) -> Releases {
         let exe = self.releases_dir().join(CURRENT).join("weft-agent");
         Releases::new(self.data.path(), Some(self.weft.public_key()), Some(&exe))
     }
 
-    fn url(&self) -> String {
+    pub(crate) fn url(&self) -> String {
         format!("file://{}", self.published.path().display())
     }
 
     /// Publishes `version` holding `files`, its sums signed by `signer`.
-    fn publish_signed(&self, version: &str, files: &[(&str, &str)], signer: &dyn Signer) {
+    pub(crate) fn publish_signed(&self, version: &str, files: &[(&str, &str)], signer: &dyn Signer) {
         let release = self.published.path().join(format!("v{version}"));
         std::fs::create_dir_all(&release).unwrap();
         let name = format!("weft-{version}-{}.tar.gz", target());
@@ -56,7 +56,7 @@ impl Server {
         std::fs::write(release.join("SHA256SUMS.sig"), signer.sign(sums.as_bytes())).unwrap();
     }
 
-    fn publish(&self, version: &str) {
+    pub(crate) fn publish(&self, version: &str) {
         self.publish_signed(version, &[("weft-agent", "agent"), ("weft-router", "router")], &self.weft);
     }
 
@@ -107,7 +107,7 @@ fn takes_a_release_weft_signed_keeping_the_one_before_to_go_back_to() {
 fn refuses_a_release_signed_with_any_key_but_wefts() {
     let server = server();
     server.publish_signed("1.4.0", &[("weft-agent", "a"), ("weft-router", "r")], &Ed25519Signer::ephemeral());
-    let refused = server.releases().take("1.4.0", &server.url()).unwrap_err();
+    let refused = server.releases().take("1.4.0", &server.url()).unwrap_err().to_string();
     assert!(refused.contains("is not signed with Weft's release key"), "{refused}");
     assert_eq!(server.current(), Path::new("1.3.0"));
     assert!(!server.releases_dir().join("1.4.0").exists(), "nothing of it was unpacked");
@@ -123,7 +123,7 @@ fn refuses_an_archive_changed_after_its_sums_were_signed() {
         archive(&[("weft-agent", "evil"), ("weft-router", "r")]),
     )
     .unwrap();
-    let refused = server.releases().take("1.4.0", &server.url()).unwrap_err();
+    let refused = server.releases().take("1.4.0", &server.url()).unwrap_err().to_string();
     assert!(refused.contains("does not match the SHA256SUMS Weft signed"), "{refused}");
     assert_eq!(server.current(), Path::new("1.3.0"));
 }
@@ -147,7 +147,7 @@ fn takes_only_the_agent_and_the_router_and_refuses_a_release_without_both() {
     assert_eq!(unpacked, ["weft-agent", "weft-router"]);
     assert!(!server.data.path().join("escaped").exists() && !server.releases_dir().join("etc").exists());
     server.publish_signed("1.5.0", &[("weft-agent", "agent")], &server.weft);
-    let refused = server.releases().take("1.5.0", &server.url()).unwrap_err();
+    let refused = server.releases().take("1.5.0", &server.url()).unwrap_err().to_string();
     assert!(refused.contains("has no weft-router"), "{refused}");
     assert_eq!(server.current(), Path::new("1.4.0"));
 }
@@ -156,7 +156,7 @@ fn takes_only_the_agent_and_the_router_and_refuses_a_release_without_both() {
 fn refuses_a_version_that_is_not_a_plain_folder_name() {
     let server = server();
     for version in ["../../etc", ".hidden", "1.4.0/../x", ""] {
-        let refused = server.releases().take(version, &server.url()).unwrap_err();
+        let refused = server.releases().take(version, &server.url()).unwrap_err().to_string();
         assert!(refused.contains("is not a release version"), "{version}: {refused}");
     }
 }
@@ -172,7 +172,7 @@ fn does_not_update_itself_without_wefts_key_or_when_started_from_elsewhere() {
     let elsewhere =
         Releases::new(server.data.path(), Some(server.weft.public_key()), Some(server.published.path()));
     assert!(!elsewhere.updates_itself());
-    assert!(elsewhere.take("1.4.0", &server.url()).unwrap_err().contains("not started from"));
+    assert!(elsewhere.take("1.4.0", &server.url()).unwrap_err().to_string().contains("not started from"));
     assert_eq!(server.current(), Path::new("1.3.0"));
     assert_eq!(key_named("ab"), None, "a key that is not 32 bytes is no key");
 }
@@ -191,7 +191,7 @@ fn goes_back_to_the_release_before_once_and_says_why_until_a_claim_is_answered()
     assert!(releases.go_back(None).unwrap_err().contains("no release to go back to"), "never forward again");
     releases.called_in();
     assert_eq!(releases.went_back(), None, "said once a claim was answered");
-    assert_eq!(releases.apply(&Update::GoBack).unwrap_err(), "there is no release to go back to");
+    assert_eq!(releases.apply(&Update::GoBack).unwrap_err().to_string(), "there is no release to go back to");
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn a_release_it_cannot_put_on_trial_never_becomes_the_one_systemd_starts() {
     let releases = server.releases();
     // What a full disk or a lost folder does to the note: here, a folder stands at its name.
     std::fs::create_dir_all(server.releases_dir().join(TRIAL).join("in-the-way")).unwrap();
-    let refused = releases.take("1.4.0", &server.url()).unwrap_err();
+    let refused = releases.take("1.4.0", &server.url()).unwrap_err().to_string();
     assert!(refused.contains("cannot take 1.4.0"), "{refused}");
     assert_eq!(server.current(), Path::new("1.3.0"), "untried, nothing would ever take it back");
 }
@@ -244,4 +244,55 @@ fn says_when_it_went_back_because_no_claim_was_answered() {
         releases.go_back(Some(("1.4.0", why))).unwrap();
         assert_eq!(releases.went_back().map(|said| said.unanswered), Some(unanswered), "{why}");
     }
+}
+
+/// What the host of a release may answer while it is down, or for a release it has only half of; and what this server's
+/// own disk may say. None of it is of the release, which comes whole the next time.
+#[test]
+fn a_release_that_did_not_come_whole_is_one_to_ask_for_again() {
+    let server = server();
+    let release = server.published.path().join("v1.4.0");
+    let archive = format!("weft-1.4.0-{}.tar.gz", target());
+    let page = "<html>Sorry, this is down for maintenance</html>";
+    let releases = server.releases();
+    for (file, says) in [
+        ("SHA256SUMS", None),
+        ("SHA256SUMS.sig", None),
+        ("SHA256SUMS.sig", Some(page)),
+        (archive.as_str(), None),
+        (archive.as_str(), Some(page)),
+    ] {
+        server.publish("1.4.0");
+        match says {
+            Some(page) => std::fs::write(release.join(file), page).unwrap(),
+            None => std::fs::remove_file(release.join(file)).unwrap(),
+        }
+        let failed = releases.take("1.4.0", &server.url());
+        assert!(matches!(failed, Err(NotMoved::ForNow(_))), "{file}, {says:?}: {failed:?}");
+    }
+    server.publish("1.4.0");
+    let in_the_way = server.releases_dir().join(TRIAL);
+    std::fs::create_dir_all(in_the_way.join("in-the-way")).unwrap();
+    assert!(matches!(releases.take("1.4.0", &server.url()), Err(NotMoved::ForNow(_))));
+    std::fs::remove_dir_all(&in_the_way).unwrap();
+    assert_eq!(releases.take("1.4.0", &server.url()), Ok(()));
+}
+
+#[test]
+fn a_release_that_is_not_wefts_or_not_for_this_server_is_one_never_to_ask_for_again() {
+    let server = server();
+    let whole = [("weft-agent", "agent"), ("weft-router", "router")];
+    let refused = || {
+        let refused = server.releases().take("1.4.0", &server.url());
+        assert!(matches!(refused, Err(NotMoved::ForGood(_))), "{refused:?}");
+    };
+    server.publish_signed("1.4.0", &whole, &Ed25519Signer::ephemeral());
+    refused();
+    server.publish_signed("1.4.0", &[("weft-agent", "agent")], &server.weft);
+    refused();
+    let sums = "it lists no archive for this server\n";
+    let release = server.published.path().join("v1.4.0");
+    std::fs::write(release.join("SHA256SUMS"), sums).unwrap();
+    std::fs::write(release.join("SHA256SUMS.sig"), server.weft.sign(sums.as_bytes())).unwrap();
+    refused();
 }

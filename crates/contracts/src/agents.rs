@@ -63,7 +63,8 @@ pub struct TookView {
     pub previous: String,
     /// When it took it, in seconds since the epoch.
     pub at: u64,
-    /// `healthy` or `unhealthy`; none until it calls in on the release or is counted as unhealthy.
+    /// `healthy` or `unhealthy`; or `unfetched`, where it could not get the release and asks again by itself. None
+    /// until it says one of these or is counted as unhealthy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

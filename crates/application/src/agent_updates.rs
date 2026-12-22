@@ -33,10 +33,12 @@ pub struct Calling<'a> {
     pub runs: &'a str,
     /// Whether its agent can take a release itself.
     pub updates_itself: bool,
-    /// The release it last went back from, and why.
+    /// The release it last went back from, or could not take, and why.
     pub went_back: Option<(&'a str, &'a str)>,
     /// It went back because no control plane answered it, as its agent says.
     pub unanswered: bool,
+    /// It never ran it: it could not get it, as its agent says, and asks for it again by itself.
+    pub unfetched: bool,
 }
 
 /// The rollout as the operator sees it: the release the control plane names, its rollout once one has started,
@@ -82,7 +84,12 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
             let excused = calling.went_back.is_some_and(|(version, _)| {
                 calling.unanswered && rollout.excuse(calling.server, version, now, listening_since)
             });
-            rollout.heard(calling.server, calling.runs, calling.went_back.filter(|_| !excused));
+            // It asks again by itself once it has waited: until then it is told of the release no more.
+            let waits = calling.went_back.is_some_and(|(version, why)| {
+                calling.unfetched && rollout.unfetched(calling.server, version, why)
+            });
+            let failed = calling.went_back.filter(|_| !excused && !calling.unfetched);
+            rollout.heard(calling.server, calling.runs, failed);
             rollout.overdue(now, listening_since);
             let moved = self.moved(&rollout, &calling).await?;
             rollout.settle(&moved, now);
@@ -92,6 +99,7 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
             } else {
                 None
             };
+            let instruction = instruction.filter(|told| !waits || *told != Instruction::Take);
             if instruction == Some(Instruction::Take) {
                 rollout.took(server, calling.runs, now);
             }

@@ -4,8 +4,9 @@
 
 use std::time::{Duration, Instant};
 
-use weft_contracts::Update;
+use weft_contracts::{Update, WentBack};
 
+use crate::releases::NotMoved;
 use crate::{Agent, Moved, Releases};
 
 /// How long a release on trial may go without a claim answered before the agent goes back by itself.
@@ -29,8 +30,14 @@ impl Agent {
         self.releases.why_not()
     }
 
+    /// What its claims say of the release it last went back from, or was told to take and could not.
+    pub(crate) fn went_back(&self) -> Option<WentBack> {
+        self.releases.went_back().or_else(|| self.retaking.said(Instant::now()))
+    }
+
     /// Does what the control plane said. True when the agent should now stop, for systemd to start the release
-    /// `current` names. A release it could not take is noted, so its next claim says so and halts the rollout.
+    /// `current` names. A release that is not one to run is noted, so its next claim says so, which holds it back; one
+    /// it could not get is asked for again, later each time.
     pub(crate) fn move_agent(&self, update: &Update) -> bool {
         match self.releases.apply(update) {
             Ok(Moved::Took(version)) => {
@@ -43,12 +50,19 @@ impl Agent {
                 );
                 true
             }
-            Err(why) => {
-                eprintln!("did not move: {why}");
-                if let Update::Take { version, .. } = update
-                    && let Err(error) = self.releases.could_not_run(version, &why)
-                {
-                    eprintln!("{error}");
+            Err(error) => {
+                eprintln!("did not move: {error}");
+                let Update::Take { version, .. } = update else { return false };
+                match error {
+                    NotMoved::ForNow(why) => {
+                        let waits = self.retaking.could_not(version, &why, Instant::now());
+                        eprintln!("asks for release {version} again in {} minutes", waits.as_secs() / 60);
+                    }
+                    NotMoved::ForGood(why) => {
+                        if let Err(error) = self.releases.could_not_run(version, &why) {
+                            eprintln!("{error}");
+                        }
+                    }
                 }
                 false
             }
@@ -75,3 +89,7 @@ impl Agent {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "moving_tests.rs"]
+mod tests;

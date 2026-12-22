@@ -14,6 +14,8 @@ use crate::text::without_nul;
 #[path = "rollout_away.rs"]
 mod away;
 pub use away::{LISTENING_GAP_SECONDS, Listening};
+#[path = "rollout_unfetched.rs"]
+mod unfetched;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
@@ -63,6 +65,8 @@ impl Stage {
 pub enum Health {
     Healthy,
     Unhealthy,
+    /// It could not get the release, which it never ran: no word on the release, and it asks again by itself.
+    Unfetched,
 }
 
 impl Health {
@@ -70,11 +74,12 @@ impl Health {
         match self {
             Self::Healthy => "healthy",
             Self::Unhealthy => "unhealthy",
+            Self::Unfetched => "unfetched",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Healthy, Self::Unhealthy].into_iter().find(|health| health.as_str() == s)
+        [Self::Healthy, Self::Unhealthy, Self::Unfetched].into_iter().find(|health| health.as_str() == s)
     }
 }
 
@@ -116,15 +121,15 @@ pub struct Moved {
     pub team: TeamId,
 }
 
-/// A server that took the release: whose it is, the version it ran before, when it took it, and how it went.
+/// A server told to take the release: whose it is, the version it ran before, when it was told, and how it went.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Taken {
     pub team: TeamId,
     pub previous: String,
     pub at: u64,
     pub health: Option<Health>,
-    /// What an unhealthy server said, or why it counts as unhealthy; or, before it is either, why it was offered the
-    /// release a second time (`excuse`).
+    /// What an unhealthy server said, or why it counts as unhealthy; why it could not get the release (`unfetched`);
+    /// or, before it is any of these, why it was offered the release a second time (`excuse`).
     pub detail: Option<String>,
 }
 
@@ -234,7 +239,7 @@ impl Rollout {
 
     /// Whether nobody has taken the release for `QUIET_SECONDS`.
     fn quiet(&self, now: u64) -> bool {
-        let last = self.taken.values().map(|t| t.at).fold(self.started_at, u64::max);
+        let last = self.took_it().map(|(_, t)| t.at).fold(self.started_at, u64::max);
         now >= last.saturating_add(QUIET_SECONDS)
     }
 
@@ -246,7 +251,7 @@ impl Rollout {
         moved: &[Moved],
         now: u64,
     ) -> Option<Instruction> {
-        let taken = self.taken.get(server);
+        let taken = self.taken.get(server).filter(|t| t.is_taken());
         if self.halted || self.held_back().contains(team) {
             return (taken.is_some() && runs == self.version).then_some(Instruction::GoBack);
         }
@@ -269,20 +274,18 @@ impl Rollout {
             self.finished_at = Some(at);
         }
         let at = self.finished_at.map_or(at, |finished| finished.max(at));
-        self.taken.entry(server.clone()).or_insert(Taken {
-            team: team.clone(),
-            previous: previous.to_owned(),
-            at,
-            health: None,
-            detail: None,
-        });
+        // One that could not get it before takes it as if for the first time.
+        if self.taken.get(server).is_none_or(|t| !t.is_taken()) {
+            let (team, previous) = (team.clone(), previous.to_owned());
+            self.taken.insert(server.clone(), Taken { team, previous, at, health: None, detail: None });
+        }
     }
 
     /// What `server`'s claim says: the version it runs, and the release it could not run (it went back from it, or
     /// would not take it), with why. Running the release is healthy; not running it is not.
     pub fn heard(&mut self, server: &ServerId, runs: &str, failed: Option<(&str, &str)>) {
         let Some(taken) = self.taken.get_mut(server) else { return };
-        if taken.health.is_some() {
+        if taken.is_judged() {
             return;
         }
         if runs == self.version {
@@ -308,7 +311,7 @@ impl Rollout {
     /// say and however many they are, never decide for another's.
     fn judged_bad(&self) -> bool {
         let held_back = self.held_back().len();
-        let took = self.taken.values().map(|t| &t.team).collect::<BTreeSet<_>>().len();
+        let took = self.took_it().map(|(_, t)| &t.team).collect::<BTreeSet<_>>().len();
         held_back >= TEAMS_TO_HALT && held_back * SHARE_TO_HALT >= took
     }
 
@@ -351,7 +354,7 @@ impl Rollout {
         }
         let next = self.stage.next().ok_or(RolloutError::Complete)?;
         let held_back = self.held_back();
-        let took = || self.taken.iter().filter(|(_, t)| !held_back.contains(&t.team));
+        let took = || self.took_it().filter(|(_, t)| !held_back.contains(&t.team));
         let healthy: BTreeSet<&ServerId> =
             took().filter(|(_, t)| t.health == Some(Health::Healthy)).map(|(id, _)| id).collect();
         let mut waiting = took().count() - healthy.len();
@@ -360,7 +363,7 @@ impl Rollout {
             // Others stand in for those it reaches that never take it: as many of them.
             waiting = waiting.max(reached.len().saturating_sub(healthy.len()));
         } else {
-            waiting += reached.iter().filter(|s| !self.taken.contains_key(**s)).count();
+            waiting += reached.iter().filter(|s| self.taken.get(**s).is_none_or(|t| !t.is_taken())).count();
         }
         if waiting > 0 || healthy.is_empty() {
             return Err(RolloutError::Waiting { waiting });

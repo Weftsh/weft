@@ -4944,7 +4944,7 @@
             ]
           },
           "health": {
-            "description": "`healthy` or `unhealthy`; none until it calls in on the release or is counted as unhealthy.",
+            "description": "`healthy` or `unhealthy`; or `unfetched`, where it could not get the release and asks again by itself. None\nuntil it says one of these or is counted as unhealthy.",
             "type": [
               "string",
               "null"

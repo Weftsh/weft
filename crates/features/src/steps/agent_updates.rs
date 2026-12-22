@@ -84,7 +84,7 @@ async fn told_servers_claim_on(world: &mut Weft, version: String) {
 )]
 async fn one_goes_back(world: &mut Weft, runs: String, from: String, why: String) {
     let server = fleet(world).told.iter().next().cloned().expect("a server was told to take the release");
-    let went_back = WentBack { version: from.into(), why: why.into(), unanswered: false };
+    let went_back = WentBack { version: from.into(), why: why.into(), unanswered: false, unfetched: false };
     assert_eq!(claim(world, &server, &runs, Some(went_back)).await, None);
     fleet(world).went_back = Some(server);
 }

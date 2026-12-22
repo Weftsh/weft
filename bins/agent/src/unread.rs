@@ -63,7 +63,7 @@ impl Agent {
         if error.code != ErrorCode::Internal || self.releases.on_trial().is_some() || !self.due() {
             return Err(error);
         }
-        let claimed = self.client.claim_unread(&error.message, self.releases.went_back())?;
+        let claimed = self.client.claim_unread(&error.message, self.went_back())?;
         if let Some(update) = claimed.update {
             return Ok(Turn::Update(update));
         }

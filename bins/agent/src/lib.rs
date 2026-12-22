@@ -52,6 +52,7 @@ mod pinned;
 mod preload;
 mod release_check;
 pub mod releases;
+mod retaking;
 mod route_vars;
 mod runtime_service;
 mod runtime_update;
@@ -135,6 +136,8 @@ pub struct Agent {
     keeping: keeping::Keeping,
     /// The releases this agent takes and goes back between (decision 0069).
     releases: Releases,
+    /// The release it was told to take and could not get, until it asks for it again.
+    retaking: retaking::Retaking,
     /// What builds an app from its Dockerfile (decision 0077): none where nothing here can.
     images: Option<Box<dyn ImageBuilder>>,
     /// When the image builder's store was last pruned (decision 0192).
@@ -213,6 +216,7 @@ impl Agent {
             buckets,
             keeping,
             releases,
+            retaking: retaking::Retaking::default(),
             images: None,
             images_pruned: Mutex::new(None),
             disk: disk::DiskWatch::default(),
@@ -263,7 +267,7 @@ impl Agent {
         let hold = hold.filter(|_| !table.as_ref().is_some_and(moves::acting));
         let etag = self.etag.lock().unwrap_or_else(PoisonError::into_inner).clone();
         before_claim();
-        let claimed = self.client.claim(missing, hold.zip(etag), self.releases.went_back(), moves)?;
+        let claimed = self.client.claim(missing, hold.zip(etag), self.went_back(), moves)?;
         // Answered: the release running is healthy, and what it went back from has been said.
         self.releases.called_in();
         if let Some(update) = claimed.update {

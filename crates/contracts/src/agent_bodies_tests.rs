@@ -46,6 +46,7 @@ fn hello() -> AgentHello {
             version: "1.4.1".into(),
             why: "it did not start".into(),
             unanswered: true,
+            unfetched: true,
         }),
         moves: vec![MoveReport { id: "mov_1".into(), reached: MoveReached::Staged }].into(),
         runs: true,

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use weft_contracts::{Update, WentBack};
 
 use crate::release_check;
+pub(crate) use crate::release_check::NotMoved;
 
 pub(crate) const CURRENT: &str = "current";
 pub(crate) const PREVIOUS: &str = "previous";
@@ -77,7 +78,8 @@ impl Releases {
         let (version, why) = text.split_once('\n')?;
         let why = why.trim_end();
         let unanswered = why == crate::moving::UNANSWERED;
-        (!version.is_empty()).then(|| WentBack { version: version.into(), why: why.into(), unanswered })
+        let (version, why) = (!version.is_empty()).then(|| (version.into(), why.into()))?;
+        Some(WentBack { version, why, unanswered, unfetched: false })
     }
 
     /// The release on trial: taken, and not yet called in on. A trial noted for a release that never became
@@ -97,35 +99,36 @@ impl Releases {
     }
 
     /// Does what the control plane said: takes the release, or goes back to the one before.
-    pub fn apply(&self, update: &Update) -> Result<Moved, String> {
+    pub(crate) fn apply(&self, update: &Update) -> Result<Moved, NotMoved> {
         match update {
             Update::Take { version, releases } => {
                 self.take(version, releases).map(|()| Moved::Took(version.clone()))
             }
-            Update::GoBack => self.go_back(None).map(|()| Moved::WentBack),
-            Update::Unknown => Err(format!(
+            Update::GoBack => self.go_back(None).map(|()| Moved::WentBack).map_err(NotMoved::ForGood),
+            Update::Unknown => Err(NotMoved::ForGood(format!(
                 "the control plane told this agent, Weft {}, to do something it does not know: install it again",
                 weft_contracts::VERSION
-            )),
+            ))),
         }
     }
 
     /// Takes `version` from `releases`: fetched, checked against Weft's key, unpacked beside the others and made
     /// current, on trial, with what was current kept as previous. Nothing changes unless all of that succeeds: the
     /// trial is noted before `current` moves, as a release made current with no trial is one nothing ever takes back.
-    pub fn take(&self, version: &str, releases: &str) -> Result<(), String> {
+    pub(crate) fn take(&self, version: &str, releases: &str) -> Result<(), NotMoved> {
         let key = self
             .key
             .as_deref()
             .filter(|_| self.runs_from_here)
-            .ok_or_else(|| self.why_not().unwrap_or_default())?;
+            .ok_or_else(|| NotMoved::ForGood(self.why_not().unwrap_or_default()))?;
         if !plain(version) {
-            return Err(format!("`{version}` is not a release version"));
+            return Err(NotMoved::ForGood(format!("`{version}` is not a release version")));
         }
         let archive = release_check::fetch_checked(releases, version, key)?;
         let partial = self.dir.join(format!(".{version}.partial"));
         release_check::unpack(&archive, &partial)?;
-        let failed = |e: std::io::Error| format!("cannot take {version}: {e}");
+        // This server's own: a full disk, say, which says nothing of the release.
+        let failed = |e: std::io::Error| NotMoved::ForNow(format!("cannot take {version}: {e}"));
         let unpacked = self.dir.join(version);
         let was = std::fs::read_link(self.dir.join(CURRENT)).ok();
         if was.as_deref() == Some(Path::new(version)) {
@@ -181,8 +184,8 @@ impl Releases {
         }
     }
 
-    /// Notes that this server could not take or run `version`, and why: its next claim says so, and halts the
-    /// rollout.
+    /// Notes that this server could not run `version`, or that it is no release of Weft's, and why: its next claim says
+    /// so, which holds the release back.
     pub fn could_not_run(&self, version: &str, why: &str) -> Result<(), String> {
         let why = why.replace('\n', " ");
         std::fs::create_dir_all(&self.dir)

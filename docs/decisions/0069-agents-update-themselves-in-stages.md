@@ -33,8 +33,9 @@ what halts it all?
   lists it as needing to be installed again, so one such server never stalls or halts a rollout for the rest.
 - **Healthy** is the new agent calling in on the new version, which it does once it has started, read its settings
   and reached the control plane. **Unhealthy** is a server that took the release calling in on its old version
-  again (it could not fetch or check the release, or the release would not start: below), or not calling in at all
-  for 10 minutes after it took it. One unhealthy server halts the rollout for its team, and those of several teams for
+  again (the release was not Weft's, or would not start: below), or not calling in at all
+  for 10 minutes after it took it; one that could not get the release is neither, and asks again (changed 22 December
+  2026, below). One unhealthy server halts the rollout for its team, and those of several teams for
   everyone, with what the first of them said (changed 21 December 2026, below).
 - **Signed by Weft.** A release holds `SHA256SUMS.sig`, an Ed25519 signature over `SHA256SUMS`, made by the release
   workflow with Weft's release key (the repository's `WEFT_RELEASE_SIGNING_KEY` secret; the workflow refuses to
@@ -120,9 +121,7 @@ it read both as a bad release, halted, and sent every server back from one that 
 What is left: a rollout that has not finished still halts on several teams' word, since that is what a release bad for
 everyone looks like, and stays halted until another release is named. `weft agents rollout` shows at once whose word it
 was (`held_back`, and each server's team). `specs/tla/AgentUpdateTeamsMC.tla` holds the rest: `OneTeamDecidesForItself` and
-`FinishedStays`, with the rule before as its must-fail; `AgentUpdateAwayMC.tla` holds `AwayIsNobodysFault` the same way. A server
-that cannot fetch the release because its host is down still counts: it says why in words, and `weft agents rollout`
-shows them.
+`FinishedStays`, with the rule before as its must-fail; `AgentUpdateAwayMC.tla` holds `AwayIsNobodysFault` the same way.
 
 ## Consequences
 
@@ -162,3 +161,29 @@ installing each again by hand.
   files. The claim compares what the build asks with the agent's release (`crates/contracts/src/work_needs.rs`), and fails
   the build naming both. A field added to a build does not compile until its line there says what an older agent makes of
   it; one added from now on that changes what is built comes with a flag in the agent's hello, as runs did (0083).
+
+## Changed 22 December 2026: a release that could not be fetched is asked for again
+
+A server that could not get the release counted as one that could not run it. The releases' host answering an error for a
+minute, or a release named before all of its files were there, held a good release back from the team whose server asked
+first, or halted it for everyone, and it stayed so until another was named: nothing asks again for a release that was
+judged.
+
+- **Only a release that came counts.** Held against it as before: a signature that is not Weft's, sums or an archive
+  Weft signed with nothing in them for this server, and a release that ran and did not call in. Held against nobody: a
+  host that is not reached or answers an error, something that is no signature in the signature's place, an archive that
+  does not match its signed sums, and a disk that would not hold it (`NotMoved` in `bins/agent/src/release_check.rs`).
+- **The server asks again by itself**, a minute later, then after twice as long each time, half an hour at most. Until
+  then its claims say which release and why (`WentBack.unfetched`); it is told of it again in the first claim that does
+  not.
+- **To the rollout it is a server that has not taken the release** (`Health::Unfetched`): the stage waits for it an hour
+  as for any that has not, others then stand in for it, and `weft agents rollout` shows what it said. Told again, its ten
+  minutes to call in start again.
+- **A slow host is said to be one.** All of a release has nine minutes to arrive, where each file had ten: the server's
+  word reaches the control plane before its ten minutes are up. A host that takes 30 seconds to be reached, or to begin
+  an answer, is given up.
+
+`specs/tla/AgentUpdateFetch.tla` holds it over the same servers and stages: `FetchIsNobodysFault`, with the rule before
+as its must-fail, and `ReachesAllThatCanFetch`. What is left: an agent from before this does not say which of the two
+it was, so what it could not fetch counts as it did until it has moved once; and a release none of whose files ever
+arrive halts nothing by itself, as no server has run it: `weft agents rollout` says what each met.

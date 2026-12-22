@@ -9,6 +9,7 @@ use weft_testkit::block_on;
 use super::*;
 
 const UNANSWERED: &str = "no claim was answered";
+const UNFETCHED: &str = "releases.weft.test answered 503";
 
 struct World<R = MemoryRollouts> {
     rollouts: R,
@@ -60,7 +61,9 @@ impl<R: RolloutStore> World<R> {
         let report = AgentReport { updates_itself, ..AgentReport::new(runs, None) };
         block_on(self.servers.seen(server, &TeamId::first(), &report, self.clock.now())).unwrap();
         let unanswered = went_back.is_some_and(|(_, why)| why == UNANSWERED);
-        let calling = Calling { server, team: &TeamId::first(), runs, updates_itself, went_back, unanswered };
+        let unfetched = went_back.is_some_and(|(_, why)| why == UNFETCHED);
+        let team = &TeamId::first();
+        let calling = Calling { server, team, runs, updates_itself, went_back, unanswered, unfetched };
         block_on(self.updates().heard(calling)).unwrap()
     }
 
@@ -336,6 +339,7 @@ fn a_server_gone_quiet_that_asks_for_a_release_alone_is_told_of_it() {
         updates_itself: true,
         went_back: None,
         unanswered: false,
+        unfetched: false,
     };
     assert_eq!(block_on(world.updates().heard(calling)).unwrap(), Some(Instruction::Take));
     let other = Calling { server: &server(2), updates_itself: false, ..calling };
@@ -344,4 +348,26 @@ fn a_server_gone_quiet_that_asks_for_a_release_alone_is_told_of_it() {
         None,
         "one that cannot take it is told nothing"
     );
+}
+
+/// One control plane, one server, and the releases' host down for a while: it is told of the release once more each
+/// time it asks again, its word in between changes nothing, and the release is held back from nobody.
+#[test]
+fn a_server_that_could_not_get_the_release_asks_again_and_takes_it() {
+    let world = world();
+    let only = server(1);
+    let failed = Some(("1.4.0", UNFETCHED));
+    assert_eq!(world.claim(&only, "1.3.0", None), Some(Instruction::Take));
+    for _ in 0..3 {
+        for _ in 0..TAKE_WITHIN_SECONDS / 60 + 5 {
+            world.clock.advance(Duration::from_secs(60));
+            assert_eq!(world.claim(&only, "1.3.0", failed), None, "it waits before it asks again");
+        }
+        assert_eq!(world.claim(&only, "1.3.0", None), Some(Instruction::Take));
+    }
+    let overview = block_on(world.updates().overview()).unwrap();
+    assert_eq!(overview.stopped, None);
+    assert_eq!(world.claim(&only, "1.4.0", None), None);
+    let overview = block_on(world.updates().overview()).unwrap();
+    assert_eq!(overview.rollout.map(|r| r.stage), Some(Stage::All));
 }

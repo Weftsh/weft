@@ -119,6 +119,27 @@ async fn offers_the_release_again_to_a_server_nobody_was_there_to_answer() {
     }
 }
 
+/// The releases' host down for an hour is no word on the release: the server says it could not fetch it, asks again by
+/// itself, and nobody's servers are held back meanwhile.
+#[tokio::test]
+async fn a_server_that_could_not_fetch_the_release_is_told_again_and_halts_nothing() {
+    let app = router(releasing());
+    let hello = |version: &str| json!({"server": "srv_1", "version": version, "updates_itself": true});
+    assert_eq!(claim(&app, hello("1.3.0")).await["update"]["action"], "take");
+    let mut waits = hello("1.3.0");
+    waits["went_back"] =
+        json!({"version": "1.4.0", "why": "releases.weft.test answered 503", "unfetched": true});
+    assert_eq!(claim(&app, waits).await.get("update"), None, "it asks again by itself, later each time");
+    let (_, view) = call(&app, Method::GET, "/v1/agents/rollout", None, Some(TOKEN)).await;
+    assert_eq!((&view["halted"], view.get("held_back")), (&json!(false), None), "{view}");
+    assert_eq!(view["took"][0]["health"], "unfetched", "{view}");
+    assert!(view["took"][0]["detail"].as_str().unwrap().contains("answered 503"), "{view}");
+    assert_eq!(claim(&app, hello("1.3.0")).await["update"]["action"], "take", "once it asks again");
+    assert_eq!(claim(&app, hello("1.4.0")).await.get("update"), None);
+    let (_, view) = call(&app, Method::GET, "/v1/agents/rollout", None, Some(TOKEN)).await;
+    assert_eq!(view["took"][0]["health"], "healthy", "{view}");
+}
+
 /// A server's own key, for a server of another team than the operator's agent token acts for.
 fn outsiders_key(state: &super::tests::State, server: &ServerId) -> String {
     ServerKeys { auth: state.server_keys.as_ref() }.issue(&TeamId::parse("team_other").unwrap(), server)
