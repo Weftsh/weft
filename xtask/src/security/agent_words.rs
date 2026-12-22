@@ -1,11 +1,15 @@
 //! What an agent sends is kept and shown to everyone who reads its server, and a server is the customer's own: whoever
 //! has its key writes what they like in a report. So every text field of every body an agent posts is held to a length
-//! as it is read from the wire (`weft_domain::OneLine<N>`, whose `Deserialize` cuts, or a `deserialize_with` that
-//! does), or is named here with what holds it before it is kept. A server's hygiene (decision 0212) once kept a
+//! as it is read from the wire (`weft_domain::OneLine<N>`, whose `Deserialize` cuts, or a `deserialize_with` known to
+//! cut), or is named here with what holds it before it is kept. A server's hygiene (decision 0212) once kept a
 //! version, a source and a note of any length, a control character in them too.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+
+#[path = "agent_types.rs"]
+mod agent_types;
+use agent_types::{Field, declared};
 
 /// The text fields taken from an agent as they come, and what holds each before it is kept or shown. A type named
 /// whole is cut by the function its reason names.
@@ -69,9 +73,9 @@ pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
         )];
     }
     let mut types = BTreeMap::new();
-    for text in TYPES.iter().flat_map(|under| read(under)) {
-        for (name, body) in declared(&text) {
-            types.entry(name).or_insert(body);
+    for under in TYPES {
+        for (name, fields) in by_name(read(under).iter().flat_map(|text| declared(text))) {
+            types.entry(name).or_insert(fields);
         }
     }
     problems(bodies, &types, HELD)
@@ -91,48 +95,20 @@ fn bodies(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Each struct and enum `text` declares and what is between its braces, as rustfmt lays them out, comments left out.
-fn declared(text: &str) -> Vec<(String, String)> {
-    let mut found = Vec::new();
-    let mut lines = text.lines();
-    while let Some(line) = lines.next() {
-        let Some(rest) = line.strip_prefix("pub struct ").or_else(|| line.strip_prefix("pub enum ")) else {
-            continue;
-        };
-        if !rest.ends_with('{') {
-            continue;
-        }
-        let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
-        let body = lines.by_ref().take_while(|l| *l != "}").filter(|l| !l.trim_start().starts_with("//"));
-        let is_enum = line.starts_with("pub enum ");
-        let body: Vec<&str> = body.collect();
-        found.push((name, format!("{}{}", if is_enum { "enum\n" } else { "" }, body.join("\n"))));
+/// The fields of each type, by its name: of all that share one, since two modules may each keep a type to themselves.
+fn by_name(declared: impl Iterator<Item = (String, Vec<Field>)>) -> BTreeMap<String, Vec<Field>> {
+    let mut types: BTreeMap<String, Vec<Field>> = BTreeMap::new();
+    for (name, fields) in declared {
+        types.entry(name).or_default().extend(fields);
     }
-    found
-}
-
-/// Each field of `body`: its name, the attributes over it, and its type. An enum is one field with no name.
-fn fields(body: &str) -> Vec<(String, String, String)> {
-    if let Some(variants) = body.strip_prefix("enum\n") {
-        return vec![(String::new(), String::new(), variants.to_owned())];
-    }
-    let mut fields = Vec::new();
-    let mut attributes = String::new();
-    for line in body.lines() {
-        if let Some((name, of)) = line.strip_prefix("    pub ").and_then(|field| field.split_once(':')) {
-            fields.push((name.to_owned(), std::mem::take(&mut attributes), of.to_owned()));
-        } else {
-            attributes.push_str(line);
-        }
-    }
-    fields
+    types
 }
 
 /// Every text field reached from `bodies` that nothing holds to a length, and every reason in `held` for a field that
 /// is no longer reached.
 fn problems(
     bodies: BTreeSet<String>,
-    types: &BTreeMap<String, String>,
+    types: &BTreeMap<String, Vec<Field>>,
     held: &[(&str, &str)],
 ) -> Vec<String> {
     let mut problems = Vec::new();
@@ -140,7 +116,7 @@ fn problems(
     let mut seen = BTreeSet::new();
     let mut next: Vec<String> = bodies.into_iter().collect();
     while let Some(name) = next.pop() {
-        let Some(body) = types.get(&name) else { continue };
+        let Some(fields) = types.get(&name) else { continue };
         if !seen.insert(name.clone()) {
             continue;
         }
@@ -148,14 +124,12 @@ fn problems(
             used.insert(name);
             continue;
         }
-        for (field, attributes, of) in fields(body) {
-            let words = || of.split(|c: char| !(c.is_alphanumeric() || c == '_'));
-            next.extend(words().filter(|word| types.contains_key(*word)).map(str::to_owned));
-            let at = if field.is_empty() { name.clone() } else { format!("{name}.{field}") };
-            let text = words().any(|word| matches!(word, "String" | "Value"));
-            if !text || attributes.contains("deserialize_with") {
+        for field in fields.iter().filter(|field| field.is_read()) {
+            next.extend(field.words().filter(|word| types.contains_key(*word)).map(str::to_owned));
+            if field.is_cut() || !field.words().any(|word| matches!(word, "String" | "Value")) {
                 continue;
             }
+            let at = if field.name.is_empty() { name.clone() } else { format!("{name}.{}", field.name) };
             if held.iter().any(|(known, _)| *known == at) {
                 used.insert(at);
             } else {
@@ -177,78 +151,5 @@ fn problems(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const HANDLER: &str = "
-/// Keeps a report.
-pub(super) async fn record<S: Stores>(
-    State(state): State<AppState<S>>,
-    Extension(agent): Extension<AgentCaller>,
-    body: Result<Json<HygieneReport>, JsonRejection>,
-) -> Result<Json<serde_json::Value>, Failure> {
-}
-async fn create(caller: Caller, body: Result<Json<NewProject>, JsonRejection>) -> Result<Json<A>, Failure> {}
-";
-
-    /// `HygienePayload` as it was when a server's version, and a summary's source and note, were kept at any length.
-    const BEFORE: &str = "
-pub struct HygieneReport {
-    pub server: String,
-    pub hygiene: HygienePayload,
-}
-
-pub struct HygienePayload {
-    pub reboot_required: bool,
-    /// The version it runs, a `String`.
-    #[schema(value_type = Option<String>)]
-    pub agent_version: Option<String>,
-    pub cve_summary: Option<CveSummaryView>,
-}
-
-pub struct CveSummaryView {
-    pub source: String,
-    pub findings: u32,
-}
-
-pub enum Unread {
-    Of { why: String },
-}
-";
-
-    fn found(types: &str, held: &[(&str, &str)]) -> Vec<String> {
-        problems(bodies(HANDLER).into_iter().collect(), &declared(types).into_iter().collect(), held)
-            .iter()
-            .filter_map(|p| p.split_once(" is ").map(|(at, _)| at.to_owned()))
-            .collect()
-    }
-
-    #[test]
-    fn finds_the_bodies_agents_send_and_no_one_elses() {
-        assert_eq!(bodies(HANDLER), ["HygieneReport"]);
-    }
-
-    #[test]
-    fn names_every_text_field_an_agent_can_fill_through_the_types_inside() {
-        let held = [("HygieneReport.server", "parsed")];
-        assert_eq!(found(BEFORE, &held), ["CveSummaryView.source", "HygienePayload.agent_version"]);
-    }
-
-    #[test]
-    fn passes_a_field_whose_type_or_attribute_cuts_it_and_a_type_held_whole() {
-        let after =
-            BEFORE.replace("agent_version: Option<String>", "agent_version: Option<OneLine<64>>").replace(
-                "    pub source: String",
-                "    #[serde(deserialize_with = \"cut\")]\n    pub source: String",
-            );
-        assert!(found(&after, &[("HygieneReport.server", "parsed")]).is_empty());
-        let whole = [("HygieneReport.server", "parsed"), ("HygienePayload", "bounded")];
-        assert!(found(BEFORE, &whole).is_empty());
-    }
-
-    #[test]
-    fn an_enum_that_carries_text_is_named_whole_and_a_reason_for_nothing_is_stale() {
-        let types = "pub struct HygieneReport {\n    pub why: Unread,\n}\npub enum Unread {\n    Of { why: String },\n}";
-        assert_eq!(found(types, &[("Gone.text", "cut")]), ["Unread", "Gone.text"]);
-    }
-}
+#[path = "agent_words_tests.rs"]
+mod tests;

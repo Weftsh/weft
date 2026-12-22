@@ -2,8 +2,9 @@
 //! layers kept in buildah's own store under the project's tag so the next build reuses them, and the image's
 //! filesystem exported to the folder runc runs it from; `buildah inspect` then says how the image runs.
 //!
-//! When that folder would sit inside the context (the revision's `.weft-image/rootfs`), the export is staged
-//! beside the context and moved into place only after the build: a Dockerfile that `COPY . .` never sees it.
+//! The export is staged in a fresh folder beside the checkout and moved into place (the revision's
+//! `.weft-image/rootfs`) only after the build: a Dockerfile that `COPY . .` never sees it, and a link the repository
+//! left there is replaced, never followed.
 //!
 //! buildah runs as whoever runs the agent, with no daemon: rootless where the agent is not root. Build arguments
 //! (the project's build variables, secrets among them) go to it in a file only its user can read, never on its
@@ -133,9 +134,9 @@ impl Buildah {
     fn build_image(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
         // Soft limit raised here too so a build path that skipped agent startup (tests) still inherits it.
         let _ = nofile::raise();
-        // Export beside the context when the caller's rootfs would sit inside it (the revision's
-        // `.weft-image/rootfs`): never create that folder in the context before `buildah build`.
-        let staged = staged::StagedRootfs::prepare(build.context, build.rootfs)?;
+        // Exported to a folder of Weft's own beside the checkout, never into the checkout: the revision's
+        // `.weft-image/rootfs` would be in the context, and may be a link the repository committed.
+        let staged = staged::StagedRootfs::prepare(build.rootfs)?;
         let rootfs =
             staged.path().to_str().filter(|path| !path.contains(',')).map(str::to_owned).ok_or_else(
                 || {

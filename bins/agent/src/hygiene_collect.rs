@@ -114,9 +114,9 @@ fn unattended_upgrades(root: &Path) -> UnattendedStanding {
 fn ssh_passwords(root: &Path) -> Option<bool> {
     let main = host_files::file(&root.join("etc/ssh/sshd_config"));
     sshd_takes_passwords(&main, &|pattern| {
-        // sshd looks for a name with no `/` before it beside its own config.
+        // sshd looks for a name with no `/` before it beside its own config; every one is found under `root`.
         let pattern =
-            if pattern.starts_with('/') { pattern.to_owned() } else { format!("/etc/ssh/{pattern}") };
+            if pattern.starts_with('/') { pattern.to_owned() } else { format!("etc/ssh/{pattern}") };
         host_files::matching(root, &pattern)
     })
 }

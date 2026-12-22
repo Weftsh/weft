@@ -2,7 +2,8 @@
 //! `Ed25519Signer` signs preview grants and `Ed25519Check` checks them, and `IdentityKey` is a server's own key, which
 //! signs who opened an app (decision 0059), and `RouterKey` the one its router proves itself with to the team's other
 //! routers (decision 0167), and `CallKey` the one its agent signs every call to the control plane with (decision
-//! 0181); `sha256_hex` checks a release's archive against its signed sums (decision 0069).
+//! 0181); `sha256_hex` checks a release's archive against its signed sums (decision 0069). `StandardWebhooks` signs
+//! an outbound delivery the Standard Webhooks way (decision 0209).
 //!
 //! Sealing with XChaCha20-Poly1305: authenticated encryption with a random 192-bit nonce per seal (safe to
 //! draw at random for any number of values under one key), and the context as associated data, so a
@@ -20,6 +21,7 @@ mod openssl_file;
 mod router_key;
 mod ssh;
 mod tokens;
+mod webhooks;
 
 pub use crate::call_key::CallKey;
 pub use crate::digest::{csp_hash, pkce_challenge, sha256_hex};
@@ -33,6 +35,7 @@ pub use crate::openssl_file::{
 pub use crate::router_key::{ChannelCertificate, RouterKey, ed25519_spki};
 pub use crate::ssh::Ed25519SshKeys;
 pub use crate::tokens::RandomTokens;
+pub use crate::webhooks::StandardWebhooks;
 
 use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, OsRng, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};

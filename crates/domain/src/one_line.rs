@@ -138,7 +138,7 @@ mod tests {
     proptest! {
         #[test]
         fn read_from_json_holds_one_line_of_at_most_its_length(said in ".{0,90}|[\\x00-\\x1f]{0,90}") {
-            let read: SaidVersion = serde_json::from_value(serde_json::Value::String(said.clone())).unwrap();
+            let read: SaidVersion = serde_json::from_value(serde_json::Value::String(said)).unwrap();
             prop_assert!(read.chars().count() <= 64 && !read.chars().any(char::is_control), "{read:?}");
             // Cut once, it reads back as it was kept.
             let again: SaidVersion = serde_json::from_str(&serde_json::to_string(&read).unwrap()).unwrap();

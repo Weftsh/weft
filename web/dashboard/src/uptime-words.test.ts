@@ -38,6 +38,10 @@ test("says how long it has been down, and since when in the reader's time zone, 
   assert.equal(localTime(SINCE, SINCE, "America/New_York"), "17:52 GMT-5");
   assert.equal(localTime(SINCE, SINCE, "UTC"), "22:52 UTC");
   assert.equal(localTime(SINCE, SINCE + 2 * 24 * 60 * MINUTE, "UTC"), "20 Dec, 22:52 UTC");
+  // Seven minutes later and another day: midnight is what counts, in the reader's zone.
+  const late = Date.UTC(2026, 11, 20, 23, 55);
+  assert.equal(localTime(late, late + 7 * MINUTE, "UTC"), "20 Dec, 23:55 UTC");
+  assert.equal(localTime(late, late + 7 * MINUTE, "America/New_York"), "18:55 GMT-5");
 });
 
 test("says how long in minutes, hours and days", () => {

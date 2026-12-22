@@ -146,3 +146,38 @@ fn allows_html_body_star_and_root_without_template_nodes() {
 "#;
     assert_eq!(check_source("doc.astro", source), Vec::<String>::new());
 }
+
+/// What a string, a comment or a backslash holds is none of the sheet's own marks: read as one, it would hide every
+/// rule after it, or name a class that no rule does.
+#[test]
+fn reads_on_after_whatever_a_string_a_comment_or_a_backslash_holds() {
+    let holding = [
+        r#".row::before { content: "{"; }"#,
+        r".row::before { content: '{'; }",
+        r#".row::before { content: "\"{"; }"#,
+        r#".row::before { content: "/*"; }"#,
+        ".row::before { content: \"one\\\ntwo {\"; }",
+        ".row { background: url(//cdn.example/*/a.png); }",
+        "/* the row's { */",
+        r#"@import "row.css";"#,
+        r#"@media (min-width: 1px) { .row::before { content: "}"; } }"#,
+        r#".row[data-x="{"] { color: red; }"#,
+        r#".row[data-x="a, .ghost"] { color: red; }"#,
+        r#".row:not([data-x=")"]) { color: red; }"#,
+    ];
+    for before in holding {
+        let source =
+            format!("<div class=\"row\"></div>\n<style>\n{before}\n.gone {{ color: red; }}\n</style>\n");
+        let found = check_source("row.astro", &source);
+        assert_eq!(tokens(&found), [".gone"], "after {before}: {found:?}");
+        let line = before.lines().count() + 3;
+        assert!(found[0].starts_with(&format!("row.astro:{line}:")), "after {before}: {found:?}");
+    }
+}
+
+#[test]
+fn reads_a_class_with_a_backslash_in_its_name_as_the_template_writes_it() {
+    let source = "<div class=\"sm:row\"></div>\n<style>\n.sm\\:row { color: red; }\n.sm\\:gone { color: red; }\n</style>\n";
+    let found = check_source("row.astro", source);
+    assert_eq!(tokens(&found), [".sm:gone"], "{found:?}");
+}

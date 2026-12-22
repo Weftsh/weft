@@ -4,8 +4,9 @@ name: CI
 # - three legs side by side (rust, marketing site, dashboard), then a required `gates` aggregator so rulesets that
 #   name the `gates` check keep working; each leg still runs every gate it owns with the same rigor;
 # - markdown-only changes do not start it at all, but for everything under docs/ (licence copy the site gate
-#   reads, and the guides weft.sh renders at /docs, decision 0104), CLAUDE.md (its crate map) and CHANGELOG.md
-#   (its shape, decision 0110);
+#   reads, and the guides weft.sh renders at /docs, decision 0104), the other licence-copy files that gate
+#   reads (CLAUDE.md, CONTRIBUTING.md, ROADMAP.md, README.md, and .md under web/site/src and web/dashboard/src),
+#   and CHANGELOG.md (its shape, decision 0110);
 # - it runs only what changed since the last commit CI passed on (a pull request's base): clippy and tests on
 #   the changed crates and everything that depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed,
 #   coverage only of the gated crates a change has files of (decision 0113). A change to a global input (toolchain,
@@ -24,10 +25,14 @@ on:
       - "!**/*.md"
       - "!LICENSE.md"
       - "CLAUDE.md"
+      - "CONTRIBUTING.md"
       - "README.md"
+      - "ROADMAP.md"
       - "CHANGELOG.md"
       - "skills/**"
       - "docs/**"
+      - "web/site/src/**/*.md"
+      - "web/dashboard/src/**/*.md"
   # By hand, when GitHub started no run for a push to main (see CLAUDE.md, "Known fixes"): with no base
   # commit, every gate runs, coverage of every gated crate included. Never scheduled.
   workflow_dispatch:
@@ -37,10 +42,14 @@ on:
       - "!**/*.md"
       - "!LICENSE.md"
       - "CLAUDE.md"
+      - "CONTRIBUTING.md"
       - "README.md"
+      - "ROADMAP.md"
       - "CHANGELOG.md"
       - "skills/**"
       - "docs/**"
+      - "web/site/src/**/*.md"
+      - "web/dashboard/src/**/*.md"
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -50,6 +59,11 @@ permissions:
   contents: read
   # To find the last commit whose run passed on main (the base below).
   actions: read
+
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
 
 env:
   CARGO_TERM_COLOR: always
@@ -79,8 +93,9 @@ jobs:
       rust_minutes: ${{ steps.want.outputs.rust_minutes }}
       base: ${{ steps.base.outputs.base }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Find the last commit CI passed on main
         if: github.event_name == 'push'
@@ -96,8 +111,10 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
@@ -105,7 +122,7 @@ jobs:
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
       - name: LLVM's tools for the pinned toolchain
         run: cargo --version && rustup component add llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci-plan
           save-if: false
@@ -113,13 +130,20 @@ jobs:
       - name: What each leg needs
         id: want
         run: |
-          echo "site=$(cargo xtask needs-site --base "$BASE")" >> "$GITHUB_OUTPUT"
-          echo "dashboard=$(cargo xtask needs-dashboard --base "$BASE")" >> "$GITHUB_OUTPUT"
-          echo "node=$(cargo xtask needs-node --base "$BASE")" >> "$GITHUB_OUTPUT"
-          echo "criu=$(cargo xtask needs-criu --base "$BASE")" >> "$GITHUB_OUTPUT"
-          echo "buildah=$(cargo xtask needs-buildah --base "$BASE")" >> "$GITHUB_OUTPUT"
-          echo "semgrep=$(cargo xtask needs-semgrep --base "$BASE")" >> "$GITHUB_OUTPUT"
-          echo "rust_minutes=$(cargo xtask gate-minutes --base "$BASE")" >> "$GITHUB_OUTPUT"
+          site=$(cargo xtask needs-site --base "$BASE")
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+          dashboard=$(cargo xtask needs-dashboard --base "$BASE")
+          echo "dashboard=$dashboard" >> "$GITHUB_OUTPUT"
+          node=$(cargo xtask needs-node --base "$BASE")
+          echo "node=$node" >> "$GITHUB_OUTPUT"
+          criu=$(cargo xtask needs-criu --base "$BASE")
+          echo "criu=$criu" >> "$GITHUB_OUTPUT"
+          buildah=$(cargo xtask needs-buildah --base "$BASE")
+          echo "buildah=$buildah" >> "$GITHUB_OUTPUT"
+          semgrep=$(cargo xtask needs-semgrep --base "$BASE")
+          echo "semgrep=$semgrep" >> "$GITHUB_OUTPUT"
+          rust_minutes=$(cargo xtask gate-minutes --base "$BASE")
+          echo "rust_minutes=$rust_minutes" >> "$GITHUB_OUTPUT"
 
   rust:
     needs: plan
@@ -130,14 +154,17 @@ jobs:
     env:
       BASE: ${{ needs.plan.outputs.base }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
         run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
@@ -145,25 +172,28 @@ jobs:
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
       - name: LLVM's tools for the pinned toolchain
         run: cargo --version && rustup component add llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci-rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-directories: ~/.cache/weft
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest,cargo-deny,cargo-llvm-cov,cargo-machete
       # The app SDK gate needs Node; site/dashboard legs install their own.
       - if: needs.plan.outputs.node == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: web/.node-version
       - if: needs.plan.outputs.node == 'true'
         name: pnpm, at the pinned version
-        run: corepack enable && echo "PNPM_STORE=$(cd web && pnpm store path)" >> "$GITHUB_ENV"
+        run: |
+          corepack enable
+          pnpm_store=$(cd web && pnpm store path)
+          echo "PNPM_STORE=$pnpm_store" >> "$GITHUB_ENV"
       - if: needs.plan.outputs.node == 'true'
         id: pnpm-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.PNPM_STORE }}
           key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
@@ -191,15 +221,17 @@ jobs:
             { sudo apt-get update -qq && sudo apt-get install -y -qq buildah; }
           buildah --version
       - name: Python version for Semgrep and ast-grep caches
-        run: echo "PYTHON=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')" >> "$GITHUB_ENV"
+        run: |
+          python=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+          echo "PYTHON=$python" >> "$GITHUB_ENV"
       - if: needs.plan.outputs.semgrep == 'true'
         id: semgrep-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/weft-semgrep
           key: semgrep-py${{ env.PYTHON }}-${{ hashFiles('.semgrep/requirements.txt') }}
       - id: ast-grep-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/weft-ast-grep
           key: ast-grep-py${{ env.PYTHON }}-${{ hashFiles('.unslop/requirements.txt') }}
@@ -207,17 +239,17 @@ jobs:
         timeout-minutes: ${{ fromJSON(needs.plan.outputs.rust_minutes) }}
         run: cargo xtask ci --base "$BASE" --leg rust
       - if: needs.plan.outputs.node == 'true' && github.ref == 'refs/heads/main' && steps.pnpm-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.PNPM_STORE }}
           key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
       - if: needs.plan.outputs.semgrep == 'true' && github.ref == 'refs/heads/main' && steps.semgrep-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/weft-semgrep
           key: semgrep-py${{ env.PYTHON }}-${{ hashFiles('.semgrep/requirements.txt') }}
       - if: github.ref == 'refs/heads/main' && steps.ast-grep-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/weft-ast-grep
           key: ast-grep-py${{ env.PYTHON }}-${{ hashFiles('.unslop/requirements.txt') }}
@@ -230,30 +262,36 @@ jobs:
     env:
       BASE: ${{ needs.plan.outputs.base }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
         run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
       - run: cargo --version
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci-site
           save-if: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: web/.node-version
       - name: pnpm, at the pinned version
-        run: corepack enable && echo "PNPM_STORE=$(cd web && pnpm store path)" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          corepack enable
+          pnpm_store=$(cd web && pnpm store path)
+          echo "PNPM_STORE=$pnpm_store" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.PNPM_STORE }}
           key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
@@ -268,30 +306,36 @@ jobs:
     env:
       BASE: ${{ needs.plan.outputs.base }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
         run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
       - run: cargo --version
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci-dashboard
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: web/.node-version
       - name: pnpm, at the pinned version
-        run: corepack enable && echo "PNPM_STORE=$(cd web && pnpm store path)" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          corepack enable
+          pnpm_store=$(cd web && pnpm store path)
+          echo "PNPM_STORE=$pnpm_store" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.PNPM_STORE }}
           key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}

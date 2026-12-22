@@ -1,3 +1,7 @@
+use std::cell::Cell;
+
+use proptest::prelude::*;
+
 use super::*;
 
 fn at(ms: u64) -> Timestamp {
@@ -132,6 +136,50 @@ fn parse_progress_line_reads_markers() {
 
     assert!(parse_progress_line("npm ERR! failed", at(5)).is_none());
     assert!(parse_progress_line("weft:progress", at(6)).is_none());
+}
+
+/// How many bytes reading `rest`'s fields took.
+fn reads_of(rest: &str) -> usize {
+    let reads = Cell::new(0);
+    fields(rest, &|i| {
+        reads.set(reads.get() + 1);
+        rest.as_bytes().get(i).copied()
+    });
+    reads.get()
+}
+
+#[test]
+fn a_line_of_spaces_is_read_a_few_times_not_once_for_each_space() {
+    let line = format!("step=build sub={}x", " ".repeat(4070));
+    let reads = reads_of(&line);
+    assert!(reads <= 5 * line.len() + 10, "{reads} reads of {} bytes", line.len());
+}
+
+#[test]
+fn a_value_keeps_the_spaces_inside_it_and_ends_before_the_next_field() {
+    let read = |rest: &'static str| fields(rest, &|i| rest.as_bytes().get(i).copied());
+    assert_eq!(
+        read("step=build  sub=a   b c   retry=2 done"),
+        [("step", "build"), ("sub", "a   b c"), ("retry", "2"), ("done", "")]
+    );
+    assert_eq!(read("noise step= sub=a  "), [("noise", ""), ("step", ""), ("sub", "a")]);
+    assert_eq!(read("sub=a don x donee=1"), [("sub", "a don x"), ("donee", "1")]);
+}
+
+#[test]
+fn a_line_longer_than_any_the_agent_writes_moves_nothing() {
+    let start = "weft:progress step=health sub=Waiting on 3000 retry=2 reason=";
+    let longest = format!("{start}{}", "n".repeat(MAX_PROGRESS_LINE - start.len()));
+    assert_eq!(parse_progress_line(&longest, at(1)).unwrap().step, "health");
+    assert!(parse_progress_line(&format!("{longest}n"), at(1)).is_none());
+}
+
+proptest! {
+    #[test]
+    fn fields_are_read_in_time_that_grows_with_the_line(rest in "([ \t]{0,40}|[a-c_=é]{0,8}|done|sub=){0,40}") {
+        let reads = reads_of(&rest);
+        prop_assert!(reads <= 5 * rest.len() + 10, "{reads} reads of {} bytes", rest.len());
+    }
 }
 
 #[test]

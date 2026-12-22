@@ -50,15 +50,15 @@ impl PgStores {
 }
 
 impl AppStateStore for PgStores {
-    /// The server's row is written first, only when what it holds was said no later: that takes the row's lock, so a
-    /// second word for the same server waits for this one and is then judged against it.
+    /// The server's row is written first, only when what it holds was said no later, for the same team: that takes the
+    /// row's lock, so a second word for the same server waits for this one and is then judged against it.
     async fn record(&self, team: &TeamId, said: ServerApps) -> Result<(), AppStateStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let tls = serde_json::to_string(&said.tls).map_err(unavailable)?;
         let kept: Option<(String,)> = sqlx::query_as(
             "INSERT INTO app_state_words (server, team, at, tls) VALUES ($1, $2, $3, $4) \
-             ON CONFLICT (server) DO UPDATE SET team = EXCLUDED.team, at = EXCLUDED.at, tls = EXCLUDED.tls \
-             WHERE app_state_words.at <= EXCLUDED.at RETURNING server",
+             ON CONFLICT (server) DO UPDATE SET at = EXCLUDED.at, tls = EXCLUDED.tls \
+             WHERE app_state_words.team = EXCLUDED.team AND app_state_words.at <= EXCLUDED.at RETURNING server",
         )
         .bind(said.server.as_str())
         .bind(team.as_str())

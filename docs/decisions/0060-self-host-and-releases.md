@@ -1,6 +1,6 @@
 # 0060: Self-host in one command, and the release it installs
 
-Date: 2026-12-04. Status: accepted.
+Date: 2026-12-04. Status: accepted; where a release may be cut from, and its Linux builds, changed by decision 0215.
 
 ## Question
 
