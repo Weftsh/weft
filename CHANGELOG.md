@@ -63,6 +63,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Releases
 
+- Installing a release again over a server whose agent had just taken it by itself no longer waits 200 seconds and then
+  restarts its router, which turned away the visitors of that moment. It met a self-hosted Weft being upgraded with
+  `self-host.sh` where packages took a while to fetch, as on a first upgrade on Ubuntu 24.04 (decision 0175).
 - A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
   finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
   stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI is added afterward
@@ -100,6 +103,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketplace
 
+- weft.sh/marketplace is one list to read: what an app needs, and the services for it, a line each. It says once that
+  none can be installed yet, where each of the twenty-one had a badge and a button of its own. The search and the
+  category menu are gone from it: the whole list is a screen and a half, laid out by category.
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
   Self-Hosted Neon (Postgres 16) is listed as **Coming soon** until your servers can run it and back it up;
   this release ships the catalog, and the API, CLI, MCP tools and dashboard page it will be used through. Coming
