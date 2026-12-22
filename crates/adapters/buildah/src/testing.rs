@@ -139,7 +139,7 @@ impl Own {
         let out = TempDir::new("buildah-out");
         let log = out.path().join("build.log");
         let rootfs = with.rootfs.map_or_else(|| checkout.with_extension("rootfs"), Path::to_owned);
-        let _ = std::fs::remove_dir_all(&rootfs);
+        let _ = weft_folders::remove(&rootfs);
         let config = self.buildah.build(&ImageBuild {
             context: checkout,
             dockerfile: with.dockerfile,
