@@ -19,6 +19,12 @@ the same types and the agent's job loop does not change.
 - The safety of the protocol lives in the leases (`specs/tla/JobLease.tla`), not in the transport: a job is
   accepted only from the agent holding a live lease, so a dropped call or connection costs time, never
   correctness. HTTPS calls are enough to prove the deploy loop end to end now.
+- A report may come twice, its first answer lost, and the second is taken from the server the job ended under, which
+  the job keeps (`Lease.ended_by`, since 21 December 2026; before, any server that had worked on it was believed). A job
+  finished under the release before names no server, so its report coming again after the control plane was upgraded is
+  refused with a conflict. That does no harm: the control plane that took the first one applied it, as it answers the
+  requests it has before it stops, and the server goes on to its next job. It leaves out only what it does once a report
+  is taken, sending that build to the team's bucket; another server that needs it builds it from its commit.
 - Outbound-only and firewall-friendly, like the WebSocket will be, with no extra dependencies on either side.
 
 ## What this leaves for later (tracked here until done)
