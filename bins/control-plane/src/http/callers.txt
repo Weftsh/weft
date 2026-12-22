@@ -73,6 +73,8 @@ env.copy_from | previews | 200 | 404 | {"name":"acme-shop","from":"acme-shop","e
 env.copy_from | production | 200 | 404 | {"name":"acme-shop","from":"acme-shop","environment":"production"}
 env.unset | production | 200 removed=true, then 200 removed=false | 404 | {"name":"acme-shop","key":"SIX"}
 env.unset | production | 200 removed=true | 404 | {"name":"acme-shop","key":"ONE","dry_run":true}
+# What the copies above brought from blog's database: shop is linked to it below, which takes no variable's place.
+env.unset | production | 200 removed=true, then 200 removed=false | 404 | {"name":"acme-shop","key":"DATABASE_URL"}
 
 # Deployments
 deployments.list | previews | 200 | 404 | {"name":"acme-shop"}
