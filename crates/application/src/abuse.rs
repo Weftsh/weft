@@ -8,7 +8,7 @@ use weft_domain::abuse::{
     NewReport, Report, ReportError, ReportReason, Reporter, Takedown, TakedownError, TakenDownBy,
     project_scoped_by, report_contact, report_details, reported_address, takedown_reason,
 };
-use weft_domain::{Activity, OurDomains, Project, ProjectId, ProjectSlug, TeamId};
+use weft_domain::{Activity, CustomDomain, OurDomains, Project, ProjectId, ProjectSlug, TeamId};
 use weft_ports::{
     AbuseStore, AbuseStoreError, ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore,
     DomainStoreError, Ids, ProjectStore, ProjectStoreError, ReputationError,
@@ -140,10 +140,8 @@ where
             };
             return Ok((project.name == slug).then_some(project));
         }
-        let domains = self.domains.all().await?;
-        let Some((_, id)) = domains.into_iter().find(|(domain, _)| domain.as_str() == host) else {
-            return Ok(None);
-        };
+        let Ok(domain) = CustomDomain::parse(host, &[]) else { return Ok(None) };
+        let Some(id) = self.domains.holder(&domain).await? else { return Ok(None) };
         Ok(self.projects.by_id(&id).await?)
     }
 

@@ -147,18 +147,9 @@ impl ProjectStore for PgStores {
     }
 
     async fn by_scope(&self, scope: &str) -> Result<Option<Project>, ProjectStoreError> {
-        // Scope is derived from the id (decision 0195); list and match until a column holds it.
-        let rows: Vec<PgRow> = sqlx::query(concat!("SELECT ", columns!(), " FROM projects"))
-            .fetch_all(&self.pool)
-            .await
-            .map_err(unavailable)?;
-        for row in &rows {
-            let found = project(row)?;
-            if weft_domain::project_scope(&found.id) == scope {
-                return Ok(Some(found));
-            }
-        }
-        Ok(None)
+        let found = crate::project_scopes::with_scope(&self.pool, scope).await.map_err(unavailable)?;
+        let Some(id) = found else { return Ok(None) };
+        self.by_id(&id).await
     }
 
     async fn by_id(&self, id: &ProjectId) -> Result<Option<Project>, ProjectStoreError> {

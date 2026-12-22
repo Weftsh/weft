@@ -20,6 +20,8 @@ pub enum DomainStoreError {
 /// - `remove` says whether the project had the domain; another project's domain is left alone.
 /// - `move_to` gives a domain from `from` to `to` only while `from` still holds it, atomically, and says whether it
 ///   moved: of two moves racing from one holder, one moves it (decision 0182).
+/// - `holder` is the project a domain belongs to, found by the domain alone: what a page anyone may open asks by, so it
+///   never reads the rest.
 /// - `list` returns a project's domains sorted; `all` every domain with its project, sorted by domain, and
 ///   `of_projects` those of `all` that belong to one of `projects`.
 pub trait DomainStore: Send + Sync {
@@ -41,6 +43,11 @@ pub trait DomainStore: Send + Sync {
         from: &ProjectId,
         to: &ProjectId,
     ) -> impl Future<Output = Result<bool, DomainStoreError>> + Send;
+
+    fn holder(
+        &self,
+        domain: &CustomDomain,
+    ) -> impl Future<Output = Result<Option<ProjectId>, DomainStoreError>> + Send;
 
     fn list(
         &self,

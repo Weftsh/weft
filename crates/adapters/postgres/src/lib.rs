@@ -39,6 +39,7 @@ mod moves;
 mod networks;
 mod pool;
 mod project_deletion;
+mod project_scopes;
 mod projects;
 mod projects_fields;
 mod referrals;

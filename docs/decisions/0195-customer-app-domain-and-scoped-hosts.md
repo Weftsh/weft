@@ -47,3 +47,10 @@ worked. How do customer apps get a dedicated default domain, collision-free host
   public authorities refuse to certify it: with a certificate for each preview by HTTP-01, that preview never got HTTPS.
   The address Weft gives out for it changes once; the one it had goes on answering, as it did (over HTTPS where a
   wildcard certificate covers the previews domain).
+
+Changed 21 December 2026: a project was found from the scope in a host by reading every project, for anyone who asked for a
+preview's sign-in page or sent a report, and from a custom domain by reading every domain. An index on what a scope is made
+from finds the one (migration `projects_by_scope`, `project_scopes.rs`), and `DomainStore::holder` the project of a
+domain. No store finds a project by its name alone any more: the operator says whose they mean (decision 0089). `cargo
+xtask check` refuses a query that reads a whole table until it is listed with who can ask for it, and one that names a
+project with no team.
