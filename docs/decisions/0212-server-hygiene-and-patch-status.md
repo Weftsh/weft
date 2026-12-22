@@ -53,7 +53,9 @@ security product (EDR, intrusion detection, or 0-day protection)?
   - apt (`hygiene_apt`): the files apt reads in `apt.conf.d` (not `.ucf-dist` or `.dpkg-old`), then `apt.conf`, the
     last value the one that counts. Upgrades are `active` only when `APT::Periodic::Unattended-Upgrade` asks for
     them, `APT::Periodic::Enable` does not stop them, `unattended-upgrade` is installed and `apt-daily-upgrade.timer`
-    is enabled and not masked: any of these missing is `inactive`, apt's own default being never.
+    is enabled and not masked: any of these missing is `inactive`, apt's own default being never. A file apt refuses
+    stops every run of apt, so it leaves the answer unknown: a statement ends at its `;`, `#clear` and `#include` too,
+    and one without is a syntax error, not a directive that ends with its line.
   - update-notifier's counts: only while apt's lists are at most three days old, by the stamp apt leaves when an
     update of them all succeeds (`/var/lib/apt/periodic/update-success-stamp`). The counts' own file is written again
     after any package changes, from the same old lists, so its age says nothing. A mirror that serves old lists,

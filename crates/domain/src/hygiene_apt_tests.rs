@@ -79,10 +79,43 @@ fn reads_settings_however_apt_lets_them_be_written() {
             "DPkg::Post-Invoke {\"if [ -d /var ]; then true; fi\";};\nAPT::Periodic::Unattended-Upgrade \"1\";",
             UnattendedStanding::Active,
         ),
-        ("APT::Periodic::Unattended-Upgrade \"1", UnattendedStanding::Inactive),
+        ("APT::Periodic { Unattended-Upgrade \"1\" }", UnattendedStanding::Active),
+        (
+            "Acquire::Retries 3 // tries\n;\nAPT::Periodic::Unattended-Upgrade 1#daily\n;",
+            UnattendedStanding::Active,
+        ),
     ] {
         assert_eq!(apt_upgrades_itself(&[said(text)]), standing, "{text}");
     }
-    let cleared = [said("APT::Periodic::Unattended-Upgrade \"1\";"), said("#clear APT::Periodic;")];
-    assert_eq!(apt_upgrades_itself(&cleared), UnattendedStanding::Inactive);
+    let on = said("APT::Periodic::Unattended-Upgrade \"1\";");
+    let then = |text: &str| apt_upgrades_itself(&[on.clone(), said(text)]);
+    assert_eq!(then("#clear APT::Periodic;"), UnattendedStanding::Inactive);
+    assert_eq!(then("#clear APT::Per;"), UnattendedStanding::Active, "no scope of that name");
+}
+
+/// Each was given to apt 2.8, which stops with a syntax error: no command of apt's runs with such a file there, so
+/// nothing is upgraded, whatever the files say.
+#[test]
+fn a_file_apt_refuses_is_never_read_as_upgrades_that_run() {
+    let on = "APT::Periodic::Unattended-Upgrade \"1\";\n";
+    for refused in [
+        "#include \"/etc/apt/local.conf\"",
+        "#include \"/etc/apt/local.conf\"\n",
+        "#clear APT::Periodic\n",
+        "#clear APT::Periodic\nAPT::Periodic::Enable \"0\";\n",
+        "#clear;\n",
+        "#cleared APT::Periodic;\n",
+        "APT { #clear APT::Periodic; };\n",
+        "APT::Foo \"x\"\n",
+        "APT::Foo x y;\n",
+        "APT::Foo \"x;\n",
+        "APT::Foo \"x\ny\";\n",
+        "APT::Foo { { \"x\"; }; };\n",
+    ] {
+        let found = apt_upgrades_itself(&[said(&format!("{on}{refused}"))]);
+        assert_eq!(found, UnattendedStanding::Unknown, "{refused}");
+    }
+    // A directive ends at its `;`, on whichever line that is.
+    let cleared = format!("{on}#clear\n  APT::Periodic\n;\n");
+    assert_eq!(apt_upgrades_itself(&[said(&cleared)]), UnattendedStanding::Inactive);
 }
