@@ -365,6 +365,21 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   stopped and started every app at once (decision 0034).
 - The last lines of an app that crashed are in its logs. It was started again before they were sent, so the line that
   said why was the one missing; an app woken from a snapshot no longer sends its earlier lines again (decision 0008).
+- An agent that cannot note its new release's trial (a full disk, a power cut) keeps running the release it has,
+  and tries again. It used to move first and note after, so a release that would not start stayed for good.
+- A repository host that stops answering no longer holds up a server's deploys. A clone is given up after ten
+  minutes, or two with nothing received, and the deploy says so; the next one goes ahead.
+- What an app prints no longer fills its server's disk. What was sent is let go of; of what was not, each process keeps
+  256 MB, as much as a project's whole log does, and a line says how much is missing past that. All of it goes when the
+  app is stopped. A server short of disk counts it when it looks for the app that is filling it.
+- Private keys, certificates and other variables of several lines are taken out of build and app logs line by line.
+  Before, only a value printed on one line was.
+- Apps freeze and wake again after an agent's listener has failed: the agent restarts itself, where it used to run on
+  with every frozen app answering an error.
+- Rollbacks, firewall rules, revoked share links and removed members reach visitors within seconds while the server
+  builds something, and an app that crashes meanwhile is started again. They used to wait for the build to end.
+- A rollback to a deployment whose build the server no longer has costs no visitor an answer: what was served stays up
+  until that deployment is built again. It used to be down for as long as that took.
 - A token held to one project's previews reaches that and no more however its request is written: a request
   with a field its operation does not take, one said twice or one in the wrong place is refused, and says
   which (decision 0030). Limits on exports and feedback count each caller apart.

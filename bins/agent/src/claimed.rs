@@ -1,6 +1,8 @@
 //! A job the control plane handed this server (decision 0172): done and reported inside a span of its own, from its
 //! claim to its report, so what the agent says of it names it, on the thread that does it and on the one that keeps
-//! its lease, and the job's end is said once, in its span.
+//! its lease, and the job's end is said once, in its span. A job may take as long as a build may, and no claim is made
+//! meanwhile, so another thread keeps the routing table: who was removed, what was rolled back and what a firewall now
+//! refuses reach the router within seconds all the same (decisions 0019 and 0043).
 
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,7 +10,22 @@ use std::time::Duration;
 
 use weft_contracts::{ApiError, AssignedJob, ErrorCode, Work};
 
-use crate::{Agent, Done, Turn, client, work};
+use crate::{Agent, Done, Turn, client, moves, work};
+
+/// How often the routing table is read while a job runs, or as often as the agent polls where that is sooner, but
+/// never without a pause.
+const FOLLOWED_EVERY: Duration = Duration::from_secs(2);
+const FOLLOWED_AT_MOST_EVERY: Duration = Duration::from_millis(100);
+
+/// Sets its flag as it goes, so a job that panics ends the threads beside it too: a scope waits for its threads, and
+/// the agent would keep the job's lease for good.
+struct Finishes<'a>(&'a AtomicBool);
+
+impl Drop for Finishes<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
 
 impl Agent {
     /// Does `job` and reports it, in its span, and says how it ended.
@@ -21,16 +38,23 @@ impl Agent {
 
     fn work_and_report(&self, job: &AssignedJob, span: &tracing::Span) -> Result<Turn, ApiError> {
         let _working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Work::Build { project, revision, .. } = &job.work {
+            self.apps.building(weft_contracts::Upstreams::key(project, revision));
+        }
         let lost = AtomicBool::new(false);
         let finished = AtomicBool::new(false);
         let (outcome, worked) = std::thread::scope(|scope| {
+            let _finishes = Finishes(&finished);
             scope.spawn(|| {
                 let _in = span.enter();
                 self.keep_renewing(job, &finished, &lost);
             });
+            scope.spawn(|| {
+                let _in = span.enter();
+                self.follow_routes(job, &finished);
+            });
             let mut worked = work::Worked::default();
             let outcome = self.work(job, &mut worked);
-            finished.store(true, Ordering::SeqCst);
             (outcome, worked)
         });
         // The rest of the build's log goes before its outcome, so a failed build has all of its output in place.
@@ -79,17 +103,9 @@ impl Agent {
     fn keep_renewing(&self, job: &AssignedJob, finished: &AtomicBool, lost: &AtomicBool) {
         let every =
             Duration::from_millis(job.lease_seconds.saturating_mul(1000) / 3).max(Duration::from_millis(100));
-        let tick = Duration::from_millis(50).min(every);
-        let mut waited = Duration::ZERO;
-        while !finished.load(Ordering::SeqCst) {
-            std::thread::sleep(tick);
-            waited += tick;
-            if waited < every {
-                continue;
-            }
-            waited = Duration::ZERO;
+        until(finished, every, || {
             // A failed call is tried again next tick; only an explicit "not yours" marks the lease lost.
-            if let Err(error) = self.client.renew(&job.id)
+            if let Err(error) = self.client.renew(&job.id, Vec::new())
                 && error.code == ErrorCode::Conflict
                 && !lost.swap(true, Ordering::SeqCst)
             {
@@ -97,6 +113,40 @@ impl Agent {
                     "the lease was lost: the control plane no longer holds the job for this server"
                 );
             }
+        });
+    }
+
+    /// Reads the routing table for the router every few seconds until the work is done, and says how far this server
+    /// has got with each move the table shows it: the router holds a leaving app's visitors until then.
+    fn follow_routes(&self, job: &AssignedJob, finished: &AtomicBool) {
+        let mut failing = false;
+        until(finished, self.config.poll.clamp(FOLLOWED_AT_MOST_EVERY, FOLLOWED_EVERY), || {
+            let followed = self.refresh_routes(true).and_then(|table| {
+                let reached = moves::reports(&table, &*self.apps);
+                if reached.is_empty() { Ok(()) } else { self.client.renew(&job.id, reached) }
+            });
+            // Said once until it works again. A lease that was lost is the other thread's to say.
+            let failed = followed.err().filter(|error| error.code != ErrorCode::Conflict);
+            if let Some(error) = &failed
+                && !failing
+            {
+                eprintln!("the routing table was not read while a job runs, trying again: {}", error.message);
+            }
+            failing = failed.is_some();
+        });
+    }
+}
+
+/// `work` each time `every` has passed, until `finished` is set, which is looked at more often.
+fn until(finished: &AtomicBool, every: Duration, mut work: impl FnMut()) {
+    let tick = Duration::from_millis(50).min(every);
+    let mut waited = Duration::ZERO;
+    while !finished.load(Ordering::SeqCst) {
+        std::thread::sleep(tick);
+        waited += tick;
+        if waited >= every {
+            waited = Duration::ZERO;
+            work();
         }
     }
 }
@@ -126,4 +176,8 @@ fn said(done: Done) -> Done {
 
 #[cfg(test)]
 #[path = "claimed_tests.rs"]
-mod tests;
+pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "beside_a_job_tests.rs"]
+mod beside_a_job;

@@ -4705,6 +4705,7 @@ version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "weft-domain",
+ "weft-os",
  "weft-ports",
  "weft-testkit",
 ]
@@ -4778,6 +4779,7 @@ name = "weft-adapter-process"
 version = "0.0.0"
 dependencies = [
  "weft-domain",
+ "weft-os",
  "weft-ports",
  "weft-testkit",
 ]
@@ -4954,6 +4956,7 @@ dependencies = [
  "weft-contracts",
  "weft-domain",
  "weft-folders",
+ "weft-os",
  "weft-ports",
  "weft-testkit",
 ]
@@ -5150,6 +5153,10 @@ dependencies = [
 [[package]]
 name = "weft-os"
 version = "0.0.0"
+dependencies = [
+ "rustix",
+ "weft-testkit",
+]
 
 [[package]]
 name = "weft-ports"

@@ -163,16 +163,16 @@ impl Agent {
             // Its record has room even on a disk the app filled.
             let _ = std::fs::remove_file(data.join(RESERVE));
             match self.apps.stop_for_disk(app, &refusal) {
-                Ok(()) => eprintln!("{refusal}: stopped {app}, which was writing to its folder"),
+                Ok(()) => eprintln!("{refusal}: stopped {app}, which was writing files or output"),
                 Err(reason) => {
-                    eprintln!("{refusal}: could not stop {app}, which was writing to its folder: {reason}");
+                    eprintln!("{refusal}: could not stop {app}, which was writing files or output: {reason}");
                 }
             }
         }
         *before = now;
     }
 
-    /// What each app running here has written in its folder, measured now.
+    /// What each app running here has written in its folder, and what its output takes of the disk, measured now.
     fn measured(&self) -> Measured {
         let builds = self.config.data_dir.join("builds");
         let written = self
@@ -182,7 +182,8 @@ impl Agent {
             .flatten()
             .filter_map(|key| {
                 let (project, revision) = key.split_once('/')?;
-                let written = written(&builds.join(project), revision)?;
+                let mut written = written(&builds.join(project), revision)?;
+                self.apps.outputs(&key).into_iter().for_each(|bytes| written.count(bytes));
                 Some((key, written))
             })
             .collect();

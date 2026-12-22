@@ -40,7 +40,7 @@ impl Pace {
     }
 }
 
-/// One of the agent's loops panicked, and the others were stopped with it.
+/// One of the agent's loops ended, by a panic, and the others were stopped with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoopDied;
 
@@ -58,7 +58,17 @@ impl Agent {
         };
         let deliveries = || self.deliver_jobs_until(stop);
         let floor = || every_second(stop, || self.look_at_disk());
-        together(stop, &[&jobs, &crons, &house, &previews, &deliveries, &floor])
+        let listener = || every_second(stop, || self.leave_if_deaf(stop));
+        together(stop, &[&jobs, &crons, &house, &previews, &deliveries, &floor, &listener])?;
+        if self.deaf.load(Ordering::SeqCst) { Err(LoopDied) } else { Ok(()) }
+    }
+
+    /// Stops the agent once the listener the router asks for freezes and wakes has ended: running on, it would leave
+    /// every frozen app asleep to its visitors.
+    fn leave_if_deaf(&self, stop: &AtomicBool) {
+        if self.deaf.load(Ordering::SeqCst) {
+            stop.store(true, Ordering::SeqCst);
+        }
     }
 
     fn run_jobs_until(&self, stop: &AtomicBool) {
@@ -118,9 +128,13 @@ impl Agent {
         }
     }
 
-    /// Keeps the server's apps as the last routing table says, sends its hygiene when no job was in the way, and sends
-    /// the apps' new log lines.
+    /// Restarts what crashed and scales replicas to the router's load, by the last routing table; sends the server's
+    /// hygiene when no job was in the way; and sends the apps' new log lines. A job under way leaves only the revision
+    /// it builds alone (`building`).
     pub(crate) fn keep_house(&self) {
+        for problem in self.apps.keep_routed(false) {
+            eprintln!("{problem}");
+        }
         // Server Hygiene & Patch Status goes off the path of a deploy going live, never from sync (decision 0212); and
         // with `working` let go: the control plane may be slow to answer, and a job claimed meanwhile waits for it.
         if self.tidy() {
@@ -129,9 +143,8 @@ impl Agent {
         self.ship_logs();
     }
 
-    /// Restarts what crashed and scales replicas to the router's load, by the last routing table, unless a job is
-    /// being worked on (its new processes are not in any table yet): whether none was. Calls nobody, as a claim waits
-    /// for it.
+    /// Prunes the images nothing uses, unless a job is being worked on, which may be using one: whether none was. Calls
+    /// nobody, as a claim waits for it.
     fn tidy(&self) -> bool {
         let _free = match self.working.try_lock() {
             Ok(guard) => guard,
@@ -139,11 +152,6 @@ impl Agent {
             Err(TryLockError::WouldBlock) => return false,
         };
         self.prune_images_if_due();
-        if let Some(table) = self.last_routes() {
-            for problem in self.apps.reconcile(&table) {
-                eprintln!("{problem}");
-            }
-        }
         true
     }
 }
@@ -264,6 +272,25 @@ mod tests {
             }
         };
         assert_eq!(ended(stop, &[&dies, &waits]), Ok(Err(LoopDied)));
+    }
+
+    #[test]
+    fn an_agent_whose_router_nobody_listens_to_any_more_leaves_so_systemd_starts_it_again() {
+        let data = weft_testkit::TempDir::new("agent-deaf");
+        let agent =
+            &crate::tests::stranded(&data, std::sync::Arc::new(weft_adapter_fakes::MemoryRuntime::default()));
+        // As the listener's thread sets it when it ends (`listen`), however it ends.
+        agent.deaf.store(true, Ordering::SeqCst);
+        // Held, so the house-keeping does nothing it does only on a server with nothing to do.
+        let _busy = agent.working.lock().unwrap();
+        let (tell, told) = std::sync::mpsc::channel();
+        let stop = &AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(move || tell.send(agent.run_until(stop)).unwrap());
+            let ended = told.recv_timeout(Duration::from_secs(10));
+            stop.store(true, Ordering::SeqCst);
+            assert_eq!(ended, Ok(Err(LoopDied)));
+        });
     }
 
     #[test]

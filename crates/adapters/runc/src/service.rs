@@ -97,10 +97,10 @@ impl RuntimeService {
         std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))
             .and_then(|()| std::os::unix::fs::chown(socket, Some(self.allowed.uid), None))
             .map_err(|e| format!("cannot hand {shown} to the agent's user: {e}"))?;
-        for stream in listener.incoming().flatten() {
-            let service = Arc::clone(&self);
-            std::thread::spawn(move || service.answer(&stream));
-        }
+        let answer: weft_os::Answer = Arc::new(move |stream| self.answer(stream));
+        weft_os::answer_each(&listener, &|| true, &answer, &|mut stream, why| {
+            drop(service_wire::send(&mut stream, &Answer::Failed(why)));
+        });
         Ok(())
     }
 
@@ -163,6 +163,7 @@ impl RuntimeService {
                 let (text, next) = self.runtime.read_output(&id, from);
                 Answer::Output { text, next }
             }),
+            Request::OutputBytes(id) => known(&id, || Answer::OutputBytes(self.runtime.output_bytes(&id))),
             Request::Usage(id) => known(&id, || service_wire::usage(self.runtime.usage(&id))),
             Request::Pids(id) => known(&id, || Answer::Pids(self.runtime.pids(&id))),
             Request::Listening(id) => known(&id, || Answer::Listening(self.runtime.listening(&id))),
@@ -212,6 +213,7 @@ impl RuntimeService {
     }
 
     fn forget(&self, id: &str) -> Result<(), String> {
+        reason(self.runtime.forget_snapshot(id))?;
         weft_folders::remove(&self.snapshots.join(id)).map_err(|e| format!("cannot remove its snapshot: {e}"))
     }
 

@@ -16,12 +16,46 @@ pub const MAX_LINE_LEN: usize = 4_096;
 /// The most lines one read returns.
 pub const MAX_LINES_PER_READ: usize = 1_000;
 
-/// `text` with every occurrence of the given values replaced by `[redacted]`. The longest values go first,
-/// so a value that contains another is not left half shown.
+/// `text` with every occurrence of the given values replaced by `[redacted]`, and of each line of one that has several:
+/// logs are sent line by line, so a private key or a certificate is never whole in what is redacted. Where two overlap,
+/// one `[redacted]` stands for both, so neither is left half shown.
 pub fn redact<'a>(text: &str, values: impl IntoIterator<Item = &'a str>) -> String {
-    let mut values: Vec<&str> = values.into_iter().filter(|v| v.len() >= SHORTEST_REDACTED).collect();
-    values.sort_by_key(|v| std::cmp::Reverse(v.len()));
-    values.iter().fold(text.to_owned(), |text, value| text.replace(value, "[redacted]"))
+    let mut found: Vec<(usize, usize)> = Vec::new();
+    for word in values.into_iter().flat_map(told_by) {
+        let next = word.chars().next().map_or(1, char::len_utf8);
+        let mut from = 0;
+        while let Some(at) = text.get(from..).and_then(|rest| rest.find(word)) {
+            found.push((from + at, from + at + word.len()));
+            from += at + next;
+        }
+    }
+    found.sort_unstable();
+    let (mut said, mut end) = (String::with_capacity(text.len()), 0);
+    for (starts, ends) in found {
+        if starts >= end {
+            said.push_str(text.get(end..starts).unwrap_or_default());
+            said.push_str("[redacted]");
+        }
+        end = end.max(ends);
+    }
+    said.push_str(text.get(end..).unwrap_or_default());
+    said
+}
+
+/// What gives `value` away: itself, and each of its lines when it has several, but for the lines that open and close a
+/// PEM block, which say only what it is.
+fn told_by(value: &str) -> impl Iterator<Item = &str> {
+    let lines = value.contains('\n').then(|| value.lines().map(str::trim)).into_iter().flatten();
+    let lines = lines.filter(|line| !opens_or_closes_a_block(line));
+    std::iter::once(value).chain(lines).filter(|word| word.len() >= SHORTEST_REDACTED)
+}
+
+/// `-----BEGIN CERTIFICATE-----` and the like, with nothing but its words between the dashes.
+fn opens_or_closes_a_block(line: &str) -> bool {
+    let words = line.strip_prefix("-----").and_then(|rest| rest.strip_suffix("-----"));
+    let words = words.and_then(|words| words.strip_prefix("BEGIN ").or_else(|| words.strip_prefix("END ")));
+    words
+        .is_some_and(|words| words.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b' '))
 }
 
 /// The values of a build's variables that are secrets: all of them but those the platform gives that are no
@@ -150,6 +184,49 @@ mod tests {
             "connecting to [redacted] (password [redacted]), retry 1"
         );
         assert_eq!(redact("nothing secret", values), "nothing secret");
+    }
+
+    /// A private key as a variable holds it, and as `node` prints one: a line at a time, or on one line as JSON.
+    #[test]
+    fn redacts_each_line_of_a_value_with_several() {
+        let key = "-----BEGIN SECRET KEY-----\nMIIEvQIBADANBgkqhkiG9w0\r\n  BAQEFAASCBKcwggSjAgEA\nAoIB\n-----END SECRET KEY-----\n";
+        let printed: Vec<String> = key.lines().map(|line| redact(line, [key])).collect();
+        assert_eq!(
+            printed,
+            ["-----BEGIN SECRET KEY-----", "[redacted]", "  [redacted]", "AoIB", "-----END SECRET KEY-----"]
+        );
+        assert_eq!(redact(&format!("key: {key}!"), [key]), "key: [redacted]!", "whole, it goes whole");
+        let json = r#"{"key":"-----BEGIN SECRET KEY-----\nMIIEvQIBADANBgkqhkiG9w0\n"}"#;
+        assert!(!redact(json, [key]).contains("MIIEvQIBADANBgkqhkiG9w0"));
+        // What looks like the line that opens a block and holds more is a line like any other.
+        let folded = "-----BEGIN KEY-----MIIEvQIBADAN-----END KEY-----";
+        assert_eq!(redact(folded, [format!("first line\n{folded}").as_str()]), "[redacted]");
+    }
+
+    #[test]
+    fn leaves_neither_of_two_overlapping_values_half_shown() {
+        assert_eq!(redact("abcdef-ghijkl-mnopqr.", ["abcdef-ghijkl", "ghijkl-mnopqr"]), "[redacted].");
+        assert_eq!(redact("abcabcabcd", ["abcabc"]), "[redacted]d");
+        assert_eq!(redact("secretsecret", ["secret"]), "[redacted][redacted]");
+        assert_eq!(redact("é: pässwörd é", ["pässwörd"]), "é: [redacted] é");
+    }
+
+    proptest::proptest! {
+        /// Whatever a process prints of its secrets, together or a line at a time, no line of one is left in any line
+        /// the agent sends: the letters are few, so values repeat, overlap and hold one another.
+        #[test]
+        fn leaves_no_line_of_a_secret_in_any_line_that_is_sent(
+            values in proptest::collection::vec("[abc]{0,9}(\n[abc]{0,9}){0,3}", 1..4),
+            around in proptest::collection::vec("[abc \n]{0,12}", 5),
+        ) {
+            let printed: String = around.iter().zip(values.iter().cycle()).flat_map(|(a, v)| [a.as_str(), v]).collect();
+            let secrets = || values.iter().map(String::as_str);
+            for sent in printed.lines().map(|line| redact(line, secrets())) {
+                for secret in values.iter().flat_map(|value| value.lines()).filter(|l| l.len() >= SHORTEST_REDACTED) {
+                    proptest::prop_assert!(!sent.contains(secret), "{sent:?} shows {secret:?}");
+                }
+            }
+        }
     }
 
     #[test]

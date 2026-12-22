@@ -11,7 +11,7 @@ use std::sync::PoisonError;
 use weft_application::{redact, secrets};
 use weft_contracts::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, ErrorCode, MOST_AT_ONCE, SentLine};
 
-use super::build_logs::line_ends;
+use super::build_logs::{line_ends, lines};
 use super::{Apps, split_id};
 
 /// The most bytes of lines one call carries, as the wire writes them: half of what the control plane reads of a call,
@@ -220,24 +220,19 @@ impl Apps {
 }
 
 impl Collected {
-    /// Adds what `(text, next)`, read of `key`'s output from byte `from`, holds, redacted with `env`'s values.
+    /// Adds what `(text, next)`, read of `key`'s output from byte `from`, holds: lines `of` a project's revision's process,
+    /// redacted with `env`'s values.
     pub(crate) fn output(
         &mut self,
         key: &str,
-        (project, revision, process): (&str, &str, &str),
+        of: (&str, &str, &str),
         env: &BTreeMap<String, String>,
         (from, (text, next)): (u64, (String, u64)),
         at: u64,
     ) {
         let mut ends = line_ends(&text, from, next);
-        for line in text.lines() {
-            self.lines.push(AgentLogLine {
-                project: project.to_owned(),
-                revision: revision.to_owned(),
-                process: process.to_owned(),
-                at,
-                text: redact(line, secrets(env)),
-            });
+        for line in lines(&text, of, env, at) {
+            self.lines.push(line);
             if let Some(end) = ends.as_mut().and_then(Iterator::next) {
                 self.mark(Mark::Reached(key.to_owned(), end));
             }

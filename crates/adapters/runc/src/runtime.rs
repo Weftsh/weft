@@ -12,6 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use weft_domain::AppLimits;
+use weft_os::output;
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::cli::{self, Engine, Oci};
@@ -19,7 +20,6 @@ use crate::config::fingerprint;
 use crate::delegation;
 use crate::held_to;
 use crate::host::{self, Host};
-use crate::log;
 use crate::network;
 use crate::usage;
 
@@ -157,7 +157,29 @@ impl RuncRuntime {
                 drop(self.halt(&id));
             }
         }
+        self.remove_left_outputs();
         Ok(())
+    }
+
+    /// Removes what is kept of a container that runs no more: its bundle, its records and its output, which would
+    /// otherwise stay on the disk for every revision this server ever ran.
+    fn forget(&self, id: &str) {
+        drop(weft_folders::remove(&self.bundle(id)));
+        drop(std::fs::remove_file(self.record(id)));
+        drop(std::fs::remove_file(self.log(id)));
+        held_to::forget(self, id);
+    }
+
+    /// Removes the outputs releases before this one left of the containers they stopped: every one with no container
+    /// taken over and no record, which a frozen app's snapshot is restored by.
+    fn remove_left_outputs(&self) {
+        for entry in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".log")) else { continue };
+            if !self.known().contains(id) && !self.record(id).exists() {
+                drop(std::fs::remove_file(entry.path()));
+            }
+        }
     }
 
     /// `TERM`, `KILL` after the grace period, then the container is deleted with its cgroup.
@@ -208,9 +230,7 @@ impl Runtime for RuncRuntime {
         if self.status(id).is_some() {
             self.halt(id).map_err(|reason| RuntimeError::Stop { id: id.to_owned(), reason })?;
         }
-        drop(weft_folders::remove(&self.bundle(id)));
-        drop(std::fs::remove_file(self.record(id)));
-        held_to::forget(self, id);
+        self.forget(id);
         Ok(())
     }
 
@@ -229,11 +249,11 @@ impl Runtime for RuncRuntime {
                     }
                     Some("running" | "created" | "paused") => ProcessStatus::Exited {
                         code: None,
-                        output_tail: format!("{}\n{}", log::tail(&self.log(&id)), network::ENDED)
+                        output_tail: format!("{}\n{}", output::tail(&self.log(&id)), network::ENDED)
                             .trim_start()
                             .to_owned(),
                     },
-                    _ => ProcessStatus::Exited { code: None, output_tail: log::tail(&self.log(&id)) },
+                    _ => ProcessStatus::Exited { code: None, output_tail: output::tail(&self.log(&id)) },
                 };
                 // For a test that fails under gVisor (decision 0107): what the listing said when this read as exited.
                 #[cfg(test)]
@@ -247,7 +267,7 @@ impl Runtime for RuncRuntime {
     }
 
     fn output_tail(&self, id: &str) -> String {
-        if self.known().contains(id) { log::tail(&self.log(id)) } else { String::new() }
+        if self.known().contains(id) { output::tail(&self.log(id)) } else { String::new() }
     }
 
     /// From the container's cgroup; a runtime that holds no limits has none to read.
@@ -269,7 +289,11 @@ impl Runtime for RuncRuntime {
     }
 
     fn read_output(&self, id: &str, from: u64) -> (String, u64) {
-        if self.known().contains(id) { log::read(&self.log(id), from) } else { (String::new(), from) }
+        if self.known().contains(id) { output::read(&self.log(id), from) } else { (String::new(), from) }
+    }
+
+    fn output_bytes(&self, id: &str) -> Option<u64> {
+        if self.known().contains(id) { output::size(&self.log(id)) } else { None }
     }
 
     fn hand_over(&self) {
@@ -297,6 +321,15 @@ impl Runtime for RuncRuntime {
     fn restore(&self, spec: &ProcessSpec, image: &Path) -> Result<(), RuntimeError> {
         self.bring_back(spec, image).map_err(|reason| RuntimeError::Restore { id: spec.id.clone(), reason })
     }
+
+    /// What `save` kept for `bring_back` beside the image: the container's bundle, its records and its output. One
+    /// that runs keeps them.
+    fn forget_snapshot(&self, id: &str) -> Result<(), RuntimeError> {
+        if !self.known().contains(id) && self.status(id).is_none() {
+            self.forget(id);
+        }
+        Ok(())
+    }
 }
 
 impl Drop for RuncRuntime {
@@ -315,6 +348,8 @@ impl Drop for RuncRuntime {
 #[path = "runtime_tests.rs"]
 pub(crate) mod tests;
 
+#[path = "kept_tests.rs"]
+mod kept;
 #[cfg(test)]
 #[path = "unlisted_tests.rs"]
 mod unlisted;

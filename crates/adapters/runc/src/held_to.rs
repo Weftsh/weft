@@ -51,7 +51,7 @@ pub(crate) fn update(runtime: &RuncRuntime, id: &str, limits: AppLimits) -> Resu
     }
     let mut command = runtime.runc();
     command.arg("update").args(config::update_flags(limits, runtime.host.swap)).arg(id);
-    let output = command.output().map_err(|e| e.to_string())?;
+    let output = weft_os::output_within(&mut command, crate::cli::QUICK).map_err(|e| e.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
     }

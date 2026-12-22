@@ -198,6 +198,17 @@ async fn takes_each_step_only_from_the_server_it_is_for_however_often_it_is_said
 }
 
 #[tokio::test]
+async fn takes_a_step_from_a_server_whose_job_still_runs_as_it_renews_the_lease() {
+    let plane = plane().await;
+    let id = plane.drain().await;
+    // Whether the lease is still its own or not: the visitors its router holds wait on the move, not on the job.
+    let hello = json!({"server": "srv_2", "moves": [{"id": id.as_str(), "reached": "staged"}]});
+    let (status, _) = agent(&plane.app, "/v1/agent/jobs/job_lost/renew", hello).await;
+    assert!(status.is_client_error(), "{status}");
+    assert_eq!(plane.phase(&id).await, MovePhase::Staged, "no claim comes until the job ends");
+}
+
+#[tokio::test]
 async fn builds_the_app_again_for_its_target_and_a_build_that_fails_there_cancels_the_move() {
     let plane = plane().await;
     let id = plane.drain().await;

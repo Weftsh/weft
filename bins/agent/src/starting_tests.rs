@@ -53,6 +53,10 @@ impl Runtime for TakenOnce {
         self.inner.read_output(id, from)
     }
 
+    fn output_bytes(&self, id: &str) -> Option<u64> {
+        self.inner.output_bytes(id)
+    }
+
     fn hand_over(&self) {
         self.inner.hand_over();
     }

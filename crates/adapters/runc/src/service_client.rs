@@ -145,6 +145,15 @@ impl Runtime for ServiceRuntime {
         }
     }
 
+    /// `None` too from a service of an earlier release, which cannot read the call: what its apps print is not
+    /// counted until it is upgraded, with the agent.
+    fn output_bytes(&self, id: &str) -> Option<u64> {
+        match self.ask(&Request::OutputBytes(id.to_owned())) {
+            Ok(Answer::OutputBytes(bytes)) => bytes,
+            _ => None,
+        }
+    }
+
     /// The containers outlive the agent and the service both: nothing to hand over.
     fn hand_over(&self) {}
 

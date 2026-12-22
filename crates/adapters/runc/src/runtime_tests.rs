@@ -256,7 +256,7 @@ fn passes_term_on_so_an_app_stops_at_once() {
     let fixture = fixture();
     let runtime = fixture.runtime();
     let build = build(&fixture, "rev_1");
-    let command = "trap 'echo bye; exit 0' TERM; echo up; while true; do sleep 0.1; done";
+    let command = "trap 'echo bye >said; exit 0' TERM; echo up; while true; do sleep 0.1; done";
     runtime.start(&spec("prj_1.rev_1.web", command, &build)).unwrap();
     eventually(|| runtime.read_output("prj_1.rev_1.web", 0).0 == "up\n");
     let started = Instant::now();
@@ -266,8 +266,9 @@ fn passes_term_on_so_an_app_stops_at_once() {
         "it waited for the grace period: {:?}",
         started.elapsed()
     );
-    assert!(log::tail(&fixture.dir.path().join("run/prj_1.rev_1.web.log")).ends_with("bye"));
+    assert_eq!(std::fs::read_to_string(build.join("said")).unwrap(), "bye\n");
     assert_eq!(memory_limit(&fixture, "prj_1.rev_1.web"), None, "its cgroup went with it");
+    assert!(super::kept::kept(&fixture).is_empty(), "and what it printed, and all else kept of it");
 }
 
 #[test]

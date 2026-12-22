@@ -124,9 +124,11 @@
       ]
     },
     "support": {
-      "description": "What the adapters and bins share of the operating system, behind no port because nothing pure asks for it: a private folder made exclusively",
+      "description": "What the adapters and bins share of the operating system, behind no port because nothing pure asks for it: waiting for another program within a limit, a process's output file held to a size (decision 0217), and a private folder made exclusively",
       "mayUse": [],
-      "external": [],
+      "external": [
+        "rustix"
+      ],
       "devMayUse": [
         "testkit"
       ]

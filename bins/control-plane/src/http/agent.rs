@@ -285,6 +285,8 @@ pub(super) async fn renew<S: Stores>(
     let Json(hello) = body?;
     let server = agent.as_server(&hello.server)?;
     heartbeat(&state, &agent.team, &server, &hello).await?;
+    // It claims nothing while the job runs, so this is how it says how far a move has got (decision 0071).
+    take_moves(&state, &agent.team, &server, &hello).await?;
     let id = job(&id)?;
     let renewed = state.builds().renew(&id, &server).await;
     if let Err(BuildError::Queue(JobQueueError::Lease(LeaseError::TimeLimit))) = &renewed {

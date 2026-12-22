@@ -195,6 +195,25 @@ fn goes_back_to_the_release_before_once_and_says_why_until_a_claim_is_answered()
 }
 
 #[test]
+fn a_release_it_cannot_put_on_trial_never_becomes_the_one_systemd_starts() {
+    let server = server();
+    server.publish("1.4.0");
+    let releases = server.releases();
+    // What a full disk or a lost folder does to the note: here, a folder stands at its name.
+    std::fs::create_dir_all(server.releases_dir().join(TRIAL).join("in-the-way")).unwrap();
+    let refused = releases.take("1.4.0", &server.url()).unwrap_err();
+    assert!(refused.contains("cannot take 1.4.0"), "{refused}");
+    assert_eq!(server.current(), Path::new("1.3.0"), "untried, nothing would ever take it back");
+}
+
+#[test]
+fn a_trial_of_a_release_that_never_became_current_is_not_this_ones() {
+    let server = server();
+    std::fs::write(server.releases_dir().join(TRIAL), "1.4.0\n0\n").unwrap();
+    assert_eq!(server.releases().on_trial(), None, "the power went before 1.4.0 became current");
+}
+
+#[test]
 fn keeps_only_the_release_it_runs_and_the_one_before() {
     let server = server();
     std::fs::create_dir_all(server.releases_dir().join(".1.2.0.partial")).unwrap();

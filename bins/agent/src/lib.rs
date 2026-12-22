@@ -40,6 +40,7 @@ mod hygiene;
 mod hygiene_collect;
 mod image_prune;
 mod keeping;
+mod lasting;
 pub mod lines;
 mod listener;
 mod missing;
@@ -64,10 +65,12 @@ mod split_runtime;
 mod systems;
 mod this_server;
 mod toolchains;
+mod unbuilt;
 mod unread;
 mod vercel_vars;
 mod work;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use weft_adapter_system::SystemClock;
@@ -118,10 +121,10 @@ pub struct Agent {
     crons: Arc<Crons>,
     /// Delivers the background jobs of the productions placed here (`deliveries`).
     deliverer: Arc<deliveries::Deliverer>,
-    /// The `ETag` of the routing table last written, which a held claim carries (decision 0043).
+    /// The `ETag` of the routing table last written, which a held claim carries (decision 0043). Held while a table
+    /// is fetched and written, so an older one never lands over a newer.
     etag: Mutex<Option<String>>,
-    /// Held while a job is worked on: its build starts the new revision's processes before any routing table
-    /// names them, so nothing else reconciles the apps meanwhile (`held`).
+    /// Held while a job is worked on, so what the house-keeping does only on a server with nothing to do waits.
     working: Mutex<()>,
     /// Held while log lines are collected and sent, so two threads never send the same lines.
     shipping: Mutex<()>,
@@ -147,6 +150,10 @@ pub struct Agent {
     floor: Arc<disk_floor::FloorWatch>,
     /// When it last asked for word of a release alone, its routing table being one it could not take (`unread`).
     asked_unread: Mutex<Option<std::time::Instant>>,
+    /// The apps routed to a revision this server has no build of yet.
+    unbuilt: unbuilt::Unbuilt,
+    /// Set once the listener the router asks for freezes and wakes has ended: the agent leaves then (`held`).
+    deaf: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for Agent {
@@ -212,16 +219,20 @@ impl Agent {
             caches: caches::Caches::default(),
             floor,
             asked_unread: Mutex::default(),
+            unbuilt: unbuilt::Unbuilt::default(),
+            deaf: Arc::default(),
         }
     }
 
     /// Listens for the router beside it, which asks for idle apps to be frozen and woken (decision 0017),
     /// at `<data>/agent.sock`, on a thread of its own.
     pub fn listen(&self) -> std::io::Result<std::thread::JoinHandle<()>> {
+        let deaf = Arc::clone(&self.deaf);
         socket::listen(
             &self.apps,
             self.client.clone(),
             &self.config.data_dir.join(weft_contracts::AGENT_SOCKET),
+            move || deaf.store(true, Ordering::SeqCst),
         )
     }
 
@@ -241,7 +252,7 @@ impl Agent {
         if let Err(error) = self.sync() {
             return self.ask_for_a_release(error);
         }
-        let table = self.last_routes();
+        let table = self.asked_routes();
         // A routed revision with no build here (a new data folder, or an app moving here) is built here, from the
         // team's bucket or again from its commit.
         let missing = table.as_ref().map(|t| missing::missing(&self.config.data_dir, t)).unwrap_or_default();
@@ -272,12 +283,8 @@ impl Agent {
     /// If the control plane is out of reach, the apps of the last table keep running (and crashed ones are
     /// restarted) all the same, as the router keeps serving it.
     fn sync(&self) -> Result<(), ApiError> {
-        let fetched = self.refresh_routes();
-        let table = match &fetched {
-            Ok(table) => Some(table.clone()),
-            Err(_) => self.last_routes(),
-        };
-        for problem in table.map(|table| self.apps.reconcile(&table)).unwrap_or_default() {
+        let fetched = self.refresh_routes(false);
+        for problem in self.apps.keep_routed(fetched.is_ok()) {
             eprintln!("{problem}");
         }
         fetched?;
@@ -308,16 +315,17 @@ impl Agent {
 
     /// The routing table last written, if there is one.
     fn last_routes(&self) -> Option<RoutingTable> {
-        let bytes = std::fs::read(self.config.data_dir.join("routes.json")).ok()?;
-        serde_json::from_slice(&bytes).ok()
+        last_routes(&self.config.data_dir)
     }
 
-    /// Writes the control plane's routing table to `<data>/routes.json` for the router, atomically, so the
-    /// router never reads half a file. If the control plane cannot be reached, the last table stays, and the
-    /// router keeps serving it.
-    fn refresh_routes(&self) -> Result<RoutingTable, ApiError> {
-        let (table, etag) = self.client.routes().map_err(unread::said)?;
-        let table = unread::known(table, || self.last_routes());
+    /// Writes the control plane's routing table to `<data>/routes.json` for the router, as far as this server can
+    /// serve it (`unbuilt`), atomically, so the router never reads half a file. If the control plane cannot be
+    /// reached, the last table stays, and the router keeps serving it. `working` says a job runs meanwhile.
+    fn refresh_routes(&self, working: bool) -> Result<RoutingTable, ApiError> {
+        let mut held = self.etag.lock().unwrap_or_else(PoisonError::into_inner);
+        let (asked, etag) = self.client.routes().map_err(unread::said)?;
+        let asked = unread::known(asked, || self.last_routes());
+        let table = self.take_routes(&asked, working);
         let written = std::fs::create_dir_all(&self.config.data_dir).and_then(|()| {
             let json = serde_json::to_vec_pretty(&table).map_err(std::io::Error::other)?;
             let temp = self.config.data_dir.join(".routes.json.tmp");
@@ -325,10 +333,15 @@ impl Agent {
             std::fs::rename(&temp, self.config.data_dir.join("routes.json"))
         });
         written.map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write routes.json: {e}")))?;
-        *self.etag.lock().unwrap_or_else(PoisonError::into_inner) = etag;
-        edge::write_addresses(&self.config.data_dir, table.edge.as_ref());
-        Ok(table)
+        *held = etag;
+        edge::write_addresses(&self.config.data_dir, asked.edge.as_ref());
+        Ok(asked)
     }
+}
+
+/// The routing table last written in `data_dir`, if there is one.
+pub(crate) fn last_routes(data_dir: &std::path::Path) -> Option<RoutingTable> {
+    serde_json::from_slice(&std::fs::read(data_dir.join("routes.json")).ok()?).ok()
 }
 
 #[cfg(test)]

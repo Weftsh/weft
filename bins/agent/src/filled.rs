@@ -28,7 +28,7 @@ impl Apps {
             }
         }
         let said = format!(
-            "stopped this app: it was writing to its folder while {refusal}. Its files are kept; deploy again to start it"
+            "stopped this app: it was writing files or output while {refusal}. Its files are kept; deploy again to start it"
         );
         self.note(project, revision, "disk", said);
         self.write_upstreams().map(|_| ())
@@ -49,6 +49,16 @@ impl Apps {
         let running = self.listed()?.into_iter().filter(|(_, status)| *status == ProcessStatus::Running);
         let app = |id: &str| split_id(id).map(|(project, revision, _)| Upstreams::key(project, revision));
         Some(running.filter_map(|(id, _)| app(&id)).collect())
+    }
+
+    /// What the output of each process of `app` takes of the disk, in bytes: it is written for the app, outside its
+    /// folder, and is let go of as it is sent (`weft_os::output`).
+    pub(crate) fn outputs(&self, app: &str) -> Vec<u64> {
+        let processes = self.runtime.processes().into_iter();
+        let of_app = processes.filter(|(id, _)| {
+            split_id(id).is_some_and(|(project, revision, _)| Upstreams::key(project, revision) == app)
+        });
+        of_app.filter_map(|(id, _)| self.runtime.output_bytes(&id)).collect()
     }
 }
 

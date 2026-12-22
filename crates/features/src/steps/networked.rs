@@ -43,6 +43,10 @@ impl<R: Runtime> Runtime for FeaturesRuntime<R> {
         self.0.read_output(id, from)
     }
 
+    fn output_bytes(&self, id: &str) -> Option<u64> {
+        self.0.output_bytes(id)
+    }
+
     fn hand_over(&self) {
         self.0.hand_over();
     }
@@ -112,6 +116,10 @@ impl Runtime for TakingCalls {
 
     fn read_output(&self, id: &str, from: u64) -> (String, u64) {
         self.0.read_output(id, from)
+    }
+
+    fn output_bytes(&self, id: &str) -> Option<u64> {
+        self.0.output_bytes(id)
     }
 
     fn hand_over(&self) {

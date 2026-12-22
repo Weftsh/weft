@@ -9,6 +9,7 @@ use std::sync::{Mutex, PoisonError};
 
 use weft_application::{redact, secrets};
 use weft_contracts::AgentLogLine;
+use weft_os::output;
 use weft_ports::BUILD_PROCESS;
 
 #[derive(Debug, Default)]
@@ -46,7 +47,7 @@ pub(crate) fn key(project: &str, revision: &str) -> String {
 
 /// Where each of `text`'s lines ends in the file it was read from byte `from` of, given where the read ended. Nothing
 /// where its bytes were not all text, whose places in the file are then not known: how far such a read reached is known
-/// at its end alone.
+/// at its end alone; nor where some of what waited had to go (`weft_os::output`).
 pub(crate) fn line_ends(text: &str, from: u64, next: u64) -> Option<impl Iterator<Item = u64> + '_> {
     // A file shorter than `from` was started again, and read from its start.
     let start = if next < from { 0 } else { from };
@@ -55,6 +56,23 @@ pub(crate) fn line_ends(text: &str, from: u64, next: u64) -> Option<impl Iterato
             *at += line.len() as u64;
             Some(*at)
         })
+    })
+}
+
+/// What a process of `project`'s `revision` printed, as the lines the control plane is sent, with the values of its
+/// variables taken out: the one way anything an app or a build prints leaves this server.
+pub(crate) fn lines<'a>(
+    text: &'a str,
+    (project, revision, process): (&'a str, &'a str, &'a str),
+    env: &'a BTreeMap<String, String>,
+    at: u64,
+) -> impl Iterator<Item = AgentLogLine> + 'a {
+    text.lines().map(move |line| AgentLogLine {
+        project: project.to_owned(),
+        revision: revision.to_owned(),
+        process: process.to_owned(),
+        at,
+        text: redact(line, secrets(env)),
     })
 }
 
@@ -137,16 +155,11 @@ impl BuildLogs {
         let mut collected = BuildLines::default();
         for (key, building) in self.lock().iter() {
             let from = sent.get(key).copied().unwrap_or(0);
-            let (text, next) = weft_adapter_process::read_whole_lines(&building.path, from);
+            let (text, next) = output::read(&building.path, from);
+            let of = (building.project.as_str(), building.revision.as_str(), building.process.as_str());
             let mut ends = line_ends(&text, from, next);
-            for line in text.lines() {
-                collected.lines.push(AgentLogLine {
-                    project: building.project.clone(),
-                    revision: building.revision.clone(),
-                    process: building.process.clone(),
-                    at: now_ms,
-                    text: redact(line, secrets(&building.env)),
-                });
+            for line in lines(&text, of, &building.env, now_ms) {
+                collected.lines.push(line);
                 if let Some(end) = ends.as_mut().and_then(Iterator::next) {
                     collected.ends.push((collected.lines.len(), key.clone(), end));
                 }
@@ -207,6 +220,29 @@ mod tests {
         assert_eq!(second.done, [key("prj_1", "rev_1")]);
         logs.forget(&second.done);
         assert!(logs.collect(&second.reached, 9).reached.is_empty(), "forgotten once all of it was sent");
+    }
+
+    /// A key a build prints is on the control plane a line at a time, so each line is taken out by itself.
+    #[test]
+    fn sends_no_line_of_a_private_key_a_build_prints() {
+        let data = TempDir::new("agent-build-logs-key");
+        let logs = BuildLogs::default();
+        let key = "-----BEGIN SECRET KEY-----\nMIIEvQIBADANBgkqhkiG9w0\nBAQEFAASCBKcwggSjAgEA\n-----END SECRET KEY-----\n";
+        let env = BTreeMap::from([("GITHUB_APP_KEY".to_owned(), key.to_owned())]);
+        let path = logs.start(data.path(), "prj_1", "rev_1", &env).unwrap();
+        std::fs::write(&path, format!("$ node print.js\n{key}done\n")).unwrap();
+        let sent = logs.collect(&BTreeMap::new(), 7);
+        assert_eq!(
+            texts(&sent.lines),
+            [
+                "$ node print.js",
+                "-----BEGIN SECRET KEY-----",
+                "[redacted]",
+                "[redacted]",
+                "-----END SECRET KEY-----",
+                "done"
+            ]
+        );
     }
 
     #[test]

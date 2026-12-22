@@ -158,7 +158,7 @@ impl Apps {
     }
 
     /// Writes a line of the agent's own into `<project>/<revision>`'s logs.
-    pub(super) fn note(&self, project: &str, revision: &str, process: &str, text: String) {
+    pub(crate) fn note(&self, project: &str, revision: &str, process: &str, text: String) {
         let line = AgentLogLine {
             project: project.to_owned(),
             revision: revision.to_owned(),

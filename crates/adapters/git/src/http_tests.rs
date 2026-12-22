@@ -219,17 +219,14 @@ fn stops_git_when_its_host_never_answers() {
         drop(held);
     });
     let dir = TempDir::new("git-silent");
-    let source = GitSource { limit: std::time::Duration::from_millis(300), ..GitSource::new(base) };
+    let source = GitSource { within: std::time::Duration::from_millis(300), ..GitSource::new(base) };
     let (done, said) = std::sync::mpsc::channel();
     let into = dir.path().join("checkout");
     std::thread::spawn(move || {
         done.send(source.fetch(&RepoRef::parse("acme/shop").unwrap(), "main", None, None, &into)).unwrap();
     });
     let fetched = said.recv_timeout(std::time::Duration::from_secs(20)).expect("git is still waiting");
-    assert!(
-        matches!(&fetched, Err(SourceError::Failed(why)) if why.contains("it was stopped")),
-        "{fetched:?}"
-    );
+    assert!(matches!(&fetched, Err(SourceError::Failed(why)) if why.contains("was stopped")), "{fetched:?}");
 }
 
 #[test]
