@@ -39,26 +39,34 @@ impl MemoryActivity {
         self.1.store(true, Ordering::Relaxed);
     }
 
-    /// Writes `word`, or says why not, having written nothing of it. Text with a NUL is refused, as Postgres does.
+    /// Writes `word`, or says why not, having written nothing of it.
     pub(crate) fn say(&self, word: &Word) -> Result<(), String> {
-        let alert = match &word.mail {
-            Mail::None => None,
-            Mail::From { alert, .. } => Some(alert),
-            Mail::End(end) => end.alert.as_ref(),
+        self.say_all(std::slice::from_ref(word))
+    }
+
+    /// Writes every one of `words`, in their order, or says why not, having written nothing of them. As in Postgres, an
+    /// entry goes without its NULs and an alert with one is refused.
+    pub(crate) fn say_all(&self, words: &[Word]) -> Result<(), String> {
+        let nul = |alert: &Activity| alert.what.contains('\0') || alert.why.contains('\0');
+        let refused = |word: &Word| match &word.mail {
+            Mail::None => false,
+            Mail::From { alert, .. } => nul(alert),
+            Mail::End(end) => end.alert.as_ref().is_some_and(nul),
         };
-        let nul = |said: &Activity| said.what.contains('\0') || said.why.contains('\0');
-        if self.1.swap(false, Ordering::Relaxed) || nul(&word.entry) || alert.is_some_and(nul) {
+        let mut log = lock(&self.0);
+        if !words.is_empty() && self.1.swap(false, Ordering::Relaxed) || words.iter().any(refused) {
             return Err("the word could not be written".to_owned());
         }
-        let mut log = lock(&self.0);
-        if log.refusing.as_ref() == Some(&word.entry.team) {
+        if words.iter().any(|word| log.refusing.as_ref() == Some(&word.entry.team)) {
             return Err("the fake log was told to refuse them".to_owned());
         }
-        log.entries.push(word.entry.clone());
-        match &word.mail {
-            Mail::None => {}
-            Mail::From { alert, due } => log.mail(alert, *due),
-            Mail::End(end) => log.end(end, &word.entry),
+        for Word { entry, mail } in words {
+            log.keep(entry.clone());
+            match mail {
+                Mail::None => {}
+                Mail::From { alert, due } => log.mail(alert, *due),
+                Mail::End(end) => log.end(end, entry),
+            }
         }
         Ok(())
     }

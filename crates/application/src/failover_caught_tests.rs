@@ -91,3 +91,23 @@ fn leaves_a_move_that_switched_off_a_failed_server_to_run_its_course() {
     assert_eq!(world.phase(&id), MovePhase::Switched);
     assert_eq!(world.placed(), ["shop production on srv_b"]);
 }
+
+#[test]
+fn a_move_onto_a_failed_server_is_cancelled_with_its_entry_or_waits_for_the_next_pass() {
+    let onto_failed = || {
+        let (world, id) = moved_onto_srv_b(&[]);
+        world.later(31, &[("srv_a", Some("203.0.113.1")), ("srv_c", Some("192.0.2.3"))]);
+        (world, id)
+    };
+    let (untold, id) = onto_failed();
+    let before = untold.told();
+    untold.activity.refuse_for(&untold.team);
+    assert!(untold.pass()[0].unfinished.is_some());
+    assert_eq!((untold.phase(&id), untold.told()), (MovePhase::Booked, before.clone()), "as it was");
+
+    let (world, id) = onto_failed();
+    assert_eq!(world.pass()[0].unfinished, None);
+    assert_eq!(world.phase(&id), MovePhase::Cancelled);
+    let stopped = format!("weft: stopped moving shop's production from srv_a to srv_b (srv_b failed: {WHY})");
+    assert_eq!(world.told().split_off(before.len()), [stopped]);
+}

@@ -2,7 +2,7 @@
 //! front of every API write: the first request with a key runs and its answer is kept; the same request again
 //! gets that answer back, marked as replayed, without running or being counted again; a request while the
 //! first is in flight, or was cut off or failed after it began its write, or another request under the same key, is
-//! refused. Keys are the caller's own.
+//! refused. A request that was refused, or failed before its write, leaves its key free. Keys are the caller's own.
 
 use axum::body::{Body, to_bytes};
 use axum::extract::{MatchedPath, Request, State};
@@ -11,7 +11,7 @@ use axum::http::uri::PathAndQuery;
 use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use weft_application::Begun;
+use weft_application::{Begun, Wrote};
 use weft_contracts::{ErrorCode, IDEMPOTENCY_KEY_HEADER, REPLAYED_HEADER, operation_at};
 use weft_domain::{Caller, IdempotencyScope};
 
@@ -86,15 +86,15 @@ pub(crate) async fn once_per_key<S: Stores>(
     }
 }
 
-/// Runs the request, and says whether it got as far as a write that must not be done twice (`crate::writing`).
-async fn run(request: Request, next: Next) -> (Response, bool) {
+/// Runs the request, and says how far it got with a write that must not be done twice (`crate::writing`).
+async fn run(request: Request, next: Next) -> (Response, Wrote) {
     let path = request.extensions().get::<MatchedPath>().map(|path| path.as_str().to_owned());
     let operation = path.and_then(|path| operation_at(request.method().as_str(), &path));
     let (response, wrote) = watched(next.run(request)).await;
     let once = operation.filter(|op| ONCE.contains(&op.id));
     let did = response.status().is_success() && response.extensions().get::<DryRun>().is_none();
     debug_assert!(
-        wrote || !did || once.is_none(),
+        wrote == Wrote::Done || !did || once.is_none(),
         "{} did what must not be done twice outside `writing`",
         once.map_or("", |op| op.id)
     );

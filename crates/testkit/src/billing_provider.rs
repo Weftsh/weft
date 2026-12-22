@@ -17,6 +17,9 @@ pub trait StripeHost: BillingProvider {
     fn expire(&self, session: &str);
     /// The operator deletes a customer in Stripe's dashboard, which ends its subscriptions.
     fn delete_customer(&self, customer: &str);
+    /// A day goes by, after which Stripe takes an `Idempotency-Key` it was sent before as a new one. A fake that forgets
+    /// none, and an account nobody waits a day on, do nothing.
+    fn a_day_later(&self) {}
 }
 
 fn team() -> TeamId {
@@ -185,6 +188,19 @@ pub async fn credits_a_customers_balance_idempotently(host: &impl StripeHost) {
     );
 }
 
+/// Whoever credits may have failed to write it down, and ask again with the next invoice, a month later.
+pub async fn credits_once_for_a_key_however_long_ago_it_was_first_asked(host: &impl StripeHost) {
+    let customer = host.make_customer(&team(), None).await.unwrap();
+    let first = host.credit_balance(&customer, 500, "ref_reward_1", "Weft referral").await.unwrap();
+    let other = host.credit_balance(&customer, 500, "ref_reward_2", "Weft referral").await.unwrap();
+    assert_ne!(first, other, "another referral's");
+    host.a_day_later();
+    let again = host.credit_balance(&customer, 500, "ref_reward_1", "Weft referral").await.unwrap();
+    assert_eq!(first, again);
+    let less = host.credit_balance(&customer, 100, "ref_reward_1", "Weft referral").await;
+    assert!(matches!(less, Err(BillingError::Refused(_))), "still for one amount alone: {less:?}");
+}
+
 #[macro_export]
 macro_rules! billing_provider_contract {
     (async $make:expr, $run:path) => {
@@ -198,7 +214,8 @@ macro_rules! billing_provider_contract {
                 an_expired_session_has_no_link,
                 refuses_a_code_nobody_made_before_and_as_a_session_is, ends_a_session_so_that_nobody_can_pay_at_it,
                 ends_no_session_that_was_paid_first, makes_a_team_one_customer_however_often_it_is_asked, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer,
-                credits_a_customers_balance_idempotently, says_apart_that_a_customer_is_gone);
+                credits_a_customers_balance_idempotently,
+                credits_once_for_a_key_however_long_ago_it_was_first_asked, says_apart_that_a_customer_is_gone);
         }
     };
     ($make:expr) => {
@@ -212,7 +229,8 @@ macro_rules! billing_provider_contract {
                 an_expired_session_has_no_link,
                 refuses_a_code_nobody_made_before_and_as_a_session_is, ends_a_session_so_that_nobody_can_pay_at_it,
                 ends_no_session_that_was_paid_first, makes_a_team_one_customer_however_often_it_is_asked, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer,
-                credits_a_customers_balance_idempotently, says_apart_that_a_customer_is_gone);
+                credits_a_customers_balance_idempotently,
+                credits_once_for_a_key_however_long_ago_it_was_first_asked, says_apart_that_a_customer_is_gone);
         }
     };
 }

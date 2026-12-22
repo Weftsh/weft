@@ -65,3 +65,18 @@ What another server runs is no longer in that key's reach (decision 0227); readi
 the bucket holds still is, which would end only with servers that are handed a signed URL for one object at a time. The
 other things a server was handed, and what ends each, are listed beside a test that reads the agent's answers for them
 (`LEFT_WITH_A_SERVER`, crates/contracts/src/left_with_a_server_tests.rs), and in the self-hosting guide under "A secret has leaked".
+
+## Changed 22 December 2026: a removal that is refused changes nothing
+
+A removal drained the server, tried to retire it and, where an app kept it, stood it active again. Draining ends the
+server's spreads (decision 0178) and standing it active brings none back, so removing a server that only served a
+production beside its home was refused, and the production lost that copy all the same, with nothing in the activity log.
+A control plane that stopped between the two left the server draining, which nobody had asked for.
+
+- **Draining and retiring are one step of the store's** (`ServerStore::drain_and_retire`), under the pool's lock: both, or
+  neither, and then the server stands as it stood and its spreads serve as they did. `weft servers destroy` takes the
+  same step. `weft_testkit::spread_store_contract!` holds every store to it. A spread that only starts keeps no server: it
+  serves nobody yet, and ends with it.
+- **The refusal counts all that keeps the server**: apps placed there, spread there, on their way there and still
+  forwarded for there. It counted neither spreads nor apps on their way, and said "still runs 0 app(s)".
+- A server that drains already is told to be tried again once its apps have left, not to be drained.

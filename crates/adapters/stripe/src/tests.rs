@@ -25,8 +25,7 @@ pub(super) struct Account {
     pub(super) sessions: BTreeMap<String, Value>,
     pub(super) subscriptions: BTreeMap<String, Value>,
     customers: Vec<String>,
-    /// Idempotency key → what was first sent under it, and the balance transaction's id.
-    balance_credits: BTreeMap<String, (String, String)>,
+    credits: customers::Credits,
     /// The customer made under each Idempotency-Key.
     customers_made: BTreeMap<String, String>,
     pub(super) promo_codes: Vec<Value>,
@@ -358,6 +357,10 @@ impl StripeHost for Hosted {
         }
     }
 
+    fn a_day_later(&self) {
+        held(&self.account).credits.forget_keys();
+    }
+
     fn expire(&self, session: &str) {
         if let Some(open) = held(&self.account).sessions.get_mut(session) {
             open["status"] = json!("expired");
@@ -376,7 +379,7 @@ pub(super) async fn serve(account: Shared) -> String {
         .route("/v1/subscriptions/{id}", get(read_subscription).post(update_subscription).delete(cancel))
         .route("/v1/billing_portal/sessions", post(portal))
         .route("/v1/customers", post(customers::create))
-        .route("/v1/customers/{id}/balance_transactions", post(customers::credit))
+        .route("/v1/customers/{id}/balance_transactions", post(customers::credit).get(customers::credits))
         .with_state(account);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());

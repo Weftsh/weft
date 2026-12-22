@@ -170,16 +170,9 @@ where
         let Some(pending) = settled.filter(|referral| referral.standing == ReferralStanding::Pending) else {
             return Ok(None);
         };
-        let customer = self.customer(&referrer_team, None).await?;
-        let tx = match self.credit(&customer, &pending).await {
-            Err(BillingError::NoCustomer(_)) => {
-                let next = self.customer(&referrer_team, Some(&customer)).await?;
-                self.credit(&next, &pending).await?
-            }
-            tx => tx?,
-        };
+        let Some(tx) = self.given(&referrer_team, &pending).await? else { return Ok(None) };
         let Some(credited) = self.referrals.mark_credited(&pending.id, &tx, self.clock.now()).await? else {
-            // Another delivery already credited; Stripe's idempotency key made the credit a no-op.
+            // Another delivery already credited: it was the one credit there is under the key.
             return Ok(None);
         };
         Ok(Some(Awarded {
@@ -199,6 +192,23 @@ where
         }
         let Some(customer) = &invoice.customer else { return Ok(None) };
         Ok(self.billing.billing_for_customer(customer).await?.map(|billing| billing.team))
+    }
+
+    /// The credit for `referral` on `team`'s balance: given now, or by an earlier try whose record of it was lost. Which
+    /// customer it is asked for is kept first (`specs/tla/ReferralCredit.tla`): the team may be billed as another by the
+    /// next try, which would not find it there. `None` once another delivery has marked it credited.
+    async fn given(&self, team: &TeamId, referral: &Referral) -> Result<Option<String>, ReferralError> {
+        let mut gone = None;
+        loop {
+            let billed = self.customer(team, gone.as_deref()).await?;
+            let kept = self.referrals.credit_to(&referral.id, &billed, gone.as_deref()).await?;
+            let Some(customer) = kept else { return Ok(None) };
+            match self.credit(&customer, referral).await {
+                // Stripe has it no more: another is made, once.
+                Err(BillingError::NoCustomer(_)) if gone.is_none() => gone = Some(customer),
+                tx => return Ok(Some(tx?)),
+            }
+        }
     }
 
     /// Credits `customer` for `referral`, once however often it is asked: the key is the referral's and the customer's,

@@ -147,7 +147,8 @@ async fn serves_a_listener_and_says_who_called() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let serving = tokio::spawn(serve(listener, app(), async move { drop(stopped.await) }));
+    let serving =
+        tokio::spawn(serve(listener, app(), Callers::behind(Vec::new()), async move { drop(stopped.await) }));
     let mut caller = TcpStream::connect(address).await.unwrap();
     caller.write_all(b"GET /peer HTTP/1.1\r\nHost: weft.test\r\nConnection: close\r\n\r\n").await.unwrap();
     let mut answer = String::new();

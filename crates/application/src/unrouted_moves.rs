@@ -10,10 +10,11 @@
 use weft_domain::{EnvTarget, Move, MoveEvent, Revision, RevisionStatus, START_DEADLINE, routed_as};
 use weft_ports::{
     AbuseStore, AbuseStoreError, ActivityStore, Clock, DeploymentStore, DeploymentStoreError, DomainStore,
-    Ids, MoveStore, ProjectStore, ServerStore, SpreadStore,
+    Ids, PoolStep, ProjectStore, TellsOfThePool,
 };
 
 use crate::moving::{MoveError, Moving};
+use crate::moving_steps::saying;
 
 /// What says whether anything of an app is routed, and whether its builds are kept anywhere but where they were made.
 #[derive(Debug)]
@@ -38,7 +39,7 @@ impl From<AbuseStoreError> for MoveError {
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
-    S: ServerStore + MoveStore + SpreadStore + ?Sized,
+    S: TellsOfThePool<A> + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,
@@ -80,8 +81,9 @@ where
     /// the move ended, it goes on from there at the next turn.
     async fn carry(&self, moving: &Move, down: bool) -> Result<bool, MoveError> {
         let mut phase = moving.phase;
-        for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start, MoveEvent::End] {
+        for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start] {
             let Some(next) = phase.after(event) else { continue };
+            // ast-grep-ignore: pool-changed-untold (on the way, as an agent's reports are: its end, below, is told)
             if !self.servers.advance(&moving.id, event, self.clock.now(), None).await? {
                 return Ok(phase != moving.phase);
             }
@@ -90,21 +92,19 @@ where
         let app = self.app(&moving.project, moving.environment).await?;
         let why = if down { "it is taken down" } else { "it has no deployment that worked" };
         let what = format!("moved {app} from {} to {}", moving.from, moving.to);
-        self.log(moving.cause.as_str(), what, format!("nothing of it runs: {why}")).await?;
-        Ok(true)
+        let end = PoolStep::Advance { id: &moving.id, event: MoveEvent::End, now: self.clock.now() };
+        let says = saying(what, format!("nothing of it runs: {why}"));
+        Ok(self.take(end, moving.cause.as_str(), says).await?.is_some() || phase != moving.phase)
     }
 
     /// Goes on with a move whose target has had `START_DEADLINE` to run the app and has not said it does.
     pub(crate) async fn start_unreported(&self, moving: &Move) -> Result<bool, MoveError> {
-        if !self.servers.advance(&moving.id, MoveEvent::Start, self.clock.now(), None).await? {
-            return Ok(false);
-        }
         let app = self.app(&moving.project, moving.environment).await?;
         let what = format!("{app} moved to {}, where it has not started", moving.to);
         let minutes = START_DEADLINE.as_secs() / 60;
         let why = format!("{minutes} minutes since it left {}; its logs say why", moving.from);
-        self.log(moving.cause.as_str(), what, why).await?;
-        Ok(true)
+        let start = PoolStep::Advance { id: &moving.id, event: MoveEvent::Start, now: self.clock.now() };
+        Ok(self.take(start, moving.cause.as_str(), saying(what, why)).await?.is_some())
     }
 }
 

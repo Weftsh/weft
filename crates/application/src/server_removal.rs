@@ -1,6 +1,6 @@
 //! Removing a server Weft did not make in a cloud (decision 0063): one connected over SSH and installed over SSH or
 //! by its script. Refused while an app is placed on it, as destroying one Weft made is; otherwise drained and
-//! retired through the autoscaler's compare-and-sets (`retire_empty`), or buried when its agent never called in, so
+//! retired in one step of the store's (`retire_empty`), or buried when its agent never called in, so
 //! its key reaches nothing from then on. Then Weft takes itself off the server over SSH, with the key it made for
 //! it, takes that key's line out of `authorized_keys` (decision 0070's one-key edit), and forgets the key whatever
 //! the server answered: once a server is removed, Weft holds no way into it and leaves nothing of its own there.
@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use weft_domain::{ServerConnection, ServerId, ServerRecord, Standing, TeamId, Timestamp};
 use weft_ports::{
-    Credential, KeyEdit, MoveStore, Remote, RemoteShell, Sealer, ServerStore, ServerStoreError,
+    Credential, KeyEdit, MoveStore, Remote, RemoteShell, Sealer, ServerStore, ServerStoreError, SpreadStore,
 };
 
 use crate::connect::ssh_key_context;
@@ -34,11 +34,8 @@ pub enum RemoveError {
         "Weft made {server} in {cloud}: `weft servers destroy {server}` removes it and deletes the machine"
     )]
     MadeInCloud { server: String, cloud: String },
-    #[error(
-        "{server} still runs {apps} app(s): drain it first with `weft servers drain {server}`, which moves them to \
-         the team's other servers"
-    )]
-    RunsApps { server: String, apps: usize },
+    #[error(transparent)]
+    RunsApps(StillRuns),
     #[error(transparent)]
     Servers(#[from] ServerStoreError),
 }
@@ -57,10 +54,29 @@ pub enum TakenOff {
     NeverInstalled,
 }
 
+/// What keeps a server: how many apps run there, arrive there or are still forwarded for there, and whether it drains
+/// already.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{server} still runs {apps} app(s){}", what_then(.server, *.draining))]
+pub struct StillRuns {
+    pub server: ServerId,
+    pub apps: usize,
+    pub draining: bool,
+}
+
+fn what_then(server: &ServerId, draining: bool) -> String {
+    match draining {
+        true => ", which are leaving it: try again once they have".to_owned(),
+        false => format!(
+            ": drain it first with `weft servers drain {server}`, which moves them to the team's other servers"
+        ),
+    }
+}
+
 /// Why `retire_empty` kept a server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Kept {
-    RunsApps(usize),
+    RunsApps(StillRuns),
     Store(ServerStoreError),
 }
 
@@ -70,31 +86,30 @@ impl From<ServerStoreError> for Kept {
     }
 }
 
-/// Drains `record`'s server, then retires it, through the autoscaler's compare-and-sets
-/// (`specs/tla/Autoscaler.tla`): while an app is placed on it, or one that moved off it is not done moving (it still
-/// forwards to it, decision 0071), it is put back as it stood and kept, so no app is ever left on a server that is
-/// gone. A server already retired stays so.
-pub(crate) async fn retire_empty<S: ServerStore + MoveStore>(
+/// Drains `record`'s server and retires it in one step (`ServerStore::drain_and_retire`, the compare-and-sets of
+/// `specs/tla/Autoscaler.tla`), unless an app runs there: placed there, spread to it, on its way there, or moved off it
+/// and still forwarded for (decision 0071). Then the server is kept as it stood, serving what it served, so no app is
+/// ever left on a server that is gone. A server already retired stays so.
+pub(crate) async fn retire_empty<S: ServerStore + MoveStore + SpreadStore>(
     store: &S,
     record: &ServerRecord,
 ) -> Result<(), Kept> {
-    if record.standing == Standing::Retired {
-        return Ok(());
-    }
     let id = &record.id;
-    let drained = record.standing == Standing::Draining
-        || store.stand(id, Standing::Active, Standing::Draining, false).await?;
-    if drained && store.retire(id).await? {
+    if record.standing == Standing::Retired || store.drain_and_retire(id).await? {
         return Ok(());
     }
-    if record.standing == Standing::Active {
-        store.stand(id, Standing::Draining, Standing::Active, false).await?;
-    }
+    let spreads = store.spreads().await?;
+    let spread = spreads.iter().filter(|s| s.server == *id && s.phase.runs()).count();
     let placed = store.placements().await?.iter().filter(|p| p.server == *id).count();
-    // Moved off it but still forwarded to: placed elsewhere since the switch.
     let moving = store.moving().await?;
-    let forwarding = moving.iter().filter(|m| m.from == *id && !m.phase.holds_room() && m.phase.in_flight());
-    Err(Kept::RunsApps(placed + forwarding.count()))
+    let arriving = moving.iter().filter(|m| m.to == *id && m.phase.holds_room()).count();
+    let forwarded = moving.iter().filter(|m| m.from == *id && !m.phase.holds_room() && m.phase.in_flight());
+    let apps = placed + spread + arriving + forwarded.count();
+    Err(Kept::RunsApps(StillRuns {
+        server: id.clone(),
+        apps,
+        draining: record.standing == Standing::Draining,
+    }))
 }
 
 #[derive(Debug)]
@@ -104,7 +119,9 @@ pub struct Removal<'a, S, X: ?Sized, R: ?Sized> {
     pub shell: &'a R,
 }
 
-impl<S: ServerStore + MoveStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Removal<'_, S, X, R> {
+impl<S: ServerStore + MoveStore + SpreadStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized>
+    Removal<'_, S, X, R>
+{
     /// Removes `id`, one of `team`'s servers not made in a cloud (the caller asks the cloud accounts first), and
     /// says how it left the server.
     pub async fn remove(&self, team: &TeamId, id: &str, now: Timestamp) -> Result<TakenOff, RemoveError> {
@@ -127,7 +144,7 @@ impl<S: ServerStore + MoveStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Re
         }
         if let Some(record) = &record {
             retire_empty(self.store, record).await.map_err(|kept| match kept {
-                Kept::RunsApps(apps) => RemoveError::RunsApps { server: id.to_owned(), apps },
+                Kept::RunsApps(still) => RemoveError::RunsApps(still),
                 Kept::Store(error) => RemoveError::Servers(error),
             })?;
         }

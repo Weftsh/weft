@@ -1,6 +1,7 @@
 //! Writes sent with an idempotency key happen once (decision 0031, `specs/tla/Idempotency.tla`): the first
 //! request with a key runs and its answer is kept, sealed, for a day; a retry with the same request gets that
-//! answer back; one still in flight, or with another request under the same key, is refused. What a request asked is
+//! answer back; one still in flight, or with another request under the same key, is refused. One that was refused and
+//! changed nothing leaves the key free, so what stood in its way can be put right. What a request asked is
 //! kept as a fingerprint only the control plane can make: a request may hold a secret short enough to guess, and a
 //! plain digest of it in a stolen copy of the store would say when a guess is right.
 
@@ -28,6 +29,16 @@ pub enum Begun {
     Busy,
     /// The key was used for another request.
     Mismatch,
+}
+
+/// How far a request got with the write that must not be done twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Wrote {
+    /// It never began one.
+    Nothing,
+    /// It began one, which has not said that it is done: refused, or failed, perhaps after it changed something.
+    Begun,
+    Done,
 }
 
 #[derive(Debug)]
@@ -84,25 +95,27 @@ where
         })
     }
 
-    /// Records what the request that has `key` answered. An answer of the control plane's own failure (5xx) from one
-    /// that had not begun its write (`wrote`) gives the key back instead, so a retry runs. One that had may have
-    /// changed something, whatever it said of itself: its key stays in flight, as a request's does that was cut off,
-    /// and a retry is told to look first.
+    /// Records what the request that has `key` answered, for a retry to be given, or gives the key back, for a retry to
+    /// run. A refusal (4xx) changed nothing, unless its write was `Done`: it is given back, since what it was refused
+    /// for (no card, a name with a typo) may be put right in a minute, where a kept refusal would last the day. So is
+    /// one the control plane failed (5xx) before its write. One that failed once it had begun may have changed
+    /// something, whatever it said of itself: its key stays in flight, as a request's does that was cut off, and a
+    /// retry is told to look first.
     pub async fn finish(
         &self,
         scope: &IdempotencyScope,
         key: &str,
         status: u16,
         body: &str,
-        wrote: bool,
+        wrote: Wrote,
     ) -> Result<(), IdempotencyError> {
         let scope = scope.as_str();
-        if status >= 500 {
-            if !wrote {
+        match (status, wrote) {
+            (500.., Wrote::Begun | Wrote::Done) => {}
+            (500.., Wrote::Nothing) | (400..500, Wrote::Nothing | Wrote::Begun) => {
                 self.store.give_back(scope, key).await?;
             }
-        } else {
-            self.store.answer(scope, key, status, self.sealer.seal(body, &context(scope, key))).await?;
+            _ => self.store.answer(scope, key, status, self.sealer.seal(body, &context(scope, key))).await?,
         }
         Ok(())
     }

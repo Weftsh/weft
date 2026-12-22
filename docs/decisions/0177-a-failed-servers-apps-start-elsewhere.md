@@ -169,3 +169,10 @@ everyone else's failover, on a platform that promises seconds.
 - An error in one server's failover is kept and said in the log, and the pass goes on to the next server. What had
   already moved is announced whatever came after.
 - `offline.rs`, which tells a team its server is offline (decision 0074), goes on past one team's error the same way.
+
+## Changed 22 December 2026: an app starts elsewhere with its entry
+
+What a failover does (a move stopped, a server's spreads dropped, an app started on another server) and the entry for it
+are one step of the store's, both or neither (decision 0071, changed the same day). An app whose entry cannot be written
+is started by the next pass, ten seconds later. Before, it was started, the rest of that server's failover was left to the
+next pass, and nothing said where the app had gone.

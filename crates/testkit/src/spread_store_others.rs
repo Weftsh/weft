@@ -99,6 +99,50 @@ pub async fn retires_no_server_a_spread_runs_on(store: &(impl ServerStore + Move
     assert!(store.retire(&server("srv_2")).await.unwrap(), "nothing runs there any more");
 }
 
+async fn standing(store: &impl ServerStore, id: &str) -> Standing {
+    let all = store.list(&ours()).await.unwrap();
+    all.iter().find(|s| s.id == server(id)).unwrap().standing
+}
+
+/// Asks for `id` drained and retired in one step where something keeps it: it and every spread are as they were.
+async fn kept(store: &(impl ServerStore + SpreadStore), id: &str, why: &str) {
+    let before = (standing(store, id).await, store.spreads().await.unwrap());
+    assert!(!store.drain_and_retire(&server(id)).await.unwrap(), "{id}: {why}");
+    assert_eq!((standing(store, id).await, store.spreads().await.unwrap()), before, "{id}: {why}");
+}
+
+pub async fn a_removal_refused_leaves_the_server_and_its_spreads_as_they_stood(
+    store: &(impl ServerStore + MoveStore + SpreadStore),
+) {
+    pool(store).await;
+    kept(store, "srv_1", "shop is placed there").await;
+    assert!(spread(store, "shop", "srv_2", 5).await);
+    assert!(step(store, "shop", "srv_2", SpreadEvent::Serve).await);
+    assert!(spread(store, "blog", "srv_2", 6).await);
+    kept(store, "srv_2", "shop is served there, and blog starts").await;
+    assert!(drain(store, Standing::Active, Standing::Draining).await);
+    kept(store, "srv_2", "shop still leaves it").await;
+    calls(store, "srv_4", &ours(), 100, Some(4096)).await;
+    let onto_srv_4 = crate::move_store::booking("mov_1", "shop", "srv_1", "srv_4", 9);
+    assert!(store.book(onto_srv_4).await.unwrap());
+    kept(store, "srv_4", "shop is on its way there").await;
+}
+
+pub async fn a_removal_drains_and_retires_a_server_nothing_is_served_from(
+    store: &(impl ServerStore + MoveStore + SpreadStore),
+) {
+    pool(store).await;
+    assert!(spread(store, "shop", "srv_2", 5).await);
+    assert!(store.drain_and_retire(&server("srv_2")).await.unwrap(), "shop only starts there");
+    assert!(store.spreads().await.unwrap().is_empty(), "its spread ended with the server");
+    calls(store, "srv_4", &ours(), 100, Some(4096)).await;
+    assert!(store.stand(&server("srv_4"), Standing::Active, Standing::Draining, false).await.unwrap());
+    assert!(store.drain_and_retire(&server("srv_4")).await.unwrap(), "one that drains already");
+    let stand = (standing(store, "srv_2").await, standing(store, "srv_4").await);
+    assert_eq!(stand, (Standing::Retired, Standing::Retired));
+    kept(store, "srv_4", "retired already").await;
+}
+
 pub async fn books_no_move_of_an_app_onto_a_server_it_spreads_to(
     store: &(impl ServerStore + MoveStore + SpreadStore),
 ) {

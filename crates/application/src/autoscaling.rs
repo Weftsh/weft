@@ -9,23 +9,24 @@
 
 use weft_domain::autoscale::decide;
 use weft_domain::{
-    Activity, CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Job, MoveCause,
-    NeedsPlan, Placement, Pool, Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, ServerId,
-    ServerRecord, Standing, TeamId, Timestamp, explain,
+    Activity, CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, Job, MoveCause, NeedsPlan,
+    Placement, Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, ServerId, ServerRecord,
+    TeamId, Timestamp, explain,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
     DeploymentStoreError, DomainStore, DomainStoreError, EdgeStore, Ids, JobQueue, JobQueueError, Machine,
-    MetricStore, MetricStoreError, MoveStore, ProjectStore, ProjectStoreError, Sealer, ServerStore,
-    ServerStoreError, SpreadStore,
+    MetricStore, MetricStoreError, ProjectStore, ProjectStoreError, Sealer, ServerStoreError, TellsOfThePool,
 };
 
+use crate::autoscale_steps::in_the_pool;
 use crate::clouds::{CloudError, Clouds};
 use crate::edge::guarded;
 use crate::moving::{MoveError, Moving};
 use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
 use crate::server_install::Release;
+use crate::server_removal::StillRuns;
 use crate::server_upkeep::{LookedAfter, destroyed};
 
 /// Who the autoscaler is in the activity log.
@@ -51,11 +52,8 @@ pub enum AutoscaleError {
     Metrics(#[from] MetricStoreError),
     #[error(transparent)]
     Deployments(#[from] DeploymentStoreError),
-    #[error(
-        "{server} still runs {apps} app(s): drain it first with `weft servers drain {server}`, which moves them to \
-         the team's other servers"
-    )]
-    RunsApps { server: String, apps: usize },
+    #[error(transparent)]
+    RunsApps(StillRuns),
 }
 
 #[derive(Debug)]
@@ -90,7 +88,7 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + MoveStore + SpreadStore + EdgeStore,
+    Sv: TellsOfThePool<A> + EdgeStore,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore + AlertStore,
@@ -171,8 +169,11 @@ where
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = decide(&self.policy, &pool, last_action, now);
         let why = explain(&decision, &self.policy, &pool);
+        if account.scaling == ScalingMode::On && in_the_pool(&decision, &pool) {
+            return self.step(&decision, &pool, why).await;
+        }
         let what = match account.scaling {
-            ScalingMode::On => self.act(&decision, account, &pool, made, provider, release).await?,
+            ScalingMode::On => self.act(&decision, account, made, provider, release).await?,
             _ => Some((would(&decision, account.kind.as_str()), false)),
         };
         let Some((what, done)) =
@@ -191,13 +192,12 @@ where
         self.write(recent, (what, why, done), alert).await
     }
 
-    /// Does what `decision` says, through the store's compare-and-sets: what it did, in the activity log's
-    /// words, or `None` when another control plane (or a person) got there first.
+    /// Does what `decision`, one not `in_the_pool`, says, through the store's compare-and-sets: what it did, in the
+    /// activity log's words, or `None` when another control plane (or a person) got there first.
     async fn act<P: ComputeProvider>(
         &self,
         decision: &Scaling,
         account: &CloudAccount,
-        pool: &Pool,
         made: &[CloudServer],
         provider: &P,
         release: &Release<'_>,
@@ -205,8 +205,11 @@ where
         let kind = account.kind.as_str();
         Ok(match decision {
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
-            Scaling::Hold(_) => None,
-            Scaling::Spread { .. } | Scaling::EndSpread { .. } => self.spread_act(decision, pool).await?,
+            Scaling::Hold(_)
+            | Scaling::Undrain(_)
+            | Scaling::Relieve { .. }
+            | Scaling::Spread { .. }
+            | Scaling::EndSpread { .. } => None,
             Scaling::ScaleOut => match self.scale_out(account.kind, provider, release).await {
                 Ok((server, _)) => {
                     let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);
@@ -219,22 +222,7 @@ where
                 }
                 Err(error) => Some((format!("could not add a server in {kind}: {error}"), false)),
             },
-            Scaling::Drain(id) if pool.servers.iter().any(|s| &s.id == id && s.apps > 0) => {
-                self.drain_with_apps(id).await?
-            }
-            Scaling::Drain(id) => self
-                .servers
-                .stand(id, Standing::Active, Standing::Draining, true)
-                .await?
-                .then(|| (format!("draining {id}, which runs no apps, to remove it"), true)),
-            Scaling::Undrain(id) => self
-                .servers
-                .stand(id, Standing::Draining, Standing::Active, false)
-                .await?
-                .then(|| (format!("kept {id}, which was being removed"), true)),
-            Scaling::Relieve { from, to, project, environment } => {
-                self.relieve(from, to, project, *environment).await?
-            }
+            Scaling::Drain(id) => self.drain_with_apps(id).await?,
             Scaling::Destroy(id) => {
                 let Some(server) = made.iter().find(|m| &m.id == id) else { return Ok(None) };
                 if !self.servers.retire(id).await? {
@@ -275,23 +263,6 @@ where
             ) => Ok(Some((format!("kept {id}: {kept}"), false))),
             Err(other) => Err(other.into()),
         }
-    }
-
-    /// Moves an app off busy `from` to quiet `to` (decision 0093): what it did, or `None` when the store refused the
-    /// booking because the pool changed since it was read.
-    async fn relieve(
-        &self,
-        from: &ServerId,
-        to: &ServerId,
-        project: &ProjectId,
-        environment: EnvTarget,
-    ) -> Result<Option<(String, bool)>, AutoscaleError> {
-        let moving = self.moving();
-        if moving.relieve(from, to, project, environment).await?.is_none() {
-            return Ok(None);
-        }
-        let app = moving.app(project, environment).await?;
-        Ok(Some((format!("moving {app} from {from} to {to}"), true)))
     }
 
     /// The jobs waiting for a server that are the team's: another team's apps are never placed on its servers,

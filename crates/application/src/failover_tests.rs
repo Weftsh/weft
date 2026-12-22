@@ -7,9 +7,10 @@ use weft_adapter_fakes::{
     ManualClock, MemoryActivity, MemoryDomains, MemoryProjects, MemoryRollouts, MemoryServers, SequentialIds,
 };
 use weft_domain::{
-    AccessPolicy, AgentReport, CustomDomain, EnvTarget, Firewall, FreezePolicy, MovePhase, ProjectId,
-    ProjectSlug, RepoRef, Standing,
+    AccessPolicy, AgentReport, CustomDomain, EnvTarget, Firewall, FreezePolicy, MoveEvent, MovePhase,
+    ProjectId, ProjectSlug, RepoRef, Standing,
 };
+use weft_ports::{MoveStore, ServerStore, SpreadStore};
 use weft_testkit::block_on;
 
 use super::*;

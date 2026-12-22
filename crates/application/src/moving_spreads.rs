@@ -40,6 +40,7 @@ where
             |id: &ProjectId| ids.contains(id) && !down.iter().any(|takedown| &takedown.project == id);
         let mut ended = false;
         for spread in spreads.iter().filter(|s| !may_spread(&s.project)) {
+            // ast-grep-ignore: pool-changed-untold (it runs nothing: what made it private or took it down is told)
             ended |= self.servers.advance_spread(&spread.project, &spread.server, SpreadEvent::End).await?;
         }
         Ok(ended)

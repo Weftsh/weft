@@ -1,6 +1,7 @@
 //! A person removing a server Weft made, whatever phase it is in (`specs/tla/ServerLifecycle.tla`, `RemoveByHand`).
 
 use super::*;
+use crate::server_removal::StillRuns;
 
 /// Asks for a server in `kind`'s account whose answer the provider loses after it has made it.
 fn lost_answer(world: &World, kind: CloudKind) -> CloudServer {
@@ -61,7 +62,10 @@ fn removes_by_hand_only_a_server_on_which_no_app_is_placed() {
     };
     block_on(world.servers.place(placement)).unwrap();
     let refused = block_on(world.autoscaling().remove(&world.cloud, &busy));
-    assert_eq!(refused, Err(AutoscaleError::RunsApps { server: busy.id.to_string(), apps: 1 }));
+    assert_eq!(
+        refused,
+        Err(AutoscaleError::RunsApps(StillRuns { server: busy.id.clone(), apps: 1, draining: false }))
+    );
     assert_eq!(world.standing(&busy.id), Standing::Active, "it goes back to work");
     let idle = world.made_and_called_in(2048);
     block_on(world.autoscaling().remove(&world.cloud, &idle)).unwrap();
@@ -141,7 +145,10 @@ fn never_forgets_a_quiet_server_in_no_list_while_an_app_is_placed_on_it() {
         block_on(world.servers.place(placement)).unwrap();
         goes_quiet(&world);
         let refused = remove(&world, &row);
-        assert_eq!(refused, Err(AutoscaleError::RunsApps { server: row.id.to_string(), apps: 1 }));
+        assert_eq!(
+            refused,
+            Err(AutoscaleError::RunsApps(StillRuns { server: row.id.clone(), apps: 1, draining: false }))
+        );
         world.tick();
         assert_eq!(kept(&world), std::slice::from_ref(&row), "by a person or a look ({mode:?})");
         assert_eq!(world.standing(&row.id), Standing::Active, "it takes its app back if it calls in again");

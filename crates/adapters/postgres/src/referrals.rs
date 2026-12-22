@@ -181,6 +181,25 @@ impl ReferralStore for PgStores {
         self.referral_by_id(id).await
     }
 
+    async fn credit_to(
+        &self,
+        id: &str,
+        customer: &str,
+        gone: Option<&str>,
+    ) -> Result<Option<String>, ReferralStoreError> {
+        sqlx::query_scalar(
+            "UPDATE referrals SET award_customer = \
+             CASE WHEN award_customer IS NULL OR award_customer = $3 THEN $2 ELSE award_customer END \
+             WHERE id = $1 AND standing = 'pending' RETURNING award_customer",
+        )
+        .bind(id)
+        .bind(customer)
+        .bind(gone)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+
     async fn mark_credited(
         &self,
         id: &str,

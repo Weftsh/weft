@@ -132,7 +132,9 @@ pub trait BillingProvider: Send + Sync {
         gone: Option<&str>,
     ) -> impl Future<Output = Result<String, BillingError>> + Send;
 
-    /// Credits `customer`'s balance by `cents` (negative amount at Stripe) with `idempotency_key` (decision 0197).
+    /// Credits `customer`'s balance by `cents` (a negative amount at Stripe), once for `idempotency_key` however long
+    /// ago it was first asked for (decision 0198): the id of the transaction that did. The same key for another amount is
+    /// refused.
     fn credit_balance(
         &self,
         customer: &str,

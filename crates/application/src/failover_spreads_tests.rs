@@ -125,3 +125,34 @@ fn a_private_production_is_not_said_to_have_been_served_by_a_spread_left_over() 
         format!("weft: started shop's production again on srv_b: srv_a stopped answering ({TIMED_OUT})");
     assert_eq!(world.told()[0], started, "nothing of it ran on srv_b");
 }
+
+/// Each step of a failover is written with the entries that tell of it, or left to the next pass.
+#[test]
+fn what_the_team_cannot_be_told_of_waits_for_the_pass_that_can_tell_it() {
+    let homes = || {
+        let world = three_servers();
+        world.later(31, &[("srv_b", Some("198.51.100.2")), ("srv_c", Some("198.51.100.3"))]);
+        world
+    };
+    let spreads = || {
+        let world = three_servers();
+        world.spreads_to("srv_b", true);
+        world.later(31, &[("srv_a", Some("203.0.113.1")), ("srv_c", Some("198.51.100.3"))]);
+        world
+    };
+    for failed in [homes as fn() -> World, spreads] {
+        let world = failed();
+        let held = (world.placed(), world.spread_on());
+        world.activity.refuse_for(&world.team);
+        let passed = world.pass();
+        assert!(passed[0].unfinished.is_some(), "{passed:?}");
+        assert_eq!((passed[0].moved.len(), passed[0].dropped.len()), (0, 0));
+        assert_eq!((world.placed(), world.spread_on()), held, "as it was, for the next pass");
+        assert!(world.told().is_empty());
+
+        let world = failed();
+        world.pass();
+        assert_ne!((world.placed(), world.spread_on()), held);
+        assert_eq!(world.told().len(), 2, "what became of the app, and that its server went offline");
+    }
+}

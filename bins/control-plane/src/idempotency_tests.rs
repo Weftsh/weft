@@ -63,17 +63,27 @@ async fn differing_in(app: &Router, op: &Operation, input: &weft_contracts::Inpu
     (first, second)
 }
 
+/// Every write in the contract is done here, so its key stands for the request that did it.
+fn doing_everything() -> Router {
+    let mut app = Router::new();
+    for op in OPERATIONS.iter().filter(|op| method(op) != Method::GET) {
+        let done = async || writing(async { Ok::<_, Failure>(axum::Json(json!({}))) }).await;
+        let filter = axum::routing::MethodFilter::try_from(method(op)).unwrap();
+        app = app.route(op.path, axum::routing::on(filter, done));
+    }
+    behind_the_layer(app)
+}
+
 #[tokio::test]
 async fn a_request_that_differs_in_any_one_input_is_another_request_under_the_key() {
-    let app = router(state());
+    let app = doing_everything();
     let mut replayed = Vec::new();
     for op in OPERATIONS.iter().filter(|op| method(op) != Method::GET) {
         for input in op.inputs.iter().filter(|input| !op.in_path(input.name)) {
             let (first, second) = differing_in(&app, op, input).await;
             let mismatch = second.status == StatusCode::BAD_REQUEST
                 && second.body["message"].as_str().is_some_and(|said| said.contains("for another request"));
-            // The control plane's own failure gives the key back, and the second request ran.
-            if second.replayed || !(mismatch || first.status.is_server_error()) {
+            if second.replayed || !mismatch || first.status != StatusCode::OK {
                 replayed.push(format!("{} with `{}`: {} {}", op.id, input.name, second.status, second.body));
             }
         }
@@ -189,31 +199,45 @@ async fn a_write_that_cannot_be_read_back_is_answered_and_done_once() {
     assert_eq!(again.body["key"]["rotations"], json!(1), "{}", again.body);
 }
 
-/// The layer around `handler` alone, at the rollback's path.
-fn only(handler: axum::routing::MethodRouter) -> Router {
-    Router::new()
-        .route("/v1/projects/{name}/rollback", handler)
-        .route_layer(axum::middleware::from_fn_with_state(state(), once_per_key))
+/// `app` with the layer in front of it, as the operator of the first team asks.
+fn behind_the_layer(app: Router) -> Router {
+    app.route_layer(axum::middleware::from_fn_with_state(state(), once_per_key))
         .layer(axum::Extension(Team(TeamId::first())))
         .layer(axum::Extension(Caller::Operator))
 }
 
-async fn unavailable_after(write: bool) -> Failure {
-    if write {
-        writing(async {}).await;
+/// The layer around `handler` alone, at the rollback's path.
+fn only(handler: axum::routing::MethodRouter) -> Router {
+    behind_the_layer(Router::new().route("/v1/projects/{name}/rollback", handler))
+}
+
+/// A handler that got as far as `wrote` and answers `code`.
+async fn ends(wrote: Wrote, code: ErrorCode) -> Failure {
+    match wrote {
+        Wrote::Nothing => {}
+        Wrote::Begun => writing(async { Err::<(), ()>(()) }).await.unwrap_err(),
+        Wrote::Done => writing(async { Ok::<_, ()>(()) }).await.unwrap(),
     }
-    Failure::new(ErrorCode::Unavailable, "the store went away")
+    Failure::new(code, "it did not work")
 }
 
 #[tokio::test]
-async fn a_failure_gives_its_key_back_only_before_the_write() {
+async fn a_request_that_does_not_work_gives_its_key_back_only_when_it_changed_nothing() {
+    use ErrorCode::{BillingRequired, Unavailable};
     let uri = "/v1/projects/shop/rollback";
-    for (write, then) in [(false, StatusCode::SERVICE_UNAVAILABLE), (true, StatusCode::CONFLICT)] {
-        let app = only(axum::routing::post(move || unavailable_after(write)));
-        let first = send(&app, Method::POST, uri, None, TOKEN).await;
-        assert_eq!(first.status, StatusCode::SERVICE_UNAVAILABLE);
+    let (gone, refused) = (StatusCode::SERVICE_UNAVAILABLE, StatusCode::PAYMENT_REQUIRED);
+    for (wrote, code, then, replayed) in [
+        (Wrote::Nothing, Unavailable, gone, false),
+        (Wrote::Begun, Unavailable, StatusCode::CONFLICT, false),
+        (Wrote::Done, Unavailable, StatusCode::CONFLICT, false),
+        (Wrote::Nothing, BillingRequired, refused, false),
+        (Wrote::Begun, BillingRequired, refused, false),
+        (Wrote::Done, BillingRequired, refused, true),
+    ] {
+        let app = only(axum::routing::post(move || ends(wrote, code)));
+        send(&app, Method::POST, uri, None, TOKEN).await;
         let again = send(&app, Method::POST, uri, None, TOKEN).await;
-        assert_eq!(again.status, then, "after a write: {write}: {}", again.body);
+        assert_eq!((again.status, again.replayed), (then, replayed), "{wrote:?} {code:?}: {}", again.body);
     }
 }
 

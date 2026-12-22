@@ -174,3 +174,9 @@ Six naive versions must break:
   served once its agent stops saying it runs the app, and the autoscaler's next pass ends it.
 - An apex custom domain without edge mode gains from a spread only what its home sends on.
 - `SpreadStore` is a new port with a fake, a contract suite and a Postgres table. Its migration only adds.
+
+## Changed 22 December 2026: a spread is made and ended with its entry
+
+A spread the autoscaler makes or ends, and those a failed server's failover drops, are written with their entry in one
+step of the store's, both or neither (decision 0071, changed the same day). The autoscaler reads its own entries to know
+when it last acted: a spread with no entry was followed by the next at once.

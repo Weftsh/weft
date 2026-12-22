@@ -207,6 +207,29 @@ fn a_referrer_whose_customer_was_deleted_is_credited_as_another_once() {
     assert_eq!(stripe.credited(), [Credited { customer, cents: 500 }]);
 }
 
+/// Stripe gave the credit and Weft could not write that down; before the next invoice, octocat paid for a plan through a
+/// checkout they had opened before Weft made them a customer, and is billed as another.
+#[test]
+fn a_credit_that_could_not_be_marked_is_not_given_again_once_the_referrer_is_billed_as_another() {
+    let (store, billing, stripe, tokens, ids, clock) = world();
+    let referral = hubot_signs_up(&store, (&tokens, &ids, &clock));
+    let referrer = TeamId::own(&referral.referrer);
+    let subscription = Some(paid_by(&stripe, &referral.referred_team));
+    let invoice = PaidInvoice { subscription, amount_paid: 500, ..PaidInvoice::default() };
+    let rewards = ReferralRewards { referrals: &store, billing: &billing, stripe: &stripe, clock: &clock };
+    store.fail_next_mark();
+    assert!(weft_testkit::block_on(rewards.on_paid_invoice(&invoice)).is_err());
+    let given = stripe.credited();
+    assert_eq!(given.len(), 1, "{given:?}");
+
+    let plan = weft_testkit::block_on(stripe.subscription(&paid_by(&stripe, &referrer))).unwrap();
+    let paid = TeamBilling { customer: Some(plan.customer), ..TeamBilling::new(referrer) };
+    weft_testkit::block_on(save(&billing, &paid));
+    let awarded = weft_testkit::block_on(rewards.on_paid_invoice(&invoice)).unwrap().unwrap();
+    assert_eq!(stripe.credited(), given, "the one that was given, written down now");
+    assert_eq!(stripe.balance_credits().into_values().collect::<Vec<_>>(), [awarded.stripe_balance_tx]);
+}
+
 #[test]
 fn creates_a_stripe_customer_for_a_referrer_without_one() {
     let (store, billing, stripe, tokens, ids, clock) = world();

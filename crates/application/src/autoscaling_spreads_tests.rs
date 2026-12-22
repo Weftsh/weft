@@ -168,3 +168,6 @@ fn a_team_with_no_cloud_moves_and_adds_nothing() {
     assert_eq!(world.tick(), None, "two, but neither takes spreads, and nothing moves for it");
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
 }
+
+#[path = "autoscaling_told_tests.rs"]
+mod told;

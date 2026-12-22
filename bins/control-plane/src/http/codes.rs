@@ -5,7 +5,7 @@
 use axum::http::StatusCode;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use weft_application::{Begun, IdempotencyError};
+use weft_application::{Begun, IdempotencyError, Wrote};
 use weft_domain::{IdempotencyScope, base64url};
 
 use crate::state::{AppState, Stores};
@@ -49,7 +49,9 @@ impl Codes {
     /// for another try, as a token made before it failed was handed to nobody.
     pub(super) async fn taken<S: Stores>(&self, state: &AppState<S>, nonce: &str, status: StatusCode) {
         let kept = state.idempotency();
-        if let Err(error) = kept.finish(&(self.used)(), nonce, status.as_u16(), "exchanged", false).await {
+        // A refusal uses the code up as an answer does: `Wrote::Done`, or its nonce would be given back.
+        let wrote = if status.is_server_error() { Wrote::Nothing } else { Wrote::Done };
+        if let Err(error) = kept.finish(&(self.used)(), nonce, status.as_u16(), "exchanged", wrote).await {
             eprintln!("{}: its use could not be kept: {error}", self.context);
         }
     }

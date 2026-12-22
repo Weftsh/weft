@@ -47,6 +47,7 @@ weft-adapter-config-vercel.workspace = true
 weft-application.workspace = true
 weft-contracts.workspace = true
 weft-domain.workspace = true
+weft-os.workspace = true
 weft-ports.workspace = true
 
 [dev-dependencies]

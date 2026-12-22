@@ -1,14 +1,10 @@
-//! The moves of apps between servers, kept beside the placements in `MemoryServers` and changed under the same
-//! locks, servers first, then placements, then moves, then spreads, as one transaction would.
+//! The moves of apps between servers, kept beside the placements in `MemoryServers` and changed by the pool's steps
+//! (`crate::pool`).
 
 use std::collections::BTreeMap;
 
-use weft_domain::moves::busy;
-use weft_domain::{
-    EnvTarget, Move, MoveEvent, MoveId, MovePhase, Placement, ServerId, SpreadPhase, Standing, TeamId,
-    Timestamp, without_nul,
-};
-use weft_ports::{MoveStore, ServerStoreError};
+use weft_domain::{Move, MoveEvent, MoveId, Placement, ServerId, TeamId, Timestamp};
+use weft_ports::{MoveStore, PoolStep, ServerStoreError};
 
 use crate::lock;
 use crate::servers::MemoryServers;
@@ -22,32 +18,7 @@ fn in_flight(moves: &BTreeMap<MoveId, Move>, ours: impl Fn(&Move) -> bool) -> Ve
 
 impl MoveStore for MemoryServers {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
-        let servers = lock(&self.0);
-        let placements = lock(&self.2);
-        let mut moves = lock(&self.3);
-        let spreads = lock(&self.7);
-        let placed_there = placements.values().any(|p| booking.of(p) && p.server == booking.from);
-        let spread_there = booking.environment == EnvTarget::Production
-            && spreads.contains_key(&(booking.project.clone(), booking.to.clone()));
-        let target_takes_it = servers
-            .get(&booking.to)
-            .is_some_and(|s| s.standing == Standing::Active && s.team == booking.team);
-        let moving: Vec<Move> = moves.values().cloned().collect();
-        let app_moving = moving.iter().any(|m| {
-            m.phase.in_flight() && m.project == booking.project && m.environment == booking.environment
-        });
-        if !placed_there
-            || spread_there
-            || !target_takes_it
-            || app_moving
-            || busy(&booking.from, &moving)
-            || busy(&booking.to, &moving)
-            || moves.contains_key(&booking.id)
-        {
-            return Ok(false);
-        }
-        moves.insert(booking.id.clone(), Move { phase: MovePhase::Booked, ..booking });
-        Ok(true)
+        Ok(self.untold(PoolStep::Book(&booking))?.is_some())
     }
 
     async fn advance(
@@ -57,29 +28,11 @@ impl MoveStore for MemoryServers {
         now: Timestamp,
         why: Option<&str>,
     ) -> Result<bool, ServerStoreError> {
-        let _servers = lock(&self.0);
-        let mut placements = lock(&self.2);
-        let mut moves = lock(&self.3);
-        let Some(moving) = moves.get_mut(id) else { return Ok(false) };
-        let Some(next) =
-            moving.phase.after(event).filter(|_| !matches!(event, MoveEvent::Book | MoveEvent::Fail))
-        else {
-            return Ok(false);
+        let step = match event {
+            MoveEvent::Cancel => PoolStep::Cancel { id, now, why, undrain: None },
+            event => PoolStep::Advance { id, event, now },
         };
-        if event == MoveEvent::Switch {
-            let Some(placement) = placements.values_mut().find(|p| moving.of(p) && p.server == moving.from)
-            else {
-                return Ok(false);
-            };
-            placement.server = moving.to.clone();
-            placement.placed_at = now;
-        }
-        moving.phase = next;
-        moving.changed_at = now;
-        if event == MoveEvent::Cancel {
-            moving.why = why.map(without_nul);
-        }
-        Ok(true)
+        Ok(self.untold(step)?.is_some())
     }
 
     async fn names_moved(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
@@ -116,53 +69,6 @@ impl MoveStore for MemoryServers {
         now: Timestamp,
         why: &str,
     ) -> Result<bool, ServerStoreError> {
-        let servers = lock(&self.0);
-        let mut placements = lock(&self.2);
-        let mut moves = lock(&self.3);
-        let mut spreads = lock(&self.7);
-        let failed =
-            servers.get(&app.server).filter(|s| s.standing != Standing::Retired && s.last_seen <= cutoff);
-        let target = servers.get(to).filter(|s| s.standing == Standing::Active && s.last_seen > cutoff);
-        let (Some(failed), Some(target)) = (failed, target) else { return Ok(false) };
-        let own = (app.environment == EnvTarget::Production).then(|| (app.project.clone(), to.clone()));
-        let spread_there = own.as_ref().and_then(|own| spreads.get(own)).map(|s| s.phase);
-        if spread_there.is_some_and(|phase| phase != SpreadPhase::Serving) {
-            return Ok(false);
-        }
-        let held = placements
-            .values()
-            .filter(|p| &p.server == to)
-            .map(|p| p.memory_mb)
-            .chain(moves.values().filter(|m| m.phase.holds_room() && &m.to == to).map(|m| m.memory_mb))
-            .chain(
-                spreads
-                    .iter()
-                    .filter(|(k, s)| &s.server == to && Some(*k) != own.as_ref())
-                    .map(|(_, s)| s.memory_mb),
-            )
-            .fold(0, u64::saturating_add);
-        let moving = moves.values().any(|m| m.phase.holds_room() && m.of(app));
-        let Some(placement) = placements
-            .values_mut()
-            .find(|p| p.project == app.project && p.environment == app.environment && p.server == app.server)
-        else {
-            return Ok(false);
-        };
-        let fits = target.memory_mb.is_none_or(|total| held.saturating_add(placement.memory_mb) <= total);
-        if target.team != failed.team || moving || !fits {
-            return Ok(false);
-        }
-        placement.server = to.clone();
-        placement.placed_at = now;
-        if let Some(own) = own {
-            spreads.remove(&own);
-        }
-        let caught = moves.values_mut().filter(|m| m.of(app) && m.to == app.server);
-        for (ended, next) in caught.filter_map(|m| m.phase.after(MoveEvent::Fail).map(|next| (m, next))) {
-            ended.phase = next;
-            ended.changed_at = now;
-            ended.why = Some(why.to_owned());
-        }
-        Ok(true)
+        Ok(self.untold(PoolStep::FailOver { app, to, cutoff, now, why })?.is_some())
     }
 }

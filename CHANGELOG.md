@@ -10,6 +10,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
   piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
   nothing is closed. An upload that keeps moving works as before, however long it takes.
+- One address holds at most an eighth of the connections a control plane can take, 8,192 on a server Weft installed it on.
+  A proxy on another machine has everyone's: name it in `WEFT_TRUSTED_PROXIES`, and it is held to nothing (decision 0204).
 ### Deploys and previews
 
 - A repository whose Dockerfile, `package.json` or other file Weft reads is a link out of it fails its deploy and names the
@@ -67,7 +69,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   longer let in as them, and a member who renames their account stays on their teams, listed under the new login, with
   their tokens. `user:<login>` in a project's access policy is the first account that opens the project under it.
 - On a control plane open to sign-up, someone removed from a team they started no longer comes back onto it as they next
-  sign in: they start another. The last member of a team started that way cannot be removed.
+  sign in: they start another. The last member of a team started that way cannot be removed, nor can two members who
+  remove each other at the same moment leave it with nobody.
 - The page that signs the CLI in, and every other that acts for a signed-in browser, takes only what this control plane's
   own pages send.
 - Removing a member forgets the tokens they made, for good: adding the same login again brings none of them back.
@@ -111,6 +114,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A referral credits what the referred team's first invoice collected, at most the plan's month of $5: a friend who pays
   in full still earns their referrer a free month, one who paid $1 with a code earns them $1. The dashboard's Referrals
   tab and `weft referrals` say what was earned in dollars.
+- A referral's credit is given once, also when Weft could not write down that Stripe had given it: the next try, however
+  much later, finds it at Stripe (decision 0198).
 - A team can pay again when Stripe no longer has the customer or the plan kept of it (deleted in Stripe's dashboard, or
   an operator who moved from test keys to live ones). Before, every try was refused.
 - One app at a time is free without a card, and that is now held to however the deploys arrive: of several asked for
@@ -497,6 +502,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - An `Idempotency-Key` stands for the whole request, its team and its query included, so a dry run's answer
   is never given to the real request, and a rollback tried again with its key moves production once
   (decision 0031).
+- A write that was refused leaves its `Idempotency-Key` free: once there is a card, or the name is put right, the same
+  key goes through. The refusal used to be given again for a day (decision 0031).
 - `weft env set` with no value changes only the environments it names, each keeping its own value; `--only`
   takes the variable out of the others.
 - An app reads its visitor's address in `x-real-ip` and `x-vercel-forwarded-for` as well as `x-forwarded-for`, and none
@@ -541,6 +548,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   deployment again, as after a rollback (decision 0036).
 - A server that holds an app with no deployment that worked, or one that was taken down, can be drained; and an app
   that does not start on the server it moved to no longer holds up every move after it (decision 0071).
+- Each app moved, spread or started again on another server is in the activity log, with why, and so is each drain. A
+  change and its entry are written together or not at all, and the next look tries again. Before, a control plane that
+  stopped between the two left an app elsewhere and nothing that said so (decision 0071).
+- Removing or destroying a server that still serves an app is refused and changes nothing. Before, one that served a busy
+  production beside its home was refused as running "0 app(s)", and the production lost that copy (decision 0063).
 - One team's custom domains, moves and takedowns no longer slow another team's servers: what each server asks the
   control plane every few seconds reads its own team's alone (decision 0162).
 - A production spread across servers no longer stops for a moment on the server that takes over when its home fails

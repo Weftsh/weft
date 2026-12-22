@@ -185,6 +185,9 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     async fn retire(&self, s: &ServerId) -> Result<bool, ServerStoreError> {
         self.0.retire(s).await
     }
+    async fn drain_and_retire(&self, s: &ServerId) -> Result<bool, ServerStoreError> {
+        self.0.drain_and_retire(s).await
+    }
     async fn retired(&self, s: &ServerId) -> Result<bool, ServerStoreError> {
         self.0.retired(s).await
     }

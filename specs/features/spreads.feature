@@ -63,6 +63,16 @@ Feature: A busy production spreads across the team's servers
     Then shop's production is served by srv_1 alone
     And `weft servers list` says nothing of shop under srv_2
 
+  Scenario: A server that serves a spread is not removed, and goes on serving it
+    Given srv_1 with 2048 MB and 2 processors runs shop's production, taking spreads
+    And srv_2 with 2048 MB and 2 processors is connected, taking spreads
+    And shop's production spreads to srv_2
+    When I run `weft servers remove srv_2`
+    Then the command fails with exit code 6
+    And it says "srv_2 still runs 1 app(s): drain it first with `weft servers drain srv_2`"
+    And shop's production is served by srv_1 and srv_2
+    And `weft servers list` says "shop (spread from srv_1)" under srv_2
+
   Scenario: A deploy rolls across a spread production's servers, the spread sending the new revision on until it runs it
     Given srv_1 with 2048 MB and 2 processors runs shop's production, taking spreads
     And srv_2 with 2048 MB and 2 processors is connected, taking spreads

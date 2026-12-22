@@ -4,7 +4,8 @@
 //! staged that leave or take it are cancelled, since neither end can finish them, and each app placed on it goes
 //! where placement would put it, by the store's compare-and-set (`MoveStore::fail_over`), judged as the store holds
 //! things then. A move that had switched an app onto it ends in that same compare-and-set, and is told before the
-//! app. An app with nowhere to go stays, waiting for a server. The spreads on it are dropped first, in a step of the
+//! app. Each step is written with its entries, all of it or nothing (`TellsOfThePool`): one the team could not be told
+//! of is left for the next pass. An app with nowhere to go stays, waiting for a server. The spreads on it are dropped first, in a step of the
 //! store's own: they answer nothing, so they leave nothing (decision 0178). A production with a serving spread
 //! elsewhere is made at home there, where it already serves, and the spread ends in the same compare-and-set.
 //! A pass whose own move took tells the team the server went offline, by the store's compare-and-set
@@ -19,13 +20,13 @@ use std::collections::BTreeMap;
 
 use weft_domain::failover::{self, Failover, Unanswered};
 use weft_domain::{
-    Activity, EnvTarget, Found, Move, MoveEvent, NoPlacement, Placement, Project, ServerId, ServerRecord,
-    Spread, SpreadPhase, TeamId, Timestamp, points_by_address, went_offline,
+    Activity, EnvTarget, Found, Move, NoPlacement, Placement, Project, ServerId, ServerRecord, Spread,
+    SpreadPhase, TeamId, Timestamp, points_by_address, went_offline,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore, DomainStoreError, EdgeStore,
-    MoveStore, ProjectStore, ProjectStoreError, RolloutStore, ServerStore, ServerStoreError, SpreadStore,
-    TellsOfServers, UptimeProbe, Word,
+    ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore, DomainStoreError, EdgeStore, PoolStep,
+    ProjectStore, ProjectStoreError, RolloutStore, ServerStoreError, Stepped, TellsOfServers, TellsOfThePool,
+    UptimeProbe, Word,
 };
 
 use crate::connection_alerts::{self, ConnectionAlertError};
@@ -109,7 +110,7 @@ pub struct FailingOver<'a, S: ?Sized, P: ?Sized, A: ?Sized, D: ?Sized, U: ?Sized
 
 impl<S, P, A, D, U, C, R> FailingOver<'_, S, P, A, D, U, C, R>
 where
-    S: ServerStore + MoveStore + SpreadStore + EdgeStore + TellsOfServers<A> + ?Sized,
+    S: TellsOfThePool<A> + EdgeStore + TellsOfServers<A> + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + AlertStore + ?Sized,
     D: DomainStore + ?Sized,
@@ -172,26 +173,28 @@ where
         let stuck = self.servers.moving().await?;
         let cancelled = format!("{} failed: {why}", failed.id);
         for moving in stuck.iter().filter(|m| m.phase.holds_room() && m.touches(&failed.id)) {
-            if self.servers.advance(&moving.id, MoveEvent::Cancel, now, Some(&cancelled)).await? {
-                self.stopped(&failed.team, &projects, moving, &cancelled).await?;
-            }
+            let cancel = PoolStep::Cancel { id: &moving.id, now, why: Some(&cancelled), undrain: None };
+            self.take(&failed.team, cancel, |_| vec![stopped(&projects, moving, &cancelled)]).await?;
         }
         let spreads = self.servers.spreads().await?;
         let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
         for step in failover::plan(failed, fleet, &placements, &moves, &spreads, now) {
             match step {
                 Failover::Move { app, to } => {
-                    let caught = moves.iter().find(|m| caught_by(m, &app));
                     // A spread left over from before its project was private runs nothing (decision 0167).
                     let open = projects.iter().any(|p| p.id == app.project && !p.access.private);
                     let serving = open && spreads.iter().any(|s| serves(s, &app, &to));
-                    if self.servers.fail_over(&app, &to, failover::cutoff(now), now, &cancelled).await? {
-                        if let Some(moving) = caught {
-                            self.stopped(&failed.team, &projects, moving, &cancelled).await?;
-                        }
-                        done.moved.push((app.clone(), to.clone()));
-                        let again = Again { app: &app, to: &to, serving };
-                        self.started_again(failed, again, fleet, &projects, &why).await?;
+                    let again = Again { app: &app, to: &to, serving };
+                    let again = self.started_again(failed, again, fleet, &projects, &why).await?;
+                    let says = |stepped: &Stepped| {
+                        let caught =
+                            stepped.caught.iter().map(|moving| stopped(&projects, moving, &cancelled));
+                        caught.chain([again.clone()]).collect()
+                    };
+                    let (cutoff, why) = (failover::cutoff(now), cancelled.as_str());
+                    let over = PoolStep::FailOver { app: &app, to: &to, cutoff, now, why };
+                    if self.take(&failed.team, over, says).await?.is_some() {
+                        done.moved.push((app, to));
                     }
                 }
                 Failover::Stay { app, why } => done.stayed.push((app, why)),
@@ -237,17 +240,14 @@ where
         projects: &[Project],
         why: &str,
     ) -> Result<Vec<Spread>, FailoverError> {
-        let on: Vec<Spread> =
-            self.servers.spreads().await?.into_iter().filter(|s| s.server == failed.id).collect();
-        if on.is_empty() || self.servers.drop_on(&failed.id, failover::cutoff(now)).await? == 0 {
-            return Ok(Vec::new());
-        }
-        for spread in &on {
-            let words = in_words(projects, &spread.project, EnvTarget::Production);
-            let what = format!("stopped serving {words} from {}: it stopped answering", failed.id);
-            self.log(&failed.team, what, why.to_owned()).await?;
-        }
-        Ok(on)
+        let says = |stepped: &Stepped| {
+            let apps = stepped.dropped.iter().map(|s| in_words(projects, &s.project, EnvTarget::Production));
+            let said =
+                apps.map(|app| format!("stopped serving {app} from {}: it stopped answering", failed.id));
+            said.map(|what| (what, why.to_owned())).collect()
+        };
+        let drop = PoolStep::DropOn { server: &failed.id, cutoff: failover::cutoff(now) };
+        Ok(self.take(&failed.team, drop, says).await?.unwrap_or_default().dropped)
     }
 
     /// The entry for an app started again elsewhere: why its server failed and, for a production, each custom domain
@@ -259,7 +259,7 @@ where
         fleet: &[ServerRecord],
         projects: &[Project],
         why: &str,
-    ) -> Result<(), FailoverError> {
+    ) -> Result<Said, FailoverError> {
         let Again { app, to, serving } = again;
         let words = in_words(projects, &app.project, app.environment);
         let what = if serving {
@@ -274,27 +274,32 @@ where
             let by_address = domains.iter().filter(|d| points_by_address(d, self.published));
             detail.extend(by_address.map(|domain| repoint(domain, to, address)));
         }
-        self.log(&failed.team, what, detail.join("; ")).await
+        Ok((what, detail.join("; ")))
     }
 
-    /// The entry for a move the failover stopped, booked or staged, or ended after its switch: why, in `cancelled`.
-    async fn stopped(
+    /// Takes `step`, told to `team` by an entry for each of what `says` has for what it came to.
+    async fn take(
         &self,
         team: &TeamId,
-        projects: &[Project],
-        moving: &Move,
-        cancelled: &str,
-    ) -> Result<(), FailoverError> {
-        let app = in_words(projects, &moving.project, moving.environment);
-        let what = format!("stopped moving {app} from {} to {}", moving.from, moving.to);
-        self.log(team, what, cancelled.to_owned()).await
-    }
-
-    async fn log(&self, team: &TeamId, what: String, why: String) -> Result<(), FailoverError> {
+        step: PoolStep<'_>,
+        says: impl Fn(&Stepped) -> Vec<Said> + Send + Sync,
+    ) -> Result<Option<Stepped>, FailoverError> {
         let at = self.clock.now();
-        let entry = Activity { team: team.clone(), at, by: WATCHER.to_owned(), what, why, done: true };
-        Ok(self.activity.record(entry).await?)
+        let word = |(what, why)| {
+            Word::said(Activity { team: team.clone(), at, by: WATCHER.to_owned(), what, why, done: true })
+        };
+        let words = |stepped: &Stepped| says(stepped).into_iter().map(word).collect();
+        Ok(self.servers.step(self.activity, step, &words).await?)
     }
+}
+
+/// An entry's what and why.
+type Said = (String, String);
+
+/// The entry for a move the failover stopped, booked or staged, or ended after its switch: why, in `cancelled`.
+fn stopped(projects: &[Project], moving: &Move, cancelled: &str) -> Said {
+    let app = in_words(projects, &moving.project, moving.environment);
+    (format!("stopped moving {app} from {} to {}", moving.from, moving.to), cancelled.to_owned())
 }
 
 /// An app the failover started elsewhere: where, and whether a spread of it served there already.
@@ -311,11 +316,6 @@ fn serves(spread: &Spread, app: &Placement, to: &ServerId) -> bool {
         && spread.project == app.project
         && &spread.server == to
         && spread.phase == SpreadPhase::Serving
-}
-
-/// Whether `moving` had switched `app` onto the server it is placed on, so that its failover there ends it.
-fn caught_by(moving: &Move, app: &Placement) -> bool {
-    moving.of(app) && moving.to == app.server && moving.phase.after(MoveEvent::Fail).is_some()
 }
 
 /// The most routers one pass asks at once: each that is silent takes a socket for as long as the probe waits.

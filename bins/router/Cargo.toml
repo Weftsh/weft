@@ -34,6 +34,7 @@ weft-adapter-fetch.workspace = true
 weft-adapter-images.workspace = true
 weft-contracts.workspace = true
 weft-domain.workspace = true
+weft-os.workspace = true
 weft-ports.workspace = true
 
 [dev-dependencies]

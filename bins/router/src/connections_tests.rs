@@ -1,6 +1,7 @@
 //! One address holding connections open: held to its part of the router's, and nobody else to anything.
 
 use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
@@ -29,18 +30,18 @@ fn router(most: usize) -> (TempDir, RouterState) {
     std::fs::write(dir.path().join("routes.json"), table.to_string()).unwrap();
     let mut state = RouterState::new(dir.path())
         .with_trusted_proxies(vec![weft_domain::IpNet::parse("198.51.100.0/24").unwrap()]);
-    state.connections = Connections::at_most(most);
+    state.connections = Connections { shares: Shares::at_most(most), counts_itself: false };
     (dir, state)
 }
 
 fn open(state: &RouterState) -> usize {
-    state.connections.open.lock().unwrap().values().sum()
+    state.connections.shares.open()
 }
 
 /// A thousand people in one building, each with a page's six connections and one kept open, are one address here.
 #[test]
 fn an_office_behind_one_address_is_let_in_and_one_address_never_has_them_all() {
-    let connections = Connections::within(65_536);
+    let connections = Shares::within(65_536);
     let office: Vec<Place> = (0..7_000).map_while(|_| connections.one_more(ip("203.0.113.7"))).collect();
     assert_eq!(office.len(), 7_000);
     let rest: Vec<Place> = (0..65_536).map_while(|_| connections.one_more(ip("203.0.113.7"))).collect();

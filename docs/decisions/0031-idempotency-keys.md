@@ -27,7 +27,8 @@ arrive at once?
   something at most once, that a replay is the answer of the run that did, and that a request under a used key
   never runs; checking for the key and then taking it, as two steps, breaks the first (its must-fail config).
 - **An answer of the control plane's own failure (5xx) gives the key back**, so the retry runs: such a request
-  is taken to have changed nothing. Every other answer, refusals included, is kept.
+  is taken to have changed nothing. Every other answer, refusals included, is kept. (Changed 22 December 2026: a refusal
+  is not, see the end.)
 - **A request cut off by a crash keeps its key in flight until the day is out.** Giving the key back sooner
   (the model's second must-fail config) lets a retry write again when the crash came after the write. The
   refusal says to check what the request did and send it again with a new key.
@@ -76,3 +77,23 @@ arrive at once?
 - **Across the upgrade that brings this**, once: the same request sent again under a key answered before it is refused
   (`400`, use a new key), as a plain digest says nothing to the new check; a person's key is under a new name, so the
   same request runs again. Both last a day.
+
+## Changed 22 December 2026: a refusal leaves its key free
+
+A refusal (4xx) was kept for the day as any answer, so a deploy or a server that waited for a card was refused again
+under its key once there was one, with `Idempotent-Replayed: true`. A script or an agent that sends the same request
+again, as the guide tells it to, never got through. So was a name with a typo, sent again with the same key and the name
+put right (`400`, another request). Now a key is held only by a request that did something:
+
+- **A request that is refused gives its key back**, whether it was refused before its write or by it (a third server is
+  counted again as it is kept): what refuses inside `writing` has changed nothing. Sent again, it is judged again.
+- **One whose write was done keeps its answer**, whatever that says: `writing` takes note of a write that succeeded
+  (`Wrote::Done`), and nothing after it takes that back.
+- A failure (5xx) after the write began keeps the key in flight, as before.
+
+Stripe keeps a refusal under its key and has clients take a new one. Weft's clients are scripts and agents that hold one
+key for one thing they want done, and nothing here needs a refusal to stay: running it again changes nothing twice.
+
+Held by `specs/tla/Idempotency.tla`, with the old rule as a version that must fail;
+`a_request_that_does_not_work_gives_its_key_back_only_when_it_changed_nothing` over every end a request can come to; and
+`what_waited_for_a_card_goes_through_under_the_key_it_was_refused_with`, through the API.

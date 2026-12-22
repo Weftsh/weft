@@ -6,7 +6,7 @@ use weft_domain::{
     ServerCap, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
     without_nul,
 };
-use weft_ports::{ServerStore, ServerStoreError};
+use weft_ports::{PoolStep, ServerStore, ServerStoreError};
 
 use crate::lock;
 
@@ -181,20 +181,7 @@ impl ServerStore for MemoryServers {
         to: Standing,
         keep_one_active: bool,
     ) -> Result<bool, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let mut spreads = lock(&self.7);
-        let Some(team) = servers.get(server).map(|s| s.team.clone()) else { return Ok(false) };
-        let others_active =
-            servers.values().any(|s| &s.id != server && s.team == team && s.standing == Standing::Active);
-        let Some(record) = servers.get_mut(server) else { return Ok(false) };
-        if record.standing != from || (keep_one_active && !others_active) {
-            return Ok(false);
-        }
-        record.standing = to;
-        if from == Standing::Active && to == Standing::Draining {
-            crate::spreads::drain(&mut spreads, server);
-        }
-        Ok(true)
+        Ok(self.untold(PoolStep::Stand { server, from, to, keep_one_active })?.is_some())
     }
 
     async fn label(
@@ -210,21 +197,11 @@ impl ServerStore for MemoryServers {
     }
 
     async fn retire(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let placements = lock(&self.2);
-        let moves = lock(&self.3);
-        let spreads = lock(&self.7);
-        let Some(record) = servers.get_mut(server) else { return Ok(false) };
-        let moving: Vec<Move> = moves.values().cloned().collect();
-        if record.standing != Standing::Draining
-            || placements.values().any(|p| &p.server == server)
-            || spreads.values().any(|s| &s.server == server)
-            || moving.iter().any(|m| m.phase.in_flight() && m.touches(server))
-        {
-            return Ok(false);
-        }
-        record.standing = Standing::Retired;
-        Ok(true)
+        Ok(self.untold(PoolStep::Retire { server, drain: false })?.is_some())
+    }
+
+    async fn drain_and_retire(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
+        Ok(self.untold(PoolStep::Retire { server, drain: true })?.is_some())
     }
 
     async fn bury(&self, server: &ServerId, team: &TeamId, now: Timestamp) -> Result<bool, ServerStoreError> {

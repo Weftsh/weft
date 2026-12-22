@@ -271,7 +271,8 @@ impl ServerStore for PgStores {
         to: Standing,
         keep_one_active: bool,
     ) -> Result<bool, ServerStoreError> {
-        crate::pool::stand(self, server, from, to, keep_one_active).await
+        let step = weft_ports::PoolStep::Stand { server, from, to, keep_one_active };
+        Ok(crate::tells_of_the_pool::untold(self, step).await?.is_some())
     }
 
     async fn label(
@@ -292,7 +293,13 @@ impl ServerStore for PgStores {
     }
 
     async fn retire(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
-        crate::pool::retire(self, server).await
+        let step = weft_ports::PoolStep::Retire { server, drain: false };
+        Ok(crate::tells_of_the_pool::untold(self, step).await?.is_some())
+    }
+
+    async fn drain_and_retire(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
+        let step = weft_ports::PoolStep::Retire { server, drain: true };
+        Ok(crate::tells_of_the_pool::untold(self, step).await?.is_some())
     }
 
     /// One insert-if-absent: an agent's first call (`seen`, an upsert on the same key) and this cannot both

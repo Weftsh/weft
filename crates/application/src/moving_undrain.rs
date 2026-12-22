@@ -3,9 +3,10 @@
 //! already be stopped there, and nothing more is booked off it; the apps already moved stay moved.
 
 use weft_domain::{Move, ServerId, Standing};
-use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
+use weft_ports::{ActivityStore, Clock, DomainStore, Ids, ProjectStore, TellsOfThePool};
 
-use crate::moving::{MoveError, Moving};
+use crate::moving::{MoveError, Moving, takes_apps_again};
+use crate::moving_steps::saying;
 
 /// What stopping a drain did: whether the server was draining, and the move off it still under way, if any.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +18,7 @@ pub struct Undrained {
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
-    S: ServerStore + MoveStore + SpreadStore + ?Sized,
+    S: TellsOfThePool<A> + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,
@@ -29,17 +30,17 @@ where
         let record = self.record(server).await?;
         let moving = self.servers.moving().await?;
         let moving = moving.into_iter().find(|m| m.from == record.id && m.phase.under_way());
-        let was_draining = record.standing == Standing::Draining
-            && self.servers.stand(&record.id, Standing::Draining, Standing::Active, false).await?;
-        if was_draining {
-            let mut why = "it takes apps again, and the apps already moved stay moved".to_owned();
-            if let Some(moving) = &moving {
-                let app = self.app(&moving.project, moving.environment).await?;
-                why.push_str(&format!("; {app} still moves to {}, as it had begun to", moving.to));
-            }
-            self.log(by, format!("stopped draining {}", record.id), why).await?;
+        if record.standing != Standing::Draining {
+            return Ok(Undrained { server: record.id, was_draining: false, moving });
         }
-        Ok(Undrained { server: record.id, was_draining, moving })
+        let mut why = "it takes apps again, and the apps already moved stay moved".to_owned();
+        if let Some(moving) = &moving {
+            let app = self.app(&moving.project, moving.environment).await?;
+            why.push_str(&format!("; {app} still moves to {}, as it had begun to", moving.to));
+        }
+        let says = saying(format!("stopped draining {}", record.id), why);
+        let stood = self.take(takes_apps_again(&record.id), by, says).await?;
+        Ok(Undrained { server: record.id, was_draining: stood.is_some(), moving })
     }
 
     /// Books the next move off the draining `server`, if none is under way. Whether it did, or stopped the drain.

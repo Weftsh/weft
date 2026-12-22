@@ -156,6 +156,9 @@ async fn someone_not_a_member_gets_no_code_and_one_removed_meanwhile_no_token() 
     state.accounts().remove_member(&TeamId::first(), "octocat").await.unwrap();
     let why = refused(&exchanging(&app, &code, VERIFIER).await);
     assert!(why.contains("octocat"), "{why}");
+    state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    let why = refused(&exchanging(&app, &code, VERIFIER).await);
+    assert!(why.contains("used already"), "a refused code is a used one: {why}");
 }
 
 /// A CLI from before the code sends no challenge, and still signs in for one release.

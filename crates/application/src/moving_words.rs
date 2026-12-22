@@ -5,13 +5,13 @@
 use core::net::IpAddr;
 
 use weft_domain::{CustomDomain, EnvTarget, Move, ServerId, points_by_address};
-use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
+use weft_ports::{ActivityStore, Clock, DomainStore, Ids, ProjectStore, TellsOfThePool};
 
 use crate::moving::{MoveError, Moving};
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
-    S: ServerStore + MoveStore + SpreadStore + ?Sized,
+    S: TellsOfThePool<A> + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,

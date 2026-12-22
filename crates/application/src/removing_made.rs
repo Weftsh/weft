@@ -5,7 +5,7 @@
 use weft_domain::{CloudServer, Connection, ServerRecord, unsettled};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore, DomainStore, EdgeStore,
-    Ids, JobQueue, MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore,
+    Ids, JobQueue, MetricStore, ProjectStore, Sealer, TellsOfThePool,
 };
 
 use crate::autoscaling::{AutoscaleError, Autoscaling};
@@ -14,7 +14,7 @@ use crate::server_removal::{Kept, retire_empty};
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + MoveStore + SpreadStore + EdgeStore,
+    Sv: TellsOfThePool<A> + EdgeStore,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore + AlertStore,
@@ -70,7 +70,7 @@ where
 
     async fn retire(&self, record: &ServerRecord) -> Result<(), AutoscaleError> {
         retire_empty(self.servers, record).await.map_err(|kept| match kept {
-            Kept::RunsApps(apps) => AutoscaleError::RunsApps { server: record.id.to_string(), apps },
+            Kept::RunsApps(still) => AutoscaleError::RunsApps(still),
             Kept::Store(error) => AutoscaleError::Servers(error),
         })
     }

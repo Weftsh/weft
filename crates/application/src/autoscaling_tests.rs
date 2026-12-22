@@ -8,7 +8,7 @@ use weft_domain::{
     AgentReport, CloudKind, EnvTarget, JobId, JobKind, Lease, Placement, Project, ProjectSlug, RepoRef,
     RevisionId, ServerId, Standing, TeamId,
 };
-use weft_ports::ProjectStore;
+use weft_ports::{MoveStore, ProjectStore, ServerStore};
 use weft_testkit::block_on;
 
 use super::*;

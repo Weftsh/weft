@@ -86,3 +86,17 @@ keeps running with no `LimitNOFILE` (`xtask/src/security/unit_files.rs`).
 
 The router's `connections` tests: an office is let in, one address holding its part is refused the next over a real
 socket while what it has is answered, and no proxy or server of the team ever is.
+
+## Changed 22 December 2026: one address at the control plane too
+
+Letting go of a caller that keeps the control plane waiting bounds how long a connection lasts, not how many one address
+has, and a control plane its operator installed with no proxy in front meets every address itself. It holds an address
+to an eighth of its open files now, as the router does: 8,192 connections as Weft installs it, 128 at least, the next
+one closed with nothing said and its log saying so once a minute. A server's agent keeps at most eight connections open,
+so a thousand servers behind one address have their calls answered, and most are left for everyone else. A proxy brings
+everyone's callers and is held to nothing: one on the same server, one named in `WEFT_TRUSTED_PROXIES`, and Cloudflare.
+One on another machine that is not named there counts as the one address it is. Both programs count with
+`weft_os::Shares`.
+
+Held by `callers_tests.rs` in the control plane (a thousand servers behind one address, one address over its part beside
+every other, a proxy in front, and the same over real sockets) and `shares.rs`'s own tests.
