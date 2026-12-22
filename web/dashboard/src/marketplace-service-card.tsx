@@ -1,9 +1,10 @@
 "use client";
 
-// One marketplace service card: link a project, configure BYO-S3 backup, trigger backup/restore, delete.
+// One provisioned marketplace service: operational status, linked projects, env wiring, BYO-S3
+// backup config, and restore — tailored per template rather than a bare container row.
 
 import { call, type MarketplaceBackup, type MarketplaceService } from "@weft/sdk";
-import { Button, Notice, SelectField, TextField } from "@weft/ui";
+import { Badge, Button, Notice, SelectField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { asApiError } from "./use-operation.ts";
@@ -19,6 +20,21 @@ async function change(run: () => Promise<unknown>, onChanged: () => void, setErr
   }
 }
 
+function statusTone(status: string): "good" | "busy" | "bad" | "neutral" {
+  switch (status) {
+    case "running":
+      return "good";
+    case "provisioning":
+    case "backing_up":
+    case "restoring":
+      return "busy";
+    case "failed":
+      return "bad";
+    default:
+      return "neutral";
+  }
+}
+
 export function MarketplaceServiceCard({
   service,
   team,
@@ -31,6 +47,7 @@ export function MarketplaceServiceCard({
   const [error, setError] = useState<string>();
   const [backups, setBackups] = useState<readonly MarketplaceBackup[]>();
   const unlinked = team.filter((name) => !service.projects.includes(name));
+  const neon = service.template === "neon";
 
   async function linkProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,14 +85,31 @@ export function MarketplaceServiceCard({
   }
 
   return (
-    <section aria-label={service.name} className="grid gap-4 rounded-lg border border-border bg-card p-4">
-      <div className="grid gap-1">
-        <h2 className="text-lg font-semibold tracking-tight">{service.name}</h2>
+    <section aria-label={service.name} className="grid gap-4 rounded-lg border border-border bg-card p-4 sm:p-5">
+      <div className="grid gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <h2 className="text-lg font-semibold tracking-tight">{service.name}</h2>
+          <Badge tone={statusTone(service.status)}>{service.status}</Badge>
+          {neon ? <Badge tone="accent">Self-Hosted Neon</Badge> : null}
+        </div>
         <p className="text-sm text-muted-foreground">
-          {service.template} · {service.status}
-          {service.has_backup_config ? " · BYO-S3 configured" : ""}
+          Template <span className="font-mono text-foreground">{service.template}</span>
+          {service.server ? ` · server ${service.server}` : " · not placed on a server yet"}
+          {service.port != null ? ` · port ${service.port}` : ""}
         </p>
-        <p className="text-sm">Projects: {service.projects.length === 0 ? "none" : service.projects.join(", ")}</p>
+        <p className="text-sm">
+          Env wiring:{" "}
+          {service.projects.length === 0 ? (
+            <span className="text-muted-foreground">no projects linked</span>
+          ) : (
+            <span className="font-medium">{service.projects.join(", ")}</span>
+          )}
+          {neon ? <span className="text-muted-foreground"> · injects DATABASE_URL</span> : null}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Storage: {service.has_backup_config ? "BYO-S3 backup configured" : "BYO-S3 backup not configured yet"}
+        </p>
+        {service.detail ? <p className="text-xs text-muted-foreground">{service.detail}</p> : null}
       </div>
 
       {unlinked.length > 0 ? (

@@ -9,7 +9,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { AgentBridge } from "./agent-bridge.tsx";
 import { later } from "./later.tsx";
-import { SERVERS_HREF, teamHref } from "./links.ts";
+import { MARKETPLACE_HREF, SERVERS_HREF, teamHref } from "./links.ts";
 import { Navigation } from "./navigation.tsx";
 import { SignIn } from "./sign-in.tsx";
 import { asApiError, keptAnswer, read } from "./use-operation.ts";
@@ -62,19 +62,20 @@ function SignOut() {
 }
 
 /** The pages the header leads to; a project's page counts as Projects. */
-export type Page = "projects" | "servers" | "team";
+export type Page = "projects" | "servers" | "marketplace" | "team";
 
 const PAGES: readonly { id: Page; label: string; href: string }[] = [
   { id: "projects", label: "Projects", href: "/" },
   { id: "servers", label: "Servers", href: SERVERS_HREF },
+  { id: "marketplace", label: "Marketplace", href: MARKETPLACE_HREF },
   { id: "team", label: "Team", href: teamHref() },
 ];
 
 function Header({ login, signedIn, page }: { login?: string | undefined; signedIn: boolean; page: Page }) {
   return (
     <header className="border-b border-border bg-card">
-      <div className="mx-auto flex h-14 min-w-0 max-w-5xl items-center justify-between gap-3 overflow-hidden px-4">
-        <nav aria-label="Main" className="flex min-w-0 items-center gap-3 sm:gap-5">
+      <div className="mx-auto flex h-14 min-w-0 max-w-5xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4">
+        <nav aria-label="Main" className="flex min-w-0 flex-1 items-center gap-2.5 overflow-x-auto sm:gap-5">
           <a href="/" className="flex shrink-0 items-center gap-2 font-semibold tracking-tight">
             <span aria-hidden="true" className="inline-block size-3 rotate-45 rounded-[2px] bg-accent" />
             Weft
@@ -85,7 +86,7 @@ function Header({ login, signedIn, page }: { login?: string | undefined; signedI
                   key={link.id}
                   href={link.href}
                   aria-current={link.id === page ? "page" : undefined}
-                  className="truncate text-sm text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+                  className="shrink-0 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
                 >
                   {link.label}
                 </a>
@@ -93,7 +94,7 @@ function Header({ login, signedIn, page }: { login?: string | undefined; signedI
             : null}
         </nav>
         {signedIn ? (
-          <div className="flex min-w-0 shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {/* On a phone the header's links come first: who is signed in shows from the small breakpoint up. */}
             {login ? <span className="hidden truncate text-sm text-muted-foreground sm:inline">{login}</span> : null}
             <SignOut />
