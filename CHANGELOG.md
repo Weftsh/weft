@@ -91,6 +91,25 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `/llms.txt` documents every keyless tool API; PostHog events tag `source: agent-api | web-widget` and
   `user_agent`.
 
+### CLI
+
+- `weft env set` takes a value that starts with a dash, such as a private key, and no error of `weft env` prints what
+  was typed: it used to refuse such a value and show it whole. A misspelt flag is still refused.
+- A file written by `weft env pull`, or mailed by an encrypted export, is safe to `source`: a value with a backtick, a
+  `$(...)` or an `&` in it is quoted, where the shell used to run it or cut it short. Dotenv libraries read it as before.
+- `weft deploy --folder` packs only what is in the folder: nothing behind a link that leads out of it, and nothing
+  `.gitignore` leaves out where git cannot read the checkout, which it now refuses with git's own words instead of
+  packing every file. `weft link`, `weft dev` and `weft deploy --folder` run no program a folder's git settings name.
+- `weft login` and `weft logout` say when your saved tokens cannot be read, and leave the file as it is, instead of
+  taking it for an empty one and losing the tokens in it.
+- `weft link` and `weft blobs get` never write through a link a repository put in the way of the file they write.
+- `weft login` finishes when the browser comes back, though it, or another program on the machine, holds another
+  connection open to it.
+- `weft dev` runs nothing that a teammate's setting names before your app starts: preview variables that steer the
+  programs on your machine (`NODE_OPTIONS`, `BASH_ENV`, `npm_config_*` and the like) are left out and named, and
+  `--allow-env NAME` gives the app one. A dev command set on the project, not in the repository, is shown and runs once
+  you say so with `--accept-command`; it is remembered until it changes.
+
 ### Platform
 
 - A cloud account with more servers than one page of its provider's list holds is read whole. A server on a
@@ -253,6 +272,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - Deleting a project also removes the folders `weft deploy --folder` sent to the team's own bucket for it, which had stayed
   there for good. The answer now says what does stay in the bucket: its builds, caches and files (decision 0193).
+- The `vercel.json` checker's answer stays small however long a file's names are and however many keys it has: each list
+  holds its first 200 notes and says when there are more, and the grade and the counts are still of every key. A deploy
+  lists its first 49 warnings the same way.
 
 ## 0.1.9 (2026-12-21)
 

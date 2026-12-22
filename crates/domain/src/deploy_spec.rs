@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::config_warning::ConfigWarning;
 use crate::glob::glob_matches;
 use crate::output_directory::OutputDirectory;
 use crate::project::{RootDirectory, RootDirectoryError};
@@ -252,16 +253,6 @@ pub struct BranchRules {
     pub per_branch: BTreeMap<String, bool>,
 }
 
-/// Something in the config that Weft did not apply. The deploy continues and its summary lists these.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConfigWarning {
-    /// The file it came from: `vercel.json`.
-    pub file: String,
-    /// The key or line: `regions`, `functions.api/*.js.memory`.
-    pub key: String,
-    pub message: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeploySpec {
     pub source: ConfigKind,
@@ -359,11 +350,7 @@ impl DeploySpec {
     }
 
     pub fn warn(&mut self, file: &str, key: &str, message: &str) {
-        self.warnings.push(ConfigWarning {
-            file: file.to_owned(),
-            key: key.to_owned(),
-            message: message.to_owned(),
-        });
+        ConfigWarning::new(file, key, message).add_to(&mut self.warnings);
     }
 
     /// Whether a push to `branch` deploys: a per-branch rule wins over the global switch.

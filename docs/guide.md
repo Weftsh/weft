@@ -252,16 +252,17 @@ when empty.
 On your own machine, `weft link shop` ties a folder to a project (or `weft link` finds it from the git remote), so
 `weft deploy`, `weft logs` and `weft env list` there need no name, and `weft dev` runs the app with the project's
 preview variables at `http://<branch>--shop.localhost`, the command a deploy would find (`devCommand` or the
-framework's `dev` script) (decision 0033).
+framework's `dev` script) (decision 0033). Variables that would steer the programs on your machine before the app
+starts, such as `NODE_OPTIONS`, are left out and named: `weft dev --allow-env NODE_OPTIONS` lets one through.
 
 `weft deploy shop --folder .` deploys a folder as it is on this machine, committed or not, a git checkout or not
 (decision 0096): what `git add -A` would commit, or outside git everything but `.git`, `node_modules`, `.weft` and
-`.env` files, at most 100 MB packed. It goes straight to the team's bucket by a URL the control plane signs, or,
-for a team with no bucket, to the control plane, which holds it only until its build has ended, and at most 20 folders
-of a team at once (500 MB of them); the server that builds it checks it against what was packed before unpacking it.
-Add `--branch feature/login` for a preview, or `--dry-run` to see what it would deploy and send nothing. A folder
-deploy has no commit, so it is never built again from source on another server: with a bucket its build is kept there,
-as every build is.
+`.env` files, at most 100 MB packed; in a checkout git cannot read, it stops and says why. It goes straight to the
+team's bucket by a URL the control plane signs, or, for a team with no bucket, to the control plane, which holds it
+only until its build has ended, and at most 20 folders of a team at once (500 MB of them); the server that builds it
+checks it against what was packed before unpacking it. Add `--branch feature/login` for a preview, or `--dry-run` to
+see what it would deploy and send nothing. A folder deploy has no commit, so it is never built again from source on
+another server: with a bucket its build is kept there, as every build is.
 
 ### Going back
 
@@ -334,7 +335,7 @@ one), or the dashboard's Settings tab under "Builds with". They are used where t
 framework's preset fills what both leave unset; a setting the file overrides is named in the deployment's warnings,
 and a Dockerfile, which says how its app is built and run, uses none of them. Each build reads them as it starts, as
 it reads the project's variables, and `weft dev` runs the project's dev command where the repository names none
-(decision 0098).
+(decision 0098), once you have accepted it for your machine with `weft dev --accept-command`.
 
 The server needs no Node of its own: the agent fetches the one each repository asks for (decision 0090). It reads
 a project's Node version override when set, else `engines.node`, else `.nvmrc`, else `.node-version` (`20.x`,
@@ -501,9 +502,10 @@ and given to builds and apps (decision 0006):
 ```sh
 weft env set hello DATABASE_URL postgres://...     # or pipe the value in, out of shell history
 weft env set hello DATABASE_URL x --dry-run        # what it would replace and deploy again; nothing changes
+weft env set hello SIGNING_KEY "-----BEGIN ..."    # a value may start with a dash; no error prints it back
 weft env set hello DATABASE_URL "" --environment production --only   # keep production's value, remove previews'
 weft env list hello                                # names and environments, never values
-weft env pull hello --environment preview > .env
+weft env pull hello --environment preview > .env   # a dotenv library or a shell reads it
 ```
 
 With an empty value, each environment named keeps the value it has, and one that has none takes the other's (a token held

@@ -43,6 +43,7 @@ pub mod cloud_tag;
 pub mod cloudflare;
 pub mod commit_note;
 mod condition_check;
+pub mod config_warning;
 pub mod connect;
 pub mod container_network;
 pub mod cookie_site;
@@ -59,6 +60,7 @@ pub mod dns_challenge;
 pub mod domain_proof;
 pub mod domain_record;
 pub mod domain_status;
+mod dotenv;
 pub mod edge;
 pub mod env;
 pub mod failover;
@@ -154,6 +156,7 @@ pub mod webhooks;
 
 #[cfg(test)]
 mod lifecycle_conformance;
+mod local_env;
 mod lockdown;
 #[cfg(test)]
 mod wake_conformance;
@@ -227,6 +230,7 @@ pub use cloud::{
 };
 pub use cloud_tag::{CLOUD_TAG, do_firewall_tags, sanitize_do_tag, team_do_tag};
 pub use commit_note::{COMMIT_NOTE_BYTES, CommitNote, commit_body, commit_title, held_message};
+pub use config_warning::{ConfigWarning, MOST_WARNINGS, shown_name};
 pub use connect::{
     Arch, ConnectionKey, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError,
     check_server,
@@ -236,9 +240,8 @@ pub use cron::{CronError, CronSchedule};
 pub use custom_domain::{CustomDomain, DomainError};
 pub use default_routes::{DefaultRoutes, Fallback, PathHeaders};
 pub use deploy_spec::{
-    BranchRules, BuildHook, BuildSettings, Conditions, ConfigKind, ConfigWarning, Cron, CronTask, DeploySpec,
-    FunctionRule, HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind,
-    UrlStyle,
+    BranchRules, BuildHook, BuildSettings, Conditions, ConfigKind, Cron, CronTask, DeploySpec, FunctionRule,
+    HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind, UrlStyle,
 };
 pub use discount::{Discount, discount_words, discounted, running};
 pub use disk_floor::{DiskFloor, DiskFloorError, FreeDisk, Short, Written, grew_most};
@@ -250,6 +253,7 @@ pub use dns_challenge::{
 };
 pub use domain_record::{DnsRecord, Production, RecordType, name_in_zone, points_by_address, records_for};
 pub use domain_status::{DomainStatus, Pointing, Resolved, can_have_public_certificate, pointing, to_ask};
+pub use dotenv::dotenv_line;
 pub use edge::{EdgeRecord, Unfit};
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};
 pub use firewall::{
@@ -294,6 +298,7 @@ pub use job::{
 };
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
+pub use local_env::LocalEnv;
 pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
 pub use machine_id::{MachineId, MachineIdError};
 pub use metric_route::{OTHER_ROUTES, metric_route, shortened};

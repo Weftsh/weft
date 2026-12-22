@@ -1,0 +1,49 @@
+id: variable-in-derived-debug
+valid:
+  # A command names a variable by its key.
+  - |
+    #[derive(Debug, Subcommand)]
+    pub enum EnvCommand {
+        Set { project: String, key: String, value: Option<TypedValue> },
+    }
+  - |
+    #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+    pub struct SetEnv {
+        pub value: String,
+    }
+  - |
+    #[derive(Debug, Clone)]
+    pub struct EnvList {
+        pub variables: Vec<EnvVarView>,
+    }
+invalid:
+  # The wire types and the command as they were until 21 December 2026.
+  - |
+    /// The body of `env.set`.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+    pub struct SetEnv {
+        /// The value; empty keeps the sealed plaintext when the name already exists (edit scopes only).
+        pub value: String,
+    }
+  - |
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+    pub struct EnvValues {
+        pub environment: String,
+        pub values: BTreeMap<String, String>,
+    }
+  - |
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+    pub struct EnvExported {
+        /// One-time passphrase: shown once, never stored or emailed.
+        pub key: String,
+    }
+  - |
+    #[derive(Debug, Subcommand)]
+    pub enum EnvCommand {
+        /// Set a variable
+        Set {
+            key: String,
+            /// The value; read from standard input when left out, so it stays out of shell history
+            value: Option<String>,
+        },
+    }

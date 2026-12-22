@@ -19,7 +19,7 @@ pub struct WebhookView {
 }
 
 /// A subscription just created. `secret` is the plaintext `whsec_…`, shown only in this answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct WebhookCreated {
     pub id: String,
     pub url: String,
@@ -31,10 +31,33 @@ pub struct WebhookCreated {
 }
 
 /// A signing secret just replaced. The previous secret stops working.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct WebhookSecretRotated {
     pub id: String,
     pub secret: String,
+}
+
+/// Without the secret: whoever reads a log could sign as Weft.
+impl std::fmt::Debug for WebhookCreated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { id, url, events, enabled, created_at, updated_at, secret: _ } = self;
+        f.debug_struct("WebhookCreated")
+            .field("id", id)
+            .field("url", url)
+            .field("events", events)
+            .field("enabled", enabled)
+            .field("created_at", created_at)
+            .field("updated_at", updated_at)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Without the secret, as [`WebhookCreated`].
+impl std::fmt::Debug for WebhookSecretRotated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { id, secret: _ } = self;
+        f.debug_struct("WebhookSecretRotated").field("id", id).finish_non_exhaustive()
+    }
 }
 
 /// A subscription removed.
