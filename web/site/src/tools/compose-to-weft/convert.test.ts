@@ -115,9 +115,68 @@ describe("a compose file as Weft runs it", () => {
     assert.doesNotMatch(made.commands, /not-a-real-one|hunter2|x1y2/);
     assert.deepEqual(
       made.asked.map((ask) => ask.name),
-      ["STRIPE_SECRET_KEY", "DATABASE_URL", "FROM_MACHINE", "TAG"],
+      ["STRIPE_SECRET_KEY", "DATABASE_URL", "FROM_MACHINE", "TAG", "PRICE"],
     );
-    assert.ok(lines(made).includes("weft env set api PRICE '$5'"), "a doubled $ is Compose's way to write one");
+  });
+
+  // Each of these was once printed with its value, as its name is on no list of names for secrets.
+  it("asks for every value it does not know to be harmless, whatever its name", () => {
+    const made = convert(`services:
+  api:
+    build: .
+    environment:
+      SMTP_PASS: s3cret
+      DB_PASS: s3cret
+      MYSQL_PWD: s3cret
+      REDIS_AUTH: s3cret
+      BASIC_AUTH: admin:s3cret
+      AUTHORIZATION: Bearer s3cret
+      SLACK_WEBHOOK_URL: https://hooks.example.com/services/T0/B0/s3cret
+      DATABASE_CONNECTION: Server=db.example;Uid=sa;Pwd=s3cret
+      LICENCE: s3cret
+      HOOK: http://web:3000/hooks/s3cret9
+      LOG_LEVEL: info
+      WORKERS: 4
+      AUTH_URL: http://web:3000/login
+  web: { build: ./web, ports: ["3000:3000"] }
+`);
+    assert.doesNotMatch(made.commands, /s3cret/);
+    assert.equal(made.asked.length, 10);
+    assert.deepEqual(
+      lines(made).filter((line) => /^weft env set api \S+ \S/.test(line)),
+      [
+        "weft env set api LOG_LEVEL info",
+        "weft env set api WORKERS 4",
+        "weft env set api AUTH_URL http://web.internal/login",
+      ],
+    );
+  });
+
+  it("makes nothing of a service whose build or image it was not given, and says how to get one", () => {
+    const made = convert(`x-app: &app
+  image: acme/app:1
+services:
+  web: { build: ., ports: ["3000:3000"] }
+  worker: { extends: web, command: node worker.js }
+  mail: { <<: *app, command: node mail.js }
+  api: { build: ./api, extends: { file: common.yml, service: base }, environment: { JOBS: "http://worker:9000" } }
+`);
+    assert.doesNotMatch(JSON.stringify(made), /scratch/);
+    assert.deepEqual(
+      made.files.map((file) => file.path),
+      [],
+    );
+    assert.deepEqual(
+      lines(made).filter((line) => / (worker|mail)( |$)/.test(line)),
+      [],
+    );
+    for (const service of ["worker", "mail"]) {
+      assert.equal(row(made, service)!.project, undefined);
+      assert.match(row(made, service)!.becomes, /`docker compose config`/);
+    }
+    assert.equal(made.projects, 2);
+    assert.match(made.left.join("\n"), /^`extends` \(worker and api\)/m);
+    assert.match(made.asked.find((ask) => ask.name === "JOBS")!.why, /worker, which stays behind/);
   });
 
   it("is one paste a shell reads whole, so a command that waits for a secret is given the secret", () => {
@@ -197,12 +256,12 @@ services:
     const made = convert(`services:
   api:
     build: "a b;touch made-1"
-    environment: { X: "$(touch made-2)'; touch made-3 #" }
+    environment: { X: "$(touch made-2)'; touch made-3 #", "Y$(touch made-4)": "1" }
 `);
     const ran = inAShell(made.commands);
     assert.deepEqual(ran.calls[0]?.words.slice(-2), ["--root-directory", "a b;touch made-1"]);
-    const set = ran.calls.find(({ words }) => words[0] === "env");
-    assert.deepEqual(set?.words, ["env", "set", "api", "X", "$(touch made-2)'; touch made-3 #"]);
+    const set = ran.calls.filter(({ words }) => words[0] === "env").map(({ words }) => words);
+    assert.deepEqual(set, [["env", "set", "api", "X"]], "a value like that is asked for, and a name like that refused");
     assert.deepEqual(ran.made, [], "nothing in a file is run");
   });
 });

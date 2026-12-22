@@ -17,6 +17,9 @@ const REST = `services:
   jobs:
     build: ./apps/jobs
     command: python jobs.py
+  admin:
+    build: ./apps/admin
+    expose: [9999]
 `;
 
 /** In the CLI's own folder, whose tests parse each line of it (`site_tools_tests.rs`): so what these tools give a

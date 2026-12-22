@@ -57,6 +57,9 @@ function imageName(image: string): string {
 }
 
 const isData = (service: Service) => !service.build && DATA.has(imageName(service.image ?? ""));
+/** Where the lines shown give a service neither, there is nothing to start, and a guess would start something else. */
+const isGiven = (service: Service) => Boolean(service.build || service.image);
+const WRITTEN_OUT = "Run `docker compose config`, which writes such parts out, and paste what it prints.";
 
 /** A path as Weft takes one: inside the repository, with no `.` or `..` in it; empty for the folder itself. */
 function inside(path: string): string | undefined {
@@ -128,7 +131,7 @@ function app(
   let file: NewFile | undefined;
   let dockerfile = named || undefined;
   if (!service.build) {
-    file = { path: `Dockerfile.${project}`, lines: [`FROM ${service.image ?? "scratch"}`, ...starts].join("\n") };
+    file = { path: `Dockerfile.${project}`, lines: [`FROM ${service.image}`, ...starts].join("\n") };
     dockerfile = file.path;
   } else if (service.command || service.entrypoint) {
     dockerfile = `${theirs}.${project}`;
@@ -166,9 +169,11 @@ function leftBehind(file: ComposeFile, apps: Service[], skipped: string[]): stri
   if (file.aliases.length > 0) {
     out.push(
       `Line ${file.aliases.slice(0, 10).join(", ")}: a part of the file repeated with \`*\`, which this page does not ` +
-        "read. Run `docker compose config`, which writes such parts out, and paste what it prints.",
+        `read. ${WRITTEN_OUT}`,
     );
   }
+  const extended = either(file.services.filter(({ rest }) => rest.includes("extends")).map(({ name }) => name));
+  if (extended) out.push(`\`extends\` (${extended}): this page does not read what it brings in. ${WRITTEN_OUT}`);
   const volumes = named((service) => service.volumes);
   if (volumes) {
     out.push(`Volumes (${volumes}): Weft mounts none, and what an app writes to its disk is gone at its next deploy.`);
@@ -188,8 +193,8 @@ function leftBehind(file: ComposeFile, apps: Service[], skipped: string[]): stri
     );
   }
   for (const service of apps) {
-    if (service.rest.length > 0)
-      out.push(`${service.name}: ${either(service.rest.map((key) => `\`${key}\``))}, which Weft has no setting for.`);
+    const rest = service.rest.filter((key) => key !== "extends").map((key) => `\`${key}\``);
+    if (rest.length > 0) out.push(`${service.name}: ${either(rest)}, which Weft has no setting for.`);
   }
   out.push(...skipped);
   if (apps.length > 1) out.push("The order they start in: each app has to try again until what it calls answers.");
@@ -199,7 +204,7 @@ function leftBehind(file: ComposeFile, apps: Service[], skipped: string[]): stri
 /** What `file` is on Weft. `asked.name` goes before each project's name; `asked.repo` is the visitor's repository. */
 export function convertCompose(file: ComposeFile, wanted: { name?: string; repo?: string } = {}): Conversion {
   const repo = repository(wanted.repo ?? "") ?? REPO_PLACEHOLDER;
-  const apps = reached(file.services.filter((service) => !isData(service)));
+  const apps = reached(file.services.filter((service) => isGiven(service) && !isData(service)));
   const prefix = projectName(wanted.name ?? "") ?? projectName(file.name ?? "");
   const names = projectNames(apps, prefix);
   const became = new Map<string, Became>(
@@ -219,7 +224,9 @@ export function convertCompose(file: ComposeFile, wanted: { name?: string; repo?
     const project = names.get(held.name);
     const service = apps.find((app) => app.name === held.name);
     if (!project || !service) {
-      const becomes = "Stays where it is. Weft runs no databases, caches or queues today.";
+      const becomes = isGiven(held)
+        ? "Stays where it is. Weft runs no databases, caches or queues today."
+        : `Nothing yet: the file gives it no \`build\` and no \`image\` here. ${WRITTEN_OUT}`;
       made.push({ service: held.name, becomes, notes: [] });
       continue;
     }
