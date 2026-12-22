@@ -7,7 +7,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { ask, check, CP, E, Failed, quietly, run, SCRATCH, sleep, TREE, until, W, weft, write } from "./lib.mjs";
 
-const GITHUB = "http://127.0.0.1:4701";
+export const GITHUB = "http://127.0.0.1:4701";
 /** The fields of the first form on a page, or of the first with a field called `field`, as a browser would send them. */
 export function form(html, field) {
   const text = (html.match(/<form[\s\S]*?<\/form>/g) ?? []).find((one) => !field || one.includes(`name="${field}"`)) ?? "";
