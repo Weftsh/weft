@@ -58,6 +58,11 @@ what halts it all?
   root, since the folder is that user's and what stands in it is whatever it last put there. No script of Weft's acts
   below `/var/lib/weft` as root but to remove a name that stands straight in it, which `cargo xtask check` holds
   (`xtask/src/security/root_scripts.rs`).)
+  (Changed 22 December 2026: an install stops the agent while it lays its release out, and starts it again however it ends:
+  a full disk, a folder in the way, or the connection it came over cut. Where one of those came between, the server was
+  left with no agent until somebody looked. An agent its operator had stopped stays stopped, and none runs where the
+  apps' ports cannot be closed (decision 0076). What the agent starts from, its program and its settings, is replaced whole at every step, and `cargo xtask check` refuses a
+  script that stops a service with nothing to start it again should it fail (the same file).)
 - **Going back.** Once a rollout is halted, every server it is halted for that took it is told to go back, and points `current` at
   `previous` and exits. Every server that took a release has the one before it on disk, so every server can go back.
 - **The kill switch** is `weft agents halt` (`agents.halt`): no server takes the release from then on, and those

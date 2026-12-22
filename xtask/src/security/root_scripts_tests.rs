@@ -81,3 +81,32 @@ chgrp -R control /etc/control
 "#;
     assert_eq!(trees_given_to_weft(by_name), Vec::<(usize, &str)>::new());
 }
+
+#[test]
+fn finds_a_service_stopped_with_nothing_to_start_it_again_when_the_script_fails() {
+    // The install's own lines until 22 December 2026.
+    let before = r#"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+systemctl stop weft-agent 2>/dev/null || true
+as_weft "$releases" <<'WEFT_RELEASES'
+WEFT_RELEASES
+systemctl start weft-agent 2>/dev/null || true
+"#;
+    assert_eq!(
+        stopped_for_good(before),
+        [(4, "systemctl stop weft-agent 2>/dev/null || true")],
+        "the start after it is never reached"
+    );
+    let now = r#"
+agent_back() {
+  case "$agent_was" in active) systemctl start weft-agent 2>/dev/null || true ;; esac
+}
+trap agent_back EXIT
+# systemctl stop weft-router would take the apps with it
+systemctl stop weft-agent 2>/dev/null || true
+systemctl disable --now weft-agent weft-runtime
+"#;
+    assert_eq!(stopped_for_good(now), Vec::<(usize, &str)>::new());
+    assert_eq!(stopped_for_good(&now.replace("start weft-agent", "start weft-router")).len(), 1);
+}

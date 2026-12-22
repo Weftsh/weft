@@ -45,7 +45,11 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
     assert!(script.contains("archive=\"weft-0.1.0-$target.tar.gz\"\n"));
     assert!(script.contains("WEFT_CONTROL_PLANE=https://cp.example.com\n"));
     assert!(script.contains("WEFT_SERVER_ID=srv_abc\n"));
-    assert!(script.contains("chmod 0640 /etc/weft/agent.env"));
+    assert!(
+        script.contains(
+            "chmod 0640 /etc/weft/agent.env.new\nmv -f /etc/weft/agent.env.new /etc/weft/agent.env\n"
+        )
+    );
     assert!(
         script.contains(
             "archive_packages ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl libatomic1"
@@ -161,9 +165,9 @@ fn stops_the_agent_while_the_release_is_laid_out_and_starts_it_again_from_it() {
     let script = script();
     let stopped = at(&script, "systemctl stop weft-agent 2>/dev/null || true\n");
     assert!(at(&script, "tar -xzf") < stopped, "only once the release is downloaded, checked and unpacked");
-    assert!(stopped < at(&script, "# releases: begin"));
+    assert!(stopped < at(&script, "as_weft \"$releases\""));
     // At once, so the new release's router finds it within the 20 s it has to say hello (decision 0115).
-    assert!(script.contains("# releases: end\nsystemctl start weft-agent 2>/dev/null || true\n"));
+    assert!(script.contains("WEFT_RELEASES\nsystemctl start weft-agent 2>/dev/null || true\n"));
 }
 
 #[test]

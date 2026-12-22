@@ -524,6 +524,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Agents and servers
 
+- Installing Weft again on a server that runs it leaves its agent running whatever stops the install halfway: a full disk, a
+  connection cut. It once left the agent stopped, and nothing was deployed there until the install was run once more
+  (decision 0069).
 - An app's calls to the team's other apps by their private names go on when the router's listener for them fails: it is
   taken up again within a quarter of a second, where every call was refused until the app was deployed again
   (decision 0167).

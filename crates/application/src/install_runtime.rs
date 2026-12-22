@@ -13,8 +13,9 @@ install -d -m 0755 "$runtime_programs"
 rm -rf "$runtime_programs/.{version}.partial"
 install -d -m 0755 "$runtime_programs/.{version}.partial"
 install -m 0755 "$tmp/weft-agent" "$runtime_programs/.{version}.partial/"
-rm -rf "$runtime_programs/{version}"
-mv "$runtime_programs/.{version}.partial" "$runtime_programs/{version}"
+# Put in place whole over one already here, which may be `current`: there is always one to start.
+install -d -m 0755 "$runtime_programs/{version}"
+mv -f "$runtime_programs/.{version}.partial/weft-agent" "$runtime_programs/{version}/"
 ln -sfn "{version}" "$runtime_programs/.current.new"
 mv -Tf "$runtime_programs/.current.new" "$runtime_programs/current"
 find "$runtime_programs" -mindepth 1 -maxdepth 1 ! -name "{version}" ! -name current -exec rm -rf {} +

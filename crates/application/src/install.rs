@@ -145,12 +145,8 @@ subordinate_ids /etc/subgid
 # Unqualified Dockerfile image names resolve against Docker Hub without a TTY prompt.
 install -d -m 0755 /etc/containers/registries.conf.d
 printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/registries.conf.d/99-weft-dockerhub.conf
-# An agent that updates itself may be taking a release into the same folder: it stops while this one is laid out
-# (finishing what it holds, its apps serving on), and starts again from it.
-systemctl stop weft-agent 2>/dev/null || true
 releases=/var/lib/weft/releases
-{release_layout}systemctl start weft-agent 2>/dev/null || true
-# Installs before decision 0069 started these, which the agent could not move.
+{release_layout}# Installs before decision 0069 started these, which the agent could not move.
 rm -f /usr/local/bin/weft-agent /usr/local/bin/weft-router
 # Run before every start of the agent: a release that will not start goes back by itself (decision 0069).
 install -d -m 0755 /usr/local/lib/weft

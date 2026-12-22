@@ -7,6 +7,10 @@
 //! And nothing gives a whole tree to `weft`'s group, which every app on the server runs in: what else stands in it, a
 //! secret of the control plane's or of whoever comes next, would be theirs to read (decision 0205). Files are given to
 //! it by name.
+//!
+//! And a script that stops a service says first, in what it runs however it ends, how that service starts again: the
+//! step after the stop is the one that fails on a full disk, and a stopped agent is one nobody hears from (decision
+//! 0069).
 
 use std::path::Path;
 
@@ -42,6 +46,12 @@ pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
             problems.push(format!(
                 "{file}:{number}: `{line}` lets every app on the server read whatever stands in that folder: give \
                  weft's group the files that are the agent's, by name (decision 0205)"
+            ));
+        }
+        for (number, line) in stopped_for_good(&text) {
+            problems.push(format!(
+                "{file}:{number}: `{line}` leaves it stopped when what follows fails: start it again in a `trap ... \
+                 EXIT` set before this (decision 0069)"
             ));
         }
     }
@@ -87,6 +97,27 @@ fn trees_given_to_weft(text: &str) -> Vec<(usize, &str)> {
     let shell = |line: &&str| !line.starts_with('#') && !line.starts_with("//");
     let lines = text.lines().map(str::trim).enumerate();
     lines.filter(|(_, line)| shell(line) && gives(line)).map(|(at, line)| (at + 1, line)).collect()
+}
+
+/// The lines of `text`, each with its number, that stop a service before an `EXIT` trap is set and a start of that same
+/// service written, which is what the trap runs. `systemctl disable` is meant to last.
+fn stopped_for_good(text: &str) -> Vec<(usize, &str)> {
+    let lines: Vec<_> = text.lines().map(str::trim).enumerate().collect();
+    let shell = |line: &str| !line.starts_with('#') && !line.starts_with("//");
+    let stops = |line: &str| {
+        let rest = line.split_once("systemctl stop ")?.1;
+        rest.split_whitespace().next().map(str::to_owned)
+    };
+    let starts_again = |at: usize, unit: &str| {
+        let before = || lines.iter().take(at).filter(|(_, line)| shell(line)).map(|(_, line)| *line);
+        before().any(|line| line.starts_with("trap ") && line.ends_with("EXIT"))
+            && before().any(|line| line.contains(&format!("systemctl start {unit}")))
+    };
+    lines
+        .iter()
+        .filter(|(at, line)| shell(line) && stops(line).is_some_and(|unit| !starts_again(*at, &unit)))
+        .map(|(at, line)| (at + 1, *line))
+        .collect()
 }
 
 fn acts_below(line: &str) -> bool {
