@@ -18,14 +18,14 @@ use crate::clouds::CloudError;
 
 /// What one look at a team's servers came to.
 #[derive(Debug, Default)]
-pub struct Looked {
+pub struct LookedAfter {
     /// The entries it wrote in the team's activity log, in order.
     pub wrote: Vec<Activity>,
     /// What it could not do, and why, a line each: the rest was done all the same.
     pub failed: Vec<String>,
 }
 
-impl Looked {
+impl LookedAfter {
     /// Whether it changed something, so that what it read of the pool is out of date.
     pub(crate) fn changed(&self) -> bool {
         self.wrote.iter().any(|entry| entry.done)
@@ -69,8 +69,8 @@ where
         made: &[CloudServer],
         records: &[ServerRecord],
         recent: &mut Vec<Activity>,
-    ) -> Result<Looked, AutoscaleError> {
-        let mut looked = Looked::default();
+    ) -> Result<LookedAfter, AutoscaleError> {
+        let mut looked = LookedAfter::default();
         for account in accounts {
             let Some(provider) = provider_for(account.kind) else { continue };
             match self.cloud().settle(provider, account.kind, made, records).await {

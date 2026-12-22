@@ -102,7 +102,7 @@ impl World {
         looked.wrote.pop()
     }
 
-    fn look<'p>(&self, provider_for: impl Fn(CloudKind) -> Option<&'p FakeCloud>) -> Looked {
+    fn look<'p>(&self, provider_for: impl Fn(CloudKind) -> Option<&'p FakeCloud>) -> LookedAfter {
         block_on(self.autoscaling().tick(provider_for, &test_release())).unwrap()
     }
 
