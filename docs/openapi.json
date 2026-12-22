@@ -6106,7 +6106,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link",
+        "summary": "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link; with a promotion code, a new one, and the link before closes",
         "tags": [
           "billing"
         ],

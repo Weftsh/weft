@@ -116,7 +116,9 @@ fn the_link_before_is_over(world: &mut Weft) {
 
 #[then("Stripe holds one checkout session for the team")]
 fn one_checkout_session(world: &mut Weft) {
-    assert_eq!(stripe(world).sessions_for(&TeamId::first()).len(), 1);
+    let sessions = stripe(world).sessions_for(&TeamId::first());
+    let [one] = sessions.as_slice() else { panic!("not one: {sessions:?}") };
+    assert_eq!(one.state, CheckoutState::Open, "it can still be paid at");
 }
 
 #[then("it prints a Stripe billing portal link")]

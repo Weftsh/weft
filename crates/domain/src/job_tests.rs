@@ -264,7 +264,7 @@ fn puts_a_job_back_only_when_it_succeeded_and_may_be_tried_again() {
     assert_eq!(job.again(), Err(LeaseError::NotClaimable), "running");
     job.finish(&server("s1"), at(1), Ok(())).unwrap();
     job.again().unwrap();
-    assert_eq!(job.state, JobState::Queued);
+    assert_eq!((&job.state, &job.ended_by), (&JobState::Queued, &None), "what it made is nobody's to keep");
     assert_eq!(
         job.finish(&server("s1"), at(2), Ok(())),
         Err(LeaseError::NotHolder),

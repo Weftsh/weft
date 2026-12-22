@@ -57,7 +57,9 @@ there by a server that runs or built that app?
 - **An older control plane** names no keys. A newer agent then keeps its objects as an older one did, and takes none
   back: each server builds what it lacks from its commit, as with no bucket, until the control plane is upgraded.
 - **An older agent** looks for no seal until it is upgraded; the seal after an archive does not trouble it (gzip ends
-  before it), and a sealed manifest reads to it as none, so it starts without those caches.
+  before it), and a sealed manifest reads to it as none, so it starts without those caches. Nor does it seal what it keeps
+  there itself: an app that moves or spreads between a server still on that release and one past it starts with an empty
+  page and image cache on the other, and renders them again, until both are upgraded.
 
 ## Why
 

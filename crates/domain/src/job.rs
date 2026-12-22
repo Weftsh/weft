@@ -300,11 +300,11 @@ impl Lease {
         if self.state != JobState::Succeeded {
             return Err(LeaseError::NotClaimable);
         }
-        self.state = if self.attempts < self.max_attempts {
-            JobState::Queued
+        if self.attempts < self.max_attempts {
+            (self.state, self.ended_by) = (JobState::Queued, None);
         } else {
-            JobState::Failed { reason: REPORT_LOST.to_owned() }
-        };
+            self.state = JobState::Failed { reason: REPORT_LOST.to_owned() };
+        }
         Ok(())
     }
 
