@@ -69,6 +69,7 @@ mod preview;
 mod proxy;
 mod proxy_v2;
 mod remote_images;
+mod rounds;
 mod route_vars;
 mod routed;
 mod screenshots;

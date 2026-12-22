@@ -12,8 +12,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex as KeyLock, OwnedMutexGuard};
 use weft_adapter_crypto::RandomTokens;
+use weft_contracts::Upstreams;
 use weft_domain::{kept_header, kept_status};
 use weft_ports::Tokens;
+
+use crate::rounds::Revisions;
 
 /// The most answers one revision keeps.
 pub(crate) const MOST_ANSWERS: u64 = 10_000;
@@ -84,7 +87,8 @@ impl Drop for Room {
             return;
         }
         let mut tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
-        let tally = tallies.entry(std::mem::take(&mut self.dir)).or_default();
+        // None once its revision was let go of (`keep_only`): it is counted afresh if it is ever asked for again.
+        let Some(tally) = tallies.get_mut(&self.dir) else { return };
         tally.answers = tally.answers.saturating_sub(u64::from(self.old.is_none()));
         tally.bytes = tally.bytes.saturating_sub(self.new).saturating_add(self.old.unwrap_or(0));
     }
@@ -136,6 +140,20 @@ impl PageCache {
         let mut turn = Turn { cache: self, file: file.to_owned(), lock: Arc::clone(&lock), held: None };
         turn.held = Some(lock.try_lock_owned().ok()?);
         Some(turn)
+    }
+
+    /// Lets go of the marks and tallies of the revisions not among `revisions`.
+    pub(crate) fn keep_only(&self, revisions: &Revisions) {
+        let kept = |dir: &Path| {
+            let mut names = dir.components().rev().filter_map(|name| name.as_os_str().to_str());
+            let (revision, project) = (names.next(), names.next());
+            project
+                .zip(revision)
+                .is_some_and(|(project, revision)| revisions.keep(&Upstreams::key(project, revision)))
+        };
+        self.tallies.lock().unwrap_or_else(PoisonError::into_inner).retain(|dir, _| kept(dir));
+        let mut marked = self.marked.lock().unwrap_or_else(PoisonError::into_inner);
+        marked.retain(|file| file.parent().is_some_and(kept));
     }
 
     pub(crate) fn marked(&self, file: &Path) -> bool {

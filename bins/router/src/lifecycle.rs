@@ -214,6 +214,11 @@ impl Lifecycle {
             .collect()
     }
 
+    /// Lets go of the apps not among `revisions`, but for any in use or with a freeze or wake on its way.
+    pub(crate) fn keep_only(&self, revisions: &crate::rounds::Revisions) {
+        self.lock().apps.retain(|key, a| a.busy || a.in_flight > 0 || a.held > 0 || revisions.keep(key));
+    }
+
     /// Says hello until the agent answers, then opens what is not frozen.
     pub async fn hello(&self) {
         loop {

@@ -29,6 +29,7 @@ impl RouterState {
         let minutes = self.meter.keep_ended(&self.data_dir, now);
         let (mut report, tls_hosts) = {
             let table = self.routes.current(&self.data_dir.join("routes.json"));
+            self.go_round(&table);
             // TLS hosts from this table, outside choosing (decision 0210); served apps only (decision 0071).
             let tls_hosts = Self::tls_hosts_from(&table);
             let served = table.every_route().filter(|r| crate::moving::served_here(r));

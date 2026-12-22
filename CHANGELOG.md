@@ -112,6 +112,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A server's router may have 65,536 files and connections open, as builds and apps already could, so a busy server has
   room for its visitors. One address may hold 8,192 connections of them; a proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare
   and the team's own servers are not held to that (decision 0204).
+- A server's router no longer grows with every preview it has ever served: what it keeps of a deployment is let go of
+  ten minutes after its last address is gone.
 
 ## 0.1.9 (2026-12-21)
 
