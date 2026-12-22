@@ -237,17 +237,17 @@ function Backups({ service, onChanged }: { service: MarketplaceService; onChange
                 </li>
               ))}
             </ul>
-          ) : (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="-ml-3 justify-self-start"
-              disabled={pending}
-              onClick={() => change(async () => void (await read()))}
-            >
-              Show backups
-            </Button>
-          )}
+          ) : null}
+          {/* Stays once the list shows: a backup just asked for is "pending" until it is read again. */}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="-ml-3 justify-self-start"
+            disabled={pending}
+            onClick={() => change(async () => void (await read()))}
+          >
+            {backups ? "Refresh backups" : "Show backups"}
+          </Button>
           {said}
         </div>
       }

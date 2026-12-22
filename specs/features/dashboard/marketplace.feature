@@ -22,3 +22,12 @@ Feature: The dashboard: marketplace catalog while Neon is Coming soon
     When I open the dashboard signed in as "octocat"
     Then the main nav leads to the marketplace
     And the list of projects leads to the marketplace
+
+  Scenario: A backup asked for is read again until it can be restored
+    Given the team has the service "shop-db" with no backup yet
+    When I open the marketplace signed in as "octocat"
+    And I back up "shop-db"
+    Then the newest backup of "shop-db" is "pending"
+    When the backup of "shop-db" is done
+    And I refresh the backups of "shop-db"
+    Then "shop-db" can be restored from its newest backup

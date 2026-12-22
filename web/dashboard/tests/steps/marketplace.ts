@@ -4,12 +4,12 @@ import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { test } from "./fixtures.ts";
 
-const { When, Then } = createBdd(test);
+const { Given, When, Then } = createBdd(test);
 
 function screenshotDir(): string {
   return process.env.WEFT_SCREENSHOT_DIR ?? join(tmpdir(), "weft-dashboard-screenshots");
@@ -90,4 +90,73 @@ Then("the marketplace page fits desktop and phone widths", async ({ page }) => {
 
     await page.screenshot({ path: join(dir, `marketplace-${width}.png`), fullPage: true });
   }
+});
+
+// The API's answers for one running service, as nothing in the catalog can be installed yet: what the page does with
+// them is what these steps hold.
+let backups: { id: string; status: string }[] = [];
+
+Given("the team has the service {string} with no backup yet", async ({ page }, name: string) => {
+  backups = [];
+  const service = {
+    id: "svc_1",
+    name,
+    template: "neon",
+    status: "running",
+    server: "srv_1",
+    port: 5432,
+    projects: [],
+    has_backup_config: true,
+    detail: null,
+  };
+  const kept = (backup: { id: string; status: string }) => ({
+    ...backup,
+    service: service.id,
+    service_name: name,
+    bucket: "dumps",
+    object_key: backup.id,
+    bytes: 1,
+    created_at: Date.now(),
+    finished_at: null,
+    detail: null,
+  });
+  await page.route("**/v1/marketplace/services", (route) => route.fulfill({ json: [service] }));
+  await page.route(`**/v1/marketplace/services/${name}/backups`, (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: backups.map(kept) });
+    const asked = { id: "bkp_1", status: "pending" };
+    backups = [asked];
+    return route.fulfill({ status: 202, json: kept(asked) });
+  });
+});
+
+const serviceCard = (page: Page, name: string) => page.getByRole("region", { name });
+
+When("I back up {string}", async ({ page }, name: string) => {
+  await serviceCard(page, name).getByRole("button", { name: "Back up now" }).click();
+});
+
+When("the backup of {string} is done", async ({ page }, name: string) => {
+  await expect(serviceCard(page, name).getByRole("button", { name: "Refresh backups" })).toBeEnabled();
+  backups = backups.map((backup) => ({ ...backup, status: "complete" }));
+});
+
+When("I refresh the backups of {string}", async ({ page }, name: string) => {
+  await serviceCard(page, name).getByRole("button", { name: "Refresh backups" }).click();
+});
+
+Then("the newest backup of {string} is {string}", async ({ page }, name: string, status: string) => {
+  const newest = page
+    .getByRole("list", { name: `Backups for ${name}` })
+    .getByRole("listitem")
+    .first();
+  await expect(newest).toContainText(status);
+  await expect(newest.getByRole("button", { name: /^Restore/ })).toHaveCount(0);
+});
+
+Then("{string} can be restored from its newest backup", async ({ page }, name: string) => {
+  const newest = page
+    .getByRole("list", { name: `Backups for ${name}` })
+    .getByRole("listitem")
+    .first();
+  await expect(newest.getByRole("button", { name: /^Restore/ })).toBeEnabled();
 });
