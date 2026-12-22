@@ -59,3 +59,22 @@ fn names_a_revoked_link_until_a_day_after_it_runs_out() {
     clock.advance(Duration::from_millis(1));
     assert_eq!(block_on(links.named_revoked(&[shop()])).unwrap(), Vec::new());
 }
+
+#[test]
+fn a_full_project_is_told_when_its_next_link_can_be_made_and_makes_it_then() {
+    let (store, ids, clock) = (MemoryShareLinks::default(), SequentialIds::default(), ManualClock::at(1_000));
+    let links = ShareLinks { store: &store, ids: &ids, clock: &clock };
+    let make = |days: u32| block_on(links.make(&shop(), "main", "octocat", days * DAY));
+    for _ in 2..MAX_SHARE_LINKS {
+        make(30).unwrap();
+    }
+    let (soon, later) = (make(2).unwrap(), make(5).unwrap());
+    block_on(links.revoke(&shop(), &later.id, "octocat")).unwrap();
+    let when = soon.expires_at.plus(REVOKED_NAMED_FOR);
+    let refused = make(1).unwrap_err().to_string();
+    assert!(refused.contains(&format!("the next can be made from {}", when.iso8601())), "{refused}");
+    clock.advance(when.since(clock.now()) - Duration::from_millis(1));
+    make(1).unwrap_err();
+    clock.advance(Duration::from_millis(1));
+    make(1).unwrap();
+}

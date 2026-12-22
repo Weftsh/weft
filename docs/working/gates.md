@@ -36,10 +36,10 @@ new check's file joins that list. GitHub's other workflows and `.github/deploy` 
 `xtask/src/affected.rs` holds those lists; a crate that reads files outside its own directory at compile time is
 listed there too (`READ_BY`), so a change to `specs/tla` reruns the domain's conformance test.
 
-The heavy suites run on demand in `.github/workflows/heavy.yml`, never on a push and never scheduled until the
-maintainer agrees to a schedule (decision 0114): the domain's mutation score (cargo-mutants, at least 70%), every
-fuzz target for 20 minutes (cargo-fuzz, decision 0117; each target's seeds and every input a fuzzer found run on every
-affected run, in `weft-fuzz`'s own test), the upgrade test, which installs the two releases before, upgrades to this
+The heavy suites run in `.github/workflows/heavy.yml`, never on a push: every night on `main`, the mutants on Sunday
+alone (`nightly.yml`, decision 0243), and by hand. What fails on `main` is an issue. They are the domain's mutation
+score (cargo-mutants, at least 70%), every fuzz target for 20 minutes (cargo-fuzz, decision 0117; each target's seeds
+and every input a fuzzer found run on every affected run, in `weft-fuzz`'s own test), the upgrade test, which installs the two releases before, upgrades to this
 one and goes back to the one before with every visitor answered (`tools/upgrade-test.sh`, decisions 0116 and 0175; its
 scenarios are `specs/features/upgrades.feature`, tagged `@upgrade`, which
 the features runner leaves to it), and the load suite, which holds the PRD's targets on release binaries (router
@@ -106,6 +106,7 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
 - Caches: the pinned toolchain (`rust-toolchain.toml`), Rust dependencies and the TLC jar come from caches;
   dependencies are saved only from `main`. Tools come as prebuilt binaries (`taiki-e/install-action`), never
   `cargo install` in CI. Never build with the runner's floating stable: see "Known fixes".
-- No scheduled workflow without the maintainer's agreement. Heavy suites go to `workflow_dispatch` first.
+- No scheduled workflow without the maintainer's agreement, which the heavy suites have (decision 0243). A new one goes
+  to `workflow_dispatch` first.
 - GitHub bills each job rounded up to a whole minute, so the target is every run under one minute. A change
   that adds more than 30 seconds to a warm run says why in its commit message.

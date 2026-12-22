@@ -326,9 +326,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A server whose agent is older than its control plane no longer goes offline for good over a routing table it
   cannot read: its apps serve on as they were, and it is still told of the release that reads it and moves to it
   by itself. One new word in the table costs the app it is about, and never every app on the server.
-- A project has at most 100 bypass tokens, 750 share links that have not run out and 200 names in its access policy.
-  One more is refused, saying what to do; a project that has more keeps them. An agent token for previews can now
-  revoke a bypass token that opens previews alone, so a script can clear up the ones it made.
+- A project has at most 100 bypass tokens, 750 share links and 200 names in its access policy. One more is refused as a
+  conflict (409, exit code 6), saying what to do; a project that has more keeps them. A share link counts until a day
+  after it runs out, revoked or not: revoking one makes no room, and the refusal says from when the next can be made.
+  Nothing caps how many branches a project has previews of yet. An agent token for previews can now revoke a bypass
+  token that opens previews alone, so a script can clear up the ones it made.
 - Connecting a cloud account again with a token that does not see the servers Weft made there, or the edge address,
   is refused: a token of another account made Weft forget servers that went on being billed. `weft clouds connect
   --leave-servers`, or Connect all the same under the refusal in the dashboard, connects it for an account that is
