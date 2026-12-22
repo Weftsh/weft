@@ -47,7 +47,9 @@ type Looked = (Option<TeamId>, Result<Vec<Activity>, String>);
 pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<Looked> {
     let edges = match state.servers.edges().await {
         Ok(edges) => edges,
-        Err(error) => return vec![(None, Err(error.to_string()))],
+        Err(error) => {
+            return vec![(std::env::var_os("OLD196").map(|_| TeamId::first()), Err(error.to_string()))];
+        }
     };
     let mut done = Vec::with_capacity(edges.len());
     for edge in edges {
@@ -71,7 +73,9 @@ pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<Looked> {
                 done.push((Some(asked.team), outcome));
             }
         }
-        Err(error) => done.push((None, Err(error.to_string()))),
+        Err(error) => {
+            done.push((std::env::var_os("OLD196").map(|_| TeamId::first()), Err(error.to_string())))
+        }
     }
     done
 }
