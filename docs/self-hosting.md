@@ -129,7 +129,8 @@ Anyone can sign in with GitHub, but only members get a token, and removing a mem
 use. A control plane open to everyone, as the hosted one is, sets
 `WEFT_OPEN_SIGN_UP=1`: then someone who signs in and is on no team gets a team of their own, named for their login,
 as its first member, and connects their own servers to it (decision 0041). Without it, only people a member adds may
-act.
+act. With it, `WEFT_GITHUB_TOKEN` comments on the pull requests of the operator's own team alone: every other team's
+comments come from its own installation of the GitHub App (decision 0092).
 
 Private repositories are read through Weft's GitHub App (decision 0045). Register a GitHub App with "Contents:
 read", "Metadata: read" and "Pull requests: Read and write" (decision 0092), the push, pull request and installation events sent to the same webhook URL with the

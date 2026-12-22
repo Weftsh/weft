@@ -151,7 +151,7 @@ pub use offline::{Offline, OfflineError, Told, WATCHER};
 pub use pinned::pinned_productions;
 pub use placing::{Placing, app_of};
 pub use pool::pool_of;
-pub use preview_comments::{PreviewComments, PreviewNote, comment_body, marker};
+pub use preview_comments::{PreviewComments, PreviewNote};
 pub use processes::{
     ProcessPlan, STABLE_AFTER, WantedProcess, plan_processes, process_id, replica_id, restart_delay,
     wanted_processes,

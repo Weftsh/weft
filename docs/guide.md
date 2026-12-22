@@ -237,7 +237,8 @@ say (decision 0068). Every open pull request gets one comment with its preview's
 edited as builds finish (decision 0032): written by the team's installation of Weft's GitHub App ([self-hosting](self-hosting.md#github-sign-in-the-github-app-and-webhooks)) with a token
 for that one repository (decision 0092), or, for a repository no installation of the team covers, with
 `WEFT_GITHUB_TOKEN` when the control plane has it (a fine-grained token with "Pull requests: write" on the
-repositories). Once a preview is routed, the server that built it requests its front page
+repositories; where anyone may sign up, it comments for the operator's own team alone).
+Once a preview is routed, the server that built it requests its front page
 through its router and takes a screenshot of it in headless Chrome, and the comment shows both; the deployment
 keeps how it answered (decision 0084). `WEFT_SCREENSHOT_IMAGE` on the agent names another Chrome image, or none
 when empty.
