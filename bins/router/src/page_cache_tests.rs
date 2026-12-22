@@ -98,3 +98,50 @@ async fn marks_an_answer_stale_until_it_is_kept_again() {
     assert!(keep(&cache, dir.path(), &answer("blog?", "two")).await);
     assert!(!cache.marked(&blog));
 }
+
+/// Hyper drops a render where it waits once its visitor has gone: room taken for a file that then could not be written
+/// stayed taken, until the revision's cache was full of nothing.
+#[test]
+fn gives_back_the_room_of_an_answer_not_written_though_its_visitor_has_left() {
+    let (dir, cache) = (TempDir::new("page-cache"), PageCache::default());
+    let at = file(dir.path(), "blog?");
+    std::fs::create_dir(&at).unwrap(); // no file can be put in its place
+    let room = || {
+        let tally = cache.tallies.lock().unwrap()[dir.path()];
+        (tally.answers, tally.bytes)
+    };
+    // Whatever touches the disk waits its turn on one thread, held twice: until the look at what is there is asked for,
+    // and from then until the visitor has left, so the write comes after.
+    let runtime =
+        tokio::runtime::Builder::new_current_thread().enable_time().max_blocking_threads(1).build().unwrap();
+    let hold = || {
+        let (go_on, waits) = std::sync::mpsc::channel::<()>();
+        tokio::task::spawn_blocking(move || waits.recv());
+        go_on
+    };
+    runtime.block_on(async {
+        cache.count(dir.path()).await;
+        let (before, turn, blog) = (room(), cache.wait_turn(&at).await, answer("blog?", "one"));
+        let (mut look, mut write) = (Some(hold()), None);
+        {
+            let mut keeping = std::pin::pin!(cache.keep(&turn, &blog));
+            let taken = std::future::poll_fn(|cx| {
+                assert!(keeping.as_mut().poll(cx).is_pending(), "nothing is written yet");
+                if let Some(look) = look.take() {
+                    write = Some(hold());
+                    drop(look);
+                }
+                if room() == before { std::task::Poll::Pending } else { std::task::Poll::Ready(()) }
+            });
+            taken.await;
+        }
+        drop(write);
+        for _ in 0..1_000 {
+            if room() == before {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+        panic!("{:?} is still taken, where {before:?} was before", room());
+    });
+}
