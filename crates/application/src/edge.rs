@@ -251,13 +251,15 @@ where
         };
         let routed = async {
             let Ok(Some(edge)) = self.servers.edge(self.team).await else { return Ok(()) };
-            let machine = edge.holder.as_ref().and_then(|h| made.iter().find(|m| &m.id == h));
-            let Some(machine) = machine.filter(|_| edge.on()) else { return Ok(()) };
+            let holder = edge.holder.as_ref().and_then(|h| made.iter().find(|m| &m.id == h));
+            let Some(machine) = holder.and_then(|h| h.machine.as_ref()).filter(|_| edge.on()) else {
+                return Ok(());
+            };
             let now = provider.address(token, &edge.address_id).await?;
-            if now.routed_to.as_deref() == Some(machine.machine.as_str()) {
+            if now.routed_to.as_deref() == Some(machine.as_str()) {
                 return Ok(());
             }
-            provider.route_address(token, &edge.address_id, &machine.machine).await
+            provider.route_address(token, &edge.address_id, machine.as_str()).await
         }
         .await;
         self.servers.unlock_edge(held).await;
@@ -323,7 +325,9 @@ where
         let edge = servers.edge(&server.team).await.map_err(|e| CloudError::Unavailable(e.to_string()))?;
         if let Some(edge) = edge.filter(|e| e.cloud == server.kind) {
             let routed_here = match provider.address(token, &edge.address_id).await {
-                Ok(address) => address.routed_to.as_deref() == Some(server.machine.as_str()),
+                Ok(address) => address
+                    .routed_to
+                    .is_some_and(|to| server.machine.as_ref().is_some_and(|m| m.as_str() == to)),
                 Err(ProviderError::NotFound(_)) => false,
                 Err(error) => return Err(error.into()),
             };

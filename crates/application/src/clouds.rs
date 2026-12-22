@@ -4,7 +4,7 @@
 
 use weft_domain::{
     CloudAccount, CloudKind, CloudServer, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerId, ServerRecord,
-    TeamId, machine_name, team_do_tag, unsettled,
+    TeamId, kept_unlisted, machine_name, settles_in, team_do_tag, unsettled,
 };
 use weft_ports::{
     Clock, CloudStore, ComputeProvider, Ids, LimitSet, Machine, NewMachine, ProviderError, Sealer,
@@ -212,7 +212,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             id,
             team: self.team.clone(),
             kind,
-            machine: String::new(),
+            machine: None,
             region: account.region.clone(),
             created_at: self.clock.now(),
         };
@@ -235,15 +235,16 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
                 return Err(refused(kind, error));
             }
         };
-        let server = CloudServer { machine: machine.id.clone(), ..reserved };
+        let server = CloudServer { machine: Some(machine.id.clone()), ..reserved };
         self.store.created(server.clone()).await?;
         Ok((server, machine))
     }
 
     /// Settles the reservations among `rows` whose provider answer never came, by listing the provider's machines:
-    /// one whose machine is there becomes that server; one whose machine is not there is freed, unless its agent is
-    /// among `records`: it called in, so its machine is there whatever the list says. Tagged machines with no
-    /// reservation are left alone: another Weft may share the account. Says what it did, a line each.
+    /// one whose machine is there becomes that server; one whose machine is not there is freed, unless the team's
+    /// `records`, every one of them, say that its agent called in and it is not retired since (`kept_unlisted`).
+    /// Tagged machines with no reservation are left alone: another Weft may share the account. Says what it did, a
+    /// line each.
     pub async fn settle(
         &self,
         provider: &impl ComputeProvider,
@@ -271,19 +272,21 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         }
         let mut done = Vec::new();
         for row in open {
+            let record = records.iter().find(|record| record.id == row.id);
             match named(&machines, row) {
                 Some(machine) => {
-                    self.store.created(CloudServer { machine: machine.id, ..row.clone() }).await?;
+                    self.store.created(CloudServer { machine: Some(machine.id), ..row.clone() }).await?;
                     done.push(format!(
                         "found {}: {} made it, though its answer was lost",
                         row.id,
                         kind.as_str()
                     ));
                 }
-                None if records.iter().any(|record| record.id == row.id) => {}
+                None if kept_unlisted(record, now) => {}
                 None => {
                     self.store.forget(self.team, &row.id).await?;
-                    done.push(format!("freed {}'s place: {} never made it", row.id, kind.as_str()));
+                    let why = if record.is_some() { "has it no more" } else { "never made it" };
+                    done.push(format!("freed {}'s place: {} {why}", row.id, kind.as_str()));
                 }
             }
         }
@@ -299,7 +302,14 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             .ok_or_else(|| CloudError::NoSuchServer(id.to_owned()))
     }
 
-    /// Removes `server` from its account, and forgets it. One the provider has removed already counts as gone.
+    /// Why `server`, a reservation, is not removed: the provider may have made it, and may say so yet.
+    pub(crate) fn not_said_yet(&self, server: &CloudServer) -> CloudError {
+        let minutes = settles_in(server, self.clock.now()).as_secs().div_ceil(60).max(1);
+        CloudError::NotSaidYet { kind: server.kind.as_str(), server: server.id.to_string(), minutes }
+    }
+
+    /// Removes `server` from its account, and forgets it. One the provider has removed already counts as gone; one whose
+    /// machine the provider has not named may be a machine, so it is never forgotten here, only settled.
     pub async fn destroy_server(
         &self,
         provider: &impl ComputeProvider,
@@ -308,8 +318,11 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         if &server.team != self.team {
             return Err(CloudError::NoSuchServer(server.id.to_string()));
         }
+        let Some(machine) = &server.machine else {
+            return Err(self.not_said_yet(server));
+        };
         let (_, token) = self.account(server.kind).await?;
-        match provider.destroy(&token, &server.machine).await {
+        match provider.destroy(&token, machine).await {
             Ok(()) | Err(ProviderError::NotFound(_)) => {}
             Err(error) => return Err(refused(server.kind, error)),
         }

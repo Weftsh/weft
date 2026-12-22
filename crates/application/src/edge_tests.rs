@@ -74,7 +74,10 @@ impl World {
     /// The server Weft made whose machine the edge address is routed to.
     fn routed_to(&self) -> Option<ServerId> {
         let routed = self.cloud.addresses().first()?.routed_to.clone()?;
-        self.made().into_iter().find(|m| m.machine == routed).map(|m| m.id)
+        self.made()
+            .into_iter()
+            .find(|m| m.machine.as_ref().is_some_and(|id| id.as_str() == routed))
+            .map(|m| m.id)
     }
 
     fn enable(&self) -> Result<EdgeRecord, EdgeError> {

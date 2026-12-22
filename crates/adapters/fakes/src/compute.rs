@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::MonthlyPrice;
+use weft_domain::{MachineId, MonthlyPrice};
 use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, OfferedSize, ProviderError};
 
 use crate::lock;
@@ -26,7 +26,7 @@ struct Kept {
 pub struct FakeCloud {
     token: String,
     /// By id: every server made in the account.
-    machines: Mutex<BTreeMap<String, Kept>>,
+    machines: Mutex<BTreeMap<MachineId, Kept>>,
     made: Mutex<u64>,
     /// The next create makes its machine and then answers as if the provider could not be reached.
     lose_next: Mutex<bool>,
@@ -143,7 +143,8 @@ impl ComputeProvider for FakeCloud {
         }
         let mut made = lock(&self.made);
         *made += 1;
-        let id = format!("{}", 1000 + *made);
+        let id = MachineId::parse(&format!("{}", 1000 + *made))
+            .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
         let server = Machine {
             id: id.clone(),
             name: machine.name.to_owned(),
@@ -172,15 +173,15 @@ impl ComputeProvider for FakeCloud {
             .collect())
     }
 
-    async fn destroy(&self, token: &str, id: &str) -> Result<(), ProviderError> {
+    async fn destroy(&self, token: &str, id: &MachineId) -> Result<(), ProviderError> {
         self.check(token)?;
-        lock(&self.machines).remove(id).ok_or_else(|| ProviderError::NotFound(id.to_owned()))?;
+        lock(&self.machines).remove(id).ok_or_else(|| ProviderError::NotFound(id.to_string()))?;
         // An address routed to a server that is gone is routed nowhere.
         let mut addresses = lock(&self.addresses);
         addresses
             .0
             .values_mut()
-            .filter(|a| a.routed_to.as_deref() == Some(id))
+            .filter(|a| a.routed_to.as_deref() == Some(id.as_str()))
             .for_each(|a| a.routed_to = None);
         Ok(())
     }
@@ -262,7 +263,7 @@ impl ComputeProvider for FakeCloud {
         if *lock(&self.routing_down) {
             return Err(ProviderError::Unavailable("the request timed out".to_owned()));
         }
-        if !lock(&self.machines).contains_key(machine) {
+        if !lock(&self.machines).keys().any(|made| made.as_str() == machine) {
             return Err(ProviderError::NotFound(machine.to_owned()));
         }
         let mut addresses = lock(&self.addresses);

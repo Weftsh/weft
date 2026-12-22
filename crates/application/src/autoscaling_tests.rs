@@ -328,26 +328,6 @@ fn drains_a_server_it_made_that_runs_no_apps_and_then_destroys_it() {
     assert_eq!(world.tick(), None, "the team's own server is never drained");
 }
 
-#[test]
-fn removes_by_hand_only_a_server_on_which_no_app_is_placed() {
-    let world = World::new(4096, "2", ScalingMode::Off);
-    let busy = world.made_and_called_in(2048);
-    let placement = Placement {
-        project: ProjectId::parse("prj_1").unwrap(),
-        environment: EnvTarget::Preview,
-        server: busy.id.clone(),
-        memory_mb: 256,
-        placed_at: world.clock.now(),
-    };
-    block_on(world.servers.place(placement)).unwrap();
-    let refused = block_on(world.autoscaling().remove(&world.cloud, &busy));
-    assert_eq!(refused, Err(AutoscaleError::RunsApps { server: busy.id.to_string(), apps: 1 }));
-    assert_eq!(world.standing(&busy.id), Standing::Active, "it goes back to work");
-    let idle = world.made_and_called_in(2048);
-    block_on(world.autoscaling().remove(&world.cloud, &idle)).unwrap();
-    assert_eq!((world.machines(), world.standing(&idle.id)), (1, Standing::Retired));
-}
-
 /// `specs/tla/ServerLifecycle.tla`, `must-fail-nodeadline`: a machine whose first boot never calls in.
 #[test]
 fn gives_up_on_a_server_whose_agent_never_calls_in_then_destroys_it() {
@@ -397,3 +377,5 @@ mod alerts;
 mod load;
 #[path = "autoscaling_moves_tests.rs"]
 mod moves;
+#[path = "removing_made_tests.rs"]
+mod removing_made;

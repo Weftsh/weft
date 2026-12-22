@@ -257,7 +257,7 @@ fn hetzner_server(n: usize) -> weft_domain::CloudServer {
         id: ServerId::parse(&format!("srv_{n}")).unwrap(),
         team: TeamId::first(),
         kind: weft_domain::CloudKind::Hetzner,
-        machine: String::new(),
+        machine: None,
         region: "fsn1".to_owned(),
         created_at: Timestamp::from_millis(0),
     }

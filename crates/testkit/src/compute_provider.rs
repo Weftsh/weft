@@ -9,6 +9,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use weft_domain::MachineId;
 use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, ProviderError};
 
 /// An account to run the contract in.
@@ -36,7 +37,7 @@ impl<P> std::fmt::Debug for Account<P> {
 /// The servers and addresses the cases made in an account, by id, as they made them.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Made {
-    pub servers: Vec<String>,
+    pub servers: Vec<MachineId>,
     pub addresses: Vec<String>,
 }
 
@@ -121,7 +122,6 @@ pub async fn creates_a_server_and_lists_it_by_its_tag(account: &Account<impl Com
     let (provider, token, tag) = (&account.provider, account.token.as_str(), account.tag.as_str());
     let made = account.create(1, "#!/bin/bash\necho hi\n").await;
     assert_eq!((made.name.clone(), made.region.as_str()), (format!("{tag}-1"), account.region.as_str()));
-    assert!(!made.id.is_empty());
     assert_eq!(ids(&provider.list(token, tag).await.unwrap()), [made.id.as_str()]);
     let other = format!("{tag}-someone-else");
     assert!(provider.list(token, &other).await.unwrap().is_empty(), "only servers with the tag");
@@ -135,7 +135,7 @@ pub async fn lists_every_server_over_more_than_one_page(account: &Account<impl C
         made.push(account.create(n, "").await.id);
     }
     let listed = account.provider.list(&account.token, &account.tag).await.unwrap();
-    let mut listed: Vec<String> = listed.into_iter().map(|m| m.id).collect();
+    let mut listed: Vec<_> = listed.into_iter().map(|m| m.id).collect();
     listed.sort();
     made.sort();
     assert_eq!(listed, made, "every one, each once");
@@ -144,11 +144,13 @@ pub async fn lists_every_server_over_more_than_one_page(account: &Account<impl C
 
 pub async fn destroys_a_server_it_made(account: &Account<impl ComputeProvider>) {
     let (provider, token) = (&account.provider, account.token.as_str());
+    let kept = account.create(10, "").await;
     let made = account.create(2, "").await;
     provider.destroy(token, &made.id).await.unwrap();
-    assert!(provider.list(token, &account.tag).await.unwrap().is_empty());
     let again = provider.destroy(token, &made.id).await;
     assert!(matches!(again, Err(ProviderError::NotFound(_))), "{again:?}");
+    let listed = provider.list(token, &account.tag).await.unwrap();
+    assert_eq!(ids(&listed), [kept.id.as_str()], "that one alone, asked once or twice");
     account.clean().await;
 }
 
@@ -186,10 +188,10 @@ pub async fn makes_an_address_and_routes_it_to_one_server_then_another(
     let made = account.create_address().await;
     assert!(!made.id.is_empty() && made.address.is_ipv4(), "{made:?}");
     assert_eq!(made.routed_to, None, "routed to no server yet");
-    provider.route_address(token, &made.id, &one.id).await.unwrap();
+    provider.route_address(token, &made.id, one.id.as_str()).await.unwrap();
     let read = provider.address(token, &made.id).await.unwrap();
     assert_eq!((read.address, read.routed_to.as_deref()), (made.address, Some(one.id.as_str())));
-    provider.route_address(token, &made.id, &two.id).await.unwrap();
+    provider.route_address(token, &made.id, two.id.as_str()).await.unwrap();
     let moved = provider.address(token, &made.id).await.unwrap();
     assert_eq!(moved.routed_to.as_deref(), Some(two.id.as_str()), "from the server it was routed to");
     account.clean().await;
@@ -199,7 +201,7 @@ pub async fn gives_an_address_back_routed_or_not(account: &Account<impl ComputeP
     let (provider, token) = (&account.provider, account.token.as_str());
     let server = account.create(7, "").await;
     let routed = account.create_address().await;
-    provider.route_address(token, &routed.id, &server.id).await.unwrap();
+    provider.route_address(token, &routed.id, server.id.as_str()).await.unwrap();
     provider.delete_address(token, &routed.id).await.unwrap();
     let gone = provider.address(token, &routed.id).await;
     assert!(matches!(gone, Err(ProviderError::NotFound(_))), "{gone:?}");
@@ -216,7 +218,7 @@ pub async fn routes_no_address_to_a_server_it_does_not_have(account: &Account<im
     let nowhere = provider.route_address(token, &made.id, "999999").await;
     assert!(matches!(nowhere, Err(ProviderError::NotFound(_))), "{nowhere:?}");
     let server = account.create(8, "").await;
-    let no_address = provider.route_address(token, "999998", &server.id).await;
+    let no_address = provider.route_address(token, "999998", server.id.as_str()).await;
     assert!(matches!(no_address, Err(ProviderError::NotFound(_))), "{no_address:?}");
     let atlantis = provider.create_address(token, "atlantis", &account.tag).await;
     if let Ok(made) = &atlantis {
