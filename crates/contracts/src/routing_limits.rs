@@ -3,7 +3,8 @@
 
 /// The size from which the control plane says which team's table is growing, while every agent still reads it: none
 /// reads less than 10 MB. What a project may add to a table is capped in the domain (`MAX_BYPASS_TOKENS`, `MAX_GRANTEES`,
-/// `MAX_SHARE_LINKS`, `MAX_IP_RULES`), so a team reaches this only by its number of projects and of branches built.
+/// `MAX_SHARE_LINKS`, `MAX_IP_RULES`), but for its routes: one for each branch that was ever built and each custom domain,
+/// which nothing caps yet. So a team reaches this only by its number of projects, of branches built and of domains.
 pub const LARGE_TABLE: usize = 8 << 20;
 
 #[cfg(test)]
