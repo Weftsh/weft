@@ -1,18 +1,17 @@
 //! The kinds of sealed value, each written, read and removed through the store port that keeps it, for the
 //! `SealedValues` contract (`crate::sealed_values`).
 
-use weft_domain::marketplace::{
-    MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceStatus, TemplateId,
-};
 use weft_domain::{
     BucketPlace, CloudAccount, CloudKind, ConnectionKey, EnvName, EnvTarget, MonthlyPrice, ProjectId,
-    ScalingMode, ServerConnection, ServerId, ServiceId, SshTarget, StorageConnection, TeamId, Timestamp,
+    ScalingMode, ServerConnection, ServerId, SshTarget, StorageConnection, TeamId, Timestamp,
     WebhookEndpoint, WebhookEndpointId, WebhookEventType, WebhookUrl,
 };
 use weft_ports::{
-    CloudStore, EnvStore, IdempotencyStore, MarketplaceStore, SealedKind, SealedValues, ServerStore,
-    StorageStore, StoredEnv, Taken, WebhookStore,
+    CloudStore, EnvStore, IdempotencyStore, SealedKind, SealedValues, ServerStore, StorageStore, StoredEnv,
+    Taken, WebhookStore,
 };
+
+pub use crate::sealed_services::{BackupSecrets, ServicePasswords};
 
 /// One kind of sealed value, `n` naming one value of it, written and read as its own store does.
 #[allow(async_fn_in_trait)]
@@ -22,7 +21,7 @@ pub trait Kind {
     /// The kinds a value of this one is always kept with.
     const BESIDE: &'static [SealedKind] = &[];
 
-    /// The store can change non-secret columns on a row that also holds sealed bytes (PR #83).
+    /// Whether its store changes the rest of a value's row on its own, as `update_metadata` does.
     const HAS_METADATA_UPDATE: bool = false;
 
     fn store(&self) -> &Self::Store;
@@ -34,15 +33,13 @@ pub trait Kind {
 
     async fn remove(&self, n: u8);
 
-    /// Change non-secret columns for value `n`, leaving sealed bytes alone. Kinds with
-    /// [`Self::HAS_METADATA_UPDATE`] must implement this; a buggy store that wrote sealed from a stale
-    /// read fails the contract.
+    /// Changes something of value `n` that is no secret, as a person does who read it before it was sealed again.
     async fn update_metadata(&self, _n: u8) {
         assert!(!Self::HAS_METADATA_UPDATE, "{} must implement update_metadata", Self::KIND.as_str());
     }
 }
 
-fn team(n: u8) -> TeamId {
+pub(crate) fn team(n: u8) -> TeamId {
     TeamId::parse(&format!("team_{n}")).unwrap()
 }
 
@@ -94,6 +91,7 @@ fn server(n: u8) -> ServerId {
 impl<S: ServerStore + SealedValues> Kind for SshKeys<'_, S> {
     type Store = S;
     const KIND: SealedKind = SealedKind::SshKeys;
+    const HAS_METADATA_UPDATE: bool = true;
 
     fn store(&self) -> &S {
         self.0
@@ -132,6 +130,10 @@ impl<S: ServerStore + SealedValues> Kind for SshKeys<'_, S> {
 
     async fn remove(&self, n: u8) {
         self.0.disconnect(&team(1), &server(n)).await.unwrap();
+    }
+
+    async fn update_metadata(&self, n: u8) {
+        self.0.pin_host_key(&server(n), "ssh-ed25519 AAAAhost").await.unwrap();
     }
 }
 
@@ -215,105 +217,6 @@ impl<S: StorageStore + SealedValues> Kind for BucketSecrets<'_, S> {
 
     async fn remove(&self, n: u8) {
         self.0.disconnect(&team(n)).await.unwrap();
-    }
-}
-
-/// The passwords of teams' marketplace services.
-#[derive(Debug)]
-pub struct ServicePasswords<'a, S>(pub &'a S);
-
-fn service(n: u8) -> ServiceId {
-    ServiceId::parse(&format!("svc_{n}")).unwrap()
-}
-
-fn service_name(n: u8) -> MarketplaceName {
-    MarketplaceName::parse(&format!("db-{n}")).unwrap()
-}
-
-/// Service `n`, kept, its password `sealed`.
-async fn keep_service<S: MarketplaceStore>(store: &S, n: u8, sealed: &[u8]) {
-    let kept = MarketplaceService {
-        id: service(n),
-        team: team(1),
-        name: service_name(n),
-        template: TemplateId::parse("neon").unwrap(),
-        status: ServiceStatus::Running,
-        server: None,
-        port: Some(5432),
-        work: None,
-        sealed_password: sealed.to_vec(),
-        links: Default::default(),
-        created_at: Timestamp::from_millis(7),
-        detail: None,
-    };
-    store.create(kept).await.unwrap();
-}
-
-impl<S: MarketplaceStore + SealedValues> Kind for ServicePasswords<'_, S> {
-    type Store = S;
-    const KIND: SealedKind = SealedKind::ServicePasswords;
-
-    fn store(&self) -> &S {
-        self.0
-    }
-
-    /// A service's password is written once, as it is made: another is a service made again.
-    async fn put(&self, n: u8, sealed: &[u8]) {
-        self.0.delete(&team(1), &service_name(n)).await.unwrap();
-        keep_service(self.0, n, sealed).await;
-    }
-
-    async fn read(&self, n: u8) -> Option<(Vec<u8>, String)> {
-        let mut held = self.0.find(&team(1), &service_name(n)).await.unwrap()?;
-        let sealed = std::mem::take(&mut held.sealed_password);
-        Some((sealed, format!("{held:?}")))
-    }
-
-    async fn remove(&self, n: u8) {
-        self.0.delete(&team(1), &service_name(n)).await.unwrap();
-    }
-}
-
-/// The secrets of the buckets marketplace services are backed up to.
-#[derive(Debug)]
-pub struct BackupSecrets<'a, S>(pub &'a S);
-
-impl<S: MarketplaceStore + SealedValues> Kind for BackupSecrets<'_, S> {
-    type Store = S;
-    const KIND: SealedKind = SealedKind::BackupSecrets;
-    const BESIDE: &'static [SealedKind] = &[SealedKind::ServicePasswords];
-
-    fn store(&self) -> &S {
-        self.0
-    }
-
-    async fn put(&self, n: u8, sealed: &[u8]) {
-        if self.0.find(&team(1), &service_name(n)).await.unwrap().is_none() {
-            keep_service(self.0, n, b"password").await;
-        }
-        let place =
-            BucketPlace::parse("https://s3.eu-central-1.amazonaws.com", "eu-central-1", "shop", Some("db"))
-                .unwrap();
-        let config = MarketplaceBackupConfig {
-            service: service(n),
-            team: team(1),
-            place,
-            access_key: format!("AKIA{n}"),
-            sealed_secret: sealed.to_vec(),
-            schedule: None,
-            connected_at: Timestamp::from_millis(1_000),
-        };
-        self.0.set_backup_config(config).await.unwrap();
-    }
-
-    async fn read(&self, n: u8) -> Option<(Vec<u8>, String)> {
-        let mut held = self.0.backup_config(&team(1), &service(n)).await.unwrap()?;
-        let sealed = std::mem::take(&mut held.sealed_secret);
-        Some((sealed, format!("{held:?} {}", held.access_key)))
-    }
-
-    async fn remove(&self, n: u8) {
-        self.0.clear_backup_config(&team(1), &service(n)).await.unwrap();
     }
 }
 
@@ -412,7 +315,7 @@ impl<S: WebhookStore + SealedValues> Kind for WebhookSecrets<'_, S> {
     async fn update_metadata(&self, n: u8) {
         let id = WebhookEndpointId::parse(&format!("whook_{n}")).unwrap();
         let mut endpoint = self.0.get(&team(n), &id).await.unwrap().expect("endpoint for metadata update");
-        // Stale sealed bytes a buggy UPDATE would write back over a concurrent reseal / set_secret.
+        // What was read before the secret was sealed again, which the store must not write back.
         endpoint.sealed_secret = b"stale-overwrite".to_vec();
         endpoint.created_at = Timestamp::from_millis(99);
         endpoint.url = WebhookUrl::parse("https://hooks.example.com/metadata").unwrap();

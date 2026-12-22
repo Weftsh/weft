@@ -75,7 +75,7 @@ pub async fn brings_back_nothing_removed_after_the_read<K: Kind>(kind: &K) {
     );
 }
 
-/// A non-secret metadata update must not overwrite sealed bytes a concurrent reseal already wrote (PR #83).
+/// A change to the rest of the row, by someone who read it before the secret was sealed again, leaves the secret.
 pub async fn a_metadata_update_keeps_a_resealed_ciphertext<K: Kind>(kind: &K) {
     if !K::HAS_METADATA_UPDATE {
         return;
@@ -87,7 +87,7 @@ pub async fn a_metadata_update_keeps_a_resealed_ciphertext<K: Kind>(kind: &K) {
     assert_eq!(
         kind.read(1).await.map(|(sealed, _)| sealed),
         Some(b"new".to_vec()),
-        "metadata update must not overwrite a concurrent reseal"
+        "what was sealed again stays, whatever else of the row changes"
     );
 }
 

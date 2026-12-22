@@ -113,9 +113,9 @@ and passes only when each of these does:
 - Postgres `MIGRATIONS` versions must match each `include_str!` filename prefix and stay sequential `1..=N`
   (`xtask` `migrations` registry; PR #106 Blocker: a renumbered file left at a stale version permanently skips
   intermediates because `migrate()` filters `*v > applied`).
-- Sealed-row metadata (#83): a non-secret `UPDATE` must not write `sealed*` beside mutable metadata
-  (`xtask` `sealed_sql`); `SealedValues` contract `a_metadata_update_keeps_a_resealed_ciphertext` for every
-  kind with `HAS_METADATA_UPDATE` (webhooks `update`, cloud `set_scaling` / limit / size).
+- Sealed-row metadata (#83): an `UPDATE` that writes a sealed column writes nothing of the row that is not about the
+  secret (`xtask/src/security/sealed_sql.rs`), and what a store changes of a row leaves what was sealed again
+  (`a_metadata_update_keeps_a_resealed_ciphertext`, for each kind with `HAS_METADATA_UPDATE`).
 - Confirm / Command long URLs (#83 / #150): `wrap-anywhere` + `grid-cols-[minmax(0,1fr)]` (not `break-words`
   alone — Grid `auto` tracks ignore `overflow-wrap: break-word`); Playwright guardrails assert
   `scrollWidth <= clientWidth` on the page and on `alertdialog` / Command at 375px with a long unbroken

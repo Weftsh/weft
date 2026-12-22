@@ -112,7 +112,6 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::mcp_hop::shape(root, &files));
     problems.extend(crate::hygiene_root::shape(root));
     problems.extend(crate::team_sql::shape(root));
-    problems.extend(crate::sealed_sql::shape(root));
     problems.extend(changelog::shape(root));
     problems.extend(migrations::shape(root));
     problems.extend(packages.iter().filter(|p| p.description.is_none()).map(|p| {

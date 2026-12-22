@@ -22,11 +22,8 @@ pub(crate) mod parse;
 #[path = "team_sql_rust.rs"]
 pub(crate) mod rust;
 
-use parse::{Mutation, NOT_WRITTEN_HERE, is_team, mutations, read_migration};
-
-/// SQL tokens and Rust string literals, shared with [`crate::sealed_sql`].
-pub(crate) use parse::tokens;
-pub(crate) use rust::written;
+use parse::{Mutation, NOT_WRITTEN_HERE, is_team, mutations, read_migration, tokens};
+use rust::written;
 
 const ADAPTER: &str = "crates/adapters/postgres/src";
 /// The migrations are the repo's own files, read in by their list and run whole.
@@ -117,14 +114,14 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
 
 /// What a source file of the adapter's does to the rows of `tables` that it should not.
 fn read_source(rel: &str, text: &str, tables: &BTreeSet<String>, needed: &mut Needed) -> Vec<String> {
-    let said = written(text);
+    let written = written(text);
     let mut problems = Vec::new();
     if rel != RUNS_MIGRATIONS {
-        problems.extend(said.built.iter().map(|built| {
+        problems.extend(written.built.iter().map(|built| {
             format!("{rel}: `{built}` runs a query this gate cannot read: write it as a literal, or `concat!` of them")
         }));
     }
-    for text in said.literals.iter().filter(|text| changes_rows(text)) {
+    for text in written.literals.iter().filter(|text| changes_rows(text)) {
         if let Some((sweep, _)) = SWEEPS.iter().find(|(sweep, _)| text.starts_with(sweep)) {
             needed.insert((sweep, ""));
             continue;
