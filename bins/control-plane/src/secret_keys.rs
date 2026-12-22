@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use weft_adapter_crypto::{Ed25519Signer, HmacSha256, XChaChaSealer, key_id};
+use weft_adapter_crypto::{Ed25519Signer, HmacSha256, SecretKey, XChaChaSealer};
 use weft_application::key_ring::{KeyPhase, KeyRing, Keyed};
 use weft_domain::ServerId;
 use weft_ports::{KeyId, MessageAuth, Sealer, Signer};
@@ -78,15 +78,15 @@ struct Derived {
 
 impl Derived {
     fn of(name: &'static str, hex: &str) -> Result<Self, SecretKeyError> {
-        let malformed = |_| SecretKeyError::Malformed(name);
+        let key = SecretKey::parse(hex).map_err(|_| SecretKeyError::Malformed(name))?;
         Ok(Self {
-            id: key_id(hex).map_err(malformed)?,
-            sealer: XChaChaSealer::from_hex(hex).map_err(malformed)?,
-            servers: HmacSha256::derived_from(hex, SERVER_KEYS),
-            apps: HmacSha256::derived_from(hex, APP_KEYS),
-            proofs: HmacSha256::derived_from(hex, DOMAIN_PROOFS),
-            fingerprints: HmacSha256::derived_from(hex, FINGERPRINTS),
-            signer: Ed25519Signer::derived_from(hex).map_err(malformed)?,
+            id: key.id().clone(),
+            sealer: XChaChaSealer::under(&key),
+            servers: HmacSha256::of(&key, SERVER_KEYS),
+            apps: HmacSha256::of(&key, APP_KEYS),
+            proofs: HmacSha256::of(&key, DOMAIN_PROOFS),
+            fingerprints: HmacSha256::of(&key, FINGERPRINTS),
+            signer: Ed25519Signer::derived_from(&key),
         })
     }
 }

@@ -26,6 +26,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   own: its address is now `qa-<six characters>--<project>-<scope>`, and the one it had still answers (decision 0195).
 - Crons run again as soon as a server's clock that was ahead is set right, and the project's logs say how far ahead it
   was; before, none ran until the time had passed the wrong one (decision 0012).
+- `WEFT_SECRET_KEY` makes the same keys whether its letters are capitals or not. If yours was written in capitals, deploy
+  each project that takes background jobs once more: its app holds a key made from them (decision 0176).
+
 ### Dashboard
 ### Releases
 
