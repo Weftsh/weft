@@ -53,6 +53,17 @@ fn refuses_a_program_that_makes_a_client_as_a_test_does() {
     assert_eq!(judged(&[new], &[]), Vec::<String>::new());
 }
 
+/// A rewrite's destination asked with the client that reaches the server's own apps.
+#[test]
+fn refuses_a_router_that_asks_a_site_a_deploy_names_by_itself() {
+    let asks = "let client = Client::builder(TokioExecutor::new()).build(HttpConnector::new());";
+    let found = judged(&[("bins/router/src/elsewhere.rs", asks), ("bins/router/src/proxy.rs", asks)], &[]);
+    assert!(
+        matches!(found.as_slice(), [one] if one.contains("elsewhere.rs") && one.contains("Origins")),
+        "{found:?}"
+    );
+}
+
 #[test]
 fn refuses_a_control_plane_that_connects_by_itself_or_leaves_an_adapter_open() {
     let files = [

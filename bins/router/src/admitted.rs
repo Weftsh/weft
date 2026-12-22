@@ -106,6 +106,15 @@ impl Admitted {
         Head { headers, told, visitor: self.extensions().get::<Visitor>().copied() }
     }
 
+    /// The request as another site is sent it (`elsewhere`), which is told how it was asked for here and by which
+    /// address, by the router alone, and nothing else a platform says to an app.
+    pub(crate) fn for_another_site(self) -> Request {
+        let Self { mut request, told } = self;
+        remove(request.headers_mut(), |_| true);
+        request.headers_mut().extend(told.asked);
+        request
+    }
+
     /// The request as its app is sent it: what the router says in place of whatever else it carries by those names.
     pub(crate) fn into_request(self) -> Request {
         let Self { mut request, told } = self;

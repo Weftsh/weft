@@ -64,6 +64,8 @@ pub struct RouterState {
     pub(crate) images: crate::image_work::ImageWork,
     /// Fetches remote images for `/_vercel/image`.
     pub(crate) fetcher: Option<Arc<dyn crate::remote_images::FetchImages>>,
+    /// Asks the other sites deployments' routes name (decision 0154).
+    pub(crate) origins: Option<weft_adapter_fetch::Origins<axum::body::Body>>,
     /// Requests in flight at each app's replicas, and how busy each app was (decision 0035).
     pub(crate) load: Arc<crate::load::Load>,
     /// Gzipped copies of the builds' text files, made as they are first sent.
@@ -117,6 +119,7 @@ impl RouterState {
             certificates: None,
             images: crate::image_work::ImageWork::over(weft_adapter_images::RasterImages),
             fetcher: None,
+            origins: None,
             load: Arc::default(),
             gzipped: crate::gzip::Gzipped::default(),
             trusted_proxies: Vec::new(),
@@ -172,6 +175,14 @@ impl RouterState {
     #[must_use]
     pub fn with_fetcher(mut self, fetcher: impl ImageFetcher + 'static) -> Self {
         self.fetcher = Some(Arc::new(fetcher));
+        self
+    }
+
+    /// Asks the other sites deployments' routes send visitors' requests on to with `origins` (decision 0154); without
+    /// it, such a request is answered 502.
+    #[must_use]
+    pub fn with_origins(mut self, origins: weft_adapter_fetch::Origins<axum::body::Body>) -> Self {
+        self.origins = Some(origins);
         self
     }
 

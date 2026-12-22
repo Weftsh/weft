@@ -80,7 +80,7 @@ fn sends_nothing_to_an_address_kept_for_something_else_named_or_resolved() {
             }
         }
         for address in ["198.18.0.1", "192.0.0.192", "64:ff9b::a9fe:a9fe", "2002:7f00:1::"] {
-            let mut resolver = PublicOnly { trusted: Vec::new().into() };
+            let mut resolver = PublicOnly { trusted: Vec::new().into(), own: true };
             let found = resolver.call(address.parse().unwrap()).await;
             if !found.is_err_and(|error| refused_as_private(&error)) {
                 let_through.push(format!("a name at {address}"));

@@ -169,10 +169,13 @@ fn say(words: std::fmt::Arguments<'_>) {
 fn state(config: &Config) -> anyhow::Result<(Arc<RouterState>, Option<Arc<Certificates>>)> {
     let agent = UnixAgent::at(config.data_dir.join(weft_contracts::AGENT_SOCKET));
     let fetcher = weft_adapter_fetch::HttpImages::new()?;
+    let ports = std::iter::once(config.listen).chain(config.tls_listen).map(|address| address.port());
+    let origins = weft_adapter_fetch::Origins::new(ports.collect())?;
     let mut state = RouterState::new(&config.data_dir)
         .with_scheme(&config.scheme)
         .with_agent(agent)
         .with_fetcher(fetcher)
+        .with_origins(origins)
         .with_trusted_proxies(config.trusted_proxies.clone())
         .with_forwarder(forwarder(config));
     // HTTPS with certificates issued here (decision 0018): the authority's challenges come in on the plain

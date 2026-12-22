@@ -9,7 +9,7 @@ use weft_domain::{RouteOutcome, RouteRequest, merge_query};
 use crate::admitted::Admitted;
 use crate::output;
 use crate::proxy::plain as text;
-use crate::serve::Target;
+use crate::serve::{Target, only_read};
 use crate::state::Compiled;
 
 /// The response, and the headers the build's rules add to it: the one way a request reaches a build's files and app.
@@ -35,13 +35,16 @@ pub(crate) async fn answer(
     let resolution =
         compiled.table.resolve(&route_request, |path| site.is_some_and(|site| site.resolve(path).is_some()));
     let response = match resolution.outcome {
+        // A URL the deploy itself names: a path is from the root (`RouteOutcome::Rewrite`).
+        RouteOutcome::Rewrite { destination } if !destination.starts_with('/') => {
+            let asked = destination.split('#').next().unwrap_or_default();
+            let query = merge_query(asked.split_once('?').map(|(_, query)| query), uri.query());
+            crate::elsewhere::answer(target, &destination, query.as_deref(), request).await
+        }
+        _ if target.reads_only => return (only_read(), Vec::new()),
         RouteOutcome::Redirect { location, status } => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
             (status, [(header::LOCATION, location)]).into_response()
-        }
-        // A URL the deploy itself names: a path is from the root (`RouteOutcome::Rewrite`).
-        RouteOutcome::Rewrite { destination } if !destination.starts_with('/') => {
-            text(StatusCode::BAD_GATEWAY, "Rewrites to other hosts are not supported on Weft yet.")
         }
         RouteOutcome::Rewrite { destination } => {
             let (path, rewritten_query) = match destination.split_once('?') {

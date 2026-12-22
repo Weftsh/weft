@@ -122,13 +122,12 @@ pub(crate) async fn for_route(
     };
     let (app, api) = (compiled.spec.web().is_some(), compiled.spec.api.is_some());
     let nothing = compiled.spec.serves() == weft_domain::Serves::Nothing;
-    if !app && !nothing && method != Method::GET && method != Method::HEAD {
-        return text(StatusCode::METHOD_NOT_ALLOWED, "static deployments answer GET and HEAD only");
-    }
+    let reads_only = !app && !nothing && method != Method::GET && method != Method::HEAD;
     let site = state.site(&route, &compiled.spec);
     let (route, matched, site) = (&route, &matched, site.as_ref());
-    let target = Target { state, route, matched, site, app, api, nothing, host };
-    if let Some(settings) = compiled.spec.images.as_ref().filter(|_| uri.path() == images::IMAGE_PATH) {
+    let target = Target { state, route, matched, site, app, api, nothing, reads_only, host };
+    let image = uri.path() == images::IMAGE_PATH && !reads_only;
+    if let Some(settings) = compiled.spec.images.as_ref().filter(|_| image) {
         return images::answer(&target, &compiled, settings, request).await;
     }
     let (mut response, headers) = routed::answer(&target, &compiled, request).await;
@@ -171,7 +170,7 @@ pub(crate) struct Target<'a> {
     pub(crate) state: &'a Arc<RouterState>,
     pub(crate) route: &'a HostRoute,
     /// The request, counted as matched to the route's app until it is sent to a replica.
-    matched: &'a Matched,
+    pub(crate) matched: &'a Matched,
     /// The build's files; none for an app without an output directory, whose checkout is its source.
     pub(crate) site: Option<&'a Site>,
     pub(crate) app: bool,
@@ -179,6 +178,8 @@ pub(crate) struct Target<'a> {
     pub(crate) api: bool,
     /// It answers no visitors: it runs only workers or crons (decision 0206).
     nothing: bool,
+    /// It asks more than files alone can answer, of a build that has nothing else: another site may answer it.
+    pub(crate) reads_only: bool,
     pub(crate) host: &'a str,
 }
 
@@ -191,7 +192,7 @@ impl<'a> Target<'a> {
         host: &'a str,
         app: bool,
     ) -> Self {
-        Self { state, route, matched, site: None, app, api: false, nothing: false, host }
+        Self { state, route, matched, site: None, app, api: false, nothing: false, reads_only: false, host }
     }
 
     /// A file if one is there (Vercel's filesystem phase), else the app, else the build's 404.
@@ -298,6 +299,11 @@ pub(crate) fn wants_a_page(request: &Request) -> bool {
             .get(header::ACCEPT)
             .and_then(|accept| accept.to_str().ok())
             .is_some_and(|accept| accept.contains("text/html"))
+}
+
+/// The answer of a build that is files alone to a request for more than reading one.
+pub(crate) fn only_read() -> Response {
+    text(StatusCode::METHOD_NOT_ALLOWED, "static deployments answer GET and HEAD only")
 }
 
 /// The build's own `404.html` (with status 404), or a plain 404.

@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-fetch"
-description = "ImageFetcher over hyper and rustls: remote images from the hosts a deployment allows, each name resolved once and fetched only from public addresses, within a size and a time limit, following no redirects; and UptimeProbe: production checked from outside once a minute the same way, by its head alone, within ten seconds; and CertificateProbe: a custom domain's certificate checked by a TLS handshake with production's own address, as a browser checks it"
+description = "ImageFetcher over hyper and rustls: remote images from the hosts a deployment allows, each name resolved once and fetched only from public addresses, within a size and a time limit, following no redirects; and UptimeProbe: production checked from outside once a minute the same way, by its head alone, within ten seconds; and CertificateProbe: a custom domain's certificate checked by a TLS handshake with production's own address, as a browser checks it; and Origins: another site a deploy's routes send its visitors' requests on to, asked at public addresses only, its answer streamed"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,6 +17,7 @@ hyper-rustls.workspace = true
 hyper-util.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
+thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "time"] }
 tokio-rustls.workspace = true
 tower-service.workspace = true

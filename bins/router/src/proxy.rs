@@ -16,6 +16,7 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 
 use crate::admitted::Admitted;
+use crate::elsewhere::Origin;
 use crate::entry::{self, WebSocket, off_the_connection};
 use crate::forward::Sender;
 use crate::names::{FORWARDED_FOR, FORWARDED_HOST, FORWARDED_PROTO};
@@ -45,6 +46,8 @@ enum Via<'a> {
     /// The router of another of the team's servers, over the channel between them, for a call to an app it runs
     /// (decision 0167), connected.
     Crossing(Sender),
+    /// Another site a build's routes name (decision 0154).
+    Elsewhere(Origin<'a>),
 }
 
 /// What `forward` holds while an answer is on its way, told when the answer has started to come back.
@@ -74,6 +77,16 @@ pub(crate) async fn to_app<H: Held>(
     held: H,
 ) -> Response {
     forward(Via::App(client, upstream), path_and_query, host, request.into_request(), held).await
+}
+
+/// Sends `request`, let in, on to another site a build's routes name, for `path_and_query` there.
+pub(crate) async fn to_site(
+    site: Origin<'_>,
+    path_and_query: &str,
+    host: &str,
+    request: Admitted,
+) -> Response {
+    forward(Via::Elsewhere(site), path_and_query, host, request.for_another_site(), ()).await
 }
 
 /// Sends a visitor's `request` on whole to the router its app moved to, saying who asked, and whether over HTTPS, in
@@ -133,10 +146,11 @@ async fn forward<H: Held>(
             "the router of the server it runs on",
             "The server this app runs on did not take the call: try again.",
         ),
+        Via::Elsewhere(_) => ("the site its routes name", "The site this page comes from is not answering."),
     };
     let uri = OriginForm::new(path_and_query).and_then(|asked| match &via {
         Via::App(_, upstream) => asked.at(upstream),
-        Via::Router(_) | Via::Crossing(_) => Some(asked.alone()),
+        Via::Router(_) | Via::Crossing(_) | Via::Elsewhere(_) => Some(asked.alone()),
     });
     let (Some(uri), Ok(host_header)) = (uri, HeaderValue::from_str(host)) else {
         return plain(StatusCode::BAD_REQUEST, "That path cannot be passed on.");
@@ -163,6 +177,10 @@ async fn forward<H: Held>(
         Via::Router(mut sender) | Via::Crossing(mut sender) => {
             sender.send_request(request).await.map_err(|error| why(&error))
         }
+        Via::Elsewhere(site) => match site.ask(host, request).await {
+            Ok(answer) => Ok(answer),
+            Err(refused) => return refused,
+        },
     };
     let mut answer = match answered {
         Ok(answer) => answer,

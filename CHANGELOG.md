@@ -442,8 +442,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A Build Output API build that keeps prerender fallbacks under `functions/` but leaves no `static/`
   directory on disk still answers those fallbacks on the first visit. The link fix had looked for
   `functions/` through `static/`, which every such deploy names but a build may omit on disk.
-- A rewrite in `vercel.json` leads only to a path of your own app. A destination with no slash at its start is read
-  from the site's root, as Vercel reads it, with a warning on the deploy.
+- A `vercel.json` rewrite to another site (`https://api.example.com/:path*`, or `$API_ORIGIN/:path*`) now reaches it, as
+  on Vercel, with the visitor's method, body, headers and cookies, where every one was answered 502. Only a site at a
+  public address is asked, and an answer that could not be had says why (decision 0154).
+- A rewrite in `vercel.json` leads only to a path of your own app or to a site the deploy itself names, never to one a
+  visitor's address does. A destination with no slash at its start is read from the site's root, as Vercel reads it, with
+  a warning on the deploy.
 - A redirect, header rule or middleware in front of a path holds for every way of writing that path, and a redirect
   that tidies an address never leads off your site.
 - Files are sent as they are read, so many slow downloads of a large file no longer fill a server's memory.

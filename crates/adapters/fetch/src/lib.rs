@@ -1,7 +1,8 @@
 //! `ImageFetcher` over hyper and rustls (decision 0026): remote images for `/_vercel/image`, fetched only from
 //! public addresses; and `UptimeProbe` (decision 0055, `uptime.rs`), production checked from outside the same way;
 //! and `CertificateProbe` (decision 0098, `certificates.rs`), a custom domain's certificate checked by a handshake;
-//! and `WebhookPoster` (decision 0209, `webhooks.rs`), a Standard Webhooks POST to a public address only.
+//! and `WebhookPoster` (decision 0209, `webhooks.rs`), a Standard Webhooks POST to a public address only; and
+//! `Origins` (decision 0154, `origins.rs`), another site a deploy's routes send its visitors' requests on to.
 //!
 //! The connector's resolver looks each name up once and hands the connector only its public addresses, so
 //! the connection goes to an address that was checked: a name that answers differently on a second lookup
@@ -36,10 +37,12 @@ fn allowed(trusted: &[IpAddr], ip: IpAddr) -> bool {
     trusted.contains(&ip) || is_public(ip)
 }
 
-/// Resolves names for the connector, keeping only public addresses (and any a test trusts).
+/// Resolves names for the connector, keeping only public addresses (and any a test trusts), this server's own among
+/// them only when `own`.
 #[derive(Debug, Clone)]
 struct PublicOnly {
     trusted: Arc<[IpAddr]>,
+    own: bool,
 }
 
 impl tower_service::Service<Name> for PublicOnly {
@@ -52,10 +55,11 @@ impl tower_service::Service<Name> for PublicOnly {
     }
 
     fn call(&mut self, name: Name) -> Self::Future {
-        let trusted = Arc::clone(&self.trusted);
+        let (trusted, own) = (Arc::clone(&self.trusted), self.own);
         Box::pin(async move {
             let found = tokio::net::lookup_host((name.as_str(), 0)).await?;
-            let kept: Vec<SocketAddr> = found.filter(|a| allowed(&trusted, a.ip())).collect();
+            let public = found.filter(|a| allowed(&trusted, a.ip()));
+            let kept: Vec<SocketAddr> = public.filter(|a| own || !origins::is_this_server(a.ip())).collect();
             if kept.is_empty() {
                 return Err(io::Error::new(io::ErrorKind::PermissionDenied, PRIVATE));
             }
@@ -94,7 +98,21 @@ where
     B::Data: Send,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
-    let mut http = HttpConnector::new_with_resolver(PublicOnly { trusted: Arc::clone(trusted) });
+    client_past(trusted, connect_within, true)
+}
+
+/// `client`, which connects to this server's own public addresses only when `own`.
+fn client_past<B>(
+    trusted: &Arc<[IpAddr]>,
+    connect_within: Duration,
+    own: bool,
+) -> io::Result<Client<Connector, B>>
+where
+    B: hyper::body::Body + Send + 'static,
+    B::Data: Send,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let mut http = HttpConnector::new_with_resolver(PublicOnly { trusted: Arc::clone(trusted), own });
     http.enforce_http(false);
     http.set_connect_timeout(Some(connect_within));
     let https = hyper_rustls::HttpsConnectorBuilder::new()
@@ -157,9 +175,11 @@ impl ImageFetcher for HttpImages {
 }
 
 mod certificates;
+mod origins;
 mod uptime;
 mod webhooks;
 pub use certificates::TlsProbe;
+pub use origins::{OriginError, Origins};
 pub use uptime::HttpProbe;
 pub use webhooks::HttpWebhooks;
 

@@ -1,7 +1,9 @@
 //! What the control plane connects to is held to one judge (decision 0111). An address a team names may lead into the
 //! network the control plane stands in, so an adapter that takes one judges it after its name is resolved and connects
 //! to the address it judged. Whether an adapter takes one cannot be read from its code, so each adapter with a network
-//! client says here who names its hosts, and one that says nothing, or says a team does and holds no guard, fails.
+//! client says here who names its hosts, and one that says nothing, or says a team does and holds no guard, fails. The
+//! router stands where every app's own port answers it, so what a deploy names is asked through that adapter too
+//! (decision 0154), and the files of its own that open connections are listed here.
 
 use super::Code;
 
@@ -47,6 +49,15 @@ const CLIENTS: [&str; 9] = [
     "SmtpTransport",
 ];
 
+/// The router's files that open connections of their own: to the apps on its server, to its team's other routers, and
+/// to a resolver. A site a deploy names is asked through the fetch adapter, which judges its address.
+const ROUTERS: [&str; 4] = [
+    "bins/router/src/opening.rs",
+    "bins/router/src/proxy.rs",
+    "bins/router/src/serving.rs",
+    "bins/router/src/tls_dns.rs",
+];
+
 /// Adapters made for a host a team names, and what the control plane says where it makes one.
 const MADE: [&str; 2] = ["SshShell::default()", "S3Store::new("];
 const HELD: &str = ".only_to(weft_domain::is_public)";
@@ -76,6 +87,14 @@ fn judge(code: &[Code], known: &[(&str, Named)]) -> Vec<String> {
                 "{file}: `{TRUSTING}..` lets a client past the judge of public addresses, for a test: make it with \
                  `::new(` (decision 0111)"
             ));
+        } else if file.starts_with("bins/router/src/") && !ROUTERS.contains(&file.as_str()) {
+            if let Some(client) = client(text) {
+                problems.push(format!(
+                    "{file}: `{client}` in the router, where a deploy or its variables may name the host: ask another \
+                     site through `weft_adapter_fetch::Origins`, which judges its address (decision 0154), or add the \
+                     file to ROUTERS in xtask/src/security/outbound.rs where it leads to an app or a router"
+                ));
+            }
         } else if file.starts_with("bins/control-plane/src/") {
             if let Some(client) = client(text) {
                 problems.push(format!(

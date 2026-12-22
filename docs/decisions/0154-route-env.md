@@ -42,8 +42,8 @@ its user alone. What is filled, from what, and what reaches the router?
   (`:path*`, `$1`, a condition's value) says which page of the place, never which place (`weft_domain`'s `Filled`).
   The router joins an app's address to a path as parts (`OriginForm`), never as text. A rewrite written as neither a
   path nor an `http(s)` URL (`index.html`, `ftp://…`) is read as a path from the root, as on Vercel, with a warning:
-  such a rewrite never reached the app, and stopping the deploy would take away the rest of it, which served. A
-  rewrite to another host is still answered 502: the router asks no address but the app's own for a rewrite.
+  such a rewrite never reached the app, and stopping the deploy would take away the rest of it, which served. (Changed
+  22 December 2026: a rewrite to another site is followed, where every one had been answered 502; see the end.)
 - **What is not filled.** A name `$` cannot say (a letter or `_`, then letters, digits and `_`) is left out of the list
   with a warning on the deploy. A vercel.json rule's `env` that is not a list of names stops the deploy, as Vercel's
   schema would; a build output route's or transform's is named on the deploy and the route or transform followed
@@ -67,3 +67,31 @@ its user alone. What is filled, from what, and what reaches the router?
   names a deploy's own config lists are the ones it asked to have filled, and the agent already keeps the values.
 - One pass and listed names only are the same rules decisions 0150 to 0152 hold captures to: nothing a visitor sends
   can make a route read a variable it did not list.
+
+## Changed 22 December 2026: a rewrite to another site is followed
+
+The router answered 502 to every rewrite whose destination is a whole address, this decision's own `$API_ORIGIN/:path*`
+among them, and the deploy said nothing of it. It now asks the site there, as Vercel does:
+
+- **As the visitor.** With their method, body, headers and cookies, and what they asked here in the `X-Forwarded-*`
+  headers, under the site's own `Host`. Their query goes over the destination's, as for any rewrite. The answer is
+  streamed back as it is, its own redirects and cookies included, and is never kept. A static deployment, which answers
+  nothing but GET and HEAD itself, sends any method on.
+- **Not in Weft's name.** Who signed in, which app called, which job this is, and what a proxy in front of the server
+  says are for the app's own code, and none of them is sent. The app is not woken: it has no part in the answer.
+- **At a public address only** (`weft_domain::is_public`), whoever names the site, the deploy or a variable: a name is
+  resolved once and the connection goes to the address that was judged. This server's own addresses are public too, and
+  every app's port answers there to this server alone (decision 0076), so they are asked at the router's own ports and
+  no other: an app may lead to another beside it by its name.
+- **Whose host it is.** A destination names its host whole, or its end: `https://:team.example.com/` is a name under the
+  deploy's domain. Where a visitor's part follows a whole host (`https://api.example.com$1`), it is a path there,
+  whatever it begins with. A host the request finishes (`https://www.:domain/`) is a redirect's alone, which the
+  visitor's own browser follows: a rewrite to one is a path of the app's own.
+- **What is said when it fails.** The answer says which it was: a private address or this server's own, a site not
+  reached and why (its name, its certificate, the connection), 504 for one that had not begun to answer after two
+  minutes, 508 for one that leads back here, which each router of Weft's marks in `CDN-Loop` and sends on five times at
+  most. The router's log says the same beside the path asked for. Neither names the address, which a variable may hold.
+
+Weighed and not taken: a list of sites a deploy may ask, as remote images have. The destination is the deploy's own
+already, and a visitor can name no other. Held at `Filled` (whose host it is), at `Origins` (the addresses) and at the
+router (`elsewhere_tests.rs`: what the site is asked, what it is never told, each failure, a loop).

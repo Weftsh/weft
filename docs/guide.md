@@ -404,7 +404,11 @@ destination says none of its parameters hands them on in its query (`/blog/:slug
 `env` lists the project's variables its destination fills where it says `$NAME` (`"destination": "$API_ORIGIN/:path*"`,
 `"env": ["API_ORIGIN"]`), each environment's own value; a name it does not list is left as written, and the router is
 given only the variables some route lists (decision 0154). A rewrite's destination is a path of the app's own, from its
-root (`/docs/intro`): one written any other way (`index.html`) is read from there too, with a warning.
+root (`/docs/intro`): one written any other way (`index.html`) is read from there too, with a warning. Or it is a whole
+`http` or `https` address, and the router asks that site for the visitor, with their method, body, headers and cookies,
+and sends its answer back as it comes. The site must stand at a public address: one at a private address, or at a port
+of the server's own that serves no visitors, is not asked, and the answer says so, as it says why a site could not be
+reached.
 
 A build that leaves `.vercel/output` (Vercel's Build Output API v3, which SvelteKit's `adapter-vercel` and
 `adapter-auto` write, Astro's `@astrojs/vercel`, and Nitro and Nuxt when their config names Vercel's preset) is
