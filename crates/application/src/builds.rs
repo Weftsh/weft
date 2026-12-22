@@ -17,7 +17,7 @@ use crate::deployments::{DeployError, Deployments, check};
 use crate::free_gate::PlanGate;
 use crate::placing::{Placing, app_of};
 
-pub use crate::build_policy::{BuildPolicy, Claim};
+pub use crate::build_policy::{BuildPolicy, Claim, ClaimFailed};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BuildError {
@@ -173,29 +173,24 @@ impl<
         team: &TeamId,
         ours: impl Fn(&Job) -> bool + Send + Sync,
     ) -> Result<Option<Job>, BuildError> {
-        Ok(self.claim_for(server, team, false, ours).await?.job)
+        Ok(self.claim_for(server, team, false, ours).await.map_err(|failed| failed.error)?.job)
     }
 
-    /// The next job for `server`, if there is one: the oldest build of an app placed on it, placing waiting apps it
-    /// is the best server for on the way, among the jobs `ours` says are its team's to take (decision 0041): another
-    /// team's builds are never placed on it or handed to it, and an agent from before runs is never handed one
-    /// (decision 0083). With `bucket`, the team's own, a server without `build` hands its builds over to an online
-    /// build server (decision 0094): its deploy's job waits while a prebuild is queued or running, and a build
-    /// server is handed the prebuild while the deploy's job waits.
-    pub async fn claim_for(
+    /// Fills `claim` with what `claim_for` answers, as it comes to it.
+    pub(crate) async fn claim_into(
         &self,
+        claim: &mut Claim,
         server: &ServerId,
         team: &TeamId,
         bucket: bool,
         ours: impl Fn(&Job) -> bool + Send + Sync,
-    ) -> Result<Claim, BuildError> {
+    ) -> Result<(), BuildError> {
         self.expire().await?;
         let now = self.clock.now();
-        let mut claim = Claim::default();
         let waiting: Vec<Job> = self.jobs.waiting(now).await?.into_iter().filter(|job| ours(job)).collect();
         let waiting = self.let_on(server, waiting, &mut claim.refused).await?;
         if waiting.is_empty() {
-            return Ok(claim);
+            return Ok(());
         }
         let placing = Placing { servers: self.servers, clock: self.clock };
         // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
@@ -227,7 +222,7 @@ impl<
                 break;
             }
         }
-        Ok(claim)
+        Ok(())
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {

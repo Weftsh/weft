@@ -14,7 +14,7 @@ use weft_ports::{
 };
 
 use crate::billing::{Billing, PlanError, unavailable};
-use crate::builds::{BuildError, Builds};
+use crate::builds::{BuildError, Builds, Claim, ClaimFailed};
 use crate::deployments::DeployError;
 
 /// Whether deploys accepted already go on.
@@ -178,6 +178,27 @@ impl<
     G: PlanGate,
 > Builds<'_, Q, D, S, I, C, G>
 {
+    /// The next job for `server`, if there is one: the oldest build of an app placed on it, placing waiting apps it
+    /// is the best server for on the way, among the jobs `ours` says are its team's to take (decision 0041): another
+    /// team's builds are never placed on it or handed to it, and an agent from before runs is never handed one
+    /// (decision 0083). With `bucket`, the team's own, a server without `build` hands its builds over to an online
+    /// build server (decision 0094): its deploy's job waits while a prebuild is queued or running, and a build
+    /// server is handed the prebuild while the deploy's job waits. The deploys it ended on the way are said whatever
+    /// becomes of the rest of it: no later claim says them.
+    pub async fn claim_for(
+        &self,
+        server: &ServerId,
+        team: &TeamId,
+        bucket: bool,
+        ours: impl Fn(&Job) -> bool + Send + Sync,
+    ) -> Result<Claim, ClaimFailed> {
+        let mut claim = Claim::default();
+        match self.claim_into(&mut claim, server, team, bucket, ours).await {
+            Ok(()) => Ok(claim),
+            Err(error) => Err(ClaimFailed { refused: claim.refused, error }),
+        }
+    }
+
     /// Those of `waiting` that go on. A deploy the plan holds back ends here, before its app has a place on a server or
     /// anything of it is built, and is one of `refused`.
     pub(crate) async fn let_on(

@@ -129,6 +129,31 @@ async fn a_push_two_projects_build_puts_one_live_without_a_card() {
     assert_eq!(held["why"], FIRST_APP_LIVE, "{held}");
 }
 
+/// Docs is deleted as a server asks for work: its deployment is gone and its job is not, so the claim fails. Blog's
+/// deploy ended before it did, and nothing says so later.
+#[tokio::test]
+async fn a_deploy_held_back_is_told_though_the_rest_of_the_claim_fails() {
+    let (state, app, _) = billed();
+    let hook = json!({"url": "https://hooks.example.com/weft", "events": ["deploy.failed"]});
+    let (status, hook) = authed(&app, Method::POST, "/v1/hooks", Some(hook)).await;
+    assert_eq!(status, StatusCode::CREATED, "{hook}");
+    for name in ["shop", "blog", "docs"] {
+        authed(&app, Method::POST, "/v1/projects", Some(json!({"name": name, "repo": "acme/shop"}))).await;
+        let deploys = format!("/v1/projects/{name}/deployments");
+        assert_eq!(authed(&app, Method::POST, &deploys, None).await.0, StatusCode::ACCEPTED);
+    }
+    assert!(builds_one(&app).await);
+    let docs = state.projects().get(&TeamId::first(), "docs").await.unwrap();
+    state.deployments.forget_project(&docs.id);
+    let (status, said) = agent(&app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{said}");
+    let (_, blog) = authed(&app, Method::GET, "/v1/projects/blog/deployments", None).await;
+    assert_eq!(blog[0]["error"], FIRST_APP_LIVE, "{blog}");
+    let sent = format!("/v1/hooks/{}/deliveries", hook["id"].as_str().unwrap());
+    let (_, sent) = authed(&app, Method::GET, &sent, None).await;
+    assert_eq!(sent.as_array().map(Vec::len), Some(1), "blog's deploy was not told: {sent}");
+}
+
 #[tokio::test]
 async fn deleting_the_free_app_makes_room_for_another() {
     let (_, app, _) = billed();
