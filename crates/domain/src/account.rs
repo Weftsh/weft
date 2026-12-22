@@ -75,6 +75,9 @@ pub struct ApiToken {
     pub expires_at: Timestamp,
     /// What makes it an agent's; a personal token has none.
     pub agent: Option<AgentGrant>,
+    /// The MCP client a member's token was given to (decision 0161), by the name that client gave itself: whoever holds it
+    /// acts as the member, and is a program all the same. None for `weft login`'s and for one kept before this was.
+    pub client: Option<String>,
 }
 
 impl ApiToken {
@@ -89,6 +92,23 @@ impl ApiToken {
 pub struct AgentGrant {
     pub name: String,
     pub scope: AgentScope,
+}
+
+/// The program a member's request came through: an MCP client they let in, which acts as them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Through {
+    /// What the client called itself as it registered: its own claim, so it is only ever shown quoted.
+    pub client: String,
+    /// The id of the token it holds, `tok_...`, never the token: revoking it stops this program alone.
+    pub token_id: String,
+}
+
+/// As the activity log writes it after the member's login: `"Claude Code" (tok_12)`, with whatever could close the quotes or
+/// turn the line around escaped.
+impl std::fmt::Display for Through {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?} ({})", self.client, self.token_id)
+    }
 }
 
 /// Who an API request comes from.
@@ -150,6 +170,19 @@ mod tests {
     use super::*;
     use crate::env::EnvTarget;
     use crate::names::ProjectSlug;
+
+    /// The name is the client's own claim: one made to read as somebody else's token, or as the end of the line, does not.
+    #[test]
+    fn a_clients_name_cannot_pass_for_more_than_a_name() {
+        let through = |client: &str| Through { client: client.to_owned(), token_id: "tok_7".to_owned() };
+        assert_eq!(through("Claude Code").to_string(), "\"Claude Code\" (tok_7)");
+        assert_eq!(through("x\" (tok_1) of bob").to_string(), "\"x\\\" (tok_1) of bob\" (tok_7)");
+        assert_eq!(
+            through("a\u{202e}b").to_string(),
+            "\"a\\u{202e}b\" (tok_7)",
+            "no turning the line around"
+        );
+    }
 
     fn app(team: &str, project: &str, environment: EnvTarget) -> Caller {
         let (team, project) = (TeamId::parse(team).unwrap(), ProjectSlug::parse(project).unwrap());

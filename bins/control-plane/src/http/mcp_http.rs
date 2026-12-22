@@ -3,12 +3,16 @@
 //! Authenticated calls go through this control plane's API in process; keyless calls POST to `/api/tools/*`
 //! with PostHog `source: mcp-keyless`, forwarding the caller's IP and User-Agent for rate limits.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use axum::Router;
 use axum::body::{Body, to_bytes};
-use axum::extract::State;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method as HttpMethod, Request, StatusCode, header};
+use axum::extract::{DefaultBodyLimit, FromRequest, Request, State};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method as HttpMethod, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::post;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use tower::ServiceExt;
 use weft_contracts::keyless_mcp::KeylessTool;
@@ -18,26 +22,47 @@ use weft_contracts::{ApiError, ErrorCode, IDEMPOTENCY_KEY_HEADER, Method, Operat
 use super::Failure;
 use super::auth::{bearer, by_token, from_here, unauthorized};
 use super::oauth::{MCP_KEYLESS_PATH, MCP_PATH, resource_metadata_for};
+use super::tools::{AddressRate, LARGEST_BODY, largest_body};
 use crate::state::{AppState, Stores};
 
 /// The largest answer of the API a tool call reads: a project's whole log page is the longest.
 const LARGEST_ANSWER: usize = 16 << 20;
+/// The largest answer of a keyless tool a call passes on: many times any tool's own. An answer is read, written out again
+/// and escaped into the call's, so a larger one costs several times its size, for anyone who asks.
+const LARGEST_KEYLESS_ANSWER: usize = 1 << 20;
 /// The header a client names the MCP version it speaks in, after `initialize`.
 const PROTOCOL_HEADER: &str = "mcp-protocol-version";
 /// How keyless tools tag PostHog and the JSON body (`X-Weft-Tool-Source`).
 const MCP_KEYLESS_SOURCE: &str = "mcp-keyless";
 
+/// The largest message a signed-in client sends: a call with the longest variable or job payload there is (64 KB), six
+/// bytes to a character as JSON writes it at its longest.
+const LARGEST_MESSAGE: usize = 512 * 1024;
+/// The largest keyless message: the largest body a keyless tool takes, and the call around it. Anyone may send one, and
+/// reading it as JSON takes up to three hundred times its size in memory.
+const LARGEST_KEYLESS_MESSAGE: usize = LARGEST_BODY + 16 * 1024;
+/// How many keyless messages an address sends a minute, whatever they say: twice what its tools together answer it.
+const KEYLESS_A_MINUTE: u32 = 300;
+
 /// `/v1/mcp` (auth) and `/v1/mcp/keyless` (no token): authenticated calls go to `api`, keyless to `tools`.
 pub(super) fn routes<S: Stores>(api: Router, tools: Router) -> Router<AppState<S>> {
-    let auth = move |State(state): State<AppState<S>>, headers: HeaderMap, body: String| {
+    let auth = move |State(state): State<AppState<S>>, request: Request| {
         let api = api.clone();
-        async move { serve_auth(&state, api, &headers, &body).await }
+        async move { serve_auth(&state, api, request).await }
     };
-    let keyless = move |State(state): State<AppState<S>>, headers: HeaderMap, body: String| {
-        let tools = tools.clone();
-        async move { serve_keyless(&state, tools, &headers, &body).await }
+    let rate = Arc::new(AddressRate::a_minute(KEYLESS_A_MINUTE));
+    let keyless = move |State(state): State<AppState<S>>, request: Request| {
+        let (tools, rate) = (tools.clone(), rate.clone());
+        async move { serve_keyless(&state, tools, &rate, request).await }
     };
-    Router::new().route(MCP_PATH, post(auth)).route(MCP_KEYLESS_PATH, post(keyless))
+    Router::new()
+        .route(MCP_PATH, post(auth).layer(DefaultBodyLimit::max(LARGEST_MESSAGE)))
+        .route(MCP_KEYLESS_PATH, post(keyless).layer(DefaultBodyLimit::max(LARGEST_KEYLESS_MESSAGE)))
+}
+
+/// The message a request carries, read only once its sender is known, or counted, and only up to its route's limit.
+async fn message_of(request: Request) -> Result<String, Response> {
+    String::from_request(request, &()).await.map_err(IntoResponse::into_response)
 }
 
 /// 401, with where a client reads how to sign in (RFC 9728), and `invalid_token` when it sent one that did not work.
@@ -48,6 +73,17 @@ fn sign_in_first<S: Stores>(state: &AppState<S>, headers: &HeaderMap, sent_one: 
     if let Ok(value) = HeaderValue::from_str(&challenge) {
         response.headers_mut().insert(header::WWW_AUTHENTICATE, value);
     }
+    response
+}
+
+/// 429 for an address that has sent more keyless messages than it may, whatever they say, with how long to wait.
+fn too_many(wait: u64) -> Response {
+    let why = format!(
+        "too many requests from this address: MCP without signing in takes {KEYLESS_A_MINUTE} a minute, try again in {}",
+        seconds(wait)
+    );
+    let mut response = Failure::new(ErrorCode::RateLimited, why).into_response();
+    response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(wait));
     response
 }
 
@@ -70,12 +106,8 @@ fn protocol_ok(headers: &HeaderMap) -> Result<(), Response> {
     Ok(())
 }
 
-async fn serve_auth<S: Stores>(
-    state: &AppState<S>,
-    api: Router,
-    headers: &HeaderMap,
-    body: &str,
-) -> Response {
+async fn serve_auth<S: Stores>(state: &AppState<S>, api: Router, request: Request) -> Response {
+    let headers = &request.headers().clone();
     if !origin_allowed(state, headers) {
         return Failure::new(ErrorCode::Forbidden, "MCP is not served to other sites' pages").into_response();
     }
@@ -92,7 +124,11 @@ async fn serve_auth<S: Stores>(
     if let Err(response) = protocol_ok(headers) {
         return response;
     }
-    match mcp::step_on(body, Surface::Http) {
+    let body = match message_of(request).await {
+        Ok(body) => body,
+        Err(refused) => return refused,
+    };
+    match mcp::step_on(&body, Surface::Http) {
         Step::Answer(answer) => Json(answer).into_response(),
         Step::Notification => StatusCode::ACCEPTED.into_response(),
         Step::Call(call) => {
@@ -108,16 +144,24 @@ async fn serve_auth<S: Stores>(
 async fn serve_keyless<S: Stores>(
     state: &AppState<S>,
     tools: Router,
-    headers: &HeaderMap,
-    body: &str,
+    rate: &AddressRate,
+    request: Request,
 ) -> Response {
+    let headers = &request.headers().clone();
     if !origin_allowed(state, headers) {
         return Failure::new(ErrorCode::Forbidden, "MCP is not served to other sites' pages").into_response();
     }
     if let Err(response) = protocol_ok(headers) {
         return response;
     }
-    match mcp::step_on(body, Surface::Keyless) {
+    if let Some(wait) = rate.wait(headers) {
+        return too_many(wait);
+    }
+    let body = match message_of(request).await {
+        Ok(body) => body,
+        Err(refused) => return refused,
+    };
+    match mcp::step_on(&body, Surface::Keyless) {
         Step::Answer(answer) => Json(answer).into_response(),
         Step::Notification => StatusCode::ACCEPTED.into_response(),
         Step::Call(_) => sign_in_first(state, headers, false),
@@ -187,7 +231,54 @@ async fn perform_keyless(
         .body(Body::from(body.to_string()))
         .map_err(|error| unexpected(format!("the keyless call could not be made: {error}")))?;
     let Ok(response) = tools.oneshot(request).await;
-    read_api_answer(response).await
+    read_tool_answer(tool, response).await
+}
+
+/// How a keyless tool says no, to the site's pages as well as here: why, and what is wrong with each input.
+#[derive(Deserialize)]
+struct ToolRefused {
+    error: String,
+    #[serde(default)]
+    fields: BTreeMap<String, String>,
+}
+
+/// What a keyless tool answered, its refusal said as the API says one: an agent reads only the words and the code, never
+/// the status or `Retry-After`.
+async fn read_tool_answer(tool: &KeylessTool, response: Response) -> Result<Value, ApiError> {
+    let refused = |code: ErrorCode, why: String| Err(ApiError::new(code, why));
+    let (status, name) = (response.status(), tool.name);
+    let wait = response.headers().get(header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.parse().ok());
+    let Ok(bytes) = to_bytes(response.into_body(), LARGEST_KEYLESS_ANSWER).await else {
+        let why = format!("`{name}` has more to say of this than one call answers: send it less at once");
+        return refused(ErrorCode::InvalidInput, why);
+    };
+    if status.is_success() {
+        return serde_json::from_slice(&bytes).or_else(|error| {
+            refused(ErrorCode::Internal, format!("`{name}`'s answer is not JSON: {error}"))
+        });
+    }
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        let wait = seconds(wait.unwrap_or(1));
+        return refused(ErrorCode::RateLimited, format!("`{name}` is called too often: try again in {wait}"));
+    }
+    if status == StatusCode::PAYLOAD_TOO_LARGE {
+        let most = largest_body(tool.path) / 1024;
+        return refused(ErrorCode::InvalidInput, format!("`{name}` takes {most} KB at most: send it less"));
+    }
+    let code = if status.is_client_error() { ErrorCode::InvalidInput } else { ErrorCode::Internal };
+    match serde_json::from_slice::<ToolRefused>(&bytes) {
+        Ok(said) => {
+            let fields =
+                said.fields.iter().map(|(input, why)| format!(" `{input}` {why}.")).collect::<String>();
+            refused(code, format!("{}{fields}", said.error))
+        }
+        Err(_) => refused(code, format!("`{name}` answered {status}")),
+    }
+}
+
+/// How long to wait, in words.
+fn seconds(wait: u64) -> String {
+    if wait == 1 { "1 second".to_owned() } else { format!("{wait} seconds") }
 }
 
 async fn read_api_answer(response: Response) -> Result<Value, ApiError> {
