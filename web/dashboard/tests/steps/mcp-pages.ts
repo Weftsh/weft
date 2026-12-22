@@ -11,6 +11,7 @@ const { Given, When, Then } = createBdd(test);
 
 /** The tools whose answers a page shows to someone who has not signed in. */
 const CALCULATORS = ["vercel-savings.html", "vps-size.html", "domain-check.html"];
+const CHAT = "https://chat.example/";
 /** Words that would draw an image, and run, were they ever taken for markup. */
 const MARKUP = `<img src="x" onerror="parent.postMessage('ran', '*')"><b>bold</b>`;
 
@@ -55,11 +56,17 @@ async function open(page: Page, request: APIRequestContext, name: string): Promi
     chat.last = await asMcpClient(request, path, "tools/call", params);
     return chat.last;
   });
-  page.on("request", (asked) => reached.push(asked.url()));
-  await page.setContent(
-    `<title>A chat</title><style>body { margin: 0 } iframe { border: 0; width: 100%; height: 900px }</style>
-     <iframe title="What Weft answered" sandbox="allow-scripts"></iframe>`,
+  // At an address, as any chat is: Chrome (from 158) aborts on a sandboxed frame in a page that is of no site.
+  await page.route(CHAT, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      // An icon of its own, so the browser asks no such site for one.
+      body: `<title>A chat</title><link rel="icon" href="data:," /><style>body { margin: 0 } iframe { border: 0; width: 100%; height: 900px }</style>
+        <iframe title="What Weft answered" sandbox="allow-scripts"></iframe>`,
+    }),
   );
+  await page.goto(CHAT);
+  page.on("request", (asked) => reached.push(asked.url()));
   await page.evaluate((html) => {
     interface Said {
       id?: number;
@@ -77,7 +84,11 @@ async function open(page: Page, request: APIRequestContext, name: string): Promi
       void chat.hear(event.data);
       const { id, method, params } = event.data;
       if (method === "ui/initialize") {
-        const host = { hostInfo: { name: "chat", version: "1" }, hostCapabilities: { serverTools: {} }, hostContext: {} };
+        const host = {
+          hostInfo: { name: "chat", version: "1" },
+          hostCapabilities: { serverTools: {} },
+          hostContext: {},
+        };
         say({ id, result: { protocolVersion: "2026-01-26", ...host } });
       }
       if (method === "tools/call") void chat.passOn(params).then((result) => say({ id, result }));
@@ -133,6 +144,9 @@ Then("the page ran none of it and reached for nothing", async ({ page }) => {
 
 Then("the page fits a phone", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 900 });
-  const wide = () => shown(page).locator("html").evaluate((html) => html.scrollWidth - html.clientWidth);
+  const wide = () =>
+    shown(page)
+      .locator("html")
+      .evaluate((html) => html.scrollWidth - html.clientWidth);
   await expect.poll(wide).toBe(0);
 });
