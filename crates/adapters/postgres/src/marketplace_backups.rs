@@ -251,7 +251,7 @@ pub(super) async fn backups(
     .fetch_all(executor)
     .await
     .map_err(unavailable)?;
-    rows.into_iter().map(read_backup).collect()
+    Ok(crate::readable(rows, read_backup))
 }
 
 /// Those whose service the team has deleted, newest first.

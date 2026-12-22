@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Display;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, PoisonError};
 
 use sqlx::Row as _;
@@ -46,7 +46,9 @@ static SAID: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
 
 /// Whether the row `name`, which cannot be read for `why`, is yet to be said; once this answers, it is not.
 fn to_say(said: &mut BTreeSet<u64>, name: &str, why: &str) -> bool {
-    let mut row = DefaultHasher::new();
+    // Kept and compared in this process alone.
+    // ast-grep-ignore: hash-kept-of-this-build
+    let mut row = std::hash::DefaultHasher::new();
     (name, why).hash(&mut row);
     said.len() < MOST_SAID && said.insert(row.finish())
 }
