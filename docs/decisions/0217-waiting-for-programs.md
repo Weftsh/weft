@@ -28,8 +28,10 @@ once before, where it was found. How does the next one not happen?
   (decision 0085), so no line is lost that the server would have kept once it was sent, and a test in the agent holds
   the two together. The disk's floor counts it as what the app wrote, as it does an app's files.
 - **Held by the Rust rule pack** (decision 0130): `child-waited-on-without-a-limit` finds std's own waits, which take no
-  limit, in the agent and the git, process and runc adapters; `lasting-thread-nobody-watches` finds a thread whose body
-  loops, started any other way. Neither reads through a call: a thread that calls a function that loops is not found.
+  limit, in the agent and the git, process and runc adapters, whatever the program is called there: a `status()` is
+  taken for an HTTP answer's only by how it is read or by a name an answer has. `lasting-thread-nobody-watches` finds a
+  thread whose body loops, started any other way. Neither reads through a call, or inside a macro's arguments: a thread
+  that calls a function that loops is not found.
 
 ## Why
 

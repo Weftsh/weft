@@ -22,10 +22,25 @@ rule:
     - pattern: $CHILD.output()
     - pattern: $CHILD.wait()
     - pattern: $CHILD.wait_with_output()
-    # An HTTP answer has a `status()` too: only a `Command`'s, by what it is made of or called.
+    # An HTTP answer has a `status()` too, told apart by what is asked of it, which a program's end answers none of: it
+    # is read as a number or a kind of answer, or compared. One kept or matched on is told by its name. Every other
+    # `status()` is a program's, whatever it is called and however it was made.
     - all:
-        - pattern: $COMMAND.status()
-        - regex: ^[^;{]*(Command|command|\.args?\()
+        - pattern: $CHILD.status()
+        - not:
+            inside:
+              any:
+                - kind: binary_expression
+                - kind: field_expression
+                  has:
+                    field: field
+                    regex: ^(as_u16|as_str|canonical_reason|is_(informational|success|redirection|client_error|server_error))$
+        - not:
+            has:
+              field: function
+              has:
+                field: value
+                regex: (^|\.)(response|answer|reply|res)$
   not:
     any:
       - inside:

@@ -6,6 +6,10 @@ valid:
   - 'fn ended(child: &mut Child) -> bool { matches!(child.try_wait(), Ok(Some(_))) }'
   - 'fn told(response: &Response) -> u16 { response.status().as_u16() }'
   - 'fn retry(&self) { match self.call() { Ok(held) if held.status() == StatusCode::TOO_MANY_REQUESTS => {} _ => {} } }'
+  - 'fn took(answer: &Response) -> bool { answer.status().is_success() }'
+  - 'fn found(&self) { if self.client.get(url).call()?.status() != 200 { return Err(url); } }'
+  - 'fn asked(response: &Response) { match response.status() { StatusCode::NOT_FOUND => {} _ => {} } }'
+  - 'fn sums(reply: Response) { let status = reply.status(); }'
   - |
     #[cfg(test)]
     mod tests {
@@ -18,3 +22,6 @@ invalid:
   - 'fn kill(mut command: Command) { drop(command.status()); }'
   - 'fn stop(child: &mut Child) { child.kill()?; child.wait()?; }'
   - 'fn read(child: Child) { child.wait_with_output()?; }'
+  - 'fn restore(&self) { let mut restore = Command::new("runc"); restore.arg("restore"); let ran = restore.status(); }'
+  - 'fn listed(&self) { let ran = self.runc().status(); }'
+  - 'fn checkpoint(&self) -> bool { self.runc().status().is_ok_and(|status| status.success()) }'
