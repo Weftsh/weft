@@ -3,12 +3,14 @@
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use axum::{Extension, Json};
 use weft_contracts::{AddMember, ErrorCode, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
 use weft_domain::Caller;
 
 use super::Team;
 use super::failure::Failure;
+use crate::analytics::removal;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn add<S: Stores>(
@@ -34,9 +36,9 @@ pub(super) async fn remove<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(login): Path<String>,
-) -> Result<Json<MemberRemoved>, Failure> {
+) -> Result<Response, Failure> {
     let (login, removed) = state.accounts().remove_member(&team, &login).await?;
-    Ok(Json(MemberRemoved { login: login.to_string(), removed }))
+    Ok(removal(removed, MemberRemoved { login: login.to_string(), removed }))
 }
 
 pub(super) async fn whoami<S: Stores>(

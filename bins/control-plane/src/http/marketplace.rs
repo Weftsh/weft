@@ -20,7 +20,7 @@ use weft_domain::marketplace::{BackupRecord, BackupState};
 use super::Team;
 use super::env::{Again, redeploy};
 use super::failure::Failure;
-use crate::analytics::DryRun;
+use crate::analytics::{DryRun, removal};
 use crate::state::{AppState, Stores};
 
 /// The eleven operations' routes, merged into the API's under its token and idempotency checks.
@@ -123,9 +123,10 @@ async fn remove<S: Stores>(
 ) -> Result<Response, Failure> {
     let Query(query) = query?;
     let taken = state.marketplace().delete(&team, &service, query.dry_run).await?;
+    let there = taken.is_some();
     let mut answer = MarketplaceServiceDeleted {
         service,
-        deleted: taken.is_some(),
+        deleted: there,
         projects: Vec::new(),
         dry_run: query.dry_run,
         redeploys: Vec::new(),
@@ -140,7 +141,7 @@ async fn remove<S: Stores>(
         let environments = changed.iter().map(ToString::to_string).collect();
         answer.projects.push(MarketplaceLetGo { project: project.name.to_string(), environments });
     }
-    Ok(answered(query.dry_run, answer))
+    Ok(if query.dry_run { answered(true, answer) } else { removal(there, answer) })
 }
 
 async fn link<S: Stores>(

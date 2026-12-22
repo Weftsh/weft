@@ -136,6 +136,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run
   50892613474).
+- The activity log no longer says that something was deleted, removed or revoked when there was nothing there to begin
+  with: that line now ends "(nothing there, not done)", as a dry run's says it was one (decision 0190).
 - A repository that commits a link where Weft reads or writes a build's files reaches nothing outside its
   own build: the router serves a folder only from inside the build it belongs to, and an image is exported
   to a folder of the agent's own first.

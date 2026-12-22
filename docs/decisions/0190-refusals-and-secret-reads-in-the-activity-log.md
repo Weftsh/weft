@@ -56,3 +56,11 @@ hundred entries in seconds and nothing but them was left among the newest 50 tha
   the dashboard's Activity from drawing. The dashboard reads the entries written before this as they are (`decoded` in
   `web/sdk`, which `cargo xtask check` holds its pages to).
 - `SECRET_READS` is now the contract's list (`weft_contracts::secrets`, decision 0042), with `env.export` on it.
+
+## Changed 21 December 2026: a removal of what was not there is not one
+
+Deleting a network, a token or a variable that does not exist is answered as a success, so that a retry is, with
+`deleted`, `removed` or `revoked` false, and the log said that the member had deleted it. Such an answer is marked on
+its way out as a dry run's is (`crate::analytics::removal`), and written down as not done: `networks.delete
+/v1/networks/shop (nothing there, not done)`. The answer itself is as it was. `removal-unmarked`, an ast-grep rule,
+refuses a handler that sends one of those fields without it.
