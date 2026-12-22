@@ -2,6 +2,7 @@
 // plan that ends and is paid for again, and what a referral earns. A control plane of its own (:4791, data in memory)
 // with two real agents, beside Stripe's stand-in (tools/e2e/stripe.mjs, :4792): never Stripe itself.
 import crypto from "node:crypto";
+import fs from "node:fs";
 import { api, area, ask, check, done, equal, includes, quietly, repo, step, TREE, until, write } from "../lib.mjs";
 import { beside, ownControl } from "../own-control.mjs";
 import { installKey, Person, Server } from "../team.mjs";
@@ -21,6 +22,8 @@ const newest = (app) => until(`${app}'s newest deployment to end`, async () => {
 /** Which of the three goes first is a race: what each became is written down without its name. */
 const unnamed = (text) => String(text).replace(/bl-(one|two|three)/g, "<app>").trim();
 const plan = (words) => until(`the plan to say "${words}"`, async () => (await op("billing", { code: 0 })).out.includes(words), { timeout: 45_000 });
+/** The code Stripe's stand-in has for the promotion `id`: written there alone. */
+const codeOf = (id) => new RegExp(`id: "${id}", code: "([^"]+)"`).exec(fs.readFileSync(`${TREE}/tools/e2e/stripe.mjs`, "utf8"))[1];
 /** A link to pay at, as the Plan tab asks for one with a code typed in. */
 const checkout = (code) => api("POST", "/v1/billing/checkout", { base: AT, token, body: code ? { promo_code: code } : {} });
 const pay = async (url) => (await quietly(() => ask(url, { method: "POST" }))).status;
@@ -71,7 +74,7 @@ await step("the link to pay at stays while a code is mistyped; one with a code t
   const mistyped = await checkout("NOSUCH");
   equal(mistyped.status, 400, "a code Stripe has not");
   equal((await checkout()).json().url, first, "the link after a mistyped code");
-  link = (await checkout("EARLY25")).json().url;
+  link = (await checkout(codeOf("promo_early25"))).json().url;
   check(link && link !== first, `the link with a code is ${link}`);
   equal([await pay(first), await pay(link)], [404, 303], "paying at the first link and at the one with the code");
   await plan("(80% off forever)");
@@ -106,7 +109,7 @@ await step("a referral earns what the friend paid: nothing for a plan that is fr
   const earned = async () => (await quietly(() => call(ref, "GET", "/v1/referrals"))).json();
   const { code } = await earned();
   check(code, "no code to give a friend");
-  for (const [login, promo, wanted] of [["bl-free", "ADMINREMIX", [1, 0, 0]], ["bl-paid", undefined, [2, 1, 500]]]) {
+  for (const [login, promo, wanted] of [["bl-free", codeOf("promo_forever_100"), [1, 0, 0]], ["bl-paid", undefined, [2, 1, 500]]]) {
     const friend = await signs(login, code);
     const at = (await quietly(() => call(friend, "POST", "/v1/billing/checkout", promo ? { promo_code: promo } : {}))).json().url;
     equal(await pay(at), 303, `${login} paying`);
