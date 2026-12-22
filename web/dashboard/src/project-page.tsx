@@ -7,15 +7,16 @@
 
 import type { Project } from "@weft/sdk";
 import { Badge, Notice, TabLinks } from "@weft/ui";
-import { useSearchParams } from "next/navigation";
 
 import { Deployments } from "./deployments.tsx";
-import { isTab, projectHref, TABS, type Tab } from "./links.ts";
+import { projectHref, TABS, type Tab } from "./links.ts";
 import { LiveUrl } from "./live-url.tsx";
+import type { Period } from "./metrics-periods.ts";
 import { PrivateAddress } from "./private-address.tsx";
 import { Shell } from "./session.tsx";
 import { Access, Domains, Jobs, Logs, Metrics, Settings, Variables } from "./tab-code.ts";
 import { standing } from "./uptime-words.ts";
+import { useAsked } from "./use-asked.ts";
 import { useOperation } from "./use-operation.ts";
 
 /** Whether Weft's checks from outside find production up, beside its address; nothing before the first. */
@@ -82,7 +83,7 @@ function Header({ project }: { project: Project }) {
   );
 }
 
-function Opened({ name, tab, hours }: { name: string; tab: Tab; hours: string | null }) {
+function Opened({ name, tab, period }: { name: string; tab: Tab; period: Period }) {
   const project = useOperation("projects.get", { name });
   // The Jobs tab only once there is a job to show; the tab reads the same answer, so this costs no second read.
   const hasJobs = (useOperation("jobs.list", { name }).data?.jobs.length ?? 0) > 0;
@@ -113,7 +114,7 @@ function Opened({ name, tab, hours }: { name: string; tab: Tab; hours: string | 
       {tab === "variables" ? <Variables project={project.data} /> : null}
       {tab === "domains" ? <Domains project={project.data} /> : null}
       {tab === "logs" ? <Logs project={project.data} /> : null}
-      {tab === "metrics" ? <Metrics project={project.data} hours={hours} /> : null}
+      {tab === "metrics" ? <Metrics project={project.data} period={period} /> : null}
       {tab === "jobs" ? <Jobs project={project.data} /> : null}
       {tab === "access" ? <Access project={project.data} onChanged={project.reload} /> : null}
       {tab === "settings" ? <Settings project={project.data} onChanged={project.reload} /> : null}
@@ -122,15 +123,12 @@ function Opened({ name, tab, hours }: { name: string; tab: Tab; hours: string | 
 }
 
 export function ProjectPage() {
-  const query = useSearchParams();
-  const name = query.get("name") ?? "";
-  const asked = query.get("tab");
-  const tab: Tab = isTab(asked) ? asked : "deployments";
+  const { name, tab, period } = useAsked();
   return (
     <Shell>
       {() =>
         name ? (
-          <Opened key={name} name={name} tab={tab} hours={query.get("hours")} />
+          <Opened key={name} name={name} tab={tab} period={period} />
         ) : (
           <Notice tone="error">Say which project: /project/?name=…</Notice>
         )

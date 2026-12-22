@@ -39,6 +39,9 @@ Keep this file short.
 - Marketing `web/site/src/content*.ts` quoted strings must not hold Markdown backticks (`xtask` `site_prose`);
   render semantic `<code>` in `.astro` instead (PR #88 Round 2). Site Playwright guardrails assert the same in
   rendered prose outside `pre`/`code`/`kbd`/`samp`.
+- Postgres `MIGRATIONS` versions must match each `include_str!` filename prefix and stay sequential `1..=N`
+  (`xtask` `migrations` registry; PR #106 Blocker: a renumbered file left at a stale version permanently skips
+  intermediates because `migrate()` filters `*v > applied`).
 - Any new `xtask` static gate that parses code/SQL/config must ship adversarial parser-boundary unit tests:
   comments with unmatched quotes, char literals `'"'` / `b'"'`, trailing clauses (`RETURNING` / `ORDER BY` /
   `LIMIT`), earliest-match clause ordering, and optional SQL keywords (`IF NOT EXISTS` / `IF EXISTS`).

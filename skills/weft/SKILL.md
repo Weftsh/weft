@@ -45,8 +45,18 @@ wait that long, then go on, calling less often).
 5. **Test the preview as a visitor would.** Previews need GitHub sign-in, which you cannot do. Make a bypass
    token once: `weft bypass create shop --json` (MCP `create_bypass_token`); its `token` is shown this once,
    so keep it somewhere safe and never print it in a commit, an issue or a log. Send it in the
-   `x-weft-protection-bypass` header (Playwright: `extraHTTPHeaders`), or once with
-   `x-weft-set-bypass-cookie: true` so the browser keeps a cookie for the rest of the run.
+   `x-weft-protection-bypass` header of each request you make to the preview yourself, and to nothing else. A
+   browser is given a cookie instead, once, and then opens pages as usual. In Playwright:
+
+   ```js
+   await context.request.get(preview, {
+     headers: { "x-weft-protection-bypass": token, "x-weft-set-bypass-cookie": "true" },
+   });
+   await page.goto(preview);
+   ```
+
+   Never put the token in Playwright's `extraHTTPHeaders`: the browser then sends it with every request a page
+   makes, to other people's hosts (analytics, fonts, a CDN) too, and it opens every preview until it is revoked.
 
 ## Other things you may be asked
 
