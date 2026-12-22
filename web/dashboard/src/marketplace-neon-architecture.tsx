@@ -4,18 +4,26 @@
 // object storage. Preview only — nothing is provisioned until the runtime lands.
 
 import { Badge } from "@weft/ui";
+import type { ReactNode } from "react";
 
-const COMPUTE = [
+const COMPUTE: readonly { label: string; detail: ReactNode }[] = [
   { label: "Droplet / VPS", detail: "Ephemeral Postgres 16 process" },
   { label: "Sizing", detail: "Fits the server you connect" },
-  { label: "Env wiring", detail: "DATABASE_URL into linked projects" },
-] as const;
+  {
+    label: "Env wiring",
+    detail: (
+      <>
+        <span className="font-mono">DATABASE_URL</span> into linked projects
+      </>
+    ),
+  },
+];
 
-const STORAGE = [
+const STORAGE: readonly { label: string; detail: ReactNode }[] = [
   { label: "Backup bucket", detail: "Your S3-compatible object store" },
   { label: "WAL archive", detail: "Continuous write-ahead log segments" },
   { label: "Ownership", detail: "Zero lock-in — you keep the keys" },
-] as const;
+];
 
 function Plane({
   title,
@@ -26,7 +34,7 @@ function Plane({
   title: string;
   eyebrow: string;
   mark: string;
-  items: readonly { label: string; detail: string }[];
+  items: readonly { label: string; detail: ReactNode }[];
 }) {
   return (
     <div className="min-w-0 rounded-lg border border-border bg-card p-4 sm:p-5">

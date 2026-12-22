@@ -94,7 +94,9 @@ function CatalogGrid({ read }: { read: Read<readonly MarketplaceCatalogItem[]> }
           <h2 id="marketplace-coming" className="text-lg font-semibold tracking-tight">
             Coming soon
           </h2>
-          <p className="text-xs text-muted-foreground">Roadmap templates — not provisionable yet.</p>
+          <p className="text-xs text-muted-foreground">
+            Planned templates — env and backup contracts shown ahead of launch.
+          </p>
         </div>
         <ul className="grid gap-3 sm:grid-cols-2">
           {coming.map((item) => (
@@ -145,7 +147,7 @@ function Marketplace() {
       <div className="grid max-w-prose gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Marketplace</h1>
         <p className="text-sm text-muted-foreground">
-          Managed-feeling services on your own servers. Every template declares its env vars and BYO-S3 backup contract
+          Managed-grade services on your own servers. Every template declares its env vars and BYO-S3 backup contract
           upfront.
         </p>
       </div>

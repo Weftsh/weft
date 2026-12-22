@@ -50,8 +50,9 @@ export function NeonTimeline() {
         </div>
 
         {/* Native RangeField thumb stays visible (never opacity-0). Filled progress sits behind the
-            input, vertically centered on the same h-8 hit target; focus-visible rings the input. */}
-        <div className="relative mt-5 has-[:focus-visible]:rounded-md has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card">
+            input, vertically centered on the same h-8 hit target. Focus ring lives only on the
+            input (RangeField), not a second wrapper ring. */}
+        <div className="relative mt-5">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-muted"
