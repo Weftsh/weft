@@ -33,6 +33,7 @@ fn refuses_self_referral_and_counts_credited_as_free_months() {
         code: "abcdefghjk".into(),
         standing: ReferralStanding::Pending,
         amount_cents: reward_cents(),
+        award_customer: None,
         stripe_balance_tx: None,
         created_at: Timestamp::from_millis(1),
         credited_at: None,

@@ -61,6 +61,8 @@ pub struct Referral {
     /// What it credits the referrer: up to the plan's base month, and settled as the referred team's first invoice is
     /// paid at no more than that invoice collected (`credit_for`).
     pub amount_cents: u64,
+    /// The Stripe customer its credit was settled for, the first it was sent for.
+    pub award_customer: Option<String>,
     pub stripe_balance_tx: Option<String>,
     pub created_at: Timestamp,
     pub credited_at: Option<Timestamp>,

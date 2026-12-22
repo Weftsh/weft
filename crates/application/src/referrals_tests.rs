@@ -166,16 +166,16 @@ fn credits_no_more_than_the_invoice_collected() {
 }
 
 /// A control plane credited $1 at Stripe and stopped before it marked the referral. The next invoice is for $5, and
-/// Stripe takes a key again only with what it was first sent.
+/// Stripe takes a key again only with what it was first sent. The key is the referral's own id, as every release before
+/// sent it: under another, a credit one of them made and did not mark would be made twice.
 #[test]
 fn finishes_a_credit_that_was_not_marked_with_the_amount_it_began_with() {
     let (store, billing, stripe, tokens, ids, clock) = world();
     let referral = hubot_signs_up(&store, (&tokens, &ids, &clock));
     let referrer = TeamId::own(&referral.referrer);
     let customer = weft_testkit::block_on(stripe.make_customer(&referrer, None)).unwrap();
-    weft_testkit::block_on(store.settle_award(&referral.id, 100, clock.now())).unwrap().unwrap();
-    let key = format!("{}-{customer}", referral.id);
-    let begun = weft_testkit::block_on(stripe.credit_balance(&customer, 100, &key, "Weft")).unwrap();
+    weft_testkit::block_on(store.settle_award(&referral.id, &customer, 100, clock.now())).unwrap().unwrap();
+    let begun = weft_testkit::block_on(stripe.credit_balance(&customer, 100, &referral.id, "Weft")).unwrap();
 
     let subscription = Some(paid_by(&stripe, &referral.referred_team));
     let invoice = PaidInvoice { subscription, amount_paid: 500, ..PaidInvoice::default() };
@@ -205,6 +205,30 @@ fn a_referrer_whose_customer_was_deleted_is_credited_as_another_once() {
     let customer = weft_testkit::block_on(billing.billing(&referrer)).unwrap().unwrap().customer.unwrap();
     assert_ne!(customer, deleted, "the one its next invoice goes to");
     assert_eq!(stripe.credited(), [Credited { customer, cents: 500 }]);
+}
+
+/// As above, and the control plane stopped before it marked the credit it made for the other customer: the next try is
+/// still that credit's, under a key that names whom it is for.
+#[test]
+fn finishes_a_credit_made_for_a_customer_in_place_of_one_that_is_gone() {
+    let (store, billing, stripe, tokens, ids, clock) = world();
+    let referral = hubot_signs_up(&store, (&tokens, &ids, &clock));
+    let referrer = TeamId::own(&referral.referrer);
+    let deleted = weft_testkit::block_on(stripe.make_customer(&referrer, None)).unwrap();
+    weft_testkit::block_on(store.settle_award(&referral.id, &deleted, 500, clock.now())).unwrap().unwrap();
+    stripe.delete_customer(&deleted);
+    let next = weft_testkit::block_on(stripe.make_customer(&referrer, Some(&deleted))).unwrap();
+    let kept = TeamBilling { customer: Some(next.clone()), ..TeamBilling::new(referrer) };
+    weft_testkit::block_on(save(&billing, &kept));
+    let key = format!("{}-{next}", referral.id);
+    let begun = weft_testkit::block_on(stripe.credit_balance(&next, 500, &key, "Weft")).unwrap();
+
+    let subscription = Some(paid_by(&stripe, &referral.referred_team));
+    let invoice = PaidInvoice { subscription, amount_paid: 500, ..PaidInvoice::default() };
+    let rewards = ReferralRewards { referrals: &store, billing: &billing, stripe: &stripe, clock: &clock };
+    let awarded = weft_testkit::block_on(rewards.on_paid_invoice(&invoice)).unwrap().unwrap();
+    assert_eq!(awarded.stripe_balance_tx, begun);
+    assert_eq!(stripe.credited(), [Credited { customer: next, cents: 500 }]);
 }
 
 #[test]

@@ -48,12 +48,14 @@ pub trait ReferralStore: Send + Sync {
         referrer: &GitHubLogin,
     ) -> impl Future<Output = Result<Vec<Referral>, ReferralStoreError>> + Send;
 
-    /// Settles what a pending referral credits, once: the first amount kept stands whatever a later call names, so that
-    /// every try at Stripe under the referral's key sends the same. The referral as it then is, or `None` for one that
-    /// is not there; one already credited is answered unchanged.
+    /// Settles what a pending referral credits and the Stripe `customer` it is first for, once: the first amount and
+    /// customer kept stand whatever a later call names, so that every try at Stripe under the referral's key sends the
+    /// same. The referral as it then is, or `None` for one that is not there; one already credited is answered
+    /// unchanged.
     fn settle_award(
         &self,
         id: &str,
+        customer: &str,
         cents: u64,
         at: weft_domain::Timestamp,
     ) -> impl Future<Output = Result<Option<Referral>, ReferralStoreError>> + Send;
