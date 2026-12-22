@@ -21,10 +21,20 @@ refresh. Making a token is the project's opt-in, which the PRD defaults to off.
 ## Why
 
 - A copy of the database, or of a server's `routes.json`, holds digests only: a digest is not a token.
-- One header is what CI systems, Playwright (`extraHTTPHeaders`) and agents already know how to send.
+- One header is what CI systems and agents already know how to send.
 
 ## What this leaves for later
 
 - GitHub sign-in for people, with the access policy (`weft_domain::access`) the router then evaluates.
 - Production protection, which a `previews-and-production` token will open; today production is public.
 - Expiring share links.
+
+## Changed 21 December 2026: a browser is given the cookie, never the header
+
+This decision named Playwright's `extraHTTPHeaders` as a way to send the token, and the agent skill told agents to
+use it. A browser context sends those headers with every request its pages make, whichever host they go to, so a
+preview that loads a font or an analytics script handed that host a token that opens every preview of the project
+until it is revoked: the leak a token in a URL was refused for. The header is for a request made to the preview
+itself. A browser gets the cookie, which goes back to that one host alone, from one such request
+(`context.request.get` with both headers, which shares its cookies with the context's pages). `cargo xtask check`
+refuses advice to do otherwise in the skill, the guides and what the web packages say.

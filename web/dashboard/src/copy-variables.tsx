@@ -141,6 +141,7 @@ export function CopyVariables({ project, onCopied }: { project: Project; onCopie
               variant="primary"
               disabled={pending}
               focusableWhenDisabled
+              data-agent-confirm={`${project.name}'s code reads every variable copied to it.`}
               onClick={() => {
                 dryRunRef.current = false;
               }}

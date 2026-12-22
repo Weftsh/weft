@@ -13,7 +13,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use weft_domain::negotiation::{file_tag, has_already, takes_encoding};
 
-use crate::files;
+use crate::build_root::BuildRoot;
 
 /// Shorter files are sent as they are: what gzip saves is less than a packet.
 const SHORTEST: u64 = 1024;
@@ -58,17 +58,16 @@ impl Kept {
 
 impl Gzipped {
     /// The file at `found`, a build's file under `root`, of type `kind`, as the request's headers (`asked`) take it;
-    /// `None` if it cannot be read, or if what is opened is not the build's own (`files::open_within`).
+    /// `None` if it cannot be read, or if what is opened is not the build's own (`BuildRoot::open`).
     pub(crate) async fn file(
         &self,
-        root: &Path,
+        root: &BuildRoot,
         found: &Path,
         kind: &str,
         asked: &HeaderMap,
     ) -> Option<Response> {
-        let (opened_root, opened) = (root.to_owned(), found.to_owned());
-        let meta =
-            tokio::task::spawn_blocking(move || files::open_within(&opened_root, &opened)).await.ok()??.1;
+        let (opened_root, opened) = (root.clone(), found.to_owned());
+        let meta = tokio::task::spawn_blocking(move || opened_root.open(&opened)).await.ok()??.1;
         let written = meta.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
         let version =
             Version { path: found.to_owned(), len: meta.len(), written: written.map_or(0, |d| d.as_nanos()) };
@@ -95,16 +94,16 @@ impl Gzipped {
             headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
             return Some((headers, copy.as_ref().clone()).into_response());
         }
-        let bytes = files::read_within(root, found).await?;
+        let bytes = root.read(found).await?;
         Some((headers, bytes).into_response())
     }
 
     /// The kept copy of `version`, made now if there is none: `Some(None)` when gzip saves nothing.
-    async fn copy(&self, root: &Path, version: &Version) -> Option<Option<Arc<Vec<u8>>>> {
+    async fn copy(&self, root: &BuildRoot, version: &Version) -> Option<Option<Arc<Vec<u8>>>> {
         if let Some(kept) = self.0.lock().unwrap_or_else(PoisonError::into_inner).copies.get(version) {
             return Some(kept.clone());
         }
-        let bytes = files::read_within(root, &version.path).await?;
+        let bytes = root.read(&version.path).await?;
         let made = tokio::task::spawn_blocking(move || {
             let mut encoder = GzEncoder::new(Vec::with_capacity(bytes.len() / 3), Compression::default());
             encoder.write_all(&bytes).ok()?;

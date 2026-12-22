@@ -145,7 +145,13 @@ export function ImportVercel({ onImported, other }: { onImported: () => void; ot
           />
         </Advanced>
         <div>
-          <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={pending}
+            focusableWhenDisabled
+            data-agent-confirm="The repository's code is built and runs on the team's servers, with its variables from Vercel."
+          >
             {pending ? "Importing…" : "Import"}
           </Button>
         </div>

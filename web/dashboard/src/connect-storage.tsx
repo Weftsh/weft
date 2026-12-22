@@ -171,7 +171,13 @@ export function ConnectStorage({ onConnected }: { onConnected: (said?: string) =
       </Advanced>
       <Policy bucket={typed.bucket} prefix={typed.prefix} />
       <div>
-        <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={pending}
+          focusableWhenDisabled
+          data-agent-confirm="The team's servers keep every build and file in the bucket."
+        >
           {pending ? "Checking the bucket…" : "Connect the bucket"}
         </Button>
       </div>

@@ -26,8 +26,9 @@ pub(crate) fn build_image(
         return BuildOutcome::failed(why.to_owned(), Some(spec));
     };
     let dockerfile = spec.build.dockerfile.clone().unwrap_or_default();
-    // Final place the app runs from. The builder stages outside `dir` (the context) when this path would sit
-    // inside it, so git clones and folder-upload checkouts never leak `.weft-image` into `COPY . .`.
+    // The place the app runs from in the end. The builder writes outside the checkout and moves it here once built,
+    // in place of whatever the repository has there, so no checkout leaks `.weft-image` into `COPY . .`, and none
+    // that commits it as a link has the image written where that leads.
     let rootfs = request.workdir.join(ImageConfig::ROOTFS);
     let build = ImageBuild {
         context: dir,

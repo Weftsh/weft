@@ -8,11 +8,12 @@
 
 import { call, type BillingView } from "@weft/sdk";
 import { Button, Card, Notice, TextField } from "@weft/ui";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { teamHref } from "./links.ts";
 import { details, headline, next } from "./plan-words.ts";
+import { useAsked } from "./use-asked.ts";
 import { asApiError, useOperation, type Read } from "./use-operation.ts";
 
 const ACTIONS = {
@@ -26,7 +27,7 @@ const ACTIONS = {
 
 /** Back from paying, asks Stripe once whether the plan is on, then reads it again: whether it was still not. */
 function useAskedOnReturn(read: Read<BillingView>): boolean {
-  const paid = useSearchParams().has("paid");
+  const { paid } = useAsked();
   const router = useRouter();
   const asked = useRef(false);
   const [notYet, setNotYet] = useState(false);

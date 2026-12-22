@@ -1,13 +1,29 @@
 //! Rust string-literal scan for [`super::mutations`]: skips comments and char literals so an
 //! unmatched `"` in a comment or a `'"'` / `b'"'` char cannot flip quote parity for the rest of the file.
-//! Emits the inner text of every `"…"`, `b"…"`, `r"…"`, `r#"…"#"`, and `br#"…"#"` literal.
+//! Emits the inner text of every `"…"`, `b"…"`, `r"…"`, `r#"…"#"`, and `br#"…"#"` literal, those of one `concat!`
+//! as the one text they make.
+
+use super::parse::NOT_WRITTEN_HERE;
+
+/// Ways to run a query this gate cannot read, as it is put together or read in when the program runs.
+const BUILT: [&str; 4] = ["AssertSqlSafe", "QueryBuilder", "include_str", "raw_sql"];
+
+/// What a file of Rust says in strings.
+#[derive(Default)]
+pub(super) struct Written {
+    pub literals: Vec<String>,
+    /// Each of [`BUILT`] its code names.
+    pub built: Vec<&'static str>,
+}
 
 /// Rust string / byte-string / raw-string literals, skipping comments and `'…'` / `b'…'` chars.
-pub(super) fn rust_string_literals(text: &str) -> Vec<String> {
+pub(super) fn written(text: &str) -> Written {
     let bytes = text.as_bytes();
-    let mut out = Vec::new();
+    let mut out = Written::default();
+    // The text of the `concat!` being read, and how many brackets deep in it.
+    let mut joined: Option<(String, usize)> = None;
     let mut i = 0usize;
-    while i < bytes.len() {
+    while let Some(&byte) = bytes.get(i) {
         if skip_line_comment(bytes, &mut i)
             || skip_block_comment(bytes, &mut i)
             || skip_char_lit(bytes, &mut i)
@@ -19,10 +35,34 @@ pub(super) fn rust_string_literals(text: &str) -> Vec<String> {
             while let Some(more) = peek_adjacent_string(bytes, &mut i) {
                 buf.push_str(&more);
             }
-            out.push(buf);
+            match &mut joined {
+                Some((whole, _)) => whole.push_str(&buf),
+                None => out.literals.push(buf),
+            }
             continue;
         }
-        i += 1;
+        let word = |c: &u8| c.is_ascii_alphanumeric() || *c == b'_';
+        let end = i + bytes.get(i..).unwrap_or_default().iter().take_while(|c| word(c)).count();
+        if let Some((whole, depth)) = &mut joined {
+            match byte {
+                b'(' | b'[' | b'{' => *depth += 1,
+                b')' | b']' | b'}' => *depth -= 1,
+                _ if *depth == 1 && end > i => whole.push_str(NOT_WRITTEN_HERE),
+                _ => {}
+            }
+            if *depth == 0 {
+                out.literals.extend(joined.take().map(|(whole, _)| whole));
+            }
+        } else if end > i {
+            let name = bytes.get(i..end).unwrap_or_default();
+            out.built.extend(BUILT.iter().filter(|built| built.as_bytes() == name));
+            if name == b"concat" && matches!(bytes.get(end..end + 2), Some(b"!(" | b"![" | b"!{")) {
+                joined = Some((String::new(), 1));
+                i = end + 2;
+                continue;
+            }
+        }
+        i = end.max(i + 1);
     }
     out
 }
