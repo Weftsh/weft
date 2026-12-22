@@ -73,8 +73,9 @@ or never sends, is not for the control plane, or another team, to pay for.
   whole, 5 GB for one written to a file, 1 MB for what a command prints over SSH. Past it the call fails and says so.
   The router's and the ACME client's, over hyper, are `Limited` the same way.
 - **Every call has a deadline**, set where its client is made. The S3 client gives each call its own: 30 s, and longer
-  by the size of what it moves, and 30 s for a whole listing. SSH's sign-in is inside its connect limit, and git and
-  all it started are killed as one group 20 minutes in.
+  by the size of what it moves at 32 KB a second, the slowest link worth waiting on, up to 30 minutes (a server at the
+  end of a home's uplink keeps its caches in the bucket too), and 30 s for a whole listing. SSH's sign-in is inside
+  its connect limit, and git and all it started are killed as one group 20 minutes in.
 - **Every listing has a last page**: 100 for a bucket, 1,000 for a DNS provider's records, 50 for a cloud's.
 - **A team holds at most 8 of the control plane's threads with its bucket, and all teams 256 of tokio's 512**
   (`bins/control-plane/src/team_turns.rs`). A deadline alone was not enough: requests that each wait 30 s add up faster
