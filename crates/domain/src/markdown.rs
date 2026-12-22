@@ -28,8 +28,8 @@ impl Markdown {
         self
     }
 
-    /// A value from anywhere, shown as it is and never read as markup, on a line of its text or in a table's cell: a
-    /// code span whose fence is longer than any run of backticks in it, on one line, cut at `MOST_CODE` characters.
+    /// A value from anywhere, shown as it is and never read as markup: a code span whose fence is longer than any run of
+    /// backticks in it, on one line, cut at `MOST_CODE` characters.
     #[must_use]
     pub fn code(mut self, value: &str) -> Self {
         let mut line = String::new();
@@ -53,9 +53,20 @@ impl Markdown {
         let pad = if line.starts_with('`') || line.ends_with('`') { " " } else { "" };
         self.0.push_str(&fence);
         self.0.push_str(pad);
-        self.0.push_str(&in_a_cell(&line));
+        self.0.push_str(&line);
         self.0.push_str(pad);
         self.0.push_str(&fence);
+        self
+    }
+
+    /// A table of one row, each value under its head. The one way to write a table: a `|` in a value would end its cell,
+    /// inside a code span too, so it is escaped here, and only here, as on a line of text the backslash would show.
+    #[must_use]
+    pub fn table(mut self, columns: &[(&'static str, Self)]) -> Self {
+        let row = |cells: Vec<String>| format!("| {} |\n", cells.join(" | "));
+        self.0.push_str(&row(columns.iter().map(|(head, _)| (*head).to_owned()).collect()));
+        self.0.push_str(&row(columns.iter().map(|_| "---".to_owned()).collect()));
+        self.0.push_str(&row(columns.iter().map(|(_, value)| in_a_cell(&value.0)).collect()));
         self
     }
 

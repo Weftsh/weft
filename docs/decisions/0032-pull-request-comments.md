@@ -53,7 +53,11 @@ the other's comment on a repository both build.
 
 - **A comment is a `Markdown`** (`crates/domain/src/markdown.rs`), made only from words written in Weft's code, links
   to addresses Weft made, and code spans of everything else. A code span is one line, 500 characters at most, fenced
-  by more backticks than it holds, with `|` written so that no table cell ends early. Property tests read what comes
-  out as GitHub does.
+  by more backticks than it holds. A table is written by `Markdown::table` alone, which escapes a `|` in a cell so that
+  none ends early, and nowhere else, where the backslash would show. Property tests read what comes out as GitHub does.
 - **The marker holds the project's id**: `<!-- weft:preview <project> <id> -->`. A comment made before is taken over
-  once, by the first project of that name to bring its own up to date.
+  once, by the first project of that name to bring its own up to date. The release before looks for the old marker and
+  finds no comment under the new one: a control plane still on it during a rollout, or gone back to it, adds a second
+  comment to a pull request it brings up to date. This release then edits the first it finds, and the other stays as it
+  was last written until someone deletes it. Taken as it is: it is one stale comment on a pull request open across the
+  change, and looking for more to delete would ask GitHub to remove what a person may have quoted.

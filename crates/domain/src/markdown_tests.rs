@@ -64,11 +64,16 @@ fn hostile() -> impl Strategy<Value = String> {
 proptest! {
     #[test]
     fn a_value_is_shown_and_never_read_as_markup(value in hostile()) {
-        let row = Markdown::default().says("| Failed: ").code(&value).says(" | b |").to_string();
-        prop_assert!(!row.contains(['\n', '\r']), "{row:?}");
-        prop_assert!(!row.contains("<!--"), "{row:?}");
+        let failed = Markdown::default().says("Failed: ").code(&value);
+        let table = Markdown::default().table(&[("Status", failed), ("b", Markdown::default())]).to_string();
+        prop_assert!(!table.contains('\r'), "{table:?}");
+        prop_assert!(!table.contains("<!--"), "{table:?}");
+        let rows: Vec<&str> = table.lines().collect();
+        prop_assert_eq!(&rows[..2], ["| Status | b |", "| --- | --- |"]);
+        prop_assert_eq!(rows.len(), 3, "{:?}", table);
+        let row = rows[2];
         for any in [false, true] {
-            let cells = cells(&row, any);
+            let cells = cells(row, any);
             prop_assert_eq!(cells.len(), 4, "{:?}", row);
             prop_assert_eq!(outside_code(&cells[1]), " Failed:  ", "{:?}", row);
         }
@@ -92,7 +97,7 @@ fn shows_a_value_as_it_is_where_it_can() {
     for (value, shown) in [
         ("npm run build exited 1", "`npm run build exited 1`"),
         ("`git diff` exited 0", "`` `git diff` exited 0 ``"),
-        ("a | b", "`a \\| b`"),
+        ("a | b", "`a | b`"),
         ("two\nlines\t of\r\nit", "`two lines of it`"),
         ("", "` `"),
         ("safe\u{202e}gnp.exe", "`safe gnp.exe`"),
@@ -103,6 +108,16 @@ fn shows_a_value_as_it_is_where_it_can() {
     assert_eq!(long.chars().count(), 503, "cut, and said to be cut");
     let url = "https://feature-login--shop.preview.test:8443/_weft/x.png";
     assert_eq!(Markdown::default().address(url).as_str(), url);
+}
+
+/// A table reads a `|` as the end of a cell even in a code span; a line of text shows the backslash that stops it.
+#[test]
+fn escapes_a_bar_in_a_tables_cell_and_nowhere_else() {
+    let branch = || Markdown::default().code("a|b");
+    assert_eq!(branch().as_str(), "`a|b`");
+    let table =
+        Markdown::default().table(&[("Branch", branch()), ("Says", Markdown::default().says("Ready"))]);
+    assert_eq!(table.as_str(), "| Branch | Says |\n| --- | --- |\n| `a\\|b` | Ready |\n");
 }
 
 #[test]

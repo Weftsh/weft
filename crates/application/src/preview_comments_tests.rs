@@ -111,6 +111,15 @@ fn nothing_a_server_or_a_branch_says_is_read_as_markup() {
 }
 
 #[test]
+fn shows_a_bar_as_it_is_in_a_line_and_keeps_one_in_its_cell_in_the_table() {
+    let (project, url) = (shop(), preview_url());
+    let failed = revision(RevisionStatus::Failed, Some("`a | b` exited 1"));
+    let body = comment_body(&PreviewNote { branch: "a|b", ..note(&project, Some(&failed), &url) });
+    assert!(body.contains("**Weft preview** of `a|b` for **shop**"), "{body}");
+    assert!(body.contains("| Failed: `` `a \\| b` exited 1 `` |"), "{body}");
+}
+
+#[test]
 fn shows_how_the_preview_answered_its_smoke_test_and_what_it_showed() {
     let project = shop();
     let url = preview_url();

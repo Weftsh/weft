@@ -30,13 +30,13 @@ pub fn comment(note: &PreviewNote<'_>) -> KeptComment {
         .code(note.branch)
         .says(" for **")
         .project(project)
-        .says("**\n\n| Status | Preview | Deployment |\n| --- | --- | --- |\n| ")
-        .then(&status(note.latest))
-        .says(" | ")
-        .then(&preview(note))
-        .says(" | ")
-        .then(&deployment(note.latest))
-        .says(" |\n\n");
+        .says("**\n\n")
+        .table(&[
+            ("Status", status(note.latest)),
+            ("Preview", preview(note)),
+            ("Deployment", deployment(note.latest)),
+        ])
+        .says("\n");
     let words = match note.latest.and_then(|revision| revision.smoke.as_ref()) {
         Some(test) => words.then(&smoke_lines(note.url, test)),
         None => words,
