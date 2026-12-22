@@ -140,19 +140,19 @@ await step("a build past its time is stopped whole, a step in a session of its o
   const late = await deploy("walled2", [], { ...mine(), status: "failed", timeout: 200_000 });
   write(`it says: ${late.error ?? late.reason ?? JSON.stringify(late).slice(0, 400)}`);
   await sleep(1000);
-  equal([await marked("sleep 777[78]"), await marked("buildah.*walled2")], [[], []], "what is left running of it");
+  equal([await marked("^sleep 777[78]$"), await marked("buildah.*walled2")], [[], []], "what is left running of it");
 }, { timeout: 300_000 });
 await step("a build whose project is deleted, or whose agent is stopped, leaves nothing running; the agent builds again once it is back", async () => {
   await repo("walled3", { Dockerfile: `${FROM}RUN sleep 7779\n` });
   await ian.weft("projects create walled3 --repo acme/walled3", { code: 0 });
   await ian.weft("deploy walled3", { code: 0 });
-  await until("the build to sleep", async () => (await marked("sleep 777[9]")).length > 0, { timeout: 60_000 });
+  await until("the build to sleep", async () => (await marked("^sleep 7779$")).length > 0, { timeout: 60_000 });
   // Killed, as when a server's agent crashes: nobody is there to stop what it started until it is back.
   await quietly(() => box.stop(["running"], "SIGKILL"));
   await repo("walled3", files);
   box.env = {};
   box.agent(box.key);
-  await until("what the agent left to be stopped", async () => (await marked("sleep 777[9]")).length === 0, { timeout: 90_000 });
+  await until("what the agent left to be stopped", async () => (await marked("^sleep 7779$")).length === 0, { timeout: 90_000 });
   write("the agent killed, and started again: the build it left is stopped");
   await until("another build of walled3 to end", async () => { await quietly(() => ian.weft("deploy walled3")); return (await built("walled3", { ...mine(), status: null, timeout: 100_000 })).status === "ready"; }, { timeout: 150_000, every: 3000 });
   equal((await box.visit(host)).status, 200, "the app that ran all along");
@@ -161,5 +161,7 @@ await step("a build's processes and memory are held to a limit", async () => {
   notHere("a build is held by a cgroup of version 2, which this sandbox does not have (version 1): the agent says it runs builds at a low priority alone");
 });
 await box.stop();
+// What a build here left running is this area's to end, or the next run would find it and take it for its own.
+for (const pid of await marked("^sleep 777[789]$|^buildah.*/data-s/")) try { process.kill(Number(pid), "SIGKILL"); } catch {}
 internet.close();
 done();
