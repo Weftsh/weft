@@ -272,7 +272,7 @@ pub use hygiene_parse::{
     updates_available,
 };
 pub use hygiene_sshd::sshd_takes_passwords;
-pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
+pub use idempotency::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{
     BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId, TeamId,
     UploadId,

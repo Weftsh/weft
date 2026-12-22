@@ -2,27 +2,45 @@
 //! internal hostnames (PR #84 review). Use RFC 5737 documentation space and example.com / example.org /
 //! example.net instead.
 //!
-//! Banned registrable domains are stored only as SHA-256 digests of their lowercase form, so no customer
-//! or internal product hostname appears in plaintext in this tree. Regenerate the digest list privately
-//! when the set changes.
+//! The names not to say are a list no commit may hold: one a line in `.weft-private-names` at the repository's root,
+//! which git ignores and the maintainers pass on by hand, so the hook refuses one before it is pushed. This repository
+//! is public, so a check that ran only in CI would find a name after the world could read it.
+//!
+//! Six are held here as SHA-256 digests as well, from before that file, for whoever has none. A digest hides no domain:
+//! every registered name can be hashed in minutes and compared. Those six count as known, and the table takes no more
+//! (a test holds it to them).
 
 use std::path::Path;
 
 #[path = "public_leaks_ipv4.rs"]
 mod ipv4;
+#[path = "public_leaks_ipv6.rs"]
+mod ipv6;
 #[path = "public_leaks_sha256.rs"]
 mod sha256;
 
 use ipv4::public_ipv4_literals;
+use ipv6::public_ipv6_literals;
 
 /// Finds public IPv4 literals and banned customer/internal domains in docs and tests.
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
+    let banned = banned(&std::fs::read_to_string(root.join(PRIVATE_NAMES)).unwrap_or_default());
     for file in files.iter().filter(|f| scanned(f)) {
         let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
-        problems.extend(scan_file(file, &text, BANNED_DOMAIN_HASHES));
+        problems.extend(scan_file(file, &text, &banned));
     }
     problems
+}
+
+/// Where a maintainer's copy of the list is; never committed (`.gitignore`).
+const PRIVATE_NAMES: &str = ".weft-private-names";
+
+/// The digests to look for: those held here, and one for each name in `private`.
+fn banned(private: &str) -> Vec<[u8; 32]> {
+    let names = private.lines().map(|name| name.trim().to_ascii_lowercase());
+    let names = names.filter(|name| !name.is_empty() && !name.starts_with('#'));
+    BANNED_DOMAIN_HASHES.iter().copied().chain(names.map(|name| sha256_domain(&name))).collect()
 }
 
 /// Scan one file's text. `banned_hashes` is parameterized so tests can use a synthetic domain set.
@@ -36,6 +54,12 @@ fn scan_file(file: &str, text: &str, banned_hashes: &[[u8; 32]]) -> Vec<String> 
                 "{file}:{number}: public IPv4 `{ip}` in docs/tests is forbidden: use RFC 5737 documentation \
                  space (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), or add a deliberate allowlist entry \
                  in xtask/src/public_leaks_ipv4.rs when a well-known public address is required"
+            ));
+        }
+        for ip in public_ipv6_literals(line) {
+            problems.push(format!(
+                "{file}:{number}: public IPv6 `{ip}` in docs/tests is forbidden: use 2001:db8::/32, or add a \
+                 deliberate entry in xtask/src/public_leaks_ipv6.rs with why"
             ));
         }
         for host in banned_hostnames(line, banned_hashes) {
@@ -56,15 +80,22 @@ fn scanned(file: &str) -> bool {
 }
 
 fn full_file_scan(file: &str) -> bool {
-    file == "CHANGELOG.md"
-        || file.starts_with("docs/")
+    file.ends_with(".md")
         || file.ends_with(".feature")
+        || ["docs/", ".github/", "install/", "tools/"].iter().any(|folder| file.starts_with(folder))
+        || web_page(file)
         || file.starts_with("crates/features/")
         || file.starts_with("crates/testkit/")
         || file.starts_with("tools/e2e/")
         || file.contains("/tests/")
         || rust_test_file(file)
         || web_package_test(file)
+}
+
+/// What a page of weft.sh or the dashboard is made of: their words are published as docs are.
+fn web_page(file: &str) -> bool {
+    file.starts_with("web/")
+        && [".astro", ".ts", ".tsx", ".mjs", ".json", ".html"].iter().any(|kind| file.ends_with(kind))
 }
 
 fn rust_test_file(file: &str) -> bool {
@@ -106,8 +137,8 @@ fn scan_from_line(file: &str, text: &str) -> usize {
     text.lines().position(|line| line.trim_start().starts_with("#[cfg(test)]")).unwrap_or(usize::MAX)
 }
 
-/// SHA-256 of lowercase registrable domains that must not appear in docs/tests. Digests only — regenerate
-/// privately (`sha256(lowercase_domain)`) when the set changes; never commit the plaintext names.
+/// SHA-256 of six registrable domains that must not appear in docs or tests, known to whoever asks: a new one goes in
+/// `.weft-private-names`.
 const BANNED_DOMAIN_HASHES: &[[u8; 32]] = &[
     [
         0x86, 0xad, 0x22, 0xb0, 0xcc, 0x50, 0xf9, 0x32, 0x1f, 0x3f, 0x50, 0x14, 0x42, 0xf0, 0x2b, 0x43, 0x84,

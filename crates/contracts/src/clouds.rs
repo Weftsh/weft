@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 /// An account to connect: `digitalocean`, `hetzner` or `vultr`, where to create servers, the most Weft may
 /// run there, and the token (read from the provider's own environment variable by the CLI, never a flag).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ConnectCloud {
     pub provider: String,
     pub region: String,
@@ -69,18 +70,21 @@ fn room() -> String {
 
 /// `clouds.limit`'s input: the most servers Weft may run in the account, as asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetLimit {
     pub max_servers: String,
 }
 
 /// `clouds.size`'s input: the size, as the provider names it; empty goes back to the size Weft picks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetSize {
     pub size: String,
 }
 
 /// `clouds.sizes`'s input: the provider, the region, and a token for the account, used for this call alone.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListSizes {
     pub provider: String,
     pub region: String,
@@ -131,6 +135,7 @@ pub struct SizesView {
 
 /// `clouds.scaling`'s input.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetScaling {
     /// `on`, `dry-run` or `off`.
     pub mode: String,

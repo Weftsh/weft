@@ -47,12 +47,14 @@ impl FirewallView {
 
 /// Cloudflare in front of a project's custom domains, `on` or `off`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetCloudflare {
     pub state: String,
 }
 
 /// A range to block, allow or take away, as people write it: `203.0.113.7`, `198.51.100.0/24`, `2001:db8::/32`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ChangeIpRule {
     pub range: String,
 }
@@ -60,6 +62,7 @@ pub struct ChangeIpRule {
 /// A rate limit to set: how many requests each address may send in a window, or `off`; and the window, in
 /// seconds (60 when left out).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetRateLimit {
     pub requests: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

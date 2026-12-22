@@ -486,9 +486,14 @@ and given to builds and apps (decision 0006):
 ```sh
 weft env set hello DATABASE_URL postgres://...     # or pipe the value in, out of shell history
 weft env set hello DATABASE_URL x --dry-run        # what it would replace and deploy again; nothing changes
+weft env set hello DATABASE_URL "" --environment production --only   # keep production's value, remove previews'
 weft env list hello                                # names and environments, never values
 weft env pull hello --environment preview > .env
 ```
+
+With an empty value, each environment named keeps the value it has, and one that has none takes the other's (a token held
+to previews is refused production's). `--only` takes the variable away from the environment not named, as unticking it
+in the dashboard's Edit does.
 
 A deploy keeps the values it was built with, so `env set` and `env unset` deploy again what each environment they
 touch runs, at the same commit (decision 0109): production, and the preview of each branch deployed in the last 14
@@ -833,7 +838,8 @@ it answering again.
 
 A browser signed in with GitHub uses the API with its session, as the dashboard does (decision 0042): a member's
 session acts for their team, a change it asks for must come from the control plane's own pages (another site's
-is refused with 403), and `POST /v1/auth/sign-out` ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
+is refused with 403), it is not given variables' values (`weft env pull` reads them, with a token), and
+`POST /v1/auth/sign-out` ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
 dashboard's built files (`pnpm --dir web/dashboard build` makes `web/dashboard/out`) and the control plane serves
 them at every path the API does not answer: a member signs in with GitHub and sees and makes their team's
 projects, through the same operations as the CLI and MCP. Someone signed in but on no team is told who can add
@@ -845,7 +851,7 @@ prints it once (`--reach production`, `--days 7`). With it the agent can deploy 
 variables and make preview bypass tokens; deploying the production branch, rolling back or touching another
 project is refused with exit code 4. `weft tokens list` shows what each token reaches and until when, `weft
 tokens revoke <id>` stops one at once, and `weft activity` names the agent token behind every change, and behind
-every request refused, with why (once a minute for each token and operation; decision 0190).
+every request refused, with why (once a minute for each token and operation, five in all; decision 0190).
 
 Any write can be sent again safely with an idempotency key (decision 0031): `weft deploy shop --idempotency-key
 deploy-42` run twice deploys once and answers the same both times; MCP tools take `idempotency_key`, and the API

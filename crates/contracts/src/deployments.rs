@@ -7,6 +7,7 @@ use crate::TimelineView;
 
 /// What to deploy. Without a branch, the production branch.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct StartDeploy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,

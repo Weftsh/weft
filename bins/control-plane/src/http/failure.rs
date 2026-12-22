@@ -217,7 +217,7 @@ impl From<EnvVarError> for Failure {
         let code = match &error {
             EnvVarError::Invalid(_) => ErrorCode::InvalidInput,
             EnvVarError::Unreadable(_) => ErrorCode::Internal,
-            EnvVarError::Missing(_, _) => ErrorCode::NotFound,
+            EnvVarError::OutOfReach(_) => ErrorCode::Forbidden,
             EnvVarError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
