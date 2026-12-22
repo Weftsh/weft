@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use weft_domain::abuse::{NewReport, Report, ReportState, Said, Takedown};
 use weft_domain::reputation::Threat;
@@ -29,7 +28,7 @@ impl MemoryAbuse {
     /// How often every takedown was read at once, which no call a server makes every few seconds may do (decision
     /// 0162).
     pub fn whole_reads(&self) -> usize {
-        self.1.load(Ordering::SeqCst)
+        self.1.so_far()
     }
 }
 
@@ -52,7 +51,7 @@ impl Held {
 }
 
 #[derive(Debug, Default)]
-pub struct MemoryAbuse(Mutex<Held>, AtomicUsize);
+pub struct MemoryAbuse(Mutex<Held>, crate::reads::Reads);
 
 impl AbuseStore for MemoryAbuse {
     async fn report(&self, report: NewReport, id: &str, at: Timestamp) -> Result<Report, AbuseStoreError> {
@@ -110,7 +109,7 @@ impl AbuseStore for MemoryAbuse {
     }
 
     async fn taken_down(&self) -> Result<Vec<Takedown>, AbuseStoreError> {
-        self.1.fetch_add(1, Ordering::SeqCst);
+        self.1.one_more();
         Ok(lock(&self.0).down(|_| true))
     }
 

@@ -138,7 +138,8 @@ pub async fn takes_text_whatever_a_program_put_in_it(store: &impl AppStateStore)
     let read = store.read(&team("team_a"), NOW).await.unwrap().remove(0);
     assert_eq!(read, word);
     let detail = read.tls.iter().find_map(|host| host.trouble()).map(|trouble| trouble.detail.as_str());
-    assert_eq!(detail, Some(crate::HOSTILE_KEPT));
+    // Its colours are spaces too: a host's trouble is printed and drawn as it is kept (`HostTls::held`).
+    assert_eq!(detail, Some(crate::HOSTILE_KEPT.replace('\u{1b}', " ").as_str()));
 }
 
 /// The operator's agent token may name any server (decision 0041): a word said for a team that is not the server's leaves

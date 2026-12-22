@@ -58,6 +58,7 @@ async fn outfitted(stripe: &Arc<FakeStripe>, mailer: &MemoryMailer) -> State {
     }
     let buckets = Arc::new(FakeBuckets::default());
     buckets.make("acme-files", "AKIAACME", "acme-bucket-secret");
+    buckets.make("acme-backups", "AKIAACME", "acme-backup-secret");
     buckets.make("new-files", "AKIANEW", "new-bucket-secret");
     let vercel = Arc::new(FakeHost::default());
     vercel.add("vercel-token", on_vercel());
@@ -212,7 +213,7 @@ impl World {
         }
     }
 
-    /// What a project has once it is served: a run, a bypass token, a share link and a domain.
+    /// What a project has once it is served: a run, a bypass token of each scope, a share link and a domain.
     async fn furnish(&mut self, project: &str) {
         let app = self.app.clone();
         let path = format!("/v1/projects/acme-{project}");
@@ -220,6 +221,9 @@ impl World {
         self.name(&format!("{project}_run"), id_of(&run));
         let bypass = post(&app, &format!("{path}/bypass-tokens"), json!({})).await;
         self.name(&format!("{project}_bypass"), id_of(&bypass));
+        let live = json!({"scope": "previews-and-production"});
+        let live = post(&app, &format!("{path}/bypass-tokens"), live).await;
+        self.name(&format!("{project}_live_bypass"), id_of(&live));
         post(&app, &format!("{path}/access/allow"), json!({"who": "share-links"})).await;
         post(&app, &format!("{path}/share"), json!({"branch": "feature"})).await;
         let links = authed(&app, Method::GET, &format!("{path}/share-links"), None).await.1;
@@ -236,16 +240,12 @@ impl World {
         post(&app, "/v1/networks/acme-net/projects", json!({"project": "acme-blog"})).await;
         self.run_a_database(TeamId::first(), "acme-db").await;
         let service = "/v1/marketplace/services/acme-db";
-        post(&app, &format!("{service}/links"), json!({"project": "acme-blog"})).await;
+        done(&app, TOKEN, Method::PUT, &format!("{service}/links/acme-blog"), json!({})).await;
         let bucket = json!({"endpoint": "https://s3.example", "region": "auto", "bucket": "acme-backups",
             "access_key": "AKIAACME", "secret": "acme-backup-secret"});
         done(&app, TOKEN, Method::PUT, &format!("{service}/backup"), bucket).await;
         let backup = id_of(&post(&app, &format!("{service}/backups"), json!({})).await);
-        let (team, name) = (TeamId::first(), MarketplaceName::parse("acme-db").unwrap());
-        let work = self.state.marketplace.find(&team, &name).await.unwrap().unwrap().work.unwrap().id;
-        let dumped =
-            WorkEnd::BackedUp(Dump { bytes: 10, sha256: Sha256Hex::parse(&"a".repeat(64)).unwrap() });
-        self.state.marketplace().work_ended(&team, "acme-db", &work, dumped).await.unwrap().unwrap();
+        self.backed_up().await;
         self.name("backup", backup);
         let bucket = json!({"endpoint": "https://s3.example", "region": "auto", "bucket": "acme-files",
             "access_key_id": "AKIAACME", "secret_access_key": "acme-bucket-secret"});
@@ -265,6 +265,19 @@ impl World {
         };
         let report = self.state.abuse_reports().report(report).await.unwrap().unwrap();
         self.name("report", report.id);
+    }
+
+    /// The backup acme-db's server was told to make is made.
+    pub(super) async fn backed_up(&self) {
+        let dump = Dump { bytes: 10, sha256: Sha256Hex::parse(&"a".repeat(64)).unwrap() };
+        self.work_ends(WorkEnd::BackedUp(dump)).await;
+    }
+
+    /// What acme-db's server was told to do on it ends.
+    pub(super) async fn work_ends(&self, end: WorkEnd) {
+        let (team, name) = (TeamId::first(), MarketplaceName::parse("acme-db").unwrap());
+        let work = self.state.marketplace.find(&team, &name).await.unwrap().unwrap().work.unwrap().id;
+        self.state.marketplace().work_ended(&team, "acme-db", &work, end).await.unwrap().unwrap();
     }
 
     async fn make_the_callers(&mut self) {
