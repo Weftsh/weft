@@ -201,3 +201,25 @@ fn registry_refuses_a_disk_file_missing_from_migrations() {
     );
     assert!(found.iter().any(|p| p.contains("0002_env.sql") && p.contains("not registered")), "{found:?}");
 }
+
+#[test]
+fn registry_parses_rustfmt_wrapped_tuples_with_trailing_commas() {
+    // rustfmt.toml max_width = 110 wraps long MIGRATIONS lines and inserts trailing commas.
+    let text = migrations_src(
+        r#"    (
+        1,
+        "routers_and_edge_addresses",
+        include_str!("../migrations/0001_routers_and_edge_addresses.sql",),
+    ),
+    (2, "env", include_str!("../migrations/0002_env.sql")),"#,
+    );
+    let entries = parse_migrations(&text).unwrap();
+    assert_eq!(
+        entries,
+        vec![entry(2, 1, "0001_routers_and_edge_addresses.sql"), entry(7, 2, "0002_env.sql")]
+    );
+    assert_eq!(
+        check_entries(&entries, &["0001_routers_and_edge_addresses.sql".into(), "0002_env.sql".into()]),
+        Vec::<String>::new()
+    );
+}

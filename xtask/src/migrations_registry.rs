@@ -190,12 +190,22 @@ fn parse_entry(bytes: &[u8], i: &mut usize) -> Result<Entry, String> {
     expect(bytes, i, b'(')?;
     skip_ws_comments(bytes, i);
     let path = take_string(bytes, i).ok_or_else(|| "needs an include_str! path".to_owned())?;
-    skip_ws_comments(bytes, i);
-    expect(bytes, i, b')')?;
-    skip_ws_comments(bytes, i);
-    expect(bytes, i, b')')?;
+    // rustfmt (max_width = 110) wraps long tuples and leaves a trailing comma after
+    // include_str!(…) and after the last tuple field.
+    expect_close(bytes, i)?;
+    expect_close(bytes, i)?;
     let file = path.rsplit('/').next().unwrap_or(&path).to_owned();
     Ok(Entry { line: 0, version, file })
+}
+
+/// Optional trailing `,` (and whitespace/comments) before a closing `)`.
+fn expect_close(bytes: &[u8], i: &mut usize) -> Result<(), String> {
+    skip_ws_comments(bytes, i);
+    if bytes.get(*i).copied() == Some(b',') {
+        *i += 1;
+        skip_ws_comments(bytes, i);
+    }
+    expect(bytes, i, b')')
 }
 
 fn file_prefix(name: &str) -> Option<u32> {
