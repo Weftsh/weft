@@ -186,6 +186,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
+- weft.sh keeps which site you came from, never the page of it: what you were reading or searching for is no longer in
+  the sign-in link or in what its analytics send. Campaign links and referral codes work as they did (decision 0028).
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
 - New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on

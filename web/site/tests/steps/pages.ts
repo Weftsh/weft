@@ -281,7 +281,6 @@ Then("there is no section on who deploys with Weft", async ({ page }) => {
 });
 
 Given("a visitor arrived from {string} with {string}", async ({ page }, referer: string, query: string) => {
-  state.arrivedFrom = referer;
   await page.goto(`/${query}`, { referer });
 });
 
@@ -290,15 +289,15 @@ When("they go on to {string}", async ({ page }, path: string) => {
 });
 
 Then(
-  "every sign-up link carries their source {string}, campaign {string} and where they came from",
-  async ({ page }, source: string, campaign: string) => {
+  "every sign-up link carries their source {string}, campaign {string} and the site they came from, {string}",
+  async ({ page }, source: string, campaign: string, site: string) => {
     const links = await page.locator("a[data-signup]").all();
     expect(links.length).toBeGreaterThan(0);
     for (const link of links) {
       const href = new URL((await link.getAttribute("href")) ?? "", "http://site");
       expect(href.searchParams.get("utm_source")).toBe(source);
       expect(href.searchParams.get("utm_campaign")).toBe(campaign);
-      expect(href.searchParams.get("ref")).toBe(state.arrivedFrom);
+      expect(href.searchParams.get("ref")).toBe(site);
     }
   },
 );

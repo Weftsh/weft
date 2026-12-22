@@ -33,6 +33,8 @@ did. Which static checks run, on what, and with which rules?
     workflow's `run:` script, where a pull request's title or a branch's name becomes a command.
   - **html-from-a-string** and **astro-set-html**: `innerHTML`, `dangerouslySetInnerHTML`, `eval` and their kin in
     the web packages, and Astro's `set:html`.
+  - **page-a-visitor-came-from** (22 December 2026): `document.referrer` read anywhere but through weft.sh's `cameFrom`,
+    which keeps the site a visitor came from and not the page (decision 0028).
 - **What it reads.** Rust, the web packages' TypeScript, JavaScript and Astro, and GitHub's workflows, minus what
   `.semgrepignore` leaves out: tests, stand-ins, fakes, test helpers and tools that never run on a server (xtask,
   the load client, fuzz targets) and the rules' own fixtures.

@@ -304,8 +304,8 @@ is for what sits in front of the control plane.
 What the operator of a control plane open to everyone (as weft.sh's is) turns on. Each is off when unset.
 
 A hosted control plane given `WEFT_POSTHOG_KEY` sends product analytics to PostHog (decision 0028): every
-operation by its contract id, and the funnel's sign-in (with the site's UTM and referrer), first server and
-live URL, by team and never by person. Without the key nothing is sent anywhere.
+operation by its contract id, and the funnel's sign-in (with the site's UTM and which site the visitor came from), first
+server and live URL, by team and never by person. Without the key nothing is sent anywhere.
 
 A hosted control plane given Stripe's keys bills each team for its plan (decision 0087): `WEFT_STRIPE_SECRET_KEY`,
 `WEFT_STRIPE_WEBHOOK_SECRET` (Stripe's webhook pointed at `/v1/webhooks/stripe`) and `WEFT_STRIPE_PRICE`, a monthly

@@ -1,0 +1,16 @@
+rules:
+  - id: page-a-visitor-came-from
+    languages: [generic]
+    severity: ERROR
+    paths:
+      include:
+        - "*.ts"
+        - "*.tsx"
+        - "*.astro"
+    message: >-
+      `document.referrer` may hold the whole address of the page a visitor came from, with what they searched for or were
+      sent alone. Weft keeps the site they came from and no more: `cameFrom` in web/site/src/scripts/came-from.ts says it,
+      and leaves the page saying no more to whatever reads it after.
+    pattern-either:
+      - pattern-regex: \bdocument\s*(\?\.|\.|\[\s*["'`])\s*referrer\b
+      - pattern-regex: \breferrer\b[^{}=]*\}\s*=\s*(window\s*\.\s*)?document\b

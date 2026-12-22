@@ -52,7 +52,7 @@ the steps are in `tests/steps`).
 | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | One call to action, the same words everywhere; "No card until your first app is live" beside each                                         | `specs/features/site/pages.feature`                             |
 | Every call to action sends `cta_click` (id, label, page, position)                                                                        | `specs/features/site/pages.feature`                             |
-| UTM parameters and the referrer go with the visitor to sign-in                                                                            | `specs/features/site/pages.feature`                             |
+| UTM parameters and the site they came from go with the visitor to sign-in                                                                 | `specs/features/site/pages.feature`                             |
 | Price on the home page; an FAQ that answers the five objections                                                                           | `specs/features/site/pages.feature`                             |
 | Social proof slots stay empty until there is real proof                                                                                   | `specs/features/site/pages.feature`, `src/content.ts` (`PROOF`) |
 | Hero headline and CTA wording A/B tested with PostHog flags (a flag's `{"text": ...}` payload)                                            | `specs/features/site/pages.feature`                             |
