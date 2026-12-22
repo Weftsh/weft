@@ -101,8 +101,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - An upload that does not arrive whole is that request's failure alone, for an app served by Bun with functions in `api/`
   beside it too. From each project's next deploy (decision 0136).
 - A function's streamed answer is made as its visitor takes it, so a slow phone no longer fills the project's memory. When
-  they leave it still goes on to its end, but no longer for ever: an event stream nobody reads is stopped at the function's
-  `maxDuration`, or after 5 minutes where it has none. `"supportsCancellation": true` in vercel.json's `functions`, as on
+  they leave, one that answers with a `Response` still goes on to its end, but no longer for ever: an event stream nobody
+  reads is stopped at the function's `maxDuration`, or after 5 minutes where it has none. `"supportsCancellation": true` in vercel.json's `functions`, as on
   Vercel, stops it as they leave. `request.signal` aborts then. From each project's next deploy (decision 0023).
 - A page whose function fails half way through is cut off, and never kept: before, it ended like a whole one, so the router
   could answer every visitor with half a prerendered page. From each project's next deploy (decision 0148).
