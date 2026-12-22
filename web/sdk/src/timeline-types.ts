@@ -1,4 +1,4 @@
-/** `TimelineView`: a live multi-step run (decision 0194). */
+/** `TimelineView`: a live multi-step run (decision 0224). */
 export interface Timeline {
   /** `deploy` or `provision`. */
   readonly kind: string;

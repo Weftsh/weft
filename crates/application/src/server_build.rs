@@ -140,7 +140,7 @@ impl std::fmt::Debug for BuildTools<'_> {
 }
 
 pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
-    // Live run timeline: clone covers git fetch and folder archive unpack alike (decision 0194).
+    // Live run timeline: clone covers git fetch and folder archive unpack alike (decision 0224).
     (tools.say)("weft:progress step=clone");
     match tools.source.fetch(request.repo, request.branch, request.commit, request.token, request.workdir) {
         Ok(fetched) => {
@@ -224,7 +224,7 @@ fn build_fetched(
     mark_build_done(tools, after_commands(tools, &dir, spec))
 }
 
-/// Emit `weft:progress step=build done` when the build succeeded (decision 0194).
+/// Emit `weft:progress step=build done` when the build succeeded (decision 0224).
 fn mark_build_done(tools: &BuildTools<'_>, outcome: BuildOutcome) -> BuildOutcome {
     if outcome.result.is_ok() && outcome.skipped.is_none() {
         (tools.say)("weft:progress step=build done");

@@ -98,7 +98,7 @@ pub(super) fn build_with(
     (outcome, runner.toolchains(), without_progress(said.into_inner()))
 }
 
-/// Drop `weft:progress` timeline markers (decision 0194) so assertions stay about what was said of the build.
+/// Drop `weft:progress` timeline markers (decision 0224) so assertions stay about what was said of the build.
 pub(super) fn without_progress(said: Vec<String>) -> Vec<String> {
     said.into_iter().filter(|line| !line.starts_with("weft:progress ")).collect()
 }

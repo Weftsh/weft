@@ -164,7 +164,7 @@ export interface Deployment {
   readonly app?: AppView;
   /** On production spread across the team's servers: its home first, then each spread (decision 0178). */
   readonly runs_on?: readonly RunsOn[];
-  /** A live multi-step timeline of this deploy (decision 0194). */
+  /** A live multi-step timeline of this deploy (decision 0224). */
   readonly timeline?: Timeline;
 }
 

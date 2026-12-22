@@ -1,4 +1,4 @@
-# 0216: What a build and its app are told of a request
+# 0223: What a build and its app are told of a request
 
 Date: 2026-12-21. Status: accepted.
 

@@ -1,4 +1,4 @@
-# 0194: a live run timeline from real progress
+# 0224: a live run timeline from real progress
 
 Date: 2026-12-21. Status: accepted. Adds to decisions 0053 (build logs) and 0042 (the dashboard).
 
