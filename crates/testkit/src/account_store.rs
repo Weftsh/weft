@@ -82,6 +82,30 @@ pub async fn ends_one_session_and_keeps_the_others(store: &impl AccountStore) {
     assert_eq!(store.session("digest-2").await.unwrap(), Some(signed_in(2, "hubot")));
 }
 
+/// A session over is forgotten though nobody signed out of it, and one with a moment left is not.
+pub async fn forgets_the_sessions_that_are_over_and_no_other(store: &impl AccountStore) {
+    let until = |millis| SignedIn {
+        user: GitHubUser {
+            id: 1,
+            login: login("octocat"),
+            name: None,
+            orgs: BTreeSet::new(),
+            teams: BTreeSet::new(),
+            admin_of: BTreeSet::new(),
+            created_at: None,
+        },
+        until: Timestamp::from_millis(millis),
+    };
+    for (digest, end) in [("over", 4_999), ("over-now", 5_000), ("on", 5_001)] {
+        store.start_session(digest, until(end)).await.unwrap();
+    }
+    assert_eq!(store.forget_ended_sessions(Timestamp::from_millis(5_000)).await.unwrap(), 2);
+    assert_eq!(store.session("over").await.unwrap(), None);
+    assert_eq!(store.session("over-now").await.unwrap(), None);
+    assert_eq!(store.session("on").await.unwrap(), Some(until(5_001)));
+    assert_eq!(store.forget_ended_sessions(Timestamp::from_millis(5_000)).await.unwrap(), 0);
+}
+
 /// octocat's own token, as `weft login` has it kept: `tok_1`, found by `digest-1`.
 pub fn personal_token(made: Timestamp, stops: Timestamp) -> ApiToken {
     ApiToken {
@@ -174,6 +198,7 @@ macro_rules! account_store_contract {
                 removes_a_member_from_one_team_only,
                 finds_a_session_by_its_digest,
                 ends_one_session_and_keeps_the_others,
+                forgets_the_sessions_that_are_over_and_no_other,
                 finds_a_token_by_its_digest,
                 keeps_the_client_a_token_was_given_to,
                 keeps_an_agent_token_with_its_scope_and_last_day,
@@ -191,6 +216,7 @@ macro_rules! account_store_contract {
                 removes_a_member_from_one_team_only,
                 finds_a_session_by_its_digest,
                 ends_one_session_and_keeps_the_others,
+                forgets_the_sessions_that_are_over_and_no_other,
                 finds_a_token_by_its_digest,
                 keeps_the_client_a_token_was_given_to,
                 keeps_an_agent_token_with_its_scope_and_last_day,

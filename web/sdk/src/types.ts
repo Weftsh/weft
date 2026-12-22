@@ -96,6 +96,8 @@ export interface Running {
   readonly crons?: readonly Cron[];
   /** The Node and package manager its build ran on, which its apps run on too (decision 0090); absent for an image. */
   readonly toolchain?: Toolchain;
+  /** Nothing of it answers visitors: it runs only workers or crons, and its address answers 404 (decision 0206). */
+  readonly no_site?: boolean;
 }
 
 /** `Cron`: a schedule, and a path it calls with GET or a command it runs in a copy of production's build (decision 0095). */

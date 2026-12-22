@@ -131,9 +131,9 @@ fn rolls_back_without_rebuilding_and_promotes_any_ready_revision() {
     let world = World::new();
     let first = world.built("main", true);
     let second = world.built("main", true);
-    assert_eq!(block_on(world.deployments().rollback(&project().id)), Ok(first.clone()));
+    assert_eq!(block_on(world.deployments().rollback(&project().id)).unwrap().id, first);
     assert_eq!(world.production(), Some(first));
-    assert_eq!(block_on(world.deployments().promote(&project().id, &second)), Ok(()));
+    assert_eq!(block_on(world.deployments().promote(&project().id, &second)).unwrap().id, second);
     assert_eq!(world.production(), Some(second));
 }
 
@@ -308,7 +308,8 @@ fn holds_a_rollback_while_builds_finish_until_a_person_promotes_one() {
 
 fn a_web_process() -> Running {
     let site = weft_domain::Site::Server { command: "npm start".to_owned(), framework: None };
-    Running { site, toolchain: None, functions: Vec::new(), workers: Vec::new(), crons: Vec::new() }
+    let (functions, workers, crons) = (Vec::new(), Vec::new(), Vec::new());
+    Running { site, toolchain: None, functions, workers, crons, no_site: false }
 }
 
 #[test]

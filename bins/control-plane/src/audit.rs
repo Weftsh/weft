@@ -1,8 +1,8 @@
 //! The audit trail (decisions 0029 and 0190): every change, by whom, as the operation and the path it named; a dry
 //! run of one, written down as not done; a read that hands out a secret; and a request refused, with why, written
 //! down as refused once a minute for each caller and operation, and for a caller at most `REFUSALS_EACH` of them, then
-//! a word that there were more, so a script that loops cannot bury the log. Never a body, so never a variable's value. A trail that cannot be written is logged: the
-//! request itself stands.
+//! a word that there were more, so a script that loops cannot bury the log. Never a body, so never a variable's value.
+//! A trail that cannot be written is logged: the request itself stands.
 
 use weft_domain::{Activity, Caller, RateLimit, TeamId, Through};
 use weft_ports::ActivityStore;

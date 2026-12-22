@@ -77,7 +77,7 @@ pub(super) async fn set<S: Stores>(
     let again = if input.no_redeploy {
         Again::default()
     } else {
-        redeploy(&state, &team, &project, &set.changed(), input.dry_run).await?
+        redeploy(&state, &team, &project, &set.changed(), input.dry_run).await
     };
     let changed = EnvChanged {
         name: set.name.to_string(),
@@ -117,7 +117,7 @@ pub(super) async fn unset<S: Stores>(
     let again = if query.no_redeploy || !removed {
         Again::default()
     } else {
-        redeploy(&state, &team, &project, &targets, query.dry_run).await?
+        redeploy(&state, &team, &project, &targets, query.dry_run).await
     };
     let changed = EnvChanged {
         name: key,
@@ -142,33 +142,39 @@ pub(super) struct Again {
 
 /// Deploys again what each environment in `targets` runs, so it takes the change (decision 0109); in a dry run, says
 /// what it would deploy. The change itself is made by now, so what stops a deploy is said in `kept`, never an error:
-/// a project taken down, a team that needs the plan for a build, a deploy the queue refused.
+/// a project taken down, a team that needs the plan for a build, a deploy the queue refused, a store out of reach.
 pub(super) async fn redeploy<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     project: &Project,
     targets: &BTreeSet<EnvTarget>,
     dry_run: bool,
-) -> Result<Again, Failure> {
+) -> Again {
+    let nothing = |why: String| format!("Nothing was deployed again: {why}. Deploy to take the change");
     let targets: Vec<EnvTarget> = targets.iter().copied().collect();
-    let refused = match weft_application::takedown_refusal(&*state.reports, project).await? {
-        Some(why) => Some(why),
-        None => match state.may_build(team).await {
+    let refused = match weft_application::takedown_refusal(&*state.reports, project).await {
+        Ok(Some(why)) => Some(why),
+        Err(error) => Some(error.to_string()),
+        Ok(None) => match state.may_build(team).await {
             Ok(()) => None,
             Err(PlanError::NeedsPlan(needs)) => Some(needs.to_string()),
             Err(other) => Some(other.to_string()),
         },
     };
     let builds = state.builds();
-    let chosen = builds.would_redeploy(project, &targets).await?;
+    let chosen = match builds.would_redeploy(project, &targets).await {
+        Ok(chosen) => chosen,
+        Err(error) => return Again { redeploys: Vec::new(), kept: vec![nothing(error.to_string())] },
+    };
     let mut kept: Vec<String> = chosen.kept.iter().map(ToString::to_string).collect();
     if let Some(why) = refused {
         if !chosen.deploy.is_empty() {
             kept.push(format!("Nothing was deployed again: {why}"));
         }
-        return Ok(Again { redeploys: Vec::new(), kept });
+        return Again { redeploys: Vec::new(), kept };
     }
-    let custom = super::canonical::verified_domain(state, project).await?;
+    // Where its own domain cannot be read now, production is at its name on the platform's.
+    let custom = super::canonical::verified_domain(state, project).await.unwrap_or_default();
     let view = |redeploy: &weft_domain::redeploys::Redeploy, deployment: Option<String>| RedeployView {
         environment: redeploy.environment.to_string(),
         url: match &custom {
@@ -186,20 +192,20 @@ pub(super) async fn redeploy<S: Stores>(
     };
     if dry_run {
         let redeploys = chosen.deploy.iter().map(|redeploy| view(redeploy, None)).collect();
-        return Ok(Again { redeploys, kept });
+        return Again { redeploys, kept };
     }
     match builds.redeploy(project, &targets).await {
         Ok(done) => {
             let redeploys =
                 done.made.iter().map(|(redeploy, revision)| view(redeploy, Some(revision.id.to_string())));
-            Ok(Again {
+            Again {
                 redeploys: redeploys.collect(),
                 kept: done.kept.iter().map(ToString::to_string).collect(),
-            })
+            }
         }
         Err(error) => {
-            kept.push(format!("Nothing was deployed again: {error}. Deploy to take the new values"));
-            Ok(Again { redeploys: Vec::new(), kept })
+            kept.push(nothing(error.to_string()));
+            Again { redeploys: Vec::new(), kept }
         }
     }
 }
@@ -256,7 +262,7 @@ pub(super) async fn copy_from<S: Stores>(
     let again = if input.no_redeploy || touched.is_empty() {
         Again::default()
     } else {
-        redeploy(&state, &team, &project, &touched, input.dry_run).await?
+        redeploy(&state, &team, &project, &touched, input.dry_run).await
     };
     let copied = EnvCopied {
         from: input.from,

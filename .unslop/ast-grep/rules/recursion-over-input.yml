@@ -1,0 +1,22 @@
+id: recursion-over-input
+language: Rust
+severity: error
+message: A function that calls itself, where what it reads can come from a visitor or a repository
+note: |
+  The domain and the router read URLs, patterns, headers and configuration people outside Weft write. A function there
+  that calls itself is as deep as they say, and a matcher that tries each way in turn takes as long as they say. Write it
+  as one pass that keeps what it has reached (`crates/domain/src/glob.rs`). Where the depth is held to something small, `// ast-grep-ignore:
+  recursion-over-input` on the line before the function, with what holds it.
+files:
+  - crates/domain/src/**/*.rs
+  - bins/router/src/**/*.rs
+ignores:
+  - '**/*_tests.rs'
+rule:
+  kind: function_item
+  all:
+    - has: { field: name, pattern: $NAME }
+    - not: { has: { field: parameters, has: { kind: self_parameter } } }
+    - has:
+        field: body
+        has: { stopBy: end, kind: call_expression, has: { field: function, pattern: $NAME } }
