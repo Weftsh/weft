@@ -2,7 +2,7 @@
 // and one that says too little; what the CLI, an agent and the dashboard say of each, and that none of it stops a deploy.
 import fs from "node:fs";
 import path from "node:path";
-import { area, check, deploy, done, E, equal, includes, quietly, repo, step, until, write } from "../lib.mjs";
+import { address, area, check, deploy, done, E, equal, includes, quietly, repo, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { agentWith } from "../over-mcp.mjs";
 import { newcomer, server } from "../team.mjs";
@@ -60,8 +60,8 @@ await step("a server behind on its updates, with passwords on, no firewall and a
 await step("none of it stops a deploy to that server", async () => {
   await repo("hygiene", { "index.html": "<h1>served all the same</h1>\n" });
   await nora.weft("projects create hygiene --repo acme/hygiene", { code: 0 });
-  const made = await deploy("hygiene", [], { token: nora.token, as: "hy-nora" });
-  const at = new URL(made.url).hostname;
+  await deploy("hygiene", [], { token: nora.token, as: "hy-nora" });
+  const at = await address("hygiene", { token: nora.token, as: "hy-nora" });
   await quietly(() => until("the app on it to answer", async () => (await behind.visit(at)).status === 200, { timeout: 30_000 }));
   equal((await behind.visit(at)).status, 200, "the app on it");
 });
