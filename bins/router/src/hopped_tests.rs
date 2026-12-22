@@ -15,7 +15,7 @@ use tower::ServiceExt;
 use weft_testkit::TempDir;
 
 use crate::crossing::tests::{API, HERE, THERE, WEB, called, calls, key, router_at, serve_there, server};
-use crate::hop::{HOP_PROTO, HOP_VISITOR};
+use crate::names::{HOP_PROTO, HOP_VISITOR};
 use crate::{RouterState, router};
 
 const HOST: &str = "shop.example.com";

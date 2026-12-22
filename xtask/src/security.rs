@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+mod agent_words;
 mod body_limits;
 mod browser_tells;
 mod unit_files;
@@ -10,7 +11,8 @@ mod unit_files;
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     // Read once for every check.
     let code = code(root, files);
-    let mut problems = body_limits::shape(&code);
+    let mut problems = agent_words::shape(root, files);
+    problems.extend(body_limits::shape(&code));
     problems.extend(browser_tells::shape(root, files));
     problems.extend(unit_files::shape(&code));
     problems

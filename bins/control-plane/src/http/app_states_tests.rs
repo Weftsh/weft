@@ -178,3 +178,40 @@ async fn another_teams_server_says_nothing_of_this_teams_deployments() {
     let (status, _) = call(&app, Method::POST, "/v1/agent/apps", Some(as_another), Some(&mine)).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "a server's key sends as its own server alone");
 }
+
+/// What `servers.diagnose` answers of the hosts `srv_1`'s router spoke of, once its agent sends `tls`.
+async fn diagnosed(tls: Vec<Value>) -> Vec<Value> {
+    let (app, _, _, _) = shop(&Arc::new(ManualClock::at(1_000_000))).await;
+    agent(&app, "/v1/agent/claim", claim("srv_1")).await;
+    let report = json!({"server": "srv_1", "apps": [], "tls": tls});
+    let (status, answer) = agent(&app, "/v1/agent/apps", report).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (_, diagnosis) = authed(&app, Method::GET, "/v1/servers/srv_1/diagnose", None).await;
+    diagnosis.get("tls").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn keeps_at_most_a_bounded_tls_word_from_a_server() {
+    let addresses: Vec<String> =
+        (0..40).map(|n| if n % 2 == 0 { format!("203.0.113.{n}") } else { "a name".repeat(5) }).collect();
+    let mut tls: Vec<Value> = (0..900)
+        .map(|n| json!({"host": format!("a{n:04}.example.com"), "state": "active", "not_after": 9_999_999_999_999_u64}))
+        .collect();
+    tls.extend((0..300).map(|n| {
+        json!({"host": format!("w{n:04}.example.com"), "state": "waiting_dns", "detail": "é".repeat(600),
+               "observed": addresses, "expected": addresses})
+    }));
+    let kept = diagnosed(tls).await;
+    assert_eq!(kept.len(), 1000, "a server's word is held to a thousand hosts");
+    let waiting: Vec<&Value> = kept.iter().filter(|host| host["state"] == "waiting_dns").collect();
+    assert_eq!(waiting.len(), 300, "what is wrong is kept before what is well");
+    for host in waiting {
+        assert_eq!(host["detail"].as_str().map(|detail| detail.chars().count()), Some(500), "{host}");
+        for said in ["observed", "expected"] {
+            let said = host[said].as_array().unwrap();
+            assert_eq!(said.len(), 16, "{host}");
+            let parses = |a: &Value| a.as_str().is_some_and(|a| a.parse::<std::net::IpAddr>().is_ok());
+            assert!(said.iter().all(parses), "{host}");
+        }
+    }
+}

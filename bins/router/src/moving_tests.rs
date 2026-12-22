@@ -250,6 +250,31 @@ async fn passes_the_authoritys_challenges_on_to_the_server_an_app_moved_to() {
     );
 }
 
+/// The way to the server an app moved to is plain HTTP for a challenge, since the authority asks for it so: what goes
+/// that way is the question, never what a signed-in visitor asking for the same path sends with it.
+#[tokio::test]
+async fn a_challenge_passed_on_in_the_clear_carries_nothing_of_whoever_asked() {
+    let target = crate::told_app::telling().await;
+    let port = target.parse::<SocketAddr>().unwrap().port();
+    let dir = server(&json!({"part": "forwarding", "id": "mov_1", "to": "127.0.0.1"}), None, &[]);
+    let certificates = Arc::new(Certificates::load(dir.path().join("certs"), TestCa::new().unwrap()));
+    let here =
+        Arc::new(RouterState::new(dir.path()).with_tls(certificates).with_forwarder(Forwarder::plain(port)));
+    let mut request = visit("/.well-known/acme-challenge/theirs?token=secret");
+    *request.method_mut() = axum::http::Method::POST;
+    *request.body_mut() = Body::from("password=hunter2");
+    for (name, value) in [("authorization", "Bearer secret"), ("x-weft-protection-bypass", "secret")] {
+        request.headers_mut().insert(name, value.parse().unwrap());
+    }
+    request.extensions_mut().insert(crate::https::Secure);
+    let (_, asked) = send(&here, request).await;
+    assert!(asked.starts_with("GET /.well-known/acme-challenge/theirs HTTP/1.1\r\n"), "{asked}");
+    assert_eq!(crate::told_app::values(&asked, "host"), [HOST]);
+    for secret in ["cookie", "signed", "authorization", "secret", "password", "198.51.100.7"] {
+        assert!(!asked.contains(secret), "{secret} went in the clear: {asked}");
+    }
+}
+
 #[tokio::test]
 async fn sends_requests_on_over_https_only_to_a_router_whose_certificate_is_for_the_apps_name() {
     let authority = Arc::new(TestCa::new().unwrap());

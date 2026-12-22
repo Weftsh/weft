@@ -1,0 +1,24 @@
+id: router-header-named-apart
+valid:
+  - |
+    fn note(headers: &HeaderMap) { headers.get(names::FORWARDED_FOR); }
+  - |
+    fn unlisted(headers: &mut HeaderMap) { headers.insert("x-robots-tag", HeaderValue::from_static("noindex")); }
+  - |
+    fn say() { println!("the x-weft-identity header"); let why = "send it in the x-weft-protection-bypass header"; }
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn forge(headers: &mut HeaderMap) { headers.insert("x-forwarded-for", "1.2.3.4".parse().unwrap()); }
+    }
+invalid:
+  - |
+    pub(crate) const FUNCTION_HEADER: &str = "x-weft-function";
+  - |
+    const NEXT: &str = "x-middleware-next";
+  - |
+    fn note(request: &Request) { request.headers().get_all("x-forwarded-for").iter(); }
+  - |
+    fn forwarded(host: &str) { let forwarded = [("X-Forwarded-Host", Some(host.to_owned()))]; }
+  - |
+    fn trust(headers: &HeaderMap) { headers.get("x-real-ip"); headers.get("cf-connecting-ip"); }
