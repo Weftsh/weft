@@ -1,0 +1,60 @@
+# From a feature to main
+
+We build to the standard the PRD sets, learned from Unslop: scenarios first, models before races, declared
+homes, ports and contracts, small files, a test for every claim, and proof by running it. These steps happen
+in this order, every time. None is optional because a change feels small or urgent.
+
+1. **Say what changes for the user, before any code.** A user-facing behaviour starts as a scenario in a
+   `.feature` file in `specs/features`, in the user's words (Given, When, Then). A scenario whose surface does
+   not exist yet is tagged `@pending`, and nothing else is. Anything not user-facing starts as a failing test.
+2. **Model what can happen at once, before building it.** When two processes, servers, people or programs can
+   act on the same thing at the same time (lifecycle and wake, alias swap, auth sessions, agent rollout, the
+   autoscaler, the job queue), write it in TLA+ in `specs/tla` first: what must never happen as invariants,
+   what must eventually happen as properties. Keep a `must-fail` config of each naive or previous version
+   (`<Name>MC.must-fail.cfg`, `<Name>MC.must-fail-<what>.cfg`) so the check has teeth. A race TLC finds becomes a test that fails for its reason before it is fixed. List the
+   spec and its claims in `specs/README.md`.
+3. **Find its home in `architecture.json`, first.** The crate that owns the domain. A new crate is declared
+   (layer, `description` in its `Cargo.toml`) before its code exists. A new vendor gets a port, an adapter
+   crate that alone imports it, a `vendors` entry and a contract suite every adapter passes. Then
+   `cargo xtask map --write`: CI fails on a stale map.
+4. **Small files, one job each.** Under 400 lines. The domain stays apart from the wire (HTTP, CLI, agent
+   protocol) and from storage (a port and its adapters). Search for what exists before writing logic; delete
+   what stops being used.
+5. **Build it behind the port.** Tests beside the code at the lowest level that proves each claim
+   (`docs/working/testing.md`), a contract suite run over every adapter, fakes standing in for the outside world.
+6. **Run the gates.** `cargo xtask gates`. After a change to a spec or a state table, `cargo xtask specs` too.
+   For anything a browser shows, the Playwright features as well.
+7. **Test it end to end by hand**, the way a user or an agent would meet it: the real binaries wired together
+   (control plane, agent, router, CLI), through the whole flow, reading every answer. Screens get looked at, at
+   desktop and phone widths, before they are called done. For what a program uses (an agent on the MCP server,
+   a script on the API), drive the real program once. The core flows are scripted in `docs/e2e.md`: run the
+   ones a change touches, and record the run there.
+8. **Commit one change**, with a message that says why. In the same commit, fix any doc the change makes untrue:
+   `CLAUDE.md` (its map is generated), `docs/working/`, `README.md`, `specs/README.md`, `docs/`. A change to what a user can do (a
+   scenario in `specs/features`, an operation in the contract's catalog) adds its line under `## Unreleased` in
+   `CHANGELOG.md`, in the user's words; the gates refuse it otherwise (decision 0110).
+9. **Open a pull request.** Run the gates locally, push the work branch, and say in the pull request what a person will
+   notice, what now holds it, and what was run by hand. **A separate agent reviews it**, one that neither wrote it nor was
+   told what to think of it (`REVIEW.md`, "How a pull request is reviewed"), and its verdict, with the commit it read,
+   stands in the description. Work through every point until the review passes: fix it, or say why not. A change after
+   the pass is read again. The questions no gate can ask are `REVIEW.md`, "Security review":
+   answer them of your own change before you put it up. **What a person sees passes a design review too**, beside the
+   code's, before it merges: every new page or screen, and every change to how one looks or reads (`web/site`,
+   `web/dashboard`, `web/ui`). It is judged on screenshots at 1280px and 375px next to the homepage, by the questions in
+   `REVIEW.md`, "Design review". A page that would be as true under another company's name goes back.
+10. **Walk what will land, not only the branch.** Put the newest `main` and every pull request about to be merged
+    together in one tree, build the real binaries, and use what each one adds or changes in full: the way it is meant to
+    go, each way it can be refused, and what stood beside it before. A feature that cannot be walked yet does not go out.
+    Run `cargo xtask check` on that tree again right before each merge, joined with `main` as it is then: a pull request's
+    CI read `main` as it was when it ran, and a check one brings may refuse what the other did.
+11. **Merge**, with the review passed, CI green on the newest commit and `main` green: one pull request alone by squash, or
+    several together as they were walked. Together, a landing branch takes each reviewed one in as a merge commit of its
+    own, goes up as a pull request that names them, passes CI, and merges by a merge commit, so GitHub marks each merged
+    and any one can be reverted alone (`git revert -m 1`); how its conflicts were resolved is reviewed too. A merge to `main`
+    deploys the control plane, the dashboard and weft.sh once its CI passes (`deploy.yml`): `tools/ci-wait.sh` waits for
+    that run, then see that the deploy is green and its feature answers there. A red `main` is fixed or reverted before
+    anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
+12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
+    for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every line under
+    `## Unreleased` in `CHANGELOG.md` used by hand, the heavy suites a release waits on (decision 0174), and a rehearsal
+    of the Release workflow. Then the release, the hosted server watched first as it takes it.
