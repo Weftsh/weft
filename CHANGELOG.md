@@ -74,6 +74,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   VPS sizing, Next.js Dockerfile, domain readiness)—rate-limited and tagged `source: mcp-keyless` in PostHog.
   Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
+- The newer pasta an agent installs on a server (decision 0202) is downloaded to a folder made for it alone, closed to
+  the server's other users.
 - Each server's **Server Hygiene & Patch Status** is reported by its agent (pending Ubuntu security updates,
   `unattended-upgrades`, reboot-required, SSH password auth, firewall, TLS cert expiry, and agent/runtime
   version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. You own your

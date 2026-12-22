@@ -4796,6 +4796,7 @@ dependencies = [
  "serde",
  "serde_json",
  "weft-domain",
+ "weft-os",
  "weft-ports",
  "weft-testkit",
 ]
@@ -5119,6 +5120,10 @@ dependencies = [
  "serde_json",
  "tokio",
 ]
+
+[[package]]
+name = "weft-os"
+version = "0.0.0"
 
 [[package]]
 name = "weft-ports"

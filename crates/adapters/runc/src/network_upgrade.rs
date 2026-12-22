@@ -6,6 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use weft_os::PrivateDir;
+
 use super::version::{SINCE, date_in, version_line};
 use super::{PASTA, PASTAS, PATH};
 use crate::procs::Proc;
@@ -116,8 +118,10 @@ fn os_id_codename(path: &std::path::Path) -> Option<String> {
     Some(format!("{}:{}", id?, codename?))
 }
 
+/// Downloads, checks and installs the package, in a folder no one else on the server can open: `dpkg` reads it as root
+/// after its sum was checked, so nobody may put another in its place between the two.
 fn install_deb(path: &str, url: &str, sum: &str, name: &str) -> Result<(), String> {
-    let dir = tempfile_dir().map_err(|e| format!("cannot make a folder for {name}: {e}"))?;
+    let dir = PrivateDir::new("weft-pasta").map_err(|e| format!("cannot make a folder for {name}: {e}"))?;
     let file = dir.join(name);
     let curl = Command::new("curl")
         .env_clear()
@@ -157,15 +161,7 @@ fn install_deb(path: &str, url: &str, sum: &str, name: &str) -> Result<(), Strin
         let err = String::from_utf8_lossy(&dpkg.stderr);
         return Err(format!("could not install {name}: {}", err.trim()));
     }
-    let _ = fs::remove_dir_all(&dir);
     Ok(())
-}
-
-fn tempfile_dir() -> std::io::Result<PathBuf> {
-    let mut dir = std::env::temp_dir();
-    dir.push(format!("weft-pasta-keepalive-{}", std::process::id()));
-    fs::create_dir_all(&dir)?;
-    Ok(dir)
 }
 
 /// Whether this container's pasta still maps a binary the package manager has replaced: `/proc/<pid>/exe` then ends
@@ -285,6 +281,30 @@ mod tests {
         let installed = fs::read_to_string(&noted).unwrap();
         assert!(installed.contains("passt_0.0~git20260120.386b5f5-1_amd64.deb"), "{installed}");
         assert!(!pkill.exists(), "must not pkill pasta under live containers (decision 0207)");
+    }
+
+    /// What `dpkg` is handed is in a folder made for it alone, closed to the server's other users from before its sum is
+    /// checked, that is gone once it is done, whether or not the package was installed.
+    #[test]
+    fn installs_the_package_from_a_folder_no_one_else_can_foresee_or_open() {
+        let deb = "passt_0.0~git20260120.386b5f5-1_amd64.deb";
+        let foreseen = std::env::temp_dir().join(format!("weft-pasta-keepalive-{}", std::process::id()));
+        fs::create_dir_all(&foreseen).unwrap();
+        let old = ("0.0~git20240220.1e6f92b-1", "ubuntu:noble", "x86_64");
+        let (host, noted, _) = stand_in(old.0, old.1, old.2, Some((deb, SUM_AMD64)));
+        // `sha256sum` is the last to look before `dpkg`: it notes how the folder it is handed is kept.
+        let check = noted.with_file_name("bin/sha256sum");
+        let kept = noted.with_file_name("kept");
+        let noting = format!("#!/bin/sh\nstat -c '%a %n' \"$(dirname \"$2\")\" > '{}'\n", kept.display());
+        fs::write(&check, noting).unwrap();
+        assert_eq!(ensure(&host), Ok(true));
+        let kept = fs::read_to_string(&kept).unwrap();
+        let (mode, folder) = kept.trim().split_once(' ').unwrap();
+        assert_eq!(mode, "700", "{kept}");
+        assert_ne!(Path::new(folder), foreseen);
+        assert!(!Path::new(folder).exists(), "gone once the package is in");
+        assert!(fs::read_dir(&foreseen).unwrap().next().is_none(), "nothing went where another could wait");
+        fs::remove_dir(&foreseen).unwrap();
     }
 
     #[test]

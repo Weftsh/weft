@@ -10,6 +10,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use weft_os::PrivateDir;
+
 use crate::isolation::{ADDRESSES, DNS, Forwards, NETMASK};
 use crate::procs::{Proc, child_named};
 
@@ -215,18 +217,12 @@ fn held(pasta: &mut Child, errors: &Errors) -> Result<u32, String> {
 }
 
 /// A file under `/tmp` that pasta prints to, read if it does not start, then removed: `/tmp` is the one folder
-/// Ubuntu's AppArmor profile for pasta (from 26.04) lets it write to, an inherited file included. In a folder of
-/// the agent's own, made here (never one that was there).
-struct Errors(std::path::PathBuf);
+/// Ubuntu's AppArmor profile for pasta (from 26.04) lets it write to, an inherited file included.
+struct Errors(PrivateDir);
 
 impl Errors {
     fn make() -> std::io::Result<Self> {
-        use std::os::unix::fs::DirBuilderExt;
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let name = format!("weft-pasta-{}-{}", std::process::id(), nanos.as_nanos());
-        let path = Path::new("/tmp").join(name);
-        std::fs::DirBuilder::new().mode(0o700).create(&path)?;
-        Ok(Self(path))
+        PrivateDir::in_folder(Path::new("/tmp"), "weft-pasta").map(Self)
     }
 
     fn path(&self) -> std::path::PathBuf {
@@ -235,12 +231,6 @@ impl Errors {
 
     fn file(&self) -> std::io::Result<std::fs::File> {
         std::fs::File::options().write(true).create_new(true).open(self.path())
-    }
-}
-
-impl Drop for Errors {
-    fn drop(&mut self) {
-        drop(std::fs::remove_dir_all(&self.0));
     }
 }
 
