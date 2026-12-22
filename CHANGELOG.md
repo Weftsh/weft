@@ -5,6 +5,23 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Deploys and previews
+
+- A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
+  (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
+  `outputDirectory`, `.` for the project's own (decision 0206).
+- `./dist`, `/dist`, `dist/` and `src/../dist` are one output directory, as on Vercel. One outside the project (`../dist`)
+  stops the deploy and says why (decision 0098).
+- A build output whose `functions/` holds a link back to a folder above it fails its deploy with that reason, and holds
+  up no other build (decision 0023).
+- An image `url` over 3,072 characters answers 400, as in Next.js, and a `remotePatterns` host or path over 256 characters
+  stops the deploy, as on Vercel. Patterns with several `**` are matched in one pass (decision 0026).
+- A cron schedule with a very large step (`5/4294967295`) runs at the one minute it names, and at no other.
+- A preview of a branch with a two-character name (`qa`, `v2`) gets HTTPS where each preview has a certificate of its
+  own: its address is now `qa-<six characters>--<project>-<scope>`, and the one it had still answers (decision 0195).
+- Crons run again as soon as a server's clock that was ahead is set right, and the project's logs say how far ahead it
+  was; before, none ran until the time had passed the wrong one (decision 0012).
+### Dashboard
 ### Releases
 
 - A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds

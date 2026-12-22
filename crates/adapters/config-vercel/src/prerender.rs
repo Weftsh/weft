@@ -15,16 +15,9 @@ const NOT_APPLIED: [&str; 4] =
 /// The shortest bypass token Vercel accepts.
 const SHORTEST_TOKEN: usize = 32;
 
-/// The prerender config beside the function `name` (`dsg/index.html`) in `dir` (`.vercel/output/functions/dsg`),
-/// if it has one; `prefix` is `dir` under the functions folder (`dsg/`).
-pub(crate) fn read(
-    spec: &mut DeploySpec,
-    files: &dyn RepoFiles,
-    (dir, prefix): (&str, &str),
-    name: &str,
-) -> Option<Prerender> {
-    let base = name.rsplit('/').next().unwrap_or(name);
-    let path = format!("{dir}/{base}.prerender-config.json");
+/// The prerender config beside the function `name` (`dsg/index.html`) in `dir`, the functions folder, if it has one.
+pub(crate) fn read(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, name: &str) -> Option<Prerender> {
+    let path = format!("{dir}/{name}.prerender-config.json");
     let bytes = files.read(&path)?;
     let at = format!("functions/{name}.prerender-config.json");
     let mut warn = |note: &str| spec.warn(crate::build_output::FILE, &at, note);
@@ -63,7 +56,7 @@ pub(crate) fn read(
         .and_then(Value::as_u64)
         .and_then(|s| u16::try_from(s).ok())
         .filter(|s| *s >= 100);
-    prerender.fallback = set("fallback").and_then(|value| fallback(files, (dir, prefix), value, &mut warn));
+    prerender.fallback = set("fallback").and_then(|value| fallback(files, (dir, name), value, &mut warn));
     for key in NOT_APPLIED {
         if set(key).is_some_and(|value| value != &Value::Bool(false)) {
             warn(&format!("{key} is not applied"));
@@ -97,7 +90,7 @@ fn headers(object: &Map<String, Value>) -> Vec<(String, String)> {
 /// folder; only plain names, and only a file that is there.
 fn fallback(
     files: &dyn RepoFiles,
-    (dir, prefix): (&str, &str),
+    (dir, name): (&str, &str),
     value: &Value,
     warn: &mut impl FnMut(&str),
 ) -> Option<String> {
@@ -110,11 +103,13 @@ fn fallback(
         warn("its fallback is not a file beside it: the first visitor waits for a render");
         return None;
     }
-    if !files.exists(&format!("{dir}/{named}")) {
+    let path =
+        name.rsplit_once('/').map_or_else(|| named.to_owned(), |(folder, _)| format!("{folder}/{named}"));
+    if !files.exists(&format!("{dir}/{path}")) {
         warn(&format!("its fallback {named} is not there: the first visitor waits for a render"));
         return None;
     }
-    Some(format!("{prefix}{named}"))
+    Some(path)
 }
 
 #[cfg(test)]

@@ -1,0 +1,14 @@
+id: serves-with-a-default
+language: Rust
+severity: error
+message: What a deploy serves is matched with a catch-all arm, so a new case would be served as whatever it says
+note: |
+  `DeploySpec::serves` says what visitors are answered from, and a checkout is a repository's source. Name each case, so
+  that a new one does not compile until it is decided.
+rule:
+  kind: match_expression
+  all:
+    - has: { field: value, regex: '\bserves\(\)$' }
+    - has:
+        field: body
+        has: { kind: match_arm, has: { field: pattern, regex: '^(_|[a-z][a-z0-9_]*)$' } }
