@@ -1,7 +1,7 @@
 //! What puts a job in the queue, inside the transaction that says whether its project has room for it.
 
 use sqlx::{Postgres, Transaction};
-use weft_domain::{Job, JobKind, MOST_WAITING_JOBS, ProjectId, RootDirectory};
+use weft_domain::{Job, JobKind, ProjectId, RootDirectory};
 use weft_ports::JobQueueError;
 
 use crate::jobs::{number, unavailable};
