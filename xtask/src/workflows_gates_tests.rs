@@ -270,6 +270,16 @@ jobs:
 }
 
 #[test]
+fn rejects_workflow_env_token_after_a_column_zero_comment() {
+    let text = format!("env:\n# shared\n  NODE_AUTH_TOKEN: ${{{{ secrets.NPM_TOKEN }}}}\n{GOOD_NPM}");
+    let found = npm_oidc_problems(&text);
+    assert!(
+        found.iter().any(|(_, p)| p.contains("workflow `env:`") && p.contains("NODE_AUTH_TOKEN")),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn job_problems_only_applies_ci_gates_to_ci_yml() {
     // A non-ci workflow may have a differently shaped gates job; only ci.yml is held to the aggregator rule.
     let other = "permissions:\n  contents: read\ndefaults:\n  run:\n    shell: bash\njobs:\n  gates:\n    steps:\n      - run: true\n";

@@ -133,7 +133,9 @@ fn workflow_env_keys(text: &str) -> Vec<(usize, String)> {
         }
         while let Some(next) = lines.get(at) {
             let trimmed = next.trim();
-            if !trimmed.is_empty() && indent(next) == 0 {
+            // A column-0 `#` comment is still inside this block (valid YAML); only a real
+            // top-level key ends it.
+            if !trimmed.is_empty() && indent(next) == 0 && !trimmed.starts_with('#') {
                 break;
             }
             at += 1;
