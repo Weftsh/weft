@@ -14,7 +14,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
   (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
-  `outputDirectory`, `.` for the project's own (decision 0206).
+  `outputDirectory`, `.` for the project's own (decision 0206). The same goes for a `platform.json` whose crons run a
+  command and that names no process: its files were served to anyone. A site beside such a cron names its folder too.
 - `./dist`, `/dist`, `dist/` and `src/../dist` are one output directory, as on Vercel. One outside the project (`../dist`)
   stops the deploy and says why (decision 0098).
 - A build output whose `functions/` holds a link back to a folder above it fails its deploy with that reason, and holds
