@@ -117,6 +117,28 @@ fn where_no_address_has_a_name_the_team_is_told_which_may_be_it() {
     assert!(world.asked().is_empty(), "said once");
 }
 
+/// The first ask's answer was lost and the second came on. Its address is on no server for a moment as the first is
+/// settled, and the team was told to delete the address its apps answer at if it did not know it.
+#[test]
+fn the_edge_s_own_address_is_never_the_one_that_may_be_left_over() {
+    let world = World::empty(FakeCloud::for_token("provider-token"));
+    world.cloud.name_no_addresses();
+    world.confirm_an_address();
+    let (edge, kind) = (world.edge(), CloudKind::DigitalOcean);
+    block_on(edge.cloud().connect(&world.cloud, kind, "fra1", "5", "provider-token")).unwrap();
+    let made = block_on(edge.cloud().create_server(&world.cloud, kind, &test_release())).unwrap().0;
+    world.call_in(&made.id, 4096, true);
+    world.cloud.lose_next_address();
+    block_on(edge.enable(&world.cloud, kind)).unwrap_err();
+    block_on(edge.enable(&world.cloud, kind)).unwrap();
+    let own = block_on(weft_ports::EdgeStore::edge(&world.servers, &world.team)).unwrap().unwrap();
+    // Its server is gone, and no other holds it yet.
+    block_on(world.cloud.destroy("provider-token", made.machine.as_ref().unwrap())).unwrap();
+    world.clock.advance(TEN_MINUTES);
+    let said = world.settle(&world.cloud).join(" ");
+    assert!(said.contains("95.217.0.50") && !said.contains(&own.address.to_string()), "{said}");
+}
+
 /// The control plane stopped, or the store's answer was lost, once the edge was recorded: the address is its own.
 #[test]
 fn an_address_its_edge_holds_is_never_given_back() {

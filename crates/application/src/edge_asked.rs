@@ -68,10 +68,16 @@ where
         provider: &impl ComputeProvider,
         asked: EdgeAsked,
     ) -> Result<Option<Activity>, EdgeError> {
-        if asked.held_by(self.servers.edge(self.team).await?.as_ref()) {
+        let edge = self.servers.edge(self.team).await?;
+        if asked.held_by(edge.as_ref()) {
             self.servers.address_settled(&asked).await?;
             return Ok(None);
         }
+        // The edge's own address may be on no server for now, and is never the one that may be left over.
+        let asked = match edge.filter(|edge| edge.cloud == asked.cloud) {
+            Some(edge) => EdgeAsked { before: [asked.before, vec![edge.address_id]].concat(), ..asked },
+            None => asked,
+        };
         let now = self.clock.now();
         if !asked.settles_in(now).is_zero() {
             return Ok(None);
