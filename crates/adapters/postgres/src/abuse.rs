@@ -11,7 +11,7 @@ use weft_domain::abuse::{
 use weft_domain::{ProjectId, ProjectSlug, TeamId, Timestamp};
 use weft_ports::{AbuseStore, AbuseStoreError, TellsOfTakedowns, Word};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 fn unavailable(error: impl std::fmt::Display) -> AbuseStoreError {
     AbuseStoreError::Unavailable(error.to_string())
@@ -91,12 +91,13 @@ fn open_report(row: &PgRow) -> Result<Report, AbuseStoreError> {
     Ok(read)
 }
 
+/// A project is as down when this release cannot read who took it down, which its operator answers for.
 fn takedown(row: (String, String, String, i64)) -> Result<Takedown, AbuseStoreError> {
     let (project, by, reason, at) = row;
     let bad = |what: &str| unavailable(corrupt("takedowns", format!("{what} of {project}")));
     Ok(Takedown {
         project: ProjectId::parse(&project).map_err(|_| bad("project"))?,
-        by: TakenDownBy::parse(&by).ok_or_else(|| bad("taken_by"))?,
+        by: TakenDownBy::parse(&by).unwrap_or(TakenDownBy::Operator),
         reason,
         at: timestamp(at),
     })
@@ -190,7 +191,7 @@ impl AbuseStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.iter().map(open_report).collect()
+        Ok(readable(&rows, open_report))
     }
 
     async fn dismiss(&self, id: &str) -> Result<bool, AbuseStoreError> {
@@ -229,7 +230,7 @@ impl AbuseStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(takedown).collect()
+        Ok(readable(rows, takedown))
     }
 
     async fn taken_down_of(&self, projects: &[ProjectId]) -> Result<Vec<Takedown>, AbuseStoreError> {
@@ -242,7 +243,7 @@ impl AbuseStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(takedown).collect()
+        Ok(readable(rows, takedown))
     }
 
     async fn takedown_of(&self, project: &ProjectId) -> Result<Option<Takedown>, AbuseStoreError> {

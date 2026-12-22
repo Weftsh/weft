@@ -12,7 +12,7 @@ use weft_domain::{
 };
 use weft_ports::{JobQueue, JobQueueError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns a job is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
@@ -86,10 +86,9 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
             .map_err(|e| bad(&e))?,
             branch: text("branch")?,
             commit: row.try_get("commit_sha").map_err(unavailable)?,
-            root: RootDirectory::parse(
-                &row.try_get::<Option<String>, _>("root_directory").map_err(unavailable)?.unwrap_or_default(),
-            )
-            .map_err(|e| bad(&e))?,
+            root: crate::projects_fields::root(
+                row.try_get::<Option<String>, _>("root_directory").map_err(unavailable)?.as_deref(),
+            ),
             pushed: row.try_get("pushed").map_err(unavailable)?,
             again: again(row)?,
             ahead: row.try_get("ahead").map_err(unavailable)?,
@@ -121,17 +120,6 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
         },
         created_at: timestamp(row.try_get("created_at").map_err(unavailable)?),
     })
-}
-
-/// The job in `row`, one of many: one that does not read back is said and passed over, so that it holds up only
-/// itself, never every other job read with it.
-fn readable(row: &PgRow) -> Option<Job> {
-    read_job(row)
-        .inspect_err(|error| {
-            let id: String = row.try_get("id").unwrap_or_default();
-            tracing::error!(job = %id, %error, "a job in the queue cannot be read: passed over");
-        })
-        .ok()
 }
 
 /// Writes a job's lease back, inside the transaction that read it. A deploy's build that has ended is untold from now on
@@ -286,7 +274,7 @@ impl JobQueue for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        Ok(rows.iter().filter_map(readable).filter(|job| job.lease.claimable(now)).collect())
+        Ok(readable(&rows, read_job).into_iter().filter(|job| job.lease.claimable(now)).collect())
     }
 
     async fn renew(
@@ -321,8 +309,7 @@ impl JobQueue for PgStores {
         .await
         .map_err(unavailable)?;
         let mut expired = Vec::new();
-        for row in &rows {
-            let Some(mut candidate) = readable(row) else { continue };
+        for mut candidate in readable(&rows, read_job) {
             if candidate.lease.expire(now) {
                 write(&mut tx, &candidate, now).await?;
                 expired.push(candidate);

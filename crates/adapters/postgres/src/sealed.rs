@@ -1,5 +1,7 @@
 //! Every sealed value in the database, a page at a time by each table's primary key, and each sealed again with an
-//! `UPDATE` that matches the bytes read, so the compare and the set are one statement (decision 0176).
+//! `UPDATE` that matches the bytes read, so the compare and the set are one statement (decision 0176). A page with a row
+//! this release cannot read fails whole, unlike every other list: the operator changing the secret key is told, where a
+//! value left out would be lost with the key it is still sealed under.
 
 use sqlx::PgPool;
 use weft_domain::{BucketPlace, CloudKind, EnvName, EnvTarget, ProjectId, ServerId, ServiceId, TeamId};
@@ -36,6 +38,7 @@ async fn variables(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
     rows.into_iter()
         .map(|(project, name, target, sealed)| {
             let at = SealedAt::Variable {
@@ -62,6 +65,7 @@ async fn ssh_keys(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
     rows.into_iter()
         .map(|(server, sealed)| {
             let at = SealedAt::SshKey {
@@ -88,6 +92,7 @@ async fn cloud_tokens(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
     rows.into_iter()
         .map(|(team, provider, sealed)| {
             let at = SealedAt::CloudToken {
@@ -115,6 +120,7 @@ async fn bucket_secrets(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
     rows.into_iter()
         .map(|(team, endpoint, region, bucket, prefix, access_key, sealed)| {
             let place = BucketPlace::parse(&endpoint, &region, &bucket, Some(&prefix))
@@ -349,6 +355,7 @@ async fn webhook_secrets(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
     rows.into_iter()
         .map(|(team, endpoint, sealed)| {
             let at = SealedAt::WebhookSecret {

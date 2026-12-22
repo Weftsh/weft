@@ -4,7 +4,7 @@
 use weft_domain::{AccountKind, Installation, TeamId};
 use weft_ports::{InstallationStore, InstallationStoreError, Linked};
 
-use crate::{PgStores, corrupt};
+use crate::{PgStores, corrupt, readable};
 
 type Row = (i64, String, String, String);
 
@@ -83,7 +83,7 @@ impl InstallationStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
     }
 
     async fn unlink(&self, id: u64) -> Result<bool, InstallationStoreError> {

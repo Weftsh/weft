@@ -1,0 +1,35 @@
+id: unread-policy-falls-open
+valid:
+  - 'fn of(access: Option<Access>) -> AccessPolicy { let Some(access) = access else { return AccessPolicy::default(); }; read(&access) }'
+  - 'fn of(access: &Access) -> AccessPolicy { let read: Vec<Grantee> = access.allowed.iter().filter_map(|who| Grantee::parse(who).ok()).collect(); AccessPolicy::from_grantees(&read, access.protect_production) }'
+  - 'fn new(name: &str) -> Project { Project { name: name.to_owned(), access: AccessPolicy::default(), firewall: weft_domain::Firewall::default() } }'
+  - 'fn of(rules: &str) -> Firewall { read(rules).unwrap_or_else(|_| { let mut shut = Firewall::new(); shut.close(); shut }) }'
+  # A default that is no policy: a part of one, or something else in a function that answers one.
+  - 'fn of(rules: &str) -> Firewall { let mut firewall = Firewall::default(); let limit = limit_of(rules); firewall.rate_limit = limit.unwrap_or_default(); firewall }'
+  - 'fn of(kept: &str) -> AccessPolicy { let names = split(kept).unwrap_or_default(); AccessPolicy::from_grantees(&names, true) }'
+  - 'fn row(row: &Row) -> Result<Project, Error> { Ok(Project { repo: repo(row)?, firewall: firewall::read(&row.try_get::<Option<String>, _>("rules")?.unwrap_or_default(), None), build: build(row).unwrap_or_default() }) }'
+  - 'fn settings(kept: &str) -> ProjectBuild { serde_json::from_str(kept).unwrap_or_else(|_| Default::default()) }'
+  - 'fn of(kept: Kept) -> Firewall { if kept.shut.unwrap_or_default() { shut() } else { match kept.word.unwrap_or_default() { Word::Open => open(kept.rules.unwrap_or_default()), _ => shut() } } }'
+  - 'fn of(kept: Kept) -> Firewall { let few = kept.most.map(|most| { return most.unwrap_or_default(); }); of_few(few) }'
+  - 'fn of(kept: Kept) -> AccessPolicy { AccessPolicy { private: kept.private, ..AccessPolicy::from_grantees(&kept.names.unwrap_or_default(), true) } }'
+  - 'fn shut() -> AccessPolicy { AccessPolicy { team_members: false, ..Default::default() } }'
+invalid:
+  - 'fn of(access: Access) -> AccessPolicy { let names: Result<Vec<Grantee>, _> = access.allowed.iter().map(|who| Grantee::parse(who)).collect(); names.map_or_else(|_| AccessPolicy { protect_production: access.protect_production, ..AccessPolicy::default() }, |names| AccessPolicy::from_grantees(&names, access.protect_production)) }'
+  - 'fn of(rules: &str) -> Firewall { read(rules).unwrap_or_else(|_| weft_domain::Firewall::default()) }'
+  - 'fn of(rules: &str) -> Firewall { match read(rules) { Ok(firewall) => firewall, Err(error) => { say(&error); Firewall::default() } } }'
+  - 'fn of(rules: &str) -> Firewall { let Ok(firewall) = read(rules) else { return Firewall::default() }; firewall }'
+  # The same default with nothing that names it: `unwrap_or_default`.
+  - 'fn of(rules: &str) -> Firewall { read(rules).unwrap_or_default() }'
+  - 'fn of(rules: &str) -> Firewall { let Some(rules) = words(rules) else { return shut() }; if rules.is_empty() { return read(rules).unwrap_or_default(); } shut() }'
+  - 'fn of(&self, project: &str) -> weft_domain::AccessPolicy { match self.kept(project) { Some(kept) => read(&kept).ok().unwrap_or_default(), None => shut() } }'
+  - 'fn row(row: &Row) -> Result<Project, Error> { Ok(Project { repo: repo(row)?, firewall: read(row.rules).unwrap_or_default() }) }'
+  - 'fn row(row: &Row) -> Project { let access: AccessPolicy = read(row).unwrap_or_default(); of(access) }'
+  - 'fn row(row: &Row) -> Project { let firewall = read(row).unwrap_or_default(); of(firewall) }'
+  - 'fn row(mut project: Project, row: &Row) -> Project { project.access = read(row).unwrap_or_default(); project }'
+  - 'fn row(row: &Row) -> Project { of(serde_json::from_str::<Firewall>(row.rules).unwrap_or_default()) }'
+  - 'fn of(kept: Kept) -> Result<Firewall, Error> { if kept.shut { Ok(shut()) } else { Ok(read(kept.rules).unwrap_or_default()) } }'
+  # And `Default::default()`.
+  - 'fn of(rules: &str) -> Firewall { read(rules).unwrap_or_else(|_| Default::default()) }'
+  - 'fn of(rules: &str) -> Firewall { match read(rules) { Ok(firewall) => firewall, Err(_) => Default::default() } }'
+  - 'fn of(rules: &str) -> Firewall { let Ok(firewall) = read(rules) else { return Default::default() }; firewall }'
+  - 'fn of(access: Access) -> Site { let policy = read(&access).unwrap_or_else(|_| AccessPolicy { protect_production: true, ..Default::default() }); site(policy) }'

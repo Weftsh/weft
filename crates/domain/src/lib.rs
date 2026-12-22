@@ -159,6 +159,9 @@ pub mod webhook_sign;
 pub mod webhook_url;
 pub mod webhooks;
 
+#[cfg(test)]
+mod stored_text_tests;
+
 pub use access::{
     AccessPolicy, AllowedBy, BypassToken, Decision, Denied, Environment, GitHubIdentity, MAX_BYPASS_TOKENS,
     TokenScope, Visitor, decide,

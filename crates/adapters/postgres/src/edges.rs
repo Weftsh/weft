@@ -12,7 +12,7 @@ use weft_ports::{EdgeStore, EdgeWritten, ServerStoreError};
 use crate::locks::PgLock;
 use crate::pool::locked;
 use crate::servers::unavailable;
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns an edge is read from, in `EdgeRow`'s order.
 macro_rules! edge_columns {
@@ -89,7 +89,7 @@ impl EdgeStore for PgStores {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.into_iter().map(edge).collect()
+        Ok(readable(rows, edge))
     }
 
     async fn start_edge(&self, record: &EdgeRecord) -> Result<EdgeWritten, ServerStoreError> {

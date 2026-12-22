@@ -112,6 +112,8 @@ pub enum Guard {
     /// A bypass token: production's when the scope this input names opens production.
     BypassScope(&'static str),
     /// Taking a bypass token back: production's unless the token this input names opens previews alone.
+    // It holds the name of an input, no token.
+    // ast-grep-ignore: secret-in-derived-debug
     BypassToken(&'static str),
     /// Queuing a background job: production's, as jobs run there; the one thing an app's own key may ask, for its
     /// own project (decision 0057).

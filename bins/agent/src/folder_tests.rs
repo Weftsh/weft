@@ -4,6 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use weft_application::{BuildRequest, BuildTools, run_build};
 use weft_testkit::TempDir;
 
 use super::*;
@@ -161,6 +162,54 @@ fn takes_a_folder_without_the_projects_root_directory_as_that_directory() {
         ("web".into(), "{}".into())
     );
     assert_eq!(said.len(), 1, "a folder that holds it is the repository: {said:?}");
+}
+
+/// The folder is not taken as that directory, which would build all of it.
+#[test]
+fn builds_no_folder_for_a_project_whose_root_directory_nobody_can_read() {
+    let dir = TempDir::new("folder-unread-root");
+    let archive = packed(&[("index.html", "the whole repository")]);
+    let (url, _) = serve_once(200, archive.clone());
+    let upload = FolderArchive { url: format!("{url}/upl_1"), ..described(&archive) };
+    let (client, root) = (client("http://127.0.0.1:9", dir.path()), RootDirectory::unreadable(".. "));
+    let source = FolderSource { client: &client, archive: &upload, root: Some(&root), say: &|_| {} };
+    let into = dir.path().join("checkout");
+    let request = BuildRequest {
+        repo: &RepoRef::parse("acme/shop").unwrap(),
+        branch: "main",
+        commit: None,
+        token: None,
+        workdir: &into,
+        root: Some(&root),
+        timeout: Duration::from_secs(60),
+        env: &std::collections::BTreeMap::new(),
+        log: None,
+        pushed: false,
+        production: true,
+        release: true,
+        image: "localhost/weft-prj_shop",
+        toolchain: None,
+        settings: None,
+        worker_only: false,
+        deployment: weft_application::Deployment::default(),
+    };
+    let tools = BuildTools {
+        source: &source,
+        runner: &weft_adapter_fakes::ScriptedRunner::default(),
+        open: &|dir: &Path| Box::new(weft_adapter_fs::FsRepo::within(&into, dir)),
+        configs: &[],
+        detector: &weft_adapter_frameworks::PackageJson,
+        images: None,
+        cache: None,
+        toolchains: None,
+        say: &|_| {},
+        hooks: None,
+        systems: None,
+    };
+    let built = run_build(&request, &tools);
+    let why = built.result.expect_err("nothing is built of it");
+    assert!(why.starts_with("the project's root directory (cannot be read: ..) "), "{why}");
+    assert!(!into.exists(), "and nothing is fetched for it");
 }
 
 #[test]

@@ -269,7 +269,7 @@ pub(super) async fn backups_of_deleted(
     .fetch_all(executor)
     .await
     .map_err(unavailable)?;
-    rows.into_iter().map(read_backup).collect()
+    Ok(crate::readable(rows, read_backup))
 }
 
 pub(super) async fn backup_configured_ids(
@@ -282,9 +282,7 @@ pub(super) async fn backup_configured_ids(
             .fetch_all(&stores.pool)
             .await
             .map_err(unavailable)?;
-    rows.into_iter()
-        .map(|(id,)| ServiceId::parse(&id).map_err(|e| MarketplaceStoreError::Unavailable(e.to_string())))
-        .collect()
+    Ok(crate::readable(rows, |(id,)| ServiceId::parse(&id)).into_iter().collect())
 }
 
 pub(super) async fn find_backup(
