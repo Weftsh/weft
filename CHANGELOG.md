@@ -118,6 +118,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   answer was lost, when it did not take the address back at once, or when Weft stopped half-way. Such an address was
   billed for ever and shown nowhere. One the provider keeps is named in the answer and mailed to your team, and so is an
   address DigitalOcean, which names none, may have made. A Vultr key needs `network.reservedip.List` for this.
+- Disconnecting a cloud account is refused while a server is being made in it, even at that very moment. Before, a server
+  the autoscaler started just then was made, and billed, in an account whose token Weft had forgotten.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)

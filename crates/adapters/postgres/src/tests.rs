@@ -20,6 +20,8 @@ mod allowances;
 mod app_keys;
 #[path = "tests_billing.rs"]
 mod billing;
+#[path = "tests_clouds.rs"]
+mod clouds;
 #[path = "tests_contracts.rs"]
 mod contracts;
 #[path = "tests_domains.rs"]

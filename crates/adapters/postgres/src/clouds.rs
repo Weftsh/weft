@@ -4,7 +4,7 @@ use sqlx::{Postgres, Transaction};
 use weft_domain::{
     CloudAccount, CloudKind, CloudServer, MachineId, MonthlyPrice, ScalingMode, ServerId, TeamId,
 };
-use weft_ports::{CloudStore, CloudStoreError, LimitSet};
+use weft_ports::{CloudStore, CloudStoreError, Disconnected, LimitSet};
 
 use crate::{PgStores, corrupt, millis, timestamp};
 
@@ -32,9 +32,9 @@ fn machine_id(text: &str) -> Result<Option<MachineId>, CloudStoreError> {
 type AccountRow =
     (String, String, String, i32, Vec<u8>, i64, String, Option<i64>, Option<String>, Option<String>);
 
-/// Held for the length of each transaction that weighs servers against a limit (a reservation, a limit set or an
-/// account connected), so none counts room another is taking or giving back (a count and a write are not atomic on
-/// their own; `specs/tla/CloudLimit.tla`).
+/// Held for the length of each transaction that weighs servers against a limit (a reservation, a limit set, or an
+/// account connected or disconnected), so none counts room another is taking or giving back (a count and a write are not
+/// atomic on their own; `specs/tla/CloudLimit.tla`).
 const RESERVATIONS: i64 = 0x7765_6674_706f_6f6c;
 type ServerRow = (String, String, String, String, String, i64);
 
@@ -159,14 +159,20 @@ impl CloudStore for PgStores {
         rows.into_iter().map(|(owner,)| team(&owner, "team_cloud_accounts")).collect()
     }
 
-    async fn disconnect(&self, team_id: &TeamId, kind: CloudKind) -> Result<bool, CloudStoreError> {
+    async fn disconnect(&self, team_id: &TeamId, kind: CloudKind) -> Result<Disconnected, CloudStoreError> {
+        let mut tx = locked(self).await?;
+        if kept(&mut tx, team_id, kind).await? > 0 {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(Disconnected::HasServers);
+        }
         let gone = sqlx::query("DELETE FROM team_cloud_accounts WHERE team = $1 AND provider = $2")
             .bind(team_id.as_str())
             .bind(kind.as_str())
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
-        Ok(gone.rows_affected() > 0)
+        tx.commit().await.map_err(unavailable)?;
+        Ok(if gone.rows_affected() > 0 { Disconnected::Done } else { Disconnected::NoAccount })
     }
 
     async fn reserve(&self, server: CloudServer) -> Result<bool, CloudStoreError> {

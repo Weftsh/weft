@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerId, TeamId};
-use weft_ports::{CloudStore, CloudStoreError, LimitSet};
+use weft_ports::{CloudStore, CloudStoreError, Disconnected, LimitSet};
 
 use crate::lock;
 
@@ -41,8 +41,13 @@ impl CloudStore for MemoryClouds {
         Ok(teams.into_iter().collect())
     }
 
-    async fn disconnect(&self, team: &TeamId, kind: CloudKind) -> Result<bool, CloudStoreError> {
-        Ok(lock(&self.accounts).remove(&(team.clone(), kind)).is_some())
+    async fn disconnect(&self, team: &TeamId, kind: CloudKind) -> Result<Disconnected, CloudStoreError> {
+        let mut accounts = lock(&self.accounts);
+        if kept(&lock(&self.servers), team, kind) > 0 {
+            return Ok(Disconnected::HasServers);
+        }
+        let there = accounts.remove(&(team.clone(), kind)).is_some();
+        Ok(if there { Disconnected::Done } else { Disconnected::NoAccount })
     }
 
     async fn reserve(&self, server: CloudServer) -> Result<bool, CloudStoreError> {

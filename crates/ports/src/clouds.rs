@@ -21,13 +21,24 @@ pub enum LimitSet {
     BelowServers(u32),
 }
 
+/// Whether an account was forgotten: never while its team keeps a server in it, which only its token removes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Disconnected {
+    Done,
+    /// The team keeps servers there, reserved or made.
+    HasServers,
+    /// The team has no account with that provider.
+    NoAccount,
+}
+
 /// Cloud accounts, one per provider for each team, and the servers created in them (decision 0041). Every read
 /// and change is one team's: another team's accounts and servers are never listed, changed or counted.
 ///
 /// - `connect` keeps an account, replacing its team's earlier one for that provider, unless its limit is below
 ///   the servers the team keeps there (`BelowServers`, and nothing changes); `accounts` lists a team's by
-///   provider; `teams` lists the teams with any account, in order; `disconnect` forgets one and says whether
-///   there was one.
+///   provider; `teams` lists the teams with any account, in order.
+/// - `disconnect` forgets an account, only while its team keeps no server in it: one step under the lock `reserve`
+///   takes, so a server reserved at the same moment is refused, or refuses it.
 /// - `reserve` is a compare-and-set against the account's limit as the store holds it (`specs/tla/CloudLimit.tla`):
 ///   it keeps a server about to be made only while its team has an account of that kind and keeps fewer servers
 ///   there than its limit, and says whether it did, so two that create at once never pass the limit together,
@@ -57,7 +68,7 @@ pub trait CloudStore: Send + Sync {
         &self,
         team: &TeamId,
         kind: CloudKind,
-    ) -> impl Future<Output = Result<bool, CloudStoreError>> + Send;
+    ) -> impl Future<Output = Result<Disconnected, CloudStoreError>> + Send;
 
     fn reserve(&self, server: CloudServer) -> impl Future<Output = Result<bool, CloudStoreError>> + Send;
 

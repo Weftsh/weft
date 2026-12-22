@@ -7,7 +7,8 @@ use weft_domain::{
     TeamId, kept_unlisted, machine_name, settles_in, team_do_tag, unsettled,
 };
 use weft_ports::{
-    Clock, CloudStore, ComputeProvider, Ids, LimitSet, Machine, NewMachine, ProviderError, Sealer,
+    Clock, CloudStore, ComputeProvider, Disconnected, Ids, LimitSet, Machine, NewMachine, ProviderError,
+    Sealer,
 };
 
 use crate::cloud_tokens::{AccountAsked, EdgeAddress};
@@ -137,15 +138,14 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             .collect())
     }
 
-    /// Forgets `kind`'s account, once Weft runs no servers in it.
+    /// Forgets `kind`'s account, once Weft runs no servers in it: the store weighs them as it forgets, so one being made
+    /// at the same moment is never left there with no token to remove it (`CloudLimit.tla`).
     pub async fn disconnect(&self, kind: CloudKind) -> Result<(), CloudError> {
-        if self.store.servers(self.team).await?.iter().any(|s| s.kind == kind) {
-            return Err(CloudError::HasServers(kind.as_str()));
+        match self.store.disconnect(self.team, kind).await? {
+            Disconnected::Done => Ok(()),
+            Disconnected::HasServers => Err(CloudError::HasServers(kind.as_str())),
+            Disconnected::NoAccount => Err(CloudError::NotConnected(kind.as_str())),
         }
-        if !self.store.disconnect(self.team, kind).await? {
-            return Err(CloudError::NotConnected(kind.as_str()));
-        }
-        Ok(())
     }
 
     /// Sets how the autoscaler treats `kind`'s account (decision 0025).
