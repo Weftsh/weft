@@ -82,6 +82,13 @@ while the app's names still point at the server it is leaving?
   crosses in plain HTTP, and carried the visitor's cookies when a browser asked for one.
 - **A frozen app moves frozen.** It has no process to stop, so it is handed over at once, and the next request wakes
   it on the target. Its snapshot stays behind and is removed by the leaving agent's reconcile loop.
+- **Production and a preview promoted to it** are one revision with two placements, each moved by a move of its own.
+  Changed 22 December 2026 (`SharedMoves.tla`). The agent took one route's part for the whole revision's: as the previews
+  left, production's workers were stopped and its web process was not started again once it ended, and the move, which
+  waited for the router to send the revision nothing, never got further, so the drain stood still for the 45 minutes;
+  where production left first, its visitors were held as long. A server runs a revision once for every route of it, so
+  it runs on while any of them runs there, and the leaving one is said to have stopped once the router says it holds that
+  move's requests (`holding` in `load.json`). The last to leave stops the processes, as any app does.
 - **Its crons run on one server at a time.** The server an app leaves runs production's crons until the switch, and the
   one it moved to from then on. Changed 21 December 2026: both did, since both route the app while it moves, and for as
   long as the old server forwards a custom domain a cron that runs a command ran it twice. The two servers read the

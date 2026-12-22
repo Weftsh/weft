@@ -6,6 +6,7 @@
 //! one its agent is starting again after the server restarted (decision 0034, `replica`). What waits past the wait a
 //! wake has gets a retryable 503, never nothing.
 
+use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,7 +14,7 @@ use std::time::Duration;
 use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::response::Response;
-use weft_contracts::{HostRoute, RouteMove};
+use weft_contracts::{HostRoute, RouteMove, RoutingTable};
 
 use crate::firewall::Visitor;
 use crate::forward::Sender;
@@ -31,6 +32,15 @@ const LOOK_AGAIN: Duration = Duration::from_millis(100);
 /// leaving, or has left.
 pub(crate) fn served_here(route: &HostRoute) -> bool {
     route.moving.as_ref().is_none_or(RouteMove::serves_here)
+}
+
+/// The moves, by id, whose apps are leaving this server: what comes for them is held (`answer`).
+pub(crate) fn holding(table: &RoutingTable) -> BTreeSet<String> {
+    let leaving = table.every_route().filter_map(|route| route.moving.as_ref());
+    leaving
+        .filter(|part| matches!(part, RouteMove::Leaving { .. }))
+        .map(|part| part.id().to_owned())
+        .collect()
 }
 
 /// The address of the server the app on `host` moved to, while this one forwards for it.

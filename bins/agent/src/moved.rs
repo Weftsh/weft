@@ -43,6 +43,10 @@ impl Here for Apps {
             && self.processes_of(key).iter().all(|(_, running)| !running)
     }
 
+    fn holding(&self, id: &str) -> bool {
+        self.read_load().is_some_and(|load| load.holding.contains(id))
+    }
+
     fn running(&self, key: &str) -> bool {
         let Some((project, revision)) = key.split_once('/') else { return false };
         if self.is_frozen(project, revision) {
