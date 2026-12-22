@@ -96,12 +96,13 @@ export async function commit(work, message) {
 /** Pushes `branch` of a working folder to its bare repository. */
 export const push = (work, name, branch = "main") => git(work, "push", "-q", "-f", `${E}/git/acme/${name}.git`, branch);
 /** A GitHub delivery, signed with the stack's webhook secret unless `secret` says otherwise. */
-export function deliver(event, payload, { id = crypto.randomUUID(), secret = fs.readFileSync(`${E}/webhook-secret`, "utf8").trim() } = {}) {
+export function deliver(event, payload, { id = crypto.randomUUID(), secret = fs.readFileSync(`${E}/webhook-secret`, "utf8").trim(), base } = {}) {
   const body = JSON.stringify(payload);
   const signature = `sha256=${crypto.createHmac("sha256", secret).update(body).digest("hex")}`;
   return api("POST", "/v1/webhooks/github", {
     token: null,
     who: "GitHub",
+    base,
     body,
     headers: { "x-github-event": event, "x-github-delivery": id, "x-hub-signature-256": signature },
   });
