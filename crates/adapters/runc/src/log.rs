@@ -17,7 +17,7 @@ pub(crate) fn tail(path: &Path) -> String {
     let mut bytes = Vec::new();
     if file
         .seek(SeekFrom::Start(length.saturating_sub(TAIL_BYTES)))
-        .and_then(|_| file.read_to_end(&mut bytes))
+        .and_then(|_| file.take(TAIL_BYTES).read_to_end(&mut bytes))
         .is_err()
     {
         return String::new();

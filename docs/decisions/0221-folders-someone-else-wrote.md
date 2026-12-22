@@ -21,10 +21,16 @@ that what the agent does in such a folder stays in it?
   whose folders above are Weft's own.
 - **Nothing recurses.** What is still to visit is a list, 32 folders at most are held open, and a folder let go of is
   found again as the parent of the one below and checked to be the same one. Names not yet visited are held to 64 MB.
+- **A deploy's own files** are read through `RepoFiles`, as before: nothing a link leads to outside the checkout. The
+  project's root directory may no longer be such a link itself, nor its output directory or Dockerfile, looked at when
+  the code is there and again once the build's commands have run: the build fails and names it. A link that stays in
+  the checkout is followed. No file read so may be larger than 32 MB (`LARGEST_REPO_FILE`): the build fails and names
+  the file, which is never taken for one that is not there.
 - **Copies are made here, not by `cp`**: blocks shared where the filesystem can (`FICLONE`), else only what a file
   stores, so a file of holes takes no room.
-- **A rule holds it** (decision 0130): `folder-by-path` finds a folder removed, copied or packed by path in the
-  agent, the application and the adapters that handle such folders.
+- **Rules hold it** (decision 0130): `folder-by-path` finds a folder removed, copied, packed or unpacked by path in the
+  agent, the application and the adapters that handle such folders, `read-without-a-limit` a file or stream read
+  whole, and `proc-off-linux` a `/proc` path in what the `weft` command is built of, which runs on macOS too.
 
 ## Consequences
 

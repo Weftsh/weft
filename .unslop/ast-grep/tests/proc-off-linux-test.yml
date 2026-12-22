@@ -1,0 +1,13 @@
+id: proc-off-linux
+valid:
+  - '#[cfg(target_os = "linux")] pub fn path_of(file: &impl AsFd) -> Result<PathBuf> { std::fs::read_link(format!("/proc/self/fd/{}", fd)) }'
+  - |
+    /// Where it is.
+    #[cfg(target_os = "linux")]
+    #[must_use]
+    fn path_of(fd: i32) -> PathBuf { PathBuf::from(format!("/proc/self/fd/{fd}")) }
+  - 'const STOP: &str = "readlink /proc/$pid/exe";'
+invalid:
+  - 'fn read(&self) -> Option<Vec<u8>> { let opened = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()?; }'
+  - '#[cfg(target_vendor = "apple")] fn path_of(fd: i32) -> PathBuf { PathBuf::from(format!("/proc/self/fd/{fd}")) }'
+  - 'const FDS: &str = "/proc/self/fd";'
