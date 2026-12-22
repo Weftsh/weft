@@ -93,6 +93,10 @@ Screens are kept in `target/walk/shots`, at 1280 and 375 wide, to be looked at.
 without them its steps say so. Three addresses of 95.217.0.0/24 stand for public ones: this machine's own for as long
 as a walk runs, so that nothing sent to them leaves it.
 
+A whole walk with no step failing writes `tools/walk/recorded/walked`: the commit walked, and what it ships. The Release
+workflow refuses a commit that ships anything else (`tools/walk/walked.sh`, decision 0237), so walk `main` with `record`
+and merge the recordings before a release.
+
 What takes another machine, a public name or real time stays a flow run by hand: an install over SSH (11, 41, 42), an
 upgrade with the suites' own releases (101, 102), load (103), snapshots (31), edge mode (74).
 

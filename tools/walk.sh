@@ -18,6 +18,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd); WALK=$ROOT/tools/walk; RECORDED=$WALK/re
 TREE=$(cd "${WALK_TREE:-$ROOT}" && pwd) || exit 2
 OUT=${WALK_OUT:-$TREE/target/walk}
 
+# A walk of every area with no step failing is written down, for the Release workflow to ask after.
+whole() { [ -n "${WALK_ONLY:-}" ] || "$WALK/walked.sh" write "$TREE"; }
+
 mode=${1:-check}; [ $# -eq 0 ] || shift
 case $mode in
   check | record) ;;
@@ -34,6 +37,7 @@ tests "$WALK"/*.test.mjs
 [ "$walked" -le 1 ] || exit "$walked"
 if [ "$mode" = check ]; then
   node "$WALK/compare.mjs" "$RECORDED" "$OUT" || { echo "read what differs; if it is meant, tools/walk.sh record"; exit 1; }
+  [ "$walked" -ne 0 ] || whole
   exit "$walked"
 fi
 recorded=0; failed=0; mkdir -p "$RECORDED"
@@ -45,4 +49,5 @@ done
 echo "recorded $recorded areas in tools/walk/recorded; read what changed with git diff"
 # What was just written is held to hold nothing secret.
 tests "$WALK/recorded.test.mjs"
+[ "$failed" -ne 0 ] || [ "$walked" -ne 0 ] || whole
 exit "$failed"

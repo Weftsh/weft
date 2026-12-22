@@ -111,6 +111,19 @@ fn release_notes_refuse_a_version_the_changelog_has_no_section_for() {
     assert!(!ok, "0.2 is not 0.2.0");
 }
 
+/// What a release ships was walked as people use it (docs/e2e.md, "The walk"): asked in the first job, before anything
+/// is built. Where somebody says why it goes out without, its notes say so.
+#[test]
+fn a_release_asks_first_whether_what_it_ships_was_walked() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let workflow = std::fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+    let (first, later) = workflow.split_once("\n  build-linux:").unwrap();
+    for asked in ["tools/walk/walked.sh check \"$UNWALKED\"", "tools/walk/recorded/walked\n"] {
+        assert!(first.contains(asked), "the first job has no {asked}");
+    }
+    assert!(later.contains("tools/walk/walked.sh note \"$UNWALKED\" >> notes/NOTES.md"));
+}
+
 #[test]
 fn the_cla_check_lets_the_repositorys_own_in_and_others_once_signed() {
     let scratch = scratch("cla", "# who signed\noctocat\n  Mona-Lisa \n");
