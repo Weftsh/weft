@@ -31,10 +31,16 @@ down gets paid for again.
 
 ## Standing instructions
 
-- Work goes up as a pull request, its review comes first, and you merge it yourself once the review has passed, its CI is
-  green on its newest commit and what it changes was used by hand ("From a feature to main", steps 7 to 11). Never merge
-  on a red or unfinished run. ("Put up the PRs and get reviews first", "Anything passed let's get it merged", "You can
-  only merge with green CI", said 21 and 22 December 2026; until then green work landed without a review.)
+- Work goes up as a pull request, and only the factory's merger merges it: a routine in claude.ai that runs a script. The
+  one who wrote a change does not merge it. Put the label `needs-qa` on the finished pull request; from there the labels
+  carry it: `needs-qa` (QA uses it on the real programs), `needs-review`, `needs-fix` for whatever either one or CI
+  finds, `review-pass` (the merger looks again and merges), and `needs-lundin` when a person must decide. The merger
+  wants both verdicts on the newest commit and green CI. A pull request that changes these rules, the pipeline, a check
+  that is already there, sign-in, permissions or billing always ends at `needs-lundin`, and the maintainer merges it. A
+  migration needs no approval once QA ran it on a stack with data in it. An open issue labelled `stop-all` stops all of
+  it. (From the maintainer's design of the software factory, 22 December 2026. Until then its author merged it: "Put up
+  the PRs and get reviews first", "Anything passed let's get it merged", "You can only merge with green CI", said 21 and
+  22 December 2026; before that green work landed without a review.)
 - The review waited for is the one on GitHub. No pull request merges before it has come and passed, unless the
   maintainer directly says otherwise: a pass from an agent of your own finds faults sooner and does not stand in for it.
   While you wait, work on what does not depend on it, and answer each point as it comes. One labelled `review-maxed` is

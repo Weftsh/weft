@@ -50,13 +50,13 @@ in this order, every time. None is optional because a change feels small or urge
     go, each way it can be refused, and what stood beside it before. A feature that cannot be walked yet does not go out.
     Run `cargo xtask check` on that tree again right before each merge, joined with `main` as it is then: a pull request's
     CI read `main` as it was when it ran, and a check one brings may refuse what the other did.
-11. **Merge**, with the review on GitHub passed, CI green on the newest commit and `main` green: one pull request alone by squash, or
-    several together as they were walked. Together, a landing branch takes each reviewed one in as a merge commit of its
-    own, goes up as a pull request that names them, passes CI, and merges by a merge commit, so GitHub marks each merged
-    and any one can be reverted alone (`git revert -m 1`); how its conflicts were resolved is reviewed too. A merge to `main`
-    deploys the control plane, the dashboard and weft.sh once its CI passes (`deploy.yml`): `tools/ci-wait.sh` waits for
-    that run, then see that the deploy is green and its feature answers there. A red `main` is fixed or reverted before
-    anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
+11. **Merge**: not by you. Label the pull request `needs-qa`, and the factory's merger merges it once QA and the review on
+    GitHub passed its newest commit and CI is green there (`docs/working/rules.md`, "Standing instructions"). Each goes in
+    by a merge commit, so any one can be reverted alone (`git revert -m 1`). Several that must land together go up as one
+    landing branch that takes each in as a merge commit of its own; how its conflicts were resolved is reviewed too. A
+    merge to `main` deploys the control plane, the dashboard and weft.sh once its CI passes (`deploy.yml`):
+    `tools/ci-wait.sh` waits for that run, then see that the deploy is green and its feature answers there. A red `main`
+    is fixed or reverted before anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
 12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
     for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every line under
     `## Unreleased` in `CHANGELOG.md` used by hand, the heavy suites a release waits on (decision 0174), and a rehearsal
