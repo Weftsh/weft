@@ -160,7 +160,7 @@ fn a_server_it_sees_does_not_speak_for_one_that_stands_in_the_account_before() {
     let other = another();
     let both = CloudAccounts(vec![&world.cloud, &other]);
     world.connect_again(&both, &AccountAsked { leave_servers: true, ..asked("other-token") }).unwrap();
-    block_on(world.edge().cloud().create_server(&other, CloudKind::Hetzner, &test_release())).unwrap();
+    block_on(world.edge().cloud().create_server(&other, CloudKind::Hetzner, &test_release(), None)).unwrap();
     let back = world.connect_again(&both, &asked("provider-token"));
     assert_eq!(back, unseen(&[world.id(1).as_str()]), "that one's machine is billed in the other account");
 }

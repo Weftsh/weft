@@ -168,9 +168,9 @@ pub(super) async fn create_server<S: Stores>(
     let clouds = state.clouds(&team);
     clouds.connected(kind).await?;
     // A third server needs the plan (decision 0087).
-    state.may_add_server(&team).await?;
+    let cap = state.may_add_server(&team).await?;
     let release = release(&state, &team);
-    let create = clouds.create_server(cloud, kind, &release);
+    let create = clouds.create_server(cloud, kind, &release, cap);
     let (server, machine) = writing(super::allowance::within(&state, &team, Added::Server, create)).await?;
     Ok((
         StatusCode::CREATED,

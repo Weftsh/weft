@@ -14,6 +14,7 @@ use weft_ports::{
 
 use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
+use crate::free_gate::PlanGate;
 use crate::placing::{Placing, app_of};
 
 pub use crate::build_policy::{BuildPolicy, Claim};
@@ -26,6 +27,9 @@ pub enum BuildError {
     Deploy(#[from] DeployError),
     #[error("{0}")]
     Servers(#[from] ServerStoreError),
+    /// As many of the team's deploys wait to go live as may: nothing was changed, and the server reports again.
+    #[error("too many of this team's deploys end at once: report it again in a moment")]
+    Busy,
 }
 
 /// What a deploy would do (`--dry-run`): nothing queued, nothing placed.
@@ -39,13 +43,15 @@ pub struct DeployPlan {
 }
 
 #[derive(Debug)]
-pub struct Builds<'a, Q, D, S, I: ?Sized, C: ?Sized> {
+pub struct Builds<'a, Q, D, S, I: ?Sized, C: ?Sized, G> {
     pub jobs: &'a Q,
     pub deployments: &'a D,
     pub servers: &'a S,
     pub ids: &'a I,
     pub clock: &'a C,
     pub policy: BuildPolicy,
+    /// What a team with no plan is held to once a deploy is queued (decision 0087).
+    pub gate: G,
 }
 
 impl<
@@ -54,7 +60,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     pub(crate) fn deployments(&self) -> Deployments<'_, D, I, C> {
         Deployments { store: self.deployments, ids: self.ids, clock: self.clock }
@@ -143,7 +150,7 @@ impl<
     /// are never read, placed on it or handed to it, and an agent from before `runs` is never handed one
     /// (decision 0083). With `bucket`, the team's own, a server without `build` hands its builds over to an online
     /// build server (decision 0094): its deploy's job waits while a prebuild is queued or running, and a build
-    /// server is handed the prebuild while the deploy's job waits.
+    /// server is handed the prebuild while the deploy's job waits. A deploy the team's plan holds back ends here.
     pub async fn claim_for(
         &self,
         server: &ServerId,
@@ -157,6 +164,7 @@ impl<
         let ours = |job: &Job| runs || !job.kind.is_run();
         let mut waiting = self.jobs.waiting(projects, now).await?;
         waiting.retain(ours);
+        let waiting = self.let_on(server, waiting, &mut ended).await?;
         if waiting.is_empty() {
             return Ok(Claim { ended, ..Claim::default() });
         }
@@ -273,11 +281,10 @@ impl<
         Ok(routed_as(environment, list.production.as_ref(), &list.revisions).is_empty())
     }
 
-    /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
-    /// finishes what the first left undone, or changes nothing; one from an agent that lost the lease is refused.
+    /// Ends the job a server reported on and what it was a job of, in its team's turn where it needs one (`report`).
     /// A skipped build's job succeeded: it did what it was asked (decision 0068). A prebuild that failed says which
     /// build server it failed on (decision 0094).
-    pub async fn report(
+    pub(crate) async fn take_report(
         &self,
         id: &JobId,
         server: &ServerId,
@@ -343,8 +350,7 @@ impl<
             JobState::Failed { reason } => BuildEnd::Failed(reason.clone()),
             other => BuildEnd::Failed(format!("the build ended in an unexpected state: {other:?}")),
         };
-        let deployments = self.deployments();
-        Ok(deployments.finish(project, revision, end, warnings, built, commit_message).await?)
+        self.end_as(job, end, warnings, built, commit_message).await
     }
 }
 

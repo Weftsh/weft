@@ -335,17 +335,26 @@ pub(super) async fn report<S: Stores>(
     if let Some(why) = failed {
         move_failed(&state, &agent.team, &server, &job, &revision, &why).await?;
     }
-    // A deploy's folder goes once its build has ended (decision 0096); a prebuild's report ends nothing.
-    if revision.status != RevisionStatus::Building {
-        super::uploads::ended(&state, &agent.team, &revision.project, &revision.id).await;
-    }
+    deploy_over(&state, &agent.team, &revision).await;
     // A build that went live moves routing tables: the team's held claims look again (decision 0043).
     state.changes.announce(Some(&agent.team)).await;
-    state.tell_pull_requests(&revision.project, &revision.branch);
     if revision.status == RevisionStatus::Ready && revision.environment == EnvTarget::Production {
         live_url_event(&state, &agent.team, &revision).await;
     }
     Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
+}
+
+/// What follows a deployment's end: a deploy's folder goes once its build has ended (decision 0096; a prebuild's report
+/// ends nothing), and the pull requests of its branch are told.
+pub(crate) async fn deploy_over<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    revision: &weft_domain::Revision,
+) {
+    if revision.status != RevisionStatus::Building {
+        super::uploads::ended(state, team, &revision.project, &revision.id).await;
+    }
+    state.tell_pull_requests(&revision.project, &revision.branch);
 }
 
 /// A rebuild of `revision` that failed on a server an app it runs as was moving to is that move's stage failing

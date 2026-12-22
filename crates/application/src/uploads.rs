@@ -15,6 +15,7 @@ use weft_ports::{
 
 use crate::builds::{BuildError, Builds};
 use crate::deployments::{DeployError, check};
+use crate::free_gate::PlanGate;
 
 /// The most uploads one pass of the sweep looks at.
 pub const MOST_SWEPT: usize = 500;
@@ -231,7 +232,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// A deploy of `branch` from the folder uploaded as `id`: the upload's record is marked with the new revision by
     /// one compare-and-set, then the build is queued as any deploy's, with no commit. Refused for an upload that is

@@ -39,8 +39,8 @@ pub async fn autoscale_once<S: Stores>(
     let mut scaling = state.autoscaling(team);
     scaling.stranded = &stranded;
     // A third server needs the plan (decision 0087): what it would add waits, said once in the team's log.
-    scaling.plan = match if cloud { state.may_add_server(team).await } else { Ok(()) } {
-        Ok(()) => Ok(()),
+    scaling.plan = match if cloud { state.may_add_server(team).await } else { Ok(None) } {
+        Ok(cap) => Ok(cap),
         Err(weft_application::PlanError::NeedsPlan(why)) => Err(why),
         Err(other) => return Err(other.to_string()),
     };

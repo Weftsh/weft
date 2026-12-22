@@ -1,12 +1,14 @@
 //! Each team's billing on Postgres (decision 0087). A row per team, replaced whole on each save. A team's billing
 //! lock is a transaction-scoped advisory lock of its own, held by a transaction kept open until it is given back
 //! (`specs/tla/PlanStanding.tla`, `specs/tla/Checkout.tla`): one whose connection is lost lets go of it with the
-//! connection.
+//! connection. `locks` holds it, and bounds who waits for it.
+
+use std::time::Duration;
 
 use weft_domain::{Discount, PlanStanding, TeamBilling, TeamId};
-use weft_ports::{BillingStore, BillingStoreError};
+use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
 
-use crate::locks::PgLock;
+use crate::locks::{NotHad, PgLock};
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns billing is read from, in `BillingRow`'s order.
@@ -62,8 +64,16 @@ fn billing(
     })
 }
 
+/// How long one waits for a team's billing lock before it is told to ask again: well within an agent's own limit on a
+/// call, and within what is left of a job's lease as it is reported.
+const WITHIN: Duration = Duration::from_secs(10);
+
+/// The team's billing lock, held: whose it is, and the lock.
+#[derive(Debug)]
+pub struct PgBillingLock(TeamId, PgLock);
+
 impl BillingStore for PgStores {
-    type BillingLock = PgLock;
+    type BillingLock = PgBillingLock;
 
     async fn billing(&self, team: &TeamId) -> Result<Option<TeamBilling>, BillingStoreError> {
         let row: Option<BillingRow> =
@@ -97,7 +107,10 @@ impl BillingStore for PgStores {
         row.map(billing).transpose()
     }
 
-    async fn save_billing(&self, b: &TeamBilling) -> Result<(), BillingStoreError> {
+    async fn save_billing(&self, held: &PgBillingLock, b: &TeamBilling) -> Result<(), BillingStoreError> {
+        if held.0 != b.team {
+            return Err(unavailable("another team's billing lock is held"));
+        }
         sqlx::query(concat!(
             "INSERT INTO billing (",
             billing_columns!(),
@@ -121,11 +134,15 @@ impl BillingStore for PgStores {
         Ok(())
     }
 
-    async fn lock_billing(&self, team: &TeamId) -> Result<PgLock, BillingStoreError> {
-        self.locks.take(&format!("billing:{team}")).await.map_err(unavailable)
+    async fn lock_billing(&self, team: &TeamId) -> Result<PgBillingLock, BillingStoreError> {
+        let had = self.locks.take_among(&format!("billing:{team}"), MOST_WAIT_FOR_BILLING, WITHIN).await;
+        had.map(|lock| PgBillingLock(team.clone(), lock)).map_err(|not_had| match not_had {
+            NotHad::Busy => BillingStoreError::Busy,
+            NotHad::Failed(why) => unavailable(why),
+        })
     }
 
-    async fn unlock_billing(&self, held: PgLock) {
-        held.give_back().await;
+    async fn unlock_billing(&self, held: PgBillingLock) {
+        held.1.give_back().await;
     }
 }

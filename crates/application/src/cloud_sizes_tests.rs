@@ -78,7 +78,8 @@ impl World {
     /// Makes a server and says the size the provider was asked for.
     fn made_size(&self) -> String {
         let (_, machine) =
-            block_on(self.clouds().create_server(&self.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+            block_on(self.clouds().create_server(&self.cloud, CloudKind::Hetzner, &test_release(), None))
+                .unwrap();
         self.cloud.size_made(&machine.name).unwrap()
     }
 }
@@ -185,7 +186,7 @@ fn changes_the_size_of_a_connected_account_for_the_servers_made_after() {
     world.connect("fra1", None).unwrap();
     let first = {
         let (_, machine) =
-            block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release()))
+            block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None))
                 .unwrap();
         machine.name
     };

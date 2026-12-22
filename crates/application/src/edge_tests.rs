@@ -36,7 +36,7 @@ impl World {
         let clouds = edge.cloud();
         block_on(clouds.connect(&self.cloud, CloudKind::Hetzner, region, "5", "provider-token")).unwrap();
         let (made, _) =
-            block_on(clouds.create_server(&self.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+            block_on(clouds.create_server(&self.cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
         self.call_in(&made.id, memory_mb, true);
         made.id
     }
@@ -166,7 +166,7 @@ fn turns_on_with_one_server_and_automatically_assigns_standby_when_a_second_join
     assert!(world.pass().is_empty(), "nothing changed while still one server");
 
     let (two, _) =
-        block_on(world.edge().cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release()))
+        block_on(world.edge().cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None))
             .unwrap();
     world.call_in(&two.id, 8192, true);
     let told = world.pass();

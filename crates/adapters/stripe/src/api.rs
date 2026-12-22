@@ -16,6 +16,8 @@ pub(crate) const API_VERSION: &str = "2025-03-31.basil";
 pub(crate) struct Api {
     base: String,
     key: String,
+    /// The operator's price: which item of a subscription that has several is the plan's.
+    pub(crate) plan_price: String,
     http: ureq::Agent,
 }
 
@@ -38,7 +40,7 @@ pub(crate) enum Call<'a> {
 }
 
 impl Api {
-    pub(crate) fn at(base: &str, key: &str) -> Self {
+    pub(crate) fn at(base: &str, key: &str, plan_price: &str) -> Self {
         let http = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(CALL_LIMIT))
@@ -47,11 +49,15 @@ impl Api {
             .user_agent("weft-control-plane")
             .build()
             .into();
-        Self { base: base.trim_end_matches('/').to_owned(), key: key.to_owned(), http }
+        let base = base.trim_end_matches('/').to_owned();
+        Self { base, key: key.to_owned(), plan_price: plan_price.to_owned(), http }
     }
 
-    /// The object Stripe answered, or why not: `NotFound` for what it has no record of (`what` names it),
-    /// `Refused` with Stripe's own message for any other refusal, `Unreachable` when it could not be asked.
+    /// The object Stripe answered, or why not: `NotFound` for what it has no record of (`what` names it), `NoCustomer`
+    /// when that is the customer a call named, `Refused` with Stripe's own message for any other refusal,
+    /// `Unreachable` when it could not be asked, or when its answer was lost or cut short on the way: what it did or
+    /// said is then not known. That Stripe has no record of a thing is read from its error's code, never from a bare
+    /// 404, which a proxy between answers as well.
     pub(crate) fn call(&self, call: Call<'_>, path: &str, what: &str) -> Result<Value, BillingError> {
         let url = format!("{}{path}", self.base);
         let auth = format!("Bearer {}", self.key);
@@ -85,21 +91,38 @@ impl Api {
         };
         let mut response = sent.map_err(|e| BillingError::Unreachable(e.to_string()))?;
         let status = response.status().as_u16();
-        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER)
-            .map_err(|e| BillingError::Unreachable(e.to_string()))?;
-        let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER).map_err(|e| e.to_string());
+        let body = text.and_then(|text| serde_json::from_str::<Value>(&text).map_err(|e| e.to_string()));
         match status {
-            200..=299 => Ok(body),
-            404 => Err(BillingError::NotFound(what.to_owned())),
-            400..=499 => Err(BillingError::Refused(message(&body, status))),
-            _ => Err(BillingError::Unreachable(message(&body, status))),
+            200..=299 => body
+                .map_err(|why| BillingError::Unreachable(format!("its answer did not arrive whole: {why}"))),
+            400..=499 => Err(refusal(body.as_ref().ok(), status, what)),
+            _ => Err(BillingError::Unreachable(message(body.as_ref().ok(), status))),
         }
     }
 }
 
+/// What a 4xx says. An id Stripe has no record of is its code `resource_missing`: a 404 for one in the path, and a 400
+/// for one in the form, where `param` says which.
+fn refusal(body: Option<&Value>, status: u16, what: &str) -> BillingError {
+    let error = |field: &str| body?.get("error")?.get(field)?.as_str();
+    let said = message(body, status);
+    if error("code") == Some("resource_missing") {
+        return match (error("param"), status) {
+            (Some("customer"), _) => BillingError::NoCustomer(said),
+            (_, 404) => BillingError::NotFound(what.to_owned()),
+            _ => BillingError::Refused(said),
+        };
+    }
+    if status == 404 && error("message").is_none() {
+        return BillingError::Unreachable(format!("{status} from something that is not Stripe"));
+    }
+    BillingError::Refused(said)
+}
+
 /// What Stripe said was wrong, in its own words; never the key, which it does not echo.
-fn message(body: &Value, status: u16) -> String {
-    body.pointer("/error/message")
+fn message(body: Option<&Value>, status: u16) -> String {
+    body.and_then(|body| body.pointer("/error/message"))
         .and_then(Value::as_str)
         .map_or_else(|| format!("Stripe answered {status}"), str::to_owned)
 }

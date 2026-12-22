@@ -6,6 +6,7 @@ use weft_ports::{DeploymentStore, ServerStore};
 use weft_testkit::block_on;
 
 use super::*;
+use crate::free_gate::Unbilled;
 
 struct World {
     jobs: MemoryJobs,
@@ -19,16 +20,13 @@ const POLICY: BuildPolicy = BuildPolicy { lease: Duration::from_secs(30), max_at
 
 impl World {
     fn new() -> Self {
-        Self {
-            jobs: MemoryJobs::default(),
-            deployments: MemoryDeployments::default(),
-            servers: MemoryServers::default(),
-            ids: SequentialIds::default(),
-            clock: ManualClock::at(0),
-        }
+        let (jobs, deployments, servers) = Default::default();
+        Self { jobs, deployments, servers, ids: SequentialIds::default(), clock: ManualClock::at(0) }
     }
 
-    fn builds(&self) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock> {
+    fn builds(
+        &self,
+    ) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock, Unbilled> {
         Builds {
             jobs: &self.jobs,
             deployments: &self.deployments,
@@ -36,6 +34,7 @@ impl World {
             ids: &self.ids,
             clock: &self.clock,
             policy: POLICY,
+            gate: Unbilled,
         }
     }
 

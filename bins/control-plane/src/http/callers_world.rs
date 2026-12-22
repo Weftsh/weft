@@ -156,7 +156,8 @@ impl World {
         for hello in calls {
             assert_eq!(agent(&app, "/v1/agent/claim", hello).await.0, StatusCode::OK);
         }
-        let connected = self.state.connect().connect(&TeamId::first(), SSH_HOST, None, None).await.unwrap();
+        let connected =
+            self.state.connect().connect(&TeamId::first(), None, SSH_HOST, None, None).await.unwrap();
         self.name("ssh", connected.id.to_string());
     }
 

@@ -2,12 +2,13 @@
 //! the job as untold until both are kept, so what a control plane that stopped or a store that failed left between the
 //! two is ended by the server's retried report, or by the next look for builds that ran out.
 
-use weft_domain::{Job, Revision, RevisionStatus};
+use weft_domain::{Job, Revision, RevisionStatus, ServerId};
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
 
 use super::{BuildError, Builds};
 use crate::Ended;
 use crate::deployments::DeployError;
+use crate::free_gate::PlanGate;
 use crate::traced_jobs::{Traced, span};
 
 impl<
@@ -16,7 +17,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// Ends a job's deployment as the job ended (`apply`), then has the queue let go of it.
     pub(super) async fn end(
@@ -70,6 +72,29 @@ impl<
             Traced(self.jobs).told(job).await?;
         }
         Ok(())
+    }
+
+    /// Ends a deploy that waits with nothing of it built, failed for `why`, as one of `ended`. Whether it did: another of
+    /// the team's servers may have taken it since, or its project may be deleted. A claim that fails after it loses
+    /// nothing: the queue hands it out again (`expire`).
+    pub(crate) async fn refuse(
+        &self,
+        server: &ServerId,
+        job: &Job,
+        why: String,
+        ended: &mut Ended,
+    ) -> Result<bool, BuildError> {
+        let (queue, now) = (Traced(self.jobs), self.clock.now());
+        let this = |candidate: &Job| candidate.id == job.id;
+        let of = std::slice::from_ref(job.kind.app().0);
+        let Some(held) = queue.claim(server, of, now, self.policy.lease, &this).await? else {
+            return Ok(false);
+        };
+        let failed = queue.finish(&held.id, server, now, Err(why)).await?;
+        let Some(revision) = self.fail(&failed).await? else { return Ok(false) };
+        ended.0.push(revision);
+        ended.1.push(failed.id);
+        Ok(true)
     }
 
     /// Fails the deployment of a build that failed, and returns it if it did. One that is gone, or that ended some

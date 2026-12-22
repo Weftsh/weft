@@ -10,6 +10,7 @@ use weft_testkit::block_on;
 
 use crate::Claim;
 use crate::builds::{BuildPolicy, Builds};
+use crate::free_gate::Unbilled;
 
 /// The app's server (`srv_app`, labelled `prod` and `preview`) and the build server (`srv_build`, labelled `build`).
 struct World {
@@ -74,7 +75,9 @@ impl World {
         block_on(self.servers.label(&TeamId::first(), &server(id), labels)).unwrap();
     }
 
-    fn builds(&self) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock> {
+    fn builds(
+        &self,
+    ) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock, Unbilled> {
         Builds {
             jobs: &self.jobs,
             deployments: &self.deployments,
@@ -82,6 +85,7 @@ impl World {
             ids: &self.ids,
             clock: &self.clock,
             policy: POLICY,
+            gate: Unbilled,
         }
     }
 

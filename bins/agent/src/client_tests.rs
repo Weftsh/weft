@@ -125,6 +125,19 @@ fn sends_a_call_the_control_plane_held_back_again_once_its_wait_is_over() {
     assert_eq!(lines, vec!["POST /v1/agent/deliveries/bgj_1/report HTTP/1.1"; 3], "sent until it was taken");
 }
 
+/// So many of a team's deploys end at once that this one is told to wait its turn (decision 0087): the build is made,
+/// and its report is sent until it is taken.
+#[test]
+fn reports_a_build_again_that_the_control_plane_told_to_wait_its_turn() {
+    let dir = weft_testkit::TempDir::new("agent-turn");
+    let listener = std::net::TcpListener::bind(("127.0.0.1", weft_testkit::free_port())).unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let caught = std::thread::spawn(move || answering(&listener, &[held_back(0), ANSWERED.to_owned()]));
+    let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
+    client.report("job_1", &Ok(()), Ending::default()).unwrap();
+    assert_eq!(caught.join().unwrap(), vec!["POST /v1/agent/jobs/job_1/report HTTP/1.1"; 2]);
+}
+
 #[test]
 fn gives_up_on_a_call_whose_wait_is_longer_than_it_waits() {
     let dir = weft_testkit::TempDir::new("agent-held-back-long");

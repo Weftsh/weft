@@ -1,12 +1,13 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    AgentReport, ConnectionKey, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord,
-    SshTarget, Standing, TeamId, Timestamp, without_nul,
+    AgentReport, ConnectionKey, NeedsPlan, Placement, ProjectId, ServerCap, ServerConnection, ServerId,
+    ServerLabel, ServerRecord, SshTarget, Standing, TeamId, Timestamp, without_nul,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::pool::megabytes;
+use crate::server_cap::one_more;
 use crate::server_rows::{ServerRow, record, server_columns};
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
@@ -153,7 +154,17 @@ impl ServerStore for PgStores {
         team.map(|team| TeamId::parse(&team).map_err(|e| unavailable(corrupt("servers", e)))).transpose()
     }
 
-    async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
+    async fn connect(
+        &self,
+        connection: ServerConnection,
+        cap: Option<ServerCap>,
+    ) -> Result<Result<(), NeedsPlan>, ServerStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let room = one_more(&mut tx, &connection.team, cap).await.map_err(unavailable)?;
+        if room.is_err() {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(room);
+        }
         sqlx::query(concat!(
             "INSERT INTO server_connections (",
             connection_columns!(),
@@ -168,10 +179,11 @@ impl ServerStore for PgStores {
         .bind(connection.key.as_ref().map(|key| &key.sealed_key))
         .bind(&connection.host_key)
         .bind(millis(connection.created_at))
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        tx.commit().await.map_err(unavailable)?;
+        Ok(Ok(()))
     }
 
     async fn connections(&self, team: &TeamId) -> Result<Vec<ServerConnection>, ServerStoreError> {

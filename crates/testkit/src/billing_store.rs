@@ -1,9 +1,13 @@
 //! The `BillingStore` contract: `weft_testkit::billing_store_contract!(make())`. Each team's billing is its own
-//! (decision 0041). That a second holder of a team's billing lock waits is each adapter's own test: it needs two
-//! at once.
+//! (decision 0041). That a second holder of a team's billing lock waits for one of another process is each adapter's
+//! own test.
+
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::task::Poll;
 
 use weft_domain::{PlanStanding, TeamBilling, TeamId, Timestamp};
-use weft_ports::BillingStore;
+use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
 
 fn team(id: &str) -> TeamId {
     TeamId::parse(id).unwrap()
@@ -25,10 +29,17 @@ fn on_a_plan(of: &str, servers: u64) -> TeamBilling {
     }
 }
 
+/// Saves `billing` as whatever changes a plan does: under its team's billing lock.
+pub async fn save(store: &impl BillingStore, billing: &TeamBilling) {
+    let lock = store.lock_billing(&billing.team).await.unwrap();
+    store.save_billing(&lock, billing).await.unwrap();
+    store.unlock_billing(lock).await;
+}
+
 pub async fn keeps_a_teams_billing_as_it_was_given(store: &impl BillingStore) {
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), None);
     let billing = on_a_plan("team_a", 3);
-    store.save_billing(&billing).await.unwrap();
+    save(store, &billing).await;
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(billing));
 }
 
@@ -45,10 +56,10 @@ pub async fn keeps_the_discounts_a_subscription_has(store: &impl BillingStore) {
         }],
         ..on_a_plan("team_a", 2)
     };
-    store.save_billing(&discounted).await.unwrap();
+    save(store, &discounted).await;
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(discounted.clone()));
     assert_eq!(store.billings().await.unwrap(), vec![discounted]);
-    store.save_billing(&on_a_plan("team_a", 2)).await.unwrap();
+    save(store, &on_a_plan("team_a", 2)).await;
     assert_eq!(
         store.billing(&team("team_a")).await.unwrap(),
         Some(on_a_plan("team_a", 2)),
@@ -57,7 +68,7 @@ pub async fn keeps_the_discounts_a_subscription_has(store: &impl BillingStore) {
 }
 
 pub async fn saving_again_replaces_what_it_kept(store: &impl BillingStore) {
-    store.save_billing(&on_a_plan("team_a", 3)).await.unwrap();
+    save(store, &on_a_plan("team_a", 3)).await;
     let lapsed = TeamBilling {
         standing: PlanStanding::Lapsed,
         ends_at_period_end: true,
@@ -65,27 +76,27 @@ pub async fn saving_again_replaces_what_it_kept(store: &impl BillingStore) {
         checkout: None,
         ..on_a_plan("team_a", 4)
     };
-    store.save_billing(&lapsed).await.unwrap();
+    save(store, &lapsed).await;
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(lapsed));
 }
 
 pub async fn keeps_a_team_with_nothing_at_stripe_yet(store: &impl BillingStore) {
     let asked = TeamBilling { checkout: Some("cs_1".to_owned()), ..TeamBilling::new(team("team_a")) };
-    store.save_billing(&asked).await.unwrap();
+    save(store, &asked).await;
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(asked));
 }
 
 pub async fn never_reads_or_replaces_another_teams_billing(store: &impl BillingStore) {
-    store.save_billing(&on_a_plan("team_a", 3)).await.unwrap();
-    store.save_billing(&on_a_plan("team_b", 1)).await.unwrap();
+    save(store, &on_a_plan("team_a", 3)).await;
+    save(store, &on_a_plan("team_b", 1)).await;
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(on_a_plan("team_a", 3)));
     assert_eq!(store.billing(&team("team_b")).await.unwrap(), Some(on_a_plan("team_b", 1)));
 }
 
 pub async fn lists_every_team_with_a_subscription(store: &impl BillingStore) {
-    store.save_billing(&on_a_plan("team_a", 3)).await.unwrap();
-    store.save_billing(&TeamBilling::new(team("team_b"))).await.unwrap();
-    store.save_billing(&on_a_plan("team_c", 1)).await.unwrap();
+    save(store, &on_a_plan("team_a", 3)).await;
+    save(store, &TeamBilling::new(team("team_b"))).await;
+    save(store, &on_a_plan("team_c", 1)).await;
     let mut listed: Vec<String> =
         store.billings().await.unwrap().into_iter().map(|b| b.team.as_str().to_owned()).collect();
     listed.sort();
@@ -93,10 +104,17 @@ pub async fn lists_every_team_with_a_subscription(store: &impl BillingStore) {
 }
 
 pub async fn finds_a_team_by_its_stripe_customer(store: &impl BillingStore) {
-    store.save_billing(&on_a_plan("team_a", 2)).await.unwrap();
-    store.save_billing(&on_a_plan("team_b", 1)).await.unwrap();
+    save(store, &on_a_plan("team_a", 2)).await;
+    save(store, &on_a_plan("team_b", 1)).await;
     assert_eq!(store.billing_for_customer("cus_team_a").await.unwrap().map(|b| b.team), Some(team("team_a")));
     assert_eq!(store.billing_for_customer("cus_nobody").await.unwrap(), None);
+}
+
+pub async fn saves_nothing_under_another_teams_lock(store: &impl BillingStore) {
+    let theirs = store.lock_billing(&team("team_b")).await.unwrap();
+    assert!(store.save_billing(&theirs, &on_a_plan("team_a", 3)).await.is_err());
+    store.unlock_billing(theirs).await;
+    assert_eq!(store.billing(&team("team_a")).await.unwrap(), None);
 }
 
 pub async fn gives_a_teams_lock_back_for_its_next_holder(store: &impl BillingStore) {
@@ -106,6 +124,48 @@ pub async fn gives_a_teams_lock_back_for_its_next_holder(store: &impl BillingSto
     let again = store.lock_billing(&team("team_a")).await.unwrap();
     store.unlock_billing(again).await;
     store.unlock_billing(theirs).await;
+}
+
+/// A team's agents may report as many deploys as they like at once, and none of them may keep the rest of the control
+/// plane waiting: past the most that wait their turn, each is told so at once.
+pub async fn lets_so_many_wait_for_a_teams_lock_and_tells_the_next_it_is_busy(store: &impl BillingStore) {
+    let first = store.lock_billing(&team("team_a")).await.unwrap();
+    let turn = || async {
+        let lock = store.lock_billing(&team("team_a")).await?;
+        store.unlock_billing(lock).await;
+        Ok(())
+    };
+    let mut waiting: Vec<_> = (0..MOST_WAIT_FOR_BILLING).map(|_| Box::pin(turn())).collect();
+    let mut late = pin!(turn());
+    let told = poll_fn(|cx| {
+        for waits in &mut waiting {
+            assert!(waits.as_mut().poll(cx).is_pending(), "it waits while the lock is held");
+        }
+        Poll::Ready(late.as_mut().poll(cx))
+    });
+    assert_eq!(told.await, Poll::Ready(Err(BillingStoreError::Busy)), "one more than may wait");
+    let theirs = store.lock_billing(&team("team_b")).await.unwrap();
+    store.unlock_billing(theirs).await;
+    // One that gives up leaves its place to the next.
+    drop(waiting.pop());
+    waiting.push(Box::pin(turn()));
+    let next = waiting.len() - 1;
+    let waits = poll_fn(|cx| Poll::Ready(waiting[next].as_mut().poll(cx))).await;
+    assert!(waits.is_pending(), "{waits:?}");
+    store.unlock_billing(first).await;
+    let mut left = waiting.len();
+    let mut done = vec![false; left];
+    poll_fn(|cx| {
+        for (waits, done) in waiting.iter_mut().zip(&mut done).filter(|(_, done)| !**done) {
+            if let Poll::Ready(turn) = waits.as_mut().poll(cx) {
+                turn.unwrap();
+                (*done, left) = (true, left - 1);
+            }
+        }
+        if left == 0 { Poll::Ready(()) } else { Poll::Pending }
+    })
+    .await;
+    turn().await.unwrap();
 }
 
 #[macro_export]
@@ -118,7 +178,9 @@ macro_rules! billing_store_contract {
                 keeps_a_teams_billing_as_it_was_given, keeps_the_discounts_a_subscription_has, saving_again_replaces_what_it_kept,
                 keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
                 lists_every_team_with_a_subscription, finds_a_team_by_its_stripe_customer,
-                gives_a_teams_lock_back_for_its_next_holder);
+                saves_nothing_under_another_teams_lock,
+                gives_a_teams_lock_back_for_its_next_holder,
+                lets_so_many_wait_for_a_teams_lock_and_tells_the_next_it_is_busy);
         }
     };
     ($make:expr) => {
@@ -129,7 +191,9 @@ macro_rules! billing_store_contract {
                 keeps_a_teams_billing_as_it_was_given, keeps_the_discounts_a_subscription_has, saving_again_replaces_what_it_kept,
                 keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
                 lists_every_team_with_a_subscription, finds_a_team_by_its_stripe_customer,
-                gives_a_teams_lock_back_for_its_next_holder);
+                saves_nothing_under_another_teams_lock,
+                gives_a_teams_lock_back_for_its_next_holder,
+                lets_so_many_wait_for_a_teams_lock_and_tells_the_next_it_is_busy);
         }
     };
 }

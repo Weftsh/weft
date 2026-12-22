@@ -90,6 +90,7 @@ pub(crate) mod tools;
 mod uploads;
 mod uptime;
 
+pub(crate) use self::agent::deploy_over;
 pub(crate) use self::auth::BySession;
 pub(crate) use self::failure::Failure;
 #[cfg(test)]

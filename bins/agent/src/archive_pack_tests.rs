@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use weft_testkit::TempDir;
 
 use super::*;
-use crate::archive::{pack_folder, unpack_folder};
+use crate::archive::{pack_folder, unpack_upload};
 
 /// `work` done while `beside` runs over and over: what an app may do in its own folder as the agent reads it.
 fn while_an_app(beside: impl Fn() + Send, work: impl FnOnce()) {
@@ -64,7 +64,7 @@ fn packs_nothing_from_where_a_link_swapped_in_leads() {
     let (archive, unpacked) = (dir.path().join("app.tar.gz"), dir.path().join("unpacked"));
     never_reads_through_a_swapped_link(dir.path(), |folder| {
         pack_folder(folder, &archive).unwrap();
-        unpack_folder(&archive, &unpacked).unwrap();
+        unpack_upload(&archive, &unpacked).unwrap();
         unpacked.clone()
     });
 }
@@ -85,7 +85,7 @@ fn keeps_whole_what_comes_after_a_file_that_grows_and_shrinks_meanwhile() {
     while_an_app(write, || {
         for _ in 0..100 {
             pack_folder(&folder, &archive).unwrap();
-            unpack_folder(&archive, &unpacked).unwrap();
+            unpack_upload(&archive, &unpacked).unwrap();
             assert_eq!(std::fs::read_to_string(unpacked.join("deeper/after")).unwrap(), "whole");
         }
     });
@@ -101,7 +101,7 @@ fn leaves_out_a_socket_and_keeps_the_rest() {
     std::fs::write(folder.join("server.js"), "listen()").unwrap();
     let _socket = UnixListener::bind(folder.join("app.sock")).unwrap();
     pack_folder(&folder, &archive).unwrap();
-    unpack_folder(&archive, &unpacked).unwrap();
+    unpack_upload(&archive, &unpacked).unwrap();
     assert_eq!(std::fs::read_to_string(unpacked.join("server.js")).unwrap(), "listen()");
     assert!(std::fs::symlink_metadata(unpacked.join("app.sock")).is_err());
 }
@@ -122,7 +122,7 @@ fn a_file_with_holes_is_packed_as_what_it_stores_and_comes_back_the_same() {
     std::fs::write(folder.join("database-after"), "whole").unwrap();
     pack_folder(&folder, &archive).unwrap();
     assert!(std::fs::metadata(&archive).unwrap().len() < 16 << 10, "zeros were packed");
-    unpack_folder(&archive, &unpacked).unwrap();
+    unpack_upload(&archive, &unpacked).unwrap();
     let (was, is) = (file.metadata().unwrap(), std::fs::metadata(unpacked.join("database")).unwrap());
     assert_eq!(is.len(), was.len());
     assert!(is.blocks() <= was.blocks(), "{} blocks, of {}", is.blocks(), was.blocks());

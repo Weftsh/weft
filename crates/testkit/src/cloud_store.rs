@@ -1,9 +1,10 @@
 //! The `CloudStore` contract: `weft_testkit::cloud_store_contract!((store, guard))`.
 
 use weft_domain::{
-    CloudAccount, CloudKind, CloudServer, MachineId, MonthlyPrice, ScalingMode, ServerId, TeamId, Timestamp,
+    CloudAccount, CloudKind, CloudServer, MachineId, MonthlyPrice, NeedsPlan, ScalingMode, ServerCap,
+    ServerId, TeamId, Timestamp,
 };
-use weft_ports::{CloudStore, LimitSet};
+use weft_ports::{CloudStore, LimitSet, Reserved};
 
 fn ours() -> TeamId {
     TeamId::parse("team_a").unwrap()
@@ -47,6 +48,11 @@ fn id(text: &str) -> ServerId {
     ServerId::parse(text).unwrap()
 }
 
+/// Whether `server` found a place, for a team held to no number of servers.
+async fn reserved(store: &impl CloudStore, server: CloudServer) -> bool {
+    store.reserve(server, None).await.unwrap() == Reserved::Kept
+}
+
 pub async fn keeps_one_account_per_provider(store: &impl CloudStore) {
     store.connect(account(CloudKind::Vultr, "ams")).await.unwrap();
     store.connect(account(CloudKind::DigitalOcean, "nyc3")).await.unwrap();
@@ -72,15 +78,15 @@ pub async fn keeps_the_servers_it_created_until_forgotten(store: &impl CloudStor
 /// Two creates at once (a person and the autoscaler, or two control planes) each reserve before calling the
 /// provider: only as many as the limit allows are kept (`Autoscaler.tla`'s `NeverOverMax`).
 pub async fn reserves_a_server_only_while_under_the_accounts_limit(store: &impl CloudStore) {
-    assert!(!store.reserve(server("srv_z", CloudKind::Hetzner)).await.unwrap(), "no account, no room");
+    assert!(!reserved(store, server("srv_z", CloudKind::Hetzner)).await, "no account, no room");
     store.connect(allowing(CloudKind::Hetzner, 2)).await.unwrap();
     store.connect(allowing(CloudKind::Vultr, 2)).await.unwrap();
     let mut pending = server("srv_a", CloudKind::Hetzner);
     pending.machine = None;
-    assert!(store.reserve(pending.clone()).await.unwrap());
-    assert!(store.reserve(server("srv_b", CloudKind::Hetzner)).await.unwrap());
-    assert!(!store.reserve(server("srv_c", CloudKind::Hetzner)).await.unwrap(), "at the limit");
-    assert!(store.reserve(server("srv_d", CloudKind::Vultr)).await.unwrap(), "each account has its own");
+    assert!(reserved(store, pending.clone()).await);
+    assert!(reserved(store, server("srv_b", CloudKind::Hetzner)).await);
+    assert!(!reserved(store, server("srv_c", CloudKind::Hetzner)).await, "at the limit");
+    assert!(reserved(store, server("srv_d", CloudKind::Vultr)).await, "each account has its own");
     store.created(server("srv_a", CloudKind::Hetzner)).await.unwrap();
     let servers = store.servers(&ours()).await.unwrap();
     let machines: Vec<&str> = servers.iter().filter_map(|s| Some(s.machine.as_ref()?.as_str())).collect();
@@ -90,8 +96,8 @@ pub async fn reserves_a_server_only_while_under_the_accounts_limit(store: &impl 
 /// A limit is never set below the servers kept, by `set_limit` or by connecting again (`specs/tla/CloudLimit.tla`).
 pub async fn sets_a_limit_never_below_the_servers_kept(store: &impl CloudStore) {
     store.connect(allowing(CloudKind::Hetzner, 3)).await.unwrap();
-    assert!(store.reserve(server("srv_a", CloudKind::Hetzner)).await.unwrap());
-    assert!(store.reserve(server("srv_b", CloudKind::Hetzner)).await.unwrap());
+    assert!(reserved(store, server("srv_a", CloudKind::Hetzner)).await);
+    assert!(reserved(store, server("srv_b", CloudKind::Hetzner)).await);
     let euros = MonthlyPrice::from_decimal("5.00", "EUR");
     let lower = store.set_limit(&ours(), CloudKind::Hetzner, 1, euros.clone()).await.unwrap();
     assert_eq!(lower, LimitSet::BelowServers(2));
@@ -106,20 +112,38 @@ pub async fn sets_a_limit_never_below_the_servers_kept(store: &impl CloudStore) 
 /// own, has its limit set.
 pub async fn reserves_under_the_limit_as_it_stands(store: &impl CloudStore) {
     store.connect(allowing(CloudKind::Hetzner, 3)).await.unwrap();
-    assert!(store.reserve(server("srv_a", CloudKind::Hetzner)).await.unwrap());
-    assert!(store.reserve(server("srv_b", CloudKind::Hetzner)).await.unwrap());
+    assert!(reserved(store, server("srv_a", CloudKind::Hetzner)).await);
+    assert!(reserved(store, server("srv_b", CloudKind::Hetzner)).await);
     assert_eq!(store.set_limit(&ours(), CloudKind::Hetzner, 2, None).await.unwrap(), LimitSet::Set);
-    assert!(
-        !store.reserve(server("srv_c", CloudKind::Hetzner)).await.unwrap(),
-        "the new limit holds at once"
-    );
+    assert!(!reserved(store, server("srv_c", CloudKind::Hetzner)).await, "the new limit holds at once");
     assert_eq!(store.set_limit(&ours(), CloudKind::Hetzner, 4, None).await.unwrap(), LimitSet::Set);
     assert_eq!(store.accounts(&ours()).await.unwrap()[0].price, None, "a price the provider did not give");
-    assert!(store.reserve(server("srv_c", CloudKind::Hetzner)).await.unwrap());
+    assert!(reserved(store, server("srv_c", CloudKind::Hetzner)).await);
     let elsewhere = store.set_limit(&ours(), CloudKind::Vultr, 4, None).await.unwrap();
     assert_eq!(elsewhere, LimitSet::NoAccount);
     let theirs_too = store.set_limit(&theirs(), CloudKind::Hetzner, 4, None).await.unwrap();
     assert_eq!(theirs_too, LimitSet::NoAccount, "another team's limit is theirs to set");
+}
+
+/// A team held to a number of servers without a plan (decision 0087) keeps that many whatever its accounts allow, and
+/// is told why; another team's servers do not count, one forgotten frees its place, and a team on a plan is held to
+/// none.
+pub async fn reserves_no_server_past_what_its_team_may_hold(store: &impl CloudStore) {
+    let cap = Some(ServerCap { most: 2, why: NeedsPlan::ThirdServer });
+    store.connect(allowing(CloudKind::Hetzner, 9)).await.unwrap();
+    store.connect(allowing(CloudKind::Vultr, 9)).await.unwrap();
+    store.connect(CloudAccount { team: theirs(), ..allowing(CloudKind::Hetzner, 9) }).await.unwrap();
+    let their_server = CloudServer { team: theirs(), ..server("srv_t", CloudKind::Hetzner) };
+    assert_eq!(store.reserve(their_server, cap).await.unwrap(), Reserved::Kept);
+    assert_eq!(store.reserve(server("srv_a", CloudKind::Hetzner), cap).await.unwrap(), Reserved::Kept);
+    assert_eq!(store.reserve(server("srv_b", CloudKind::Vultr), cap).await.unwrap(), Reserved::Kept);
+    let third = || server("srv_c", CloudKind::Hetzner);
+    let refused = Reserved::NeedsPlan(NeedsPlan::ThirdServer);
+    assert_eq!(store.reserve(third(), cap).await.unwrap(), refused, "across the team's accounts");
+    assert_eq!(store.servers(&ours()).await.unwrap().len(), 2, "a refused one is not kept");
+    assert!(store.forget(&ours(), &id("srv_b")).await.unwrap());
+    assert_eq!(store.reserve(third(), cap).await.unwrap(), Reserved::Kept, "a place was freed");
+    assert!(reserved(store, server("srv_d", CloudKind::Hetzner)).await, "a team on a plan has no cap");
 }
 
 pub async fn changes_an_accounts_scaling_mode(store: &impl CloudStore) {
@@ -151,9 +175,9 @@ pub async fn keeps_each_teams_accounts_apart(store: &impl CloudStore) {
 pub async fn keeps_each_teams_servers_apart(store: &impl CloudStore) {
     store.connect(allowing(CloudKind::Hetzner, 1)).await.unwrap();
     store.connect(CloudAccount { team: theirs(), ..allowing(CloudKind::Hetzner, 1) }).await.unwrap();
-    assert!(store.reserve(server("srv_a", CloudKind::Hetzner)).await.unwrap());
+    assert!(reserved(store, server("srv_a", CloudKind::Hetzner)).await);
     let their_server = CloudServer { team: theirs(), ..server("srv_b", CloudKind::Hetzner) };
-    assert!(store.reserve(their_server.clone()).await.unwrap(), "ours is not under their limit");
+    assert!(reserved(store, their_server.clone()).await, "ours is not under their limit");
     assert_eq!(store.servers(&theirs()).await.unwrap(), std::slice::from_ref(&their_server));
     let machine = MachineId::parse("m-theirs").ok();
     let taken = CloudServer { team: theirs(), machine, ..server("srv_a", CloudKind::Hetzner) };
@@ -214,6 +238,7 @@ macro_rules! cloud_store_contract {
                 reserves_a_server_only_while_under_the_accounts_limit,
                 sets_a_limit_never_below_the_servers_kept,
                 reserves_under_the_limit_as_it_stands,
+                reserves_no_server_past_what_its_team_may_hold,
                 changes_an_accounts_scaling_mode,
                 keeps_the_size_picked_for_an_account,
                 keeps_each_teams_accounts_apart,
@@ -230,6 +255,7 @@ macro_rules! cloud_store_contract {
                 reserves_a_server_only_while_under_the_accounts_limit,
                 sets_a_limit_never_below_the_servers_kept,
                 reserves_under_the_limit_as_it_stands,
+                reserves_no_server_past_what_its_team_may_hold,
                 changes_an_accounts_scaling_mode,
                 keeps_the_size_picked_for_an_account,
                 keeps_each_teams_accounts_apart,

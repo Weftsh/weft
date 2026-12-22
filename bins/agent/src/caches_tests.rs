@@ -8,7 +8,7 @@ use weft_ports::{ObjectStore, StoreOperation};
 use weft_testkit::{TempDir, block_on};
 
 use super::{Caches, Watched, places, ship};
-use crate::caches_files::{millis, read_exactly};
+use crate::caches_files::millis;
 use crate::caches_keep::{Kept, Known, LARGEST, MOST_BYTES, Manifest, Sent, keep, put_back};
 use crate::sealed::Taken;
 use crate::sealed::tests::Sealing;
@@ -351,7 +351,7 @@ fn files_put_back_at_once_share_the_folders_they_make() {
                 let (start, at, base) = (&start, format!("{round}/server/app/{file}"), data.path());
                 scope.spawn(move || {
                     start.wait();
-                    crate::caches_files::write_within(base, &at, b"x", 1).unwrap();
+                    weft_folders::Folder::open(base).unwrap().write(&at, b"x", Some(1)).unwrap();
                 });
             }
         });

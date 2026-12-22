@@ -15,15 +15,12 @@ use weft_domain::{CommitNote, DeploySpec};
 use weft_folders::Folder;
 
 use crate::archive_open::Archive;
-
 use crate::sealed::Checked;
 
 const MANIFEST: &str = "weft.json";
 /// The most a manifest may be: a build output's spec holds every route and function of it.
 const LARGEST_MANIFEST: u64 = 32 << 20;
 const BUILD: &str = "build";
-/// The most a manifest may be: a build output's spec holds every route and function of it.
-const LARGEST_MANIFEST: u64 = 32 << 20;
 
 /// What a build was made from: its commit, none for a folder, and what that commit says of itself (decision 0141),
 /// which its running app is told wherever it runs.
@@ -192,7 +189,7 @@ pub(crate) fn clear_unfinished(data_dir: &Path) {
             if left.file_name().to_string_lossy().starts_with('.') {
                 let folder = left.file_type().is_ok_and(|kind| kind.is_dir());
                 let path = left.path();
-                drop(if folder { crate::tree::remove(&path) } else { std::fs::remove_file(&path) });
+                drop(if folder { weft_folders::remove(&path) } else { std::fs::remove_file(&path) });
             }
         }
     }

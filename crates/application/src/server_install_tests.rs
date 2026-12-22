@@ -23,7 +23,7 @@ fn world(facts: &'static str, script: (u32, &'static str)) -> World {
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(5));
     let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
     let connection =
-        block_on(connect.connect(&TeamId::first(), "203.0.113.10", Some("deploy"), None)).unwrap();
+        block_on(connect.connect(&TeamId::first(), None, "203.0.113.10", Some("deploy"), None)).unwrap();
     let servers = FakeServers::default();
     servers.add("203.0.113.10", move |command, _stdin| {
         if command == FACTS_COMMAND {

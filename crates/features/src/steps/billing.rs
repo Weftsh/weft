@@ -7,8 +7,9 @@ use std::time::Duration;
 use cucumber::{given, then, when};
 use weft_adapter_crypto::HmacSha256;
 use weft_adapter_fakes::FakeStripe;
+use weft_application::Rereads;
 use weft_domain::TeamId;
-use weft_ports::{Clock, MessageAuth};
+use weft_ports::{CheckoutState, Clock, MessageAuth};
 
 use super::projects::{start_control_plane, weft};
 use crate::world::{TOKEN, Weft};
@@ -98,6 +99,21 @@ fn it_prints_the_same_link(world: &mut Weft) {
     assert_eq!(before.stdout, now.stdout);
 }
 
+#[then(regex = r#"^that checkout takes the promotion code "(.+)"$"#)]
+fn that_checkout_takes_the_code(world: &mut Weft, code: String) {
+    let session = stripe(world).sessions_for(&TeamId::first()).pop().expect("no checkout was made").id;
+    let asked = stripe(world).asked_for(&session).expect("Stripe was asked for no such checkout");
+    assert_eq!(asked.promo_code.as_deref(), Some(code.as_str()));
+}
+
+#[then("the link given before it can no longer be paid at")]
+fn the_link_before_is_over(world: &mut Weft) {
+    let sessions = stripe(world).sessions_for(&TeamId::first());
+    let [before, now] = sessions.as_slice() else { panic!("not one link before it: {sessions:?}") };
+    assert_eq!((before.state, now.state), (CheckoutState::Expired, CheckoutState::Open));
+    assert_eq!(before.url, None);
+}
+
 #[then("Stripe holds one checkout session for the team")]
 fn one_checkout_session(world: &mut Weft) {
     assert_eq!(stripe(world).sessions_for(&TeamId::first()).len(), 1);
@@ -142,7 +158,7 @@ async fn half_a_minute_passes(world: &mut Weft) {
     world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(30));
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let plan = state.plan().expect("the control plane does not bill");
-    for (team, set) in plan.pass().await.unwrap() {
+    for (team, set) in plan.pass(&mut Rereads::default()).await.unwrap() {
         assert!(set.is_ok(), "{team}: {set:?}");
     }
 }

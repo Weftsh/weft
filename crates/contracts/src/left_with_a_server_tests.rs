@@ -47,6 +47,7 @@ fn every_secret_a_server_is_handed_says_what_ends_it_once_the_server_leaves() {
         token: Some(Box::new(weft_domain::RepoToken::new("ghs_1", weft_domain::Timestamp::from_millis(1)))),
         toolchain: None,
         ahead: true,
+        built_ahead: true,
         again: true,
         upload: Some(Box::new(crate::uploads::FolderArchive {
             url: String::new(),

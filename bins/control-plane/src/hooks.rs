@@ -250,6 +250,9 @@ pub(crate) async fn deploys_ended<S: Stores>(state: &AppState<S>, ended: Ended) 
     let mut every_team_told = true;
     for revision in &ended.0 {
         every_team_told &= deploy_ended(state, revision).await;
+        if let Ok(Some(project)) = state.projects.by_id(&revision.project).await {
+            crate::http::deploy_over(state, &project.team, revision).await;
+        }
     }
     if !every_team_told {
         return;
