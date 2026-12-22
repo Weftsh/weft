@@ -3,7 +3,7 @@ use crate::Timestamp;
 use crate::ids::{ServerId, ServiceId, TeamId};
 
 #[test]
-fn catalog_ships_neon_coming_soon_with_runtime_ready_for_phase_two() {
+fn catalog_ships_neon_coming_soon_with_its_runtime_written_down() {
     let entries = catalog_entries();
     let neon = catalog_entry(&TemplateId::parse("neon").unwrap()).expect("neon");
     assert_eq!(neon.status, TemplateStatus::ComingSoon);
@@ -62,8 +62,40 @@ fn a_change_moves_where_a_service_stands() {
     service.apply(started.clone()).unwrap();
     assert_eq!((service.status, service.port), (ServiceStatus::Running, Some(5432)));
     assert_eq!(service.apply(started), Err(ServiceStatus::Running), "one that runs does not start");
+    // By name: the server's loopback, which this once was, is out of every app's reach.
     assert_eq!(
-        MarketplaceService::postgres_url("weft", "secret", "127.0.0.1", 5432, "neondb"),
-        "postgres://weft:secret@127.0.0.1:5432/neondb"
+        service.postgres_url("secret", 5432),
+        "postgres://weft:secret@shop-db.services.internal:5432/neondb"
     );
+    assert_eq!(crate::network::internal_target(&service.host()), None, "no project answers to it");
+}
+
+/// Decision 0214's conditions for a template to be `Available`, those that can be read off the catalog.
+#[test]
+fn an_available_template_lacks_nothing() {
+    for entry in catalog_entries().iter().filter(|entry| entry.status == TemplateStatus::Available) {
+        assert_eq!(entry.lacks(), [""; 0], "{} is not to be Available yet", entry.id);
+    }
+}
+
+#[test]
+fn changing_a_templates_status_alone_makes_nothing_provisionable() {
+    let ids = catalog_entries().iter().map(|entry| entry.id.clone());
+    for id in ids {
+        let flipped =
+            ServiceTemplate { status: TemplateStatus::Available, ..catalog_entry(&id).unwrap().clone() };
+        assert!(!flipped.can_be_provisioned(), "{id} by its status alone");
+    }
+    let mut neon = catalog_entry(&TemplateId::parse("neon").unwrap()).unwrap().clone();
+    neon.status = TemplateStatus::Available;
+    let mut runs = |image| {
+        neon.runtime.as_mut().unwrap().image = image;
+        neon.can_be_provisioned()
+    };
+    assert!(
+        !runs("postgres:16-alpine") && !runs("postgres@sha256:16") && !runs("postgres:16-alpine@sha256:")
+    );
+    assert!(runs(
+        "postgres:16-alpine@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ));
 }

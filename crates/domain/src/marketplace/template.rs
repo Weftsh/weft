@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use super::backup::BackupCapability;
+use super::backup::{BackupCapability, Sha256Hex};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("a template id is 1 to 40 lowercase letters, digits and hyphens, starting with a letter")]
@@ -93,4 +93,33 @@ pub struct ServiceTemplate {
     pub backup: BackupCapability,
     /// Highlights a recommended default for its category.
     pub recommended: bool,
+}
+
+impl ServiceTemplate {
+    /// Whether the team can have one now: `Available`, and nothing it still lacks.
+    pub fn can_be_provisioned(&self) -> bool {
+        self.status == super::TemplateStatus::Available && self.lacks().is_empty()
+    }
+
+    /// What it still lacks to be `Available`, of the conditions decision 0214 sets that can be read here. Changing the
+    /// status alone makes nothing provisionable, and a test over the catalog fails.
+    pub fn lacks(&self) -> Vec<&'static str> {
+        let mut lacks = Vec::new();
+        match &self.runtime {
+            None => lacks.push("an image to run"),
+            Some(runtime) if !runtime.is_pinned() => {
+                lacks.push("its image pinned by digest (`name@sha256:...`)")
+            }
+            Some(_) => {}
+        }
+        lacks
+    }
+}
+
+impl RuntimeSpec {
+    /// Whether the image is named by what it is: a tag is whatever its publisher, or whoever has the publisher's account,
+    /// points it at next.
+    fn is_pinned(&self) -> bool {
+        self.image.split_once("@sha256:").is_some_and(|(_, digest)| Sha256Hex::parse(digest).is_some())
+    }
 }

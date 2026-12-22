@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use weft_domain::marketplace::{
     MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus,
-    ServiceTemplate, TemplateId, TemplateStatus, catalog_entries, catalog_entry,
+    ServiceTemplate, TemplateId, catalog_entries, catalog_entry,
 };
 use weft_domain::{BucketPlace, CronSchedule, ProjectSlug, ServerId, ServiceId, TeamId, check_bucket_keys};
 use weft_ports::{
@@ -86,7 +86,7 @@ where
         let template_id = TemplateId::parse(template)?;
         let entry = catalog_entry(&template_id)
             .ok_or_else(|| MarketplaceError::UnknownTemplate(template.to_owned()))?;
-        if entry.status != TemplateStatus::Available {
+        if !entry.can_be_provisioned() {
             return Err(MarketplaceError::ComingSoon(template.to_owned()));
         }
         let service = self.begun(team, entry, MarketplaceName::parse(name)?, server)?;

@@ -6,6 +6,7 @@ use std::fmt;
 use crate::Timestamp;
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId, ServiceId, TeamId};
+use crate::network::INTERNAL_SUFFIX;
 
 use super::name::MarketplaceName;
 use super::status::{ServiceEvent, ServiceStatus};
@@ -100,8 +101,15 @@ impl MarketplaceService {
         Ok(())
     }
 
-    /// Connection string for Self-Hosted Neon / Postgres-shaped templates.
-    pub fn postgres_url(user: &str, password: &str, host: &str, port: u16, database: &str) -> String {
-        format!("postgres://{user}:{password}@{host}:{port}/{database}")
+    /// The name a linked app finds the service by, whichever server it runs on. Never an address: a server's loopback is out
+    /// of an app's reach, and one written into a variable would be wrong once the service moves. Two labels before
+    /// `.internal`, so it is no project's (decision 0167). What answers to it is what the runtime owes (decision 0214).
+    pub fn host(&self) -> String {
+        format!("{}.services{INTERNAL_SUFFIX}", self.name)
+    }
+
+    /// Connection string for Self-Hosted Neon / Postgres-shaped templates, to the `port` its container listens on.
+    pub fn postgres_url(&self, password: &str, port: u16) -> String {
+        format!("postgres://weft:{password}@{}:{port}/neondb", self.host())
     }
 }

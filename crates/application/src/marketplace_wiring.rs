@@ -39,7 +39,8 @@ where
 {
     /// Links the service to the project in `environment`: production alone where none is named, as a preview, which
     /// any branch gets, reads and writes the very same database once it is given this. Refused where the project already
-    /// has one of the variables from anywhere else.
+    /// has one of the variables from anywhere else, and where nothing answers for the service: production would be deployed
+    /// again to find no database.
     pub async fn link(
         &self,
         team: &TeamId,
@@ -51,6 +52,9 @@ where
         let project = self.project(team, project).await?;
         let targets = environments(environment, [EnvTarget::Production])?;
         let mut service = self.require(team, name).await?;
+        if !service.status.is_usable() {
+            return Err(MarketplaceError::NotNow { name: name.to_owned(), status: service.status });
+        }
         let variables = self.exported(&service, &project.id, &targets)?;
         if dry_run {
             let changed = self.would_write(team, &project, &service.id, &variables).await?;
@@ -220,12 +224,13 @@ where
             .sealer
             .open(&service.sealed_password, &password_context(&service.id))
             .map_err(|_| MarketplaceError::Sealed)?;
-        let port = service.port.unwrap_or(5432);
+        // The container's own: the service is reached by name, not at a port of whichever server it is on.
+        let port = entry.runtime.as_ref().map_or(5432, |runtime| runtime.port);
         let env = EnvVars { store: self.env, sealer: self.sealer, clock: self.clock };
         let mut variables = Vec::new();
         for export in entry.exports.iter().filter(|export| export.name == "DATABASE_URL") {
             let name = EnvName::parse(export.name).map_err(crate::EnvVarError::Invalid)?;
-            let url = MarketplaceService::postgres_url("weft", &password, "127.0.0.1", port, "neondb");
+            let url = service.postgres_url(&password, port);
             for target in targets {
                 let opened = Opened::of(*target, url.clone());
                 variables.push(env.sealed(project, &name, &opened, false, Some(&service.id)));

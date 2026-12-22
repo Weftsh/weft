@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use weft_domain::EnvTarget::{Preview, Production};
 use weft_domain::{EnvTarget, Project};
-use weft_ports::{EnvStore, OpenError, Sealer, StoredEnv};
+use weft_ports::{EnvStore, MarketplaceStore, OpenError, Sealer, StoredEnv};
 use weft_testkit::block_on;
 
 use super::{Marketplace, World, team};
@@ -61,6 +61,26 @@ fn a_link_without_an_environment_reaches_production_alone() {
     let linked = block_on(world.marketplace().link(&team(), "shop-db", "shop", Some("both"), false)).unwrap();
     assert_eq!(linked.changed, BTreeSet::from([Production, Preview]));
     assert_eq!(world.urls().len(), 2);
+}
+
+#[test]
+fn links_no_service_that_nothing_answers_for() {
+    let world = begin();
+    let m = world.marketplace();
+    let link = || block_on(m.link(&team(), "shop-db", "shop", None, false));
+    let stop = weft_domain::marketplace::ServiceChange::Stopped;
+    let name = weft_domain::marketplace::MarketplaceName::parse("shop-db").unwrap();
+    block_on(world.services.change(&team(), &name, stop)).unwrap().unwrap();
+    let refused = link().unwrap_err().to_string();
+    assert_eq!(refused, "shop-db is stopped");
+    assert_eq!(world.urls(), []);
+
+    let server = weft_domain::ServerId::parse("srv_1").unwrap();
+    block_on(m.mark_running(&team(), "shop-db", server, 15_432)).unwrap();
+    link().unwrap();
+    // By a name that holds wherever it runs, at the port its container listens on.
+    let (_, url) = world.urls().pop().unwrap();
+    assert!(url.ends_with("@shop-db.services.internal:5432/neondb"), "{url}");
 }
 
 #[test]

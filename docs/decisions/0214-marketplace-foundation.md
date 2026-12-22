@@ -88,3 +88,32 @@ records grew without end, and that deleting a service deleted the only way to it
   the system has none to give.
 - **A team's limit is counted under one lock**, its key hashed by Postgres: a hash of the program's own may differ between
   two releases of the control plane side by side.
+
+## Changed 21 December 2026: what a template needs before it is Available
+
+A link wrote a URL at `127.0.0.1`, the server's own loopback, which no app reaches (decision 0077), on whichever server the
+service was then; it was written for a service that was not running; and Neon's image is a tag, which is whatever its
+publisher points it at next. None of it can be met while nothing can be provisioned. It must not be found by the first
+team that can.
+
+Held by the code and its tests:
+
+- **Its image is pinned by digest** (`name@sha256:...`). `ServiceTemplate::can_be_provisioned` asks for that as well as the
+  status, so changing the status alone provisions nothing, and a test over the catalog fails.
+- **An app reaches it by name**, `<service>.services.internal`, at its container's own port. The name is made from the
+  service, never handed in, so no address can be written where it goes; the service can move with no variable changed.
+- **Nothing is linked to a service that nothing answers for**: one not started yet, stopped, or left half restored.
+- **The operations' summaries say that nothing can be provisioned** for as long as nothing can.
+
+Owed by the change that runs services, and to be reviewed with it, before any status changes:
+
+- `<service>.services.internal` answers from the apps linked to the service, on any of the team's servers, over the channel
+  between routers, and from nothing else: not another project, not a build, not the server's public address.
+- The service has memory, CPU, process and disk limits of its own. The disk floor (which stops the app that fills a
+  server's disk) says so when it is a service it would stop, and what then happens to its data.
+- A server stops a backup or a restore by the end it was given (`ServiceOps`, `Outlives`), and answers with its id.
+- A restore checks the dump against the SHA-256 its record holds before any of it runs, as whoever may write to the bucket
+  may have changed it, and runs it as the database's owner, not as its superuser.
+- Draining, moving and losing the server a service is on: what becomes of it and its data, said to the team before.
+- docs/threat-model.md has a row for services: who reaches one, what a linked app that is taken over reaches through it,
+  and what whoever may write to the backup bucket can do.
