@@ -30,7 +30,9 @@ export async function built(project, { id, status = "ready", timeout = 140_000, 
     },
     { timeout },
   );
-  if (/toomanyrequests/.test(found.error ?? "")) notHere("Docker Hub takes no more pulls from this address for now, so the image cannot be built");
+  // A pull tried again and again ends as a build past its time, and why is in its output alone.
+  const why = async () => `${found.error} ${(await quietly(() => api("GET", `/v1/projects/${project}/deployments/${found.id}/logs`, options))).text}`;
+  if (found.status === "failed" && status !== "failed" && /toomanyrequests/.test(await why())) notHere("Docker Hub takes no more pulls from this address for now, so the image cannot be built");
   if (status && found.status !== status) throw new Failed(`${project}'s deployment is ${found.status}, not ${status}: ${JSON.stringify(found).slice(0, 700)}`);
   return found;
 }
