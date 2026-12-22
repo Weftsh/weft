@@ -2,7 +2,8 @@
 //!
 //! An agent claims a job for a lease and renews it while it works. A lease that runs out puts the job back
 //! for another agent, until it has been tried `max_attempts` times. Only the agent holding the current lease
-//! can renew or finish a job, so an agent that went quiet and came back cannot report over its successor.
+//! can renew or finish a job, so an agent that went quiet and came back cannot report over its successor, and once the
+//! job has finished only the agent that finished it is told so, to retry a report whose answer it never got.
 //! `specs/tla/JobLease.tla` models agents claiming, renewing, finishing and going quiet at once.
 
 use std::time::Duration;
@@ -193,6 +194,9 @@ pub struct Lease {
     /// Renewals in the current attempt; capped, so a hung job cannot hold its lease for ever.
     pub renewals: u32,
     pub max_renewals: u32,
+    /// The server whose lease the job ended under, once it has: the only one whose report of it may be a retry. None
+    /// until then, and for a job that ended before this was kept.
+    pub ended_by: Option<ServerId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -209,7 +213,7 @@ pub enum LeaseError {
 
 impl Lease {
     pub const fn new(max_attempts: u32, max_renewals: u32) -> Self {
-        Self { state: JobState::Queued, attempts: 0, max_attempts, renewals: 0, max_renewals }
+        Self { state: JobState::Queued, attempts: 0, max_attempts, renewals: 0, max_renewals, ended_by: None }
     }
 
     /// Whether `claim` would succeed at `now`: queued, or leased to someone whose lease has run out.
@@ -249,6 +253,7 @@ impl Lease {
         outcome: Result<(), String>,
     ) -> Result<(), LeaseError> {
         self.check_holder(server, now)?;
+        self.ended_by = Some(server.clone());
         self.state = match outcome {
             Ok(()) => JobState::Succeeded,
             Err(reason) => JobState::Failed { reason: without_nul(reason) },
@@ -275,17 +280,22 @@ impl Lease {
 
     /// Fails a job whose last allowed attempt ran out of lease. Returns whether it did.
     pub fn expire(&mut self, now: Timestamp) -> bool {
-        let out_of_attempts = self.ran_out(now);
-        if out_of_attempts {
-            self.state = JobState::Failed { reason: STOPPED_RESPONDING.to_owned() };
+        if !self.ran_out(now) {
+            return false;
         }
-        out_of_attempts
+        let failed = JobState::Failed { reason: STOPPED_RESPONDING.to_owned() };
+        if let JobState::Leased { server, .. } = std::mem::replace(&mut self.state, failed) {
+            self.ended_by = Some(server);
+        }
+        true
     }
 
     fn check_holder(&self, server: &ServerId, now: Timestamp) -> Result<(), LeaseError> {
         match &self.state {
             JobState::Leased { server: holder, until } if holder == server && now < *until => Ok(()),
-            JobState::Succeeded | JobState::Failed { .. } => Err(LeaseError::Finished),
+            JobState::Succeeded | JobState::Failed { .. } if self.ended_by.as_ref() == Some(server) => {
+                Err(LeaseError::Finished)
+            }
             _ => Err(LeaseError::NotHolder),
         }
     }

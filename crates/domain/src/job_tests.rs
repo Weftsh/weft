@@ -67,6 +67,23 @@ fn never_reopens_a_finished_job() {
     assert_eq!(job.finish(&server("s1"), at(2), Err("late".into())), Err(LeaseError::Finished));
 }
 
+/// An agent cut off past its lease comes back after another finished the job: its report of the same outcome is no retry.
+#[test]
+fn tells_only_the_server_that_finished_a_job_that_it_is_finished() {
+    let mut job = Lease::new(3, 10);
+    job.claim(&server("s1"), at(0), LEASE).unwrap();
+    job.claim(&server("s2"), at(31), LEASE).unwrap();
+    job.finish(&server("s2"), at(40), Ok(())).unwrap();
+    assert_eq!(job.finish(&server("s1"), at(41), Ok(())), Err(LeaseError::NotHolder));
+    assert_eq!(job.finish(&server("s2"), at(41), Ok(())), Err(LeaseError::Finished), "a retry");
+    job.ended_by = None;
+    assert_eq!(
+        job.finish(&server("s2"), at(42), Ok(())),
+        Err(LeaseError::NotHolder),
+        "finished before it was kept"
+    );
+}
+
 #[test]
 fn stops_renewing_a_job_that_runs_too_long() {
     let mut job = Lease::new(3, 2);

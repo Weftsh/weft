@@ -120,6 +120,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - One of a team's servers can no longer take the place of another by saying it is at the same address: the server that has
   said the address longest is believed while it calls in, and its connections are told by its own key. A new server given
   a removed server's address takes its place once the old one has been quiet for a minute (decision 0167).
+- A server cut off while it built, whose deploy another server then finished, no longer replaces that build with its own
+  when it comes back: only the server a build ended under may report its end again.
 
 ## 0.1.9 (2026-12-21)
 
