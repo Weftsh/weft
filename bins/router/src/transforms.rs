@@ -25,14 +25,14 @@ fn owned(name: &str) -> bool {
     names::whose(name) == Some(Whose::Weft)
 }
 
-/// Applies the request's transforms among `transforms`, in order.
-pub(crate) fn request(headers: &mut HeaderMap, transforms: &[Transform]) {
-    apply(headers, transforms, TransformScope::RequestHeaders, owned);
+/// Applies the request's transforms among `transforms`, in order; the names of those they set.
+pub(crate) fn request(headers: &mut HeaderMap, transforms: &[Transform]) -> Vec<HeaderName> {
+    apply(headers, transforms, TransformScope::RequestHeaders, owned)
 }
 
 /// Applies the response's transforms among `transforms`, in order.
 pub(crate) fn response(headers: &mut HeaderMap, transforms: &[Transform]) {
-    apply(headers, transforms, TransformScope::ResponseHeaders, |_| false);
+    let _set = apply(headers, transforms, TransformScope::ResponseHeaders, |_| false);
 }
 
 fn apply(
@@ -40,7 +40,8 @@ fn apply(
     transforms: &[Transform],
     scope: TransformScope,
     owned: impl Fn(&str) -> bool,
-) {
+) -> Vec<HeaderName> {
+    let mut set = Vec::new();
     for transform in transforms.iter().filter(|t| t.scope == scope) {
         let Some(key) = &transform.key else { continue };
         let present: Vec<String> = headers.keys().map(|name| name.as_str().to_owned()).collect();
@@ -58,9 +59,11 @@ fn apply(
                 {
                     headers.append(name.clone(), value);
                 }
+                set.push(name);
             }
         }
     }
+    set
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@
 //! and not kept, so query strings that each make a new key cannot fill the server's disk. And the turns that let one
 //! render of a key run at a time, and the marks a group's render leaves on the rest of its group.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -20,6 +20,9 @@ use weft_ports::Tokens;
 
 use crate::rounds::Revisions;
 
+#[path = "page_cache_hosts.rs"]
+mod hosts;
+
 /// The most answers one revision keeps.
 pub(crate) const MOST_ANSWERS: usize = 10_000;
 
@@ -29,8 +32,8 @@ pub(crate) const MOST_BYTES: u64 = 512 * 1024 * 1024;
 /// The largest body an answer is kept with.
 pub(crate) const LARGEST: usize = 8 * 1024 * 1024;
 
-/// What an answer is kept by, and all that its render is given of the visitor's request but the headers: so what one
-/// visitor asked for, or how they wrote it, never decides what a visitor who asks for something else is sent.
+/// What an answer is kept by, and all that its render is given of the visitor's request: so what one visitor asked for,
+/// or how they wrote it, never decides what a visitor who asks for something else is sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Key {
     /// The function.
@@ -39,19 +42,29 @@ pub(crate) struct Key {
     pub(crate) query: String,
     /// The path asked for, in its one spelling: a route may lead many to one function.
     pub(crate) path: CanonicalPath,
+    /// The host asked for.
+    pub(crate) host: String,
+    /// Every header the render is given, written out (`Admitted::kept_head`): on disk by its digest alone.
+    pub(crate) given: String,
 }
+
+/// How many digits of the host's digest the last part of a file's name begins with, before those of the headers'.
+const HOST_DIGITS: usize = 16;
 
 impl fmt::Display for Key {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}?{}", self.path.as_str(), self.name, self.query)
+        write!(f, "{} {}?{}", self.path.as_str(), self.name, self.query)?;
+        if self.given.is_empty() { Ok(()) } else { write!(f, " {} {}", self.host, digest(&self.given)) }
     }
 }
 
 impl Key {
-    /// The file its answer is kept in, in `dir`: the digest of the function and query, which a mark finds it by, and
-    /// that of the path.
+    /// The file its answer is kept in, in `dir`: the digest of the function and query, which a mark finds it by, that of
+    /// the path, and those of the host and the headers, short of whole to leave the name one a file may have.
     pub(crate) fn file(&self, dir: &Path) -> PathBuf {
-        dir.join(format!("{}-{}", page(&self.name, &self.query), digest(self.path.as_str())))
+        let (page, path) = (page(&self.name, &self.query), digest(self.path.as_str()));
+        let (host, given) = (digest(&self.host), digest(&self.given));
+        dir.join(format!("{page}-{path}-{host:.HOST_DIGITS$}{given:.HOST_DIGITS$}"))
     }
 }
 
@@ -81,8 +94,9 @@ pub(crate) struct Answer {
 /// What one revision's cache holds, and whether the router's log has said it is full.
 #[derive(Debug, Default, Clone)]
 struct Tally {
-    /// The names of its answers' files.
-    answers: BTreeSet<String>,
+    /// The names of its answers' files, and the bytes of each.
+    answers: BTreeMap<String, u64>,
+    /// The bytes of them all.
     bytes: u64,
     said: bool,
 }
@@ -91,14 +105,17 @@ struct Tally {
 #[derive(Debug, Default)]
 pub(crate) struct PageCache {
     /// A lock per answer's file, while anyone holds or waits for its turn.
-    turns: Mutex<HashMap<PathBuf, Arc<KeyLock<()>>>>,
+    turns: Turns,
     /// The answers a group's render marked stale, until they are kept again.
     marked: Mutex<HashSet<PathBuf>>,
+    /// The pages on their way that their app has asked for again since, at another host: what they answer is not kept.
+    outdated: Arc<Mutex<HashSet<PathBuf>>>,
     /// Each revision's folder, once counted.
     tallies: Tallies,
 }
 
 type Tallies = Arc<Mutex<HashMap<PathBuf, Tally>>>;
+type Turns = Arc<Mutex<HashMap<PathBuf, Arc<KeyLock<()>>>>>;
 
 /// The room taken for a file about to be written, given back when dropped unless the file was: held by the write
 /// itself, which ends on its own thread whether or not the visitor it was rendered for has left meanwhile.
@@ -106,19 +123,30 @@ type Tallies = Arc<Mutex<HashMap<PathBuf, Tally>>>;
 struct Room {
     tallies: Tallies,
     dir: PathBuf,
-    /// The file's name, where it was not counted before.
-    added: Option<String>,
-    /// The bytes of the file it goes in place of (none: a new answer), and its own.
+    /// The file's name.
+    name: String,
+    /// The bytes of the file it goes in place of; none: a new answer.
     old: Option<u64>,
-    new: u64,
+    /// The turn it was rendered in, which lasts until it is written.
+    turn: Turn,
     written: bool,
 }
 
 impl Room {
-    /// Writes `bytes` to `path`, which has the room from then on; whether they were written.
-    fn fill(mut self, path: &Path, bytes: &[u8]) -> bool {
-        self.written = crate::whole::write(path, bytes).is_ok();
-        self.written
+    /// Writes `bytes` to the file, which has the room from then on; whether it is kept. It is not where its app has
+    /// asked for the page again since, which is looked at once it is written: whoever asks later removes it itself.
+    fn fill(mut self, bytes: &[u8]) -> bool {
+        let Held { file, outdated, .. } = &*self.turn.0;
+        self.written = crate::whole::write(file, bytes).is_ok();
+        if !self.written {
+            eprintln!("cannot keep a prerendered answer in {}", file.display());
+            return false;
+        }
+        let outdated = outdated.lock().unwrap_or_else(PoisonError::into_inner).contains(file);
+        if outdated {
+            hosts::forget(&self.tallies, file);
+        }
+        !outdated
     }
 }
 
@@ -130,53 +158,70 @@ impl Drop for Room {
         let mut tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
         // None once its revision was let go of (`keep_only`): it is counted afresh if it is ever asked for again.
         let Some(tally) = tallies.get_mut(&self.dir) else { return };
-        if let Some(name) = &self.added {
-            tally.answers.remove(name);
+        // Nor once the answer it goes in place of was let go of, and its room with it.
+        let Some(taken) = tally.answers.remove(&self.name) else { return };
+        tally.bytes = tally.bytes.saturating_sub(taken).saturating_add(self.old.unwrap_or(0));
+        if let Some(old) = self.old {
+            tally.answers.insert(self.name.clone(), old);
         }
-        tally.bytes = tally.bytes.saturating_sub(self.new).saturating_add(self.old.unwrap_or(0));
     }
 }
 
-/// The one render of a key that may run now; the next waits until it is dropped.
+/// The one render of a key that may run now; the next waits until it is dropped, and what it keeps is written.
+#[derive(Debug, Clone)]
+pub(crate) struct Turn(Arc<Held>);
+
 #[derive(Debug)]
-pub(crate) struct Turn<'a> {
-    cache: &'a PageCache,
+struct Held {
+    turns: Turns,
+    outdated: Arc<Mutex<HashSet<PathBuf>>>,
     file: PathBuf,
     lock: Arc<KeyLock<()>>,
-    held: Option<OwnedMutexGuard<()>>,
+    guard: Option<OwnedMutexGuard<()>>,
 }
 
-impl Drop for Turn<'_> {
+impl Drop for Held {
     fn drop(&mut self) {
-        drop(self.held.take());
-        let mut turns = self.cache.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(self.guard.take());
+        let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
         // Every clone of the lock is made under `turns`: the map's and this one alone mean nobody waits.
         if Arc::strong_count(&self.lock) == 2 {
             turns.remove(&self.file);
+            self.outdated.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.file);
         }
+    }
+}
+
+impl Held {
+    /// The turn, now that `guard` is its own. What was asked for before it begins, it renders.
+    fn begun(mut self, guard: OwnedMutexGuard<()>) -> Turn {
+        self.guard = Some(guard);
+        self.outdated.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.file);
+        Turn(Arc::new(self))
     }
 }
 
 impl PageCache {
-    fn lock(&self, file: &Path) -> Arc<KeyLock<()>> {
+    /// A place in the wait for `file`'s turn, given up when dropped.
+    fn place(&self, file: &Path) -> Held {
         let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
-        Arc::clone(turns.entry(file.to_owned()).or_default())
+        let lock = Arc::clone(turns.entry(file.to_owned()).or_default());
+        let (turns, outdated) = (Arc::clone(&self.turns), Arc::clone(&self.outdated));
+        Held { turns, outdated, file: file.to_owned(), lock, guard: None }
     }
 
     /// The turn to render `file`'s answer, once no other render of it runs.
-    pub(crate) async fn wait_turn(&self, file: &Path) -> Turn<'_> {
-        let lock = self.lock(file);
-        let mut turn = Turn { cache: self, file: file.to_owned(), lock: Arc::clone(&lock), held: None };
-        turn.held = Some(lock.lock_owned().await);
-        turn
+    pub(crate) async fn wait_turn(&self, file: &Path) -> Turn {
+        let place = self.place(file);
+        let guard = Arc::clone(&place.lock).lock_owned().await;
+        place.begun(guard)
     }
 
     /// The turn to render `file`'s answer, if no other render of it runs.
-    pub(crate) fn try_turn(&self, file: &Path) -> Option<Turn<'_>> {
-        let lock = self.lock(file);
-        let mut turn = Turn { cache: self, file: file.to_owned(), lock: Arc::clone(&lock), held: None };
-        turn.held = Some(lock.try_lock_owned().ok()?);
-        Some(turn)
+    pub(crate) fn try_turn(&self, file: &Path) -> Option<Turn> {
+        let place = self.place(file);
+        let guard = Arc::clone(&place.lock).try_lock_owned().ok()?;
+        Some(place.begun(guard))
     }
 
     /// Lets go of the marks and tallies of the revisions not among `revisions`, and of each answer still marked: with
@@ -205,14 +250,18 @@ impl PageCache {
     /// Marks stale the answers `dir` keeps of the function `name` for `query`, at every path, but the one in `fresh`.
     pub(crate) async fn mark(&self, dir: &Path, (name, query): (&str, &str), fresh: &Path) {
         self.count(dir, true).await;
-        let page = page(name, query);
-        let found: Vec<PathBuf> = {
-            let tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
-            let kept = tallies.get(dir).into_iter().flat_map(|tally| tally.answers.range(page.clone()..));
-            kept.take_while(|name| name.starts_with(&page)).map(|name| dir.join(name)).collect()
-        };
-        let stale = found.into_iter().filter(|file| file != fresh);
+        let stale = self.kept_of(dir, &page(name, query)).into_iter().filter(|file| file != fresh);
         self.marked.lock().unwrap_or_else(PoisonError::into_inner).extend(stale);
+    }
+
+    /// The files `dir` keeps, as last counted, whose names begin with `page`.
+    fn kept_of(&self, dir: &Path, page: &str) -> Vec<PathBuf> {
+        let tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
+        let kept = tallies.get(dir).into_iter().flat_map(|tally| tally.answers.range(page.to_owned()..));
+        kept.map(|(name, _)| name)
+            .take_while(|name| name.starts_with(page))
+            .map(|name| dir.join(name))
+            .collect()
     }
 
     /// The answer kept in `file` for `key`, if it is one.
@@ -228,9 +277,9 @@ impl PageCache {
         Some(answer)
     }
 
-    /// Keeps `answer` in `file`, its turn held, unless its revision has kept all it may; whether it was kept.
-    pub(crate) async fn keep(&self, turn: &Turn<'_>, answer: &Answer) -> bool {
-        let file = &turn.file;
+    /// Keeps `answer` in the file whose `turn` this is, unless its revision has kept all it may; whether it was kept.
+    pub(crate) async fn keep(&self, turn: &Turn, answer: &Answer) -> bool {
+        let file = &turn.0.file;
         let (Some(dir), Some(name)) = (file.parent(), file.file_name().and_then(OsStr::to_str)) else {
             return false;
         };
@@ -240,21 +289,18 @@ impl PageCache {
         let Ok(mut bytes) = serde_json::to_vec(answer) else { return false };
         bytes.push(b'\n');
         bytes.extend_from_slice(&answer.body);
-        let old = tokio::fs::metadata(file).await.ok().map(|meta| meta.len());
-        self.count(dir, old.is_some()).await;
+        self.count(dir, tokio::fs::metadata(file).await.is_ok()).await;
         let new = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        let Some(room) = self.take(dir, name, old, new) else { return false };
-        let path = file.clone();
-        if !tokio::task::spawn_blocking(move || room.fill(&path, &bytes)).await.unwrap_or(false) {
-            eprintln!("cannot keep a prerendered answer in {}", file.display());
-            return false;
+        let Some(room) = self.take(turn, (dir, name), new) else { return false };
+        let kept = tokio::task::spawn_blocking(move || room.fill(&bytes)).await.unwrap_or(false);
+        if kept {
+            self.marked.lock().unwrap_or_else(PoisonError::into_inner).remove(file);
         }
-        self.marked.lock().unwrap_or_else(PoisonError::into_inner).remove(file);
-        true
+        kept
     }
 
     /// Counts what `dir` holds, the first time it is asked: answers the agent brought back from the bucket included. One
-    /// a release before Weft kept answers by their path left, which none of its names finds, makes room. Again once the
+    /// a release before Weft kept answers by their host left, which none of its names finds, makes room. Again once the
     /// folder is gone, which this makes: the agent removes those of revisions no longer routed when the disk runs short,
     /// and one routed again would keep nothing, counted as full of what is not there. An answer already in its place,
     /// `there`, says that it is not gone.
@@ -273,11 +319,11 @@ impl PageCache {
                 if name.starts_with('.') {
                     continue;
                 }
-                if !name.contains('-') {
+                if name.split('-').count() != 3 {
                     let _ = std::fs::remove_file(entry.path());
                 } else if let Ok(kept) = entry.metadata() {
                     tally.bytes = tally.bytes.saturating_add(kept.len());
-                    tally.answers.insert(name);
+                    tally.answers.insert(name, kept.len());
                 }
             }
             tally
@@ -291,11 +337,12 @@ impl PageCache {
         }
     }
 
-    /// Takes room for the file `name` of `new` bytes in place of its `old` (none: a new answer), if there is any.
-    fn take(&self, dir: &Path, name: &str, old: Option<u64>, new: u64) -> Option<Room> {
+    /// Takes room for `new` bytes in the file `name`, in place of what it holds, if there is any.
+    fn take(&self, turn: &Turn, (dir, name): (&Path, &str), new: u64) -> Option<Room> {
         let mut tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
         let tally = tallies.entry(dir.to_owned()).or_default();
-        let answers = tally.answers.len() + usize::from(!tally.answers.contains(name));
+        let old = tally.answers.get(name).copied();
+        let answers = tally.answers.len() + usize::from(old.is_none());
         let bytes = tally.bytes.saturating_sub(old.unwrap_or(0)).saturating_add(new);
         if answers > MOST_ANSWERS || bytes > MOST_BYTES {
             if !tally.said {
@@ -308,16 +355,10 @@ impl PageCache {
             }
             return None;
         }
-        let added = tally.answers.insert(name.to_owned()).then(|| name.to_owned());
+        tally.answers.insert(name.to_owned(), new);
         tally.bytes = bytes;
-        Some(Room {
-            tallies: Arc::clone(&self.tallies),
-            dir: dir.to_owned(),
-            added,
-            old,
-            new,
-            written: false,
-        })
+        let (tallies, name) = (Arc::clone(&self.tallies), name.to_owned());
+        Some(Room { tallies, dir: dir.to_owned(), name, old, turn: turn.clone(), written: false })
     }
 }
 

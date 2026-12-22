@@ -79,7 +79,14 @@ impl Server {
     }
 
     fn page(&self, revision: &str) -> PathBuf {
-        let key = Key { name: "index".into(), query: String::new(), path: CanonicalPath::of("/") };
+        let path = CanonicalPath::of("/");
+        let key = Key {
+            name: "index".into(),
+            query: String::new(),
+            path,
+            host: String::new(),
+            given: String::new(),
+        };
         key.file(&self.pages(revision))
     }
 }

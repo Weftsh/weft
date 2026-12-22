@@ -49,7 +49,10 @@ pub(crate) async fn answer(
         let said = "This page leads to another site that leads back here, over and over.";
         return text(StatusCode::LOOP_DETECTED, said);
     }
-    request.headers_mut().append(PASSED, HeaderValue::from_static(HERE));
+    request.changed(|headers| {
+        headers.append(PASSED, HeaderValue::from_static(HERE));
+        vec![PASSED]
+    });
     let asked = query.map_or_else(|| url.path.clone(), |query| format!("{}?{query}", url.path));
     let site = Origin { origins, url: &url, asked: &path };
     proxy::to_site(site, &asked, target.host, request).await

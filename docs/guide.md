@@ -431,10 +431,14 @@ has none (decision 0023). Then, or as soon as they leave where the function's `f
 `"supportsCancellation": true`, `request.signal` aborts and the stream is cancelled. A function with a `.prerender-config.json` (SvelteKit's, Astro's
 and Nuxt's ISR,
 Gatsby's deferred pages) has its answers kept by the router, as Vercel keeps them (decision 0148): a page is rendered
-once for each path and query it is asked by (SvelteKit's routes add a `?__pathname=`), answered again until its
+once for each path and query it is asked by (SvelteKit's routes add a `?__pathname=`) at each of the project's hosts, answered again until its
 `expiration`, and rendered again behind the stale page after that, one render at a time; its `bypassToken` skips the cache as a `__prerender_bypass` cookie and renders the page again now as an
 `x-prerender-revalidate` header; every answer says how it was found in `x-vercel-cache` (`HIT`, `STALE`, `MISS`,
-`PRERENDER`, `BYPASS`, `REVALIDATED`). The kept pages go to the team's bucket with its other caches. A route's
+`PRERENDER`, `BYPASS`, `REVALIDATED`). Whoever has it made, such a
+page is rendered for nobody in particular: the function is told the host and path, what the build's own routes and
+middleware set, and the headers its config's `allowHeader` lists, which the page is then kept by as well
+(`"allowHeader": ["accept-language"]` keeps one for each language); it reads no cookie, address or language otherwise.
+The kept pages go to the team's bucket with its other caches. A route's
 `transforms` change the request's headers, its query and the path its function is given, and the response's headers,
 as the route matches (decision 0149): SvelteKit's first route takes a visitor's own `__pathname` away, so a page is
 kept by the page its route names. The headers that say who signed in and that frame a message are never changed. A

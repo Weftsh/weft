@@ -34,8 +34,8 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
 ## Decision
 
 - **What is kept.** The router keeps the answers to `GET` and `HEAD` requests of a function that has a prerender
-  config. It keeps one answer per function, per path and per *query key*: the allowed parameters, or the whole query
-  when `allowQuery` is absent, sorted by name. The status must be one a page keeps: 200, a redirect (301, 302, 303,
+  config. It keeps one answer per function, per path, per *query key* (the allowed parameters, or the whole query
+  when `allowQuery` is absent, sorted by name) and, since 22 December 2026, per host (see the end). The status must be one a page keeps: 200, a redirect (301, 302, 303,
   307, 308), 404 or 410. Any other status is answered and not kept, and an older answer stays. `Set-Cookie` is never
   kept.
 - **The query a route adds.** A route's destination may carry a query: SvelteKit's adapter (7.0.5) routes every page
@@ -54,7 +54,8 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
   those of one name in the order they came. It was kept by the function and its query alone, and rendered with the path
   as the first visitor wrote it. A path with a slash at its end is another path, whose answer may be a redirect. The
   adapters written for Vercel carry the visitor's path in the query, but a function may read it from the request, so
-  Weft goes on giving it there: a function many paths lead to is rendered once for each.
+  Weft goes on giving it there: a function many paths lead to is rendered once for each. The headers a render is given
+  are its key too: see the end.
 - **When it is fresh.** An answer is fresh for `expiration` seconds from when its render started, and forever when
   `expiration` is `false`. A stale one is answered as it is (`STALE`) and rendered again behind it. Past
   `staleExpiration`, it is rendered again while the visitor waits. With no answer kept, the fallback is the first one,
@@ -67,11 +68,13 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
   (`BYPASS`). An `x-prerender-revalidate` header equal to the token renders the answer again and keeps it
   (`REVALIDATED`). Both are compared with the token in constant time. A config with no token lets nobody skip.
 - **Groups.** A render that ran because its answer expired, or because the app asked, marks stale the answers of the
-  other functions in its group with the same query key, and its own at any other path (22 December 2026). A render
+  other functions in its group with the same query key, and its own at any other path (22 December 2026): those of its
+  own host where its answer expired, and of every host where the app asked. A render
   that a mark started marks nothing, so a page and its data never keep rendering each other (the model's
   `EventuallyQuiet`).
 - **Where it lives.** Answers are kept at `<data>/page-cache/<project>/<revision>/`, one file each, named by its key's
-  digests (one a release before 22 December 2026 named is removed: no key finds it): a line of JSON (the key, status,
+  digests (one a release before 22 December 2026 named is removed: no key finds it), no header's value among them: a
+  line of JSON (the key, status,
   headers, when its render started), then the body. Each is written to a new file and renamed into place. A revision
   keeps at most 10,000 answers and 512 MB of them, none over 8 MB. Past that, answers are served and not kept, and the
   router's log says so once. Through the agent, the team's bucket keeps them under `isr/<project>/<revision>/router/`,
@@ -113,3 +116,39 @@ function failed half way. It added a line of its own and ended the answer as a w
 long as its `expiration` says or until the next deploy. An answer that has begun is now cut off where it failed, in the
 function host and in the server host. One that had not begun is answered 500, and one the function had already ended is
 left as it is. A deployment gets this at its next build, and a page kept broken before that stays until it expires.
+
+## Changed 22 December 2026: a page for each host, and nothing of the first visitor in it
+
+A kept render was given the headers of whoever asked first, their `Host` among them, and was kept by none of them. An app
+that serves a page for each of its names had one name's page answered at another, and a function that reads the
+language, a cookie or an address wrote the first visitor's into the page everyone was sent.
+
+- **The host is in the key**, not one steady host of the project's for every render. Vercel documents its cache as kept by the host,
+  and the adapters' functions read it: SvelteKit's `url`, Astro's `Astro.url` and Nuxt's `useRequestURL` are made of it,
+  for canonical links, sitemaps and sites that serve a tenant at each name. One steady host would be simpler, and would
+  render every tenant's page as one tenant's, for good. A project of two names that show the same renders each page
+  twice, once at each.
+- **What a kept render is told** (`bins/router/src/kept_head.rs`): the host, the scheme and the port asked for; what the
+  build itself says on the request, by a route's transform or its middleware; and each header `allowHeader` names. All
+  of it is in the key, so no two requests a function could tell apart share an answer. Of the visitor it is told
+  nothing else: not a cookie, `Authorization`, `Accept-Language`, `Referer`, their address or a header of their own.
+  `Accept` is a browser's for a page and `User-Agent` is nobody's (`weft-prerender`), the same for every render. Vercel
+  gives such a function the first visitor's headers where the build lists none; that is the one thing here Weft does
+  not do as Vercel does.
+- **A build that needs a header lists it.** `allowHeader: ["Accept-Language"]` has a page rendered for each language
+  asked for, where the first one's was every visitor's. Middleware that sets a header of its own on every request (a
+  random id) has a page rendered for each, unless `allowHeader` leaves it out: `[]` lists none.
+- **What is one visitor's is not kept.** Where `allowHeader` names who signed in or which app called, and somebody did,
+  the function answers them itself (`BYPASS`). So it does for a host written with a port visitors do not come to the
+  router by, which anyone could make up by the thousand.
+- **An uptime check has nothing rendered** (decision 0055). It is sent the page that is kept, stale or not, or told how the
+  app stands. One that found no page had what the router says of an app asleep kept as the page.
+- **A revalidation is for the page, at every host.** An app asks by the one name it knows. What is kept of the page at the
+  others is removed, a render of it on its way there is not kept, and its fallback no longer stands there: the next
+  visitor waits for the page as it is now. A render's turn lasts until its page is written, on a thread of its own, so
+  this holds for one whose visitor has left meanwhile. Two askings at once, at two hosts, are modelled in
+  `specs/tla/PrerenderHosts.tla`.
+- **At the next deploy or restart**, pages kept before this are rendered again.
+
+What was held before this and still is: `Set-Cookie` is never kept; `Accept-Encoding` and what `Connection` names never
+reach a render; who signed in reaches one only where `allowHeader` names it.

@@ -19,6 +19,10 @@ use crate::firewall::{ThisServer, Visitor};
 use crate::names::{self, Whose};
 use crate::state::RouterState;
 
+#[path = "kept_head.rs"]
+mod kept_head;
+pub(crate) use kept_head::KeptHead;
+
 /// Who a request is from and how it came, as the router knows it.
 pub(crate) struct Who<'a> {
     /// The host it is for.
@@ -31,11 +35,13 @@ pub(crate) struct Who<'a> {
     pub(crate) call: Option<crate::calls::Internal>,
 }
 
-/// See the module. Read as the request it is; its headers are the build's to change ([`Admitted::headers_mut`]), and
-/// what the router says is in none of them until [`Admitted::into_request`].
+/// See the module. Read as the request it is; its headers are the build's to change ([`Admitted::changed`]), and what
+/// the router says is in none of them until [`Admitted::into_request`].
 pub(crate) struct Admitted {
     request: Request,
     told: Told,
+    /// The headers the build set on it, by a route's transform or its middleware.
+    by_build: Vec<HeaderName>,
 }
 
 /// What the router says itself on a request that leaves for the app.
@@ -68,12 +74,13 @@ impl Admitted {
         for (name, value) in &told.asked {
             headers.insert(name, value.clone());
         }
-        Self { request, told }
+        Self { request, told, by_build: Vec::new() }
     }
 
-    /// The headers, for the build's transforms and middleware to change.
-    pub(crate) fn headers_mut(&mut self) -> &mut HeaderMap {
-        self.request.headers_mut()
+    /// Has the build's transforms or its middleware change the headers, `by` saying which it set.
+    pub(crate) fn changed(&mut self, by: impl FnOnce(&mut HeaderMap) -> Vec<HeaderName>) {
+        let set = by(self.request.headers_mut());
+        self.by_build.extend(set);
     }
 
     /// The headers as the conditions of the build's routes read them (decision 0150): as text, whatever is not text in
@@ -95,9 +102,8 @@ impl Admitted {
         self
     }
 
-    /// What a request of the router's own, made for this one, says: to a build's middleware, or to render a page. It
-    /// names nobody unless [`Head::naming`] has it: a middleware may answer with a redirect to anywhere, and a page
-    /// kept for everyone is nobody's.
+    /// What a request of the router's own, made for this one, says to a build's middleware, or to ask for an image of
+    /// the build's. It names nobody: a middleware may answer with a redirect to anywhere.
     pub(crate) fn head(&self) -> Head {
         let mut headers = self.headers().clone();
         // The switch it may ask for is its own to make.
@@ -109,7 +115,7 @@ impl Admitted {
     /// The request as another site is sent it (`elsewhere`), which is told how it was asked for here and by which
     /// address, by the router alone, and nothing else a platform says to an app.
     pub(crate) fn for_another_site(self) -> Request {
-        let Self { mut request, told } = self;
+        let Self { mut request, told, .. } = self;
         remove(request.headers_mut(), |_| true);
         request.headers_mut().extend(told.asked);
         request
@@ -117,7 +123,7 @@ impl Admitted {
 
     /// The request as its app is sent it: what the router says in place of whatever else it carries by those names.
     pub(crate) fn into_request(self) -> Request {
-        let Self { mut request, told } = self;
+        let Self { mut request, told, .. } = self;
         let headers = request.headers_mut();
         remove(headers, |whose| matches!(whose, Whose::Weft | Whose::Router));
         // Each of the router's names is there once, so a map's own order serves.
@@ -145,13 +151,6 @@ impl Head {
         self
     }
 
-    /// The same, naming who made `request` by each header `asked` for by its name.
-    pub(crate) fn naming(mut self, request: &Admitted, asked: impl Fn(&str) -> bool) -> Self {
-        let who = request.told.who.iter().filter(|(name, _)| asked(name.as_str()));
-        self.told.who.extend(who.map(|(name, value)| (name.clone(), value.clone())));
-        self
-    }
-
     /// A request with this head and no body.
     pub(crate) fn request(&self, method: Method, uri: Uri) -> Admitted {
         let mut request = Request::new(Body::empty());
@@ -161,7 +160,7 @@ impl Head {
         if let Some(visitor) = self.visitor {
             request.extensions_mut().insert(visitor);
         }
-        Admitted { request, told: self.told.clone() }
+        Admitted { request, told: self.told.clone(), by_build: Vec::new() }
     }
 }
 

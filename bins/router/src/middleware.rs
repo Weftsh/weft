@@ -68,7 +68,7 @@ pub(crate) async fn call(target: &Target<'_>, function: &str, request: &mut Admi
             return Said::Answered(text(StatusCode::BAD_GATEWAY, refused));
         }
     };
-    override_headers(headers, request.headers_mut());
+    request.changed(|asked| override_headers(headers, asked));
     let kept = headers
         .iter()
         .filter(|(name, _)| !name.as_str().starts_with(MIDDLEWARE) && !ITS_OWN.contains(&name.as_str()))
@@ -100,9 +100,9 @@ fn on_this_site(to: &str, host: &str) -> Option<String> {
     named.eq_ignore_ascii_case(ours).then(|| path.to_owned())
 }
 
-/// The request headers the middleware set: with `x-middleware-override-headers`, the request keeps only those
-/// it lists (and its host and forwarding headers), each with the value it gave.
-fn override_headers(said: &HeaderMap, request: &mut HeaderMap) {
+/// The request headers the middleware set, and the names of those it changed: with `x-middleware-override-headers`, the
+/// request keeps only those it lists (and its host and forwarding headers), each with the value it gave.
+fn override_headers(said: &HeaderMap, request: &mut HeaderMap) -> Vec<HeaderName> {
     let listed: Option<Vec<String>> =
         said.get(MIDDLEWARE_OVERRIDE).and_then(|v| v.to_str().ok()).map(|list| {
             list.split(',').map(|name| name.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).collect()
@@ -117,13 +117,19 @@ fn override_headers(said: &HeaderMap, request: &mut HeaderMap) {
             request.remove(name);
         }
     }
+    let mut changed = Vec::new();
     for (name, value) in said {
         let Some(set) = name.as_str().strip_prefix(MIDDLEWARE_REQUEST) else { continue };
         let allowed = listed.as_ref().is_none_or(|listed| listed.iter().any(|l| l == set));
         if let (true, Ok(set)) = (allowed, HeaderName::try_from(set)) {
+            // It says again each header it leaves as it came, too.
+            if !request.get_all(&set).iter().eq([value]) {
+                changed.push(set.clone());
+            }
             request.insert(set, value.clone());
         }
     }
+    changed
 }
 
 #[cfg(test)]

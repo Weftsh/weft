@@ -68,6 +68,11 @@ impl Forwarder {
         self
     }
 
+    /// Whether visitors come to this router by `port`, every router's ports being the same.
+    pub(crate) fn takes(&self, port: u16) -> bool {
+        port == self.plain || self.tls_port() == Some(port)
+    }
+
     /// What this router proves itself with to the team's other routers, once it has a key.
     pub(crate) fn hop(&self) -> Option<&HopKey> {
         self.hop.as_deref()

@@ -43,7 +43,7 @@ pub(crate) async fn answer(
         if !target.app {
             return (text(StatusCode::BAD_GATEWAY, "This build's functions are not running."), Vec::new());
         }
-        transforms::request(request.headers_mut(), &walk.take_request_transforms());
+        request.changed(|headers| transforms::request(headers, &walk.take_request_transforms()));
         match middleware::call(target, &function, &mut request).await {
             Said::Answered(response) => return finished(response, added, &walk.response_transforms()),
             Said::GoOn { rewrite, headers } => {
@@ -59,7 +59,7 @@ pub(crate) async fn answer(
     let OutputResolution { outcome, mut headers, query, path, transforms } = resolution;
     let path = path.unwrap_or_else(|| request.uri().path().to_owned());
     added.append(&mut headers);
-    transforms::request(request.headers_mut(), &transforms);
+    request.changed(|headers| transforms::request(headers, &transforms));
     let mut response = match outcome {
         OutputOutcome::Elsewhere(url) => {
             crate::elsewhere::answer(target, &url, query.as_deref(), request).await

@@ -258,8 +258,7 @@ impl<'a> Target<'a> {
             }
             Some(lifecycle) => {
                 // A render behind a stale answer waits for the app as long as it takes: nobody's browser waits on it.
-                let browser = wants_a_page(&request)
-                    && request.extensions().get::<crate::prerender::Behind>().is_none();
+                let browser = wants_a_page(&request);
                 let (page_after, hard_limit) = self.state.wake_waits;
                 let wait = if browser { page_after } else { hard_limit };
                 let key = Upstreams::key(&self.route.project, &self.route.revision);
@@ -293,6 +292,9 @@ pub(crate) fn is_uptime_check(request: &Request) -> bool {
 
 /// A browser asking for a page, which can be shown one while it waits.
 pub(crate) fn wants_a_page(request: &Request) -> bool {
+    if let Some(render) = request.extensions().get::<crate::prerender::Render>() {
+        return render.for_a_browser;
+    }
     matches!(*request.method(), Method::GET | Method::HEAD)
         && request
             .headers()

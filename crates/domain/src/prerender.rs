@@ -36,7 +36,8 @@ pub struct Prerender {
     /// Whether the function is given the query (only the allowed parameters when `allow_query` is set).
     #[serde(default)]
     pub pass_query: bool,
-    /// The request headers the function is given, besides `Host`; absent, all.
+    /// The request headers the function is given, besides `Host`; absent, all of a request it answers for one visitor,
+    /// and none of the visitor's own where its answer is kept.
     #[serde(default)]
     pub allow_header: Option<Vec<String>>,
     /// Headers sent with the fallback.

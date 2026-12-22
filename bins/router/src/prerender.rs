@@ -17,15 +17,18 @@ use weft_domain::{
 };
 use weft_ports::Tokens;
 
-use crate::admitted::{Admitted, Head};
+use crate::admitted::{Admitted, Head, KeptHead};
 use crate::names::CACHE_HEADER;
 use crate::page_body::{self, Read};
 use crate::page_cache::{Answer, Key, LARGEST, PageCache, Turn};
-use crate::serve::Target;
+use crate::serve::{Target, is_uptime_check, wants_a_page};
 
-/// Marks a render that runs behind a stale answer, which no visitor's browser waits on.
+/// Marks a render that is kept, whose own headers say nothing of who waits on it.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Behind;
+pub(crate) struct Render {
+    /// Whether a browser waits, which can be shown a page meanwhile: not behind a stale answer, where nobody does.
+    pub(crate) for_a_browser: bool,
+}
 
 /// Why a render runs: the model's causes. A render that ran because its answer expired, or because the app asked,
 /// marks the rest of its group stale; one a mark started marks nothing, so a group settles.
@@ -37,9 +40,9 @@ enum Cause {
     Revalidate,
 }
 
-/// A request for one prerendered function, and where its answer is kept. Not `Debug`: it holds the visitor's headers.
+/// A request for one prerendered function, and where its answer is kept.
 struct Page {
-    /// What the answer is kept by, which is what of the visitor's path and query its render is given.
+    /// What the answer is kept by, which is what of the visitor's request its render is given.
     key: Key,
     prerender: Prerender,
     dir: PathBuf,
@@ -48,15 +51,13 @@ struct Page {
     group: Vec<String>,
     /// The headers its render is given.
     head: Head,
-    /// Rendered behind a stale answer: no visitor waits on it.
-    behind: bool,
+    render: Render,
 }
 
 impl Page {
     /// The render's request: a `GET`, whatever the visitor asked with, so a `HEAD` keeps a whole answer.
     fn request(&self) -> Admitted {
-        let request = self.head.request(Method::GET, Uri::default());
-        if self.behind { request.marked(Behind) } else { request }
+        self.head.request(Method::GET, Uri::default()).marked(self.render)
     }
 }
 
@@ -76,7 +77,9 @@ pub(crate) async fn answer(
         return said(target.function(name, path, query, request).await, "BYPASS");
     }
     let revalidate = token(request.headers().get(REVALIDATE_HEADER).and_then(|value| value.to_str().ok()));
-    let page = page(target, routes, (name, prerender), (path, query), &request);
+    let Some(page) = page(target, routes, (name, prerender), (path, query), &request) else {
+        return said(target.function(name, path, query, request).await, "BYPASS");
+    };
     let cache = &target.state.pages;
     if revalidate {
         let turn = cache.wait_turn(&page.file).await;
@@ -86,16 +89,27 @@ pub(crate) async fn answer(
         Some(kept) => (Some(kept), "HIT"),
         None => (fallback(target, &page).await, "PRERENDER"),
     };
-    let Some(found) = found else { return wait(target, &page, Cause::Miss).await };
-    let age = target.state.clock.now().as_millis().saturating_sub(found.rendered_ms) / 1000;
-    match prerender.freshness(age, cache.marked(&page.file)) {
-        Freshness::Fresh => served(found, age, fresh),
-        Freshness::Stale => {
+    // An uptime check has no page rendered: it wakes no app, and what is said for one asleep is no page of the app's
+    // (decision 0055). It is told how the app stands, or sent what is kept.
+    let check = is_uptime_check(&request);
+    let aged = found.map(|found| {
+        let age = target.state.clock.now().as_millis().saturating_sub(found.rendered_ms) / 1000;
+        (found, age, prerender.freshness(age, cache.marked(&page.file)))
+    });
+    match aged {
+        Some((found, age, Freshness::Fresh)) => served(found, age, fresh),
+        Some((found, age, Freshness::Stale)) => {
             let expired = prerender.expiration.is_some_and(|fresh| age >= fresh);
-            behind(target, page, if expired { Cause::Expired } else { Cause::Group });
+            if !check {
+                behind(target, page, if expired { Cause::Expired } else { Cause::Group });
+            }
             served(found, age, "STALE")
         }
-        Freshness::Gone => wait(target, &page, Cause::Expired).await,
+        None | Some((.., Freshness::Gone)) if check => {
+            said(target.function(name, path, query, request).await, "BYPASS")
+        }
+        None => wait(target, &page, Cause::Miss).await,
+        Some((.., Freshness::Gone)) => wait(target, &page, Cause::Expired).await,
     }
 }
 
@@ -107,38 +121,41 @@ fn opens(prerender: &Prerender, token: &str) -> bool {
     crate::firewall::same(digest.as_bytes(), kept.as_bytes())
 }
 
+/// The page a request asks for, or none where its answer would be one visitor's alone.
 fn page(
     target: &Target<'_>,
     routes: &OutputRoutes,
     (name, prerender): (&str, &Prerender),
     (path, query): (&str, Option<&str>),
     request: &Admitted,
-) -> Page {
+) -> Option<Page> {
     let route = target.route;
     let dir = target.state.data_dir().join("page-cache").join(&route.project).join(&route.revision);
-    let key = Key { name: name.to_owned(), query: prerender.query_key(query), path: CanonicalPath::of(path) };
+    let KeptHead { head, host, given } = request.kept_head(target.state, prerender)?;
+    let query = prerender.query_key(query);
+    let key = Key { name: name.to_owned(), query, path: CanonicalPath::of(path), host, given };
     let file = key.file(&dir);
     let group = prerender.group.map(|group| routes.grouped_with(name, group).map(str::to_owned).collect());
-    // Only a revalidation that opens the cache is told it is one.
-    let passed = |name: &str| prerender.header_passed(name) && name != REVALIDATE_HEADER;
-    // Who signed in only where the build asks for it by name: what is rendered for them is kept for everyone.
-    let asked = |name: &str| prerender.allow_header.is_some() && prerender.header_passed(name);
-    Page {
+    Some(Page {
         key,
         prerender: prerender.clone(),
         dir,
         file,
         group: group.unwrap_or_default(),
-        head: request.head().passing(passed).naming(request, asked),
-        behind: false,
-    }
+        head,
+        render: Render { for_a_browser: wants_a_page(request) },
+    })
 }
 
 /// The page's fallback as its first answer, as of when the build was kept on this server, read only from a file under
 /// the build output's functions, and no larger than an answer that is kept. Those are opened from the checkout, not
-/// through `static/`, which a build may omit.
+/// through `static/`, which a build may omit. It stands for every host until the page is rendered at one: from then on
+/// it is the older of the two.
 async fn fallback(target: &Target<'_>, page: &Page) -> Option<Answer> {
     let named = page.prerender.fallback.as_deref()?;
+    if target.state.pages.kept_elsewhere(&page.file).await {
+        return None;
+    }
     let compiled = target.state.compiled(target.route).ok()?;
     let functions = target.state.functions(target.route, &compiled.spec)?;
     let body = functions.read(&functions.path().join(named), LARGEST).await?;
@@ -170,7 +187,7 @@ async fn wait(target: &Target<'_>, page: &Page, cause: Cause) -> Response {
 
 /// Renders the page again behind the stale answer a visitor was given, unless a render of it is on its way.
 fn behind(target: &Target<'_>, mut page: Page, cause: Cause) {
-    page.behind = true;
+    page.render = Render { for_a_browser: false };
     let (state, route) = (Arc::clone(target.state), target.route.clone());
     let (host, app) = (target.host.to_owned(), target.app);
     tokio::spawn(async move {
@@ -182,8 +199,9 @@ fn behind(target: &Target<'_>, mut page: Page, cause: Cause) {
 }
 
 /// Renders the page, its turn held: keeps what the function answers when it is an answer to keep, and marks the
-/// rest of its group stale when the cause says to, the same page at its other paths with it.
-async fn render(target: &Target<'_>, page: &Page, cause: Cause, turn: &Turn<'_>) -> Response {
+/// rest of its group stale when the cause says to, the same page at its other paths with it. At the app's other hosts
+/// only where the app asked, whose word is for them all.
+async fn render(target: &Target<'_>, page: &Page, cause: Cause, turn: &Turn) -> Response {
     let started = target.state.clock.now().as_millis();
     let (key, query) = (&page.key, page.prerender.query_passed(&page.key.query));
     let response = target.function(&key.name, key.path.as_str(), query, page.request()).await;
@@ -205,10 +223,20 @@ async fn render(target: &Target<'_>, page: &Page, cause: Cause, turn: &Turn<'_>)
     let answer =
         Answer { key: key.to_string(), status, headers: headers.collect(), rendered_ms: started, body };
     let cache = &target.state.pages;
-    if cache.keep(turn, &answer).await && matches!(cause, Cause::Expired | Cause::Revalidate) {
+    // The app's word is for every host, whether or not there was room to keep the page here.
+    let asked = cause == Cause::Revalidate;
+    let kept = cache.keep(turn, &answer).await;
+    if asked || (kept && cause == Cause::Expired) {
         for name in std::iter::once(&key.name).chain(&page.group) {
-            cache.mark(&page.dir, (name, &key.query), &page.file).await;
+            if asked {
+                cache.mark(&page.dir, (name, &key.query), &page.file).await;
+            } else {
+                cache.mark_at_its_host(&page.dir, (name, &key.query), &page.file).await;
+            }
         }
+    }
+    if asked {
+        cache.renewed_everywhere(&page.file).await;
     }
     served(answer, 0, "MISS")
 }
@@ -243,3 +271,7 @@ mod links_tests;
 #[cfg(test)]
 #[path = "prerender_spelling_tests.rs"]
 mod spelling_tests;
+
+#[cfg(test)]
+#[path = "prerender_host_tests.rs"]
+mod host_tests;

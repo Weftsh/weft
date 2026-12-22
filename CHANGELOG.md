@@ -460,6 +460,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   it had ever served.
 - A page a function renders once for everyone (SvelteKit's, Astro's and Gatsby's ISR) is rendered from the path and
   query it is kept by, so every visitor is sent the page of the address they asked for.
+- Such a page is kept for each of the project's hosts, and its function is told nothing of the visitor who had it made:
+  no cookie, language, address or header of theirs, only the headers its `allowHeader` lists, each value of which has a
+  page of its own. A page that read one without listing it now reads none (decision 0148).
+- An uptime check of an app that is asleep no longer leaves "This app is asleep" as one of its kept pages.
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control

@@ -9,7 +9,13 @@ fn key(asked: &str) -> Key {
 
 fn at(asked: &str, path: &str) -> Key {
     let (name, query) = asked.split_once('?').unwrap();
-    Key { name: name.to_owned(), query: query.to_owned(), path: CanonicalPath::of(path) }
+    Key {
+        name: name.to_owned(),
+        query: query.to_owned(),
+        path: CanonicalPath::of(path),
+        host: String::new(),
+        given: String::new(),
+    }
 }
 
 fn answer(key: &Key, body: &str) -> Answer {
@@ -66,7 +72,7 @@ async fn gives_one_render_of_a_key_its_turn_at_a_time() {
 async fn keeps_no_more_answers_than_its_revision_may() {
     let (dir, cache) = (TempDir::new("page-cache"), PageCache::default());
     assert!(keep(&cache, dir.path(), &key("blog?"), "one").await);
-    let others = (1..MOST_ANSWERS).map(|n| format!("{n}-{n}"));
+    let others = (1..MOST_ANSWERS).map(|n| (format!("{n}-{n}-{n}"), 1));
     cache.tallies.lock().unwrap().get_mut(dir.path()).unwrap().answers.extend(others);
     assert!(keep(&cache, dir.path(), &key("blog?"), "two").await, "an answer kept again takes no more room");
     assert!(!keep(&cache, dir.path(), &key("blog?page=2"), "three").await, "a new one is served, not kept");
@@ -90,8 +96,9 @@ async fn keeps_no_more_bytes_than_its_revision_may() {
 #[tokio::test]
 async fn counts_the_answers_already_there_the_first_time() {
     let (dir, cache) = (TempDir::new("page-cache"), PageCache::default());
-    for (name, body) in [("a-1", "12"), ("b-2", "345"), (".b.1.tmp", "half"), ("0a1b", "an older release's")]
-    {
+    let kept = [("a-1-0", "12"), ("b-2-0", "345"), (".b.1.tmp", "half")];
+    let older = [("0a1b", "an older release's"), ("0a1b-2c3d", "a later one's")];
+    for (name, body) in kept.into_iter().chain(older) {
         std::fs::write(dir.path().join(name), body).unwrap();
     }
     cache.count(dir.path(), false).await;
@@ -101,7 +108,9 @@ async fn counts_the_answers_already_there_the_first_time() {
         (2, 5),
         "what the agent brought back, not a write under way"
     );
-    assert!(!dir.path().join("0a1b").exists(), "what no key finds again gives its room back");
+    for (name, _) in older {
+        assert!(!dir.path().join(name).exists(), "what no key finds again gives its room back");
+    }
 }
 
 /// The agent removes a revision's answers once it is no longer routed and the disk is short: routed again, it is not
@@ -111,7 +120,7 @@ async fn counts_afresh_a_revision_whose_answers_the_agent_removed() {
     let (data, cache) = (TempDir::new("page-cache"), PageCache::default());
     let dir = data.path().join("prj_1/rev_1");
     assert!(keep(&cache, &dir, &key("blog?"), "one").await);
-    let others = (1..=MOST_ANSWERS).map(|n| format!("{n}-{n}"));
+    let others = (1..=MOST_ANSWERS).map(|n| (format!("{n}-{n}-{n}"), 1));
     cache.tallies.lock().unwrap().get_mut(&dir).unwrap().answers.extend(others);
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(keep(&cache, &dir, &key("blog?"), "one").await, "it keeps answers as before");
@@ -162,8 +171,8 @@ fn gives_back_the_room_of_an_answer_not_written_though_its_visitor_has_left() {
         let tallies = cache.tallies.lock().unwrap();
         (tallies[&revision].answers.len(), tallies[&revision].bytes)
     };
-    // Whatever touches the disk waits its turn on one thread, held twice: until the look at what is there is asked for,
-    // and from then until the visitor has left, so the write comes after.
+    // Whatever touches the disk waits its turn on one thread, held from one look at the disk to the next and, once room is
+    // taken, until the visitor has left, so the write comes after.
     let runtime =
         tokio::runtime::Builder::new_current_thread().enable_time().max_blocking_threads(1).build().unwrap();
     let hold = || {
@@ -174,20 +183,20 @@ fn gives_back_the_room_of_an_answer_not_written_though_its_visitor_has_left() {
     runtime.block_on(async {
         cache.count(&revision, false).await;
         let (before, turn, blog) = (room(), cache.wait_turn(&at).await, answer(&blog, "one"));
-        let (mut look, mut write) = (Some(hold()), None);
+        let mut held = hold();
         {
             let mut keeping = std::pin::pin!(cache.keep(&turn, &blog));
             let taken = std::future::poll_fn(|cx| {
                 assert!(keeping.as_mut().poll(cx).is_pending(), "nothing is written yet");
-                if let Some(look) = look.take() {
-                    write = Some(hold());
-                    drop(look);
+                if room() != before {
+                    return std::task::Poll::Ready(());
                 }
-                if room() == before { std::task::Poll::Pending } else { std::task::Poll::Ready(()) }
+                held = hold(); // behind the look just asked for, which the one let go of had waiting
+                std::task::Poll::Pending
             });
             taken.await;
         }
-        drop(write);
+        drop(held);
         for _ in 0..1_000 {
             if room() == before {
                 return;
