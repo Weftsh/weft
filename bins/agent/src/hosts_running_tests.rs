@@ -45,6 +45,13 @@ impl Host {
         Self::over(engine, functions, ApiFunctions { cancels, ..api })
     }
 
+    /// The same, over functions their project says take requests of at most `most` bytes (`maxBodySize`).
+    pub(super) fn taking(engine: &str, most: u64, functions: &[(&str, f64, &str)]) -> Self {
+        let api = manifest(functions);
+        let body_limits = api.functions.iter().map(|function| (function.name.clone(), most)).collect();
+        Self::over(engine, functions, ApiFunctions { body_limits, ..api })
+    }
+
     fn over(engine: &str, functions: &[(&str, f64, &str)], api: ApiFunctions) -> Self {
         let command = format!("WEFT_API=.weft/api-functions.json exec {engine} .weft/function-host.mjs");
         Self::start(&DeploySpec { api: Some(api), ..serving(&command) }, functions, &[])

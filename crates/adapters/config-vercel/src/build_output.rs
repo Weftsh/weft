@@ -239,6 +239,8 @@ impl ConfigSource for BuildOutputApi {
             overrides: moved,
             time_limits: found.limits,
             cancels: found.cancels,
+            // Vercel has no such key: a project says it of its own functions in platform.json.
+            body_limits: BTreeMap::new(),
             prerenders: found.prerenders,
             bun: found.bun,
         };
