@@ -40,7 +40,7 @@ impl Pace {
     }
 }
 
-/// One of the agent's loops panicked, and the others were stopped with it.
+/// One of the agent's loops ended, by a panic, and the others were stopped with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoopDied;
 
@@ -58,7 +58,17 @@ impl Agent {
         };
         let deliveries = || self.deliver_jobs_until(stop);
         let floor = || every_second(stop, || self.look_at_disk());
-        together(stop, &[&jobs, &crons, &house, &previews, &deliveries, &floor])
+        let listener = || every_second(stop, || self.leave_if_deaf(stop));
+        together(stop, &[&jobs, &crons, &house, &previews, &deliveries, &floor, &listener])?;
+        if self.deaf.load(Ordering::SeqCst) { Err(LoopDied) } else { Ok(()) }
+    }
+
+    /// Stops the agent once the listener the router asks for freezes and wakes has ended: running on, it would leave
+    /// every frozen app asleep to its visitors.
+    fn leave_if_deaf(&self, stop: &AtomicBool) {
+        if self.deaf.load(Ordering::SeqCst) {
+            stop.store(true, Ordering::SeqCst);
+        }
     }
 
     fn run_jobs_until(&self, stop: &AtomicBool) {
@@ -254,6 +264,25 @@ mod tests {
             }
         };
         assert_eq!(ended(stop, &[&dies, &waits]), Ok(Err(LoopDied)));
+    }
+
+    #[test]
+    fn an_agent_whose_router_nobody_listens_to_any_more_leaves_so_systemd_starts_it_again() {
+        let data = weft_testkit::TempDir::new("agent-deaf");
+        let agent =
+            &crate::tests::stranded(&data, std::sync::Arc::new(weft_adapter_fakes::MemoryRuntime::default()));
+        // As the listener's thread sets it when it ends (`listen`), however it ends.
+        agent.deaf.store(true, Ordering::SeqCst);
+        // Held, so the house-keeping does nothing it does only on a server with nothing to do.
+        let _busy = agent.working.lock().unwrap();
+        let (tell, told) = std::sync::mpsc::channel();
+        let stop = &AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(move || tell.send(agent.run_until(stop)).unwrap());
+            let ended = told.recv_timeout(Duration::from_secs(10));
+            stop.store(true, Ordering::SeqCst);
+            assert_eq!(ended, Ok(Err(LoopDied)));
+        });
     }
 
     #[test]

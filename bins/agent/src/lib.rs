@@ -37,6 +37,7 @@ mod hygiene;
 mod hygiene_collect;
 mod image_prune;
 mod keeping;
+mod lasting;
 pub mod lines;
 mod listener;
 mod missing;
@@ -65,6 +66,7 @@ mod tree;
 mod vercel_vars;
 mod work;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use weft_adapter_system::SystemClock;
@@ -142,6 +144,8 @@ pub struct Agent {
     caches: caches::Caches,
     /// The floor of free disk kept on this server (decision 0185).
     floor: Arc<disk_floor::FloorWatch>,
+    /// Set once the listener the router asks for freezes and wakes has ended: the agent leaves then (`held`).
+    deaf: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for Agent {
@@ -206,16 +210,19 @@ impl Agent {
             hygiene: hygiene::HygieneSent::default(),
             caches: caches::Caches::default(),
             floor,
+            deaf: Arc::default(),
         }
     }
 
     /// Listens for the router beside it, which asks for idle apps to be frozen and woken (decision 0017),
     /// at `<data>/agent.sock`, on a thread of its own.
     pub fn listen(&self) -> std::io::Result<std::thread::JoinHandle<()>> {
+        let deaf = Arc::clone(&self.deaf);
         socket::listen(
             &self.apps,
             self.client.clone(),
             &self.config.data_dir.join(weft_contracts::AGENT_SOCKET),
+            move || deaf.store(true, Ordering::SeqCst),
         )
     }
 

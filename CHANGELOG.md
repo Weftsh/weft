@@ -82,6 +82,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   stopped. A server short of disk counts it when it looks for the app that is filling it.
 - Private keys, certificates and other variables of several lines are taken out of build and app logs line by line.
   Before, only a value printed on one line was.
+- Apps freeze and wake again after an agent's listener has failed: the agent restarts itself, where it used to run on
+  with every frozen app answering an error.
 
 ## 0.1.9 (2026-12-21)
 
