@@ -305,6 +305,38 @@ async fn the_loop_takes_the_move_of_an_app_taken_down_to_its_end() {
     assert_eq!(placed.iter().map(|p| p.server.as_str()).collect::<Vec<_>>(), ["srv_2"]);
 }
 
+/// The provider hands the address to its next customer, who would answer for a domain still pointed at it.
+#[tokio::test]
+async fn turning_edge_mode_off_says_each_record_to_change_by_hand() {
+    use weft_ports::EdgeStore;
+    let plane = plane().await;
+    let edge = weft_domain::EdgeRecord {
+        team: TeamId::first(),
+        cloud: weft_domain::CloudKind::Hetzner,
+        address_id: "ip-1".into(),
+        address: "95.217.0.50".parse().unwrap(),
+        region: Some("fsn1".into()),
+        holder: Some(ServerId::parse("srv_1").unwrap()),
+        standby: None,
+        revision: 0,
+        since: weft_domain::Timestamp::from_millis(1_000),
+        ending: None,
+        names_left: None,
+    };
+    plane.state.servers.start_edge(&edge).await.unwrap();
+    let (_, shown) = authed(&plane.app, Method::GET, "/v1/edge", None).await;
+    assert_eq!(shown["edge"].get("repoint"), None, "nothing to change while it holds");
+    let record = json!({"type": "A", "name": "shop", "zone": "example.com", "value": "203.0.113.1"});
+    for _ in 0..2 {
+        let (status, off) = authed(&plane.app, Method::DELETE, "/v1/edge", None).await;
+        assert_eq!(status, StatusCode::OK, "{off}");
+        assert_eq!(off["repoint"].as_array().map(Vec::len), Some(1), "{off}");
+        assert_eq!(off["repoint"][0]["domain"], "shop.example.com");
+        assert_eq!(off["repoint"][0]["records"], json!([record]));
+        assert!(off["given_back_at"].is_u64(), "this control plane publishes no names: {off}");
+    }
+}
+
 #[tokio::test]
 async fn a_drain_says_the_move_it_began_and_each_record_to_change_by_hand() {
     let plane = plane().await;

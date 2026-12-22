@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use weft_adapter_fakes::{FakeCloud, ManualClock};
+use weft_application::AccountAsked;
 use weft_domain::{AgentReport, CloudKind, MachineId, ServerId, TeamId};
 use weft_ports::{Clock, CloudStore, ServerStore};
 
@@ -46,7 +47,9 @@ impl Plane {
     async fn team(&self, id: &str, kind: CloudKind) -> (TeamId, [ServerId; 2]) {
         let team = TeamId::parse(id).unwrap();
         let clouds = self.state.clouds(&team);
-        clouds.connect(self.cloud(kind), kind, "fra1", "5", TOKEN).await.unwrap();
+        let account =
+            AccountAsked { region: "fra1", max_servers: "5", token: TOKEN, size: None, leave_servers: false };
+        self.state.edge(&team).connect(self.cloud(kind), kind, &account).await.unwrap();
         for _ in 0..2 {
             let release = release(&self.state, &team);
             let (made, _) = clouds.create_server(self.cloud(kind), kind, &release, None).await.unwrap();

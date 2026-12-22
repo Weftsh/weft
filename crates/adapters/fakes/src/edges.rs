@@ -57,7 +57,7 @@ impl EdgeStore for MemoryServers {
         {
             return Ok(EdgeWritten::NotActive(id));
         }
-        let started = EdgeRecord { revision: 1, ending: None, ..record.clone() };
+        let started = EdgeRecord { revision: 1, ending: None, names_left: None, ..record.clone() };
         records.insert(record.team.clone(), started.clone());
         Ok(EdgeWritten::Done(started))
     }
@@ -96,6 +96,19 @@ impl EdgeStore for MemoryServers {
         record.ending = Some(at);
         record.revision += 1;
         Ok(EdgeWritten::Done(record.clone()))
+    }
+
+    async fn edge_names_left(
+        &self,
+        team: &TeamId,
+        address_id: &str,
+        at: Timestamp,
+    ) -> Result<bool, ServerStoreError> {
+        let mut records = lock(&self.4.records);
+        let ending =
+            |r: &&mut EdgeRecord| r.address_id == address_id && r.ending.is_some() && r.names_left.is_none();
+        let record = records.get_mut(team).filter(ending);
+        Ok(record.map(|record| record.names_left = Some(at)).is_some())
     }
 
     async fn forget_edge(&self, team: &TeamId, revision: u64) -> Result<bool, ServerStoreError> {

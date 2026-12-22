@@ -36,6 +36,7 @@ impl<S: Stores> AppState<S> {
             sealer: &*self.sealer,
             ids: &*self.ids,
             clock: &*self.clock,
+            published: self.names_published.load(std::sync::atomic::Ordering::Relaxed),
         }
     }
 }
@@ -64,12 +65,15 @@ async fn choose_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Resul
 /// until its provider answers, and those are few (`weft_adapter_postgres`'s `locks.rs`).
 const TOGETHER: usize = 3;
 
-/// The other half, for the teams whose address is in `cloud`: the provider brought to each record, and why it could not
-/// be. `TOGETHER` teams at once, so one whose account is slow to answer for keeps the others from no look.
-async fn bring_every_team_in<S: Stores>(state: &AppState<S>, cloud: CloudKind) -> Vec<(TeamId, String)> {
+/// The other half, for the teams whose address is in `cloud`: the provider brought to each record, with what each team's
+/// log was told of it, or why it could not be. `TOGETHER` teams at once, so one whose account is slow to answer for keeps the others from no look.
+async fn bring_every_team_in<S: Stores>(
+    state: &AppState<S>,
+    cloud: CloudKind,
+) -> Vec<(TeamId, Result<Activity, String>)> {
     let edges = match state.servers.edges().await {
         Ok(edges) => edges,
-        Err(error) => return vec![(TeamId::first(), error.to_string())],
+        Err(error) => return vec![(TeamId::first(), Err(error.to_string()))],
     };
     let teams = edges.into_iter().filter(|edge| edge.cloud == cloud).map(|edge| edge.team).collect();
     let brought = teams_together(TOGETHER, teams, |team| {
@@ -81,7 +85,7 @@ async fn bring_every_team_in<S: Stores>(state: &AppState<S>, cloud: CloudKind) -
             state.edge(&team).bring_provider(provider).await.map_err(|e| e.to_string())
         }
     });
-    brought.await.into_iter().filter_map(|(team, brought)| Some((team, brought.err()?))).collect()
+    brought.await.into_iter().filter_map(|(team, brought)| Some((team, brought.transpose()?))).collect()
 }
 
 /// One look at every team's edge, both halves of it and one cloud after another, for whoever takes the loop's turn
@@ -89,7 +93,8 @@ async fn bring_every_team_in<S: Stores>(state: &AppState<S>, cloud: CloudKind) -
 pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<Vec<Activity>, String>)> {
     let mut done = choose_every_team(state).await;
     for cloud in CloudKind::ALL {
-        done.extend(bring_every_team_in(state, cloud).await.into_iter().map(|(team, why)| (team, Err(why))));
+        let brought = bring_every_team_in(state, cloud).await.into_iter();
+        done.extend(brought.map(|(team, told)| (team, told.map(|entry| vec![entry]))));
     }
     done
 }
@@ -127,8 +132,11 @@ async fn choose<S: Stores>(state: &AppState<S>, pause: Duration, chosen: &watch:
 
 async fn bring<S: Stores>(state: &AppState<S>, cloud: CloudKind, mut chosen: watch::Receiver<()>) {
     while chosen.changed().await.is_ok() {
-        for (team, error) in bring_every_team_in(state, cloud).await {
-            eprintln!("edge: {team}: {error}");
+        for (team, outcome) in bring_every_team_in(state, cloud).await {
+            match outcome {
+                Ok(entry) => eprintln!("edge: {team}: {}: {}", entry.what, entry.why),
+                Err(error) => eprintln!("edge: {team}: {error}"),
+            }
         }
     }
 }

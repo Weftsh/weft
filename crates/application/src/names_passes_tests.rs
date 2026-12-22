@@ -3,6 +3,7 @@
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_ports::{Allowance, DnsListing, StoredChallenge};
 
+use super::edge::edge_on;
 use super::*;
 
 /// A provider that removes names and takes no new ones, as one whose calls run out on the way through a long pass.
@@ -120,6 +121,27 @@ fn a_pass_is_due_while_a_moves_names_are_not_recorded_as_pointing_at_its_new_ser
     for event in [weft_domain::MoveEvent::Stage, weft_domain::MoveEvent::Switch] {
         assert!(block_on(world.servers.advance(&id, event, NOW, None)).unwrap());
     }
+    assert_eq!(block_on(world.names(false).wanted(NOW)).unwrap(), last.wanted, "no name moves");
+    assert!(!block_on(world.names(false).settled(&last, NOW)).unwrap());
+    let recorded = block_on(world.names(false).reconcile(NOW)).unwrap();
+    assert!(block_on(world.names(false).settled(&recorded, NOW)).unwrap());
+}
+
+/// An edge turned off while no server held its address changes no name, and its address is given back only once a pass
+/// has said that none leads there.
+#[test]
+fn a_pass_is_due_while_an_edge_turned_off_is_not_recorded_as_left_by_every_name() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    world.server("srv_b", "team_a", Some("95.217.0.2"), 0);
+    world.place(&shop, EnvTarget::Production, "srv_b");
+    let started = edge_on(&world.servers);
+    block_on(world.servers.choose_edge(&started.team, started.revision, None, None)).unwrap();
+    let last = block_on(world.names(false).reconcile(NOW)).unwrap();
+    assert!(block_on(world.names(false).settled(&last, NOW)).unwrap());
+    let held = block_on(world.servers.edge(&started.team)).unwrap().unwrap();
+    block_on(world.servers.end_edge(&held.team, held.revision, NOW)).unwrap();
     assert_eq!(block_on(world.names(false).wanted(NOW)).unwrap(), last.wanted, "no name moves");
     assert!(!block_on(world.names(false).settled(&last, NOW)).unwrap());
     let recorded = block_on(world.names(false).reconcile(NOW)).unwrap();

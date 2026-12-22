@@ -11,8 +11,10 @@
 (* promote the standby, take the next eligible server), and write the      *)
 (* record by compare-and-set; then bring the provider to the record: route *)
 (* the address to the holder. A destroy reads where the provider routes    *)
-(* the address and waits while it is routed to the server going, or the   *)
-(* record names it.                                                        *)
+(* the address and waits while it is routed to the server going and the    *)
+(* record has another to take it, or the record names it. A provider       *)
+(* routes an address only to servers in its own region (Near), whatever    *)
+(* the record says.                                                        *)
 (*                                                                         *)
 (* Mode "correct": the write is judged against the servers as they stand   *)
 (* (a server that started draining is never written in), and the provider *)
@@ -20,13 +22,17 @@
 (* reads and acts as one step. "unchecked": the write is judged against    *)
 (* the servers as the plane read them. "unlocked": the provider call and   *)
 (* the destroy each read, then act, with anything between. "sticky": a     *)
-(* pass keeps the holder it read, whatever became of it.                   *)
+(* pass keeps the holder it read, whatever became of it. "anyregion": a    *)
+(* pass chooses servers the provider will not route the address to.        *)
+(* "stuck": the destroy waits for the address to be routed elsewhere where *)
+(* no server is left to take it.                                           *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
     Planes,
     Servers,
+    Near,       \* the servers in the address's region
     Changes,    \* how many times servers may fail, recover or start draining: then they settle
     Mode,
     None
@@ -47,7 +53,7 @@ VARIABLES
     seenPhase,
     target,     \* target[p]: the holder plane p read, to route the address to ("unlocked" only)
     going,      \* going: servers whose destroy has checked and not yet acted ("unlocked" only)
-    lostWith    \* a server was destroyed while the provider routed the address to it
+    lostWith    \* a server was destroyed with the address routed to it while another was to take it
 
 vars == <<up, phase, budget, holder, standby, provider, pc, seenHolder, seenStandby, seenUp,
           seenPhase, target, going, lostWith>>
@@ -57,7 +63,8 @@ Init ==
     /\ phase = [s \in Servers |-> "active"]
     /\ budget = Changes
     /\ \E h \in Servers, b \in Servers :
-        /\ h # b
+        /\ h # b /\ h \in Near
+        /\ b \in Near \/ Mode = "anyregion"
         /\ holder = h /\ standby = b /\ provider = h
     /\ pc = [p \in Planes |-> "idle"]
     /\ seenHolder = [p \in Planes |-> None]
@@ -99,19 +106,22 @@ Named(s) == s = holder \/ s = standby
 Gone(s) ==
     /\ phase' = [phase EXCEPT ![s] = "gone"]
     /\ provider' = IF provider = s THEN None ELSE provider
-    /\ lostWith' = (lostWith \/ provider = s)
+    /\ lostWith' = (lostWith \/ (provider = s /\ holder # None))
+
+\* The address is routed to it no more, or no server is left to take it over from s.
+Free(s) == ~Named(s) /\ (provider # s \/ (holder = None /\ Mode # "stuck"))
 
 \* Under the edge lock: read where the address is routed, and delete the machine when it may go.
 Destroy(s) ==
     /\ Mode # "unlocked"
-    /\ phase[s] = "draining" /\ ~Named(s) /\ provider # s
+    /\ phase[s] = "draining" /\ Free(s)
     /\ Gone(s)
     /\ UNCHANGED <<up, budget, holder, standby, planeVars, going>>
 
 \* Without it: the check, then the delete, as two steps.
 DestroyChecks(s) ==
     /\ Mode = "unlocked"
-    /\ phase[s] = "draining" /\ s \notin going /\ ~Named(s) /\ provider # s
+    /\ phase[s] = "draining" /\ s \notin going /\ Free(s)
     /\ going' = going \cup {s}
     /\ UNCHANGED <<serverVars, holder, standby, provider, planeVars, lostWith>>
 
@@ -133,7 +143,7 @@ Read(p) ==
     /\ seenPhase' = [seenPhase EXCEPT ![p] = phase]
     /\ UNCHANGED <<serverVars, holder, standby, provider, target, going, lostWith>>
 
-Eligible(u, ph) == {s \in Servers : u[s] /\ ph[s] = "active"}
+Eligible(u, ph) == {s \in Servers : u[s] /\ ph[s] = "active" /\ (s \in Near \/ Mode = "anyregion")}
 
 \* The first of `among` in a fixed order (placement's order: most free memory first).
 First(among) == IF among = {} THEN None ELSE CHOOSE s \in among : TRUE
@@ -163,8 +173,8 @@ Decide(p) ==
     /\ target' = [target EXCEPT ![p] = holder']
     /\ UNCHANGED <<serverVars, provider, seenHolder, seenStandby, seenUp, seenPhase, going, lostWith>>
 
-\* The provider routes the address to a machine it still has.
-Route(to) == IF to # None /\ phase[to] # "gone" THEN to ELSE provider
+\* The provider routes the address to a machine it still has, in the address's region.
+Route(to) == IF to # None /\ phase[to] # "gone" /\ to \in Near THEN to ELSE provider
 
 \* Under the edge lock: read the holder, and route the address to it.
 Reconcile(p) ==
@@ -182,6 +192,7 @@ Next ==
 
 Fairness ==
     /\ \A p \in Planes : WF_vars(Read(p)) /\ WF_vars(Decide(p)) /\ WF_vars(Reconcile(p))
+    /\ \A s \in Servers : WF_vars(Destroy(s))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -203,14 +214,17 @@ TwoServers == holder = None \/ holder # standby
 NamesNoGone == /\ holder = None \/ phase[holder] # "gone"
                /\ standby = None \/ phase[standby] # "gone"
 
-\* No server is destroyed while the provider routes the address to it: the address moves first.
+\* No server is destroyed while the provider routes the address to it and another is to take it: the address moves first.
 MovedFirst == ~lostWith
 
-AnyEligible == Eligible(up, phase) # {}
+AnyEligible == Eligible(up, phase) \cap Near # {}
 
 RoutedWell == provider # None /\ provider \in Eligible(up, phase)
 
 \* Once servers settle, the address ends up routed to a server that is up and active, while there is one.
 Converges == <>[](AnyEligible => RoutedWell)
+
+\* A server on its way out is destroyed in the end, the last one too: until then it is billed.
+DrainedGoes == \A s \in Servers : phase[s] = "draining" ~> phase[s] = "gone"
 
 =============================================================================

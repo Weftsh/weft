@@ -6,6 +6,7 @@ use weft_ports::{CloudStore, OfferedSize};
 use weft_testkit::block_on;
 
 use crate::cloud_errors::CloudError;
+use crate::cloud_tokens::AccountAsked;
 use crate::clouds::Clouds;
 use crate::server_install::test_release;
 
@@ -59,14 +60,9 @@ impl World {
     }
 
     fn connect(&self, region: &str, size: Option<&str>) -> Result<weft_domain::CloudAccount, CloudError> {
-        block_on(self.clouds().connect_sized(
-            &self.cloud,
-            CloudKind::Hetzner,
-            region,
-            "3",
-            "provider-token",
-            size,
-        ))
+        let token = "provider-token";
+        let asked = AccountAsked { region, max_servers: "3", token, size, leave_servers: false };
+        block_on(self.clouds().connect_as(&self.cloud, CloudKind::Hetzner, &asked, None))
     }
 
     fn stored_size(&self) -> Option<String> {

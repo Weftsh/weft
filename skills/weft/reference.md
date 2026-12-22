@@ -256,6 +256,7 @@ Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in i
 | `max_servers` | required | The most servers Weft may run in the account |
 | `token` | required | An API token for the account, allowed to create and delete servers |
 | `size` | optional | The size of the servers Weft makes there, as the provider names it [default: 2 vCPUs and about 4 GB] |
+| `leave_servers` | flag | Connect again with a token that does not see the servers Weft made: they are gone, or yours to remove at the provider |
 
 ## `weft clouds list`
 
@@ -453,7 +454,7 @@ Turn edge mode on: one permanent address every app answers at, held by an online
 
 ## `weft edge disable`
 
-Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes later.
+Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes after Weft's names have left it, for the provider to give to another customer. Answers each custom domain whose A record may still be the address, with the record to make in its place.
 
 - HTTP: `DELETE /v1/edge`
 - MCP tool: `disable_edge`

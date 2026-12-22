@@ -3,13 +3,14 @@
 //! SSH-installed one does. The account's token is checked when it is connected and kept sealed.
 
 use weft_domain::{
-    CloudAccount, CloudKind, CloudServer, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerCap, ServerId,
-    ServerRecord, TeamId, kept_unlisted, machine_name, settles_in, team_do_tag, unsettled,
+    CloudAccount, CloudKind, CloudServer, EdgeRecord, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerCap,
+    ServerId, ServerRecord, TeamId, kept_unlisted, machine_name, settles_in, team_do_tag, unsettled,
 };
 use weft_ports::{
     Clock, CloudStore, ComputeProvider, Ids, LimitSet, Machine, NewMachine, ProviderError, Reserved, Sealer,
 };
 
+use crate::cloud_tokens::AccountAsked;
 use crate::server_install::Release;
 
 pub use crate::cloud_errors::CloudError;
@@ -37,9 +38,9 @@ pub struct Clouds<'a, S, X: ?Sized, I: ?Sized, C: ?Sized> {
 }
 
 impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clouds<'_, S, X, I, C> {
-    /// Connects `kind` with `token`, checked by listing the account's servers before it is kept: servers of the
-    /// size Weft picks, or of the size the account already has when it is connected again.
-    pub async fn connect(
+    /// Connects `kind` as `Edge::connect` does for a team with no edge address.
+    #[cfg(test)]
+    pub(crate) async fn connect(
         &self,
         provider: &impl ComputeProvider,
         kind: CloudKind,
@@ -47,55 +48,54 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         max_servers: &str,
         token: &str,
     ) -> Result<CloudAccount, CloudError> {
-        self.connect_sized(provider, kind, region, max_servers, token, None).await
+        let asked = AccountAsked { region, max_servers, token, size: None, leave_servers: false };
+        self.connect_as(provider, kind, &asked, None).await
     }
 
-    /// Connects `kind` as [`connect`](Self::connect) does, with servers of `size` when one is asked (as the provider
-    /// names it, checked with the provider in `region`); `None` keeps the size the account has, or takes the one
-    /// Weft picks.
-    pub async fn connect_sized(
+    /// Connects `kind` as `asked`, its token checked with the provider, and against the servers Weft made there and the
+    /// `edge` address held there, before it is kept sealed. `Edge::connect` reads the edge and calls this under its lock.
+    pub(crate) async fn connect_as(
         &self,
         provider: &impl ComputeProvider,
         kind: CloudKind,
-        region: &str,
-        max_servers: &str,
-        token: &str,
-        size: Option<&str>,
+        asked: &AccountAsked<'_>,
+        edge: Option<&EdgeRecord>,
     ) -> Result<CloudAccount, CloudError> {
-        let region = region.trim().to_ascii_lowercase();
+        let token = asked.token.trim();
+        let region = asked.region.trim().to_ascii_lowercase();
         if region.is_empty()
             || region.len() > 40
             || !region.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         {
             return Err(CloudError::InvalidRegion(region));
         }
-        let max_servers = limit(max_servers)?;
-        let asked = size.map(weft_domain::asked_size).transpose().map_err(CloudError::InvalidSize)?;
-        provider.list(token.trim(), CLOUD_TAG).await.map_err(|e| refused(kind, e))?;
+        let max_servers = limit(asked.max_servers)?;
+        let picked = asked.size.map(weft_domain::asked_size).transpose().map_err(CloudError::InvalidSize)?;
         // Connecting again (a new token, a new limit) keeps how the account is scaled, and its size unless
         // another is asked.
         let before = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
+        self.check_token(provider, asked, kind, before.as_ref(), edge).await?;
         let scaling = before.as_ref().map(|a| a.scaling);
         let kept = before.as_ref().and_then(|a| a.size.clone());
-        let size = match (asked.flatten(), kept) {
+        let size = match (picked.flatten(), kept) {
             (Some(asked), _) => Some(asked),
             (None, kept) => kept,
         };
         let chosen = size.as_deref().unwrap_or_else(|| kind.size()).to_owned();
         // Checked against where the provider makes the size, so an account is never kept in a region whose
         // every server the provider would refuse (decision 0171).
-        let offered = provider.regions(token.trim(), &chosen).await.map_err(|e| refused(kind, e))?;
+        let offered = provider.regions(token, &chosen).await.map_err(|e| refused(kind, e))?;
         if !offered.contains(&region) {
             return Err(CloudError::NoSuchRegion { kind: kind.as_str(), region, size: chosen, offered });
         }
-        let price = priced(provider, token.trim(), &region, &chosen).await;
+        let price = priced(provider, token, &region, &chosen).await;
         let account = CloudAccount {
             team: self.team.clone(),
             kind,
             region,
             max_servers,
             scaling: scaling.unwrap_or_default(),
-            sealed_token: self.sealer.seal(token.trim(), &token_context(self.team, kind)),
+            sealed_token: self.sealer.seal(token, &token_context(self.team, kind)),
             created_at: self.clock.now(),
             price,
             size,
@@ -174,7 +174,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         Ok((account, token))
     }
 
-    fn token(&self, account: &CloudAccount) -> Result<String, CloudError> {
+    pub(crate) fn token(&self, account: &CloudAccount) -> Result<String, CloudError> {
         let (sealed, kind) = (&account.sealed_token, account.kind);
         let token = self.sealer.open(sealed, &token_context(self.team, kind)).or_else(|error| {
             first_teams_old_context(self.team, kind).map_or(Err(error), |old| self.sealer.open(sealed, &old))

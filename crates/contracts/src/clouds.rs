@@ -15,6 +15,10 @@ pub struct ConnectCloud {
     /// (2 vCPUs and about 4 GB), or the size the account already has when it is connected again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<String>,
+    /// Connecting again: keep the token even where it does not see the servers or the edge address Weft made with the
+    /// one before it. They are gone, or the caller's to remove.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leave_servers: bool,
 }
 
 impl std::fmt::Debug for ConnectCloud {

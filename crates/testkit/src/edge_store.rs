@@ -21,11 +21,13 @@ fn edge(of: &TeamId, holder: &str, standby: &str) -> EdgeRecord {
         cloud: CloudKind::Hetzner,
         address_id: "4711".into(),
         address: "203.0.113.50".parse().unwrap(),
+        region: Some("fsn1".into()),
         holder: Some(server(holder)),
         standby: Some(server(standby)),
         revision: 0,
         since: at(10),
         ending: None,
+        names_left: None,
     }
 }
 
@@ -119,6 +121,21 @@ pub async fn ends_and_forgets_an_edge_only_at_its_revision(store: &(impl ServerS
     assert!(!store.forget_edge(&ours(), 2).await.unwrap(), "gone already");
 }
 
+pub async fn records_once_that_the_names_left_an_address_turned_off(store: &(impl ServerStore + EdgeStore)) {
+    called_in(store, "srv_1", &ours()).await;
+    called_in(store, "srv_2", &ours()).await;
+    assert!(!store.edge_names_left(&ours(), "4711", at(20)).await.unwrap(), "no edge");
+    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    assert!(!store.edge_names_left(&ours(), "4711", at(30)).await.unwrap(), "every name points there");
+    let ended = written(store.end_edge(&ours(), 1, at(50)).await.unwrap());
+    assert_eq!(ended.names_left, None);
+    assert!(!store.edge_names_left(&ours(), "4712", at(60)).await.unwrap(), "another address");
+    assert!(store.edge_names_left(&ours(), "4711", at(70)).await.unwrap());
+    assert!(!store.edge_names_left(&ours(), "4711", at(80)).await.unwrap(), "once");
+    assert_eq!(store.edge(&ours()).await.unwrap(), Some(EdgeRecord { names_left: Some(at(70)), ..ended }));
+    assert!(store.forget_edge(&ours(), 2).await.unwrap(), "it is at the revision it ended at");
+}
+
 pub async fn lists_every_teams_edge(store: &(impl ServerStore + EdgeStore)) {
     for (id, of) in
         [("srv_1", ours()), ("srv_2", ours()), ("srv_8", team("team_b")), ("srv_9", team("team_b"))]
@@ -156,6 +173,7 @@ macro_rules! edge_store_contract {
                 chooses_a_holder_and_standby_only_at_the_revision_it_read,
                 chooses_no_server_as_it_stops_standing_active,
                 ends_and_forgets_an_edge_only_at_its_revision,
+                records_once_that_the_names_left_an_address_turned_off,
                 lists_every_teams_edge,
                 gives_a_teams_lock_back_for_its_next_holder);
         }

@@ -21,6 +21,15 @@ pub enum CloudError {
     /// calls need. Says what to make in its place (decision 0171).
     #[error("{kind} refused the token: {said}. {needs}")]
     TokenRefused { kind: &'static str, said: String, needs: &'static str },
+    /// The token opens another account, or another Hetzner project, than the one Weft's servers stand in: kept, it
+    /// would have each of them called gone and billed on.
+    #[error(
+        "this token does not see {}, which Weft made in {kind} with the token before it: it opens another account or \
+         project. Connect with a token of that one. Where they are gone from it, or yours to remove there, connect with \
+         `--leave-servers`: Weft cannot remove them then, and any that still runs is billed until you do",
+        listed(.unseen)
+    )]
+    AnotherAccount { kind: &'static str, unseen: Vec<String> },
     #[error("max servers must be a number from 1 to {LARGEST_LIMIT}, not `{0}`")]
     InvalidLimit(String),
     #[error(
@@ -36,11 +45,9 @@ pub enum CloudError {
     HasServers(&'static str),
     #[error("no server {0} that Weft created in a cloud")]
     NoSuchServer(String),
-    #[error(
-        "{server} carries the edge address {address}: the next look at the edge, within a minute, hands it to \
-         another server, and {server} can be destroyed then"
-    )]
-    InEdge { server: String, address: core::net::IpAddr },
+    /// `until`: when the address is given back, where edge mode was turned off.
+    #[error("{server} carries the edge address {address}: {}, and {server} can be destroyed then", handed(.until.as_deref()))]
+    InEdge { server: String, address: core::net::IpAddr, until: Option<String> },
     #[error("{kind} holds the edge address {address}, which only its token gives back: {}", holding(.until.as_deref()))]
     HoldsEdge { kind: &'static str, address: core::net::IpAddr, until: Option<String> },
     #[error(transparent)]
@@ -71,6 +78,15 @@ impl From<CloudStoreError> for CloudError {
     }
 }
 
+/// Names in a row: `srv_a, srv_b and the edge address 192.0.2.9`.
+pub(crate) fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 /// Where a provider offers Weft's size: `it has fsn1, hel1 and nbg1`.
 fn offered_in(regions: &[String]) -> String {
     match regions {
@@ -89,10 +105,18 @@ fn sizes_there(sizes: &[String]) -> String {
     }
 }
 
+/// When a server that carries the edge address lets it go.
+fn handed(until: Option<&str>) -> String {
+    match until {
+        Some(when) => format!("edge mode is off and it is given back {when}"),
+        None => "the next look at the edge, within a minute, takes it off this server".to_owned(),
+    }
+}
+
 /// What to do before disconnecting an account that holds the edge address: turn edge mode off, or wait until `until`.
 fn holding(until: Option<&str>) -> String {
     match until {
-        Some(at) => format!("it is given back at {at}, and the account can be disconnected then"),
+        Some(when) => format!("it is given back {when}, and the account can be disconnected then"),
         None => "turn edge mode off with `weft edge disable` first, and disconnect it once the address is given back, \
                  two minutes later"
             .to_owned(),

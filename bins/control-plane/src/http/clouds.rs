@@ -7,6 +7,7 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use weft_application::AccountAsked;
 use weft_contracts::{
     ActivityView, CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud,
     ErrorCode, SetLimit, SetScaling,
@@ -127,10 +128,15 @@ pub(super) async fn connect<S: Stores>(
 ) -> Result<(StatusCode, Json<CloudView>), Failure> {
     let Json(input) = body?;
     let (kind, provider) = kind_and_provider(&state, &input.provider)?;
-    state
-        .clouds(&team)
-        .connect_sized(provider, kind, &input.region, &input.max_servers, &input.token, input.size.as_deref())
-        .await?;
+    let asked = AccountAsked {
+        region: &input.region,
+        max_servers: &input.max_servers,
+        token: &input.token,
+        size: input.size.as_deref(),
+        leave_servers: input.leave_servers,
+    };
+    // Through the edge, whose address the token has to see (decision 0086).
+    state.edge(&team).connect(provider, kind, &asked).await?;
     Ok((StatusCode::CREATED, Json(account_view(&state, &team, kind).await?)))
 }
 

@@ -122,6 +122,7 @@ impl From<CloudError> for Failure {
             | CloudError::NoSuchServer(_)
             | CloudError::Provider(ProviderError::NotFound(_)) => ErrorCode::NotFound,
             CloudError::AtLimit { .. }
+            | CloudError::AnotherAccount { .. }
             | CloudError::BelowServers { .. }
             | CloudError::HasServers(_)
             | CloudError::InEdge { .. }
