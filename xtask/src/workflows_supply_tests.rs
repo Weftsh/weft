@@ -1,0 +1,175 @@
+//! Each rule against the lines that broke it, as they stood in this repository's workflows.
+
+use super::problems;
+
+const CHECKOUT: &str = "      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+";
+
+/// A workflow with one job, `job`, whose body is `body`.
+fn workflow(body: &str) -> String {
+    format!(
+        "on:\n  push:\npermissions:\n  contents: read\ndefaults:\n  run:\n    shell: bash\njobs:\n  job:\n    runs-on: ubuntu-latest\n{body}"
+    )
+}
+
+fn said(name: &str, text: &str) -> String {
+    problems(name, text).into_iter().map(|(line, problem)| format!("{line}: {problem}\n")).collect()
+}
+
+#[test]
+fn takes_an_action_named_by_its_commit_with_its_version_beside_it() {
+    assert_eq!(said("ci.yml", &workflow(&format!("    steps:\n{CHECKOUT}"))), "");
+    assert_eq!(said("ci.yml", &workflow("    steps:\n      - uses: ./.github/actions/ours\n")), "");
+}
+
+#[test]
+fn refuses_an_action_named_by_anything_its_owner_can_move() {
+    for uses in [
+        "actions/setup-node@v4",
+        "softprops/action-gh-release@v2",
+        "Swatinem/rust-cache@main",
+        "taiki-e/install-action@cb21635",
+        // A commit with nothing to say which release it is, and a comment that names no whole version.
+        "taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39",
+        "taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2",
+        "docker://alpine:3",
+    ] {
+        for line in [format!("      - uses: {uses}\n"), format!("      - name: It\n        uses: {uses}\n")] {
+            let found = said("ci.yml", &workflow(&format!("    steps:\n{line}")));
+            assert!(found.contains("its owner can move"), "{uses}: {found}");
+        }
+    }
+}
+
+#[test]
+fn refuses_a_checkout_that_leaves_the_token_behind() {
+    for with in [
+        "",
+        "        with:\n          fetch-depth: 1\n",
+        "        with:\n          persist-credentials: true\n",
+    ] {
+        let step = format!(
+            "      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n{with}"
+        );
+        let found = said("ci.yml", &workflow(&format!("    steps:\n{step}")));
+        assert!(found.contains("persist-credentials: false"), "{with:?}: {found}");
+    }
+}
+
+#[test]
+fn refuses_a_workflow_that_says_nothing_of_its_permissions_or_may_write_as_a_whole() {
+    let silent = "on:\n  push:\njobs:\n  job:\n    steps:\n      - run: true\n";
+    assert!(said("ci.yml", silent).contains("does not say its `permissions:`"));
+    for grant in [
+        "permissions: write-all\n",
+        "permissions:\n  contents: write\n",
+        "permissions:\n  # Why.\n  packages: write # x\n",
+    ] {
+        let text = format!("on:\n  push:\n{grant}jobs:\n  job:\n    steps:\n      - run: true\n");
+        assert!(said("ci.yml", &text).contains("the whole workflow may"), "{grant}");
+    }
+}
+
+#[test]
+fn refuses_a_job_that_may_write_what_no_decision_gave_it() {
+    let body =
+        "    permissions:\n      contents: read\n      pull-requests: write\n    steps:\n      - run: true\n";
+    assert!(said("ci.yml", &workflow(body)).contains("may write `pull-requests`"));
+    let all = "    permissions: write-all\n    steps:\n      - run: true\n";
+    assert!(said("ci.yml", &workflow(all)).contains("may write `write-all`"));
+}
+
+/// A comment stands anywhere in YAML: one in the first column ended every block read here, and hid what came after it.
+#[test]
+fn reads_on_past_a_comment_in_the_first_column() {
+    let job = "# Why.\n    permissions:\n# Why.\n      contents: write\n    steps: []\n";
+    assert!(said("ci.yml", &workflow(job)).contains("job `job` may write `contents`"));
+    let top = workflow("    steps: []\n").replace("  contents: read", "# Why.\n  contents: write");
+    assert!(said("ci.yml", &top).contains("the whole workflow may `contents: write`"));
+}
+
+#[test]
+fn refuses_a_trigger_that_runs_a_strangers_code_with_our_secrets() {
+    for on in
+        ["on: pull_request_target\n", "on: [push, pull_request_target]\n", "on:\n  pull_request_target:\n"]
+    {
+        let text =
+            format!("{on}permissions:\n  contents: read\njobs:\n  job:\n    steps:\n      - run: true\n");
+        assert!(said("cla.yml", &text).contains("may run a stranger's code"), "{on}");
+    }
+    let spoken_of = workflow("    steps:\n      - run: true # never pull_request_target\n");
+    assert_eq!(said("cla.yml", &spoken_of), "");
+}
+
+#[test]
+fn refuses_a_cache_in_what_is_shipped_and_nowhere_else() {
+    for step in [
+        "      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3\n        with:\n          shared-key: release-x86_64-unknown-linux-musl\n          save-if: true\n",
+        "      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n        with:\n          path: x\n",
+        "      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n",
+        "      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0\n        with:\n          cache: pnpm\n",
+    ] {
+        let text = workflow(&format!("    steps:\n{step}"));
+        assert!(said("release.yml", &text).contains("build it from nothing"), "{step}");
+        assert!(said("deploy-build.yml", &text).contains("build it from nothing"), "{step}");
+        assert_eq!(said("ci.yml", &text), "", "{step}");
+    }
+}
+
+/// The release's `publish` job and deploy.yml's one job, as they were: the signing key beside a third party's action,
+/// the server's root key beside every dependency's build script.
+#[test]
+fn refuses_a_key_in_a_job_that_runs_what_others_wrote() {
+    let key = "      - env:\n          DEPLOY_KEY: ${{ secrets.WEFT_DEPLOY_SSH_KEY }}\n        run: printf '%s' \"$DEPLOY_KEY\" > key\n";
+    let action = "      - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0\n";
+    let found =
+        said("release.yml", &workflow(&format!("    environment: release\n    steps:\n{action}{key}")));
+    assert!(found.contains("holds a key and runs `anchore/sbom-action`"), "{found}");
+    for run in [
+        "pnpm install --frozen-lockfile",
+        "corepack enable",
+        "CARGO_TERM_COLOR=never cargo build --release",
+        "cd web && (pnpm --dir site run build)",
+        "sudo npm install -g npm@11",
+        "npx something",
+        "if npm ci; then true; fi",
+    ] {
+        let text = workflow(&format!("    environment: production\n    steps:\n      - run: {run}\n{key}"));
+        assert!(said("deploy.yml", &text).contains("which runs what a dependency brought"), "{run}");
+        // The same command beside no key is what the building jobs do.
+        let building =
+            format!("    env:\n      WEFT_RELEASE_PUBLIC_KEY: x\n    steps:\n      - run: {run}\n");
+        assert_eq!(said("deploy.yml", &workflow(&building)), "", "{run}");
+    }
+}
+
+#[test]
+fn refuses_a_secret_read_outside_an_environment() {
+    let key = "    steps:\n      - env:\n          KEY: ${{ secrets.WEFT_RELEASE_SIGNING_KEY }}\n        run: sign\n";
+    assert!(said("release.yml", &workflow(key)).contains("with no `environment:`"));
+    assert_eq!(said("release.yml", &workflow(&format!("    environment: release\n{key}"))), "");
+    // Every secret at once, however it is written.
+    for all in ["${{ toJSON(secrets) }}", "${{ secrets['WEFT_RELEASE_SIGNING_KEY'] }}"] {
+        let text = workflow(&format!("    steps:\n      - env:\n          KEY: {all}\n        run: sign\n"));
+        assert!(said("release.yml", &text).contains("with no `environment:`"), "{all}");
+    }
+    // The key every page of the site carries is no secret.
+    let public =
+        "    steps:\n      - env:\n          KEY: ${{ secrets.WEFT_POSTHOG_KEY }}\n        run: pnpm build\n";
+    assert_eq!(said("deploy.yml", &workflow(public)), "");
+}
+
+#[test]
+fn holds_this_repositorys_own_workflows() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
+    let mut read = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(said(&name, &std::fs::read_to_string(&path).unwrap()), "", "{name}");
+        read += 1;
+    }
+    assert!(read >= 8, "{read} workflows read");
+}
