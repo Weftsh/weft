@@ -38,6 +38,7 @@ mod dns01;
 pub mod duties;
 mod edge;
 mod entry;
+mod file_body;
 mod files;
 mod firewall;
 pub mod forward;

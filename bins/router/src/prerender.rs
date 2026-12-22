@@ -19,7 +19,7 @@ use weft_ports::Tokens;
 use crate::admitted::{Admitted, Head};
 use crate::names::CACHE_HEADER;
 use crate::page_body::{self, Read};
-use crate::page_cache::{self, Answer, PageCache, Turn};
+use crate::page_cache::{self, Answer, LARGEST, PageCache, Turn};
 use crate::serve::Target;
 
 /// Marks a render that runs behind a stale answer, which no visitor's browser waits on.
@@ -144,12 +144,13 @@ fn page(
 }
 
 /// The page's fallback as its first answer, as of when the build was kept on this server, read only from a file under
-/// the build output's functions. Those are opened from the checkout, not through `static/`, which a build may omit.
+/// the build output's functions, and no larger than an answer that is kept. Those are opened from the checkout, not
+/// through `static/`, which a build may omit.
 async fn fallback(target: &Target<'_>, page: &Page) -> Option<Answer> {
     let named = page.prerender.fallback.as_deref()?;
     let compiled = target.state.compiled(target.route).ok()?;
     let functions = target.state.functions(target.route, &compiled.spec)?;
-    let body = functions.read(&functions.path().join(named)).await?;
+    let body = functions.read(&functions.path().join(named), LARGEST).await?;
     let route = target.route;
     let deploy = target.state.data_dir().join("builds").join(&route.project);
     let kept = tokio::fs::metadata(deploy.join(format!("{}.deploy.json", route.revision))).await.ok()?;

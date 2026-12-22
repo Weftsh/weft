@@ -301,12 +301,14 @@ pub(crate) fn wants_a_page(request: &Request) -> bool {
 /// The build's own `404.html` (with status 404), or a plain 404.
 pub(crate) async fn not_found(site: Option<&Site>) -> Response {
     let page = match site {
-        Some(site) => site.read(&site.root.path().join("404.html")).await,
+        Some(site) => site.missing_page().await,
         None => None,
     };
     match page {
-        Some(page) => (StatusCode::NOT_FOUND, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], page)
-            .into_response(),
+        Some(page) => {
+            let kind = [(header::CONTENT_TYPE, "text/html; charset=utf-8")];
+            (StatusCode::NOT_FOUND, kind, Body::new(page)).into_response()
+        }
         None => text(StatusCode::NOT_FOUND, "Not found."),
     }
 }
