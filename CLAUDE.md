@@ -873,7 +873,8 @@ in this order, every time. None is optional because a change feels small or urge
    `CHANGELOG.md`, in the user's words; the gates refuse it otherwise (decision 0110).
 9. **Open a pull request.** Run the gates locally, push the work branch, and say in the pull request what a person will
    notice, what now holds it, and what was run by hand. Work through every comment until the review passes: fix it, or
-   say why not. A change after the pass is read again. **What a person sees passes a design review too**, beside the
+   say why not. A change after the pass is read again. The questions no gate can ask are `REVIEW.md`, "Security review":
+   answer them of your own change before you put it up. **What a person sees passes a design review too**, beside the
    code's, before it merges: every new page or screen, and every change to how one looks or reads (`web/site`,
    `web/dashboard`, `web/ui`). It is judged on screenshots at 1280px and 375px next to the homepage, by the questions in
    `REVIEW.md`, "Design review". A page that would be as true under another company's name goes back.

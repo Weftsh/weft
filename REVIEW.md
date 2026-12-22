@@ -22,6 +22,38 @@ Keep this file short. When a bullet gains a gate, delete the prose here and poin
   feature PR. (`Available` templates requiring a `RuntimeSpec` is gated in domain tests; the copy-ahead
   rule is still a review call.)
 
+## Security review: what no gate can tell
+
+A gate finds a shape. Whether the shape is right is read, on every change that takes in something from outside, keeps
+something, or hands something out. For each, the change says the answer or shows the test that tries the attack:
+
+- **Who chose this value, and what is the most it can be?** A length, a count, a time, a name, a pattern: each is some
+  caller's until it is checked. Past the most, the change says what happens, to that caller alone.
+- **A name is not an owner.** An id, a host or an address someone sends is looked up among what is theirs, never among
+  everything and then compared. An answer about what is not theirs is the one for what is not there.
+- **One party never decides for the rest.** What one server, app, visitor or team says moves that one alone: not another
+  team's app, not a rollout, not a timer or a certificate shared by all.
+- **An operator's credential is never spent on something a team only names**: a repository, a bucket, an address, a
+  record. It is spent on what the team was shown to hold.
+- **What outlives the check is checked again.** A socket, a stream, a held request, a job, a kept copy: when the member is
+  removed, the token revoked, the project taken down or deleted, what is already open ends too, and the change says how
+  soon.
+- **It is read under the lock it is written under.** A plan, a limit or a standing read first and acted on later is
+  judged again as it is written (`specs/tla` first, for more than one writer).
+- **Waiting on someone else has its own limit**, in time and in number, so a slow vendor, bucket or app holds up its own
+  team and nobody else.
+- **What is kept says where it goes.** A map, a table or a folder that grows by what callers send names what takes an entry
+  out; a table with a stated lifetime has a sweep, and deleting a project says what of it stays.
+- **A folder someone else wrote is not ours to walk by path.** A repository, a build or an app may change it while it is
+  read.
+- **A credential goes only to the origin it is for**, across redirects, and never into a log, an address or what an app
+  can read. A refusal says why without saying what else is there.
+- **Both ends may be a release apart.** An agent, a router, a CLI or a control plane of the release before meets this one:
+  what it does not know it says, and what it cannot read it does not take for nothing.
+- **A failure is said to the person it stops**, where they look, in words that say what to do. A check that could not be
+  made is not a check that passed.
+- **Ask the real program before writing a parser for what it reads**, and keep its answers as the test's cases.
+
 ## Design review
 
 A verdict of its own, beside the code's, on every new page or screen and every change to how one looks or reads
@@ -42,6 +74,8 @@ and passes only when each of these does:
 
 ## Static gates already on
 
+- Each file in `xtask/src/security/` and each rule in `.unslop/ast-grep/rules/` and `.semgrep/` says at its head what it
+  refuses and which hole it was made for. A hole found in review gets one there, or, where none can tell, a line above.
 - No committed `/opt/cursor/` paths (`xtask` `cursor_paths`).
 - `UPDATE`/`DELETE` on team-column tables need a team predicate unless allowlisted (`xtask` `team_sql`).
 - Marketing `web/site/src/content*.ts` quoted strings must not hold Markdown backticks (`xtask` `site_prose`);
