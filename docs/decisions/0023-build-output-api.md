@@ -63,3 +63,18 @@ directory linked under several names, which the reader and the host follow.
 - Per-function settings from `.vc-config.json`: `environment`, `maxDuration`, `memory`, and `filePathMap`
   for outputs that leave function files outside their `.func` directory.
 - Each function in a container of its own, once the containerd runtime lands.
+
+Changed 21 December 2026: how a web-standard handler's answer is sent, in the function host, beside a server, and by the
+server host (decision 0133), which held the same few lines twice. They read the body as fast as the handler made it and
+never looked at who took it: what nobody had taken yet was held in memory, and what nobody was left to take went on being
+made, timers and calls to a model with it.
+
+- **An answer is made no faster than its visitor takes it**, wherever the handler runs.
+- **It ends once nobody waits for it**: the visitor has left, or the function has run past its time limit. The body is
+  cancelled and `request.signal` aborts, the two ways a web handler can be told. Neither is logged as a failure.
+- This is not what Vercel does unless a project asks for it there (`supportsCancellation`), as far as we know: it lets the
+  function run on, to its time limit. A function here has no time limit unless its project sets one, so running on would
+  be for ever. Work that must outlive the visitor (saving the whole of an AI's answer, say) is handed to `waitUntil`, one
+  half of the body's `tee()` for instance, and goes on.
+- Pages the router keeps (decision 0148) and functions that take `(req, res)` are as they were. A deployment gets this at
+  its next build, as the host is written beside it.

@@ -40,11 +40,15 @@ impl Host {
         Self::start(&DeploySpec { api, ..serving(&command) }, functions, &[])
     }
 
-    /// The server host over the app `app` exports, with these functions in `api/` beside it: on `bun`, or, for `node`, on a
-    /// Node that has what the hosts use of Bun (`STAND_IN`), so that what they do on Bun is tried where there is none.
+    /// The server host on Bun: `bun` itself, or, for `node`, a Node that has what the hosts use of Bun (`STAND_IN`), so
+    /// that what they do on Bun is tried where there is none.
     pub(super) fn on_bun(engine: &str, app: &str, functions: &[(&str, f64, &str)]) -> Self {
-        let api_in_server = Some(manifest(functions));
-        let run = if engine == "node" { "node --import ./bun.mjs" } else { engine };
+        Self::server(if engine == "node" { "node --import ./bun.mjs" } else { engine }, app, functions)
+    }
+
+    /// The server host, by the command `run`, over the app `app` exports, with these functions in `api/` beside it.
+    pub(super) fn server(run: &str, app: &str, functions: &[(&str, f64, &str)]) -> Self {
+        let api_in_server = Some(manifest(functions)).filter(|api| !api.functions.is_empty());
         let command = format!("exec {run} .weft/server-host.mjs app.mjs");
         let files = [("app.mjs", app), ("bun.mjs", STAND_IN)];
         Self::start(&DeploySpec { api_in_server, ..serving(&command) }, functions, &files)
@@ -124,7 +128,8 @@ impl Host {
 
     /// A connection with `bytes` sent on it.
     pub(super) fn send(&self, bytes: &str) -> TcpStream {
-        let mut visitor = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let connected = TcpStream::connect(("127.0.0.1", self.port));
+        let mut visitor = connected.unwrap_or_else(|error| panic!("{error}: {}", self.said()));
         visitor.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
         visitor.write_all(bytes.as_bytes()).unwrap();
         visitor
@@ -175,15 +180,21 @@ pub(super) fn answer(mut visitor: TcpStream) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// `Bun.serve` on Node: a `fetch` given each request with its body as a stream, which fails when the visitor leaves.
+/// `Bun.serve` on Node: a `fetch` given each request with its body as a stream, which fails when the visitor leaves, and
+/// its answer sent as the visitor takes it.
 const STAND_IN: &str = "import http from 'node:http';
-import { Readable } from 'node:stream';
+import { pipeline, Readable } from 'node:stream';
 const serve = ({ port, hostname, fetch }) => {
   const server = http.createServer(async (req, res) => {
     const body = ['GET', 'HEAD'].includes(req.method) ? undefined : Readable.toWeb(req);
-    const init = { method: req.method, headers: req.headers, body, duplex: 'half' };
+    const gone = new AbortController();
+    res.on('close', () => gone.abort());
+    const init = { method: req.method, headers: req.headers, body, duplex: 'half', signal: gone.signal };
     const answer = await fetch(new Request(`http://${req.headers.host}${req.url}`, init), server);
-    res.writeHead(answer.status, Object.fromEntries(answer.headers)).end(Buffer.from(await answer.arrayBuffer()));
+    if (res.destroyed) return void answer.body?.cancel();
+    res.writeHead(answer.status, Object.fromEntries(answer.headers));
+    if (answer.body) pipeline(Readable.fromWeb(answer.body), res, () => undefined);
+    else res.end();
   });
   return server.listen(port, hostname);
 };

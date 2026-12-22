@@ -12,6 +12,7 @@ import net from 'node:net';
 import path from 'node:path';
 import * as modules from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { web } from './answering.mjs';
 import { beside } from './beside.mjs';
 import { typescriptHooks } from './typescript-hooks.mjs';
 
@@ -107,12 +108,12 @@ function serve(app) {
     const fetch = (request, server) => app.fetch(request, server);
     around.served(bunServe(around.options({ port, hostname: host, fetch }))); // On Bun
   } else if (app && typeof app.fetch === 'function') {
-    http.createServer((req, res) => web(app, req, res)).listen(port, host); // Hono, Elysia, H3 2
+    http.createServer((req, res) => fetched(app, req, res)).listen(port, host); // Hono, Elysia, H3 2
   } else if (app && typeof app.handler === 'function' && Array.isArray(app.stack)) {
     const h3 = modules.createRequire(entry)('h3'); // H3 1
     http.createServer(h3.toNodeListener(app)).listen(port, host);
   } else if (typeof app === 'function') {
-    http.createServer(app.length >= 2 ? app : (req, res) => web({ fetch: app }, req, res)).listen(port, host);
+    http.createServer(app.length >= 2 ? app : (req, res) => fetched({ fetch: app }, req, res)).listen(port, host);
   } else {
     console.error(
       `${path.basename(entry)} neither listened on PORT nor exported an app to serve: export default the app ` +
@@ -123,21 +124,10 @@ function serve(app) {
 }
 
 /** A web-standard `fetch` answered through Node's response. */
-async function web(app, req, res) {
+async function fetched(app, req, res) {
   try {
-    const body = ['GET', 'HEAD'].includes(req.method) ? undefined : req;
-    const proto = req.headers['x-forwarded-proto'] ?? 'http';
-    const origin = `${proto}://${req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost'}`;
-    const request = new Request(new URL(req.url, origin), { method: req.method, headers: req.headers, body, duplex: 'half' });
     const context = { waitUntil: (promise) => Promise.resolve(promise).catch((e) => console.error(e)) };
-    const response = await app.fetch(request, env, context);
-    const headers = {};
-    for (const [name, value] of response.headers) if (name !== 'set-cookie') headers[name] = value;
-    const cookies = typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : [];
-    if (cookies.length > 0) headers['set-cookie'] = cookies;
-    res.writeHead(response.status, headers);
-    if (response.body) for await (const chunk of response.body) res.write(chunk);
-    res.end();
+    await web((...given) => app.fetch(...given), req, res, env, context);
   } catch (error) {
     console.error(error);
     if (!res.headersSent) res.writeHead(500);

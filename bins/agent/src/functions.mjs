@@ -13,7 +13,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { answerFor } from './answering.mjs';
+import { answerFor, web } from './answering.mjs';
 import { addHelpers, ApiError } from './node-helpers.mjs';
 import { typescriptHooks } from './typescript-hooks.mjs';
 
@@ -115,27 +115,14 @@ async function fromApi(name) {
 
 /** A web-standard handler (a function, `fetch`, or one export per method, each taking a `Request` and
  * returning a `Response`) answered through Node's response. */
-async function web(handler, req, res) {
-  const body = ['GET', 'HEAD'].includes(req.method) ? undefined : req;
-  // The visitor's own origin, which the router passes on: frameworks check a form's Origin against it.
-  const proto = req.headers['x-forwarded-proto'] ?? 'http';
-  const host = req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost';
-  const url = new URL(req.url, `${proto}://${host}`);
-  const request = new Request(url, { method: req.method, headers: req.headers, body, duplex: 'half' });
+async function handled(handler, req, res) {
   const call = typeof handler === 'function' ? handler : handler[req.method] ?? handler.fetch;
   if (typeof call !== 'function') {
     res.writeHead(405).end(`This function does not answer ${req.method}.\n`);
     return;
   }
   // Edge functions take a context beside the request; `waitUntil` lets work outlive the answer.
-  const response = await call(request, { waitUntil });
-  const headers = {};
-  for (const [name, value] of response.headers) if (name !== 'set-cookie') headers[name] = value;
-  const cookies = response.headers.getSetCookie();
-  if (cookies.length > 0) headers['set-cookie'] = cookies;
-  res.writeHead(response.status, headers);
-  if (response.body) for await (const chunk of response.body) res.write(chunk);
-  res.end();
+  await web(call, req, res, { waitUntil });
 }
 
 /** What answers a request the router names a function for: a build output's functions, or, given `manifest`, the
@@ -170,7 +157,7 @@ async function answer(req, res) {
       if (found.helpers && helpers) await addHelpers(req, res);
       await found.node(req, res);
     } else {
-      await web(found.web, req, res);
+      await handled(found.web, req, res);
     }
   } catch (error) {
     if (error instanceof ApiError) {

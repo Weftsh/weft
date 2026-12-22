@@ -78,6 +78,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   their answers before the functions start again. From each project's next deploy (decision 0067).
 - An upload that does not arrive whole is that request's failure alone, for an app served by Bun with functions in `api/`
   beside it too. From each project's next deploy (decision 0136).
+- A function's streamed answer is made as its visitor takes it, and stops when they leave: the stream is cancelled and
+  `request.signal` aborts, so a closed tab no longer leaves an AI's answer or an event stream running. **Work that must go
+  on after the visitor leaves** (saving the whole answer, say) goes to `waitUntil`. From each project's next deploy
+  (decision 0023).
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)

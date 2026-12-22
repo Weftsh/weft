@@ -96,3 +96,7 @@ mod running_tests;
 #[cfg(test)]
 #[path = "hosts_bun_tests.rs"]
 mod bun_tests;
+
+#[cfg(test)]
+#[path = "hosts_visitor_tests.rs"]
+mod visitor_tests;
