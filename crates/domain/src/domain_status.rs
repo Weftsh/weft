@@ -135,6 +135,24 @@ impl DomainStatus {
         }
     }
 
+    /// With `trouble`, what a router of production's says keeps the certificate away (decision 0210), in place of what
+    /// the control plane's own look at HTTPS found: only where the certificate is what is missing. The reason any other
+    /// status gives is not about the certificate, as `Elsewhere`'s says where the domain points.
+    #[must_use]
+    pub fn explained_by(self, trouble: Option<&str>) -> Self {
+        let Some(why) = trouble.map(str::to_owned) else { return self };
+        match self {
+            Self::Certificate { .. } => Self::Certificate { why },
+            Self::Cloudflare { why: Some(_) } => Self::Cloudflare { why: Some(why) },
+            as_it_was @ (Self::Waiting
+            | Self::Elsewhere { .. }
+            | Self::Live
+            | Self::Http
+            | Self::Unchecked { .. }
+            | Self::Cloudflare { why: None }) => as_it_was,
+        }
+    }
+
     /// What it means for the domain's owner, in a sentence.
     pub fn said(&self) -> String {
         match self {

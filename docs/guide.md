@@ -105,7 +105,9 @@ once it has it, so the servers that run apps stay calm while builds run. A build
 naming the build server, and the app's server builds nothing; with no build server online, or no bucket, the app's
 server builds it itself (decision 0094). It also shows where each server is reached: its agent reports the address its route to the
 control plane leaves from, which on most servers is their public one, or `WEFT_PUBLIC_ADDRESS` on a server
-behind NAT. That is where Weft points the names of the apps it serves (decision 0050).
+behind NAT: add `WEFT_PUBLIC_ADDRESS=<its public address>` to `/etc/weft/agent.env` there and run `systemctl restart
+weft-agent`, once, as installing Weft on it again keeps that line. That is where Weft points the names of the apps it
+serves (decision 0050).
 
 ### Servers in your own cloud account
 
@@ -558,7 +560,9 @@ domain again: it moves to your project, and the team it left reads in its activi
 
 An installed server's router serves HTTPS on port 443 (`WEFT_ROUTER_TLS_LISTEN`) with certificates it gets
 itself from Let's Encrypt, answering the HTTP-01 challenge on port 80, for every host whose build it has; it
-renews them 30 days before they run out, and sends plain HTTP to HTTPS once a host has one (decision 0018). Every
+renews them 30 days before they run out, and sends plain HTTP to HTTPS once a host has one (decision 0018). A domain
+whose DNS still leads to another server is asked for within half a minute of it leading here, and once an hour until then
+(decision 0210); `weft servers diagnose` says what each host waits for. Every
 answer over HTTPS tells the browser to come back to that name over HTTPS alone for two years,
 `Strict-Transport-Security: max-age=63072000`, as Vercel does, unless the deploy's `headers` or the app set the header
 themselves: that is how a project adds `includeSubDomains; preload`, or `max-age=0` to have browsers forget it

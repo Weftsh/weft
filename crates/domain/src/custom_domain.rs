@@ -10,6 +10,17 @@ pub enum DomainError {
     Platform(String),
 }
 
+/// Whether `name` is a host's name as DNS and certificates have them: labels of letters, digits and hyphens.
+pub(crate) fn is_hostname(name: &str) -> bool {
+    let label_ok = |label: &str| {
+        (1..=63).contains(&label.len())
+            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+    };
+    name.len() <= 253 && name.split('.').all(label_ok)
+}
+
 /// A custom domain, lowercase, without a trailing dot: `www.example.com`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CustomDomain(String);
@@ -20,18 +31,9 @@ impl CustomDomain {
     pub fn parse(text: &str, platform_domains: &[&str]) -> Result<Self, DomainError> {
         let domain = text.trim().trim_end_matches('.').to_ascii_lowercase();
         let invalid = || DomainError::Invalid(text.trim().to_owned());
-        let labels: Vec<&str> = domain.split('.').collect();
-        let label_ok = |label: &&str| {
-            (1..=63).contains(&label.len())
-                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-        };
-        if domain.len() > 253 || labels.len() < 2 || !labels.iter().all(label_ok) {
-            return Err(invalid());
-        }
+        let last = domain.rsplit_once('.').map(|(_, tld)| tld);
         // The last label is a top-level domain: never all digits (that would be an IP address).
-        if labels.last().is_some_and(|tld| tld.chars().all(|c| c.is_ascii_digit())) {
+        if !is_hostname(&domain) || last.is_none_or(|tld| tld.chars().all(|c| c.is_ascii_digit())) {
             return Err(invalid());
         }
         let owned = platform_domains.iter().any(|platform| {
