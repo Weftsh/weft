@@ -19,11 +19,9 @@ pub enum AbuseStoreError {
 /// - `open_reports`: every open report, the most recently made first.
 /// - `dismiss` closes an open report with nothing done; false when no open report has that id.
 /// - `take_down` is the operator's: the project is down from now, however it stood, and its open reports close as
-///   taken down.
-/// - `take_down_unless_cleared` is the reputation check's: one write, made only while the project is up and the
-///   operator has not restored it (`Takedown.tla`'s `OperatorHasTheLastWord`), which closes its open reports as
-///   `take_down` does; true when it took the project down.
-/// - `restore` puts a project back, and from then the check leaves it alone; false when it was not down.
+///   taken down. Its team is told after it, and an operator told that either failed asks again, which does both again.
+/// - The reputation check's takedown, and putting a project back, are made with the word that tells its team:
+///   `TellsOfTakedowns`.
 /// - `taken_down`: every project down now, the most recent first; `takedown_of`: one project's.
 pub trait AbuseStore: Send + Sync {
     fn report(
@@ -38,13 +36,6 @@ pub trait AbuseStore: Send + Sync {
     fn dismiss(&self, id: &str) -> impl Future<Output = Result<bool, AbuseStoreError>> + Send;
 
     fn take_down(&self, takedown: &Takedown) -> impl Future<Output = Result<(), AbuseStoreError>> + Send;
-
-    fn take_down_unless_cleared(
-        &self,
-        takedown: &Takedown,
-    ) -> impl Future<Output = Result<bool, AbuseStoreError>> + Send;
-
-    fn restore(&self, project: &ProjectId) -> impl Future<Output = Result<bool, AbuseStoreError>> + Send;
 
     fn taken_down(&self) -> impl Future<Output = Result<Vec<Takedown>, AbuseStoreError>> + Send;
 

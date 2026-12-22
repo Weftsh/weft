@@ -1,7 +1,7 @@
 //! Names left out of the zone for a taken-down or private project, then put back.
 
 use weft_domain::abuse::{Takedown, TakenDownBy};
-use weft_ports::AbuseStore;
+use weft_ports::{AbuseStore, TellsOfTakedowns};
 
 use super::*;
 
@@ -20,7 +20,9 @@ fn leaves_out_every_name_of_a_project_taken_down_until_it_is_put_back() {
         world.wanted(false),
         [entry(&prod("prj_blog", "blog"), &at), entry(&prev("prj_blog", "main", "blog"), &at)]
     );
-    assert!(block_on(world.abuse.restore(&shop)).unwrap());
+    let (log, back) =
+        (weft_adapter_fakes::MemoryActivity::default(), weft_testkit::tells_of_servers::word(1, "put back"));
+    assert!(block_on(world.abuse.restore(&log, &shop, &back)).unwrap());
     assert_eq!(world.wanted(false).len(), 5, "shop's three names are back: {:?}", world.wanted(false));
 }
 

@@ -84,3 +84,9 @@ takedown does and how fast, and what a reputation check looks at?
   find it down and tell its team so, when they were told why already. It is checked again once it is put back.
 - Web Risk is billed per lookup above its free tier, to the operator's Google Cloud project: an operator with many
   apps pays for it, and can leave the key unset.
+
+Changed 22 December 2026: the check's takedown, and putting a project back, are written with the word that tells the
+team, its entry and its alert, both or neither (`TellsOfTakedowns` in `crates/ports/src/tells.rs`,
+`TakedownMC.must-fail-split.cfg`). Told in a step after, a store that failed between the two left an app down whose team
+was never told why, since the next pass finds it down and says nothing. The check asks again about an app whose takedown
+failed at the next pass. The operator's own takedown is still told after it: asked again, it does both again.

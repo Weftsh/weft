@@ -1,20 +1,29 @@
 //! What a team is told as something of its goes down and comes back: a server (decisions 0074 and 0177), a production
-//! (decision 0055). Each is told once however many control planes look, because the store keeps what it was last told
-//! and lets one of them alone change it. So the telling is written with that change, in one step: made first, a store
-//! that failed before the entry was written, or a control plane that stopped, left an outage nobody was ever told of,
-//! since every later look found it told already.
+//! (decision 0055), an app taken down for abuse (decision 0089). Each is told once however many control planes look,
+//! because the store keeps what it was last told and lets one of them alone change it. So the telling is written with
+//! that change, in one step: made first, a store that failed before the entry was written, or a control plane that
+//! stopped, left an outage nobody was ever told of, since every later look found it told already.
 
 use std::future::Future;
 
+use weft_domain::abuse::Takedown;
 use weft_domain::{Activity, Check, ProjectId, ServerId, Timestamp, UptimeChange};
 
-use crate::{ServerStoreError, UptimeStore, UptimeStoreError};
+use crate::{AbuseStore, AbuseStoreError, ServerStoreError, UptimeStore, UptimeStoreError};
 
 /// What a team is told: its entry in the activity log, and what becomes of its mail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Word {
     pub entry: Activity,
     pub mail: Mail,
+}
+
+impl Word {
+    /// `entry`, mailed as it is from the moment it is about.
+    pub fn mailed(entry: Activity) -> Self {
+        let mail = Mail::From { alert: entry.clone(), due: entry.at };
+        Self { entry, mail }
+    }
 }
 
 /// What a word mails, to a team with a confirmed address: nothing goes in the outbox of one without.
@@ -114,4 +123,28 @@ pub trait TellsOfUptime<A>: UptimeStore {
         check: &Check,
         told: Option<&(UptimeChange, Word)>,
     ) -> impl Future<Output = Result<Recorded, UptimeStoreError>> + Send;
+}
+
+/// A project taken down by the reputation check and put back by the operator (`specs/tla/Takedown.tla`), each with the
+/// word that tells its team, in one step, both or neither: a pass that finds the project down, and an operator who asks
+/// again and hears that it is not, tell nobody. `A` is the activity log, kept in the same store.
+///
+/// - `take_down_unless_cleared` is the check's: made only while the project is up and the operator has not restored it
+///   (`OperatorHasTheLastWord`), judged as it is written; it closes the project's open reports as
+///   `AbuseStore::take_down` does. True when it took the project down.
+/// - `restore` puts a project back, and from then the check leaves it alone; false when it was not down.
+pub trait TellsOfTakedowns<A: ?Sized>: AbuseStore {
+    fn take_down_unless_cleared(
+        &self,
+        activity: &A,
+        takedown: &Takedown,
+        word: &Word,
+    ) -> impl Future<Output = Result<bool, AbuseStoreError>> + Send;
+
+    fn restore(
+        &self,
+        activity: &A,
+        project: &ProjectId,
+        word: &Word,
+    ) -> impl Future<Output = Result<bool, AbuseStoreError>> + Send;
 }

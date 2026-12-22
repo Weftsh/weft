@@ -138,6 +138,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   (decision 0050).
 - A server that goes offline and a production that goes down are told to the team, in its activity log and by mail,
   though the control plane or its database failed at that moment (decisions 0055 and 0074).
+- An app the reputation check takes down, and one the operator puts back, are told to the team the same way
+  (decision 0089).
 - A build that ran out of tries is always shown as failed, and a finished production build always goes live, though the
   control plane or its database failed at that moment; builds left "Building" for ever by it before are ended too
   (decision 0040).

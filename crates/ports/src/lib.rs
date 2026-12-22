@@ -140,7 +140,7 @@ pub use signatures::{SignatureCheck, Signer};
 pub use source::{Fetched, Source, SourceError};
 pub use spreads::SpreadStore;
 pub use storage::{Buckets, StorageStore, StorageStoreError};
-pub use tells::{EndOf, Mail, Recorded, TellsOfServers, TellsOfUptime, Word};
+pub use tells::{EndOf, Mail, Recorded, TellsOfServers, TellsOfTakedowns, TellsOfUptime, Word};
 pub use toolchains::{Provided, ToolchainError, ToolchainPart, Toolchains};
 pub use uploads::{UploadStore, UploadStoreError};
 pub use uptime::{UptimeProbe, UptimeRecord, UptimeStore, UptimeStoreError};
