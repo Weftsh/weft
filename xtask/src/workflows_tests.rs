@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::{
-    RUST_JOB_HEADROOM_MINUTES, RUST_STEP_MINUTES_FLOOR, problems, rust_job_timeout_minutes,
+    RUST_JOB_HEADROOM_MINUTES, RUST_STEP_MINUTES_FLOOR, ends_yaml_block, problems, rust_job_timeout_minutes,
     rust_timeout_budget, shape,
 };
 use crate::affected::Plan;
@@ -118,4 +118,36 @@ fn rejects_a_rust_job_timeout_that_races_the_gates_step() {
 fn reads_the_rust_job_timeout_and_ignores_a_step_timeout() {
     let text = "jobs:\n  rust:\n    timeout-minutes: 25\n    steps:\n      - name: gates\n        timeout-minutes: 12\n        run: true\n  site:\n    timeout-minutes: 15\n";
     assert_eq!(rust_job_timeout_minutes(text), Some(25));
+}
+
+#[test]
+fn ends_yaml_block_ignores_empty_and_hash_comments() {
+    assert!(!ends_yaml_block("", 0));
+    assert!(!ends_yaml_block("   ", 2));
+    assert!(!ends_yaml_block("# column 0", 0));
+    assert!(!ends_yaml_block("  # shallow", 2));
+    assert!(!ends_yaml_block("    deeper: x", 2));
+    assert!(ends_yaml_block("peer:", 0));
+    assert!(ends_yaml_block("  peer:", 2));
+    assert!(ends_yaml_block("steps:", 0));
+}
+
+#[test]
+fn reads_rust_job_timeout_after_a_column_zero_comment() {
+    let text = "jobs:\n  rust:\n# budget\n    timeout-minutes: 25\n    steps:\n      - run: true\n";
+    assert_eq!(rust_job_timeout_minutes(text), Some(25));
+}
+
+#[test]
+fn finds_pnpm_outside_web_after_a_steps_comment() {
+    let text = "jobs:\n  j:\n    steps:\n# install\n      - run: pnpm install --frozen-lockfile\n";
+    assert_eq!(problems(text).len(), 1, "{:?}", problems(text));
+}
+
+#[test]
+fn block_scalar_run_still_ends_on_a_shallow_hash_comment() {
+    // A `#` at indent <= the `run:` key ends a `|` / `>` scalar (YAML). The following
+    // `pnpm` line is then outside the script, so the outside-web lint must not see it.
+    let text = "jobs:\n  j:\n    steps:\n      - run: |\n          echo prepare\n# ends the scalar\n          pnpm install\n";
+    assert_eq!(problems(text), Vec::new());
 }

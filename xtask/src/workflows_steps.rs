@@ -10,7 +10,7 @@
 //!   that take no release;
 //! - what builds a deploy starts for exactly the changes CI starts for.
 
-use super::super::{commands, indent, key_value, unquote};
+use super::super::{commands, ends_yaml_block, key_value, unquote};
 use super::Job;
 use super::supply::{PUBLIC, SHIPS, secrets_in};
 
@@ -37,7 +37,7 @@ fn shells(text: &str) -> Vec<(usize, String)> {
         .iter()
         .skip_while(|line| line.trim_end() != "defaults:")
         .skip(1)
-        .take_while(|line| line.trim().is_empty() || indent(line) > 0)
+        .take_while(|line| !ends_yaml_block(line, 0))
         .find_map(|line| shell(line));
     let mut found = Vec::new();
     if default.as_deref() != Some("bash") {
@@ -127,12 +127,12 @@ fn pushes(text: &str) -> Vec<String> {
         .lines()
         .skip_while(|line| line.trim_end() != "on:")
         .skip(1)
-        .take_while(|line| line.is_empty() || indent(line) > 0)
+        .take_while(|line| !ends_yaml_block(line, 0))
         .collect();
     on.iter()
         .skip_while(|line| line.trim_end() != "  push:")
         .skip(1)
-        .take_while(|line| line.trim().is_empty() || indent(line) > 2)
+        .take_while(|line| !ends_yaml_block(line, 2))
         .map(|line| line.trim().to_owned())
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .collect()

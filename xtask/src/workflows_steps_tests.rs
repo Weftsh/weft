@@ -30,6 +30,8 @@ fn refuses_a_workflow_whose_pipes_hide_a_failure() {
     let sh = "defaults:\n  run:\n    shell: sh\n";
     assert!(said("release.yml", &format!("{TOP}{sh}{job}")).contains("no `pipefail`"));
     assert_eq!(said("release.yml", &format!("{TOP}{SHELL}{job}")), "");
+    let noted = "defaults:\n# Why.\n  run:\n    shell: bash\n";
+    assert_eq!(said("release.yml", &format!("{TOP}{noted}{job}")), "");
     let one = workflow("    steps:\n      - shell: bash -e {0}\n        run: a | b\n");
     assert!(said("ci.yml", &one).contains("`shell: bash -e {0}` runs a step"));
 }
@@ -91,4 +93,6 @@ fn holds_the_deploys_build_to_the_pushes_ci_starts_for() {
     let (all, but_docs) = ("      - \"**\"\n", "      - \"**\"\n      - \"!docs/**\"\n");
     assert_eq!(deploys_what_ci_passes(&files(all, all)), None);
     assert!(deploys_what_ci_passes(&files(but_docs, all)).is_some_and(|said| said.contains("other pushes")));
+    let noted = "      - \"**\"\n# Why.\n      - \"!docs/**\"\n";
+    assert!(deploys_what_ci_passes(&files(noted, all)).is_some_and(|said| said.contains("other pushes")));
 }

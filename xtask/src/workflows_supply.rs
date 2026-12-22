@@ -11,7 +11,7 @@
 //! - in those workflows, a job that holds a key runs only GitHub's own actions and no command that runs what a
 //!   dependency brought, and reads it from an environment, whose settings say which branch may use it.
 
-use super::super::{commands, indent, key_value, unquote};
+use super::super::{commands, ends_yaml_block, indent, key_value, unquote};
 use super::{Job, JobStep, jobs, steps};
 
 /// The workflows whose output runs somewhere: on every server, or as the hosted control plane.
@@ -119,7 +119,7 @@ fn granted(lines: &[&str], depth: usize) -> Option<(usize, Vec<(String, String)>
     let below = lines
         .iter()
         .skip(at + 1)
-        .take_while(|line| line.trim().is_empty() || indent(line) > depth)
+        .take_while(|line| !ends_yaml_block(line, depth))
         .map(|line| line.trim())
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .filter_map(|line| key_value(line).map(|(key, value)| (key.to_owned(), plain(value))))
@@ -155,7 +155,9 @@ fn top_permissions(text: &str) -> Vec<(usize, String)> {
 /// What a job may change, by its own `permissions:`.
 fn job_writes(job: &Job) -> Vec<String> {
     let lines: Vec<&str> = job.body.lines().collect();
-    let depth = lines.iter().filter(|line| !line.trim().is_empty()).map(|line| indent(line)).min();
+    // A comment may stand anywhere, its first column too.
+    let said = |line: &&&str| !line.trim().is_empty() && !line.trim().starts_with('#');
+    let depth = lines.iter().filter(said).map(|line| indent(line)).min();
     let (_, granted) = depth.and_then(|depth| granted(&lines, depth)).unwrap_or_default();
     granted
         .into_iter()
