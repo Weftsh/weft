@@ -54,10 +54,10 @@ async fn fill(stores: &PgStores, project: &str, name: &str) {
         "INSERT INTO app_key_rotations (project, generation, rotated_by, rotated_at) VALUES ($1, 1, 'octocat', 1)",
         "INSERT INTO app_key_given (project, revision, generation) VALUES ($1, 'rev_' || $1, 1)",
         "INSERT INTO abuse_reports (id, url, host, project, team, reason, details, reporter, times, first_at, last_at, \
-         state) VALUES ('abr_' || $1, 'https://x', 'x', $1, 'team_default', 'spam', '', 'r', 1, 1, 1, 'open')",
+         state) VALUES ('abr_' || $1, 'https://x', 'x', $1, 'team_default', 'spam', '', 'someone', 1, 1, 1, 'open')",
         "INSERT INTO takedowns (project, down, cleared, taken_by, reason, taken_at) VALUES ($1, false, true, 'op', 'spam', 1)",
         "INSERT INTO marketplace_services (id, team, name, template, status, sealed_password, created_at) \
-         VALUES ('svc_' || $1, 'team_default', 'db-' || $2, 'neon', 'running', '\\x00', 1)",
+         VALUES ('svc_' || $1, 'team_default', 'db-' || $1, 'neon', 'running', '\\x00', 1)",
         "INSERT INTO marketplace_links (service, project, target) VALUES ('svc_' || $1, $1, 'production')",
     ];
     for statement in statements {
