@@ -189,8 +189,8 @@ pub use router_grant::{Kept, ROUTER_GRANT_MS, RouterGrant, RouterLink, RouterLin
 pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};
 pub use secret_key::{DeploymentOnKeyBefore, SealedValues, SecretKeyView, ServerOnKeyBefore};
 pub use server_views::{
-    ConnectServer, InstallScript, InstallServer, KeyRevoked, KeyRotated, LabelServer, ServerConnected,
-    ServerInstalled, ServerRemoved, ServerView,
+    BucketKeyHeld, ConnectServer, InstallScript, InstallServer, KeyRevoked, KeyRotated, LabelServer,
+    ServerConnected, ServerInstalled, ServerRemoved, ServerView,
 };
 pub use share::{
     CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkList,

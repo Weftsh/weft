@@ -36,7 +36,10 @@ time, and a server that presents another later is sent nothing. `weft servers in
 root@<host> bash` does the same by hand. `weft servers remove <id>` takes a server back out of the team: refused while
 an app runs on it, it takes Weft off the server over SSH with the `weft-uninstall` every install leaves there, forgets
 the server's SSH key and refuses its agent's key from then on; a server it cannot reach is removed all the same, and
-the answer says to run `sudo weft-uninstall` there (decision 0063). `weft servers rotate-key <id>` replaces the key
+the answer says to run `sudo weft-uninstall` there (decision 0063). Where the team has a bucket, the answer also names
+the bucket's key the server was handed, which goes on working: if you no longer trust the server, make a new key and
+connect the bucket again with it ([a secret has leaked](self-hosting.md#a-secret-has-leaked)).
+`weft servers rotate-key <id>` replaces the key
 Weft holds for a server: the new one goes on and is checked before the old one comes off, so Weft is never locked out,
 and the server's other keys are left as they were. `weft servers revoke-key <id>` forgets it and takes it off the
 server; the agent carries on over its own connection, and rotating afterwards makes a key to add by hand. A server that

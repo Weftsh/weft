@@ -340,16 +340,55 @@ fn says_which_domain_still_pointed_at_a_server_removed_or_destroyed_last() {
         status: None,
         status_detail: None,
     };
-    let removed =
-        ServerRemoved { id: "srv_1".to_owned(), taken_off: true, left: None, repoint: vec![domain.clone()] };
+    let removed = ServerRemoved {
+        id: "srv_1".to_owned(),
+        taken_off: true,
+        left: None,
+        repoint: vec![domain.clone()],
+        bucket_key: None,
+    };
     assert_eq!(
         text(&Done::ServerRemoved(removed)),
         "Removed srv_1 and took Weft off it.\nexample.com still pointed at srv_1: point its A record at 203.0.113.2"
     );
-    let gone =
-        CloudServerDestroyed { id: "srv_2".to_owned(), provider: "hetzner".to_owned(), repoint: Vec::new() };
+    let gone = CloudServerDestroyed {
+        id: "srv_2".to_owned(),
+        provider: "hetzner".to_owned(),
+        repoint: Vec::new(),
+        bucket_key: None,
+    };
     assert_eq!(text(&Done::CloudServerDestroyed(gone.clone())), "Destroyed srv_2 in hetzner.");
     let unsaid = DomainView { records: Vec::new(), ..domain };
     let pointed = CloudServerDestroyed { repoint: vec![unsaid], ..gone };
     assert!(text(&Done::CloudServerDestroyed(pointed)).ends_with("whose agent has not said its address yet"));
+}
+
+/// The line of a key to take off by hand stays last: it is copied whole.
+#[test]
+fn says_what_to_do_about_the_buckets_key_a_server_that_left_was_handed() {
+    use weft_contracts::{BucketKeyHeld, CloudServerDestroyed, ServerRemoved};
+    let held = Some(BucketKeyHeld {
+        bucket: "acme-weft".to_owned(),
+        access_key_id: "AKIAACME".to_owned(),
+        advice: "srv_1 could read the key AKIAACME: make a new one".to_owned(),
+    });
+    let said = "srv_1 could read the key AKIAACME: make a new one.";
+    let removed = ServerRemoved {
+        id: "srv_1".to_owned(),
+        taken_off: true,
+        left: Some("remove this line:\n  ssh-ed25519 AAAA".to_owned()),
+        repoint: Vec::new(),
+        bucket_key: held.clone(),
+    };
+    assert_eq!(
+        text(&Done::ServerRemoved(removed)),
+        format!("Removed srv_1 and took Weft off it.\n{said}\nremove this line:\n  ssh-ed25519 AAAA")
+    );
+    let gone = CloudServerDestroyed {
+        id: "srv_1".to_owned(),
+        provider: "hetzner".to_owned(),
+        repoint: Vec::new(),
+        bucket_key: held,
+    };
+    assert_eq!(text(&Done::CloudServerDestroyed(gone)), format!("Destroyed srv_1 in hetzner.\n{said}"));
 }

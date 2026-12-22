@@ -123,6 +123,17 @@ pub struct ServerInstalled {
     pub log: String,
 }
 
+/// The key of the team's bucket, which a server that leaves was handed and Weft cannot take back (decision 0063): the
+/// bucket takes it from anywhere until someone deletes it there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct BucketKeyHeld {
+    pub bucket: String,
+    /// Which key it is, never its secret.
+    pub access_key_id: String,
+    /// What to do about it where the server is no longer trusted, for a person to read.
+    pub advice: String,
+}
+
 /// A server removed from its team (decision 0063): its key reaches nothing now, and Weft holds no way into it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServerRemoved {
@@ -138,6 +149,10 @@ pub struct ServerRemoved {
     /// domain's DNS provider. None while that server has no address.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repoint: Vec<crate::DomainView>,
+    /// The key to the team's bucket it was handed, which still opens it. None where the team has no bucket, or the
+    /// server's agent never called in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_key: Option<BucketKeyHeld>,
 }
 
 /// What `servers.install` may be given: a one-time password for the user Weft connects as, which Weft signs in
@@ -184,3 +199,7 @@ pub struct KeyRevoked {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left: Option<String>,
 }
+
+#[cfg(test)]
+#[path = "left_with_a_server_tests.rs"]
+mod left_with_a_server_tests;

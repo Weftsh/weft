@@ -157,18 +157,25 @@ pub(crate) fn remove(client: &Client, id: &str) -> Result<Done, ApiError> {
 }
 
 pub(crate) fn removed(gone: &weft_contracts::ServerRemoved) -> String {
+    let (id, held) = (&gone.id, bucket_key(gone.bucket_key.as_ref()));
     let said = match (&gone.left, gone.taken_off) {
         // Its key's line, last, so it copies whole.
-        (Some(left), true) => format!("Removed {} and took Weft off it.\n{left}", gone.id),
-        (Some(left), false) => format!("Removed {}: its agent is answered no more.\n{left}.", gone.id),
-        (None, true) => format!("Removed {} and took Weft off it.", gone.id),
-        (None, false) => format!("Removed {}.", gone.id),
+        (Some(left), true) => format!("Removed {id} and took Weft off it.{held}\n{left}"),
+        (Some(left), false) => format!("Removed {id}: its agent is answered no more.\n{left}.{held}"),
+        (None, true) => format!("Removed {id} and took Weft off it.{held}"),
+        (None, false) => format!("Removed {id}.{held}"),
     };
-    with_repoint(said, &gone.id, &gone.repoint)
+    with_repoint(said, id, &gone.repoint)
 }
 
 pub(crate) fn destroyed(gone: &weft_contracts::CloudServerDestroyed) -> String {
-    with_repoint(format!("Destroyed {} in {}.", gone.id, gone.provider), &gone.id, &gone.repoint)
+    let held = bucket_key(gone.bucket_key.as_ref());
+    with_repoint(format!("Destroyed {} in {}.{held}", gone.id, gone.provider), &gone.id, &gone.repoint)
+}
+
+/// A line on the bucket's key a server that left was handed, and what to do about it (decision 0063).
+fn bucket_key(held: Option<&weft_contracts::BucketKeyHeld>) -> String {
+    held.map(|held| format!("\n{}.", held.advice)).unwrap_or_default()
 }
 
 /// `said`, then each custom domain that still pointed at the server `id`, which forwarded it until now, with the

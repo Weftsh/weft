@@ -502,6 +502,28 @@
         ],
         "type": "object"
       },
+      "BucketKeyHeld": {
+        "description": "The key of the team's bucket, which a server that leaves was handed and Weft cannot take back (decision 0063): the\nbucket takes it from anywhere until someone deletes it there.",
+        "properties": {
+          "access_key_id": {
+            "description": "Which key it is, never its secret.",
+            "type": "string"
+          },
+          "advice": {
+            "description": "What to do about it where the server is no longer trusted, for a person to read.",
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "access_key_id",
+          "advice"
+        ],
+        "type": "object"
+      },
       "BucketNamed": {
         "description": "A team's bucket, by where it is alone.",
         "properties": {
@@ -730,6 +752,17 @@
       },
       "CloudServerDestroyed": {
         "properties": {
+          "bucket_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BucketKeyHeld",
+                "description": "The key to the team's bucket it was handed, as `ServerRemoved` says."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -3669,6 +3702,17 @@
       "ServerRemoved": {
         "description": "A server removed from its team (decision 0063): its key reaches nothing now, and Weft holds no way into it.",
         "properties": {
+          "bucket_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BucketKeyHeld",
+                "description": "The key to the team's bucket it was handed, which still opens it. None where the team has no bucket, or the\nserver's agent never called in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },

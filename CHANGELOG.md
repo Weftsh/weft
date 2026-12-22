@@ -74,6 +74,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Of a Next.js app's `.next/server`, only the pages it rendered go to the bucket and come back, never its code.
 - A server's agent removes, as it starts, the archives an agent stopped mid-way left behind, up to 5 GB each, which
   nothing removed before; and it uses nothing in your bucket larger than it may be.
+- `weft servers remove` and `weft servers destroy` (the dashboard and MCP too) name the bucket's key the server was handed,
+  and what to do if you no longer trust the server: that key works until you replace it. A new row in
+  [a secret has leaked](docs/self-hosting.md#a-secret-has-leaked) lists everything such a server may hold.
 
 ### Marketing site
 
