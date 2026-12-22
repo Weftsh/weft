@@ -1,7 +1,7 @@
 // The funnel's first steps (PRD: visit → CTA click → GitHub sign-in → server connected → first live URL).
 //
 // - Every element marked `data-cta` sends `cta_click` with its id, label, page and position.
-// - A visitor's first UTM parameters and referrer are kept for the session and carried on every link to
+// - A visitor's first UTM parameters and the site they came from are kept for the session and carried on every link to
 //   sign-in, so sign-up knows where they came from.
 // - PostHog feature flags with a `{"text": ...}` payload re-word what is tagged `data-experiment`.
 //
@@ -10,6 +10,7 @@
 
 import { CTA_EVENT } from "../content";
 import { POSTHOG_HOST, POSTHOG_KEY } from "../config";
+import { cameFrom } from "./came-from";
 import { withReportedAddresses } from "./reported-addresses";
 
 type Properties = Record<string, string>;
@@ -74,7 +75,7 @@ function track(event: string, properties: Properties): void {
   analytics?.capture(event, properties);
 }
 
-/** A referral code from the URL, cookie, or stored first-touch (never an HTTP referrer URL). */
+/** A referral code from the URL, cookie, or stored first-touch (never the site a visitor came from). */
 function referralCode(here: URLSearchParams, stored: Properties): string | undefined {
   const fromUrl = here.get("ref");
   if (fromUrl && isReferralCode(fromUrl)) return fromUrl;
@@ -84,8 +85,8 @@ function referralCode(here: URLSearchParams, stored: Properties): string | undef
   return undefined;
 }
 
-/** The first UTM parameters and outside referrer seen this session; a later visit's own UTM wins.
- *  A referral code in `?ref=` (decision 0198) wins over an HTTP referrer and is kept in `weft_ref`. */
+/** The first UTM parameters and other site a visitor came from this session; a later visit's own UTM wins.
+ *  A referral code in `?ref=` (decision 0198) wins over the site they came from and is kept in `weft_ref`. */
 function firstTouch(): Properties {
   const here = new URLSearchParams(location.search);
   const fresh: Properties = {};
@@ -100,7 +101,7 @@ function firstTouch(): Properties {
     stored = {};
   }
   const code = referralCode(here, stored);
-  const outside = document.referrer && new URL(document.referrer).host !== location.host;
+  const outside = cameFrom(document, location.host);
   let touch: Properties;
   if (Object.keys(fresh).length === 0 && Object.keys(stored).length > 0 && !code) {
     touch = { ...stored };
@@ -110,7 +111,7 @@ function firstTouch(): Properties {
       touch.ref = code;
       writeCookie(REF_COOKIE, code);
     } else if (outside) {
-      touch.ref = document.referrer;
+      touch.ref = outside;
     } else if (stored.ref) {
       touch.ref = stored.ref;
     }

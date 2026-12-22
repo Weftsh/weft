@@ -68,9 +68,11 @@ impl RuntimeUpdate {
         if !releases::plain(version) || !newer(version, &self.own) {
             return Err(format!("`{version}` is not a release after {}", self.own));
         }
-        let archive = release_check::fetch_checked(&self.releases, version, &self.key)?;
+        // Whatever stops it, it is tried again (`runtime_service`): its own word is held against no release.
+        let archive = release_check::fetch_checked(&self.releases, version, &self.key)
+            .map_err(|error| error.to_string())?;
         let partial = self.programs.join(format!(".{version}.partial"));
-        release_check::unpack(&archive, &partial)?;
+        release_check::unpack(&archive, &partial).map_err(|error| error.to_string())?;
         let failed = |e: std::io::Error| format!("cannot take {version}: {e}");
         // Its own copy is of the agent's program alone.
         std::fs::remove_file(partial.join("weft-router")).map_err(failed)?;

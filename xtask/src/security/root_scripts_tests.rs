@@ -60,3 +60,83 @@ fn reads_the_scripts_that_run_as_root_and_not_their_tests() {
         assert!(!scripts(file), "{file}");
     }
 }
+
+#[test]
+fn finds_a_whole_tree_given_to_the_group_every_app_runs_in() {
+    // As the deploy's heal did it whatever systemd said, and the uninstall before it.
+    for line in [
+        "    chown -R root:weft \"$etc\" 2>/dev/null || true",
+        "chown -R root:weft \"$root/etc/weft\"",
+        "if [ -d \"$dir\" ]; then chgrp -hR weft \"$dir\"; fi",
+        "chown --recursive weft:weft /srv/keys",
+    ] {
+        assert_eq!(trees_given_to_weft(line).len(), 1, "{line}");
+    }
+    let by_name = r#"
+# chown -R root:weft /etc/weft, never again
+chown root:weft /etc/weft/agent.env
+find "$etc" -type d -exec chown root:weft {} +
+chown -R "$owner" "$dst.next"
+chgrp -R control /etc/control
+"#;
+    assert_eq!(trees_given_to_weft(by_name), Vec::<(usize, &str)>::new());
+}
+
+#[test]
+fn finds_a_service_stopped_with_nothing_to_start_it_again_when_the_script_fails() {
+    // The install's own lines until 22 December 2026.
+    let before = r#"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+systemctl stop weft-agent 2>/dev/null || true
+as_weft "$releases" <<'WEFT_RELEASES'
+WEFT_RELEASES
+systemctl start weft-agent 2>/dev/null || true
+"#;
+    assert_eq!(
+        stopped_for_good(before),
+        [(4, "systemctl stop weft-agent 2>/dev/null || true")],
+        "the start after it is never reached"
+    );
+    let now = r#"
+agent_back() {
+  case "$agent_was" in active) systemctl start weft-agent 2>/dev/null || true ;; esac
+}
+trap agent_back EXIT
+# systemctl stop weft-router would take the apps with it
+systemctl stop weft-agent 2>/dev/null || true
+systemctl disable --now weft-agent weft-runtime
+"#;
+    assert_eq!(stopped_for_good(now), Vec::<(usize, &str)>::new());
+    assert_eq!(stopped_for_good(&now.replace("start weft-agent", "start weft-router")).len(), 1);
+}
+
+#[test]
+fn finds_a_file_of_the_servers_emptied_before_it_is_written() {
+    // The install's and self-host's own lines until 22 December 2026.
+    for line in [
+        "cat > /usr/local/lib/weft/agent-trial <<'WEFT_TRIAL'",
+        "cat > /etc/weft/router.env <<WEFT_PORTS",
+        "cat >> /etc/weft/firewall.nft <<WEFT_LOCKDOWN\\n\\",
+        "cat > /etc/systemd/system/weft-agent.service <<'WEFT_UNIT'",
+        "{runtime}cat > /etc/systemd/system/weft-router.service <<'WEFT_UNIT'",
+        "cat > {SSH_DROP_IN} <<'WEFT_SSH'\\n\\",
+        "printf '%s\\n' \"$token\" > /etc/weft/token",
+        "    echo \"$server\" > /etc/weft/server",
+        "echo \"$unit\" >\"/etc/systemd/system/x.service\"",
+    ] {
+        assert_eq!(written_in_place(line).len(), 1, "{line}");
+    }
+    let fine = r#"
+# cat > /etc/weft/router.env
+whole /etc/weft/router.env <<WEFT_PORTS
+cat > /etc/weft/agent.env.new <<'WEFT_SETTINGS'
+echo "$reached_at" >> /etc/weft/agent.env.new
+if cat > "$writing" && chmod "${2:-0644}" "$writing"; then return 0; fi
+grep -q weft /etc/subuid 2>/dev/null || cat /etc/weft/router.env >&2
+ExecStart=/usr/sbin/nft -f /etc/weft/firewall.nft
+Some(path) => {NAMED}
+fn whole() -> {Vec}
+"#;
+    assert_eq!(written_in_place(fine), Vec::<(usize, &str)>::new());
+}

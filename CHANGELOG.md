@@ -195,6 +195,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
+- weft.sh keeps which site you came from, never the page of it: what you were reading or searching for is no longer in
+  the sign-in link or in what its analytics send. Campaign links and referral codes work as they did (decision 0028).
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
 - New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on
@@ -583,6 +585,18 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A server short of disk removes the cached pages and images of deployments it no longer serves before it stops any app.
   Nothing removed them, so over many deploys they could fill the disk until an app that had written little was stopped
   (decision 0185).
+- A server that cannot download an agent release asks for it again by itself, a minute later and then less and less often,
+  until it has it. The releases' host being down for a minute, or answering with a page of its own, once held the release
+  back from the team's every server, or stopped it for everyone, until another release was named. A server that never gets
+  it holds up other teams' for about two hours a stage at most, however often it asks. `weft agents rollout` says what
+  such a server met (`unfetched`); a release that is not signed by Weft, or that a server ran and could not call in on, is
+  held back as before (decision 0069).
+- Installing Weft again on a server that runs it leaves its agent running whatever stops the install halfway: a full disk, a
+  connection cut. It once left the agent stopped, or a file it starts from empty, and nothing was deployed there until
+  the install was run once more. Self-hosting's own files are kept whole the same way (decision 0069).
+- An app's calls to the team's other apps by their private names go on when the router's listener for them fails: it is
+  taken up again within a quarter of a second, where every call was refused until the app was deployed again
+  (decision 0167).
 - A server that goes back from an agent release keeps that release from its own team's servers
   alone: every other team's servers take it as before. The release stops for everyone only when the operator halts it,
   or when servers of two teams or more, and at least a quarter of the teams that took it, cannot run it; and never once

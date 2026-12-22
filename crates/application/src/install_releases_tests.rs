@@ -17,6 +17,25 @@ const RUNUSER: &str = "#!/bin/sh\nprintf '%s ' \"$@\" >> \"$SAID\"\nenv >> \"$SA
 /// Runs the install's releases section on `releases` with a release unpacked whose agent says `agent`; with
 /// `as_weft` false, whatever it would do as the weft user is not done. What became of it, and how `runuser` was called.
 fn lay_out(releases: &Path, agent: &str, as_weft: bool) -> (Output, String, String) {
+    let (out, said, env, _) = lay_out_where(releases, agent, as_weft, "active", "");
+    (out, said, env)
+}
+
+/// Stands in for `systemctl` on a server whose agent systemd says is what the file `$AGENT` holds.
+const SYSTEMCTL: &str = "#!/bin/sh\ncase \"$1\" in\n\
+    is-active) cat \"$AGENT\"; exec grep -qx active \"$AGENT\" ;;\n\
+    stop) echo inactive > \"$AGENT\" ;;\n\
+    start) echo active > \"$AGENT\" ;;\nesac\n";
+
+/// [`lay_out`] on a server whose agent is as `was` says, followed by `then` of the install: how that agent is once it has
+/// ended, too.
+fn lay_out_where(
+    releases: &Path,
+    agent: &str,
+    as_weft: bool,
+    was: &str,
+    then: &str,
+) -> (Output, String, String, String) {
     let script = script();
     let section = &script[at(&script, "# releases: begin")..at(&script, "# releases: end")];
     let (unpacked, bin) = (TempDir::new("unpacked"), TempDir::new("runuser"));
@@ -27,11 +46,17 @@ fn lay_out(releases: &Path, agent: &str, as_weft: bool) -> (Output, String, Stri
     let said = bin.path().join("said");
     let settings = format!("SAID='{}'\nONLY_SAY={}\n", said.display(), if as_weft { "" } else { "1" });
     std::fs::write(&runuser, RUNUSER.replacen('\n', &format!("\n{settings}"), 1)).unwrap();
-    std::fs::set_permissions(&runuser, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (systemctl, state) = (bin.path().join("systemctl"), bin.path().join("agent"));
+    let state_is = format!("\nAGENT='{}'\n", state.display());
+    std::fs::write(&systemctl, SYSTEMCTL.replacen('\n', &state_is, 1)).unwrap();
+    std::fs::write(&state, format!("{was}\n")).unwrap();
+    for program in [&runuser, &systemctl] {
+        std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let path = format!("{}:{}", bin.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
         .arg("-c")
-        .arg(format!("set -euo pipefail\n{section}"))
+        .arg(format!("set -euo pipefail\n{section}\n{then}"))
         .env("PATH", path)
         .env("WEFT_DATABASE_URL", "postgres://weft:a-password@127.0.0.1/weft")
         .env("releases", releases)
@@ -39,7 +64,7 @@ fn lay_out(releases: &Path, agent: &str, as_weft: bool) -> (Output, String, Stri
         .output()
         .unwrap();
     let read = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap_or_default();
-    (out, read(said.clone()), read(said.with_extension("env")))
+    (out, read(said.clone()), read(said.with_extension("env")), read(state).trim().to_owned())
 }
 
 fn install_release(releases: &Path, agent: &str) {
@@ -121,4 +146,31 @@ fn lays_the_release_out_for_the_agent_to_move_keeping_the_one_before() {
         .collect();
     names.sort();
     assert_eq!(names, ["0.0.9", "0.1.0", "current", "previous"], "nothing half-made is left");
+}
+
+/// A release that cannot be laid out (a full disk, a folder in the way) once left the server with its agent stopped:
+/// nothing deployed there, woken or moved until someone installed it again.
+#[test]
+fn a_server_whose_agent_ran_runs_one_whatever_stops_the_install() {
+    let dir = TempDir::new("releases-failed");
+    let (in_the_way, fresh) = (dir.path().join("in-the-way"), dir.path().join("releases"));
+    std::fs::write(&in_the_way, "not a folder").unwrap();
+    // The firewall that would not load takes the agent that waits for it down with it.
+    let firewall = "systemctl stop weft-agent\nfalse";
+    for (releases, then) in [(&in_the_way, ""), (&fresh, firewall)] {
+        for (was, runs) in [
+            ("active", true),
+            ("activating", true),
+            // Stopped by its operator, or never installed.
+            ("inactive", false),
+            ("unknown", false),
+        ] {
+            let (out, _, _, now) = lay_out_where(releases, "agent", true, was, then);
+            assert!(!out.status.success(), "the install still fails");
+            assert_eq!(now == "active", runs, "its agent was {was} and is {now}, {then:?}");
+        }
+    }
+    let (out, _, _, now) = lay_out_where(&fresh, "agent", true, "active", "");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(now, "active");
 }

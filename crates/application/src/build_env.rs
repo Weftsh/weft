@@ -79,6 +79,20 @@ pub(crate) fn for_commands(
     all
 }
 
+/// The names of the project's variables alone: their values are secrets.
+impl std::fmt::Debug for BuildRequest<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BuildRequest")
+            .field("repo", &self.repo)
+            .field("branch", &self.branch)
+            .field("commit", &self.commit)
+            .field("root", &self.root)
+            .field("env", &self.env.keys().collect::<Vec<_>>())
+            .field("deployment", &self.deployment)
+            .finish_non_exhaustive()
+    }
+}
+
 #[cfg(test)]
 #[path = "build_env_tests.rs"]
 mod tests;

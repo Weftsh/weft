@@ -33,7 +33,7 @@ pub mod telemetry {
     pub const JOB_FINISHED: &str = "job.finished";
 }
 
-/// The attribution a sign-in link carries from the site (its first-touch UTM parameters and referrer), and
-/// the visitor's anonymous id there, kept through sign-up. Anything else on the link is dropped.
+/// The attribution a sign-in link carries from the site (its first-touch UTM parameters, and which site a visitor came
+/// from), and the visitor's anonymous id there, kept through sign-up. Anything else on the link is dropped.
 pub const ATTRIBUTION: [&str; 7] =
     ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "ref", "visitor"];

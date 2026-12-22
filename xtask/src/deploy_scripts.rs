@@ -57,7 +57,8 @@ const DEPLOY_NEEDLES: &[&str] = &[
     "steps.etc_weft.outcome",
 ];
 
-/// verify-live.sh must assert the referral short-link redirect (HTTP 302 + Location), not only page 200s.
+/// verify-live.sh must assert the referral short-link redirect (HTTP 302 + Location), not only page 200s, and that the
+/// MCP name answers as MCP and as nothing else of the API (decision 0213).
 const VERIFY_LIVE: &str = ".github/deploy/verify-live.sh";
 const VERIFY_NEEDLES: &[&str] = &[
     "check_referral_redirect",
@@ -66,6 +67,7 @@ const VERIFY_NEEDLES: &[&str] = &[
     "expected 302",
     "/?ref=${code}",
     "--max-redirs 0",
+    "\ncheck_mcp_name\n",
 ];
 
 /// Runs `bash -n` on every `.sh` script in `.github/deploy/` so syntax errors fail the static checks,
@@ -160,3 +162,7 @@ mod build_tests;
 #[cfg(test)]
 #[path = "deploy_scripts_secrets_tests.rs"]
 mod secrets_tests;
+
+#[cfg(test)]
+#[path = "deploy_scripts_verify_tests.rs"]
+mod verify_tests;

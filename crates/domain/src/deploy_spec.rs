@@ -66,6 +66,8 @@ pub struct BuildSettings {
     pub release_command: Option<String>,
     /// Build-time environment from the config file (`vercel.json`'s `build.env`), which its running app is not given
     /// (decision 0144). Project environment variables take priority.
+    // In the repository's deploy file, for all who read it.
+    // ast-grep-ignore: secret-by-another-name-in-derived-debug
     pub env: BTreeMap<String, String>,
     /// The Dockerfile the app's image is built from, relative to the project's directory (decision 0077): the
     /// image says how it runs, and no preset fills anything in.
@@ -293,6 +295,8 @@ pub struct DeploySpec {
     /// Run-time environment from the config file (`vercel.json`'s top-level `env`), which Vercel gives the deployment's
     /// functions and not its build (decision 0144): over Vercel's own variables, beneath the project's.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    // In the repository's deploy file, for all who read it.
+    // ast-grep-ignore: secret-by-another-name-in-derived-debug
     pub env: BTreeMap<String, String>,
     /// The other projects of its repository its deploys are told where to reach (`vercel.json`'s `relatedProjects`,
     /// decision 0167), each by Weft's id, its name or the Vercel id it was imported from, as the file names them.

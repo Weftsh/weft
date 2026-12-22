@@ -33,7 +33,8 @@ fn run(switch: Option<&str>, profiles: &[(&str, &str)]) -> Ran {
     let noted = dir.path().join("loaded");
     std::fs::write(&parser, format!("#!/bin/sh\necho \"$@\" >> '{}'\n", noted.display())).unwrap();
     std::fs::set_permissions(&parser, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let run = format!("set -euo pipefail\n{function}\npasta_may_make_namespaces \"$1\" \"$2\" \"$3\"");
+    let whole = crate::install_whole::WHOLE;
+    let run = format!("set -euo pipefail\n{whole}{function}\npasta_may_make_namespaces \"$1\" \"$2\" \"$3\"");
     let out = Command::new("bash")
         .args(["-c", &run, "pasta"])
         .args([&kernel, &apparmor, &parser])
@@ -106,7 +107,8 @@ fn configures_buildah_to_search_docker_hub_for_unqualified_images() {
     );
     assert!(
         script.contains(
-            "printf 'unqualified-search-registries = [\"docker.io\"]\\n' > /etc/containers/registries.conf.d/99-weft-dockerhub.conf\n"
+            "whole /etc/containers/registries.conf.d/99-weft-dockerhub.conf <<'WEFT_REGISTRIES'\n\
+             unqualified-search-registries = [\"docker.io\"]\nWEFT_REGISTRIES\n"
         ),
         "configures unqualified Docker Hub image resolution"
     );

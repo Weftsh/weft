@@ -33,8 +33,9 @@ what halts it all?
   lists it as needing to be installed again, so one such server never stalls or halts a rollout for the rest.
 - **Healthy** is the new agent calling in on the new version, which it does once it has started, read its settings
   and reached the control plane. **Unhealthy** is a server that took the release calling in on its old version
-  again (it could not fetch or check the release, or the release would not start: below), or not calling in at all
-  for 10 minutes after it took it. One unhealthy server halts the rollout for its team, and those of several teams for
+  again (the release was not Weft's, or would not start: below), or not calling in at all
+  for 10 minutes after it took it; one that could not get the release is neither, and asks again (changed 22 December
+  2026, below). One unhealthy server halts the rollout for its team, and those of several teams for
   everyone, with what the first of them said (changed 21 December 2026, below).
 - **Signed by Weft.** A release holds `SHA256SUMS.sig`, an Ed25519 signature over `SHA256SUMS`, made by the release
   workflow with Weft's release key (the repository's `WEFT_RELEASE_SIGNING_KEY` secret; the workflow refuses to
@@ -58,6 +59,15 @@ what halts it all?
   root, since the folder is that user's and what stands in it is whatever it last put there. No script of Weft's acts
   below `/var/lib/weft` as root but to remove a name that stands straight in it, which `cargo xtask check` holds
   (`xtask/src/security/root_scripts.rs`).)
+  (Changed 22 December 2026: an install stops the agent while it lays its release out, and starts it again however it ends:
+  a full disk, a folder in the way, or the connection it came over cut. Where one of those came between, the server was
+  left with no agent until somebody looked. An agent its operator had stopped stays stopped, and none runs where the
+  apps' ports cannot be closed (decision 0076). What the agent starts from is replaced whole: its program, its settings,
+  the script before each of its starts, the firewall's rules with a server's lockdown in the same file, and the units.
+  Each is written beside the one it replaces and moved into its place (`whole` in
+  `crates/application/src/install_whole.rs`, the same in `install/self-host.sh`), so a disk that fills leaves the one
+  that was there. `cargo xtask check` refuses a script that stops a service with nothing to start it again should it
+  fail, and one that sends output straight into a file under `/etc` or `/usr` (`xtask/src/security/root_scripts.rs`).)
 - **Going back.** Once a rollout is halted, every server it is halted for that took it is told to go back, and points `current` at
   `previous` and exits. Every server that took a release has the one before it on disk, so every server can go back.
 - **The kill switch** is `weft agents halt` (`agents.halt`): no server takes the release from then on, and those
@@ -115,9 +125,7 @@ it read both as a bad release, halted, and sent every server back from one that 
 What is left: a rollout that has not finished still halts on several teams' word, since that is what a release bad for
 everyone looks like, and stays halted until another release is named. `weft agents rollout` shows at once whose word it
 was (`held_back`, and each server's team). `specs/tla/AgentUpdateTeamsMC.tla` holds the rest: `OneTeamDecidesForItself` and
-`FinishedStays`, with the rule before as its must-fail; `AgentUpdateAwayMC.tla` holds `AwayIsNobodysFault` the same way. A server
-that cannot fetch the release because its host is down still counts: it says why in words, and `weft agents rollout`
-shows them.
+`FinishedStays`, with the rule before as its must-fail; `AgentUpdateAwayMC.tla` holds `AwayIsNobodysFault` the same way.
 
 ## Consequences
 
@@ -157,3 +165,43 @@ installing each again by hand.
   files. The claim compares what the build asks with the agent's release (`crates/contracts/src/work_needs.rs`), and fails
   the build naming both. A field added to a build does not compile until its line there says what an older agent makes of
   it; one added from now on that changes what is built comes with a flag in the agent's hello, as runs did (0083).
+
+## Changed 22 December 2026: a release that could not be fetched is asked for again
+
+A server that could not get the release counted as one that could not run it. The releases' host answering an error for a
+minute, or a release named before all of its files were there, held a good release back from the team whose server asked
+first, or halted it for everyone, and it stayed so until another was named: nothing asks again for a release that was
+judged.
+
+- **Only a release that came counts.** Held against it as before: a whole list of its sums that Weft's signature does not
+  cover, the same when looked at again at once, past any cache; sums or an archive Weft signed with nothing in them for
+  this server; and a release that ran and did not call in. Held against nobody: a host that is not reached or answers an
+  error; a page, a part of a list or another release's in the place of its sums; something that is no signature in the
+  signature's place; a list and a signature that do not match and are not the same the second time; an archive that does
+  not match its signed sums; and a disk that would not hold it (`NotMoved` in `bins/agent/src/release_check.rs`). None of
+  it is run either way: a server runs only what Weft signed.
+- **The server asks again by itself**, a minute later, then after twice as long each time, half an hour at most. Until
+  then its claims say which release and why (`WentBack.unfetched`); it is told of it again in the first claim that does
+  not.
+- **To the rollout it is a server that has not taken the release** (`Health::Unfetched`), and nobody waits for what comes
+  of its asking again, which may go on for ever and is for that server alone to say. A stage waits for a server it told
+  until it says that it could not get the release, ten minutes at most. From then on, until that server has it, what its
+  team's servers try, again or for the first time, holds back that team's others and no other team's
+  (`Rollout::took_it`). An hour with nobody else taking the release, and others stand in for those the stage reaches; it
+  is over once as many run it and an hour more has passed. So a server that never gets the release costs the others what
+  one that never asks for work does, and at most ten minutes more, however often it asks and whatever it means by it.
+- **Told again, its ten minutes to call in start again** (`Health::Retaking`), and silence after them counts as it does for
+  any. `weft agents rollout` shows what it met the last time (`unfetched`) until it says how it went.
+- **After the releases' host was away for long**, when every team has a server that could not get the release, they
+  still take it one after another: nobody stands in while anybody's server is trying it, or, where another team's never
+  stop trying, within an hour of a server of the same team being told (`Rollout::stands_in`).
+- **A slow host is said to be one.** All of a release has nine minutes to arrive, where each file had ten: the server's
+  word reaches the control plane before its ten minutes are up. A host that takes 30 seconds to be reached, or to begin
+  an answer, is given up.
+
+`specs/tla/AgentUpdateFetch.tla` holds it over the same servers and stages, the server asking again whether or not it can
+get the release by then: `FetchIsNobodysFault`, with the rule before as its must-fail, and `ReachesAllThatCanFetch`,
+whose must-fail waits for a server again each time it is told again: one that never gets the release kept it from
+everybody. What is left: every team can hold a stage for the ten minutes its first server is given, once; an agent from before this does not say which of the two
+it was, so what it could not fetch counts as it did until it has moved once; and a release none of whose files ever
+arrive halts nothing by itself, as no server has run it: `weft agents rollout` says what each met.

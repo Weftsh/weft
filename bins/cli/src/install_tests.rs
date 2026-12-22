@@ -186,7 +186,7 @@ fn self_host_keeps_its_secrets_off_command_lines_and_out_of_other_hands() {
     for line in script.lines().filter(|l| l.contains("$token") || l.contains("$password")) {
         let line = line.trim();
         let kept = line.starts_with("echo \"WEFT_TOKEN=")
-            || line.starts_with("printf '%s\\n' \"$token\" > /etc/weft/token")
+            || line == "whole /etc/weft/token 0600 <<<\"$token\""
             || line.starts_with("WEFT_API_URL=\"$api\" WEFT_TOKEN=\"$token\" weft ")
             || line.starts_with("ALTER ROLE weft LOGIN PASSWORD")
             || line.starts_with("echo \"postgres://weft:$password@")
@@ -280,9 +280,10 @@ fn function<'a>(script: &'a str, name: &str) -> &'a str {
 
 /// Self-host fetches the archive's indexes and installs its packages as a server's install does, trying again while a
 /// mirror is part way through a sync and waiting for another apt run's lock, word for word: what the install's own
-/// tests hold of `archive_indexes` and `archive_packages` holds here too.
+/// tests hold of `archive_indexes` and `archive_packages` holds here too. So does what they hold of `whole`: a disk that
+/// fills leaves the file that was there.
 #[test]
-fn self_host_fetches_the_archives_indexes_and_installs_as_a_servers_install_does() {
+fn self_host_fetches_installs_and_writes_as_a_servers_install_does() {
     let server = weft_domain::ServerId::parse("srv_abc").unwrap();
     let install = weft_application::install_script(&weft_application::InstallSettings {
         server: &server,
@@ -297,6 +298,7 @@ fn self_host_fetches_the_archives_indexes_and_installs_as_a_servers_install_does
     let script = std::fs::read_to_string(SELF_HOST).unwrap();
     assert_eq!(function(&script, "archive_indexes"), function(&install, "archive_indexes"));
     assert_eq!(function(&script, "archive_packages"), function(&install, "archive_packages"));
+    assert_eq!(function(&script, "whole"), function(&install, "whole"));
     let installing = function(&script, "self_host");
     assert!(
         in_self_host(installing, "  archive_indexes\n") < in_self_host(installing, "  archive_packages ")

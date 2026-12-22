@@ -1,6 +1,7 @@
 //! The caller ports (decision 0167), on real sockets: the router listens on each the agent lists, for the revision it
 //! names, says so once it does, and lets each go as soon as the agent no longer asks for it as it was.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,6 +14,7 @@ use weft_testkit::{TempDir, free_port, free_ports};
 use crate::RouterState;
 use crate::calls::tests::{NOW, data};
 use crate::stopping::{Stop, Stopper};
+use crate::watched::Watched;
 
 fn ask_for(dir: &TempDir, ports: &[(u16, &str)]) {
     let ports =
@@ -107,4 +109,28 @@ async fn binds_a_port_another_process_holds_once_it_lets_go_and_lets_every_port_
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("the router still holds port {port} after it stopped");
+}
+
+#[tokio::test]
+async fn takes_a_port_up_again_whose_listener_ended_though_the_agent_asks_for_nothing_new() {
+    let dir = data(false).await;
+    let [web, other] = free_ports();
+    ask_for(&dir, &[(web, "rev_web_1"), (other, "rev_web_2")]);
+    let state = Arc::new(RouterState::new(dir.path()).with_clock(ManualClock::at(NOW)));
+    let ((_stopper, stop), wanted) = (Stop::new(), Watched::<CallerPorts>::default());
+    let (wanted, mut held) = (wanted.current(&dir.path().join(CALLERS_FILE)), super::Held::new());
+    super::apply(&state, &wanted, &mut held, &mut BTreeSet::new(), &stop).await;
+    assert!(call(web, "api.internal").await.unwrap().starts_with("HTTP/1.1 200"));
+    let untouched = held.get(&other).unwrap().1.id();
+
+    // Ended as a panic ends it: its listener gone, and nobody told.
+    held.get(&web).unwrap().1.abort();
+    while !held.get(&web).unwrap().1.is_finished() {
+        tokio::task::yield_now().await;
+    }
+    assert!(call(web, "api.internal").await.is_err());
+
+    super::apply(&state, &wanted, &mut held, &mut BTreeSet::new(), &stop).await;
+    assert!(call(web, "api.internal").await.unwrap().starts_with("HTTP/1.1 200"));
+    assert_eq!(held.get(&other).unwrap().1.id(), untouched, "a port still listened on is left as it is");
 }

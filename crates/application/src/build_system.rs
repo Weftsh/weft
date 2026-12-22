@@ -30,6 +30,8 @@ pub type PrepareSystem<'a> = dyn Fn(BuildSystem) -> Result<PreparedSystem, Strin
 pub(crate) struct System {
     pub(crate) root: PathBuf,
     /// The image's variables, then the system's for its tools, each name once, the later winning.
+    // A published image's and Weft's own, no project's.
+    // ast-grep-ignore: secret-by-another-name-in-derived-debug
     env: BTreeMap<String, String>,
     /// Where its tools put the programs they install in the project: found by every command.
     pub(crate) programs: Vec<PathBuf>,

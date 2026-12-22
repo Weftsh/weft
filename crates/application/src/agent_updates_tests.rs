@@ -9,6 +9,7 @@ use weft_testkit::block_on;
 use super::*;
 
 const UNANSWERED: &str = "no claim was answered";
+const UNFETCHED: &str = "releases.weft.test answered 503";
 
 struct World<R = MemoryRollouts> {
     rollouts: R,
@@ -32,6 +33,11 @@ fn with_store<R>(rollouts: R) -> World<R> {
 
 fn server(n: usize) -> ServerId {
     ServerId::parse(&format!("srv_{n}")).unwrap()
+}
+
+/// Every server is the operator's own, which a release reaches first, but for one named `srv_other`.
+fn team_of(server: &ServerId) -> TeamId {
+    if server.as_str() == "srv_other" { TeamId::parse("team_other").unwrap() } else { TeamId::first() }
 }
 
 impl<R: RolloutStore> World<R> {
@@ -58,9 +64,11 @@ impl<R: RolloutStore> World<R> {
         went_back: Option<(&str, &str)>,
     ) -> Option<Instruction> {
         let report = AgentReport { updates_itself, ..AgentReport::new(runs, None) };
-        block_on(self.servers.seen(server, &TeamId::first(), &report, self.clock.now())).unwrap();
+        let team = &team_of(server);
+        block_on(self.servers.seen(server, team, &report, self.clock.now())).unwrap();
         let unanswered = went_back.is_some_and(|(_, why)| why == UNANSWERED);
-        let calling = Calling { server, team: &TeamId::first(), runs, updates_itself, went_back, unanswered };
+        let unfetched = went_back.is_some_and(|(_, why)| why == UNFETCHED);
+        let calling = Calling { server, team, runs, updates_itself, went_back, unanswered, unfetched };
         block_on(self.updates().heard(calling)).unwrap()
     }
 
@@ -336,6 +344,7 @@ fn a_server_gone_quiet_that_asks_for_a_release_alone_is_told_of_it() {
         updates_itself: true,
         went_back: None,
         unanswered: false,
+        unfetched: false,
     };
     assert_eq!(block_on(world.updates().heard(calling)).unwrap(), Some(Instruction::Take));
     let other = Calling { server: &server(2), updates_itself: false, ..calling };
@@ -344,4 +353,44 @@ fn a_server_gone_quiet_that_asks_for_a_release_alone_is_told_of_it() {
         None,
         "one that cannot take it is told nothing"
     );
+}
+
+/// One control plane, one server, and the releases' host down for a while: it is told of the release once more each
+/// time it asks again, its word in between changes nothing, and the release is held back from nobody.
+#[test]
+fn a_server_that_could_not_get_the_release_asks_again_and_takes_it() {
+    let world = world();
+    let only = server(1);
+    let failed = Some(("1.4.0", UNFETCHED));
+    assert_eq!(world.claim(&only, "1.3.0", None), Some(Instruction::Take));
+    for _ in 0..3 {
+        for _ in 0..TAKE_WITHIN_SECONDS / 60 + 5 {
+            world.clock.advance(Duration::from_secs(60));
+            assert_eq!(world.claim(&only, "1.3.0", failed), None, "it waits before it asks again");
+        }
+        assert_eq!(world.claim(&only, "1.3.0", None), Some(Instruction::Take));
+    }
+    let overview = block_on(world.updates().overview()).unwrap();
+    assert_eq!(overview.stopped, None);
+    assert_eq!(world.claim(&only, "1.4.0", None), None);
+    let overview = block_on(world.updates().overview()).unwrap();
+    assert_eq!(overview.rollout.map(|r| r.stage), Some(Stage::All));
+}
+
+/// The attack: the server a release reaches first says, as late as it may and for ever, that it could not get it, and
+/// asks again at once. Another team's server is told to take it after an hour all the same.
+#[test]
+fn a_server_that_asks_again_for_ever_keeps_the_release_from_another_team_for_an_hour() {
+    let (world, first, other) = (world(), server(1), ServerId::parse("srv_other").unwrap());
+    assert_eq!(team_of(&other), TeamId::parse("team_other").unwrap());
+    assert_eq!(world.claim(&first, "1.3.0", None), Some(Instruction::Take));
+    for minute in 1..=60 {
+        world.clock.advance(Duration::from_secs(60));
+        if minute % 9 == 0 {
+            assert_eq!(world.claim(&first, "1.3.0", Some(("1.4.0", UNFETCHED))), None);
+            assert_eq!(world.claim(&first, "1.3.0", None), Some(Instruction::Take), "minute {minute}");
+        }
+        let told = world.claim(&other, "1.3.0", None);
+        assert_eq!(told, (minute == 60).then_some(Instruction::Take), "minute {minute}");
+    }
 }

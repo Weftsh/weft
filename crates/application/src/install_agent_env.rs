@@ -14,17 +14,19 @@ public_address() {
   fi
 }
 reached_at="$(public_address /etc/weft/agent.env)"
-cat > /etc/weft/agent.env <<'WEFT_SETTINGS'
+# Beside the settings it runs by until they are whole: a disk that fills here must not leave it none to start with.
+cat > /etc/weft/agent.env.new <<'WEFT_SETTINGS'
 WEFT_CONTROL_PLANE={control_plane}
 WEFT_SERVER_ID={server}
 WEFT_AGENT_TOKEN={agent_token}
 WEFT_DATA_DIR=/var/lib/weft
 WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
 WEFT_SETTINGS
-echo "WEFT_ROUTER_URL=http://127.0.0.1:$http_port" >> /etc/weft/agent.env
-[ -z "$reached_at" ] || echo "$reached_at" >> /etc/weft/agent.env
-chown root:weft /etc/weft/agent.env
-chmod 0640 /etc/weft/agent.env
+echo "WEFT_ROUTER_URL=http://127.0.0.1:$http_port" >> /etc/weft/agent.env.new
+[ -z "$reached_at" ] || echo "$reached_at" >> /etc/weft/agent.env.new
+chown root:weft /etc/weft/agent.env.new
+chmod 0640 /etc/weft/agent.env.new
+mv -f /etc/weft/agent.env.new /etc/weft/agent.env
 # agent settings: end
 "#;
 

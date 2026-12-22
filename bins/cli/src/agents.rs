@@ -99,6 +99,7 @@ fn headline(view: &RolloutView) -> String {
 
 fn took(t: &TookView, release: &str, now: u64) -> Vec<String> {
     let health = match (t.health.as_deref(), t.detail.as_deref()) {
+        (Some("unfetched"), Some(detail)) => format!("not on {release} yet: {detail}"),
         (Some(h), Some(detail)) => format!("{h}: {detail}"),
         (Some(h), None) => h.to_owned(),
         (None, _) => format!("not on {release} yet"),
@@ -113,5 +114,28 @@ pub(crate) fn ago(seconds: u64) -> String {
         60..=3599 => format!("{}m ago", seconds / 60),
         3600..=86_399 => format!("{}h ago", seconds / 3600),
         _ => format!("{}d ago", seconds / 86_400),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_what_a_server_met_that_could_not_get_the_release_and_that_it_asks_again() {
+        let detail = "could not get 1.4.0, and asks again by itself: releases.weft.test answered 503";
+        let server = TookView {
+            server: "srv_1".to_owned(),
+            team: None,
+            previous: "1.3.0".to_owned(),
+            at: 100,
+            health: Some("unfetched".to_owned()),
+            detail: Some(detail.to_owned()),
+        };
+        let row = took(&server, "1.4.0", 160);
+        assert_eq!(
+            row,
+            ["srv_1".to_owned(), "1.3.0".into(), "1m ago".into(), format!("not on 1.4.0 yet: {detail}")]
+        );
     }
 }

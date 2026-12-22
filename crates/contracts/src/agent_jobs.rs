@@ -23,7 +23,7 @@ pub struct DeliveryClaim {
 
 /// One delivery to make: a POST of `payload` to `path` on `host`, through the router on the server, with the app's
 /// own key, before `lease_seconds` run out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssignedDelivery {
     pub job: String,
     pub project: String,
@@ -35,6 +35,20 @@ pub struct AssignedDelivery {
     /// The app's own key (`WEFT_TOKEN`), which the request carries so the app knows it is Weft's.
     pub key: String,
     pub lease_seconds: u64,
+}
+
+/// Neither the app's key nor what the job carries, which is the app's own.
+impl std::fmt::Debug for AssignedDelivery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AssignedDelivery")
+            .field("job", &self.job)
+            .field("project", &self.project)
+            .field("host", &self.host)
+            .field("path", &self.path)
+            .field("attempt", &self.attempt)
+            .field("lease_seconds", &self.lease_seconds)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

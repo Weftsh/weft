@@ -83,7 +83,7 @@ router_port() {
   echo "$port"
 }
 # ports: end
-{apt}{fetch_release}case "$(uname -m)" in
+{whole}{apt}{fetch_release}case "$(uname -m)" in
   x86_64|amd64) target=x86_64-unknown-linux-musl ;;
   aarch64|arm64) target=aarch64-unknown-linux-musl ;;
   *) echo "Weft runs on x86-64 and arm64 servers, not $(uname -m)" >&2; exit 1 ;;
@@ -108,7 +108,7 @@ archive_packages ca-certificates curl git iproute2 nftables runc buildah passt u
 pasta_may_make_namespaces() {
   [ "$(cat "$1" 2>/dev/null)" = 1 ] || return 0
   if grep -lqsE '^[[:space:]]*profile[[:space:]]+[^[:space:]]+[[:space:]]+/usr/bin/pasta' "$2"/*; then return 0; fi
-  cat > "$2/usr.bin.pasta" <<'WEFT_PASTA'
+  whole "$2/usr.bin.pasta" <<'WEFT_PASTA'
 # Weft's (decision 0166): pasta may make a user namespace, as Ubuntu's own profile lets runc.
 abi <abi/4.0>,
 include <tunables/global>
@@ -144,19 +144,16 @@ subordinate_ids /etc/subuid
 subordinate_ids /etc/subgid
 # Unqualified Dockerfile image names resolve against Docker Hub without a TTY prompt.
 install -d -m 0755 /etc/containers/registries.conf.d
-printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/registries.conf.d/99-weft-dockerhub.conf
-# An agent that updates itself may be taking a release into the same folder: it stops while this one is laid out
-# (finishing what it holds, its apps serving on), and starts again from it.
-systemctl stop weft-agent 2>/dev/null || true
+whole /etc/containers/registries.conf.d/99-weft-dockerhub.conf <<'WEFT_REGISTRIES'
+unqualified-search-registries = ["docker.io"]
+WEFT_REGISTRIES
 releases=/var/lib/weft/releases
-{release_layout}systemctl start weft-agent 2>/dev/null || true
-# Installs before decision 0069 started these, which the agent could not move.
+{release_layout}# Installs before decision 0069 started these, which the agent could not move.
 rm -f /usr/local/bin/weft-agent /usr/local/bin/weft-router
 # Run before every start of the agent: a release that will not start goes back by itself (decision 0069).
 install -d -m 0755 /usr/local/lib/weft
-cat > /usr/local/lib/weft/agent-trial <<'WEFT_TRIAL'
+whole /usr/local/lib/weft/agent-trial 0755 <<'WEFT_TRIAL'
 {agent_trial}WEFT_TRIAL
-chmod 0755 /usr/local/lib/weft/agent-trial
 install -d -o root -g weft -m 0750 /etc/weft
 # The router's ports: those an earlier install chose, else 80 and 443, or the next free ones.
 http_port=""
@@ -172,17 +169,18 @@ umask 077
 # the agent makes a new call key, which this install's key binds (decision 0181).
 rm -f /var/lib/weft/server-key /var/lib/weft/call-key
 umask 022
-cat > /etc/weft/router.env <<WEFT_PORTS
+whole /etc/weft/router.env <<WEFT_PORTS
 WEFT_DATA_DIR=/var/lib/weft
 WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
 WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
 WEFT_PORTS
 # Apps share this server's network, and most listen on every address it has: the ports Weft gives them are closed
 # to everything but the server itself, so nothing reaches an app around the router (decision 0076). Loaded before
-# the agent starts any app, at every boot, and again now as one change, so the ports are never open meanwhile.
-cat > /etc/weft/firewall.nft <<'WEFT_FIREWALL'
+# the agent starts any app, at every boot, and again now as one change, so the ports are never open meanwhile. With
+# them, in the same file, what else a server Weft made lets in, which names the router's ports (decision 0108).
+whole /etc/weft/firewall.nft <<WEFT_FIREWALL
 {firewall}WEFT_FIREWALL
-{lockdown}cat > /etc/systemd/system/weft-firewall.service <<'WEFT_UNIT'
+{lockdown}whole /etc/systemd/system/weft-firewall.service <<'WEFT_UNIT'
 [Unit]
 Description=Weft firewall: this server's apps are reached through its router alone
 Before=network-pre.target
@@ -198,7 +196,7 @@ ExecStart=/usr/sbin/nft -f /etc/weft/firewall.nft
 [Install]
 WantedBy=multi-user.target
 WEFT_UNIT
-cat > /etc/systemd/system/weft-agent.service <<'WEFT_UNIT'
+whole /etc/systemd/system/weft-agent.service <<'WEFT_UNIT'
 [Unit]
 Description=Weft agent: builds and runs this server's apps
 After=network-online.target weft-firewall.service weft-runtime.service
@@ -228,7 +226,7 @@ RestartSec=2
 [Install]
 WantedBy=multi-user.target
 WEFT_UNIT
-{runtime}cat > /etc/systemd/system/weft-router.service <<'WEFT_UNIT'
+{runtime}whole /etc/systemd/system/weft-router.service <<'WEFT_UNIT'
 [Unit]
 Description=Weft router: serves this server's apps
 After=network-online.target
@@ -251,10 +249,9 @@ WantedBy=multi-user.target
 WEFT_UNIT
 # The team's edge address, on this server while it is one of the edge's two (decision 0086): the agent is not root, so
 # it lists the address in its data folder, and this unit, which watches that folder, puts it on the server as root.
-cat > /usr/local/lib/weft/edge-addresses <<'WEFT_EDGE'
+whole /usr/local/lib/weft/edge-addresses 0755 <<'WEFT_EDGE'
 {edge_addresses}WEFT_EDGE
-chmod 0755 /usr/local/lib/weft/edge-addresses
-cat > /etc/systemd/system/weft-edge.service <<'WEFT_UNIT'
+whole /etc/systemd/system/weft-edge.service <<'WEFT_UNIT'
 [Unit]
 Description=Weft edge: the address this server holds for its team's edge
 After=network-online.target
@@ -267,7 +264,7 @@ ExecStart=/usr/local/lib/weft/edge-addresses /var/lib/weft/edge/addresses
 [Install]
 WantedBy=multi-user.target
 WEFT_UNIT
-cat > /etc/systemd/system/weft-edge.path <<'WEFT_UNIT'
+whole /etc/systemd/system/weft-edge.path <<'WEFT_UNIT'
 [Unit]
 Description=Weft edge: starts weft-edge.service when the agent changes the addresses it lists
 
@@ -279,9 +276,8 @@ Unit=weft-edge.service
 WantedBy=multi-user.target
 WEFT_UNIT
 # What takes Weft off this server again, by hand or when it is removed (decision 0063).
-cat > /usr/local/bin/weft-uninstall <<'WEFT_UNINSTALL'
+whole /usr/local/bin/weft-uninstall 0755 <<'WEFT_UNINSTALL'
 {uninstall}WEFT_UNINSTALL
-chmod 0755 /usr/local/bin/weft-uninstall
 # Whether the router serving may hand itself over, as systemd loaded its unit (install_router.rs).
 router_follows="$(systemctl show -p NotifyAccess --value weft-router 2>/dev/null || true)"
 systemctl daemon-reload
@@ -329,7 +325,10 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
         .replace("{server}", settings.server.as_str())
         .replace("{agent_token}", settings.agent_token)
         .replace("{release_key}", &release_key)
-        .replace("{firewall}", &firewall_rules(FIREWALL_TABLE))
+        .replace(
+            "{firewall}",
+            &(firewall_rules(FIREWALL_TABLE) + &crate::lockdown::rules(settings.locked_down)),
+        )
         // Last, so nothing in them is taken for a setting.
         .replace("{lockdown}", &crate::lockdown::section(settings.locked_down))
         .replace("{agent_trial}", AGENT_TRIAL)
@@ -339,6 +338,7 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
         .replace("{criu}", crate::install_criu::CRIU)
         .replace("{pasta_keepalive}", crate::install_pasta_keepalive::PASTA_KEEPALIVE)
         .replace("{router}", crate::install_router::ROUTER)
+        .replace("{whole}", crate::install_whole::WHOLE)
         .replace("{uninstall}", UNINSTALL))
 }
 
@@ -365,6 +365,10 @@ mod runtime_tests;
 #[cfg(test)]
 #[path = "install_apt_tests.rs"]
 mod apt_tests;
+
+#[cfg(test)]
+#[path = "install_whole_tests.rs"]
+mod whole_tests;
 
 #[cfg(test)]
 #[path = "install_pasta_tests.rs"]

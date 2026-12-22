@@ -41,14 +41,12 @@ export interface Seen {
 export const state: {
   seen: Seen[];
   read: string;
-  arrivedFrom: string;
   redirect?: { status: number; location: string | null };
-} = { seen: [], read: "", arrivedFrom: "" };
+} = { seen: [], read: "" };
 
 Before(() => {
   state.seen = [];
   state.read = "";
-  state.arrivedFrom = "";
   state.redirect = undefined;
 });
 

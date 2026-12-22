@@ -1,0 +1,40 @@
+id: held-task-never-asked
+language: Rust
+severity: error
+message: A task's handle is kept here, and nothing in this file asks whether the task ended
+note: |
+  A `JoinHandle` in a map or a field reads as a task somebody watches, but a handle says nothing by itself: one that
+  ended, by a panic most likely, stays there as if it ran. The router held a listener for each app's calls inside its
+  team's networks this way, said it held the port, and never took up one that had ended (`bins/router/src/callers.rs`,
+  decision 0167). Ask it (`is_finished`, and start another), or hold the tasks in a `JoinSet` and wait for the first to
+  end, as the router's `Duties` and the control plane's `Loops` do.
+files:
+  - bins/**/src/**/*.rs
+  - crates/adapters/**/*.rs
+  - crates/os/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests*.rs"
+  - "**/stand_in.rs"
+rule:
+  any:
+    - kind: type_item
+    - kind: field_declaration
+    - kind: ordered_field_declaration_list
+  regex: \bJoinHandle\b
+  not:
+    any:
+      - inside:
+          stopBy: end
+          kind: source_file
+          has:
+            stopBy: end
+            any:
+              - pattern: $TASK.is_finished()
+              - pattern: $THREAD.join()
+      - inside:
+          stopBy: end
+          kind: mod_item
+          follows:
+            kind: attribute_item
+            regex: ^#\[cfg\(test\)\]$

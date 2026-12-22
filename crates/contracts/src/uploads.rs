@@ -34,7 +34,7 @@ fn size<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
 }
 
 /// An upload, and where to send its archive.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct UploadView {
     /// `upl_…`: what `deploy` names in place of a commit.
     pub id: String,
@@ -49,6 +49,19 @@ pub struct UploadView {
     pub bytes: u64,
     /// When `url` stops taking it, in milliseconds since the epoch.
     pub expires_at: u64,
+}
+
+/// Never where to send it: a signed URL is a credential.
+impl std::fmt::Debug for UploadView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UploadView")
+            .field("id", &self.id)
+            .field("project", &self.project)
+            .field("place", &self.place)
+            .field("bytes", &self.bytes)
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
+    }
 }
 
 /// An archive the control plane took whole.

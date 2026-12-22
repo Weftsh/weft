@@ -58,8 +58,15 @@ read. So:
   Where that is a user in a group of its own, which `weft` is not in, the heal gives the control plane's files to that
   group, their modes as they were, and verify fails when one is left in `weft`'s. A process of that unit reads them by
   that group, so no deploy can take them from it, whatever it is called.
-- **Where it runs as `weft` or in its group, or systemd does not say, nothing changes** but a line in the deploy's log
-  that says so: `weft`'s group is then how it reads them. Closing it takes a change on the host, once, below.
+- **Where it runs as `weft` or in its group, nothing changes** but a line in the deploy's log that says so: `weft`'s group
+  is then how it reads them. Closing it takes a change on the host, once, below.
+- **Where systemd does not say, each file keeps the group it has** (changed 22 December 2026). The whole tree went to
+  `weft`'s group then too, so one deploy during which systemd did not answer handed the agent's group what an earlier one
+  had kept from it. Now that deploy puts right the folders and the agent's own files, leaves the rest whose they were,
+  which is how the control plane has been reading them, and says so in its log. A file put there by hand in a group the
+  control plane cannot read waits for the next deploy, or stops the control plane's restart, which goes back by itself.
+  `cargo xtask check` refuses any other script that gives a whole tree to `weft`'s group
+  (`xtask/src/security/root_scripts.rs`).
 - **The uninstall heals the folder `/etc/weft` alone, and leaves the files in it as they are.** What locked the control
   plane out was the folder's own group, which an uninstall from before this decision took from it; no file needed
   putting right. And an uninstall cannot know which group reads them: a self-hosted control plane runs as

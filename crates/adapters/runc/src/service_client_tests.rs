@@ -81,3 +81,20 @@ fn a_call_to_a_service_that_never_comes_back_fails_and_the_next_fails_at_once() 
     }
     assert!(!runtime.down.load(Ordering::Relaxed));
 }
+
+#[test]
+fn a_process_asked_for_shows_the_names_of_its_variables_alone() {
+    let process = ProcessSpec {
+        id: "prj_1.rev_1.web".to_owned(),
+        command: "npm start".to_owned(),
+        build: "/b/rev".into(),
+        dir: "/b/rev".into(),
+        env: vec![("DATABASE_URL".to_owned(), "postgres://let-me-in".to_owned())],
+        limits: weft_domain::AppLimits { memory_mb: 1, cpu_millis: 1, pids: 1 },
+        image: None,
+        toolchain: Vec::new(),
+        calls: None,
+    };
+    let shown = format!("{:?}", Request::Start(Spec::of(&process).unwrap()));
+    assert!(shown.contains("DATABASE_URL") && !shown.contains("let-me-in"), "{shown}");
+}

@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use weft_domain::{Job, JobKind, RepoToken};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// `Debug` shows a build's variables by name alone: their values are secrets.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Work {
     Build {
@@ -89,6 +90,34 @@ pub enum Work {
     /// an answer nobody could read would leave the job waiting out its lease each time it is handed out.
     #[serde(other)]
     Unknown,
+}
+
+impl std::fmt::Debug for Work {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Build {
+                project, revision, repo, branch, commit, env, production, ahead, again, ..
+            } => f
+                .debug_struct("Build")
+                .field("project", project)
+                .field("revision", revision)
+                .field("repo", repo)
+                .field("branch", branch)
+                .field("commit", commit)
+                .field("env", &env.keys().collect::<Vec<_>>())
+                .field("production", production)
+                .field("ahead", ahead)
+                .field("again", again)
+                .finish_non_exhaustive(),
+            Self::Run { project, revision, command } => f
+                .debug_struct("Run")
+                .field("project", project)
+                .field("revision", revision)
+                .field("command", command)
+                .finish(),
+            Self::Unknown => f.write_str("Unknown"),
+        }
+    }
 }
 
 /// A job handed to an agent. Renew well inside `lease_seconds`, or another server may take it over.

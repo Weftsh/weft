@@ -86,13 +86,23 @@ impl RouterGrant {
 }
 
 /// One server's link to what it keeps of a project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RouterLink {
     pub server: String,
     /// `https://<host>/.weft/logs?grant=…` or `https://<host>/.weft/metrics?grant=…`
     pub url: String,
     /// Milliseconds since the Unix epoch.
     pub expires_at: u64,
+}
+
+/// Never the link: whoever holds it reads what it opens.
+impl std::fmt::Debug for RouterLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RouterLink")
+            .field("server", &self.server)
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What `logs.whole` and `metrics.full` answer: a link for each of the team's servers an app is routed on.

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// One shell command to run.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct CommandSpec<'a> {
     pub command: &'a str,
     pub dir: &'a Path,
@@ -47,6 +47,18 @@ pub struct CommandSpec<'a> {
     pub reach: &'a [u16],
 }
 
+/// The names of its variables alone: their values are secrets.
+impl std::fmt::Debug for CommandSpec<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommandSpec")
+            .field("command", &self.command)
+            .field("dir", &self.dir)
+            .field("env", &self.env.iter().map(|(name, _)| name).collect::<Vec<_>>())
+            .field("timeout", &self.timeout)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Each `node_modules/.bin` from `dir` up to `checkout`, nearest first, as Vercel's builds put them on `PATH`
 /// (`getNodeBinPaths`): the programs a project's dependencies installed, in an app's own folder and at the top of the
 /// workspace it is in. None for a `dir` outside `checkout`.
@@ -84,7 +96,44 @@ pub trait CommandRunner {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::dependency_programs;
+    use super::{CommandSpec, dependency_programs};
+    use crate::ProcessSpec;
+    use weft_domain::AppLimits;
+
+    #[test]
+    fn what_is_run_shows_the_names_of_its_variables_alone() {
+        let env = vec![("DATABASE_URL".to_owned(), "postgres://let-me-in".to_owned())];
+        let command = CommandSpec {
+            command: "npm run build",
+            dir: Path::new("/b/rev"),
+            checkout: Path::new("/b/rev"),
+            env: &env,
+            timeout: std::time::Duration::from_secs(1),
+            output: None,
+            wrapper: None,
+            home: None,
+            image_root: None,
+            system_root: None,
+            toolchain: &[],
+            programs: &[],
+            reach: &[],
+        };
+        let process = ProcessSpec {
+            id: "prj_1.rev_1.web".to_owned(),
+            command: "npm run build".to_owned(),
+            build: PathBuf::from("/b/rev"),
+            dir: PathBuf::from("/b/rev"),
+            env: env.clone(),
+            limits: AppLimits { memory_mb: 1, cpu_millis: 1, pids: 1 },
+            image: None,
+            toolchain: Vec::new(),
+            calls: None,
+        };
+        for shown in [format!("{command:?}"), format!("{process:?}")] {
+            assert!(!shown.contains("let-me-in"), "{shown}");
+            assert!(shown.contains("npm run build") && shown.contains("DATABASE_URL"), "{shown}");
+        }
+    }
 
     #[test]
     fn finds_each_folder_of_programs_from_the_app_up_to_the_checkouts_top_nearest_first() {

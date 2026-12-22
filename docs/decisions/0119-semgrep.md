@@ -33,6 +33,8 @@ did. Which static checks run, on what, and with which rules?
     workflow's `run:` script, where a pull request's title or a branch's name becomes a command.
   - **html-from-a-string** and **astro-set-html**: `innerHTML`, `dangerouslySetInnerHTML`, `eval` and their kin in
     the web packages, and Astro's `set:html`.
+  - **page-a-visitor-came-from** (22 December 2026): `document.referrer` read anywhere but through weft.sh's `cameFrom`,
+    which keeps the site a visitor came from and not the page (decision 0028).
 - **What it reads.** Rust, the web packages' TypeScript, JavaScript and Astro, and GitHub's workflows, minus what
   `.semgrepignore` leaves out: tests, stand-ins, fakes, test helpers and tools that never run on a server (xtask,
   the load client, fuzz targets) and the rules' own fixtures.
@@ -91,3 +93,17 @@ and the Rust rule pack (decision 0130), which matches the syntax tree and runs b
 in two rules: one of the same name, for text or bytes under a secret's name in any struct or variant that derives
 `Debug`, and `variable-in-derived-debug`, for `value`, `values` and `key` in the variables' own wire types and commands,
 names too common to look for elsewhere. The eight have a `Debug` of their own that leaves the secret out.
+
+## Changed 22 December 2026: a secret whose field's name does not say so
+
+Both rules go by a field's name, and the second read two files alone, so twelve types that hold a secret under another
+name still derived `Debug`: what `weft dev` starts with, the links to a whole log and to a preview, where to send an
+upload and a server's install script, all of which the CLI holds; and, on servers, the variables of a build, of the
+commands it runs and of an app's process, and the app's key in a job's delivery. None was found printed anywhere. Each
+has a `Debug` of its own now: a variable's name and not its value, and no link, script or key.
+
+- `secret-by-another-name-in-derived-debug` (the Rust rule pack, decision 0130) holds the shapes a name does not give
+  away: names with their values (`env`, `vars` or `variables` of text by text), a `url` in a type that says when it
+  expires, and an install's `script`. A deploy file's own variables, which are in the repository, and an image's take an
+  exception that says so.
+- `variable-in-derived-debug` reads all of the CLI and a job's delivery too.
