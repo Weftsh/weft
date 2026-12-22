@@ -144,6 +144,8 @@ const ALLOWED_PUBLIC_IPV4: &[&str] = &[
     "140.82.112.1",
     "198.51.101.0",
     "198.51.101.1",
+    // The address Azure's machines ask their host at: what a build must not reach (decision 0179).
+    "168.63.129.16",
 ];
 
 /// CIDR ranges of public IPv4 that docs/tests may use: the repo's conventional fake public server block
