@@ -297,7 +297,7 @@ pub(crate) fn wants_a_page(request: &Request) -> bool {
 /// The build's own `404.html` (with status 404), or a plain 404.
 pub(crate) async fn not_found(site: Option<&Site>) -> Response {
     let page = match site {
-        Some(site) => site.read(&site.root.join("404.html")).await,
+        Some(site) => site.read(&site.root.path().join("404.html")).await,
         None => None,
     };
     match page {

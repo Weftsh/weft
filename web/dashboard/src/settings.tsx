@@ -45,6 +45,7 @@ function RootDirectory({ project, onSaved }: { project: Project; onSaved: () => 
       value={project.root_directory ?? ""}
       placeholder="apps/web"
       description={`The folder in \`${project.repo}\` the app lives in; empty for the repository's root.`}
+      consequence={`${project.name} is built from the folder, production too, from its next deploy.`}
       save={save}
       onSaved={onSaved}
     />
@@ -67,6 +68,7 @@ function ProductionBranch({ project, onSaved }: { project: Project; onSaved: () 
       value={project.production_branch}
       placeholder="main"
       description="Its deploys go to production; every other branch deploys a preview of its own."
+      consequence={`${project.name}'s production is deployed from the branch from now on.`}
       save={save}
       onSaved={onSaved}
     />

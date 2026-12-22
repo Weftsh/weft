@@ -5,7 +5,8 @@
 // one-click raise to two more (decision 0073); how the autoscaler treats it, saved as it is chosen; a button that
 // makes a server there; and disconnecting, after typing the provider, which the API refuses while Weft still runs
 // servers there or holds the team's edge address there (decision 0086). Connecting one is a way of adding a server
-// (add-server.tsx). The team's edge address follows them (edge.tsx): it needs one of them.
+// (add-server.tsx). The team's edge address follows them (edge.tsx): it needs one of them. What the account bills the
+// team for is left to a person (`data-agent-confirm`).
 
 import { call, type Cloud } from "@weft/sdk";
 import { Button, Confirm, Notice, RadioField } from "@weft/ui";
@@ -76,6 +77,7 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
             disabled={making || running >= cloud.max_servers}
             focusableWhenDisabled
             onClick={make}
+            data-agent-confirm={`Makes a server in the team's ${cloud.provider} account, which bills the team for it.`}
             aria-label={`Make a server in ${cloud.provider}`}
           >
             {making ? "Making…" : "Make a server"}
@@ -94,20 +96,27 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2">
           <p className="text-sm">{next}</p>
           {to === undefined ? null : (
-            <Button size="sm" onClick={() => raise(to)}>
+            <Button
+              size="sm"
+              onClick={() => raise(to)}
+              data-agent-confirm={`Weft may then run up to ${to} servers in the account, which bills the team for them.`}
+            >
               Raise to {to}
               {raised ? ` · up to ${raised} a month` : ""}
             </Button>
           )}
         </div>
       ) : null}
-      <RadioField
-        name={`scaling-${cloud.provider}`}
-        label={`Autoscaling in ${cloud.provider}`}
-        options={SCALING}
-        defaultValue={cloud.scaling}
-        onChange={scale}
-      />
+      {/* Saved as it is chosen, so the choice itself is a person's. */}
+      <div data-agent-confirm="Decides whether Weft makes and removes servers in the account by itself.">
+        <RadioField
+          name={`scaling-${cloud.provider}`}
+          label={`Autoscaling in ${cloud.provider}`}
+          options={SCALING}
+          defaultValue={cloud.scaling}
+          onChange={scale}
+        />
+      </div>
       {cloud.firewall_tags ? <DoFirewallTags tags={cloud.firewall_tags} /> : null}
       {error ? <Refused text={error} /> : null}
       {said ? <Notice>{said}</Notice> : null}

@@ -33,7 +33,7 @@ where
         made: &[CloudServer],
         records: &[ServerRecord],
     ) -> Result<Option<(String, String, bool)>, AutoscaleError> {
-        let settled = self.cloud().settle(provider, kind, made).await?;
+        let settled = self.cloud().settle(provider, kind, made, records).await?;
         if !settled.is_empty() {
             let why = "the cloud's answer to creating it never came, so the cloud was asked what it holds";
             return Ok(Some((settled.join("; "), why.to_owned(), true)));

@@ -40,6 +40,18 @@ const send = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
 };
+/**
+ * One page of `all`, ten at most as `per_page` asks, from the page or the cursor asked for, and what asks for the next:
+ * a number for Hetzner and DigitalOcean, a cursor for Vultr, and nothing after the last.
+ */
+const paged = (url, all) => {
+  const most = Math.min(Number(url.searchParams.get("per_page") ?? 10) || 10, 10);
+  const page = Number(url.searchParams.get("page") ?? url.searchParams.get("cursor")?.replace("next__", "") ?? 1);
+  const more = page * most < all.length;
+  return { listed: all.slice((page - 1) * most, page * most), most, page, next: more ? page + 1 : null };
+};
+/** Hetzner's `meta` for a page. */
+const pagination = ({ most, page, next: next_page }) => ({ pagination: { page, per_page: most, next_page } });
 const refuse = (res, status, code, message) => send(res, status, { error: { code, message } });
 
 const readBody = (req) =>
@@ -87,12 +99,14 @@ const server = http.createServer(async (req, res) => {
       deprecation: null,
       locations: [...LOCATIONS].map((name) => ({ name, available: true })),
     }));
-    return send(res, 200, { server_types, meta: { pagination: { page: 1, per_page: 50 } } });
+    const page = paged(url, server_types);
+    return send(res, 200, { server_types: page.listed, meta: pagination(page) });
   }
   if (req.method === "GET" && url.pathname === "/v1/servers") {
     const label = url.searchParams.get("label_selector") ?? "";
     const listed = [...servers.values()].filter((s) => !label || label in s.labels);
-    return send(res, 200, { servers: listed.map(shown), meta: { pagination: { page: 1, per_page: 50 } } });
+    const page = paged(url, listed);
+    return send(res, 200, { servers: page.listed.map(shown), meta: pagination(page) });
   }
   if (req.method === "POST" && url.pathname === "/v1/servers") {
     let body;
@@ -200,15 +214,25 @@ async function elsewhere(req, res, url, token) {
   const key = `${vultr ? "vultr" : "digitalocean"} ${token}`;
   if (!others.has(key)) others.set(key, new Map());
   const servers = others.get(key);
+  // DigitalOcean gives the next page's address, Vultr a cursor for it.
+  const answer = (what, all) => {
+    const page = paged(url, all);
+    const next = page.next && `https://api.digitalocean.com${url.pathname}?page=${page.next}&per_page=${page.most}`;
+    if (vultr) {
+      const links = { next: page.next ? `next__${page.next}` : "", prev: "" };
+      return send(res, 200, { [what]: page.listed, meta: { total: all.length, links } });
+    }
+    return send(res, 200, { [what]: page.listed, links: next ? { pages: { next } } : {}, meta: { total: all.length } });
+  };
   const [kind, shown, tagged] = vultr ? ["instances", instance, "tag"] : ["droplets", droplet, "tag_name"];
   if (req.method === "GET" && url.pathname === (vultr ? "/v2/plans" : "/v2/sizes")) {
     const listed = sizes.map((size) => ({ ...size, [vultr ? "locations" : "regions"]: [...regions] }));
-    return send(res, 200, { [vultr ? "plans" : "sizes"]: listed, meta: { total: listed.length } });
+    return answer(vultr ? "plans" : "sizes", listed);
   }
   if (req.method === "GET" && url.pathname === `/v2/${kind}`) {
     const tag = url.searchParams.get(tagged);
     const listed = [...servers.values()].filter((s) => !tag || s.tags.includes(tag));
-    return send(res, 200, { [kind]: listed.map(shown), meta: { total: listed.length } });
+    return answer(kind, listed.map(shown));
   }
   if (req.method === "POST" && url.pathname === `/v2/${kind}`) {
     let body;

@@ -3,8 +3,8 @@
 //! SSH-installed one does. The account's token is checked when it is connected and kept sealed.
 
 use weft_domain::{
-    CloudAccount, CloudKind, CloudServer, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerId, TeamId,
-    machine_name, team_do_tag, unsettled,
+    CloudAccount, CloudKind, CloudServer, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerId, ServerRecord,
+    TeamId, machine_name, team_do_tag, unsettled,
 };
 use weft_ports::{
     Clock, CloudStore, ComputeProvider, Ids, LimitSet, Machine, NewMachine, ProviderError, Sealer,
@@ -241,13 +241,15 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
     }
 
     /// Settles the reservations among `rows` whose provider answer never came, by listing the provider's machines:
-    /// one whose machine is there becomes that server; one whose machine is not there is freed. Tagged machines
-    /// with no reservation are left alone: another Weft may share the account. Says what it did, a line each.
+    /// one whose machine is there becomes that server; one whose machine is not there is freed, unless its agent is
+    /// among `records`: it called in, so its machine is there whatever the list says. Tagged machines with no
+    /// reservation are left alone: another Weft may share the account. Says what it did, a line each.
     pub async fn settle(
         &self,
         provider: &impl ComputeProvider,
         kind: CloudKind,
         rows: &[CloudServer],
+        records: &[ServerRecord],
     ) -> Result<Vec<String>, CloudError> {
         let now = self.clock.now();
         // Only this team's: another team's reservation is not in this account, and would be freed as "not
@@ -258,19 +260,27 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             return Ok(Vec::new());
         }
         let (_, token) = self.account(kind).await?;
-        let machines = provider.list(&token, CLOUD_TAG).await?;
+        let named = |machines: &[Machine], row: &CloudServer| {
+            machines.iter().find(|m| m.name == machine_name(&row.id)).cloned()
+        };
+        let mut machines = provider.list(&token, CLOUD_TAG).await?;
+        // A list is read a page at a time, and one read as another machine is removed can miss a machine between two
+        // pages: only one that two lists miss was never made.
+        if open.iter().any(|row| named(&machines, row).is_none()) {
+            machines.extend(provider.list(&token, CLOUD_TAG).await?);
+        }
         let mut done = Vec::new();
         for row in open {
-            let name = machine_name(&row.id);
-            match machines.iter().find(|m| m.name == name) {
+            match named(&machines, row) {
                 Some(machine) => {
-                    self.store.created(CloudServer { machine: machine.id.clone(), ..row.clone() }).await?;
+                    self.store.created(CloudServer { machine: machine.id, ..row.clone() }).await?;
                     done.push(format!(
                         "found {}: {} made it, though its answer was lost",
                         row.id,
                         kind.as_str()
                     ));
                 }
+                None if records.iter().any(|record| record.id == row.id) => {}
                 None => {
                     self.store.forget(self.team, &row.id).await?;
                     done.push(format!("freed {}'s place: {} never made it", row.id, kind.as_str()));

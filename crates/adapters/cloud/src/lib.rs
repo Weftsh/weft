@@ -39,6 +39,7 @@ mod digitalocean;
 mod digitalocean_ips;
 mod hetzner;
 mod hetzner_ips;
+mod pages;
 mod sizes;
 mod vultr;
 mod vultr_ips;
@@ -62,6 +63,8 @@ struct Api {
     http: ureq::Agent,
     /// The provider's name, for messages.
     name: &'static str,
+    /// How it answers a list.
+    lists: pages::Lists,
 }
 
 impl std::fmt::Debug for Api {
@@ -77,7 +80,7 @@ struct Answer {
 }
 
 impl Api {
-    fn at(base: &str, name: &'static str) -> Self {
+    fn at(base: &str, name: &'static str, lists: pages::Lists) -> Self {
         let http = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(CALL_LIMIT))
@@ -86,7 +89,7 @@ impl Api {
             .user_agent("weft-autoscaler")
             .build()
             .into();
-        Self { base: base.trim_end_matches('/').to_owned(), http, name }
+        Self { base: base.trim_end_matches('/').to_owned(), http, name, lists }
     }
 
     fn call(

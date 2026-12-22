@@ -5,6 +5,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Dashboard
+
+- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
+  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
+
 ### Marketplace
 
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
@@ -15,6 +20,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   self-hosted Actions runners) are listed for the roadmap and cannot be provisioned yet (decision 0214).
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
   catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
+
+### Dashboard
+
+- An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
+  choosing the code that runs, spending money, removing something and changing production. It still deploys
+  previews and sets variables (decision 0042).
+- A link to the dashboard can no longer write a notice in Weft's name, and a very long line in a build's log
+  no longer stops its page.
 
 ### Docs
 
@@ -35,6 +48,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - VPS sizing calculator at `/tools/vps-size`: framework, productions, previews, bandwidth and managed DB →
   recommended DigitalOcean droplet, Weft hosted cost, and a downloadable stack card. Keyless
   `POST /api/tools/vps-size` (decision 0211).
+- What you type into weft.sh's tools never goes with an analytics event: the domain checker keeps a domain
+  in its address's fragment, which analytics leaves out, and a link shared before still opens the domain it
+  names (decision 0211).
+- The guide and the agent skill have a browser trade a preview's bypass token for that preview's cookie, in
+  one request to the preview alone. The header they advised went to every host the page loaded from
+  (decision 0009).
 - Custom-domain / SSL / CAA readiness at `/tools/domain-check`: the DNS and CAA records Weft expects, as advice
   only — never probes your host. Keyless `POST /api/tools/domain-check` (decision 0211).
 - Next.js standalone Dockerfile generator at `/tools/nextjs-dockerfile`: multi-stage Dockerfile plus
@@ -45,6 +64,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- A cloud account with more servers than one page of its provider's list holds is read whole. A server on a
+  later page was taken for one never made, so Weft made another in its place while its owner went on paying
+  for both.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)
@@ -68,6 +90,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run
   50892613474).
+- A repository that commits a link where Weft reads or writes a build's files reaches nothing outside its
+  own build: the router serves a folder only from inside the build it belongs to, and an image is exported
+  to a folder of the agent's own first.
+- A Build Output API build that keeps prerender fallbacks under `functions/` but leaves no `static/`
+  directory on disk still answers those fallbacks on the first visit. The link fix had looked for
+  `functions/` through `static/`, which every such deploy names but a build may omit on disk.
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
