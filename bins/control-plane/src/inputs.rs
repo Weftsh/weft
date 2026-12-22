@@ -2,7 +2,8 @@
 //! 0030). The check on a token's scope and the handler behind it read the same request, so whatever one could take
 //! otherwise than the other is refused here, for every caller: a field or a query parameter the operation does not
 //! have, one sent where it is not read, one said twice, and a body that is no JSON object (serde fills a struct from a
-//! list as well, where no field can be found by its name), and a path whose escapes stand for nothing. What is left has one reading, which the check is given.
+//! list as well, where no field can be found by its name), and a path whose escapes stand for nothing. What is left has
+//! one reading, which the check is given.
 
 use std::collections::BTreeMap;
 
@@ -11,6 +12,7 @@ use axum::extract::{FromRequestParts, MatchedPath, Query, RawPathParams, Request
 use axum::http::Uri;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::{Map, Value};
 use weft_contracts::{ErrorCode, Operation, operation_at};
 
@@ -128,14 +130,7 @@ fn said_in_query(op: &Operation, uri: &Uri) -> Result<Map<String, Value>, String
     let Ok(Query(pairs)) = Query::<Vec<(String, String)>>::try_from_uri(uri) else {
         return Err("the request's query string cannot be read".to_owned());
     };
-    let mut said = Map::new();
-    for (name, value) in pairs {
-        takes(op, &name, Place::Query)?;
-        if said.insert(name.clone(), Value::String(value)).is_some() {
-            return Err(format!("`{name}` is given twice"));
-        }
-    }
-    Ok(said)
+    once_each(op, pairs.into_iter().map(|(name, value)| (name, Value::String(value))), Place::Query)
 }
 
 /// What the body says: nothing when it is empty, else a JSON object, every name in it one the operation takes there.
@@ -143,15 +138,53 @@ fn said_in_body(op: &Operation, bytes: &[u8]) -> Result<Map<String, Value>, Stri
     if bytes.is_empty() {
         return Ok(Map::new());
     }
-    let body: Value =
-        serde_json::from_slice(bytes).map_err(|error| format!("the request's body is not JSON: {error}"))?;
-    let Value::Object(said) = body else {
-        return Err("the request's body is not a JSON object".to_owned());
-    };
-    for name in said.keys() {
-        takes(op, name, Place::Body)?;
+    let Fields(fields) = serde_json::from_slice(bytes).map_err(|error| match error.classify() {
+        serde_json::error::Category::Data => "the request's body is not a JSON object".to_owned(),
+        _ => format!("the request's body is not JSON: {error}"),
+    })?;
+    once_each(op, fields, Place::Body)
+}
+
+/// Each name with what it says, every one an input the operation takes there, and once.
+fn once_each(
+    op: &Operation,
+    fields: impl IntoIterator<Item = (String, Value)>,
+    place: Place,
+) -> Result<Map<String, Value>, String> {
+    let mut said = Map::new();
+    for (name, value) in fields {
+        takes(op, &name, place)?;
+        if said.contains_key(&name) {
+            return Err(format!("`{name}` is given twice"));
+        }
+        said.insert(name, value);
     }
     Ok(said)
+}
+
+/// A JSON object's fields as they were written, one said twice kept twice: a `Value` keeps the last without a word.
+struct Fields(Vec<(String, Value)>);
+
+impl<'de> Deserialize<'de> for Fields {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct AsWritten;
+        impl<'de> Visitor<'de> for AsWritten {
+            type Value = Fields;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut object: A) -> Result<Fields, A::Error> {
+                let mut fields = Vec::new();
+                while let Some(field) = object.next_entry()? {
+                    fields.push(field);
+                }
+                Ok(Fields(fields))
+            }
+        }
+        from.deserialize_any(AsWritten)
+    }
 }
 
 /// Where a request says an input its path does not hold.
