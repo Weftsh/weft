@@ -35,7 +35,12 @@ export function SshKey({ server, onChanged }: { server: Server; onChanged: () =>
     <div className="grid gap-2">
       <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
         {held ? "Weft holds an SSH key of its own for it" : "Weft holds no SSH key for it"}
-        <Button variant="link" onClick={rotate} aria-label={held ? `Rotate key for ${id}` : `Make a new key for ${id}`}>
+        <Button
+          variant="link"
+          onClick={rotate}
+          aria-label={held ? `Rotate key for ${id}` : `Make a new key for ${id}`}
+          data-agent-confirm={`Changes the SSH key that lets Weft in to ${id}.`}
+        >
           {(state) => (state.pending ? "Working…" : held ? "Rotate key" : "Make a new key")}
         </Button>
         {held ? (

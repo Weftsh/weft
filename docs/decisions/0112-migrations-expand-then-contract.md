@@ -29,9 +29,9 @@ refuses to start against one whose file has changed since. What does the lint ho
   reviewer reads it.
 - **A migration says first what it is for**: its first line is a `--` comment.
 - **Migrations are numbered `NNNN_words.sql` from 0001**, with none missing and none twice.
-- **Each is listed in `migrate.rs` under its file's own number and words** (changed 22 December 2026). A migration
-  runs when its number is past the highest applied, so one renamed to 0090 and still listed as 114 would have kept
-  migrations 90 to 113 from ever running. The control plane's own tests said so, in CI; the lint does in seconds.
+- **Each is listed in `migrate.rs` under its file's own number** (changed 22 December 2026,
+  `xtask/src/migrations_registry.rs`). A migration runs when its number is past the highest applied, so one renamed to
+  0090 and still listed as 114 would have kept migrations 90 to 113 from ever running.
 - **A migration the base has is never edited or removed.** `cargo xtask affected` and CI (which run the gates on
   what changed since a base) refuse a migration that is changed or gone since that base, before any gate runs.
 - **Migrations from before the lint are not edited to suit it**: they are in databases already. The one it would

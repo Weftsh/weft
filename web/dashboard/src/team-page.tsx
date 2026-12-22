@@ -7,12 +7,12 @@
 // when it is opened, so the page keeps to its JavaScript budget.
 
 import { TabLinks } from "@weft/ui";
-import { useSearchParams } from "next/navigation";
 
-import { isTeamTab, TEAM_TABS, teamHref, type TeamTab } from "./links.ts";
+import { TEAM_TABS, teamHref, type TeamTab } from "./links.ts";
 import { Shell } from "./session.tsx";
 import { later } from "./later.tsx";
 import { Activity, Members, TeamStorage, Tokens } from "./tab-code.ts";
+import { useAsked } from "./use-asked.ts";
 
 // Here rather than in `tab-code.ts`, which every page loads: only a team on a control plane that bills opens it.
 const Plan = later(() => import("./plan.tsx").then((m) => m.Plan));
@@ -21,7 +21,7 @@ const Referrals = later(() => import("./referrals.tsx").then((m) => m.Referrals)
 const Alerts = later(() => import("./alerts.tsx").then((m) => m.Alerts));
 
 export function TeamPage() {
-  const asked = useSearchParams().get("tab");
+  const { teamTab } = useAsked();
   return (
     <Shell page="team">
       {(me) => {
@@ -30,7 +30,7 @@ export function TeamPage() {
         const shown = TEAM_TABS.filter(
           (t) => ((t.id !== "plan" && t.id !== "referrals") || me.bills) && (t.id !== "alerts" || me.mails),
         );
-        const tab: TeamTab = shown.some((t) => t.id === asked) && isTeamTab(asked) ? asked : "members";
+        const tab: TeamTab = shown.some((t) => t.id === teamTab) ? teamTab : "members";
         const tabs = shown.map((t) => ({
           id: t.id,
           label: t.label,

@@ -330,8 +330,8 @@ pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
 pub use run::{InvalidCommand, LONGEST_COMMAND, RUN_ATTEMPTS, RunCommand, RunEnd, RunState};
 pub use run_timeline::{
-    ProgressEvent, RetryBranch, RunKind, RunTimeline, StepState, TimelineStep, deploy_timeline,
-    elapsed_words, parse_progress_line, provision_timeline, timeline_of,
+    MAX_PROGRESS_LINE, ProgressEvent, RetryBranch, RunKind, RunTimeline, StepState, TimelineStep,
+    deploy_timeline, elapsed_words, parse_progress_line, provision_timeline, timeline_of,
 };
 pub use running::{RUNNING_LIST_LIMIT, Running, Site, Worker};
 pub use server::{

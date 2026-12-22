@@ -6,6 +6,7 @@ use serde_json::json;
 use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
+use crate::pages::{Lists, NextPage};
 use crate::{Api, blocking, digitalocean_ips, named, price, read};
 
 /// The image every droplet starts from.
@@ -79,18 +80,33 @@ const fn offered() -> bool {
 
 /// `GET /v2/sizes`: every droplet size, with its regions and price.
 fn sizes(api: &Api, token: &str) -> Result<Vec<Size>, ProviderError> {
-    let body = api.ok(api.call("GET", token, "/v2/sizes?per_page=200", None)?, "sizes", message)?;
-    read(body.get("sizes").cloned().unwrap_or_default(), api.name)
+    api.list(token, "/v2/sizes", "sizes")
 }
 
 pub(crate) fn message(body: &serde_json::Value) -> Option<String> {
     body.get("message").and_then(serde_json::Value::as_str).map(str::to_owned)
 }
 
+/// `links.pages.next`: the next page's whole address, there while there is one. Only its number is taken from it: the
+/// token goes to the address Weft was given alone.
+fn next(body: &serde_json::Value) -> Result<Option<NextPage>, ProviderError> {
+    let Some(next) = body.pointer("/links/pages/next").filter(|next| !next.is_null()) else {
+        return Ok(None);
+    };
+    let query = next.as_str().and_then(|url| url.split_once('?')).map_or("", |(_, query)| query);
+    let page = query.split('&').find_map(|part| part.strip_prefix("page="));
+    match page {
+        Some(page) => Ok(Some(("page", page.to_owned()))),
+        None => {
+            Err(ProviderError::Unavailable(format!("DigitalOcean gave a next page Weft cannot read: {next}")))
+        }
+    }
+}
+
 impl DigitalOcean {
     /// DigitalOcean's API at another address: a stand-in in tests.
     pub fn at(base: &str) -> Self {
-        Self { api: Api::at(base, "DigitalOcean") }
+        Self { api: Api::at(base, "DigitalOcean", Lists { per_page: 200, next, message }) }
     }
 }
 
@@ -113,11 +129,9 @@ impl ComputeProvider for DigitalOcean {
     }
 
     async fn list(&self, token: &str, tag: &str) -> Result<Vec<Machine>, ProviderError> {
-        let (api, token, path) =
-            (self.api.clone(), token.to_owned(), format!("/v2/droplets?tag_name={tag}&per_page=200"));
+        let (api, token, path) = (self.api.clone(), token.to_owned(), format!("/v2/droplets?tag_name={tag}"));
         blocking(move || {
-            let body = api.ok(api.call("GET", &token, &path, None)?, "droplets", message)?;
-            let droplets: Vec<Droplet> = read(body.get("droplets").cloned().unwrap_or_default(), api.name)?;
+            let droplets: Vec<Droplet> = api.list(&token, &path, "droplets")?;
             Ok(droplets.into_iter().map(Machine::from).collect())
         })
         .await

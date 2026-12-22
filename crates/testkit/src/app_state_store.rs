@@ -124,6 +124,21 @@ pub async fn keeps_teams_apart(store: &impl AppStateStore) {
     assert!(store.read(&team("team_b"), NOW).await.unwrap().is_empty());
 }
 
+/// The operator's agent token may name any server (decision 0041): a word said for a team that is not the server's leaves
+/// the row, and the apps under it, the team's whose server it is.
+pub async fn another_teams_server_word_does_not_take_over_the_row(store: &impl AppStateStore) {
+    let (a, b) = (team("team_a"), team("team_b"));
+    let word = said("srv_a", NOW, vec![app("rev_1", Awake::Running)]);
+    store.record(&a, word.clone()).await.unwrap();
+    let theirs = said("srv_a", NOW.plus(Duration::from_secs(1)), vec![app("rev_2", Awake::Frozen)]);
+    store.record(&b, theirs).await.unwrap();
+    assert_eq!(store.read(&a, NOW).await.unwrap(), [word]);
+    assert!(store.read(&b, NOW).await.unwrap().is_empty(), "the server is not theirs");
+    let next = said("srv_a", NOW.plus(Duration::from_secs(2)), vec![app("rev_3", Awake::Running)]);
+    store.record(&a, next.clone()).await.unwrap();
+    assert_eq!(store.read(&a, NOW).await.unwrap(), [next], "its own team's next word is kept as before");
+}
+
 #[macro_export]
 macro_rules! app_state_store_contract {
     (async $make:expr, $run:path) => {
@@ -135,7 +150,8 @@ macro_rules! app_state_store_contract {
                 keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen,
                 keeps_what_a_server_says_of_its_certificates_whatever_it_serves,
                 keeps_a_servers_last_word_in_place_of_all_it_said_before, never_puts_an_older_word_back,
-                reads_only_the_words_said_since, keeps_each_server_apart, keeps_teams_apart);
+                reads_only_the_words_said_since, keeps_each_server_apart, keeps_teams_apart,
+                another_teams_server_word_does_not_take_over_the_row);
         }
     };
     ($make:expr) => {
@@ -147,7 +163,8 @@ macro_rules! app_state_store_contract {
                 keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen,
                 keeps_what_a_server_says_of_its_certificates_whatever_it_serves,
                 keeps_a_servers_last_word_in_place_of_all_it_said_before, never_puts_an_older_word_back,
-                reads_only_the_words_said_since, keeps_each_server_apart, keeps_teams_apart);
+                reads_only_the_words_said_since, keeps_each_server_apart, keeps_teams_apart,
+                another_teams_server_word_does_not_take_over_the_row);
         }
     };
 }

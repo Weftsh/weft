@@ -8,11 +8,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
+#[path = "migrations_registry.rs"]
+mod registry;
+
 /// Where the control plane's migrations are.
 pub(crate) const DIR: &str = "crates/adapters/postgres/migrations";
-
-/// The list the control plane applies them by.
-const LIST: &str = "crates/adapters/postgres/src/migrate.rs";
 
 /// Migrations written before this lint that it would refuse, each with why it was safe. They are in databases
 /// already, so they are never edited to say so themselves.
@@ -24,8 +24,8 @@ const BEFORE_THE_LINT: &[(&str, &str)] = &[(
 const AT: &str = "migrations expand, then contract: keep what the release before reads and writes, and change it in a \
                   later migration that says `-- contract: <the release that stopped needing it>`";
 
-/// What is wrong with the migrations in `DIR`: their names and numbers, how `LIST` lists them, a first line that says
-/// why, and any statement that narrows what the release before may do, outside a contract migration.
+/// What is wrong with the migrations in `DIR`: their names and numbers, a first line that says why, and any
+/// statement that narrows what the release before may do, outside a contract migration.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     let entries = match std::fs::read_dir(root.join(DIR)) {
         Ok(entries) => entries,
@@ -41,12 +41,9 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
         }
     }
     files.sort();
-    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
-    found.extend(numbering(&names));
-    match std::fs::read_to_string(root.join(LIST)) {
-        Ok(list) => found.extend(listing(&list, &names)),
-        Err(error) => found.push(format!("{LIST} cannot be read: {error}")),
-    }
+    let names: Vec<String> = files.iter().map(|(name, _)| name.clone()).collect();
+    found.extend(numbering(&names.iter().map(String::as_str).collect::<Vec<_>>()));
+    found.extend(registry::registry(root, &names));
     for (name, text) in &files {
         found.extend(problems(name, text).into_iter().map(|problem| format!("{DIR}/{name}: {problem}")));
     }
@@ -104,43 +101,6 @@ pub(crate) fn numbering(names: &[&str]) -> Vec<String> {
         }
     }
     problems
-}
-
-/// `LIST` has each of `names`, in order, under its file's own number and words: `(90, "words", include_str!(".."))`.
-/// A migration is applied when its number is past the highest applied so far, so one listed as 114 and named 0090
-/// would keep every migration from 90 to 113 from ever running.
-pub(crate) fn listing(list: &str, names: &[&str]) -> Vec<String> {
-    let code: String = list.lines().map(|line| line.split("//").next().unwrap_or("")).collect();
-    let code: String = code.split_whitespace().collect();
-    let mut found = Vec::new();
-    let mut listed = Vec::new();
-    let mut before = "";
-    for part in code.split("include_str!(\"../migrations/") {
-        // What follows the last entry's `include_str!(`: its file, then the start of the next entry.
-        if let Some((file, next)) = part.split_once('"').filter(|_| !before.is_empty()) {
-            let entry = before.rsplit_once('(').map_or(before, |(_, entry)| entry);
-            let (number, words) = entry.split_once(',').unwrap_or((entry, ""));
-            let words = words.trim_matches([',', '"']);
-            if format!("{number:0>4}_{words}.sql") != file {
-                found.push(format!(
-                    "{LIST} lists {file} as {number}, \"{words}\": give it its file's own number and words, or \
-                     the migrations between are never applied"
-                ));
-            }
-            listed.push(file.to_owned());
-            before = next;
-        } else {
-            before = part;
-        }
-    }
-    if listed != names {
-        let missing = names.iter().find(|name| !listed.iter().any(|file| file == *name));
-        found.push(match missing {
-            Some(name) => format!("{LIST} does not list {name}, so it is never applied"),
-            None => format!("{LIST} does not list the migrations in order, each once"),
-        });
-    }
-    found
 }
 
 fn number(name: &str) -> Option<u32> {

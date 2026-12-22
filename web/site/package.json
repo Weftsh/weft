@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "test:unit": "node --experimental-strip-types --test src/tools/**/*.test.ts",
+    "test:unit": "node --experimental-strip-types --test src/scripts/*.test.ts src/tools/**/*.test.ts",
     "test": "pnpm run test:unit && bddgen && playwright test",
     "lighthouse": "node --experimental-strip-types tests/lighthouse.mjs",
     "share-image": "node scripts/share-image.mjs",

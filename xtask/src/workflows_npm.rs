@@ -2,7 +2,7 @@
 //! must not set `registry-url` / `cache` on setup-node, must not set `NODE_AUTH_TOKEN` /
 //! `NPM_TOKEN`, and must not soft-pass publish (decision 0105).
 
-use super::super::{commands, indent, key_value};
+use super::super::{commands, ends_yaml_block, indent, key_value};
 use super::{Job, JobStep, jobs};
 
 fn is_setup_node(uses: &str) -> bool {
@@ -133,7 +133,9 @@ fn workflow_env_keys(text: &str) -> Vec<(usize, String)> {
         }
         while let Some(next) = lines.get(at) {
             let trimmed = next.trim();
-            if !trimmed.is_empty() && indent(next) == 0 {
+            // A column-0 `#` comment is still inside this block (valid YAML); only a real
+            // top-level key ends it.
+            if ends_yaml_block(next, 0) {
                 break;
             }
             at += 1;
