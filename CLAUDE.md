@@ -703,6 +703,9 @@ down gets paid for again.
 - `https.feature`'s "answers over HTTPS" panicked `UnexpectedEof` / missing TLS close_notify under load (run
   50895617272): the step asks `Connection: close`, and rustls treats a FIN without close_notify as an error once
   the HTTP body is already read. `https_get` treats that UnexpectedEof as end-of-stream when bytes have arrived.
+- The marketing site's gate failed on unrelated pushes, "Axe finds nothing wrong" cut at 30 s: it read 16 pages at two
+  widths one after another, 18 to 30 s on the runner, so each new page brought it nearer Playwright's fixed limit. It
+  reads them in three tabs, and a scenario's limit grows with the pages (`web/site/playwright.config.ts`).
 
 ## Map
 
