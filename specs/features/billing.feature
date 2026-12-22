@@ -53,6 +53,21 @@ Feature: Hosted billing: $5 a month with two servers, $3 for each after
     Then it prints the same Stripe Checkout link
     And Stripe holds one checkout session for the team
 
+  Scenario: A promotion code given at the terminal starts the plan with it
+    Given the control plane bills through Stripe
+    And I ran `weft billing checkout`
+    When I run `weft billing checkout --promo-code FIRSTMONTH`
+    Then it prints a Stripe Checkout link
+    And that checkout takes the promotion code "FIRSTMONTH"
+
+  Scenario: A mistyped promotion code is refused, and the link given before still works
+    Given the control plane bills through Stripe
+    And I ran `weft billing checkout`
+    When I run `weft billing checkout --promo-code INVALID`
+    Then the command fails with exit code 3
+    And it says "Promotion code not found or inactive"
+    And Stripe holds one checkout session for the team
+
   Scenario: A team on a plan is not given another
     Given the control plane bills through Stripe
     And the team is on a plan

@@ -99,6 +99,13 @@ fn it_prints_the_same_link(world: &mut Weft) {
     assert_eq!(before.stdout, now.stdout);
 }
 
+#[then(regex = r#"^that checkout takes the promotion code "(.+)"$"#)]
+fn that_checkout_takes_the_code(world: &mut Weft, code: String) {
+    let session = stripe(world).sessions_for(&TeamId::first()).pop().expect("no checkout was made").id;
+    let asked = stripe(world).asked_for(&session).expect("Stripe was asked for no such checkout");
+    assert_eq!(asked.promo_code.as_deref(), Some(code.as_str()));
+}
+
 #[then("Stripe holds one checkout session for the team")]
 fn one_checkout_session(world: &mut Weft) {
     assert_eq!(stripe(world).sessions_for(&TeamId::first()).len(), 1);

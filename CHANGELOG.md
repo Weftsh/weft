@@ -36,6 +36,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Hosted plan
 
+- `weft billing checkout --promo-code <code>` starts the plan with a promotion code from the terminal, as the
+  dashboard's Plan tab does. A code Stripe does not have is refused, and the link given before still works.
 - A referral's credit no longer writes over a plan paid for at the same moment, and a checkout opened with a promotion
   code closes the payment link given before it, so a team cannot pay for two plans. A mistyped code closes nothing.
 - What Stripe says of a plan is taken only when all of it is there. An answer that leaves out its price, its status or
