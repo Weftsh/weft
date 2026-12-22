@@ -307,6 +307,8 @@ fn a_query_put_together_where_the_gate_cannot_read_it_is_refused() {
         r#"sqlx::query(concat!("DELETE FROM ", table!(), " WHERE team = $1"))"#,
         r#"sqlx::query(concat!("DELETE FROM marketplace_backups WHERE team = $1 ", or_any!()))"#,
         r#"let sql = format!("DELETE FROM {table} WHERE team = $1")"#,
+        r#"let sql = format!("DELETE FROM marketplace_backups WHERE team = $1 AND id = $2 {}", extra)"#,
+        r#"let sql = format!("DELETE FROM marketplace_backups WHERE team = $1 AND id IN ({ids})")"#,
         r#"sqlx::query(AssertSqlSafe(sql))"#,
         r#"sqlx::raw_sql(sql)"#,
         r#"QueryBuilder::new("UPDATE ")"#,
@@ -332,7 +334,12 @@ fn a_team_column_is_found_however_a_migration_gives_it() {
     }
     let without = "CREATE TABLE plain (id TEXT, note TEXT, CHECK (note <> 'a, team b')); CREATE INDEX team ON plain (id);";
     assert_eq!(tables_with_team_column(without), Vec::<String>::new());
-    for sql in ["CREATE TABLE backups AS SELECT * FROM kept;", "CREATE TABLE backups (LIKE kept);"] {
+    for sql in [
+        "CREATE TABLE backups AS SELECT * FROM kept;",
+        "CREATE TABLE backups (LIKE kept);",
+        "CREATE TABLE backups (id TEXT, LIKE kept INCLUDING ALL);",
+        "CREATE TABLE backups (id TEXT) INHERITS (kept);",
+    ] {
         assert_eq!(read_migration(sql, &mut BTreeSet::new()).len(), 1, "{sql}");
     }
 }

@@ -243,7 +243,9 @@ fn conditions(clause: &[String]) -> Vec<&[String]> {
     {
         return conditions(inner);
     }
-    if top(clause).any(|(_, token)| matches!(token, "or" | NOT_WRITTEN_HERE)) {
+    // `format!`'s `{more}` may be anything, a closing parenthesis and an `OR` included, wherever it stands.
+    let put_in = clause.iter().any(|token| token == "{");
+    if put_in || top(clause).any(|(_, token)| matches!(token, "or" | NOT_WRITTEN_HERE)) {
         return Vec::new();
     }
     let (mut out, mut from, mut between) = (Vec::new(), 0, false);
@@ -339,7 +341,9 @@ pub(super) fn read_migration(text: &str, tables: &mut BTreeSet<String>) -> Vec<S
         if made {
             let (table, _, after) = sql.table(skip(&["if", "not", "exists"]));
             let columns = sql.0.get(after..).unwrap_or_default();
-            if columns.first().is_none_or(|open| open != "(") || sql.at(after + 1) == "like" {
+            let copies =
+                column_starts(columns).any(|entry| entry == "like") || sql.next("inherits", after).is_some();
+            if columns.first().is_none_or(|open| open != "(") || copies {
                 unread.push(format!("CREATE TABLE {table} from another table"));
             }
             if column_starts(columns).any(is_team) {
