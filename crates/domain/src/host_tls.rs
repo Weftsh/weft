@@ -9,6 +9,7 @@ use core::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::custom_domain::is_hostname;
 use crate::time::Timestamp;
 
 /// The most hosts one server's word is kept of, those with something wrong first.
@@ -17,8 +18,6 @@ pub const MAX_TLS_HOSTS: usize = 1000;
 pub const MAX_TLS_DETAIL: usize = 500;
 /// The most addresses kept of those DNS gives a host, and of those its server is reached at.
 pub const MAX_TLS_ADDRESSES: usize = 16;
-/// The longest name DNS has.
-const MAX_HOST: usize = 253;
 
 /// One host's standing as it is sent and stored: nothing in it is checked, so nothing reads it but `HostTls::held`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,7 +43,7 @@ pub struct SaidTls {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostTls {
     host: String,
-    /// When the certificate serving it runs out; `None` while none serves it.
+    /// When the certificate it was last served with runs out; `None` for a host that has had none.
     until: Option<Timestamp>,
     trouble: Option<TlsTrouble>,
 }
@@ -64,32 +63,39 @@ pub enum TlsWhy {
     WaitingDns { observed: Vec<IpAddr>, expected: Vec<IpAddr> },
     /// The authority refused it, so many times in a row.
     Refused { failures: u32 },
+    /// Nothing but its own server, which serves the certificate it has from memory and could not write it down.
+    Unkept,
 }
 
 impl HostTls {
-    /// `said`, each text and list in it cut to its limit; `None` for a host longer than a name can be, and for a
-    /// state that is not one.
+    /// `said`, each text and list in it cut to its limit; `None` for a host that is no host's name, and for a state
+    /// that is not one.
     pub fn held(said: SaidTls) -> Option<Self> {
-        if said.host.is_empty() || said.host.len() > MAX_HOST {
+        if !is_hostname(&said.host) {
             return None;
         }
         let addresses = |said: &[String]| -> Vec<IpAddr> {
             said.iter().filter_map(|address| address.parse().ok()).take(MAX_TLS_ADDRESSES).collect()
         };
-        let waiting = || TlsWhy::WaitingDns {
-            observed: addresses(&said.observed),
-            expected: addresses(&said.expected),
-        };
-        let refused = || TlsWhy::Refused { failures: said.failures.unwrap_or(1) };
+        let (observed, expected) = (addresses(&said.observed), addresses(&said.expected));
+        let by_dns = !observed.is_empty() || !expected.is_empty();
+        let waiting = TlsWhy::WaitingDns { observed, expected };
+        let refused = TlsWhy::Refused { failures: said.failures.unwrap_or(1) };
         let (until, why) = match said.state.as_str() {
-            "active" => (Some(said.not_after?), None),
-            "waiting_dns" => (None, Some(waiting())),
-            "refused" => (None, Some(refused())),
+            // An active certificate says why the next one is not here in the fields that wait or refusal has.
+            "active" if said.failures.is_some() => (Some(said.not_after?), Some(refused)),
+            "active" if by_dns => (Some(said.not_after?), Some(waiting)),
+            "active" => {
+                let unkept = said.detail.as_ref().is_some_and(|detail| !detail.is_empty());
+                (Some(said.not_after?), unkept.then_some(TlsWhy::Unkept))
+            }
+            "waiting_dns" => (None, Some(waiting)),
+            "refused" => (None, Some(refused)),
             _ => return None,
         };
         let trouble = why.map(|why| TlsTrouble {
             why,
-            detail: said.detail.unwrap_or_default().chars().take(MAX_TLS_DETAIL).collect(),
+            detail: said.detail.unwrap_or_default().chars().take(MAX_TLS_DETAIL).map(shown).collect(),
             retry_at: said.retry_at.map(Timestamp::from_millis),
         });
         Some(Self { host: said.host, until: until.map(Timestamp::from_millis), trouble })
@@ -99,14 +105,49 @@ impl HostTls {
         &self.host
     }
 
-    /// When the certificate serving it runs out; `None` while none serves it.
+    /// Whether a certificate in force serves it at `now`: one that has run out does not, whatever its router last said.
+    pub fn serves(&self, now: Timestamp) -> bool {
+        self.until.is_some_and(|until| now < until)
+    }
+
+    /// When the certificate it was last served with runs out; `None` for a host that has had none.
     pub const fn until(&self) -> Option<Timestamp> {
         self.until
+    }
+
+    /// What is said of it at `now`, for a person: `active` only while a certificate in force serves it.
+    pub fn said_at(self, now: Timestamp) -> SaidTls {
+        let state = match &self.trouble {
+            _ if self.serves(now) => "active",
+            Some(trouble) => trouble.why.as_str(),
+            None => "expired",
+        };
+        SaidTls { state: state.to_owned(), ..SaidTls::from(self) }
     }
 
     /// What stands between it and its next certificate, for diagnose and domain status.
     pub const fn trouble(&self) -> Option<&TlsTrouble> {
         self.trouble.as_ref()
+    }
+}
+
+/// `c` as it is kept: a space for one that does something to a terminal or a page rather than showing on it, a control
+/// character or one that turns the text around it the other way (a server's words are printed and drawn as they are).
+fn shown(c: char) -> char {
+    match c {
+        c if c.is_control() => ' ',
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => ' ',
+        c => c,
+    }
+}
+
+impl TlsWhy {
+    const fn as_str(&self) -> &'static str {
+        match self {
+            Self::WaitingDns { .. } => "waiting_dns",
+            Self::Refused { .. } => "refused",
+            Self::Unkept => "expired",
+        }
     }
 }
 
@@ -117,16 +158,14 @@ impl From<HostTls> for SaidTls {
             said.detail = Some(trouble.detail).filter(|detail| !detail.is_empty());
             said.retry_at = trouble.retry_at.map(Timestamp::as_millis);
             let words = |addresses: Vec<IpAddr>| addresses.iter().map(ToString::to_string).collect();
+            trouble.why.as_str().clone_into(&mut said.state);
             match trouble.why {
                 TlsWhy::WaitingDns { observed, expected } => {
-                    "waiting_dns".clone_into(&mut said.state);
                     said.observed = words(observed);
                     said.expected = words(expected);
                 }
-                TlsWhy::Refused { failures } => {
-                    "refused".clone_into(&mut said.state);
-                    said.failures = Some(failures);
-                }
+                TlsWhy::Refused { failures } => said.failures = Some(failures),
+                TlsWhy::Unkept => {}
             }
         }
         if let Some(until) = host.until {
