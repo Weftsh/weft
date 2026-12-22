@@ -96,8 +96,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   server does not know: that name lets nobody in, and changes nothing for the others the policy names. One that the
   control plane itself does not know is shown as it is kept, and `weft access deny` takes it off in those words.
 - One project, server or setting whose stored record a release cannot read costs itself alone, and never the lists it is in.
-  It is left out and named in the control plane's log; one that guards something (a firewall, an access policy, a takedown)
-  stays shut.
+  It is left out and named in the control plane's log, once; one that guards something (a firewall, an access policy, a
+  takedown) stays shut.
 - A project whose root directory a release cannot read builds nothing until it is set again, from its repository or from a
   folder (`weft deploy --folder`): each deploy fails naming it, before anything is fetched.
 - A project's root directory is kept without the spaces and slashes at its ends however they are mixed (`web /` is `web`),
