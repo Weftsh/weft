@@ -44,7 +44,9 @@ fn without_tests(text: &str) -> String {
         let code = line.trim_start();
         let indent = line.strip_suffix(code).unwrap_or_default();
         testing = match testing {
-            None if code.starts_with("#[cfg(test)]") => Some((indent, false)),
+            // On one line with its item, it is over with it: what follows ships.
+            None if code.starts_with("#[cfg(test)]") && code.ends_with([';', ',', '}']) => None,
+            None if code.starts_with("#[cfg(test)]") => Some((indent, code.ends_with('{'))),
             None => {
                 lines.push(if code.starts_with("//") { "" } else { line });
                 continue;
@@ -79,5 +81,8 @@ mod tests {
         assert_eq!(without_tests(text), "\n\n\nfn one() {} // said\n\n\n\n\n\n\nfn four() {}");
         let field = "struct A {\n    #[cfg(test)]\n    b: B,\n    c: C,\n}";
         assert_eq!(without_tests(field), "struct A {\n\n\n    c: C,\n}");
+        let one_line =
+            "#[cfg(test)] mod a;\nfn one() {}\n#[cfg(test)] mod b {\n    fn two() {}\n}\nfn three() {}";
+        assert_eq!(without_tests(one_line), "\nfn one() {}\n\n\n\nfn three() {}");
     }
 }

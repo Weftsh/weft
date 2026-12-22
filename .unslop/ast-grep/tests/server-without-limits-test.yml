@@ -2,6 +2,15 @@ id: server-without-limits
 valid:
   - 'async fn f() { weft_control_plane::serving::serve(listener, router(state), stopping).await; }'
   - 'fn f() { let connection = http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(HEAD).serve_connection(io, service); }'
+  - 'use axum::serve::Listener;'
+  - 'use axum::{Router, middleware};'
+  - 'use weft_control_plane::serving::serve;'
+  - 'fn f() { /* axum::serve(listener, app) would wait for ever */ }'
 invalid:
   - 'async fn f() { axum::serve(listener, router(state)).with_graceful_shutdown(stopping).await?; }'
   - 'fn f() { let connection = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(io), service); }'
+  - 'fn f() { let connection = auto::Builder::new(TokioExecutor::new()).serve_connection_with_upgrades(io, service); }'
+  - 'use axum::serve;'
+  - 'use axum::serve as answer;'
+  - 'use axum::{Router, serve};'
+  - 'async fn f() { axum::serve::serve(listener, app).await; }'

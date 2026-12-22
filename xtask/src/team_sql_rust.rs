@@ -27,6 +27,31 @@ pub(super) fn rust_string_literals(text: &str) -> Vec<String> {
     out
 }
 
+/// `text` with its comments, strings and characters blanked, letter for letter, so that what is left is code, each
+/// piece where it stood.
+pub(crate) fn code_only(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut code = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while let Some(&byte) = bytes.get(i) {
+        let from = i;
+        let blank = skip_line_comment(bytes, &mut i)
+            || skip_block_comment(bytes, &mut i)
+            || skip_char_lit(bytes, &mut i)
+            || take_raw_string(bytes, &mut i).is_some()
+            || take_normal_string(bytes, &mut i).is_some();
+        if !blank {
+            // Outside a string, code is ASCII.
+            code.push(if byte.is_ascii() { char::from(byte) } else { ' ' });
+            i += 1;
+            continue;
+        }
+        let blanked = bytes.get(from..i).unwrap_or_default();
+        code.extend(blanked.iter().map(|byte| if *byte == b'\n' { '\n' } else { ' ' }));
+    }
+    code
+}
+
 fn skip_line_comment(bytes: &[u8], i: &mut usize) -> bool {
     if bytes.get(*i).copied() != Some(b'/') || bytes.get(*i + 1).copied() != Some(b'/') {
         return false;

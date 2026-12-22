@@ -14,7 +14,7 @@ use crate::migrations;
 #[path = "team_sql_parse.rs"]
 mod parse;
 #[path = "team_sql_rust.rs"]
-mod rust;
+pub(crate) mod rust;
 
 use parse::{tables_with_team_column, take_sql_name, where_has_team};
 use rust::rust_string_literals;

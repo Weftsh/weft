@@ -16,6 +16,11 @@ ignores:
 rule:
   any:
     - pattern: axum::serve($$$ARGS)
+    # Brought in by a `use`, it is called by its own name alone.
+    - pattern: axum::serve::serve($$$ARGS)
+    - { kind: use_declaration, regex: '\baxum::(\{[^;]*\b)?serve(::serve)?(\s+as\s+\w+)?\s*[;,}]' }
     - all:
-        - pattern: $BUILDER.serve_connection($$$ARGS)
+        - any:
+            - pattern: $BUILDER.serve_connection($$$ARGS)
+            - pattern: $BUILDER.serve_connection_with_upgrades($$$ARGS)
         - not: { has: { field: function, has: { stopBy: end, kind: field_identifier, regex: ^header_read_timeout$ } } }
