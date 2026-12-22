@@ -81,7 +81,7 @@ fn an_agent_that_cannot_read_its_table_is_still_told_of_the_release_that_reads_i
     let why = claim["routes_unread"].as_str().unwrap();
     assert!(why.starts_with("cannot read its routing table: "), "{claim}");
     assert_eq!(claim.get("wait_seconds"), None, "it is not held: {claim}");
-    assert_eq!(runtime.processes().len(), 1, "its apps run on by the last table");
+    assert_eq!(runtime.processes().unwrap().len(), 1, "its apps run on by the last table");
     // The table is read again every few seconds; a release is asked for as often as a claim held to its end.
     assert!(agent.turn(None, &mut || {}).is_err());
     assert_eq!((took.to("/v1/agent/routes").len(), took.to("/v1/agent/claim").len()), (2, 1));

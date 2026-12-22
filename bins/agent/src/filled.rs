@@ -54,7 +54,7 @@ impl Apps {
     /// What the output of each process of `app` takes of the disk, in bytes: it is written for the app, outside its
     /// folder, and is let go of as it is sent (`weft_os::output`).
     pub(crate) fn outputs(&self, app: &str) -> Vec<u64> {
-        let processes = self.runtime.processes().into_iter();
+        let processes = self.listed().unwrap_or_default().into_iter();
         let of_app = processes.filter(|(id, _)| {
             split_id(id).is_some_and(|(project, revision, _)| Upstreams::key(project, revision) == app)
         });

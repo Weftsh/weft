@@ -348,8 +348,10 @@ impl Drop for RuncRuntime {
 #[path = "runtime_tests.rs"]
 pub(crate) mod tests;
 
+#[cfg(test)]
 #[path = "kept_tests.rs"]
 mod kept;
+
 #[cfg(test)]
 #[path = "unlisted_tests.rs"]
 mod unlisted;

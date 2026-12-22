@@ -118,9 +118,12 @@ impl WebhookStore for PgStores {
         change: &WebhookChange,
         at: Timestamp,
     ) -> Result<Option<WebhookEndpoint>, WebhookStoreError> {
+        // The events this release does not know stay, whichever of those it knows are asked for.
         let row: Option<EndpointRow> = sqlx::query_as(
-            "UPDATE webhook_endpoints SET url = COALESCE($3, url), events = COALESCE($4::text[], events), \
-             enabled = COALESCE($5, enabled), updated_at = $6 WHERE team = $1 AND id = $2 \
+            "UPDATE webhook_endpoints SET url = COALESCE($3, url), enabled = COALESCE($5, enabled), \
+             updated_at = $6, events = CASE WHEN $4::text[] IS NULL THEN events ELSE $4::text[] || \
+             ARRAY(SELECT event FROM unnest(events) event WHERE event <> ALL($7::text[])) END \
+             WHERE team = $1 AND id = $2 \
              RETURNING id, team, url, events, enabled, sealed_secret, created_at, updated_at",
         )
         .bind(team.as_str())
@@ -129,6 +132,7 @@ impl WebhookStore for PgStores {
         .bind(change.events.as_deref().map(names))
         .bind(change.enabled)
         .bind(millis(at))
+        .bind(names(&WebhookEventType::ALL))
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;

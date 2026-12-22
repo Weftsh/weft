@@ -76,7 +76,8 @@ fn soon(what: &str, seen: impl Fn() -> bool) {
 
 /// The workers that run, by revision.
 fn running(runtime: &MemoryRuntime) -> Vec<String> {
-    let processes = runtime.processes().into_iter().filter(|(_, status)| *status == ProcessStatus::Running);
+    let processes =
+        runtime.processes().unwrap().into_iter().filter(|(_, status)| *status == ProcessStatus::Running);
     processes.filter_map(|(id, _)| id.split('.').nth(1).map(str::to_owned)).collect()
 }
 

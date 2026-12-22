@@ -4,14 +4,14 @@
 use weft_domain::{Job, JobState, Lease};
 use weft_ports::JobQueue;
 
-use super::{LEASE, any, at, build_job, ids, job, run_job, server};
+use super::{LEASE, any, at, build_job, ids, job, mine, run_job, server};
 
 /// Three deploys' builds handed to `s1`: one it never says more of, one failed and one ready.
 async fn builds_that_end(queue: &impl JobQueue) {
     for (id, revision) in [("job_ran_out", "rev_1"), ("job_failed", "rev_2"), ("job_ready", "rev_3")] {
         let lease = Lease::new(1, 10);
         queue.enqueue(Job { lease, ..build_job(id, revision, 1) }).await.unwrap();
-        queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap().unwrap();
+        queue.claim(&server("s1"), &mine(), at(0), LEASE, &any).await.unwrap().unwrap();
     }
     queue.finish(&job("job_failed"), &server("s1"), at(1), Err("npm said no".to_owned())).await.unwrap();
     queue.finish(&job("job_ready"), &server("s1"), at(1), Ok(())).await.unwrap();
@@ -47,7 +47,7 @@ pub async fn holds_nothing_of_a_job_that_ends_no_deployment(queue: &impl JobQueu
     let ahead = Job { id: job("job_ahead"), kind: deploy.kind.ahead().unwrap(), ..deploy };
     for other in [ahead, run_job("run_1", "true", 2)] {
         let id = queue.enqueue(other).await.unwrap().id;
-        queue.claim(&server("s2"), at(0), LEASE, &any).await.unwrap().unwrap();
+        queue.claim(&server("s2"), &mine(), at(0), LEASE, &any).await.unwrap().unwrap();
         queue.finish(&id, &server("s2"), at(1), Err("no".to_owned())).await.unwrap();
         assert!(queue.is_told(&id).await.unwrap(), "{id} ends no deployment");
     }

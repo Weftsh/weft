@@ -53,7 +53,9 @@ fn hello() -> AgentHello {
         spreads: true,
         plain_processes: true,
         router_key: Some("ed25519:0f".into()),
+        router_version: Some("1.4.0".into()),
         bucket_away: Some("refused".into()),
+        routes_unread: Some("cannot read its routing table".into()),
     }
 }
 

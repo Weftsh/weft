@@ -72,13 +72,15 @@ fn refuses_a_late_report_of_the_same_outcome_from_a_server_another_took_over_fro
         let commit = Some(commit.repeat(40));
         block_on(world.builds().report(job, &server(by), BuildEnd::Ready, Vec::new(), commit, None))
     };
-    let first = block_on(world.jobs.claim(&server("s1"), world.clock.now(), POLICY.lease, &|_| true))
-        .unwrap()
-        .unwrap();
+    let first =
+        block_on(world.jobs.claim(&server("s1"), &shop(), world.clock.now(), POLICY.lease, &|_| true))
+            .unwrap()
+            .unwrap();
     world.wait(31);
-    let second = block_on(world.jobs.claim(&server("s2"), world.clock.now(), POLICY.lease, &|_| true))
-        .unwrap()
-        .unwrap();
+    let second =
+        block_on(world.jobs.claim(&server("s2"), &shop(), world.clock.now(), POLICY.lease, &|_| true))
+            .unwrap()
+            .unwrap();
     assert_eq!(first.id, second.id);
     ready(&second.id, "s2", "b").unwrap();
     let late = ready(&first.id, "s1", "a");

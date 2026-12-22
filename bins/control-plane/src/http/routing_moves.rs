@@ -3,7 +3,6 @@
 //! on that server's address is forwarded there, on that domain alone, for as long as the server is the team's.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::IpAddr;
 
 use weft_application::pinned_among;
 use weft_contracts::{HostRoute, RouteEnvironment, RouteMove};

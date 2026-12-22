@@ -8,7 +8,7 @@ use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 use weft_domain::{
     Job, JobId, JobKind, JobState, Lease, MOST_WAITING_JOBS, ProjectId, Rebuild, RepoRef, RevisionId,
-    RootDirectory, RunCommand, ServerId, Timestamp,
+    RunCommand, ServerId, Timestamp,
 };
 use weft_ports::{JobQueue, JobQueueError};
 
@@ -23,8 +23,6 @@ macro_rules! columns {
     };
 }
 
-#[path = "jobs_run.rs"]
-mod run;
 #[path = "jobs_told.rs"]
 mod told;
 

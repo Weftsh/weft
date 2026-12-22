@@ -8,7 +8,7 @@ use weft_domain::{
 use weft_ports::{MoveStore, ServerStore, SpreadStore};
 use weft_testkit::block_on;
 
-use super::{World, live_on_s1, project, server};
+use super::{World, live_on_s1, project, server, shop};
 
 #[test]
 fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {

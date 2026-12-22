@@ -4,11 +4,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use weft_adapter_fakes::{FakeCloud, ManualClock};
-use weft_domain::{AgentReport, CloudKind, ServerId, TeamId};
+use weft_domain::{AgentReport, CloudKind, MachineId, ServerId, TeamId};
 use weft_ports::{Clock, CloudStore, ServerStore};
 
 use super::super::servers::release;
 use super::super::tests::{State, state};
+use crate::changes::HeldFor;
 
 const TOKEN: &str = "provider-token";
 
@@ -64,7 +65,9 @@ impl Plane {
         let edge = self.state.edge(team).get().await.unwrap().unwrap();
         let address = self.cloud(kind).addresses().into_iter().find(|a| a.id == edge.address_id).unwrap();
         let made = self.state.clouds.servers(team).await.unwrap();
-        made.into_iter().find(|m| Some(&m.machine) == address.routed_to.as_ref()).map(|m| m.id)
+        made.into_iter()
+            .find(|m| m.machine.as_ref().map(MachineId::as_str) == address.routed_to.as_deref())
+            .map(|m| m.id)
     }
 }
 
@@ -90,14 +93,13 @@ async fn a_provider_that_hangs_keeps_no_team_waiting_for_a_new_holder_and_no_oth
     until("the first team's address is asked for", async || hetzner.keeps_someone_waiting()).await;
     assert_eq!(plane.holder(&beside).await, Some(failed), "a holder that calls in is kept");
 
-    let mut told = plane.state.changes.subscribe(&beside);
-    told.mark_unchanged();
+    let told = plane.state.changes.hold(&beside, &next, HeldFor::Work, Duration::from_secs(20));
     plane.clock.advance(Duration::from_secs(120));
     plane.calls_in(&beside, &next).await;
     plane.calls_in(&elsewhere, &other).await;
     let (next, other) = (Some(next), Some(other));
     until("a new holder where the cloud hangs", async || plane.holder(&beside).await == next).await;
-    until("its servers and names are told", async || told.has_changed().unwrap()).await;
+    assert!(told.again(None).await.is_some(), "its servers and names are told");
     until("the other cloud's address at the new holder", async || {
         plane.holder(&elsewhere).await == other
             && plane.routed_to(&elsewhere, CloudKind::Vultr).await == other

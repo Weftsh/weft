@@ -16,8 +16,10 @@ use weft_adapter_fakes::{
     MemoryMailer, PLAN_PRICE, TestSshKeys,
 };
 use weft_application::marketplace::password_context;
-use weft_domain::marketplace::{MarketplaceName, MarketplaceService, ServiceStatus, TemplateId};
-use weft_domain::{AccountKind, BackupId, CloudKind, Installation, ServiceId, TeamId, Timestamp};
+use weft_domain::marketplace::{
+    Dump, MarketplaceName, MarketplaceService, ServiceStatus, Sha256Hex, TemplateId, WorkEnd,
+};
+use weft_domain::{AccountKind, CloudKind, Installation, ServiceId, TeamId, Timestamp};
 use weft_ports::{ImportedProject, InstallationStore, MarketplaceStore};
 
 use super::super::billing::tests::SECRET;
@@ -239,8 +241,11 @@ impl World {
             "access_key": "AKIAACME", "secret": "acme-backup-secret"});
         done(&app, TOKEN, Method::PUT, &format!("{service}/backup"), bucket).await;
         let backup = id_of(&post(&app, &format!("{service}/backups"), json!({})).await);
-        let (team, id) = (TeamId::first(), BackupId::parse(&backup).unwrap());
-        self.state.marketplace().complete_backup(&team, "acme-db", &id, 10).await.unwrap();
+        let (team, name) = (TeamId::first(), MarketplaceName::parse("acme-db").unwrap());
+        let work = self.state.marketplace.find(&team, &name).await.unwrap().unwrap().work.unwrap().id;
+        let dumped =
+            WorkEnd::BackedUp(Dump { bytes: 10, sha256: Sha256Hex::parse(&"a".repeat(64)).unwrap() });
+        self.state.marketplace().work_ended(&team, "acme-db", &work, dumped).await.unwrap().unwrap();
         self.name("backup", backup);
         let bucket = json!({"endpoint": "https://s3.example", "region": "auto", "bucket": "acme-files",
             "access_key_id": "AKIAACME", "secret_access_key": "acme-bucket-secret"});
@@ -311,6 +316,7 @@ impl World {
             status: ServiceStatus::Running,
             server: None,
             port: Some(5432),
+            work: None,
             sealed_password,
             links: Default::default(),
             created_at: Timestamp::from_millis(1),

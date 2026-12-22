@@ -9,7 +9,7 @@ use proptest::prelude::*;
 
 use crate::abuse::{ReportReason, ReportState, Reporter, TakenDownBy};
 use crate::allowance::Added;
-use crate::marketplace::{BackupStatus, MarketplaceName, ServiceStatus, TemplateId};
+use crate::marketplace::{MarketplaceName, ServiceStatus, Sha256Hex, TemplateId};
 use crate::network::NetworkName;
 use crate::oauth::LoopbackRedirect;
 use crate::*;
@@ -119,7 +119,7 @@ fn lists_of_words_and_webhooks() -> Kept {
         MarketplaceName by |t| MarketplaceName::parse(t).ok(), |v| v.to_string(), &["shop-db"];
         TemplateId by |t| TemplateId::parse(t).ok(), |v| v.to_string(), &["neon"];
         ServiceStatus by ServiceStatus::parse, |v| v.as_str().to_owned(), &[];
-        BackupStatus by BackupStatus::parse, |v| v.as_str().to_owned(), &[];
+        Sha256Hex by Sha256Hex::parse, |v| v.as_str().to_owned(), &["0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d"];
         UploadPlace by UploadPlace::parse, |v| v.name().to_owned(), &[];
         HygieneStanding by HygieneStanding::parse, |v| v.as_str().to_owned(), &[];
         UnattendedStanding by UnattendedStanding::parse, |v| v.as_str().to_owned(), &[];

@@ -48,7 +48,39 @@ enum Mark {
     Access(PathBuf),
 }
 
+/// What there is to remember of lines that were taken.
+#[derive(Default)]
+struct Reached {
+    notes: usize,
+    reached: BTreeMap<String, u64>,
+    builds: Vec<String>,
+}
+
 impl Collected {
+    /// What the first `count` of the lines, taken now, are remembered by, but of a process that began another output
+    /// than these were read of, by `now`: that one's first lines would be passed over. The access log's minutes among
+    /// them go.
+    fn reached(&mut self, count: usize, now: &BTreeMap<String, u64>) -> Reached {
+        self.taken = count.max(self.taken);
+        let mut found = Reached::default();
+        while let Some((_, mark)) = self.marks.pop_front_if(|(after, _)| *after <= count) {
+            match mark {
+                Mark::Note => found.notes += 1,
+                Mark::Reached(key, _) if now.get(&key) != self.begun.get(&key) => {}
+                Mark::Reached(key, at) => {
+                    found.reached.insert(key, at);
+                }
+                Mark::BuildDone(key) => found.builds.push(key),
+                Mark::Access(file) => {
+                    if let Err(error) = std::fs::remove_file(&file) {
+                        tracing::warn!("{} was sent but stays: {error}", file.display());
+                    }
+                }
+            }
+        }
+        found
+    }
+
     /// Remembers `mark` once every line collected so far has been taken.
     fn mark(&mut self, mark: Mark) {
         self.marks.push_back((self.lines.len(), mark));
@@ -162,24 +194,7 @@ impl Apps {
                 "a project's whole log on this server lacks lines the control plane took: {error}"
             );
         }
-        collected.taken = count.max(collected.taken);
-        let (mut notes, mut reached, mut builds, now) = (0, BTreeMap::new(), Vec::new(), self.outputs.now());
-        while let Some((_, mark)) = collected.marks.pop_front_if(|(after, _)| *after <= count) {
-            match mark {
-                Mark::Note => notes += 1,
-                // Of a process that began another output meanwhile, its first lines would be passed over.
-                Mark::Reached(key, _) if now.get(&key) != collected.begun.get(&key) => {}
-                Mark::Reached(key, at) => {
-                    reached.insert(key, at);
-                }
-                Mark::BuildDone(key) => builds.push(key),
-                Mark::Access(file) => {
-                    if let Err(error) = std::fs::remove_file(&file) {
-                        tracing::warn!("{} was sent but stays: {error}", file.display());
-                    }
-                }
-            }
-        }
+        let Reached { notes, reached, builds } = collected.reached(count, &self.outputs.now());
         if !reached.is_empty() || !builds.is_empty() {
             self.sent.lock().unwrap_or_else(PoisonError::into_inner).extend(reached);
             self.build_logs.forget(&builds);

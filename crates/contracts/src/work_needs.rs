@@ -59,6 +59,8 @@ impl Work {
             related: _,
             // Handed only to an agent that says it builds ahead.
             ahead: _,
+            // Before it: the release command of a deploy built ahead runs once more here, as it did (decision 0094).
+            built_ahead: _,
             build,
             worker_only,
         } = self

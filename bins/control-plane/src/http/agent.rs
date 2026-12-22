@@ -173,7 +173,7 @@ async fn refused<S: Stores>(
     if job.kind.is_deploy() || job.kind.is_ahead() {
         crate::hooks::deploy_ended(state, &revision).await;
     }
-    move_failed(state, team, server, &job.id, &why).await?;
+    move_failed(state, team, server, &job.id, &revision, &why).await?;
     Ok(None)
 }
 

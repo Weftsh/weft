@@ -11,7 +11,6 @@ use weft_domain::{Activity, CloudKind, TeamId};
 use weft_ports::{Clock, EdgeStore, Ids, Sealer};
 
 use crate::autoscaler::EVERY;
-use crate::side_by_side::each_team;
 use crate::side_by_side::teams_together;
 use crate::state::{AppState, Stores};
 

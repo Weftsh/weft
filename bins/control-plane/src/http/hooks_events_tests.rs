@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::{CannedProbe, ManualClock, MemoryWebhookPoster};
 use weft_application::BuildPolicy;
 use weft_domain::{
-    AgentReport, ServerHygiene, ServerId, ServerLabel, TeamId, Timestamp, UnattendedStanding,
+    AgentReport, ProjectId, ServerHygiene, ServerId, ServerLabel, TeamId, Timestamp, UnattendedStanding,
     WebhookEventType,
 };
 use weft_ports::{Clock, HygieneStore, ServerStore};
@@ -122,9 +122,12 @@ async fn a_deploy_whose_prebuild_fails_is_told_failed() {
         state.servers.seen(&server, &team, &report, state.clock.now()).await.unwrap();
         state.servers.label(&team, &server, ServerLabel::parse_set(labels).unwrap()).await.unwrap();
     }
+    let projects = state.projects().list(&team).await.unwrap();
+    let projects: Vec<ProjectId> = projects.into_iter().map(|project| project.id).collect();
     let asks = |id: &str| {
         let (state, team, server) = (state.clone(), team.clone(), ServerId::parse(id).unwrap());
-        async move { state.builds().claim_for(&server, &team, true, |_| true).await.unwrap().job }
+        let projects = projects.clone();
+        async move { state.builds().claim_for(&server, &team, true, &projects, true).await.unwrap().job }
     };
     assert_eq!(asks("srv_app").await, None, "its job waits for the prebuild");
     let ahead = asks("srv_build").await.unwrap();
@@ -159,7 +162,7 @@ async fn an_outage_marked_told_with_its_event_not_queued_is_queued_by_the_next_l
     claimed(&app, "srv_1").await;
     clock.advance(Duration::from_secs(61));
     let probe = CannedProbe::default();
-    assert_eq!(state.offline(&probe).look().await.unwrap().len(), 1, "told, and nothing more");
+    assert_eq!(state.offline(&probe).look().await.unwrap().told.len(), 1, "told, and nothing more");
     assert_eq!(told(&app).await, [""; 0]);
     for _ in 0..2 {
         crate::offline::look_at_every_server(&state, &probe).await.unwrap();

@@ -133,9 +133,10 @@ fn sends_no_line_twice_for_not_having_been_told_what_runs() {
     let server = Server::new();
     server.apps.reconcile(&server.table);
     let sends = || {
-        let collected = server.apps.collect_logs(1_000);
+        let mut collected = server.apps.collect_logs(1_000);
         let lines: Vec<String> = collected.lines.iter().map(|line| line.text.clone()).collect();
-        server.apps.sent(collected);
+        let all = collected.lines.len();
+        server.apps.taken(&mut collected, all);
         lines
     };
     server.runtime.print(WORKER, "one\n");
