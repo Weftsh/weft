@@ -78,3 +78,9 @@ made, timers and calls to a model with it.
   half of the body's `tee()` for instance, and goes on.
 - Pages the router keeps (decision 0148) and functions that take `(req, res)` are as they were. A deployment gets this at
   its next build, as the host is written beside it.
+
+Changed 21 December 2026, once more: "the visitor's own origin" above was made by resolving the path they sent against the
+app's address, as a link on its page is, and a path can name a host of its own. The two are now joined, never resolved,
+for functions, for those beside a server and for a server's own `fetch` (decisions 0133, 0135): `request.url` is on the
+app's own host whatever path was sent, and the app sees that path as it was sent. A target that is no path at all is
+answered 400. A deployment gets this at its next build.

@@ -51,7 +51,8 @@ function own(object, name, value) {
 /** The query, a repeated name giving an array of its values. */
 function query(url) {
   const found = {};
-  new URL(url ?? '/', 'http://localhost').searchParams.forEach((value, name) => {
+  const at = (url ?? '').indexOf('?');
+  new URLSearchParams(at < 0 ? '' : url.slice(at)).forEach((value, name) => {
     const had = Object.hasOwn(found, name) ? found[name] : undefined;
     own(found, name, had === undefined ? value : Array.isArray(had) ? [...had, value] : [had, value]);
   });

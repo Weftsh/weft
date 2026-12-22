@@ -153,6 +153,35 @@ fn a_function_that_fails_as_it_writes_cuts_its_answer_off_and_one_it_ended_stand
     }
 }
 
+/// The address a function is told it was asked at is its app's, whatever path the visitor sends: it is what the app's
+/// links and its check of a form's origin are made from.
+#[test]
+fn no_path_a_visitor_sends_makes_a_function_think_its_app_is_another_host() {
+    let says =
+        "const handler = (request) => new Response(`${request.url} ${new URL('/reset', request.url)} said`);";
+    for (place, name, host) in everywhere(says) {
+        for (path, told) in [
+            ("/api/it?next=//evil.test/x", "/api/it?next=//evil.test/x"),
+            ("//evil.test/reset", "//evil.test/reset"),
+            ("/\\evil.test/reset", "//evil.test/reset"),
+            ("//user@evil.test:8080/", "//user@evil.test:8080/"),
+            ("//[", "//["),
+        ] {
+            let said = host.get(name, path);
+            let whole = format!("https://shop.example{told} https://shop.example/reset said");
+            assert!(said.starts_with("HTTP/1.1 200") && said.contains(&whole), "{place}, {path}: {said}");
+        }
+        let elsewhere = host.get(name, "https://evil.test/reset");
+        assert!(!elsewhere.contains("https://evil.test"), "{place}: {elsewhere}");
+    }
+    let asks = "export default (req, res) => res.end(`next ${req.query.next}, both ${req.query.a}`);";
+    for engine in engines() {
+        let host = Host::functions(engine, &[("asks", 0.0, asks)]);
+        let said = host.get("asks", "//[?next=/a%20b+c%3F&a=1&a=2");
+        assert!(said.ends_with("next /a b c?, both 1,2"), "{engine}: {said}");
+    }
+}
+
 /// The honest answers beside those: one read to its end is whole, whatever its pieces, and its function is not told
 /// anybody left; and work a function hands to `waitUntil` goes on when its visitor does leave.
 #[test]

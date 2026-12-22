@@ -10,6 +10,8 @@ const over = new WeakSet();
  * answer, the visitor gone or Weft having answered itself, the body is cancelled and `request.signal` says so. Throws
  * what the handler, or its body, failed with, for its host to answer. */
 export async function web(call, req, res, ...given) {
+  // A path, as every browser and the router send: another host's address is nothing this app answers for.
+  if (!req.url.startsWith('/')) return answerFor(res, 400, 'This request names no path.\n');
   const gone = new AbortController();
   let request;
   // Nobody may be left before the handler is called, which is called all the same: a webhook's sender need not wait.
@@ -64,8 +66,8 @@ function asked(req, signal) {
   // The visitor's own origin, which the router passes on: frameworks check a form's Origin against it.
   const proto = req.headers['x-forwarded-proto'] ?? 'http';
   const host = req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost';
-  const url = new URL(req.url, `${proto}://${host}`);
-  return new Request(url, { method: req.method, headers: req.headers, body, duplex: 'half', signal });
+  // Joined, never resolved: a path can name a host of its own, and an app builds its links from `request.url`.
+  return new Request(`${proto}://${host}${req.url}`, { method: req.method, headers: req.headers, body, duplex: 'half', signal });
 }
 
 /** Answers for a function that has not: `status`, and `text` saying why, with no header the function set. An answer it
