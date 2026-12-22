@@ -17,9 +17,6 @@ use std::path::{Component, Path, PathBuf};
 /// A folder of one build, where its files are read from: nothing under it is read from anywhere else.
 #[derive(Debug, Clone)]
 pub struct BuildRoot {
-    checkout: PathBuf,
-    /// The folder as the deploy names it, in the checkout.
-    named: PathBuf,
     /// Where it really is, every link on the way followed.
     real: PathBuf,
 }
@@ -34,12 +31,7 @@ impl BuildRoot {
         }
         let real = checkout.join(&named).canonicalize().ok()?;
         let inside = real.is_dir() && real.starts_with(checkout.canonicalize().ok()?);
-        inside.then(|| Self { checkout: checkout.to_owned(), named, real })
-    }
-
-    /// The folder `name` beside this one, judged against the same checkout.
-    pub(crate) fn beside(&self, name: &str) -> Option<Self> {
-        Self::new(&self.checkout, self.named.with_file_name(name))
+        inside.then_some(Self { real })
     }
 
     /// Where the folder really is: what a path in it is made from.
@@ -113,7 +105,6 @@ mod tests {
             assert!(BuildRoot::new(&checkout, named).is_none(), "{named}");
         }
         assert!(BuildRoot::new(&checkout, "dist/page.html").is_none(), "a file is no folder");
-        assert!(BuildRoot::new(&checkout, "dist").unwrap().beside("out").is_none());
     }
 
     #[test]

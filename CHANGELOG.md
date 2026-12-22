@@ -88,6 +88,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A repository that commits a link where Weft reads or writes a build's files reaches nothing outside its
   own build: the router serves a folder only from inside the build it belongs to, and an image is exported
   to a folder of the agent's own first.
+- A Build Output API build that keeps prerender fallbacks under `functions/` but leaves no `static/`
+  directory on disk still answers those fallbacks on the first visit. The link fix had looked for
+  `functions/` through `static/`, which every such deploy names but a build may omit on disk.
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
