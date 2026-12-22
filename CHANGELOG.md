@@ -209,6 +209,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A server whose agent is older than its control plane no longer goes offline for good over a routing table it
   cannot read: its apps serve on as they were, and it is still told of the release that reads it and moves to it
   by itself. One new word in the table costs the app it is about, and never every app on the server.
+- A project has at most 100 bypass tokens, 750 share links that have not run out and 200 names in its access policy.
+  One more is refused, saying what to do; a project that has more keeps them. An agent token for previews can now
+  revoke a bypass token that opens previews alone, so a script can clear up the ones it made.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)

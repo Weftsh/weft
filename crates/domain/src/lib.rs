@@ -160,8 +160,8 @@ pub mod webhook_url;
 pub mod webhooks;
 
 pub use access::{
-    AccessPolicy, AllowedBy, BypassToken, Decision, Denied, Environment, GitHubIdentity, TokenScope, Visitor,
-    decide,
+    AccessPolicy, AllowedBy, BypassToken, Decision, Denied, Environment, GitHubIdentity, MAX_BYPASS_TOKENS,
+    TokenScope, Visitor, decide,
 };
 pub use account::{
     AgentGrant, ApiToken, Caller, Invitation, Member, Membership, PERSONAL_TOKEN_DAYS, REFRESH_WINDOW,
@@ -253,7 +253,7 @@ pub use git_ref::{RefError, check_branch, check_commit};
 pub use github::{GitHubAccount, GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use github_ids::GitHubIds;
-pub use grantee::{Grantee, GranteeError};
+pub use grantee::{Grantee, GranteeError, MAX_GRANTEES};
 pub use host_tls::{HostTls, SaidTls, ServerTls, TlsTrouble, TlsWhy};
 pub use hostname::{
     AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host, routed_as,
@@ -355,7 +355,7 @@ pub use server_phase::{
 };
 pub use serves::Serves;
 pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_session};
-pub use share_links::{REVOKED_NAMED_FOR, Revocation, ShareLinkRecord};
+pub use share_links::{MAX_SHARE_LINKS, REVOKED_NAMED_FOR, Revocation, ShareLinkRecord};
 pub use sign_up::{TooNew, old_enough};
 pub use site_program::{ProgramAsk, ProgramVersion, ProgramVersionError, SiteProgram};
 pub use smoke::{InvalidScreenshotToken, LONGEST_SMOKE_NOTE, SCREENSHOT_PATH, ScreenshotToken, SmokeTest};

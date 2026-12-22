@@ -25,6 +25,10 @@ pub enum Grantee {
 )]
 pub struct GranteeError(pub String);
 
+/// The most a project's access policy may name, each in the routing table of every server of its team. A GitHub
+/// organisation or team is one, however many people are in it.
+pub const MAX_GRANTEES: usize = 200;
+
 /// A GitHub team's slug: lowercase letters, digits, `-` and `_`.
 fn team_slug(slug: &str) -> bool {
     (1..=100).contains(&slug.len()) && slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')

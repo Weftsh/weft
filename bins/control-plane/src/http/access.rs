@@ -17,7 +17,6 @@ use weft_contracts::{
 use weft_domain::{BranchLabel, Caller, GitHubLogin, Grantee, Project, preview_host};
 
 use super::Team;
-use super::agent::unavailable;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
@@ -194,8 +193,7 @@ async fn share<S: Stores>(
     );
     // Kept before it is signed, so no link is ever out that the team cannot see or revoke (decision 0186).
     let lasts = Duration::from_secs(days * 24 * 3600);
-    let record =
-        state.share_links().make(&project.id, &branch, &caller.named(), lasts).await.map_err(unavailable)?;
+    let record = state.share_links().make(&project.id, &branch, &caller.named(), lasts).await?;
     let link = ShareLink {
         kind: ShareLink::KIND.to_owned(),
         project: project.id.to_string(),

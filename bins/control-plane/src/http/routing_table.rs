@@ -6,8 +6,8 @@ use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use weft_contracts::{
-    BypassDigest, HostRoute, PreviewSignIn, ProjectAccess, ProjectFirewall, RouteEnvironment, RouteMove,
-    RoutesFor, RoutingTable,
+    BypassDigest, HostRoute, LARGE_TABLE, PreviewSignIn, ProjectAccess, ProjectFirewall, RouteEnvironment,
+    RouteMove, RoutesFor, RoutingTable,
 };
 use weft_domain::{
     CustomDomain, EnvTarget, OurDomains, Project, ProjectId, RevisionId, ServerId, TeamId, app_names,
@@ -32,12 +32,20 @@ pub(super) async fn routes<S: Stores>(
     let asking = agent.asking_as(asking.server.as_deref())?;
     let table = table_for(&state, &agent.team, asking.as_ref()).await?;
     let (body, etag) = tagged(&state, &table);
+    say_if_large(&agent.team, body.len());
     let mut response =
         ([(header::CONTENT_TYPE, HeaderValue::from_static("application/json"))], body).into_response();
     if let Ok(etag) = HeaderValue::try_from(etag) {
         response.headers_mut().insert(header::ETAG, etag);
     }
     Ok(response)
+}
+
+/// Says which team's table is large while its agents still read it: past what one reads, no change reaches it.
+fn say_if_large(team: &TeamId, bytes: usize) {
+    if bytes > LARGE_TABLE {
+        tracing::error!(%team, bytes, "a team's routing table is large: past 10 MB an agent may not read it");
+    }
 }
 
 /// The table as it is sent, and its `ETag`: a SHA-256 of those bytes, quoted.

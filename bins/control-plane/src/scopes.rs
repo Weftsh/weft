@@ -77,7 +77,13 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
                 }
                 _ => None,
             };
-            let found = Found { production_branch: production_branch.as_deref(), deployment };
+            let bypass = match (guard, &team, project.as_deref()) {
+                (Some(Guard::BypassToken(input)), Some(team), Some(name)) => {
+                    bypass_scope(&state, team, name, inputs.text(input)).await
+                }
+                _ => None,
+            };
+            let found = Found { production_branch: production_branch.as_deref(), deployment, bypass };
             let needs = guard.map_or(Needs::Team, |guard| needs(guard, project, &inputs, found));
             allows(&scope, &needs)
                 .and_then(|()| each_project_named(operation, &inputs, &needs, &scope))
@@ -125,12 +131,13 @@ enum Held {
     App(weft_domain::AppKey),
 }
 
-/// What the project itself says of what a request names: its production branch, and the environment of the deployment
-/// named.
+/// What the project itself says of what a request names: its production branch, the environment of the deployment
+/// named, and what the bypass token named opens.
 #[derive(Debug, Clone, Copy, Default)]
 struct Found<'a> {
     production_branch: Option<&'a str>,
     deployment: Option<EnvTarget>,
+    bypass: Option<TokenScope>,
 }
 
 /// What a request needs, from its operation's guard and what it says for the one input that decides it. Anything that
@@ -169,6 +176,9 @@ fn needs(guard: Guard, project: Option<String>, inputs: &Inputs, found: Found<'_
             };
             production_if(scope != Some(TokenScope::Previews))
         }
+        // Whoever may make a previews token may take one back, or one held to previews could fill the project's and
+        // never make room (decision 0009).
+        Guard::BypassToken(_) => production_if(found.bypass != Some(TokenScope::Previews)),
     };
     match project {
         Some(project) => Needs::Project { project, reach },
@@ -186,6 +196,18 @@ async fn deployment_environment<S: Stores>(
     let id = weft_domain::RevisionId::parse(deployment?).ok()?;
     let project = state.projects().get(team, name).await.ok()?;
     state.deployments().get(&project.id, &id).await.ok().flatten().map(|revision| revision.environment)
+}
+
+/// What the bypass token a request names by `id` opens, when it names one this project has.
+async fn bypass_scope<S: Stores>(
+    state: &AppState<S>,
+    team: &weft_domain::TeamId,
+    name: &str,
+    id: Option<&str>,
+) -> Option<TokenScope> {
+    let project = state.projects().get(team, name).await.ok()?;
+    let tokens = state.bypass().list(&project.id).await.ok()?;
+    tokens.into_iter().find(|kept| Some(kept.id.as_str()) == id).map(|kept| kept.scope)
 }
 
 const fn production_if(touches_production: bool) -> Reach {
