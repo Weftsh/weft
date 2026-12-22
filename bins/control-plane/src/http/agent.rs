@@ -174,7 +174,7 @@ async fn refused<S: Stores>(
     let failed = BuildEnd::Failed(why.clone());
     let revision = state.builds().report(&job.id, server, failed, Vec::new(), None, None).await?;
     crate::hooks::deploy_reported(state, team, job.kind.is_deploy(), &revision).await;
-    move_failed(state, team, server, &job.id, &why).await?;
+    move_failed(state, team, server, &job.id, &revision, &why).await?;
     Ok(None)
 }
 

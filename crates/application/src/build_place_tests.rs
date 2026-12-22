@@ -15,6 +15,7 @@ use weft_ports::{
 };
 use weft_testkit::TempDir;
 
+use crate::ReleaseCommand;
 use crate::deploy_config::resolve_deploy;
 use crate::server_build::{BuildOutcome, BuildRequest, BuildTools, run_build};
 
@@ -68,7 +69,7 @@ fn built(root: Option<&str>, clones: impl Fn(&Path), builds: impl Fn(&Path)) -> 
         log: None,
         pushed: false,
         production: true,
-        release: true,
+        release: ReleaseCommand::First,
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
