@@ -3,7 +3,7 @@
 use weft_domain::{ProjectId, Revocation, ShareLinkRecord, Timestamp};
 use weft_ports::{ShareLinkStore, ShareLinkStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 macro_rules! columns {
     () => {
@@ -92,7 +92,7 @@ impl ShareLinkStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
     }
 
     /// One conditional update: of two revocations at once, the second waits on the first's row lock, finds the link
@@ -143,12 +143,8 @@ impl ShareLinkStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter()
-            .map(|(project, id)| {
-                let project =
-                    ProjectId::parse(&project).map_err(|e| unavailable(corrupt("share_links", e)))?;
-                Ok((project, id))
-            })
-            .collect()
+        Ok(readable(rows, |(project, id)| {
+            ProjectId::parse(&project).map(|project| (project, id)).map_err(|e| corrupt("share_links", e))
+        }))
     }
 }

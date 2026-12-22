@@ -8,7 +8,7 @@ use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, Standing};
 use weft_ports::ServerStoreError;
 
 use crate::servers::unavailable;
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// Held by every change to placements and standings, for the length of its transaction.
 const POOL: i64 = 0x7765_6674_706c_6163;
@@ -191,7 +191,7 @@ pub(crate) async fn placements(stores: &PgStores) -> Result<Vec<Placement>, Serv
     .fetch_all(&stores.pool)
     .await
     .map_err(unavailable)?;
-    rows.into_iter().map(placed).collect()
+    Ok(readable(rows, placed))
 }
 
 pub(crate) async fn placements_of(
@@ -208,7 +208,7 @@ pub(crate) async fn placements_of(
     .fetch_all(&stores.pool)
     .await
     .map_err(unavailable)?;
-    rows.into_iter().map(placed).collect()
+    Ok(readable(rows, placed))
 }
 
 #[cfg(test)]

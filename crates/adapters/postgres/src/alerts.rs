@@ -10,7 +10,7 @@ use weft_domain::{
 };
 use weft_ports::{AddedAddress, AlertStore, AlertStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// How long each mail is kept for `mails_since`.
 const MAILS_KEPT: Duration = Duration::from_secs(24 * 60 * 60);
@@ -140,15 +140,13 @@ impl AlertStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter()
-            .map(|(address, added_at, confirmed_at)| {
-                Ok(AlertAddress {
-                    address: EmailAddress::parse(&address).map_err(|e| unreadable("alert_addresses", e))?,
-                    added_at: timestamp(added_at),
-                    confirmed_at: confirmed_at.map(timestamp),
-                })
+        Ok(readable(rows, |(address, added_at, confirmed_at)| {
+            Ok::<_, AlertStoreError>(AlertAddress {
+                address: EmailAddress::parse(&address).map_err(|e| unreadable("alert_addresses", e))?,
+                added_at: timestamp(added_at),
+                confirmed_at: confirmed_at.map(timestamp),
             })
-            .collect()
+        }))
     }
 
     async fn record_alert(&self, entry: Activity) -> Result<(), AlertStoreError> {
@@ -295,7 +293,7 @@ impl AlertStore for PgStores {
         .map_err(unavailable)?;
         let mut rows = rows;
         rows.sort_by_key(|row| (row.2, row.0));
-        rows.into_iter().map(alert).collect()
+        Ok(readable(rows, alert))
     }
 
     async fn mailed(
@@ -366,10 +364,8 @@ type AlertRow = (i64, String, i64, String, String, String, bool, i32, Vec<String
 
 fn alert((id, team, at, by, what, why, done, tries, sent_to): AlertRow) -> Result<Alert, AlertStoreError> {
     let team = TeamId::parse(&team).map_err(|e| unreadable("alerts", e))?;
-    let sent_to = sent_to
-        .iter()
-        .map(|address| EmailAddress::parse(address).map_err(|e| unreadable("alerts", e)))
-        .collect::<Result<_, _>>()?;
+    // An address that does not read is none this alert would be mailed to again.
+    let sent_to = sent_to.iter().filter_map(|address| EmailAddress::parse(address).ok()).collect();
     Ok(Alert {
         id: id.to_string(),
         entry: Activity { team, at: timestamp(at), by, what, why, done },

@@ -1,7 +1,7 @@
 use weft_domain::{BypassToken, ProjectId, TokenScope};
 use weft_ports::{BypassStore, BypassStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 type Row = (String, String, String, String, i64);
 
@@ -73,7 +73,7 @@ impl BypassStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(|row| read(row).map(|(_, token)| token)).collect()
+        Ok(readable(rows, read).into_iter().map(|(_, token)| token).collect())
     }
 
     async fn all(&self) -> Result<Vec<(ProjectId, BypassToken)>, BypassStoreError> {
@@ -83,7 +83,7 @@ impl BypassStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
     }
 
     async fn of_projects(
@@ -99,6 +99,6 @@ impl BypassStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
     }
 }

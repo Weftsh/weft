@@ -8,7 +8,7 @@ use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::pool::megabytes;
 use crate::server_rows::{ServerRow, record, server_columns};
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 pub(crate) fn unavailable(error: impl std::fmt::Display) -> ServerStoreError {
     ServerStoreError::Unavailable(error.to_string())
@@ -102,7 +102,7 @@ impl ServerStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(record).collect()
+        Ok(readable(rows, record))
     }
 
     async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
@@ -116,7 +116,7 @@ impl ServerStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(record).collect()
+        Ok(readable(rows, record))
     }
 
     async fn retired(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
@@ -168,7 +168,7 @@ impl ServerStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(connection).collect()
+        Ok(readable(rows, connection))
     }
 
     async fn connection(

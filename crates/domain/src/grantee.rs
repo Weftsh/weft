@@ -16,6 +16,9 @@ pub enum Grantee {
     User(String),
     /// Whoever holds an unexpired share link (decision 0020).
     ShareLinks,
+    /// Someone kept in words this release cannot read, as a control plane of a later one may have written them. Lets
+    /// nobody in, is shown as it is kept, and is never read from what a person types.
+    Unread(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -70,6 +73,7 @@ impl std::fmt::Display for Grantee {
             Self::Team(team) => write!(f, "team:{team}"),
             Self::User(login) => write!(f, "user:{login}"),
             Self::ShareLinks => f.write_str("share-links"),
+            Self::Unread(words) => f.write_str(words),
         }
     }
 }
@@ -83,6 +87,7 @@ impl AccessPolicy {
             Grantee::Team(team) => self.github_teams.insert(team.clone()),
             Grantee::User(login) => self.github_users.insert(login.clone()),
             Grantee::ShareLinks => !std::mem::replace(&mut self.share_links, true),
+            Grantee::Unread(words) => self.unread.insert(words.clone()),
         }
     }
 
@@ -94,6 +99,7 @@ impl AccessPolicy {
             Grantee::Team(team) => self.github_teams.remove(team),
             Grantee::User(login) => self.github_users.remove(login),
             Grantee::ShareLinks => std::mem::replace(&mut self.share_links, false),
+            Grantee::Unread(words) => self.unread.remove(words),
         }
     }
 
@@ -118,6 +124,7 @@ impl AccessPolicy {
         if self.share_links {
             all.push(Grantee::ShareLinks);
         }
+        all.extend(self.unread.iter().cloned().map(Grantee::Unread));
         all
     }
 }
@@ -136,6 +143,18 @@ mod tests {
             assert!(Grantee::parse(wrong).is_err(), "{wrong}");
         }
         assert_eq!(Grantee::parse("team:acme/design").unwrap().to_string(), "team:acme/design");
+    }
+
+    #[test]
+    fn words_nobody_can_read_let_nobody_in_and_are_still_named() {
+        let policy = AccessPolicy::from_grantees(&[Grantee::Unread("group:finance".to_owned())], true);
+        assert!(!policy.team_members && !policy.share_links && policy.github_users.is_empty(), "{policy:?}");
+        let names: Vec<String> = policy.grantees().iter().map(ToString::to_string).collect();
+        assert_eq!(
+            names,
+            ["group:finance"],
+            "kept as it was, for the release that reads it, and for a person"
+        );
     }
 
     #[test]

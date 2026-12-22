@@ -9,9 +9,9 @@ use weft_domain::marketplace::{MarketplaceLink, MarketplaceName, MarketplaceServ
 use weft_domain::{EnvTarget, ProjectId, ServiceId, TeamId};
 use weft_ports::{MarketplaceStoreError, NewLink, Relinked, StoredEnv};
 
-use crate::PgStores;
 use crate::marketplace::{ServiceRow, bad, ended, millis, read_service, service_columns, unavailable};
 use crate::marketplace_backups::leave_backups;
+use crate::{PgStores, readable};
 
 type Tx<'a> = Transaction<'a, Postgres>;
 
@@ -32,7 +32,7 @@ pub(super) async fn links_of(
             .fetch_all(executor)
             .await
             .map_err(unavailable)?;
-    rows.iter().map(|(project, target)| read_link(project, target)).collect()
+    Ok(readable(rows, |(project, target)| read_link(&project, &target)).into_iter().collect())
 }
 
 /// The team's service of that name, its row held until the transaction ends.

@@ -85,3 +85,55 @@ async fn writes_who_was_let_in_and_who_was_not_once_the_minute_ends() {
     assert!(!texts.iter().any(|t| t.contains("wst_secret") || t.contains("hunter") || t.contains("/api")));
     assert!(!texts.iter().any(|t| t.contains(PRODUCTION)), "a host that asks nobody decides nothing");
 }
+
+/// The routing table of `dir`, with `change` made to it, as a control plane of a later release may send it.
+fn rewrite(dir: &weft_testkit::TempDir, change: impl FnOnce(&mut serde_json::Value)) {
+    let path = dir.path().join("routes.json");
+    let mut table = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    change(&mut table);
+    std::fs::write(path, table.to_string()).unwrap();
+}
+
+/// The policy let one person and a kind of grantee this router does not know in, and left the team out. For want of that
+/// one name it was read as the default, which lets the whole team in and shuts out the person it names.
+#[tokio::test]
+async fn a_name_it_cannot_read_lets_nobody_in_and_keeps_nobody_the_policy_names_out() {
+    let (signer, bypass) = (Ed25519Signer::ephemeral(), RandomTokens.issue());
+    let dir = data(&signer, &bypass).await;
+    rewrite(&dir, |table| {
+        table["access"] = serde_json::json!([{
+            "project": "prj_shop", "allowed": ["user:monalisa", "group:finance"], "protect_production": true
+        }]);
+    });
+    let state = Arc::new(RouterState::new(dir.path()).with_clock(ManualClock::at(NOW + 5_000)));
+    let from = "203.0.113.9";
+    let named = session(&signer, "monalisa");
+    assert_eq!(ask(&state, PREVIEW, "/", from, &[("cookie", &named)]).await, StatusCode::OK);
+    let of_the_team = session(&signer, "octocat");
+    assert_eq!(ask(&state, PREVIEW, "/", from, &[("cookie", &of_the_team)]).await, StatusCode::FORBIDDEN);
+    assert_eq!(ask(&state, PRODUCTION, "/", from, &[]).await, StatusCode::UNAUTHORIZED, "still protected");
+}
+
+#[tokio::test]
+async fn a_bypass_token_for_something_it_does_not_know_opens_nothing() {
+    let (signer, bypass) = (Ed25519Signer::ephemeral(), RandomTokens.issue());
+    let dir = data(&signer, &bypass).await;
+    let header = [("x-weft-protection-bypass", bypass.as_str())];
+    for (scope, preview, production) in [
+        ("one-branch", StatusCode::UNAUTHORIZED, StatusCode::UNAUTHORIZED),
+        ("previews", StatusCode::OK, StatusCode::UNAUTHORIZED),
+        ("previews-and-production", StatusCode::OK, StatusCode::OK),
+    ] {
+        rewrite(&dir, |table| {
+            table["bypass"][0]["scope"] = scope.into();
+            table["access"] = serde_json::json!([{
+                "project": "prj_shop", "allowed": ["team-members"], "protect_production": true
+            }]);
+        });
+        let state = Arc::new(RouterState::new(dir.path()).with_clock(ManualClock::at(NOW + 5_000)));
+        let opened = ask(&state, PREVIEW, "/", "192.0.2.1", &header).await;
+        assert_eq!((scope, opened), (scope, preview));
+        let opened = ask(&state, PRODUCTION, "/", "192.0.2.1", &header).await;
+        assert_eq!((scope, opened), (scope, production));
+    }
+}

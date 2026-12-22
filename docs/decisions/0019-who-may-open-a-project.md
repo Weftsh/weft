@@ -34,3 +34,12 @@ How does a project say otherwise, and where is it enforced?
 - Organisation and team membership is what GitHub said at sign-in, re-checked when the grant runs out (a
   session's length), not on every refresh as the PRD asks; that needs the control plane to ask GitHub again.
 - Google and generic OIDC sign-in behind the same identity port.
+
+## Changed 21 December 2026: what a router cannot read lets nobody in
+
+A router that met one name of a kind it does not know, from a control plane of a later release, dropped the project's
+whole policy and used the default, which lets in every member of the team: also where the policy had left the team out,
+and where it had let two people in by name, who were then kept out. No kind has been added since the first release, so
+no router has met one. It now keeps the names it can read, and the others let nobody in; a bypass token made for
+something it does not know opens nothing, where it opened previews. A release that adds a kind of name says so: on a
+server not yet on it, a project that names only that kind is closed to everyone.

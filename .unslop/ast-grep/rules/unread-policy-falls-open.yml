@@ -1,0 +1,39 @@
+id: unread-policy-falls-open
+language: Rust
+severity: error
+ignores: ['**/tests/**', '**/tests*.rs', '**/*_tests.rs']
+message: What cannot be read falls back to a policy that lets people in
+note: |
+  `AccessPolicy::default()` lets in the whole team, and leaves production open; `Firewall::default()` lets in everyone. Read
+  for want of one name or rule, they undo what the project's owner set, on whichever server is a release behind. Keep
+  what reads (`AccessPolicy::from_grantees` of the names that do) or shut what does not (`Firewall::close`).
+utils:
+  opens:
+    kind: call_expression
+    regex: '^(\w+::)*(AccessPolicy|Firewall)::default\(\)$'
+rule:
+  any:
+    # `read.unwrap_or(..)`, `.unwrap_or_else(|_| ..)`, `.map_or(.., ..)`, `.map_or_else(|_| .., ..)`, `.or_else(..)`.
+    - matches: opens
+      inside:
+        stopBy: end
+        kind: arguments
+        inside:
+          kind: call_expression
+          has:
+            field: function
+            kind: field_expression
+            has: { field: field, regex: '^(unwrap_or|unwrap_or_else|map_or|map_or_else|or_else)$' }
+    # The `Err` arm of a `match`.
+    - matches: opens
+      inside:
+        stopBy: end
+        kind: match_arm
+        has: { field: pattern, regex: '^Err\b' }
+    # `let Ok(..) = .. else { .. }`.
+    - matches: opens
+      inside:
+        stopBy: end
+        kind: let_declaration
+        has: { field: pattern, regex: '^Ok\b' }
+        any: [{ has: { field: alternative, stopBy: neighbor, kind: block } }]
