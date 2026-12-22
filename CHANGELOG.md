@@ -84,6 +84,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Deployed with Weft badge at `/badge.svg` and `/tools/badge` (Markdown and HTML copy helpers).
 - `/llms.txt` documents every keyless tool API; PostHog events tag `source: agent-api | web-widget` and
   `user_agent`.
+- The domain checker, its API and its MCP tool name the address an app answers at, `<project>-<scope>.weft.cx`, for a
+  custom domain's CNAME. They named `<project>.weft.sh`, where no app answers: if you made that record, `weft domains
+  list <project>` prints the right one (decision 0195).
 
 ### Platform
 
