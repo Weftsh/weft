@@ -4,7 +4,7 @@
 // to the server's own handlers: a `node:http` server's through its `request` event, `Bun.serve`'s through its `fetch`,
 // its routes and its `reload`.
 import http from 'node:http';
-import { Readable } from 'node:stream';
+import { pipeline, Readable } from 'node:stream';
 
 const FUNCTION = 'x-weft-function';
 const host = '127.0.0.1';
@@ -73,14 +73,18 @@ export function beside(functions) {
   }
 
   /** `request`, answered by the functions through a `node:http` server of theirs on a loopback port of this process:
-   * they take Node's request and response. One such server, however often the app reloads. */
+   * they take Node's request and response. One such server, however often the app reloads. What goes wrong between the
+   * two (a visitor who leaves an upload half way, most often) is this request's alone, never the server's. */
   let inside;
   function toFunctions(request) {
     inside ??= new Promise((resolve) => {
       const theirs = http.createServer(functions);
       listen.call(theirs, 0, host, () => resolve(theirs.address().port));
     });
-    return inside.then((at) => through(at, request));
+    return inside.then((at) => through(at, request)).catch((error) => {
+      if (!request.signal?.aborted) console.error(`function ${request.headers.get(FUNCTION)}: ${error.message}`);
+      return new Response('This function is not answering.\n', { status: 502 });
+    });
   }
 
   return { node, options, served };
@@ -92,22 +96,30 @@ function reaches(key) {
   return /^\/(?:api(?:\/|$)|:|\*)/.test(key);
 }
 
-/** `request`, sent to the functions' server at `at` with nothing changed, and its answer. */
+/** `request`, sent to the functions' server at `at` with nothing changed, and its answer. `pipeline` hands on an end that
+ * is not one, a body cut off half way, where `pipe` leaves an error nobody listens for, which would end the process. */
 function through(at, request) {
   return new Promise((resolve, reject) => {
     const url = new URL(request.url);
     const headers = Object.fromEntries(request.headers);
-    const sent = http.request({ host, port: at, method: request.method, path: url.pathname + url.search, headers });
+    const { method, signal } = request;
+    const sent = http.request({ host, port: at, method, path: url.pathname + url.search, headers });
     sent.on('error', reject);
+    // A visitor who leaves is said to have, once the function has their request: a webhook's sender need not wait.
+    const leave = () => sent.destroy();
+    sent.on('finish', () => (signal.aborted ? leave() : signal.addEventListener('abort', leave, { once: true })));
     sent.on('response', (res) => {
       const answer = new Headers();
       for (const [name, value] of Object.entries(res.headers)) {
         for (const one of [value].flat()) answer.append(name, one);
       }
       const empty = request.method === 'HEAD' || [204, 304].includes(res.statusCode);
-      resolve(new Response(empty ? null : Readable.toWeb(res), { status: res.statusCode, headers: answer }));
+      // Read as the visitor takes it, by its bytes: some versions count its pieces, thousands of them, instead.
+      const strategy = new ByteLengthQueuingStrategy({ highWaterMark: 65536 });
+      const body = empty ? null : Readable.toWeb(res, { strategy });
+      resolve(new Response(body, { status: res.statusCode, headers: answer }));
     });
-    if (request.body) Readable.fromWeb(request.body).pipe(sent);
+    if (request.body) pipeline(Readable.fromWeb(request.body), sent, (error) => error && reject(error));
     else sent.end();
   });
 }

@@ -27,6 +27,7 @@ fn functions_in_api() -> ApiFunctions {
         ],
         extensions: vec!["js".to_owned(), "ts".to_owned()],
         time_limits: [("api/hello".to_owned(), 5)].into_iter().collect(),
+        cancels: ["api/users/[id]".to_owned()].into_iter().collect(),
         rest_to_app: false,
     }
 }
@@ -63,6 +64,7 @@ fn writes_each_host_a_build_needs_in_its_root_directory() {
     assert_eq!(std::fs::read_to_string(dir.join("function-limits.json")).unwrap(), r#"{"api/hello":30}"#);
     assert_eq!(std::fs::read_to_string(dir.join("node-helpers.mjs")).unwrap(), NODE_HELPERS_SCRIPT);
     assert_eq!(std::fs::read_to_string(dir.join("on-bun.mjs")).unwrap(), ON_BUN_SCRIPT);
+    assert_eq!(std::fs::read_to_string(dir.join("answering.mjs")).unwrap(), ANSWERING_SCRIPT);
     assert_eq!(std::fs::read_to_string(dir.join("typescript-hooks.mjs")).unwrap(), TYPESCRIPT_HOOKS_SCRIPT);
     assert!(!dir.join("server-host.mjs").exists());
     write(&with_a_server(None), work.path()).unwrap();
@@ -85,6 +87,7 @@ fn writes_the_function_host_with_the_file_and_time_limit_of_each_function_in_api
     assert_eq!(read(FUNCTION_HOST), FUNCTION_HOST_SCRIPT);
     assert_eq!(read(API_MANIFEST), r#"{"api/hello":"api/hello.js","api/users/[id]":"api/users/[id].ts"}"#);
     assert_eq!(read(FUNCTION_LIMITS), r#"{"api/hello":5}"#);
+    assert_eq!(read(FUNCTION_CANCELS), r#"["api/users/[id]"]"#);
     assert_eq!(read(NODE_HELPERS), NODE_HELPERS_SCRIPT);
     assert_eq!(read(TYPESCRIPT_HOOKS), TYPESCRIPT_HOOKS_SCRIPT);
     // The command the deploy runs names the manifest and the host where they are.

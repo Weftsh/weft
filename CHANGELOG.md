@@ -148,6 +148,21 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A project has at most 100 bypass tokens, 750 share links that have not run out and 200 names in its access policy.
   One more is refused, saying what to do; a project that has more keeps them. An agent token for previews can now
   revoke a bypass token that opens previews alone, so a script can clear up the ones it made.
+- One function's mistake no longer stops a project's others: a function that answers after its time limit, or leaves a
+  failed promise behind, fails alone and is named in the logs. After an exception nobody caught, requests under way get
+  their answers before the functions start again. From each project's next deploy (decision 0067).
+- An upload that does not arrive whole is that request's failure alone, for an app served by Bun with functions in `api/`
+  beside it too. From each project's next deploy (decision 0136).
+- A function's streamed answer is made as its visitor takes it, so a slow phone no longer fills the project's memory. When
+  they leave it still goes on to its end, but no longer for ever: an event stream nobody reads is stopped at the function's
+  `maxDuration`, or after 5 minutes where it has none. `"supportsCancellation": true` in vercel.json's `functions`, as on
+  Vercel, stops it as they leave. `request.signal` aborts then. From each project's next deploy (decision 0023).
+- A page whose function fails half way through is cut off, and never kept: before, it ended like a whole one, so the router
+  could answer every visitor with half a prerendered page. From each project's next deploy (decision 0148).
+- `request.url` always names your app's own host, whatever path a visitor sends, so a link or an origin check made from it
+  is your app's. From each project's next deploy (decision 0023).
+- A function given to Bun beside others on Node cuts its answer off when its Bun stops half way, where the visitor waited
+  for the rest for ever. From each project's next deploy (decision 0159).
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)

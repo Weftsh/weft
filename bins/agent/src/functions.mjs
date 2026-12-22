@@ -8,11 +8,13 @@
 // default export with Node's request and response (Vercel's helpers added, as `node-helpers.mjs` says), or
 // web-standard handlers, one per method or `fetch`, or an edge function, with a `Request`. A function given a time
 // limit (its `maxDuration`, from vercel.json or its own `.vc-config.json`, which the agent writes to
-// `function-limits.json` beside this file) is answered 504 once it runs past it, as Vercel's are (decision 0067).
+// `function-limits.json` beside this file) is answered 504 once it runs past it, as Vercel's are (decision 0067). One
+// whose `supportsCancellation` is set (`function-cancels.json`) stops as soon as its visitor leaves (decision 0023).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { answerFor, failed, web } from './answering.mjs';
 import { addHelpers, ApiError } from './node-helpers.mjs';
 import { typescriptHooks } from './typescript-hooks.mjs';
 
@@ -28,9 +30,15 @@ const loaded = new Map();
 let onBun = typeof globalThis.Bun !== 'undefined';
 /** Loads one function at a time, so a `listen` caught while one loads is that one's. */
 let loading = Promise.resolve();
-const limitsFile = path.join(path.dirname(fileURLToPath(import.meta.url)), 'function-limits.json');
-/** Seconds by function name; a build from before decision 0067 has no file, and no limits. */
-const limits = fs.existsSync(limitsFile) ? JSON.parse(fs.readFileSync(limitsFile, 'utf8')) : {};
+/** What the agent wrote of the functions in `file`, beside this one, or `none` where it wrote no such file. */
+const told = (file, none) => {
+  const at = path.join(path.dirname(fileURLToPath(import.meta.url)), file);
+  return fs.existsSync(at) ? JSON.parse(fs.readFileSync(at, 'utf8')) : none;
+};
+/** Seconds by function name, for each with a time limit. */
+const limits = told('function-limits.json', {});
+/** The functions the project says to stop as soon as their visitor leaves (`supportsCancellation`). */
+const cancelling = told('function-cancels.json', []);
 const waitUntil = (promise) => Promise.resolve(promise).catch((error) => console.error(error));
 // `waitUntil` from `@vercel/functions`, which reads it from here.
 Object.defineProperty(globalThis, Symbol.for('@vercel/request-context'), {
@@ -39,20 +47,17 @@ Object.defineProperty(globalThis, Symbol.for('@vercel/request-context'), {
 });
 
 /** Answers 504 once the function `name` runs past its time limit, if it has one; a response already begun is
- * cut off, as Vercel cuts it. What the function writes afterwards goes nowhere. */
+ * cut off, as Vercel cuts it. What the function writes afterwards goes nowhere. Says when that is, by
+ * `performance.now()`. */
 function holdToLimit(name, res) {
   const seconds = Number(limits[name]);
-  if (!(seconds > 0)) return;
+  if (!(seconds > 0)) return undefined;
   const timer = setTimeout(() => {
     console.error(`function ${name} ran past its ${seconds}s time limit (maxDuration)`);
-    if (res.headersSent) {
-      res.destroy();
-    } else {
-      res.writeHead(504, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end(`The function ran past its ${seconds}s time limit.\n`);
-    }
+    answerFor(res, 504, `The function ran past its ${seconds}s time limit.\n`);
   }, seconds * 1000);
   res.on('close', () => clearTimeout(timer));
+  return performance.now() + seconds * 1000;
 }
 
 /** The function named `name`, if it is one of this build's: how to call it. */
@@ -117,29 +122,16 @@ async function fromApi(name) {
   throw new Error(`${file} exports no handler: export default a function of (req, res), or GET, POST, ... or fetch`);
 }
 
-/** A web-standard handler (a function, `fetch`, or one export per method, each taking a `Request` and
- * returning a `Response`) answered through Node's response. */
-async function web(handler, req, res) {
-  const body = ['GET', 'HEAD'].includes(req.method) ? undefined : req;
-  // The visitor's own origin, which the router passes on: frameworks check a form's Origin against it.
-  const proto = req.headers['x-forwarded-proto'] ?? 'http';
-  const host = req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost';
-  const url = new URL(req.url, `${proto}://${host}`);
-  const request = new Request(url, { method: req.method, headers: req.headers, body, duplex: 'half' });
+/** A web-standard handler (a function, `fetch`, or one export per method, each taking a `Request` and returning a
+ * `Response`) answered through Node's response, the function's `name` and when it `ends` beside it. */
+async function handled(handler, { req, res, name, ends }) {
   const call = typeof handler === 'function' ? handler : handler[req.method] ?? handler.fetch;
   if (typeof call !== 'function') {
     res.writeHead(405).end(`This function does not answer ${req.method}.\n`);
     return;
   }
   // Edge functions take a context beside the request; `waitUntil` lets work outlive the answer.
-  const response = await call(request, { waitUntil });
-  const headers = {};
-  for (const [name, value] of response.headers) if (name !== 'set-cookie') headers[name] = value;
-  const cookies = response.headers.getSetCookie();
-  if (cookies.length > 0) headers['set-cookie'] = cookies;
-  res.writeHead(response.status, headers);
-  if (response.body) for await (const chunk of response.body) res.write(chunk);
-  res.end();
+  await web(call, { req, res, ends, name: `function ${name}`, cancels: cancelling.includes(name) }, { waitUntil });
 }
 
 /** What answers a request the router names a function for: a build output's functions, or, given `manifest`, the
@@ -162,7 +154,7 @@ async function answer(req, res) {
   // Node may report a write after the response ended (a function past its limit, still working) as an error
   // event, and one nobody listens for would stop this host and every function in it.
   res.on('error', (error) => console.error(`function ${name}: ${error.message}`));
-  holdToLimit(name, res);
+  const ends = holdToLimit(name, res);
   try {
     const found = await load(name);
     if (!found) {
@@ -174,17 +166,16 @@ async function answer(req, res) {
       if (found.helpers && helpers) await addHelpers(req, res);
       await found.node(req, res);
     } else {
-      await web(found.web, req, res);
+      await handled(found.web, { req, res, name, ends });
     }
   } catch (error) {
-    if (error instanceof ApiError) {
+    if (error instanceof ApiError && !res.headersSent) {
       // As Vercel answers a body its helpers could not read: the status and its reason, nothing else.
-      if (!res.headersSent) [res.statusCode, res.statusMessage] = [error.statusCode, error.message];
+      [res.statusCode, res.statusMessage] = [error.statusCode, error.message];
       res.end();
       return;
     }
     console.error(`function ${name} failed:`, error);
-    if (!res.headersSent) res.statusCode = 500;
-    res.end('The function failed: its project\'s logs say why.\n');
+    failed(res);
   }
 }
