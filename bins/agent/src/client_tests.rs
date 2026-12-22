@@ -29,7 +29,7 @@ fn signs_every_call_with_its_method_path_body_and_key() {
     let base = format!("http://{}", listener.local_addr().unwrap());
     let caught = std::thread::spawn(move || one_request(&listener));
     let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
-    client.renew("job_1").unwrap();
+    client.renew("job_1", Vec::new()).unwrap();
     let (line, headers, body) = caught.join().unwrap();
     assert_eq!(line, "POST /v1/agent/jobs/job_1/renew HTTP/1.1");
     let signature = weft_domain::call_key::CallSignature::read(&headers["x-weft-call-signature"]).unwrap();
@@ -91,7 +91,7 @@ fn gives_up_on_a_call_whose_wait_is_longer_than_it_waits() {
     let caught = std::thread::spawn(move || answering(&listener, &[held_back(longer)]));
     let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
     let started = std::time::Instant::now();
-    let error = client.renew("job_1").unwrap_err();
+    let error = client.renew("job_1", Vec::new()).unwrap_err();
     assert_eq!(error.code, ErrorCode::RateLimited, "{}", error.message);
     assert!(started.elapsed() < std::time::Duration::from_secs(10), "it did not wait");
     assert_eq!(caught.join().unwrap().len(), 1);

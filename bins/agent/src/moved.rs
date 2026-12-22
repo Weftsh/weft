@@ -32,7 +32,9 @@ impl Apps {
 
 impl Here for Apps {
     fn built(&self, key: &str) -> bool {
-        key.split_once('/').is_some_and(|(project, revision)| self.spec(project, revision).is_some())
+        // While its job runs, what goes with its build is still being kept.
+        !self.builds(key)
+            && key.split_once('/').is_some_and(|(project, revision)| self.spec(project, revision).is_some())
     }
 
     fn stopped(&self, key: &str) -> bool {

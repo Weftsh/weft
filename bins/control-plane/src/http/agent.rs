@@ -241,6 +241,8 @@ pub(super) async fn renew<S: Stores>(
     let Json(hello) = body?;
     let server = agent.as_server(&hello.server)?;
     heartbeat(&state, &agent.team, &server, &hello).await?;
+    // It claims nothing while the job runs, so this is how it says how far a move has got (decision 0071).
+    take_moves(&state, &agent.team, &server, &hello).await?;
     state.builds().renew(&job(&id)?, &server).await?;
     Ok(Json(serde_json::json!({ "renewed": true })))
 }

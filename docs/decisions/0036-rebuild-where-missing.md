@@ -26,6 +26,15 @@ the same gap: the target has no build. How does a server get a build it lacks, a
 - **A rebuild changes nothing about the deployment.** Its report, whatever it says, and its lease running
   out, leave the revision and production as they were. The job is keyed by revision, server and folder, so
   asking again from the same folder is the same job, and a folder lost again is answered again.
+- **Until it is built, what was served is served** (Changed 22 December 2026). Production rolled back to a revision
+  whose build this server had removed answered 503 from the moment the server read its routing table until the build
+  was made again. The table the agent writes for its router and its apps now names, for such an app, the revision it
+  named before, as long as that one's build is here (`bins/agent/src/unbuilt.rs`): the processes, the crons and the
+  files are its own until the job that builds the other has ended, and a line in the project's log says so. Everything
+  else in the table is as the control plane says at once: who may open the app, its firewall, its revoked links, and
+  every app that is routed no more. What is said to the control plane (the builds it lacks, how far a move has got)
+  goes by the table as it was sent. A production's spread whose next revision another of its servers runs sends its
+  visitors there, as before (decision 0178), except while a job holds its own build up.
 
 ## Why
 

@@ -84,6 +84,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   Before, only a value printed on one line was.
 - Apps freeze and wake again after an agent's listener has failed: the agent restarts itself, where it used to run on
   with every frozen app answering an error.
+- Rollbacks, firewall rules, revoked share links and removed members reach visitors within seconds while the server
+  builds something, and an app that crashes meanwhile is started again. They used to wait for the build to end.
+- A rollback to a deployment whose build the server no longer has costs no visitor an answer: what was served stays up
+  until that deployment is built again. It used to be down for as long as that took.
 
 ## 0.1.9 (2026-12-21)
 

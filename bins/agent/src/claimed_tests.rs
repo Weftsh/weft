@@ -17,36 +17,59 @@ use crate::config::{Config, RuntimeChoice};
 
 /// A control plane on a port of its own that answers every request with `status` and `body`.
 fn control_plane(status: u16, body: &'static str) -> String {
+    answering(move |_, _| (status, body.to_owned()))
+}
+
+/// A control plane on a port of its own that answers each request what `answer` says of its first line and its body,
+/// one a thread, so an answer may wait for the test.
+pub(crate) fn answering(answer: impl Fn(&str, &str) -> (u16, String) + Send + Sync + 'static) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
+    let answer = Arc::new(answer);
     std::thread::spawn(move || {
         for stream in listener.incoming().filter_map(Result::ok) {
-            let mut reader = BufReader::new(&stream);
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if line.trim_end().is_empty() {
-                    break;
+            let answer = Arc::clone(&answer);
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(&stream);
+                let (mut first, mut length) = (String::new(), 0);
+                reader.read_line(&mut first).unwrap();
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line.trim_end().is_empty() {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        length = value.trim().parse().unwrap();
+                    }
                 }
-                if let Some((name, value)) = line.split_once(':')
-                    && name.eq_ignore_ascii_case("content-length")
-                {
-                    length = value.trim().parse().unwrap();
-                }
-            }
-            reader.read_exact(&mut vec![0; length]).unwrap();
-            let reply = format!(
-                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = (&stream).write_all(reply.as_bytes());
+                let mut sent = vec![0; length];
+                reader.read_exact(&mut sent).unwrap();
+                let (status, body) = answer(&first, &String::from_utf8_lossy(&sent));
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = (&stream).write_all(reply.as_bytes());
+            });
         }
     });
     url
 }
 
 fn agent(data: &TempDir, control_plane: &str) -> Agent {
+    agent_of(data, control_plane, ScriptedRunner::default(), Arc::default())
+}
+
+/// An agent whose control plane is at `control_plane`, for acme/shop, a repository with a release command and a worker.
+pub(crate) fn agent_of(
+    data: &TempDir,
+    control_plane: &str,
+    runner: impl CommandRunner + Send + Sync + 'static,
+    runtime: Arc<MemoryRuntime>,
+) -> Agent {
     let config = Config {
         control_plane: control_plane.to_owned(),
         token: "t".to_owned(),
@@ -72,13 +95,9 @@ fn agent(data: &TempDir, control_plane: &str) -> Agent {
         runtime_socket: None,
         disk_floor: weft_domain::DiskFloor::DEFAULT,
     };
-    Agent::new(
-        config,
-        Box::new(FixtureSource::new("acme/shop", &[])),
-        Box::new(ScriptedRunner::default()),
-        Box::new(Arc::new(MemoryRuntime::default())),
-    )
-    .with_disk(|_| None)
+    let procfile = "release: ./migrate\nworker: node jobs.js\n";
+    let source = FixtureSource::new("acme/shop", &[("Procfile", procfile)]);
+    Agent::new(config, Box::new(source), Box::new(runner), Box::new(runtime)).with_disk(|_| None)
 }
 
 /// A run of a revision this server has no build of: it fails at once, saying so.
@@ -135,42 +154,12 @@ fn says_a_job_whose_lease_was_lost_was_not_reported() {
 fn counting_conflict() -> (String, Arc<AtomicU32>) {
     let renews = Arc::new(AtomicU32::new(0));
     let counted = Arc::clone(&renews);
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for stream in listener.incoming().filter_map(Result::ok) {
-            let mut reader = BufReader::new(&stream);
-            let mut first = String::new();
-            let mut length = 0;
-            reader.read_line(&mut first).unwrap();
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if line.trim_end().is_empty() {
-                    break;
-                }
-                if let Some((name, value)) = line.split_once(':')
-                    && name.eq_ignore_ascii_case("content-length")
-                {
-                    length = value.trim().parse().unwrap();
-                }
-            }
-            reader.read_exact(&mut vec![0; length]).unwrap();
-            let renew = first.contains("/renew");
-            if renew {
-                counted.fetch_add(1, Ordering::SeqCst);
-            }
-            let (status, body) = if renew {
-                (409, r#"{"code":"conflict","message":"the job ran out of time"}"#)
-            } else {
-                (200, "{}")
-            };
-            let reply = format!(
-                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = (&stream).write_all(reply.as_bytes());
+    let url = answering(move |first, _| {
+        if !first.contains("/renew") {
+            return (200, "{}".to_owned());
         }
+        counted.fetch_add(1, Ordering::SeqCst);
+        (409, r#"{"code":"conflict","message":"the job ran out of time"}"#.to_owned())
     });
     (url, renews)
 }
@@ -200,38 +189,7 @@ fn keeps_renewing_after_the_lease_is_lost_so_the_server_stays_seen() {
     std::fs::write(builds.join("rev_1.deploy.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
     std::fs::write(builds.join("rev_1.env.json"), b"{}").unwrap();
     let (url, renews) = counting_conflict();
-    let config = Config {
-        control_plane: url,
-        token: "t".to_owned(),
-        server: weft_domain::ServerId::parse("srv_1").unwrap(),
-        data_dir: data.path().to_path_buf(),
-        poll: Duration::from_millis(10),
-        build_timeout: Duration::from_secs(5),
-        start_timeout: Duration::from_secs(5),
-        git_base: "unused".to_owned(),
-        router: "http://127.0.0.1:1".to_owned(),
-        memory_mb: None,
-        cpus: None,
-        runtime: RuntimeChoice::Processes,
-        gvisor_platform: None,
-        public_address: None,
-        screenshot_image: None,
-        ruby_image: None,
-        node_dist: None,
-        npm_registry: String::new(),
-        github_releases: String::new(),
-        github_api: String::new(),
-        cert_file: None,
-        runtime_socket: None,
-        disk_floor: weft_domain::DiskFloor::DEFAULT,
-    };
-    let agent = Agent::new(
-        config,
-        Box::new(FixtureSource::new("acme/shop", &[])),
-        Box::new(SlowRunner),
-        Box::new(Arc::new(MemoryRuntime::default())),
-    )
-    .with_disk(|_| None);
+    let agent = agent_of(&data, &url, SlowRunner, Arc::default());
     let work =
         Work::Run { project: "prj_1".to_owned(), revision: "rev_1".to_owned(), command: "true".to_owned() };
     // lease_seconds 0 → renew every 100 ms; a 350 ms run should renew more than once after the first Conflict.

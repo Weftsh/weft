@@ -125,9 +125,12 @@ impl Agent {
         }
     }
 
-    /// Restarts what crashed and scales replicas to the router's load, by the last routing table, unless a job
-    /// is being worked on (its new processes are not in any table yet); and sends the apps' new log lines.
-    fn keep_house(&self) {
+    /// Restarts what crashed and scales replicas to the router's load, by the last routing table; and sends the apps'
+    /// new log lines. A job under way holds none of it up: only the revision it builds is left alone (`building`).
+    pub(crate) fn keep_house(&self) {
+        for problem in self.apps.keep_routed(false) {
+            eprintln!("{problem}");
+        }
         let free = match self.working.try_lock() {
             Ok(guard) => Some(guard),
             Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
@@ -135,11 +138,6 @@ impl Agent {
         };
         if let Some(_free) = free {
             self.prune_images_if_due();
-            if let Some(table) = self.last_routes() {
-                for problem in self.apps.reconcile(&table) {
-                    eprintln!("{problem}");
-                }
-            }
             // Server Hygiene & Patch Status: only when no job holds `working`, and never from sync — probes
             // can take seconds and must not delay a deploy going live (decision 0212).
             self.ship_hygiene();

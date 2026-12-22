@@ -169,7 +169,8 @@ impl crate::Agent {
     pub fn run_crons(&self) -> Vec<std::thread::JoinHandle<()>> {
         let now = self.apps.now();
         let Some(window) = self.crons.window(now) else { return Vec::new() };
-        let Ok((table, _)) = self.client.routes() else { return Vec::new() };
+        let Ok((asked, _)) = self.client.routes() else { return Vec::new() };
+        let table = self.routes_for_crons(asked);
         let due = match self.crons.take(&table, window) {
             Ok(due) => due,
             Err(reason) => {
