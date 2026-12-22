@@ -31,6 +31,8 @@ mod keyed;
 mod logs;
 mod marketplace;
 mod marketplace_backups;
+mod marketplace_links;
+mod marketplace_work;
 mod metrics;
 mod migrate;
 mod moves;

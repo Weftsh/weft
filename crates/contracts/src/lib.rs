@@ -168,9 +168,9 @@ pub use import::{ImportReport, ImportVercel};
 pub use jobs::{EnqueueJob, JobList, JobView, LastDeliveryView};
 pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineView, LogView};
 pub use marketplace::{
-    LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView, MarketplaceCatalogItem,
-    MarketplaceServiceDeleted, MarketplaceServiceView, ProvisionMarketplaceService,
-    RestoreMarketplaceService,
+    DeleteMarketplaceService, LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView,
+    MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
+    MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService, UnlinkMarketplaceService,
 };
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
 pub use metrics::{AgentMinute, MetricBatch, MetricsView, MinuteView, RouterMinute};

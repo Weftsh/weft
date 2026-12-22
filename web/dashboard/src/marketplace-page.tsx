@@ -1,8 +1,7 @@
 "use client";
 
-// The marketplace (decision 0214): browse curated templates. Self-Hosted Neon is Coming soon until
-// Phase 2 wires the agent runtime and live BYO-S3 backup. Weft is open-code / source-available
-// under FSL-1.1-ALv2.
+// The marketplace (decision 0214): the catalog of curated services, all of them Coming soon until a server can run one,
+// and the team's own. Weft is open-code / source-available under FSL-1.1-ALv2.
 
 import { type MarketplaceCatalogItem, type MarketplaceService } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";
@@ -34,7 +33,7 @@ function CatalogList({ read }: { read: Read<readonly MarketplaceCatalogItem[]> }
         </h2>
         {available.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            Nothing to provision yet. Self-Hosted Neon and the rest of the catalog are Coming soon until Phase 2.
+            Nothing can be provisioned yet: Self-Hosted Neon and the rest of the catalog are coming soon.
           </p>
         ) : (
           <ul className="grid gap-2">
@@ -79,7 +78,7 @@ function ServiceList({ read, team }: { read: Read<readonly MarketplaceService[]>
     return (
       <Card>
         <p className="text-sm">
-          <Words text="No marketplace services yet. Self-Hosted Neon will provision here once Phase 2 lands the agent runtime." />
+          <Words text="No marketplace services: none can be provisioned yet." />
         </p>
       </Card>
     );

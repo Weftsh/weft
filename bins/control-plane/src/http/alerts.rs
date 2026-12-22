@@ -20,6 +20,7 @@ use weft_domain::{AlertAddress, EmailAddress, TeamAlertSettings};
 use super::Team;
 use super::failure::Failure;
 use super::pages::{Page, escape, form_field, page};
+use crate::analytics::removal;
 use crate::state::{AppState, Stores};
 
 /// The team's addresses and settings, behind the token check with the rest of the API.
@@ -69,10 +70,10 @@ async fn remove<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(address): Path<String>,
-) -> Result<Json<AlertAddressRemoved>, Failure> {
+) -> Result<Response, Failure> {
     let removed = state.alerts().remove(&team, &address).await?;
     let address = EmailAddress::parse(&address).map_err(AlertsError::from)?.to_string();
-    Ok(Json(AlertAddressRemoved { address, removed }))
+    Ok(removal(removed, AlertAddressRemoved { address, removed }))
 }
 
 async fn settings<S: Stores>(

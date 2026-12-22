@@ -48,11 +48,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 ### Marketplace
 
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
-  Self-Hosted Neon (Postgres 16) is listed as **Coming soon** until the agent runtime and live BYO-S3
-  `pg_dump`/`pg_restore` land in Phase 2; this release ships the catalog, Postgres schema, API/CLI/MCP/SDK/
-  dashboard, and BYO-S3 backup **config** contracts. Coming Soon entries (auth, cache, object storage,
-  billing, **Svix** for webhooks, analytics, errors/uptime, search, jobs, realtime utilities, and
-  self-hosted Actions runners) are listed for the roadmap and cannot be provisioned yet (decision 0214).
+  Self-Hosted Neon (Postgres 16) is listed as **Coming soon** until your servers can run it and back it up;
+  this release ships the catalog, and the API, CLI, MCP tools and dashboard page it will be used through. Coming
+  Soon entries (auth, cache, object storage, billing, **Svix** for webhooks, analytics, errors/uptime, search,
+  jobs, realtime utilities, and self-hosted Actions runners) are listed for the roadmap and cannot be provisioned
+  yet (decision 0214).
+- What linking a service does to a project is settled before the first can be provisioned (decision 0214): a link never
+  takes the place of a variable the project has, and says what to do instead; it reaches production alone unless told
+  otherwise, as a preview would share production's data; unlinking and deleting take away only what the service itself
+  wrote; and each deploys again what it changed, or says what it would change with `--dry-run`.
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
   catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
 
@@ -177,6 +181,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run
   50892613474).
+- The activity log no longer says that something was deleted, removed or revoked when there was nothing there to begin
+  with: that line now ends "(nothing there, not done)", as a dry run's says it was one (decision 0190).
 - A repository that commits a link where Weft reads or writes a build's files reaches nothing outside its
   own build: the router serves a folder only from inside the build it belongs to, and an image is exported
   to a folder of the agent's own first.

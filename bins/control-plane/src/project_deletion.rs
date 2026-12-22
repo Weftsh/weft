@@ -57,6 +57,7 @@ impl DeleteProject for InMemory {
         state.uploads.forget_project(id);
         state.app_states.forget_project(id);
         state.networks.forget_project(id);
+        state.marketplace.forget_project(id);
         state.share_links.forget_project(id);
         state.production_keys.forget_project(id);
         state.reports.forget_project(id);

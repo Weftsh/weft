@@ -567,7 +567,7 @@ Show one marketplace service, its links, and whether BYO-S3 backup is configured
 
 ## `weft marketplace provision`
 
-Provision an Available marketplace template on the team.
+Provision an Available marketplace template on the team (Coming soon: nothing can be provisioned yet).
 
 - HTTP: `POST /v1/marketplace/services`
 - MCP tool: `provision_marketplace_service`
@@ -575,12 +575,12 @@ Provision an Available marketplace template on the team.
 
 | Input | | What it is |
 | --- | --- | --- |
-| `template` | required | Catalog id, such as neon |
+| `template` | required | Catalog id of a template the catalog lists as available |
 | `name` | required | Lowercase letters, digits and hyphens, up to 30 |
 
 ## `weft marketplace delete`
 
-Delete a marketplace service and its backup config records.
+Delete a marketplace service, but not its backups, which another service of its template can be restored from.
 
 - HTTP: `DELETE /v1/marketplace/services/{service}`
 - MCP tool: `delete_marketplace_service`
@@ -589,12 +589,14 @@ Delete a marketplace service and its backup config records.
 | Input | | What it is |
 | --- | --- | --- |
 | `service` | required | The marketplace service's name |
+| `dry_run` | flag | Say what would happen, and change nothing |
+| `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
 ## `weft marketplace link`
 
-Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL).
+Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL), never in place of one the project has (Coming soon: nothing can be provisioned yet).
 
-- HTTP: `POST /v1/marketplace/services/{service}/links`
+- HTTP: `PUT /v1/marketplace/services/{service}/links/{project}`
 - MCP tool: `link_marketplace_service`
 - Token: a person's or the operator's; never an agent token
 
@@ -602,7 +604,9 @@ Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_U
 | --- | --- | --- |
 | `service` | required | The marketplace service's name |
 | `project` | required | A project's name |
-| `environment` | optional | production, preview, or both (default both) |
+| `environment` | optional | production, preview, or both (default production: a preview would share its data) |
+| `dry_run` | flag | Say what would happen, and change nothing |
+| `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
 ## `weft marketplace unlink`
 
@@ -616,11 +620,13 @@ Unlink a project and remove the env vars this service injected.
 | --- | --- | --- |
 | `service` | required | The marketplace service's name |
 | `project` | required | A project's name |
-| `environment` | optional | production, preview, or both (default both) |
+| `environment` | optional | production, preview, or both (default wherever it is linked) |
+| `dry_run` | flag | Say what would happen, and change nothing |
+| `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
 ## `weft marketplace backup-config`
 
-Configure BYO-S3 backup credentials for a stateful marketplace service.
+Configure BYO-S3 backup credentials for a stateful marketplace service (Coming soon: nothing can be provisioned yet).
 
 - HTTP: `PUT /v1/marketplace/services/{service}/backup`
 - MCP tool: `configure_marketplace_backup`
@@ -639,7 +645,7 @@ Configure BYO-S3 backup credentials for a stateful marketplace service.
 
 ## `weft marketplace backup`
 
-Start an on-demand backup to the service's BYO-S3 bucket.
+Start an on-demand backup to the service's BYO-S3 bucket (Coming soon: nothing can be provisioned yet).
 
 - HTTP: `POST /v1/marketplace/services/{service}/backups`
 - MCP tool: `backup_marketplace_service`
@@ -651,7 +657,7 @@ Start an on-demand backup to the service's BYO-S3 bucket.
 
 ## `weft marketplace backups`
 
-List backups for a marketplace service (newest first).
+List a marketplace service's backups, and those that deleted services of its template left (newest first).
 
 - HTTP: `GET /v1/marketplace/services/{service}/backups`
 - MCP tool: `list_marketplace_backups`
@@ -663,7 +669,7 @@ List backups for a marketplace service (newest first).
 
 ## `weft marketplace restore`
 
-One-click restore a marketplace service from a completed BYO-S3 backup.
+Restore a marketplace service from a completed backup in its bucket, in place of what it holds (Coming soon: nothing can be provisioned yet).
 
 - HTTP: `POST /v1/marketplace/services/{service}/restore`
 - MCP tool: `restore_marketplace_service`

@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use weft_domain::{EnvName, EnvTarget, ProjectId, Timestamp};
+use weft_domain::{EnvName, EnvTarget, ProjectId, ServiceId, Timestamp};
 
 /// One variable's value in one environment, as stored: only ever sealed (`Sealer`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,6 +12,9 @@ pub struct StoredEnv {
     pub sealed: Vec<u8>,
     /// When true, never opened for a person (decision 0200); builds still get the sealed value.
     pub write_only: bool,
+    /// The marketplace service whose link wrote it (decision 0214); none for a value the team set, which no link takes
+    /// the place of and no unlink takes away.
+    pub service: Option<ServiceId>,
     pub updated_at: Timestamp,
 }
 
@@ -24,7 +27,8 @@ pub enum EnvStoreError {
 /// A project's variables: at most one value per name and environment, so `API_URL` can hold one value for
 /// production and another for previews.
 ///
-/// - `set` stores a name's value for one environment, replacing the one that environment had.
+/// - `set` stores a name's value for one environment, replacing the one that environment had, whoever wrote that.
+///   A marketplace service's own are written and taken away by `MarketplaceStore`, with the link they belong to.
 /// - `unset` removes a name from every environment, and says whether it was there.
 /// - `unset_target` removes a name from one environment only.
 /// - `list` returns every stored value, sorted by name, then production before preview.

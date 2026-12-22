@@ -210,7 +210,7 @@ function Projects({ me }: { me: WhoAmI }) {
         </p>
       ) : null}
       <p className="min-w-0 break-words text-sm text-muted-foreground">
-        Databases and other curated services on your servers:{" "}
+        Databases and other services on your own servers, coming soon:{" "}
         <a href={MARKETPLACE_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
           Marketplace
         </a>

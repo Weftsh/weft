@@ -2,6 +2,15 @@
 
 use super::*;
 
+#[path = "tests_marketplace.rs"]
+mod marketplace_races;
+
+/// One fresh database as the services, the variables their links write and the projects those are to.
+async fn linked() -> ((PgStores, PgStores, PgStores), ()) {
+    let (stores, ()) = fresh().await;
+    ((stores.clone(), stores.clone(), stores), ())
+}
+
 weft_testkit::project_store_contract!(async fresh(), run);
 weft_testkit::account_store_contract!(async fresh(), run);
 weft_testkit::deployment_store_contract!(async fresh(), run);
@@ -31,6 +40,8 @@ weft_testkit::share_link_store_contract!(async fresh(), run);
 weft_testkit::app_key_store_contract!(async fresh(), run);
 weft_testkit::network_store_contract!(async fresh(), run);
 weft_testkit::marketplace_store_contract!(async fresh(), run);
+weft_testkit::marketplace_links_contract!(async linked(), run);
+weft_testkit::marketplace_work_contract!(async fresh(), run);
 weft_testkit::cloud_store_contract!(async fresh(), run);
 weft_testkit::activity_store_contract!(async fresh(), run);
 weft_testkit::alert_store_contract!(async fresh(), run);
@@ -43,6 +54,8 @@ weft_testkit::sealed_values_contract!(Variables; async fresh(), run);
 weft_testkit::sealed_values_contract!(SshKeys; async fresh(), run);
 weft_testkit::sealed_values_contract!(CloudTokens; async fresh(), run);
 weft_testkit::sealed_values_contract!(BucketSecrets; async fresh(), run);
+weft_testkit::sealed_values_contract!(ServicePasswords; async fresh(), run);
+weft_testkit::sealed_values_contract!(BackupSecrets; async fresh(), run);
 weft_testkit::sealed_values_contract!(Answers; async fresh(), run);
 weft_testkit::webhook_store_contract!(async fresh(), run);
 weft_testkit::sealed_values_contract!(WebhookSecrets; async fresh(), run);

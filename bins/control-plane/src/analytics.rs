@@ -12,7 +12,7 @@ use std::pin::Pin;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use weft_contracts::secrets::handed_out_by;
 use weft_contracts::{Method, operation_at};
 use weft_domain::{Caller, Captured, TeamId, Through};
@@ -62,6 +62,21 @@ impl<S: Stores> AppState<S> {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct DryRun;
 
+/// Marks the answer to a removal that found nothing to remove, as `DryRun` marks a dry run's: it is a success, asked for
+/// twice or not, and changed nothing. The log said "deleted the network shop" of one that never was.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NothingThere;
+
+/// What a removal answers: every one whose answer says whether there was anything to remove goes through here
+/// (`removal-unmarked`, the Rust rule pack's).
+pub(crate) fn removal(there: bool, answer: impl serde::Serialize) -> Response {
+    let mut response = axum::Json(answer).into_response();
+    if !there {
+        response.extensions_mut().insert(NothingThere);
+    }
+    response
+}
+
 /// Wraps every API route: a request that succeeds is the event its operation's id names, with who made it
 /// (the operator's token or a member's), and a change it made, or a secret it read, goes in the audit trail; a
 /// request refused goes there too, with why (decision 0190).
@@ -109,7 +124,12 @@ pub(crate) async fn capture_operations<S: Stores>(
         audit::write(&state, &asked, Done::SecretRead).await;
     } else if operation.method != Method::Get {
         let also = response.extensions().get::<AlsoNamed>().map(|AlsoNamed(also)| also.clone());
-        audit::write(&state, &asked, Done::Change { dry_run, also: also.unwrap_or_default() }).await;
+        let not = match response.extensions().get::<NothingThere>() {
+            _ if dry_run => Some("dry run, not done"),
+            Some(NothingThere) => Some("nothing there, not done"),
+            None => None,
+        };
+        audit::write(&state, &asked, Done::Change { not, also: also.unwrap_or_default() }).await;
     }
     response
 }

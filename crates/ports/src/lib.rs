@@ -119,7 +119,7 @@ pub use logs::{
     NewLogLine,
 };
 pub use mailer::{Mailer, MailerError};
-pub use marketplace::{MarketplaceStore, MarketplaceStoreError};
+pub use marketplace::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
 pub use metrics::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
 pub use moves::MoveStore;
 pub use networks::{NetworkStore, NetworkStoreError};

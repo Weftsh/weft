@@ -12,14 +12,14 @@ const ENV_KEY: Input = Input {
     flag: false,
 };
 
-const DRY_RUN: Input = Input {
+pub(crate) const DRY_RUN: Input = Input {
     name: "dry_run",
     summary: "Say what would happen, and change nothing",
     required: false,
     flag: true,
 };
 
-const NO_REDEPLOY: Input = Input {
+pub(crate) const NO_REDEPLOY: Input = Input {
     name: "no_redeploy",
     summary: "Change the variable only: what runs keeps its values until its next deploy",
     required: false,
