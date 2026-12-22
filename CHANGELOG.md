@@ -35,6 +35,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - VPS sizing calculator at `/tools/vps-size`: framework, productions, previews, bandwidth and managed DB →
   recommended DigitalOcean droplet, Weft hosted cost, and a downloadable stack card. Keyless
   `POST /api/tools/vps-size` (decision 0211).
+- What you type into weft.sh's tools never goes with an analytics event: the domain checker keeps a domain
+  in its address's fragment, which analytics leaves out, and a link shared before still opens the domain it
+  names (decision 0211).
+- The guide and the agent skill have a browser trade a preview's bypass token for that preview's cookie, in
+  one request to the preview alone. The header they advised went to every host the page loaded from
+  (decision 0009).
 - Custom-domain / SSL / CAA readiness at `/tools/domain-check`: the DNS and CAA records Weft expects, as advice
   only — never probes your host. Keyless `POST /api/tools/domain-check` (decision 0211).
 - Next.js standalone Dockerfile generator at `/tools/nextjs-dockerfile`: multi-stage Dockerfile plus

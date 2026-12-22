@@ -6,7 +6,7 @@ exit 0
 --- stdout
 wbt_<random>
 A bypass token for shop's previews, shown this once: keep it in your CI's secrets. It opens them within seconds, once each server's router has it.
-Send it in the x-weft-protection-bypass header; add x-weft-set-bypass-cookie: true to keep it in a browser.
+Send it in the x-weft-protection-bypass header, to them alone. For a browser, send it once with x-weft-set-bypass-cookie: true and open pages with the cookie that comes back.
   id    byp_8
 --- stderr
 (nothing)
