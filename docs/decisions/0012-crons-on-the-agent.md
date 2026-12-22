@@ -29,6 +29,8 @@ path, as on Vercel", and weft.sh says they carry over as written. Until now they
   (names such as `MON`, a sixth field) stops the deploy when `vercel.json` is read.
 - `specs/tla/CronFiring.tla` holds it: at most once per server, only where production has been, and a
   settled production fires, whatever its server's clock said before.
+  Changed 21 December 2026: a move (decision 0071) has two servers route production, so the model has moves too, and
+  holds that the one production is placed on fires, up to the switch and from it on, and never the other.
 
 ## Why
 

@@ -4,7 +4,7 @@
 // cx22 at €4.51 a month with tax in every location; and make, read, assign and delete a Floating IP, for edge mode),
 // and to DigitalOcean's and Vultr's (create a droplet or an instance, list Weft's by tag, delete one, and the sizes or
 // plans, which have s-2vcpu-4gb at $24 and vc2-2c-4gb at $20 a month in every region, beside a smaller and a larger size). Each provider's accounts are
-// kept apart, each account's servers and Floating IPs in memory under its token. A token that starts with `bad` is
+// kept apart, each account's servers and Floating IPs in memory under its token. A token that starts with `bad-` is
 // refused, as each provider refuses one it does not know, and a location it does not have is refused in its words.
 // The servers it "makes" never boot, so they never call in: they stay provisioning, unless an agent is started with
 // the id Weft gave one. For a flow that runs a Hetzner server's first boot by hand, it keeps the user data each was
@@ -89,7 +89,7 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, wrong.get(token));
   }
   if (url.pathname.startsWith("/v2/")) return elsewhere(req, res, url, token);
-  if (!token || token.startsWith("bad")) return refuse(res, 401, "unauthorized", "unable to authenticate");
+  if (!token || token.startsWith("bad-")) return refuse(res, 401, "unauthorized", "unable to authenticate");
   if (!accounts.has(token)) accounts.set(token, new Map());
   const servers = accounts.get(token);
   if (!addresses.has(token)) addresses.set(token, new Map());
@@ -166,9 +166,13 @@ const server = http.createServer(async (req, res) => {
       return refuse(res, 422, "invalid_input", `location '${body.home_location}' not found`);
     }
     const id = next++;
-    const made = { id, ip: `95.217.0.${50 + (id % 200)}`, server: null, description: body.description ?? "" };
+    const made = { id, ip: `95.217.0.${50 + (id % 200)}`, server: null, type: "ipv4", description: body.description ?? "" };
     floating.set(id, made);
     return send(res, 201, { floating_ip: made });
+  }
+  if (req.method === "GET" && url.pathname === "/v1/floating_ips") {
+    const all = [...floating.values()];
+    return send(res, 200, { floating_ips: all, meta: { pagination: { page: 1, next_page: null } } });
   }
   const ip = url.pathname.match(/^\/v1\/floating_ips\/(\d+)(\/actions\/assign)?$/);
   const address = ip && floating.get(Number(ip[1]));
@@ -224,7 +228,7 @@ async function elsewhere(req, res, url, token) {
     const id = status === 401 ? "Unauthorized" : "not_found";
     return send(res, status, vultr ? { error: message, status } : { id, message });
   };
-  if (!token || token.startsWith("bad")) {
+  if (!token || token.startsWith("bad-")) {
     return no(401, vultr ? "Invalid API token." : "Unable to authenticate you");
   }
   const key = `${vultr ? "vultr" : "digitalocean"} ${token}`;

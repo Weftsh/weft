@@ -1,9 +1,10 @@
 //! Route 53's API: each request signed (SigV4) and its XML answer read, or the error it gave turned into what
 //! the `Dns` port says. Calls block (`ureq`), so they run on tokio's blocking pool.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use weft_ports::DnsError;
+use weft_ports::{DnsError, MOST_ANSWER, text_at_most};
 
 use crate::sigv4::{self, Credentials, Request, encode};
 use crate::xml::{self, Element};
@@ -20,6 +21,8 @@ pub(crate) struct Api {
     host: String,
     credentials: Credentials,
     http: ureq::Agent,
+    /// How many calls it has made, by which a listing says what it cost.
+    made: AtomicU32,
 }
 
 impl std::fmt::Debug for Api {
@@ -44,7 +47,11 @@ impl Api {
             .user_agent("weft-control-plane")
             .build()
             .into();
-        Self { base, host, credentials, http }
+        Self { base, host, credentials, http, made: AtomicU32::new(0) }
+    }
+
+    pub(crate) fn calls(&self) -> u32 {
+        self.made.load(Ordering::Relaxed)
     }
 
     pub(crate) fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<Element, DnsError> {
@@ -76,6 +83,7 @@ impl Api {
         query: &[(&str, &str)],
         body: &str,
     ) -> Result<Result<Element, Failed>, DnsError> {
+        self.made.fetch_add(1, Ordering::Relaxed);
         let query: Vec<(String, String)> = query.iter().map(|(k, v)| (encode(k), encode(v))).collect();
         let request = Request { method, host: &self.host, path, query: &query, body: body.as_bytes() };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default();
@@ -103,7 +111,8 @@ impl Api {
         };
         let mut response = sent.map_err(|e| DnsError::Unavailable(format!("Route 53: {e}")))?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER)
+            .map_err(|e| DnsError::Unavailable(format!("Route 53: {e}")))?;
         let answer = xml::parse(&text);
         match (status, answer) {
             (200..=299, Ok(answer)) => Ok(Ok(answer)),
@@ -138,12 +147,14 @@ fn refusal(status: u16, answer: Option<&Element>) -> DnsError {
         (code, said) if said.is_empty() => code.to_owned(),
         (code, said) => format!("{code}: {said}"),
     };
-    let busy = matches!(code, "Throttling" | "PriorRequestNotComplete" | "ServiceUnavailable");
+    let busy = matches!(code, "PriorRequestNotComplete" | "ServiceUnavailable");
     match status {
         403 | 401 => {
             DnsError::Refused(format!("Route 53 refused the key ({said}). It needs {NEEDS} on Weft's zones"))
         }
-        429 | 500..=599 => DnsError::Unavailable(format!("Route 53: {said}")),
+        429 => DnsError::limited(format!("Route 53: {said}"), None),
+        _ if code == "Throttling" => DnsError::limited(format!("Route 53: {said}"), None),
+        500..=599 => DnsError::Unavailable(format!("Route 53: {said}")),
         _ if busy || answer.is_some_and(|a| a.name == "InvalidChangeBatch") => DnsError::Unavailable(
             format!("Route 53 did not take the change, which the next pass makes again: {said}"),
         ),

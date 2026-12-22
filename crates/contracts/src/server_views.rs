@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 pub struct ServerView {
     pub id: String,
     pub agent_version: String,
+    /// The release its router runs, as its agent last said. Not its agent's for a few minutes after the agent takes a
+    /// release, and for longer only where the router could not move with it (decision 0115).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub router_version: Option<String>,
     /// `online`, `offline` when its agent has not called for a minute, `not installed` for a server
     /// connected over SSH whose agent has never called, `draining` while it is being taken out, or `removed`.
     pub status: String,
@@ -57,7 +61,7 @@ pub struct ServerView {
     /// 0097): absent when its memory is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<crate::RoomView>,
-    /// A live multi-step timeline while the server is being made or installed (decision 0194).
+    /// A live multi-step timeline while the server is being made or installed (decision 0224).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<crate::TimelineView>,
     /// Server Hygiene & Patch Status as the agent last reported (decision 0212): absent when stale or never sent.
@@ -123,6 +127,17 @@ pub struct ServerInstalled {
     pub log: String,
 }
 
+/// The key of the team's bucket, which a server that leaves was handed and Weft cannot take back (decision 0063): the
+/// bucket takes it from anywhere until someone deletes it there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct BucketKeyHeld {
+    pub bucket: String,
+    /// Which key it is, never its secret.
+    pub access_key_id: String,
+    /// What to do about it where the server is no longer trusted, for a person to read.
+    pub advice: String,
+}
+
 /// A server removed from its team (decision 0063): its key reaches nothing now, and Weft holds no way into it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServerRemoved {
@@ -138,6 +153,10 @@ pub struct ServerRemoved {
     /// domain's DNS provider. None while that server has no address.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repoint: Vec<crate::DomainView>,
+    /// The key to the team's bucket it was handed, which still opens it. None where the team has no bucket, or the
+    /// server's agent never called in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_key: Option<BucketKeyHeld>,
 }
 
 /// What `servers.install` may be given: a one-time password for the user Weft connects as, which Weft signs in
@@ -184,3 +203,7 @@ pub struct KeyRevoked {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left: Option<String>,
 }
+
+#[cfg(test)]
+#[path = "left_with_a_server_tests.rs"]
+mod left_with_a_server_tests;

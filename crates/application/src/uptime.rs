@@ -9,11 +9,11 @@ use weft_domain::{
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, AlertStoreError, Clock, DeploymentStore,
-    DeploymentStoreError, ProjectStore, ProjectStoreError, UptimeProbe, UptimeRecord, UptimeStore,
-    UptimeStoreError,
+    DeploymentStoreError, ProjectStore, ProjectStoreError, Recorded, TellsOfUptime, UptimeProbe,
+    UptimeRecord, UptimeStore, UptimeStoreError, Word,
 };
 
-use crate::uptime_mail;
+use crate::uptime_mail::{self, MailCtx};
 
 /// Who an uptime entry in the activity log is from.
 pub const UPTIME: &str = "weft";
@@ -131,14 +131,17 @@ where
     }
 
     /// Checks `project`'s production for the minute in progress, if no control plane has claimed that minute
-    /// yet: through `probe`, its result kept and applied to the standing, and a change to it written once to the
-    /// team's activity log. None if the minute was claimed already.
+    /// yet: through `probe`, its result kept and applied to the standing, and a change to it told once to the team,
+    /// in one step with it. None if the minute was claimed already.
     pub async fn check<B: UptimeProbe, A: ActivityStore + AlertStore>(
         &self,
         project: &Project,
         probe: &B,
         activity: &A,
-    ) -> Result<Option<Checked>, UptimeError> {
+    ) -> Result<Option<Checked>, UptimeError>
+    where
+        U: TellsOfUptime<A>,
+    {
         let at = self.clock.now();
         let minute = check_minute(at);
         if !self.store.claim(&project.id, minute).await? {
@@ -146,40 +149,37 @@ where
         }
         let url = self.url(project).await?;
         let check = Check { minute, at, found: probe.check(&url).await };
-        let change = self.store.record(&project.id, check.clone()).await?;
-        if let Some(change) = &change {
-            self.tell(project, &url, &check, change, activity).await?;
+        let mut told = None;
+        loop {
+            match self.store.record(activity, &project.id, &check, told.as_ref()).await? {
+                Recorded::Kept(change) => return Ok(Some(Checked { check, change })),
+                // Another check applied meanwhile can only have made it another change, told in its own words then.
+                Recorded::Untold { change, ever_healthy } => {
+                    let word = self.word(project, &url, &check, &change, ever_healthy, activity).await?;
+                    told = Some((change, word));
+                }
+            }
         }
-        Ok(Some(Checked { check, change }))
     }
 
-    /// Writes the activity entry, then enqueues mail when the team's prefs and decision 0197 allow it.
-    async fn tell<A: ActivityStore + AlertStore>(
+    /// What the team is told of `change`: its entry in the activity log, and its mail when the team's preferences and
+    /// decision 0197 allow one.
+    async fn word<A: ActivityStore + AlertStore>(
         &self,
         project: &Project,
         url: &str,
         check: &Check,
         change: &UptimeChange,
+        ever_healthy: bool,
         activity: &A,
-    ) -> Result<(), UptimeError> {
+    ) -> Result<Word, UptimeError> {
         let entry = entry(project, url, check, change);
-        activity.record(entry.clone()).await?;
         let team = activity.team_alert_settings(&project.team).await?;
         let prefs = resolve_alert_prefs(&team, project);
-        let standing = self.store.read(&project.id, check.minute).await?.standing;
-        // Down preserves ever_healthy from before any success; without a baseline, down is logged but not mailed.
-        let ever_healthy = standing.as_ref().is_some_and(|s| s.ever_healthy);
-        uptime_mail::after_change(
-            activity,
-            self.deployments,
-            project,
-            &prefs,
-            entry,
-            change,
-            ever_healthy,
-            check.at,
-        )
-        .await
+        let (deployments, now) = (self.deployments, check.at);
+        let ctx = MailCtx { activity, deployments, project, prefs: &prefs, now };
+        let mail = uptime_mail::of(&ctx, &entry, change, ever_healthy).await?;
+        Ok(Word { entry, mail })
     }
 
     /// `project`'s uptime: where it is checked, its standing, the last day's checks and the outages kept.

@@ -1,0 +1,80 @@
+---
+import Base from "../../layouts/Base.astro";
+import FinalCta from "../../components/FinalCta.astro";
+import ToolSheet from "../../components/ToolSheet.astro";
+import { NO_CARD, PAGES } from "../../content";
+import "../../styles/tools.css";
+import { MOST_TYPED } from "../../tools/common/pasted";
+import { PROJECT_PLACEHOLDER } from "../../tools/env-linter/lint";
+---
+
+<Base page={PAGES.envLinter}>
+  <section class="wrap page-head" aria-labelledby="env-title">
+    <p class="tool-eyebrow">
+      <a href={PAGES.tools.path}>Tools</a> · Variables
+    </p>
+    <h1 id="env-title">Check a .env file, then set it on Weft</h1>
+    <p class="lead">
+      Placeholders, secrets short enough to guess, addresses only your laptop knows, names Weft keeps for itself. Then
+      the commands that set the rest. What you paste stays in this page: it is sent nowhere and kept nowhere.
+    </p>
+  </section>
+
+  <section class="wrap tool ph-no-capture" aria-label=".env checker" data-env-linter>
+    <div class="tool-pair">
+      <label class="tool-paste">
+        <span>.env</span>
+        <textarea id="env-source" rows="16" maxlength={MOST_TYPED} spellcheck="false" autocomplete="off"></textarea>
+      </label>
+      <div class="tool-answer">
+        <h2>Line by line</h2>
+        <p class="tool-status" id="env-status" role="status" aria-live="polite"></p>
+        <dl class="tool-rows" id="env-findings"></dl>
+      </div>
+    </div>
+
+    <div class="tool-parts" id="env-results" hidden>
+      <section aria-labelledby="env-commands-title">
+        <h2 id="env-commands-title">Set them, in one paste</h2>
+        <p class="tool-says">
+          Run this in the folder the file is in, with the{" "}
+          <a class="link" href="/docs/guide#install-the-cli">
+            weft command
+          </a>{" "}
+          signed in. Each value is read from the file itself, so none is on a command line.{" "}
+          <span id="env-fix-first">Fix the file first: the commands read it as it is when you run them.</span>
+        </p>
+        <div class="tool-fields tool-one">
+          <label>
+            <span>Your project on Weft</span>
+            <input
+              id="env-project"
+              type="text"
+              placeholder={PROJECT_PLACEHOLDER}
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+          </label>
+        </div>
+        <ToolSheet id="env-commands" name="Your terminal" copies="the commands" />
+        <div id="env-asked-part">
+          <p class="tool-says">
+            It stops at each of these and waits, printing nothing. Paste the value, press Enter, then Ctrl-D.
+          </p>
+          <ul class="tool-list" id="env-asked"></ul>
+        </div>
+        <p class="tool-says">
+          Production and previews both get each one. Add <code>--environment production</code> to a line to keep a value
+          from previews, or <code>--environment preview</code> to give them one of their own.
+        </p>
+      </section>
+    </div>
+  </section>
+
+  <FinalCta title="Your variables, encrypted, for servers you own" note={NO_CARD} />
+</Base>
+
+<script>
+  import "../../scripts/env-linter.ts";
+</script>

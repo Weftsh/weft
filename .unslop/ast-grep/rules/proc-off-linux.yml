@@ -1,0 +1,28 @@
+id: proc-off-linux
+language: Rust
+severity: error
+message: /proc is Linux's alone, and this is in the `weft` command, which runs on macOS too
+note: |
+  `weft dev` read every file of a folder as missing on macOS, since the reader asked /proc/self/fd where each one was.
+  Ask what every system answers (`weft_folders::path_of` for where an open file is), or put the Linux way in a
+  function under `#[cfg(target_os = "linux")]` with another beside it.
+files:
+  - bins/cli/src/**/*.rs
+  - crates/folders/src/**/*.rs
+  - crates/adapters/config-*/src/**/*.rs
+  - crates/adapters/crypto/src/**/*.rs
+  - crates/adapters/frameworks/src/**/*.rs
+  - crates/adapters/fs/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  kind: string_content
+  regex: ^/proc/
+  not:
+    inside:
+      stopBy: end
+      any: [ { kind: function_item }, { kind: mod_item } ]
+      follows:
+        stopBy: { not: { any: [ { kind: attribute_item }, { kind: line_comment } ] } }
+        kind: attribute_item
+        regex: ^#\[cfg\((target_os = "linux"|test)\)\]$

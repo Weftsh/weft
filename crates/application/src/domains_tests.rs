@@ -256,6 +256,10 @@ impl DomainStore for Contested {
         self.inner.move_to(domain, from, to).await
     }
 
+    async fn holder(&self, domain: &CustomDomain) -> Result<Option<ProjectId>, DomainStoreError> {
+        self.inner.holder(domain).await
+    }
+
     async fn list(&self, project: &ProjectId) -> Result<Vec<CustomDomain>, DomainStoreError> {
         self.inner.list(project).await
     }

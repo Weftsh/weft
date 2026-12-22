@@ -1,36 +1,57 @@
 //! `weft login` (decision 0013): listen on `127.0.0.1`, send the person to the control plane's sign-in
-//! page with that port and a random `state`, and wait for the browser to come back with a token. Only an
-//! answer carrying the same `state` is taken.
+//! page with that port, a random `state` and the challenge of a verifier kept here, and wait for the browser to come
+//! back with a code, which is exchanged with the verifier for a token (PKCE): the address the browser keeps in its
+//! history holds nothing that works a minute later. Only an answer carrying the same `state` is taken.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use weft_contracts::{ApiError, ErrorCode};
+use weft_contracts::{ApiError, CLI_TOKEN_PATH, CliCodeUse, CliSignedIn, ErrorCode};
 
+use crate::client::Client;
 use crate::done::LoggedIn;
 
 /// How long the browser has to come back.
 const WAIT: Duration = Duration::from_secs(600);
+/// How long a connection has to say its next line, and the most it may say. The browser says all of it at once, with
+/// every cookie any program served at 127.0.0.1 ever gave it.
+const PATIENCE: Duration = Duration::from_secs(10);
+const LARGEST_REQUEST: u64 = 256 * 1024;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 enum Answer {
-    Token {
-        login: String,
-        token: String,
-        expires_at: Option<u64>,
-        days: Option<u64>,
-    },
+    /// To be exchanged for a token.
+    Code { login: String, code: String },
+    /// From a control plane before December 2026, which knows no code.
+    Token { login: String, token: String, expires_at: Option<u64>, days: Option<u64> },
     /// On no team: `why`, when the control plane said (an account too new for a team of its own, decision 0088).
-    NotAMember {
-        login: String,
-        why: Option<String>,
-    },
+    NotAMember { login: String, why: Option<String> },
 }
 
-fn random_state() -> Result<String, ApiError> {
-    let mut bytes = [0u8; 16];
+/// Everything but the code and the token.
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Code { login, .. } => f.debug_struct("Code").field("login", login).finish_non_exhaustive(),
+            Self::Token { login, expires_at, days, .. } => f
+                .debug_struct("Token")
+                .field("login", login)
+                .field("expires_at", expires_at)
+                .field("days", days)
+                .finish_non_exhaustive(),
+            Self::NotAMember { login, why } => {
+                f.debug_struct("NotAMember").field("login", login).field("why", why).finish()
+            }
+        }
+    }
+}
+
+/// `N` random bytes in hex.
+fn random<const N: usize>() -> Result<String, ApiError> {
+    let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes)
         .map_err(|e| ApiError::new(ErrorCode::Internal, format!("no randomness: {e}")))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
@@ -62,23 +83,17 @@ pub(crate) fn login(api: &str, open_browser: bool, out: &mut dyn Write) -> Resul
         |e: std::io::Error| ApiError::new(ErrorCode::Internal, format!("cannot listen for the browser: {e}"));
     let listener = TcpListener::bind("127.0.0.1:0").map_err(failed)?;
     let port = listener.local_addr().map_err(failed)?.port();
-    let state = random_state()?;
-    let url = format!("{}/v1/auth/cli?port={port}&state={state}", api.trim_end_matches('/'));
+    let (state, verifier) = (random::<16>()?, random::<32>()?);
+    let challenge = weft_adapter_crypto::pkce_challenge(&verifier);
+    let page = api.trim_end_matches('/');
+    let url = format!("{page}/v1/auth/cli?port={port}&state={state}&challenge={challenge}");
     let _ = writeln!(out, "Sign in with GitHub at:\n  {url}");
     let _ = out.flush();
     if open_browser {
         open(&url);
     }
-    let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            if let Some(answer) = answer(stream, &state) {
-                let _ = sender.send(answer);
-                return;
-            }
-        }
-    });
-    match receiver.recv_timeout(WAIT) {
+    match listen(listener, state).recv_timeout(WAIT) {
+        Ok(Answer::Code { code, .. }) => exchange(api, code, verifier),
         Ok(Answer::Token { login, token, expires_at, days }) => Ok(Signed { login, token, expires_at, days }),
         Ok(Answer::NotAMember { why: Some(why), .. }) => Err(ApiError::new(ErrorCode::Forbidden, why)),
         Ok(Answer::NotAMember { login, why: None }) => Err(ApiError::new(
@@ -94,9 +109,42 @@ pub(crate) fn login(api: &str, open_browser: bool, out: &mut dyn Write) -> Resul
     }
 }
 
+/// The token for the code the browser brought back, asked of the control plane itself, with the verifier only this
+/// command has.
+fn exchange(api: &str, code: String, verifier: String) -> Result<Signed, ApiError> {
+    let CliSignedIn { login, token, expires_at, days } =
+        Client::new(api, "").post_signed_out(CLI_TOKEN_PATH, &CliCodeUse { code, verifier })?;
+    Ok(Signed { login, token, expires_at: Some(expires_at), days: Some(days) })
+}
+
+/// What the browser brings back to `listener`, once it carries `state`. Each connection is heard on a thread of its own:
+/// a browser may open one it never uses, and anyone on this machine may, and neither holds up the one that answers.
+fn listen(listener: TcpListener, state: String) -> mpsc::Receiver<Answer> {
+    let (sender, receiver) = mpsc::channel();
+    let (state, heard) = (Arc::<str>::from(state), Arc::new(AtomicBool::new(false)));
+    let at = listener.local_addr().ok();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            if heard.load(Ordering::SeqCst) {
+                return;
+            }
+            let (sender, state, heard) = (sender.clone(), Arc::clone(&state), Arc::clone(&heard));
+            std::thread::spawn(move || {
+                let Some(answer) = answer(stream, &state) else { return };
+                let _ = sender.send(answer);
+                heard.store(true, Ordering::SeqCst);
+                // One more connection, for the loop to see it is done and let its port go.
+                let _ = at.map(TcpStream::connect);
+            });
+        }
+    });
+    receiver
+}
+
 /// Reads one request; answers the browser, and returns what it carried if it is the callback for `state`.
 fn answer(stream: TcpStream, state: &str) -> Option<Answer> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
+    stream.set_read_timeout(Some(PATIENCE)).ok()?;
+    let mut reader = BufReader::new(stream.try_clone().ok()?.take(LARGEST_REQUEST));
     let mut request_line = String::new();
     reader.read_line(&mut request_line).ok()?;
     let mut line = String::new();
@@ -110,10 +158,13 @@ fn answer(stream: TcpStream, state: &str) -> Option<Answer> {
         None => ("404 Not Found", "Nothing here.".to_owned(), None),
         Some(fields) => {
             let login = field(&fields, "login").unwrap_or_default().to_owned();
-            match field(&fields, "token") {
-                Some(token) => (
+            let signed_in =
+                format!("Signed in as {login}. You can close this tab and go back to the terminal.");
+            match (field(&fields, "code"), field(&fields, "token")) {
+                (Some(code), _) => ("200 OK", signed_in, Some(Answer::Code { login, code: code.to_owned() })),
+                (None, Some(token)) => (
                     "200 OK",
-                    format!("Signed in as {login}. You can close this tab and go back to the terminal."),
+                    signed_in,
                     Some(Answer::Token {
                         login,
                         token: token.to_owned(),
@@ -121,7 +172,7 @@ fn answer(stream: TcpStream, state: &str) -> Option<Answer> {
                         days: field(&fields, "days").and_then(|days| days.parse().ok()),
                     }),
                 ),
-                None => {
+                (None, None) => {
                     let why = field(&fields, "why").map(str::to_owned);
                     let page = why.clone().unwrap_or_else(|| format!(
                         "Signed in to GitHub as {login}, who is not a member of this team: a member can add them with weft members add {login}."
@@ -192,6 +243,10 @@ fn open(url: &str) {
 }
 
 #[cfg(test)]
+#[path = "login_code_tests.rs"]
+mod code_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -220,6 +275,22 @@ mod tests {
         let (expires_at, days) = (Some(7_776_001_000), Some(90));
         let (login, token) = ("octocat".to_owned(), "wbt_abc+def".to_owned());
         assert_eq!(answer, Some(Answer::Token { login, token, expires_at, days }));
+    }
+
+    /// A browser may open a connection it sends nothing on, and so may anyone else on this machine.
+    #[test]
+    fn hears_the_browser_past_a_connection_that_says_nothing() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let answers = listen(listener, "the-state".to_owned());
+        let mut idle = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(idle, "GET /callback").unwrap();
+        let browser =
+            std::thread::spawn(move || send(port, "/callback?state=the-state&login=octocat&token=wbt_1"));
+        let answer = answers.recv_timeout(Duration::from_secs(5)).expect("the browser was heard");
+        assert!(matches!(answer, Answer::Token { login, .. } if login == "octocat"));
+        assert!(browser.join().unwrap().contains("Signed in as octocat"));
+        drop(idle);
     }
 
     #[test]

@@ -18,7 +18,7 @@ use std::path::Path;
 use crate::migrations;
 
 #[path = "team_sql_parse.rs"]
-mod parse;
+pub(crate) mod parse;
 #[path = "team_sql_rust.rs"]
 pub(crate) mod rust;
 
@@ -53,21 +53,30 @@ const BY_KEY: &[(&str, &str, &str)] = &[
 /// The statements, each by how it starts, that are every team's rows' on purpose, or that this gate reads as such.
 const SWEEPS: &[(&str, &str)] = &[
     (
+        "DELETE FROM agent_rollout_servers WHERE NOT (server = ANY($1::text[]))",
+        "the one rollout is every team's, and its servers are saved whole",
+    ),
+    (
+        "INSERT INTO agent_rollout_servers (server, team, previous, taken_at, health, detail) SELECT",
+        "the same: every team's servers in the rollout, as the control plane read them",
+    ),
+    (
         "UPDATE alerts SET tries = tries + 1, due = $2 WHERE id IN (SELECT id FROM alerts WHERE due <= $1",
         "the delivery loop leases what is due",
     ),
     (
         "UPDATE webhook_deliveries SET tries = tries + 1, status = 'delivering', due = $2, lease_until = $2 \
-         WHERE id IN (SELECT id FROM webhook_deliveries WHERE due <= $1",
+         WHERE id IN (SELECT id FROM webhook_deliveries WHERE id IN (SELECT id FROM (",
         "the webhook delivery loop leases what is due, across teams; end/prune hold to team",
     ),
     (
         "DELETE FROM background_jobs WHERE (state = 'done' AND settled_at <= $1 - $2) OR (state = 'dead'",
         "jobs long settled are forgotten",
     ),
+    ("DELETE FROM alert_confirmations WHERE at <= $1", "confirmation mails older than a day are forgotten"),
     (
-        "UPDATE servers AS s SET offline_since = NULL FROM (SELECT id, offline_since FROM servers WHERE id = $1",
-        "one server's, by the id of the row locked in its `FROM`",
+        "DELETE FROM api_tokens USING deleted_projects gone WHERE gone.id = ANY($1) AND api_tokens.team = gone.team AND ",
+        "tokens held to projects just deleted, each project's by the team it was in",
     ),
     (
         "UPDATE moves SET phase = 'cancelled', changed_at = $4, why = $5 \

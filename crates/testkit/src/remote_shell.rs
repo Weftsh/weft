@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use weft_domain::SshTarget;
-use weft_ports::{Credential, KeyEdit, Remote, RemoteError, RemoteShell};
+use weft_ports::{Credential, KeyEdit, MOST_SAID, Remote, RemoteError, RemoteShell};
 
 /// The server a contract case talks to.
 #[derive(Debug, Clone)]
@@ -30,12 +30,16 @@ pub struct TestServer {
 /// A command that says `started` and then runs for longer than any case waits, as `sh` runs it.
 pub const OUTLASTS: &str = "echo started; exec sleep 30";
 
+/// A command that says `y` for ever, as `sh` runs it: a server its owner wrote may say anything.
+pub const FLOODS: &str = "yes";
+
 /// How the server under test answers: what every adapter's stand-in server runs. For [`OUTLASTS`], what it says
-/// before it outlasts the wait.
+/// before it outlasts the wait; for [`FLOODS`], well past the most that is listened to.
 pub fn answer(command: &str, stdin: &[u8]) -> (u32, Vec<u8>, Vec<u8>) {
     match command {
         "echo hello" => (0, b"hello\n".to_vec(), Vec::new()),
         OUTLASTS => (0, b"started\n".to_vec(), Vec::new()),
+        FLOODS => (0, b"y\n".repeat(2 * MOST_SAID), Vec::new()),
         "cat" => (0, stdin.to_vec(), Vec::new()),
         "fail" => (3, Vec::new(), b"oops\n".to_vec()),
         other => (127, Vec::new(), format!("{other}: not found\n").into_bytes()),
@@ -88,6 +92,14 @@ pub async fn stops_waiting_at_its_limit_and_keeps_what_the_command_had_said(
     let ran = shell.run(&remote(server), OUTLASTS, b"", Duration::from_secs(2)).await;
     assert_eq!(ran, Err(RemoteError::TimedOut { seconds: 2, said: b"started\n".to_vec() }));
     assert!(started.elapsed() < Duration::from_secs(15), "waited {:?} for a limit of 2 s", started.elapsed());
+}
+
+pub async fn stops_listening_to_a_command_that_says_too_much(shell: &impl RemoteShell, server: &TestServer) {
+    let started = std::time::Instant::now();
+    let ran = shell.run(&remote(server), FLOODS, b"", LIMIT).await;
+    let ran = ran.map(|ran| ran.stdout.len());
+    assert_eq!(ran, Err(RemoteError::SaidTooMuch));
+    assert!(started.elapsed() < LIMIT, "listened for {:?}", started.elapsed());
 }
 
 pub async fn holds_to_the_host_key_it_saw_first(shell: &impl RemoteShell, server: &TestServer) {
@@ -157,6 +169,7 @@ macro_rules! remote_shell_contract {
                 feeds_standard_input_whole,
                 returns_a_failing_status_and_what_it_said,
                 stops_waiting_at_its_limit_and_keeps_what_the_command_had_said,
+                stops_listening_to_a_command_that_says_too_much,
                 holds_to_the_host_key_it_saw_first,
                 refuses_a_key_the_server_does_not_accept,
                 signs_in_with_a_password_and_refuses_a_wrong_one,

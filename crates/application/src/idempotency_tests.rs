@@ -80,6 +80,17 @@ fn keeps_a_refusal_but_gives_the_key_back_after_its_own_failure() {
     assert!(matches!(world.begin("alice", "k", "fp"), Begun::Replay { status: 403, .. }));
 }
 
+/// `try again in a moment` said again for a day would be no answer to someone who does.
+#[test]
+fn a_refusal_for_now_returns_the_key_unless_the_write_began() {
+    let world = World::new();
+    world.begin("alice", "k", "fp");
+    world.finish("alice", "k", 429, "try again in a moment");
+    assert_eq!(world.begin("alice", "k", "fp"), Begun::Run);
+    block_on(world.keys().finish(&of("alice"), "k", 429, "one server too many", true)).unwrap();
+    assert!(matches!(world.begin("alice", "k", "fp"), Begun::Replay { status: 429, .. }));
+}
+
 #[test]
 fn a_failure_after_the_write_began_never_gives_the_key_back() {
     let world = World::new();

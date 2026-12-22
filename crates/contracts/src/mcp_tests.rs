@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
 use super::*;
-use crate::ErrorCode;
+use crate::{ErrorCode, Method};
 
 /// Records what each call asked for and answers with it, as the API would answer with the resource.
 fn echo<'a>(

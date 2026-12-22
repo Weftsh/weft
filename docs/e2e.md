@@ -744,7 +744,7 @@ December 2026.
 
 `tools/e2e/up.sh` starts `tools/e2e/vercel.mjs` on :4703, which answers the three calls an import makes to
 Vercel's API (the project, its variables decrypted, its domains) and points the control plane at it with
-`WEFT_VERCEL_API_URL`. Every token but one starting `bad` sees two projects: `storefront`, linked to `acme/shop`,
+`WEFT_VERCEL_API_URL`. Every token but one starting `bad-` sees two projects: `storefront`, linked to `acme/shop`,
 and `loose`, linked to nothing.
 
 ```sh
@@ -3074,7 +3074,8 @@ $W projects create site2 --repo acme/site
 $W projects update site2 --build-command "echo built by the project command" --output-directory nowhere
 $W deploy site2 && ready site2 && r site2.weft.localhost /about && $W deployments logs site2 <id>
 cd <a clone of acme/plain> && $W dev plain               # refused
-$W projects update plain --dev-command 'python3 -m http.server $PORT' && $W dev plain   # then curl it
+$W projects update plain --dev-command 'python3 -m http.server $PORT' && $W dev plain   # refused until --accept-command
+$W dev plain --accept-command   # then curl it (decision 0033, changed 21 December 2026)
 ```
 
 `projects update plain` showed `install (the repository's or its framework's)`, `build mkdir -p out && ...`, `output
@@ -5074,7 +5075,7 @@ anything is kept (decision 0171). On `up.sh`'s stack, whose control plane reache
 providers:
 
 ```sh
-GOOD=$(openssl rand -hex 16)   # the stand-in takes any token but one starting `bad`
+GOOD=$(openssl rand -hex 16)   # the stand-in takes any token but one starting `bad-`
 HCLOUD_TOKEN=$GOOD weft clouds connect hetzner --region fra1 --max-servers 2         # 3: the regions it has
 DIGITALOCEAN_TOKEN=$GOOD weft clouds connect digitalocean --region fsn1 --max-servers 2
 VULTR_API_KEY=bad-token weft clouds connect vultr --region ewr --max-servers 2      # 3: the key to make

@@ -5,7 +5,7 @@
 //! image (decision 0083). It opens the page through the router beside the agent, its name pointed there, with a grant
 //! that takes it past the preview's sign-in; the picture is kept where the router serves it.
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -14,6 +14,7 @@ use weft_contracts::{
     SMOKE_GRANT_PARAM, SMOKE_GRANT_PURPOSE, SMOKE_GRANT_SECONDS, screenshot_file, smoke_grant,
 };
 use weft_domain::{ImageConfig, RevisionId, ScreenshotToken, Timestamp};
+use weft_folders::Folder;
 use weft_ports::{CommandRunner, CommandSpec, ImageBuilder, MessageAuth};
 
 use crate::pinned::Pinned;
@@ -47,13 +48,14 @@ pub(crate) struct Camera<'a> {
 
 impl Camera<'_> {
     /// Takes `host`'s front page, a deployment of `revision`, past its sign-in with a grant made with the server's own
-    /// `key` at `now`; keeps the picture where the router serves it, and says its name, or why there is none.
+    /// `key`; keeps the picture where the router serves it, and says its name, or why there is none. `now` is asked once
+    /// Chrome's image is there: a server's first takes minutes to fetch, and a grant is good for two.
     pub(crate) fn take(
         &self,
         host: &str,
         revision: &RevisionId,
         key: &str,
-        now: Timestamp,
+        now: impl FnOnce() -> Timestamp,
     ) -> Result<ScreenshotToken, String> {
         let name = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-';
         if host.is_empty() || !host.chars().all(name) {
@@ -68,7 +70,7 @@ impl Camera<'_> {
         } else {
             return Err(format!("no screenshot: {} names no Chrome to run", self.image));
         };
-        let until = now.as_millis() / 1_000 + SMOKE_GRANT_SECONDS;
+        let until = now().as_millis() / 1_000 + SMOKE_GRANT_SECONDS;
         let grant = smoke_grant(host, until, |message| {
             HmacSha256::derived_from(key, SMOKE_GRANT_PURPOSE).sign(message)
         });
@@ -123,8 +125,8 @@ impl Camera<'_> {
             reach: &[port],
         };
         let ran = self.runner.run(&spec);
-        let kept = picture(&copy.join(SHOT)).and_then(|png| self.keep(revision, &png));
-        let _ = std::fs::remove_dir_all(&run);
+        let kept = picture(&copy).and_then(|png| self.keep(revision, &png));
+        let _ = weft_folders::remove(&run);
         match (kept, ran) {
             (Ok(token), _) => Ok(token),
             (Err(_), Ok(outcome)) if outcome.timed_out => {
@@ -171,15 +173,14 @@ impl Camera<'_> {
     }
 }
 
-/// The picture Chrome left at `path`: a PNG of `LARGEST` bytes at most, in a file of its own. A link is refused, not
-/// followed: whatever ran in the container could have left one to a file of the server's, which would be served.
-fn picture(path: &Path) -> Result<Vec<u8>, String> {
-    let meta =
-        std::fs::symlink_metadata(path).map_err(|_| "no screenshot: Chrome drew nothing".to_owned())?;
-    if !meta.file_type().is_file() || meta.len() > LARGEST {
-        return Err("no screenshot: what Chrome left is not a picture".to_owned());
-    }
-    let bytes = std::fs::read(path).map_err(|e| format!("no screenshot: {e}"))?;
+/// The picture Chrome left in its `root`: a PNG of `LARGEST` bytes at most, in a file of its own. A link is refused,
+/// not followed: whatever ran in the container could have left one to a file of the server's, which would be served.
+fn picture(root: &Path) -> Result<Vec<u8>, String> {
+    let bytes =
+        Folder::open(root).and_then(|root| root.read(SHOT, LARGEST)).map_err(|error| match error.kind() {
+            ErrorKind::NotFound => "no screenshot: Chrome drew nothing".to_owned(),
+            _ => "no screenshot: what Chrome left is not a picture".to_owned(),
+        })?;
     if bytes.starts_with(PNG) {
         Ok(bytes)
     } else {

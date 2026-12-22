@@ -7,7 +7,7 @@ Feature: Referrals tab on the team page
     Given I am signed in on a control plane that bills
     When I open the team's Referrals tab
     Then I see my referral link starting with "https://weft.sh/r/"
-    And I see "Signed up", "Paid" and "Free months earned"
+    And I see "Signed up", "Paid" and "Credit earned"
     And the referrals heading reads at 1280px and at 375px
     And axe finds nothing wrong at desktop and phone widths
 

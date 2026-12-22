@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 use weft_domain::{OneLine, SaidReason, SaidVersion};
 
+use crate::bounded::Name;
+
 /// Agent route that keeps a server's hygiene report.
 pub const HYGIENE_ROUTE: (crate::operations::Method, &str) =
     (crate::operations::Method::Post, "/v1/agent/hygiene");
@@ -22,7 +24,7 @@ pub struct CveSummaryView {
 /// Body of `POST /v1/agent/hygiene`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HygieneReport {
-    pub server: String,
+    pub server: Name,
     pub hygiene: HygienePayload,
 }
 
@@ -36,6 +38,7 @@ pub struct HygienePayload {
     pub updates_pending: Option<u32>,
     pub reboot_required: bool,
     /// `active`, `inactive`, or `unknown`.
+    #[serde(deserialize_with = "weft_domain::cut_to::<64, _, _>")]
     pub unattended_upgrades: String,
     /// `true` when SSH password authentication is enabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -8,8 +8,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use weft_adapter_crypto::HmacSha256;
-use weft_application::{Billing, PlanError, PlanMoved};
-use weft_domain::{Activity, NeedsPlan, PriceTiers, Project, TeamId};
+use weft_application::{Billing, Passed, PlanError, PlanMoved, Rereads};
+use weft_domain::{Activity, NeedsPlan, PriceTiers, Project, ServerCap, TeamId};
 use weft_ports::{
     ActivityStore, BillingError, BillingProvider, CheckoutSession, Clock, MessageAuth, NewCheckout,
     Subscription,
@@ -18,12 +18,24 @@ use weft_ports::{
 use crate::autoscaler::EVERY;
 use crate::state::{AppState, Stores};
 
+/// The events the webhook acts on, so what the operator's endpoint at Stripe must send. One that is not sent is never
+/// missed by anything else: `cargo xtask check` holds docs/self-hosting.md and tools/stripe-test.sh to this list.
+pub const STRIPE_EVENTS: [&str; 5] = [
+    "checkout.session.completed",
+    "customer.subscription.created",
+    "customer.subscription.updated",
+    "customer.subscription.deleted",
+    "invoice.paid",
+];
+
 type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, BillingError>> + Send + 'a>>;
 
 trait RunBilling: Send + Sync {
     fn price_owned(&self, id: String) -> Pending<'_, PriceTiers>;
+    fn takes_code_owned(&self, code: String) -> Pending<'_, ()>;
     fn start_checkout_owned(&self, checkout: NewCheckout) -> Pending<'_, CheckoutSession>;
     fn checkout_owned(&self, id: String) -> Pending<'_, CheckoutSession>;
+    fn expire_checkout_owned(&self, id: String) -> Pending<'_, CheckoutSession>;
     fn subscription_owned(&self, id: String) -> Pending<'_, Subscription>;
     fn set_quantity_owned(
         &self,
@@ -33,7 +45,7 @@ trait RunBilling: Send + Sync {
     ) -> Pending<'_, Subscription>;
     fn cancel_owned(&self, subscription: String) -> Pending<'_, Subscription>;
     fn portal_owned(&self, customer: String, return_url: String) -> Pending<'_, String>;
-    fn ensure_customer_owned(&self, team: TeamId, customer: Option<String>) -> Pending<'_, String>;
+    fn make_customer_owned(&self, team: TeamId, gone: Option<String>) -> Pending<'_, String>;
     fn credit_balance_owned(
         &self,
         customer: String,
@@ -48,12 +60,20 @@ impl<T: BillingProvider> RunBilling for T {
         Box::pin(async move { self.price(&id).await })
     }
 
+    fn takes_code_owned(&self, code: String) -> Pending<'_, ()> {
+        Box::pin(async move { self.takes_code(&code).await })
+    }
+
     fn start_checkout_owned(&self, checkout: NewCheckout) -> Pending<'_, CheckoutSession> {
         Box::pin(async move { self.start_checkout(&checkout).await })
     }
 
     fn checkout_owned(&self, id: String) -> Pending<'_, CheckoutSession> {
         Box::pin(async move { self.checkout(&id).await })
+    }
+
+    fn expire_checkout_owned(&self, id: String) -> Pending<'_, CheckoutSession> {
+        Box::pin(async move { self.expire_checkout(&id).await })
     }
 
     fn subscription_owned(&self, id: String) -> Pending<'_, Subscription> {
@@ -77,8 +97,8 @@ impl<T: BillingProvider> RunBilling for T {
         Box::pin(async move { self.portal(&customer, &return_url).await })
     }
 
-    fn ensure_customer_owned(&self, team: TeamId, customer: Option<String>) -> Pending<'_, String> {
-        Box::pin(async move { self.ensure_customer(&team, customer.as_deref()).await })
+    fn make_customer_owned(&self, team: TeamId, gone: Option<String>) -> Pending<'_, String> {
+        Box::pin(async move { self.make_customer(&team, gone.as_deref()).await })
     }
 
     fn credit_balance_owned(
@@ -107,6 +127,10 @@ impl BillingProvider for Stripe {
         self.0.price_owned(id.to_owned())
     }
 
+    fn takes_code(&self, code: &str) -> impl Future<Output = Result<(), BillingError>> + Send {
+        self.0.takes_code_owned(code.to_owned())
+    }
+
     fn start_checkout(
         &self,
         checkout: &NewCheckout,
@@ -116,6 +140,13 @@ impl BillingProvider for Stripe {
 
     fn checkout(&self, id: &str) -> impl Future<Output = Result<CheckoutSession, BillingError>> + Send {
         self.0.checkout_owned(id.to_owned())
+    }
+
+    fn expire_checkout(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<CheckoutSession, BillingError>> + Send {
+        self.0.expire_checkout_owned(id.to_owned())
     }
 
     fn subscription(&self, id: &str) -> impl Future<Output = Result<Subscription, BillingError>> + Send {
@@ -143,12 +174,12 @@ impl BillingProvider for Stripe {
         self.0.portal_owned(customer.to_owned(), return_url.to_owned())
     }
 
-    fn ensure_customer(
+    fn make_customer(
         &self,
         team: &TeamId,
-        customer: Option<&str>,
+        gone: Option<&str>,
     ) -> impl Future<Output = Result<String, BillingError>> + Send {
-        self.0.ensure_customer_owned(team.clone(), customer.map(str::to_owned))
+        self.0.make_customer_owned(team.clone(), gone.map(str::to_owned))
     }
 
     fn credit_balance(
@@ -246,11 +277,12 @@ impl<S: Stores> AppState<S> {
         }
     }
 
-    /// Whether `team` may add one more server: always, on a control plane that does not bill.
-    pub(crate) async fn may_add_server(&self, team: &TeamId) -> Result<(), PlanError> {
+    /// Whether `team` may add one more server, and what the store that keeps it holds the team to: always and to
+    /// nothing, on a control plane that does not bill.
+    pub(crate) async fn may_add_server(&self, team: &TeamId) -> Result<Option<ServerCap>, PlanError> {
         match self.plan() {
             Some(plan) => plan.may_add_server(team).await,
-            None => Ok(()),
+            None => Ok(None),
         }
     }
 
@@ -289,22 +321,33 @@ impl<S: Stores> AppState<S> {
     }
 }
 
-/// Brings every team's quantity to its connected servers every `EVERY` until the process stops, saying in its log
-/// what it set and what it could not.
+/// Brings every team's quantity to its connected servers every `EVERY` until the process stops, and reads again the
+/// plans past their period, saying in its log what it set, what a plan had moved to and what it could not do.
 pub async fn run<S: Stores>(state: AppState<S>) {
+    let mut reads = Rereads::default();
     loop {
         tokio::time::sleep(EVERY).await;
         let Some(plan) = state.plan() else { return };
-        match plan.pass().await {
-            Ok(set) => {
-                for (team, outcome) in set {
-                    match outcome {
-                        Ok(quantity) => eprintln!("billing: {team}: quantity set to {quantity}"),
-                        Err(error) => eprintln!("billing: {team}: {error}"),
-                    }
-                }
+        let passed = match plan.pass(&mut reads).await {
+            Ok(passed) => passed,
+            Err(error) => {
+                eprintln!("billing: {error}");
+                continue;
             }
-            Err(error) => eprintln!("billing: {error}"),
+        };
+        for (team, outcome) in passed {
+            match outcome {
+                Ok(Passed { quantity, moved }) => {
+                    if let Some(quantity) = quantity {
+                        eprintln!("billing: {team}: quantity set to {quantity}");
+                    }
+                    if let Some(moved) = moved {
+                        eprintln!("billing: {team}: read again, its plan had {}", moved.as_str());
+                    }
+                    state.capture_plan(&team, moved);
+                }
+                Err(error) => eprintln!("billing: {team}: {error}"),
+            }
         }
     }
 }

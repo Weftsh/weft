@@ -76,6 +76,13 @@ pub async fn keeps_teams_apart(store: &impl HygieneStore) {
     assert!(store.read(&team("team_b"), NOW).await.unwrap().is_empty());
 }
 
+pub async fn takes_text_whatever_a_program_put_in_it(store: &impl HygieneStore) {
+    let mut word = said("srv_a", NOW, None);
+    word.runtime_version = Some(crate::HOSTILE.into());
+    store.record(&team("team_a"), word).await.unwrap();
+    assert_eq!(store.read(&team("team_a"), NOW).await.unwrap().len(), 1);
+}
+
 /// The operator's agent token may name any server (decision 0041): a report said for a team that is not the server's
 /// leaves the row the team's whose server it is.
 pub async fn another_teams_server_report_does_not_take_over_the_row(store: &impl HygieneStore) {
@@ -91,6 +98,35 @@ pub async fn another_teams_server_report_does_not_take_over_the_row(store: &impl
     assert_eq!(store.read(&a, NOW).await.unwrap(), [next], "its own team's next report is kept as before");
 }
 
+/// A report that finds something is the first of its turn until one finds all well: one that could not read a check
+/// ends no turn.
+pub async fn says_since_when_a_server_has_needed_attention(store: &impl HygieneStore) {
+    let later = |by: u64| Timestamp::from_millis(NOW.as_millis() + by);
+    let reports = [
+        (Some(0), None),
+        (Some(2), Some(later(1))),
+        (Some(3), Some(later(1))),
+        (None, Some(later(1))),
+        (Some(3), Some(later(1))),
+        (Some(0), None),
+        (None, None),
+        (Some(1), Some(later(7))),
+    ];
+    for (turn, (security, since)) in (0..).zip(reports) {
+        let word = said("srv_a", later(turn), security);
+        assert_eq!(store.record(&team("team_a"), word).await.unwrap(), since, "report {turn}");
+    }
+}
+
+pub async fn says_nothing_of_a_report_it_did_not_keep(store: &impl HygieneStore) {
+    let later = Timestamp::from_millis(NOW.as_millis() + 1);
+    assert_eq!(store.record(&team("team_a"), said("srv_a", later, Some(0))).await.unwrap(), None);
+    let older = said("srv_a", NOW, Some(9));
+    assert_eq!(store.record(&team("team_a"), older).await.unwrap(), None, "said before");
+    let theirs = said("srv_a", later, Some(9));
+    assert_eq!(store.record(&team("team_b"), theirs).await.unwrap(), None, "of another team's server");
+}
+
 #[macro_export]
 macro_rules! hygiene_store_contract {
     (async $make:expr, $run:path) => {
@@ -101,8 +137,9 @@ macro_rules! hygiene_store_contract {
                 keeps_a_servers_report_and_reads_it_back,
                 keeps_a_servers_last_report_in_place_of_what_it_said_before,
                 never_puts_an_older_report_back, reads_only_the_reports_said_since,
-                keeps_each_server_apart, keeps_teams_apart,
-                another_teams_server_report_does_not_take_over_the_row);
+                keeps_each_server_apart, keeps_teams_apart, takes_text_whatever_a_program_put_in_it,
+                another_teams_server_report_does_not_take_over_the_row,
+                says_since_when_a_server_has_needed_attention, says_nothing_of_a_report_it_did_not_keep);
         }
     };
     ($make:expr) => {
@@ -113,8 +150,9 @@ macro_rules! hygiene_store_contract {
                 keeps_a_servers_report_and_reads_it_back,
                 keeps_a_servers_last_report_in_place_of_what_it_said_before,
                 never_puts_an_older_report_back, reads_only_the_reports_said_since,
-                keeps_each_server_apart, keeps_teams_apart,
-                another_teams_server_report_does_not_take_over_the_row);
+                keeps_each_server_apart, keeps_teams_apart, takes_text_whatever_a_program_put_in_it,
+                another_teams_server_report_does_not_take_over_the_row,
+                says_since_when_a_server_has_needed_attention, says_nothing_of_a_report_it_did_not_keep);
         }
     };
 }

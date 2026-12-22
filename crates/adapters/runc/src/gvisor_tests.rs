@@ -181,7 +181,7 @@ fn holds_the_app_to_its_limits_and_raises_them_in_place() {
     assert_eq!(memory_limit(&fixture, "prj_1.rev_1.web"), Some(256 * 1024 * 1024));
     runtime.limit("prj_1.rev_1.web", AppLimits::for_environment(EnvTarget::Production)).unwrap();
     assert_eq!(memory_limit(&fixture, "prj_1.rev_1.web"), Some(512 * 1024 * 1024));
-    assert_eq!(runtime.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
     let waited = Instant::now();
     while runtime.read_output("prj_1.rev_1.web", 0).0 != "started\n" {
         let said = runtime.read_output("prj_1.rev_1.web", 0).0;
@@ -250,7 +250,7 @@ fn says_that_an_app_from_a_dockerfile_does_not_run_under_gvisor_yet() {
     let spec = weft_ports::ProcessSpec { image: Some(image), ..spec("prj_1.rev_1.web", "", &build) };
     let refused = fixture.runtime().start(&spec).unwrap_err().to_string();
     assert!(refused.contains(crate::image::UNDER_GVISOR), "{refused}");
-    assert_eq!(fixture.runtime().processes(), []);
+    assert_eq!(fixture.runtime().processes().unwrap(), []);
 }
 
 /// What runsc, each container's cgroup and the kernel said, and what each app's output holds by now: for a test

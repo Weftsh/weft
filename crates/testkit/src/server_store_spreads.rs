@@ -1,4 +1,5 @@
-//! The `ServerStore` contract's case on whether a server's agent takes spreads (decision 0178).
+//! The `ServerStore` contract's cases on what a server's agent says of it on each call: whether it takes spreads
+//! (decision 0178), and the release its router runs (decision 0115).
 
 use weft_domain::{AgentReport, Timestamp};
 use weft_ports::ServerStore;
@@ -25,4 +26,18 @@ pub async fn keeps_whether_its_agent_takes_spreads_as_it_said_last(store: &impl 
         "another team's agent changes nothing"
     );
     assert!(!says(store, 3_000, false).await, "an agent that stops saying so takes none again");
+}
+
+/// A server's router runs what its agent said on its last call, beside what the agent runs itself: one that says
+/// nothing of it, as an agent of an older release, leaves nothing of what was said before.
+pub async fn keeps_what_its_router_runs_as_its_agent_said_last(store: &impl ServerStore) {
+    let mut at = 0;
+    for (agent, router) in [("0.1.9", Some("0.1.8")), ("0.1.9", Some("0.1.9")), ("0.1.8", None)] {
+        at += 1_000;
+        let report =
+            AgentReport { router_version: router.map(str::to_owned), ..AgentReport::new(agent, None) };
+        store.seen(&server("srv_1"), &ours(), &report, Timestamp::from_millis(at)).await.unwrap();
+        let kept = store.list(&ours()).await.unwrap().remove(0);
+        assert_eq!((kept.agent_version.as_str(), kept.router_version.as_deref()), (agent, router));
+    }
 }

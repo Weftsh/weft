@@ -44,7 +44,7 @@ export WEFT_GITHUB_URL=http://127.0.0.1:4701 WEFT_GITHUB_API_URL=http://127.0.0.
 nohup node $ROOT/tools/e2e/cloud.mjs 4702 > cloud.log 2>&1 &
 export WEFT_HETZNER_API_URL=http://127.0.0.1:4702 WEFT_DIGITALOCEAN_API_URL=http://127.0.0.1:4702 \
   WEFT_VULTR_API_URL=http://127.0.0.1:4702
-# Imports from Vercel read its stand-in (tools/e2e/vercel.mjs), which any token but one starting `bad` may read.
+# Imports from Vercel read its stand-in (tools/e2e/vercel.mjs), which any token but one starting `bad-` may read.
 nohup node $ROOT/tools/e2e/vercel.mjs 4703 > vercel.log 2>&1 &
 export WEFT_VERCEL_API_URL=http://127.0.0.1:4703
 # App names in DNS (decision 0050): the control plane answers for them on :5353, or, with WEFT_E2E_DNS=cloudflare,
@@ -76,7 +76,7 @@ fi
 if [ "${WEFT_E2E_WEB_RISK:-0}" = 1 ]; then
   nohup node $ROOT/tools/e2e/webrisk.mjs 4707 > webrisk.log 2>&1 &
   for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4707/_stand-in/asked && break; sleep 0.2; done
-  # The stand-in takes any key but one that starts `bad`: this one is no secret.
+  # The stand-in takes any key but one that starts `bad-`: this one is no secret.
   export WEFT_WEB_RISK_KEY=e2e-web-risk WEFT_WEB_RISK_API=http://127.0.0.1:4707
 fi
 # Custom domains are checked as a visitor's machine finds them (decision 0098): DNS asked of the stand-in on :5354

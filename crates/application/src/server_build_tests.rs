@@ -31,7 +31,7 @@ fn build(source: &FixtureSource, runner: &ScriptedRunner) -> BuildOutcome {
 }
 
 fn build_in(source: &FixtureSource, runner: &ScriptedRunner, root: Option<&RootDirectory>) -> BuildOutcome {
-    build_full(source, runner, &BTreeMap::new(), (root, true))
+    build_full(source, runner, &BTreeMap::new(), (root, ReleaseCommand::First))
 }
 
 fn build_with(
@@ -39,15 +39,15 @@ fn build_with(
     runner: &ScriptedRunner,
     env: &BTreeMap<String, String>,
 ) -> BuildOutcome {
-    build_full(source, runner, env, (None, true))
+    build_full(source, runner, env, (None, ReleaseCommand::First))
 }
 
-/// A build of `source`, in `root`, running its release command or not (`release`).
+/// A build of `source`, in `root`, whose release command is to run or ran already (`release`).
 fn build_full(
     source: &dyn Source,
     runner: &ScriptedRunner,
     env: &BTreeMap<String, String>,
-    (root, release): (Option<&RootDirectory>, bool),
+    (root, release): (Option<&RootDirectory>, ReleaseCommand),
 ) -> BuildOutcome {
     let dir = TempDir::new("server-build");
     let repo = RepoRef::parse(if root.is_some() { "acme/monorepo" } else { "acme/shop" }).unwrap();
@@ -109,7 +109,7 @@ impl Source for Folder {
 #[test]
 fn builds_a_folder_that_has_no_commit_and_reports_none() {
     let runner = ScriptedRunner::default();
-    let outcome = build_full(&Folder, &runner, &BTreeMap::new(), (None, true));
+    let outcome = build_full(&Folder, &runner, &BTreeMap::new(), (None, ReleaseCommand::First));
     assert_eq!((outcome.result, outcome.commit), (Ok(()), None));
     assert_eq!(runner.ran(), ["npm run build"]);
 }
@@ -290,6 +290,15 @@ fn fails_when_the_root_directory_is_not_in_the_repository() {
 }
 
 #[test]
+fn fails_naming_a_root_directory_nobody_can_read_before_anything_is_fetched() {
+    let root = RootDirectory::unreadable(".. ");
+    // Nothing answers for this source, so a fetch says so in place of the reason.
+    let source = FixtureSource::new("acme/other", &[]);
+    let why = build_in(&source, &ScriptedRunner::default(), Some(&root)).result.unwrap_err();
+    assert!(why.starts_with("the project's root directory (cannot be read: ..) "), "{why}");
+}
+
+#[test]
 fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
     let config = r#"{"buildCommand": "vite build", "crons": [{"path": "/api/tick", "schedule": "0 * * * *"}],
         "redirects": [{"source": "/a", "destination": "/b"}],
@@ -325,7 +334,7 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
         log: None,
         pushed: false,
         production: true,
-        release: true,
+        release: ReleaseCommand::First,
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,

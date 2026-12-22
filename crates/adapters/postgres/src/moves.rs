@@ -5,13 +5,13 @@
 
 use weft_domain::{
     EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerId, SpreadPhase,
-    TeamId, Timestamp,
+    TeamId, Timestamp, without_nul,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
 use crate::pool::{locked, megabytes};
 use crate::servers::unavailable;
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The phases of a move in flight, as a condition every query builds with `concat!`.
 macro_rules! in_flight {
@@ -52,6 +52,9 @@ macro_rules! move_columns {
          names_at, why"
     };
 }
+
+#[path = "moves_of_team.rs"]
+mod of_team;
 
 type MoveRow = (
     String,
@@ -289,7 +292,7 @@ impl MoveStore for PgStores {
             tx.rollback().await.map_err(unavailable)?;
             return Ok(false);
         }
-        let why = if event == MoveEvent::Cancel { why } else { moving.why.as_deref() };
+        let why = if event == MoveEvent::Cancel { why } else { moving.why.as_deref() }.map(without_nul);
         sqlx::query("UPDATE moves SET phase = $2, changed_at = $3, why = $4 WHERE id = $1")
             .bind(id.as_str())
             .bind(next.as_str())
@@ -323,7 +326,7 @@ impl MoveStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
     }
 
     async fn find_move(&self, id: &MoveId) -> Result<Option<Move>, ServerStoreError> {
@@ -346,7 +349,19 @@ impl MoveStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
+    }
+
+    async fn moving_in(&self, team: &TeamId) -> Result<Vec<Move>, ServerStoreError> {
+        of_team::moving_in(self, team).await
+    }
+
+    async fn last_off(
+        &self,
+        servers: &[ServerId],
+        projects: &[ProjectId],
+    ) -> Result<Vec<Move>, ServerStoreError> {
+        of_team::last_off(self, servers, projects).await
     }
 
     async fn fail_over(

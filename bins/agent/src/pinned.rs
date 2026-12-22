@@ -40,7 +40,7 @@ impl Pinned<'_> {
         let Some(images) = images else {
             return Err(format!("{what} is built with buildah, which this server lacks"));
         };
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = weft_folders::remove(&dir);
         let prepared = std::fs::create_dir_all(dir.join("context"))
             .and_then(|()| std::fs::create_dir_all(&rootfs))
             .and_then(|()| std::fs::write(dir.join("context/Dockerfile"), format!("FROM {}\n", self.image)));

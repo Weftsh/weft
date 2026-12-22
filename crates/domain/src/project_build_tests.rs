@@ -171,3 +171,14 @@ fn refuses_invalid_or_empty_node_versions() {
         assert_eq!(build.node_version.as_deref(), Some(ok));
     }
 }
+
+#[test]
+fn settings_nobody_can_read_name_a_dockerfile_no_repository_has_until_they_are_set_again() {
+    let mut build = ProjectBuild::unreadable();
+    assert!(!build.is_empty() && !build.dockerfile_disabled());
+    let path = build.custom_dockerfile().unwrap().to_owned();
+    build.set(BuildSetting::Dockerfile, &path).unwrap();
+    assert_eq!(build, ProjectBuild::unreadable(), "kept and read back as any path is");
+    build.set(BuildSetting::Dockerfile, "").unwrap();
+    assert!(build.is_empty());
+}

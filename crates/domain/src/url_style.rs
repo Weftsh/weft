@@ -8,11 +8,13 @@
 //!   loses one; `/.well-known` is left alone.
 //! - `trailingSlash: false`: a trailing slash is dropped (never from `/` itself).
 
+use crate::CanonicalPath;
 use crate::deploy_spec::UrlStyle;
 
-/// Where `path` redirects to under `style`, or `None` if it is already canonical.
-pub fn canonical_path(path: &str, style: &UrlStyle) -> Option<String> {
-    let inner = path.strip_prefix('/')?;
+/// Where `path` redirects to under `style`, or `None` if it is already canonical: always a path on the site, for a
+/// `CanonicalPath` starts with one slash (`//evil.example/index` is `/evil.example/index`).
+pub fn canonical_path(path: &CanonicalPath, style: &UrlStyle) -> Option<String> {
+    let inner = path.as_str().strip_prefix('/')?;
     if style.clean_urls
         && let Some(location) = clean(inner, style.trailing_slash == Some(true))
     {
@@ -52,22 +54,15 @@ fn add_slash(inner: &str) -> Option<String> {
         return None;
     }
     match inner.strip_suffix('/') {
-        Some(file) if segments(file).is_some_and(has_extension) => Some(format!("/{file}")),
-        None if segments(inner).is_some_and(|last| !last.contains('.')) => Some(format!("/{inner}/")),
+        Some(file) if last(file).is_some_and(has_extension) => Some(format!("/{file}")),
+        None if last(inner).is_some_and(|last| !last.contains('.')) => Some(format!("/{inner}/")),
         _ => None,
     }
 }
 
-/// The last segment of a path made of non-empty segments, or `None` if any segment is empty.
-fn segments(path: &str) -> Option<&str> {
-    let mut last = None;
-    for segment in path.split('/') {
-        if segment.is_empty() {
-            return None;
-        }
-        last = Some(segment);
-    }
-    last
+/// The last segment of a path, or `None` for the root.
+fn last(path: &str) -> Option<&str> {
+    path.rsplit('/').next().filter(|segment| !segment.is_empty())
 }
 
 /// Whether a segment ends in an extension, as `[^/]+\.\w+` matches it: something, a dot, then word

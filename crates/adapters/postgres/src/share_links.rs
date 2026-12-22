@@ -3,7 +3,7 @@
 use weft_domain::{ProjectId, Revocation, ShareLinkRecord, Timestamp};
 use weft_ports::{ShareLinkStore, ShareLinkStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 macro_rules! columns {
     () => {
@@ -36,7 +36,41 @@ fn read(
 }
 
 impl ShareLinkStore for PgStores {
-    async fn add(&self, project: &ProjectId, link: ShareLinkRecord) -> Result<(), ShareLinkStoreError> {
+    /// Counts and writes in one transaction, under an advisory lock on the project's links.
+    async fn add(
+        &self,
+        project: &ProjectId,
+        link: ShareLinkRecord,
+        (most, ends_after): (usize, Timestamp),
+    ) -> Result<(), ShareLinkStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('share_links:' || $1, 0))")
+            .bind(project.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let kept: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM share_links WHERE project = $1 AND expires_at > $2")
+                .bind(project.as_str())
+                .bind(millis(ends_after))
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        let kept = usize::try_from(kept).unwrap_or(usize::MAX);
+        if let Some(over) = kept.checked_sub(most) {
+            let last: Option<i64> = sqlx::query_scalar(
+                "SELECT expires_at FROM share_links WHERE project = $1 AND expires_at > $2 \
+                 ORDER BY expires_at LIMIT 1 OFFSET $3",
+            )
+            .bind(project.as_str())
+            .bind(millis(ends_after))
+            .bind(i64::try_from(over).unwrap_or(i64::MAX))
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+            tx.rollback().await.map_err(unavailable)?;
+            return Err(ShareLinkStoreError::Full { kept, ends: last.map_or(ends_after, timestamp) });
+        }
         sqlx::query(
             "INSERT INTO share_links (id, project, branch, made_by, made_at, expires_at) \
              VALUES ($1, $2, $3, $4, $5, $6)",
@@ -47,10 +81,10 @@ impl ShareLinkStore for PgStores {
         .bind(&link.made_by)
         .bind(millis(link.made_at))
         .bind(millis(link.expires_at))
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        tx.commit().await.map_err(unavailable)
     }
 
     async fn list(
@@ -68,7 +102,7 @@ impl ShareLinkStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
     }
 
     /// One conditional update: of two revocations at once, the second waits on the first's row lock, finds the link
@@ -119,12 +153,8 @@ impl ShareLinkStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter()
-            .map(|(project, id)| {
-                let project =
-                    ProjectId::parse(&project).map_err(|e| unavailable(corrupt("share_links", e)))?;
-                Ok((project, id))
-            })
-            .collect()
+        Ok(readable(rows, |(project, id)| {
+            ProjectId::parse(&project).map(|project| (project, id)).map_err(|e| corrupt("share_links", e))
+        }))
     }
 }

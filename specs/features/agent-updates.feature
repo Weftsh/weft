@@ -1,8 +1,9 @@
 Feature: Agents update themselves, in stages
   A control plane's servers run the release it names (`WEFT_RELEASE_VERSION`). Servers on another version move to
   it in stages: the canary first, then early, then all, each stage only once every server that took the release
-  runs it. One that goes back from it halts the rollout, as does `weft agents halt`, and the servers that took it
-  go back to the version they ran before. A server takes only a release signed with Weft's own key (decision 0069).
+  runs it. One that goes back from it halts the rollout for its team, those of several teams for everyone, as does
+  `weft agents halt`, and the servers that took it go back to the version they ran before. A server takes only a
+  release signed with Weft's own key (decision 0069).
 
   Background:
     Given the control plane is running and names release "1.4.0"

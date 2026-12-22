@@ -18,7 +18,7 @@ use weft_domain::{Caller, EnvTarget, Project, TeamId};
 
 use super::Team;
 use super::failure::Failure;
-use crate::analytics::DryRun;
+use crate::analytics::{DryRun, removal};
 use crate::state::{AppState, Stores};
 
 /// List, set, unset, pull, same-team copy, encrypted export (decision 0200).
@@ -210,12 +210,13 @@ pub(super) async fn redeploy<S: Stores>(
     }
 }
 
-/// The answer to a set or an unset; a dry run's is marked, so the audit trail writes it down as not done.
+/// The answer to a set or an unset; a dry run's is marked, and an unset's that found nothing, so the audit trail writes it
+/// down as not done.
 fn answer(changed: EnvChanged) -> Response {
     if changed.dry_run {
         (Extension(DryRun), Json(changed)).into_response()
     } else {
-        Json(changed).into_response()
+        removal(changed.removed != Some(false), changed)
     }
 }
 

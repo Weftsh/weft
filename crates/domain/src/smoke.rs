@@ -43,7 +43,7 @@ impl SmokeTest {
     pub fn bounded(self) -> Self {
         let note = self.note.map(|note| {
             let line = note.split_whitespace().collect::<Vec<_>>().join(" ");
-            line.chars().take(LONGEST_SMOKE_NOTE).collect::<String>()
+            crate::text::kept_chars(&line, LONGEST_SMOKE_NOTE)
         });
         Self { note: note.filter(|note| !note.is_empty()), ..self }
     }

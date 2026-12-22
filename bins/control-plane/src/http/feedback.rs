@@ -71,7 +71,7 @@ async fn caller_for<S: Stores>(
     match state.accounts().session_caller(session).await {
         Ok(SessionCaller::Member(team, caller)) => Ok((team, caller)),
         Ok(SessionCaller::SignedOut) => Err(StatusCode::UNAUTHORIZED.into_response()),
-        Ok(SessionCaller::OnNoTeam(_) | SessionCaller::TooNew(_)) => {
+        Ok(SessionCaller::OnNoTeam(_) | SessionCaller::TooNew(_) | SessionCaller::Invited(_)) => {
             Err(StatusCode::FORBIDDEN.into_response())
         }
         Err(_) => Err(StatusCode::SERVICE_UNAVAILABLE.into_response()),
@@ -118,6 +118,7 @@ pub(super) async fn submit<S: Stores>(
             Caller::Operator => "operator",
             Caller::Member(_) => "member",
             Caller::Agent { .. } => "agent",
+            Caller::Reader { .. } => "reader",
             Caller::App(_) => "app",
         };
         let properties = BTreeMap::from([
@@ -132,7 +133,7 @@ pub(super) async fn submit<S: Stores>(
         ]);
         let event =
             Captured { event: EVENT_NAME.to_owned(), distinct_id: team.to_string(), properties, at: now };
-        tokio::spawn(async move {
+        crate::loops::aside(async move {
             if let Err(error) = analytics.capture_boxed(vec![event]).await {
                 eprintln!("feedback tracking: {error}");
             }

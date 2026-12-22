@@ -34,6 +34,10 @@ several servers running one app?
   builds it again from the same commit as a server that lacks a build does (decisions 0036 and 0039), and does not run
   the release command again. Previews do not spread. A preview is one person's to look at, and a busy server's preview
   moves (decision 0093). A private project does not spread either: its callers reach it at one server (decision 0167).
+  Changed 21 December 2026: a production made private has its spreads ended with the change, and the moves loop ends
+  within half a minute any left over of a project that is private or taken down. They were left standing, routed
+  nowhere: the memory of each stayed taken on its server until every server of the production was quiet, which a busy
+  one never is, and a failover chose that server as the copy already serving, and said so, where nothing ran.
 - **A spread starts, serves, leaves and is gone** (`crates/domain/src/spreads.rs`, the `SpreadStore` port):
   - **Starting**: its own server's routing table names it the app's, so its agent takes the build and starts the app.
     The tables of the app's other servers name it running nothing: no router sends to it, but each believes the
@@ -115,6 +119,11 @@ several servers running one app?
   compare-and-set (decision 0177's `fail_over`). The app is then already running and serving there, so no visitor waits
   for a build, and the new home's agent takes over its crons and workers on its next table. Only with no serving spread
   is the app placed anew, as before.
+  Changed 21 December 2026: whoever reads both reads where productions spread before where they are placed. They are two
+  reads, and the failover changes both in one transaction: read the placements first and it could land between the two,
+  so the new home's routing table named it as neither, its agent stopped the only copy left, and Weft's names pointed at
+  the failed server until the next pass. The spreads first, it is read as both (`specs/tla/SpreadTable.tla`; the rule
+  pack's `spreads-read-after-placements`).
 - **The encrypted mesh is the channel between routers, not WireGuard.** The PRD names WireGuard. Every server already
   has a router key, and every router already reaches every other of its team's routers on its HTTPS port, encrypted
   and each end proven by its key (decision 0167). WireGuard would need a kernel module or `wireguard-go` run with

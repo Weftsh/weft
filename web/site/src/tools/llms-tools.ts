@@ -150,7 +150,7 @@ X-Weft-Tool-Source: agent-api
   "domain": "www.shop.example.com",
   "apex": false,
   "recommended": {
-    "dns": { "type": "CNAME", "name": "www", "value": "<project>.weft.sh" },
+    "dns": { "type": "CNAME", "name": "www", "value": "<project>-<scope>.weft.cx" },
     "caa": [{ "tag": "issue", "value": "letsencrypt.org" }]
   },
   "looked_up": false,

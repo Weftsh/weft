@@ -15,7 +15,7 @@ use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use weft_domain::{AccountKind, InstallationAccount, RepoRef, RepoToken, Timestamp};
-use weft_ports::{GitHubApp, GitHubError, InstalledRepo};
+use weft_ports::{GitHubApp, GitHubError, InstalledRepo, MOST_ANSWER, text_at_most};
 
 use crate::rfc3339::millis_of;
 
@@ -128,7 +128,8 @@ impl GitHubAppClient {
         };
         let mut response = sent.map_err(|e| GitHubError::Unavailable(e.to_string()))?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER)
+            .map_err(|e| GitHubError::Unavailable(e.to_string()))?;
         Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
     }
 

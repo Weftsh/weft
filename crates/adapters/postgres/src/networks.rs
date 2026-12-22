@@ -10,34 +10,28 @@ use weft_domain::network::{MAX_NETWORKS, Network, NetworkChange, NetworkName};
 use weft_domain::{ProjectId, TeamId};
 use weft_ports::{NetworkStore, NetworkStoreError};
 
-use crate::{PgStores, corrupt};
+use crate::{PgStores, corrupt, readable};
 
 fn unavailable(error: impl std::fmt::Display) -> NetworkStoreError {
     NetworkStoreError::Unavailable(error.to_string())
 }
 
-fn bad(what: &dyn std::fmt::Display) -> NetworkStoreError {
-    unavailable(corrupt("networks", what))
-}
-
 /// A team's networks from their rows and their projects' rows.
-fn assemble(
-    team: &TeamId,
-    networks: Vec<(String, bool)>,
-    members: Vec<(String, String)>,
-) -> Result<Vec<Network>, NetworkStoreError> {
+fn assemble(team: &TeamId, networks: Vec<(String, bool)>, members: Vec<(String, String)>) -> Vec<Network> {
     let mut held: BTreeMap<String, BTreeSet<ProjectId>> = BTreeMap::new();
+    let members = readable(members, |(network, project)| {
+        ProjectId::parse(&project)
+            .map(|project| (network, project))
+            .map_err(|e| corrupt("network_projects", e))
+    });
     for (network, project) in members {
-        held.entry(network).or_default().insert(ProjectId::parse(&project).map_err(|e| bad(&e))?);
+        held.entry(network).or_default().insert(project);
     }
-    networks
-        .into_iter()
-        .map(|(name, previews_reach_production)| {
-            let projects = held.remove(&name).unwrap_or_default();
-            let name = NetworkName::parse(&name).map_err(|e| bad(&e))?;
-            Ok(Network { team: team.clone(), name, projects, previews_reach_production })
-        })
-        .collect()
+    readable(networks, |(name, previews_reach_production)| {
+        let projects = held.remove(&name).unwrap_or_default();
+        let name = NetworkName::parse(&name).map_err(|e| corrupt("networks", e))?;
+        Ok::<_, String>(Network { team: team.clone(), name, projects, previews_reach_production })
+    })
 }
 
 async fn members(
@@ -102,7 +96,7 @@ impl NetworkStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        assemble(team, networks, members)
+        Ok(assemble(team, networks, members))
     }
 
     async fn find(&self, team: &TeamId, name: &NetworkName) -> Result<Option<Network>, NetworkStoreError> {
@@ -117,7 +111,7 @@ impl NetworkStore for PgStores {
         .map_err(unavailable)?;
         let members = members(&mut tx, team, name).await?;
         tx.commit().await.map_err(unavailable)?;
-        Ok(assemble(team, row.into_iter().collect(), members)?.pop())
+        Ok(assemble(team, row.into_iter().collect(), members).pop())
     }
 
     async fn create(&self, network: Network) -> Result<(), NetworkStoreError> {
@@ -176,7 +170,7 @@ impl NetworkStore for PgStores {
             return Ok(None);
         }
         let members = members(&mut tx, team, name).await?;
-        let Some(mut network) = assemble(team, row.into_iter().collect(), members)?.pop() else {
+        let Some(mut network) = assemble(team, row.into_iter().collect(), members).pop() else {
             tx.rollback().await.map_err(unavailable)?;
             return Ok(None);
         };

@@ -122,7 +122,8 @@ for secret in token agent-token secret-key; do openssl rand -hex 32 > "$R/$secre
 # Stripe's CLI forwards the account's events to the control plane, signed with the secret it prints.
 STRIPE_API_KEY=$KEY "$STRIPE" listen --print-secret > "$R/webhook-secret" 2> "$LOG/stripe-cli.log"
 [[ $(cat "$R/webhook-secret") == whsec_* ]] || fail "Stripe's CLI gave no webhook secret (log in $LOG/stripe-cli.log)"
-EVENTS=checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted
+EVENTS=checkout.session.completed,customer.subscription.created,customer.subscription.updated
+EVENTS+=,customer.subscription.deleted,invoice.paid
 STRIPE_API_KEY=$KEY "$STRIPE" listen --forward-to "http://127.0.0.1:$CP/v1/webhooks/stripe" --events "$EVENTS" \
   >> "$LOG/stripe-cli.log" 2>&1 &
 echo $! > "$R/listen.pid"

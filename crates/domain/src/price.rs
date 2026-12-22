@@ -35,6 +35,12 @@ impl MonthlyPrice {
         Self { cents: self.cents.saturating_mul(u64::from(count)), currency: self.currency.clone() }
     }
 
+    /// The two together; `None` for two currencies, which have no sum.
+    pub fn plus(&self, other: &Self) -> Option<Self> {
+        (self.currency == other.currency)
+            .then(|| Self { cents: self.cents.saturating_add(other.cents), currency: self.currency.clone() })
+    }
+
     /// As people write it: `$24.00`, `€4.51`, `£5.00`, or `4.51 CHF` for a currency without a sign of its own here.
     pub fn words(&self) -> String {
         let amount = format!("{}.{:02}", self.cents / 100, self.cents % 100);

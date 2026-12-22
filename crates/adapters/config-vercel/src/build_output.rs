@@ -7,7 +7,7 @@
 //! A route's `transforms` change the request and the response as it matches (`transforms`, decision 0149), and its
 //! `has` and `missing` say what a request must hold, or must not, for it to match (`conditions`, decision 0150).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 use weft_domain::{
@@ -128,12 +128,14 @@ fn overrides(value: &Value) -> Result<Vec<FileOverride>, ConfigError> {
     Ok(map.iter().map(|(file, entry)| read(file, entry)).collect())
 }
 
-/// What `functions/` holds: each function by path, as `<path>.func` names it, and the time limits their own
-/// `.vc-config.json` files set (`maxDuration`, in seconds).
+/// What `functions/` holds: each function by path, as `<path>.func` names it, the time limits their own
+/// `.vc-config.json` files set (`maxDuration`, in seconds), and those that stop as their visitor leaves
+/// (`supportsCancellation`).
 #[derive(Default)]
 struct Found {
     names: Vec<String>,
     limits: BTreeMap<String, u64>,
+    cancels: BTreeSet<String>,
     prerenders: BTreeMap<String, weft_domain::Prerender>,
     /// Those its `.vc-config.json` gives to Bun (decision 0159).
     bun: Vec<String>,
@@ -167,6 +169,9 @@ fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles) -> Result<Found, Conf
             config.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or(Value::Null);
         if let Some(seconds) = config.get("maxDuration").and_then(Value::as_u64).filter(|s| *s > 0) {
             found.limits.insert(function.to_owned(), seconds);
+        }
+        if config.get("supportsCancellation").and_then(Value::as_bool) == Some(true) {
+            found.cancels.insert(function.to_owned());
         }
         // ast-grep-ignore: json-as-unwrap-or — .vc-config.json runtime defaults empty (Node) when omitted or wrong
         let runtime = config.get("runtime").and_then(Value::as_str).unwrap_or_default();
@@ -228,9 +233,17 @@ impl ConfigSource for BuildOutputApi {
             spec.services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
         }
         spec.build.output_directory = Some(format!("{DIR}/static").into());
-        let (functions, time_limits, prerenders, bun) =
-            (found.names, found.limits, found.prerenders, found.bun);
-        let output = BuildOutput { routes, functions, overrides: moved, time_limits, prerenders, bun };
+        let output = BuildOutput {
+            routes,
+            functions: found.names,
+            overrides: moved,
+            time_limits: found.limits,
+            cancels: found.cancels,
+            // Vercel has no such key: a project says it of its own functions in platform.json.
+            body_limits: BTreeMap::new(),
+            prerenders: found.prerenders,
+            bun: found.bun,
+        };
         for route in output.compile().1 {
             spec.warn(FILE, "routes", &format!("left out, as the router cannot read the pattern {route}"));
         }

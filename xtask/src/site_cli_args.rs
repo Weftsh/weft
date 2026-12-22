@@ -2,11 +2,14 @@
 
 use std::collections::BTreeSet;
 
+use crate::scan::strip_comments_preserving_newlines;
+
 pub(crate) const ARGS_RS: &str = "bins/cli/src/args.rs";
 
 /// Top-level `weft` subcommands declared in `bins/cli/src/args.rs` `enum Command`.
 pub(crate) fn commands_from_args(source: &str) -> Result<BTreeSet<String>, String> {
-    let body = enum_body(source, "Command").ok_or_else(|| {
+    let source = strip_comments_preserving_newlines(source);
+    let body = enum_body(&source, "Command").ok_or_else(|| {
         format!("{ARGS_RS}: no `enum Command` (or its body) for the weft CLI subcommand gate")
     })?;
     let mut names = BTreeSet::new();
@@ -14,7 +17,7 @@ pub(crate) fn commands_from_args(source: &str) -> Result<BTreeSet<String>, Strin
     let mut pending_aliases: Vec<String> = Vec::new();
     let mut depth = 0usize;
     for raw in body.lines() {
-        let line = strip_line_comment(raw).trim();
+        let line = raw.trim();
         if !line.is_empty() && depth == 0 {
             if let Some(attrs) = line.strip_prefix("#[") {
                 // Only `#[command(...)]` on the variant itself — never `#[arg(...)]` on fields.
@@ -196,15 +199,6 @@ fn attr_string_list_values(attrs: &str, key: &str) -> Vec<String> {
 
 fn byte_at(bytes: &[u8], i: usize) -> u8 {
     bytes.get(i).copied().unwrap_or(0)
-}
-
-fn strip_line_comment(line: &str) -> &str {
-    match line.find("//") {
-        Some(at) if !line.get(..at).is_some_and(|before| before.contains('"')) => {
-            line.get(..at).unwrap_or(line)
-        }
-        _ => line,
-    }
 }
 
 /// Clap's default `RenameRule::KebabCase` for subcommand enum variants.

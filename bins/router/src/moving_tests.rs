@@ -102,11 +102,42 @@ async fn send(state: &Arc<RouterState>, request: Request) -> (StatusCode, String
     (status, String::from_utf8_lossy(&body).into_owned())
 }
 
-fn routed(state: &RouterState, dir: &TempDir) -> Vec<String> {
+fn load(state: &RouterState, dir: &TempDir) -> RouterLoad {
     state.report_load(1_000).unwrap();
-    let load: RouterLoad =
-        serde_json::from_slice(&std::fs::read(dir.path().join("load.json")).unwrap()).unwrap();
-    load.routed.into_iter().collect()
+    serde_json::from_slice(&std::fs::read(dir.path().join("load.json")).unwrap()).unwrap()
+}
+
+fn routed(state: &RouterState, dir: &TempDir) -> Vec<String> {
+    load(state, dir).routed.into_iter().collect()
+}
+
+/// A preview promoted to production is one revision on two hosts: with production still served here the router sends
+/// to it, and says of the preview's move alone that it holds what comes.
+#[tokio::test]
+async fn says_which_moves_it_holds_requests_for_though_another_route_runs_the_same_revision_here() {
+    let upstream = app("srv_1").await;
+    let dir = server(&Value::Null, Some(&upstream), &[]);
+    let here = state(&dir, Forwarder::plain(1), Duration::from_millis(300));
+    assert!(load(&here, &dir).holding.is_empty(), "nothing leaves");
+    let part = |moving: Value| {
+        let route = |host: &str, environment: &str, moving: Value| {
+            json!({"host": host, "project": "prj_1", "revision": "rev_1", "environment": environment,
+                   "moving": moving})
+        };
+        let routes = [route(HOST, "production", Value::Null), route("idea.preview.test", "preview", moving)];
+        std::fs::write(dir.path().join("routes.json"), json!({ "routes": routes }).to_string()).unwrap();
+    };
+    part(json!({"part": "leaving", "id": "mov_1"}));
+    let said = load(&here, &dir);
+    assert_eq!(said.holding.into_iter().collect::<Vec<_>>(), ["mov_1"]);
+    assert_eq!(
+        said.routed.into_iter().collect::<Vec<_>>(),
+        ["prj_1/rev_1"],
+        "production's visitors go to it"
+    );
+    assert_eq!(send(&here, visit("/")).await.0, StatusCode::OK, "production is answered here meanwhile");
+    part(json!({"part": "forwarding", "id": "mov_1", "to": "127.0.0.1"}));
+    assert!(load(&here, &dir).holding.is_empty(), "sent on: held no more");
 }
 
 /// The server an app leaves forwards its requests from the switch, a claim before this server's own table says the

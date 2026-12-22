@@ -4,8 +4,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use weft_domain::{
-    TeamId, Timestamp, WebhookDelivery, WebhookDeliveryEnd, WebhookEndpoint, WebhookEndpointId,
-    WebhookEventType,
+    TeamId, Timestamp, WebhookChange, WebhookDelivery, WebhookDeliveryEnd, WebhookEndpoint,
+    WebhookEndpointId, WebhookEventType,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -14,20 +14,49 @@ pub enum WebhookStoreError {
     Unavailable(String),
 }
 
+/// One event as every endpoint that hears of it is sent it: `msg_id` is its `webhook-id`, `payload` its body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WebhookMessage<'a> {
+    pub event: WebhookEventType,
+    pub msg_id: &'a str,
+    pub payload: &'a str,
+    pub due: Timestamp,
+}
+
+/// What became of a message asked to be queued.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebhookQueued {
+    /// Queued, as this delivery.
+    Queued(i64),
+    /// The endpoint has this message already, sent or waiting.
+    Already,
+    /// As many as may wait for the endpoint already do: this one is not kept.
+    Full,
+    /// The endpoint was removed.
+    Gone,
+}
+
 /// Subscriptions a team names, and the outbox of deliveries to them.
 ///
-/// - `create` / `get` / `list` / `update` / `delete` / `set_secret` keep endpoints; a team holds
-///   `MOST_WEBHOOKS` at most.
-/// - `enqueue` writes one delivery due at `due` for an enabled endpoint that listens for `event`.
-/// - `claim` hands out up to `limit` deliveries due at `now`, oldest first, each leased until
-///   `now + lease` with `tries` counting the claim.
+/// - `create` keeps an endpoint, and answers `false`, keeping nothing, for a team that holds `MOST_WEBHOOKS`, however
+///   many are made at once.
+/// - `change` writes the fields the change names and no others, so that two changes at once both land; it answers what
+///   the endpoint now is, or `None` for one that is not the team's.
+/// - `delete` removes the endpoint and every delivery to it.
+/// - `enqueue` writes one delivery of the message, once for each `msg_id`, unless `most` wait for the endpoint already;
+///   two at once never pass either.
+/// - `claim` hands out up to `limit` deliveries due at `now`, every team's oldest before any team's second, each
+///   leased until `now + lease` with `tries` counting the claim. One that cannot be read holds up no other.
 /// - `end` records the claim's outcome only while the store still holds that claim's try count.
 /// - `deliveries` lists recent rows for an endpoint, newest first, for inspection.
+///
+/// No list fails for one row a release cannot read: that row is left out of it. An endpoint's address is read as it was
+/// kept (`WebhookUrl::kept`), so that asking more of one a person names loses no team a webhook it has.
 pub trait WebhookStore: Send + Sync {
     fn create(
         &self,
         endpoint: &WebhookEndpoint,
-    ) -> impl Future<Output = Result<(), WebhookStoreError>> + Send;
+    ) -> impl Future<Output = Result<bool, WebhookStoreError>> + Send;
 
     fn get(
         &self,
@@ -40,10 +69,13 @@ pub trait WebhookStore: Send + Sync {
         team: &TeamId,
     ) -> impl Future<Output = Result<Vec<WebhookEndpoint>, WebhookStoreError>> + Send;
 
-    fn update(
+    fn change(
         &self,
-        endpoint: &WebhookEndpoint,
-    ) -> impl Future<Output = Result<bool, WebhookStoreError>> + Send;
+        team: &TeamId,
+        id: &WebhookEndpointId,
+        change: &WebhookChange,
+        at: Timestamp,
+    ) -> impl Future<Output = Result<Option<WebhookEndpoint>, WebhookStoreError>> + Send;
 
     fn delete(
         &self,
@@ -63,11 +95,9 @@ pub trait WebhookStore: Send + Sync {
         &self,
         team: &TeamId,
         endpoint_id: &WebhookEndpointId,
-        event: WebhookEventType,
-        msg_id: &str,
-        payload: &str,
-        due: Timestamp,
-    ) -> impl Future<Output = Result<i64, WebhookStoreError>> + Send;
+        message: &WebhookMessage<'_>,
+        most: usize,
+    ) -> impl Future<Output = Result<WebhookQueued, WebhookStoreError>> + Send;
 
     fn claim(
         &self,
@@ -100,7 +130,9 @@ pub trait WebhookStore: Send + Sync {
 /// POSTs a signed webhook body to an HTTPS URL, connecting only to public addresses.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WebhookPostError {
-    #[error("the webhook URL resolves only to private or local addresses")]
+    /// Its host is private or local, resolves only to such addresses, or resolves to none: said in one way, so that a
+    /// delivery's error never says which names the control plane's own network has.
+    #[error("the webhook URL has no public address: it was not found, or is private or local")]
     Private,
     #[error("the webhook endpoint did not answer in time")]
     TimedOut,

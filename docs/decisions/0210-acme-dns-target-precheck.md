@@ -1,6 +1,6 @@
 # 0210: ACME HTTP-01 waits until DNS points at this router
 
-Date: 2026-12-21. Status: accepted.
+Date: 2026-12-21. Status: accepted; changed the same day, below: DNS delays an order and never forbids it.
 
 ## Question
 
@@ -36,7 +36,11 @@ keep Let's Encrypt's failed-validation budget intact, and how does an operator s
   agent sends it on `POST /v1/agent/apps` (`AppsReport.tls`). The control plane keeps it on the server's last apps
   word. `weft servers diagnose` (human and `--json`) and `GET /v1/projects/{project}/domains` (`status_detail`)
   surface that standing when the router has a concrete wait or refusal. A domain already `live` is not overwritten
-  by a stale wait; an `active` word from one server wins over another server's `waiting_dns` / `refused`.
+  by a stale wait; an `active` word from one server wins over another server's `waiting_dns` / `refused`. Changed 21
+  December 2026: only the servers a visitor of the project's production reaches are asked, which are its home, the servers
+  it is spread to, both ends of a move under way, one it moved off that still forwards the domain, and the team's edge:
+  those whose own routing table names the domain.
+  Any server of the team could hide a refusal, or write the sentence shown as Weft's.
 
 ## Why
 
@@ -67,3 +71,62 @@ shares, read again with each list of servers, deployments and domains.
   A host longer than a name can be and a state that is not one are left out. Its fields are read only through it, so
   no other path brings more.
 - **Postgres answers a server's word once**, with the first of its apps' rows, still in one query.
+
+## Changed 21 December 2026: a pre-flight may delay an order, never forbid it
+
+The same review found that the pre-check above failed closed on a guess. What a server knows of its own addresses is
+what its agent said and what the team's edge is: a server behind NAT says a private address public DNS never names; one
+behind a load balancer, an outbound address, or Cloudflare is reached at addresses nobody told it; one with IPv4 and
+IPv6 says one of them; and an app that moved or spread here is reached through the server DNS still names, which passes
+the authority's challenges on (decisions 0071 and 0178, which this decision broke and did not mention). Each of those
+hosts was parked for good, renewals too, so its certificate would have run out with `active` still shown. Now:
+
+- **When the authority is asked is one pure function** (`weft_domain::certificate_orders::due`) of the certificate, the
+  last refusal, since when DNS has held the host back, and where the name leads. Whatever DNS and the address list say,
+  a host that lacks a certificate reaches the authority within the hour; it is never asked for sooner than its refusals
+  allow; and a name that leads elsewhere is never asked for at once. Property tests hold all three over any answers.
+- **A certificate in force is renewed whatever DNS says**, on the ladder of decision 0018. It was issued through whatever
+  is in front of the server.
+- **Where a name leads has three answers, not two** (`leads`). *Here*: at the server's own address, the edge's, that of
+  the server its app is moving here from or of another server running the app (`RoutingTable::challenges_passed_by`), or
+  at Cloudflare where the project says Cloudflare is in front (decision 0102). It is asked for at once, then as its
+  refusals allow. *Elsewhere*: no record, or public addresses that are none of those, in a family every one of those
+  servers said its address in. It is looked up again every 20 s, asked for at once when that changes, and once an hour
+  until then: one of the five failed validations Let's Encrypt forgives a host in an hour, so the cutover above still
+  has the rest. *Unsure*: everything else. The server knows no public address of its own, or its operator named the
+  proxies in front of it (`WEFT_TRUSTED_PROXIES`, decision 0056); the name is at Cloudflare with no word of it, at a
+  server that forwards other apps here, as one an app moved off long ago does for a domain left on its address, or at
+  an address only this server's own resolver would give (a hosts file); or it has an AAAA record this server does not
+  know, which the authority asks at before any A record. It is asked for at once, then at most four times an hour, where
+  the ladder of decision 0018 alone asks six times in the first half hour.
+- **The control plane sends only public addresses** in `addresses`. An older router told none keeps to its older rule,
+  any A or AAAA; a newer router told a private one by an older control plane counts it as none.
+- **`active` means a certificate in force serves the host.** One that ran out is `expired`, or said as what keeps its next
+  one; one whose renewal is refused or waits is `active` with `detail`, `failures` and `retry_at` beside it. Domain
+  status takes no server's word for `active` past the certificate's end.
+- **A certificate is ordered again only when one is needed.** A wildcard clears its hosts' refusals only while it covers
+  them (15 days left, one `covered` that every reader shares); one near its end used to clear them every ten seconds, and
+  each preview was then ordered every ten seconds. A certificate that cannot be written, as on a full disk, is served
+  from memory, said beside `active`, and written again on the ladder of decision 0018 with no new order; one that cannot
+  be read counts as a refusal. Each used to be ordered again every ten seconds, and Let's Encrypt issues five of the
+  same in a week.
+
+## Changed 21 December 2026: whose word a domain's status takes, and for what
+
+- **A router's words say only why a certificate is missing** (`DomainStatus::explained_by`): they stand for the reason of
+  `certificate`, and of `cloudflare` where production serves none. They used to replace the detail of every status but
+  `live`; for `elsewhere` that detail is where the domain points, so the cutover above read "It points at
+  api.example.com: waiting for DNS to point here before asking the authority".
+- **Only a server that runs the app is believed.** A server's word on a domain counts where that server's own routing
+  table names the domain, so where it runs the project's production, or an app moving or spread through it. Any server
+  of the team could say what it liked of any of the team's domains, `active` for all is well included.
+- **What is kept is plain text.** A host is a host's name or is left out, and a control character or one that turns text
+  the other way is a space: the words are printed on terminals and drawn on pages.
+
+## Changed 21 December 2026: one name's lookup does not hold up the rest
+
+Hosts were looked up one after another with no limit of Weft's own, and every wait was counted from when the pass over
+them began. A name whose name servers do not answer kept each pass half a minute, and a slow authority made the waits of
+the hosts after it start in the past. Names are now looked up sixteen at a time, five seconds each at most, a name that
+takes longer being one with no record; orders still go one at a time; and each host's waits are counted from when it was
+looked at, or refused.

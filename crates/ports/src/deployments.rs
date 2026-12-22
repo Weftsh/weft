@@ -1,5 +1,6 @@
 //! Where revisions and each project's production alias are kept.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 
 use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
@@ -88,6 +89,19 @@ pub trait DeploymentStore: Send + Sync {
         project: &ProjectId,
     ) -> impl Future<Output = Result<Vec<Revision>, DeploymentStoreError>> + Send;
 
+    /// Which of the revisions `named` are `project`'s, for what a server says of many at once: this reads them all; a
+    /// store that can answer from their ids does so instead.
+    fn known(
+        &self,
+        project: &ProjectId,
+        named: &BTreeSet<RevisionId>,
+    ) -> impl Future<Output = Result<BTreeSet<RevisionId>, DeploymentStoreError>> + Send {
+        async move {
+            let revisions = self.revisions(project).await?;
+            Ok(revisions.into_iter().map(|r| r.id).filter(|id| named.contains(id)).collect())
+        }
+    }
+
     fn alias(
         &self,
         project: &ProjectId,
@@ -131,7 +145,7 @@ pub trait DeploymentStore: Send + Sync {
         async move {
             let mut all = Vec::with_capacity(projects.len());
             for project in projects {
-                let mut branches = std::collections::BTreeSet::new();
+                let mut branches = BTreeSet::new();
                 let ready = self.revisions(project).await?.into_iter();
                 let ready =
                     ready.filter(|r| r.status == RevisionStatus::Ready && branches.insert(r.branch.clone()));

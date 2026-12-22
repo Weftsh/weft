@@ -2,8 +2,24 @@
 
 use super::*;
 
+#[path = "tests_marketplace.rs"]
+mod marketplace_races;
+
+/// One fresh database as the services, the variables their links write and the projects those are to.
+async fn linked() -> ((PgStores, PgStores, PgStores), ()) {
+    let (stores, ()) = fresh().await;
+    ((stores.clone(), stores.clone(), stores), ())
+}
+
+/// One fresh database, as the store of a change and as the store of the activity log it is told in.
+async fn fresh_twice() -> ((PgStores, PgStores), ()) {
+    let (stores, ()) = fresh().await;
+    ((stores.clone(), stores), ())
+}
+
 weft_testkit::project_store_contract!(async fresh(), run);
 weft_testkit::account_store_contract!(async fresh(), run);
+weft_testkit::invitation_store_contract!(async fresh(), run);
 weft_testkit::deployment_store_contract!(async fresh(), run);
 weft_testkit::job_queue_contract!(async fresh(), run);
 weft_testkit::server_store_contract!(async fresh(), run);
@@ -16,6 +32,7 @@ weft_testkit::edge_store_contract!(async fresh(), run);
 weft_testkit::challenge_store_contract!(async fresh(), run);
 weft_testkit::billing_store_contract!(async fresh(), run);
 weft_testkit::allowance_store_contract!(async fresh(), run);
+weft_testkit::referral_store_contract!(async fresh(), run);
 weft_testkit::abuse_store_contract!(async fresh(), run);
 weft_testkit::env_store_contract!(async fresh(), run);
 weft_testkit::log_store_contract!(async fresh(), run);
@@ -23,7 +40,9 @@ weft_testkit::metric_store_contract!(async fresh(), run);
 weft_testkit::disk_write_store_contract!(async fresh(), run);
 weft_testkit::app_state_store_contract!(async fresh(), run);
 weft_testkit::hygiene_store_contract!(async fresh(), run);
-weft_testkit::uptime_store_contract!(async fresh(), run);
+weft_testkit::tells_of_servers_contract!(async fresh_twice(), run);
+weft_testkit::tells_of_takedowns_contract!(async fresh_twice(), run);
+weft_testkit::uptime_store_contract!(async fresh_twice(), run);
 weft_testkit::background_job_store_contract!(async fresh(), run);
 weft_testkit::domain_store_contract!(async fresh(), run);
 weft_testkit::bypass_store_contract!(async fresh(), run);
@@ -31,6 +50,8 @@ weft_testkit::share_link_store_contract!(async fresh(), run);
 weft_testkit::app_key_store_contract!(async fresh(), run);
 weft_testkit::network_store_contract!(async fresh(), run);
 weft_testkit::marketplace_store_contract!(async fresh(), run);
+weft_testkit::marketplace_links_contract!(async linked(), run);
+weft_testkit::marketplace_work_contract!(async fresh(), run);
 weft_testkit::cloud_store_contract!(async fresh(), run);
 weft_testkit::activity_store_contract!(async fresh(), run);
 weft_testkit::alert_store_contract!(async fresh(), run);
@@ -43,6 +64,11 @@ weft_testkit::sealed_values_contract!(Variables; async fresh(), run);
 weft_testkit::sealed_values_contract!(SshKeys; async fresh(), run);
 weft_testkit::sealed_values_contract!(CloudTokens; async fresh(), run);
 weft_testkit::sealed_values_contract!(BucketSecrets; async fresh(), run);
+weft_testkit::sealed_values_contract!(ServicePasswords; async fresh(), run);
+weft_testkit::sealed_values_contract!(BackupSecrets; async fresh(), run);
 weft_testkit::sealed_values_contract!(Answers; async fresh(), run);
 weft_testkit::webhook_store_contract!(async fresh(), run);
 weft_testkit::sealed_values_contract!(WebhookSecrets; async fresh(), run);
+
+#[path = "tests_webhooks.rs"]
+mod webhooks;

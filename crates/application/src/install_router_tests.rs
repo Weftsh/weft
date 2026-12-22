@@ -160,15 +160,12 @@ fn leaves_a_router_already_on_the_release_serving() {
 }
 
 #[test]
-fn waits_for_a_router_whose_release_was_installed_again_over_it() {
-    // The same release again: the router serving runs a program removed since, which is not the one installed.
-    let reinstalled = reinstall_over("0.2.0", "all", true, 2);
-    assert!(!reinstalled.restarted_the_router(), "{:?}", reinstalled.calls);
-    assert_eq!(
-        reinstalled.asked_for_its_process(),
-        2,
-        "until the router hands over to the program installed"
-    );
+fn restarts_at_once_a_router_whose_program_was_replaced_by_another_of_its_release() {
+    // A router looks for a release of another name (`successor` in the router's `handover.rs`), so this one never moves.
+    let reinstalled = reinstall_over("0.2.0", "all", true, 1000);
+    assert!(reinstalled.restarted_the_router(), "{:?}", reinstalled.calls);
+    assert_eq!(reinstalled.asked_for_its_process(), 1, "no wait for a move that never comes");
+    assert!(reinstalled.said.contains("runs a program of 0.2.0 that is replaced"), "{}", reinstalled.said);
 }
 
 #[test]
@@ -207,4 +204,27 @@ fn reads_whether_the_router_may_hand_over_from_its_unit_as_loaded_and_restarts_e
     assert!(at(&script, "systemctl restart weft-firewall") < at(&script, "# router: begin"));
     assert!(at(&script, "# router: end") < at(&script, "systemctl start weft-edge.service"));
     assert!(!script.contains("{router}"));
+}
+
+/// A program of a release's that a server runs as a service may stay behind when the server moves to the next one: one
+/// that nobody hears the release of reads as updated. A new one is listed here once its release is said.
+#[test]
+fn every_program_of_a_release_that_a_server_runs_says_its_release_to_the_control_plane() {
+    let script = script();
+    let runs: Vec<&str> = script
+        .lines()
+        .filter_map(|line| Some(line.strip_prefix("ExecStart=")?.rsplit_once("/current/")?.1))
+        .collect();
+    let said = [
+        ("weft-agent", "AgentHello.version"),
+        ("weft-router", "AgentHello.router_version, from the router's load report"),
+        ("weft-agent runtime", "HygienePayload.runtime_version"),
+    ];
+    for program in &runs {
+        assert!(
+            said.iter().any(|(name, _)| name == program),
+            "nobody hears which release {program} is: {runs:?}"
+        );
+    }
+    assert_eq!(runs.len(), said.len(), "{runs:?}");
 }

@@ -1,10 +1,12 @@
 //! `autoscaling.feature`'s load (decision 0093): servers played through the agent API that say their processors, the
 //! apps placed on them, and the minutes their agents send of what each app did, as a server's router and agent would.
 
+use std::time::Duration;
+
 use cucumber::{given, when};
-use weft_contracts::{AgentMinute, MetricBatch, Work};
+use weft_contracts::{AgentMinute, Batch, MetricBatch, Work};
 use weft_domain::{MinuteTotals, ScalingPolicy, TeamId};
-use weft_ports::MINUTE_MS;
+use weft_ports::{Clock as _, MINUTE_MS};
 
 use super::clouds::created;
 use super::placement::{agent_call, ask_for_work};
@@ -14,8 +16,17 @@ use crate::world::{TOKEN, Weft};
 /// The CPU each request takes where a step says only how an app answered: little, so the server is not busy by it.
 const CPU_PER_REQUEST_MS: u64 = 5;
 
+/// A scenario's clock starts with the epoch, and the control plane keeps no minute that has yet to come: the first
+/// server whose load a scenario tells joins once there have been as many minutes as the autoscaler reads.
+pub(super) fn enough_minutes_have_been(world: &Weft) {
+    let clock = world.clock.as_ref().expect("the control plane is not running");
+    let minutes = Duration::from_secs(60 * (u64::from(ScalingPolicy::default().trend_minutes) + 1));
+    clock.advance(minutes.saturating_sub(Duration::from_millis(clock.now().as_millis())));
+}
+
 /// `server` calls in for the first time, saying its memory and its processors.
 pub(super) async fn calls_in(world: &mut Weft, server: &str, memory_mb: u64, cpus: u32) {
+    enough_minutes_have_been(world);
     world.other_servers.retain(|(id, _)| id != server);
     world.processors.retain(|(id, _)| id != server);
     world.other_servers.push((server.to_owned(), memory_mb));
@@ -85,8 +96,8 @@ async fn sent(world: &mut Weft, project: &str, server: &str, minutes: Vec<(u64, 
         .into_iter()
         .zip(0..)
         .map(|((requests, p95_ms, cpu_ms), i)| AgentMinute {
-            project: id.to_string(),
-            revision: revision.clone(),
+            project: id.as_str().into(),
+            revision: revision.as_str().into(),
             minute: first + i * MINUTE_MS,
             totals: MinuteTotals {
                 requests,
@@ -97,7 +108,8 @@ async fn sent(world: &mut Weft, project: &str, server: &str, minutes: Vec<(u64, 
             },
         })
         .collect();
-    let batch = serde_json::to_value(MetricBatch { server: server.to_owned(), minutes }).unwrap();
+    let minutes = Batch::split(minutes).remove(0);
+    let batch = serde_json::to_value(MetricBatch { server: server.into(), minutes }).unwrap();
     let kept: serde_json::Value =
         serde_json::from_str(&agent_call(world, "POST", "/v1/agent/metrics".to_owned(), Some(batch)).await)
             .unwrap();

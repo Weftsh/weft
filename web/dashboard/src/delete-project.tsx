@@ -25,7 +25,7 @@ export function DeleteProject({ project }: { project: Project }) {
           verb="Delete"
           subject={name}
           title={`Delete ${name}?`}
-          consequence={`${name}'s deployments, variables, custom domains, logs and the rest are deleted, its apps stop within seconds, and its servers get their memory back. This cannot be undone.`}
+          consequence={`${name}'s deployments, variables, custom domains, logs and the rest are deleted, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there. This cannot be undone.`}
           action={remove}
         />
       }

@@ -230,3 +230,6 @@ fn gives_up_on_a_bucket_that_takes_a_request_and_never_answers() {
     let answers = said.recv_timeout(Duration::from_secs(10)).expect("still waiting on the bucket after 10 s");
     assert_eq!(answers, (true, true, true));
 }
+
+#[path = "hostile_tests.rs"]
+mod hostile;

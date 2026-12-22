@@ -1,0 +1,99 @@
+---
+import Base from "../../layouts/Base.astro";
+import FinalCta from "../../components/FinalCta.astro";
+import ToolSheet from "../../components/ToolSheet.astro";
+import { NO_CARD, PAGES } from "../../content";
+import "../../styles/tools.css";
+import { MOST_TYPED } from "../../tools/common/pasted";
+---
+
+<Base page={PAGES.composeToWeft}>
+  <section class="wrap page-head" aria-labelledby="compose-title">
+    <p class="tool-eyebrow">
+      <a href={PAGES.tools.path}>Tools</a> · Compose
+    </p>
+    <h1 id="compose-title">What your compose file becomes on Weft</h1>
+    <p class="lead">
+      Each app in it is a project of its own. Paste the file for the Dockerfile lines and the commands that make them,
+      and for what stays behind. The file is read in this page and sent nowhere.
+    </p>
+  </section>
+
+  <section class="wrap tool ph-no-capture" aria-label="Compose converter" data-compose-to-weft>
+    <div class="tool-fields">
+      <label>
+        <span>Example</span>
+        <select id="compose-example">
+          <option value="node-api" selected>
+            An API, its worker and Postgres
+          </option>
+          <option value="static-redis">nginx and Redis</option>
+          <option value="">Your own file</option>
+        </select>
+      </label>
+      <label>
+        <span>Your GitHub repository</span>
+        <input id="compose-repo" type="text" placeholder="owner/repo" autocomplete="off" spellcheck="false" />
+      </label>
+      <label>
+        <span>A name to put before each project's</span>
+        <input id="compose-name" type="text" placeholder="none" autocomplete="off" spellcheck="false" />
+      </label>
+    </div>
+
+    <div class="tool-pair">
+      <label class="tool-paste">
+        <span>docker-compose.yml, at the top of the repository</span>
+        <textarea id="compose-source" rows="24" maxlength={MOST_TYPED} spellcheck="false"></textarea>
+      </label>
+      <div class="tool-answer">
+        <h2>Service by service</h2>
+        <p class="tool-status" id="compose-status" role="status" aria-live="polite"></p>
+        <dl class="tool-rows" id="compose-services"></dl>
+      </div>
+    </div>
+
+    <div class="tool-parts" id="compose-results" hidden>
+      <section id="compose-files-part" aria-labelledby="compose-files-title">
+        <h2 id="compose-files-title">Commit these first</h2>
+        <p class="tool-says">
+          Weft starts an app as its Dockerfile says to, so a command in the compose file becomes a line in one.
+        </p>
+        <div class="tool-stack" id="compose-files"></div>
+      </section>
+
+      <section aria-labelledby="compose-commands-title">
+        <h2 id="compose-commands-title">Then run these, in one paste</h2>
+        <p class="tool-says">
+          With the{" "}
+          <a class="link" href="/docs/guide#install-the-cli">
+            weft command
+          </a>
+          , signed in with <code>weft login</code>. Each waits for the one before it, and a refusal stops the rest.{" "}
+          <span id="compose-owner">
+            Put your repository in for <code>owner/repo</code>.
+          </span>
+        </p>
+        <ToolSheet id="compose-commands" name="Your terminal" copies="the commands" />
+        <div id="compose-asked-part">
+          <p class="tool-says">
+            They stop at each of these and wait, printing nothing, so that only values known to be harmless are on a
+            command line. Paste the value, press Enter, then Ctrl-D.
+          </p>
+          <ul class="tool-list" id="compose-asked"></ul>
+        </div>
+      </section>
+
+      <section id="compose-left-part" aria-labelledby="compose-left-title">
+        <h2 id="compose-left-title">What does not come along</h2>
+        <ul class="tool-list" id="compose-left"></ul>
+      </section>
+    </div>
+  </section>
+
+  <FinalCta title="Keep the Dockerfile, lose the compose file" note={NO_CARD} />
+</Base>
+
+<script>
+  import "../../scripts/compose-to-weft.ts";
+</script>

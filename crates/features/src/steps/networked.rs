@@ -31,7 +31,7 @@ impl<R: Runtime> Runtime for FeaturesRuntime<R> {
         self.0.limit(id, limits)
     }
 
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
         self.0.processes()
     }
 
@@ -41,6 +41,10 @@ impl<R: Runtime> Runtime for FeaturesRuntime<R> {
 
     fn read_output(&self, id: &str, from: u64) -> (String, u64) {
         self.0.read_output(id, from)
+    }
+
+    fn output_bytes(&self, id: &str) -> Option<u64> {
+        self.0.output_bytes(id)
     }
 
     fn hand_over(&self) {
@@ -102,7 +106,7 @@ impl Runtime for TakingCalls {
         self.0.limit(id, limits)
     }
 
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
         self.0.processes()
     }
 
@@ -112,6 +116,10 @@ impl Runtime for TakingCalls {
 
     fn read_output(&self, id: &str, from: u64) -> (String, u64) {
         self.0.read_output(id, from)
+    }
+
+    fn output_bytes(&self, id: &str) -> Option<u64> {
+        self.0.output_bytes(id)
     }
 
     fn hand_over(&self) {

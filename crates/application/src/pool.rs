@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
-    CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Placement, Pool, PoolServer, PoolState,
-    ProjectId, ServerId, ServerLoad, ServerRecord, Standing, Timestamp, capacities, place,
+    BOOT_DEADLINE, CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Placement, Pool, PoolServer,
+    PoolState, ProjectId, ServerId, ServerLoad, ServerRecord, Standing, Timestamp, capacities, place,
 };
 
 use crate::placing::app_of;
@@ -72,8 +72,11 @@ pub fn pool_of(
             load: ServerLoad::default(),
         })
         .collect();
-    let called = |m: &&CloudServer| records.iter().any(|r| r.id == m.id);
-    servers.extend(made.iter().filter(|m| !called(m)).map(|m| PoolServer {
+    // One past its boot deadline is on its way no more, and what it would hold is not waited for: it takes its place under
+    // the account's limit, below, until it is gone.
+    let on_its_way =
+        |m: &&CloudServer| !records.iter().any(|r| r.id == m.id) && now.since(m.created_at) < BOOT_DEADLINE;
+    servers.extend(made.iter().filter(on_its_way).map(|m| PoolServer {
         id: m.id.clone(),
         state: PoolState::Provisioning,
         removable: true,

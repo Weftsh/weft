@@ -1,0 +1,7 @@
+id: projects-served-while-taken-down
+valid:
+  - 'async fn routed_projects(state: &State) { let mut projects = state.projects().list(team).await?; }'
+  - 'async fn production_here(state: &State) { let (projects, ids) = routed_projects(state, team).await?; }'
+invalid:
+  - 'async fn production_here(state: &State) { let projects = state.projects().list(team).await?; }'
+  - 'async fn calls(state: &State) { let projects = state.projects.list(team).await.map_err(unavailable)?; }'

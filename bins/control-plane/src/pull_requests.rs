@@ -6,11 +6,11 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 
 use weft_application::{PreviewComments, PreviewNote};
 use weft_contracts::url_of;
-use weft_domain::{Project, ProjectId, RepoRef, RepoToken};
+use weft_domain::{KeptComment, Project, ProjectId, RepoRef, RepoToken, TeamId};
 use weft_ports::{PullRequestError, PullRequests};
 
 use crate::state::{AppState, Stores};
@@ -23,13 +23,7 @@ type Boxed<'a, T> = Pin<Box<dyn Future<Output = Result<T, PullRequestError>> + S
 pub(crate) trait CommentOnPullRequests: Send + Sync {
     fn open_for_boxed<'a>(&'a self, repo: &'a RepoRef, branch: &'a str) -> Boxed<'a, Vec<u64>>;
 
-    fn upsert_boxed<'a>(
-        &'a self,
-        repo: &'a RepoRef,
-        number: u64,
-        marker: &'a str,
-        body: &'a str,
-    ) -> Boxed<'a, ()>;
+    fn upsert_boxed<'a>(&'a self, repo: &'a RepoRef, number: u64, comment: &'a KeptComment) -> Boxed<'a, ()>;
 
     fn holding_dyn(&self, token: &RepoToken) -> Arc<dyn CommentOnPullRequests>;
 }
@@ -39,14 +33,8 @@ impl<T: PullRequests + 'static> CommentOnPullRequests for T {
         Box::pin(self.open_for(repo, branch))
     }
 
-    fn upsert_boxed<'a>(
-        &'a self,
-        repo: &'a RepoRef,
-        number: u64,
-        marker: &'a str,
-        body: &'a str,
-    ) -> Boxed<'a, ()> {
-        Box::pin(self.upsert_comment(repo, number, marker, body))
+    fn upsert_boxed<'a>(&'a self, repo: &'a RepoRef, number: u64, comment: &'a KeptComment) -> Boxed<'a, ()> {
+        Box::pin(self.upsert_comment(repo, number, comment))
     }
 
     fn holding_dyn(&self, token: &RepoToken) -> Arc<dyn CommentOnPullRequests> {
@@ -66,14 +54,30 @@ impl PullRequests for Held {
         &self,
         repo: &RepoRef,
         number: u64,
-        marker: &str,
-        body: &str,
+        comment: &KeptComment,
     ) -> Result<(), PullRequestError> {
-        self.0.upsert_boxed(repo, number, marker, body).await
+        self.0.upsert_boxed(repo, number, comment).await
     }
 
     fn holding(&self, token: &RepoToken) -> Self {
         Self(self.0.holding_dyn(token))
+    }
+}
+
+/// The operator's own token (`WEFT_GITHUB_TOKEN`), which writes wherever its owner may. A project's repository is
+/// only a name its team typed, so the token speaks for the teams its operator answers for and no other: every team
+/// where nobody signs up on their own, and the first alone where anyone may (decision 0092). There is no other way to
+/// it.
+#[derive(Clone)]
+pub(crate) struct OperatorsToken(Arc<dyn CommentOnPullRequests>);
+
+impl OperatorsToken {
+    pub(crate) fn new(pull_requests: impl PullRequests + 'static) -> Self {
+        Self(Arc::new(pull_requests))
+    }
+
+    fn speaking_for(&self, team: &TeamId, open_sign_up: bool) -> Option<Held> {
+        (!open_sign_up || *team == TeamId::first()).then(|| Held(Arc::clone(&self.0)))
     }
 }
 
@@ -85,7 +89,7 @@ impl<S: Stores> AppState<S> {
             return;
         }
         let (state, project, branch) = (self.clone(), project.clone(), branch.to_owned());
-        tokio::spawn(async move {
+        crate::loops::aside(async move {
             let found = state.projects().by_id(&project).await;
             let outcome = match found {
                 Ok(Some(project)) => match state.commenter(&project).await {
@@ -101,21 +105,19 @@ impl<S: Stores> AppState<S> {
         });
     }
 
-    /// Who comments on `project`'s pull requests: its team's own installation of the GitHub App, with a token for
-    /// the repository alone, when it covers the repository (decision 0092); else the operator's token, when there is
-    /// one. An installation GitHub will not give such a token for (one whose owner has not yet accepted the
-    /// permission to write pull requests) is logged, and the operator's token comments in its place.
+    /// Who comments on `project`'s pull requests: its team's own installation of the GitHub App, with a token for the
+    /// repository alone, when it covers the repository (decision 0092); else the operator's token, when there is one
+    /// and it speaks for the team. An installation GitHub will not give such a token for (one whose owner has not yet
+    /// accepted the permission to write pull requests) is logged, and the operator's token comments in its place.
     async fn commenter(&self, project: &Project) -> Option<Held> {
+        let operators =
+            self.pull_requests.as_ref().and_then(|o| o.speaking_for(&project.team, self.open_sign_up));
         if let (Some(app), Some(host)) = (&self.weft_app, &self.app_pull_requests) {
             match app.apps().comment_token_for(&project.team, &project.repo).await {
                 Ok(Some(token)) => return Some(Held(host.holding_dyn(&token))),
                 Ok(None) => {}
                 Err(error) => {
-                    let then = if self.pull_requests.is_some() {
-                        "with WEFT_GITHUB_TOKEN instead"
-                    } else {
-                        "nothing"
-                    };
+                    let then = if operators.is_some() { "with WEFT_GITHUB_TOKEN instead" } else { "nothing" };
                     let why = crate::github_app::why_no_token(&error);
                     eprintln!(
                         "pull request comment for {} ({}): Weft's GitHub App could not give a token for it ({why}): \
@@ -125,7 +127,17 @@ impl<S: Stores> AppState<S> {
                 }
             }
         }
-        self.pull_requests.clone().map(Held)
+        if operators.is_none() && self.pull_requests.is_some() {
+            static SAID: Once = Once::new();
+            SAID.call_once(|| {
+                eprintln!(
+                    "pull request comment for {} ({}): nothing written. WEFT_GITHUB_TOKEN comments for the first team \
+                     alone where anyone may sign up; other teams install Weft's GitHub App (said once)",
+                    project.name, project.repo
+                );
+            });
+        }
+        operators
     }
 
     /// The pull request open from `branch` of the repository `projects` are on, as GitHub lists them to the first of
@@ -157,7 +169,12 @@ impl<S: Stores> AppState<S> {
         let latest = list.revisions.iter().find(|r| r.branch == branch);
         // A private project's preview has no public address to link to (decision 0167).
         let url = (!project.access.private).then(|| url_of(project, branch, false, &self.domains));
-        let note = PreviewNote { project: &project.name, branch, url: url.as_deref(), latest };
+        let note =
+            PreviewNote { id: &project.id, project: &project.name, branch, url: url.as_deref(), latest };
         PreviewComments { pull_requests: &held }.tell(&project.repo, &note).await.map_err(|e| e.to_string())
     }
 }
+
+#[cfg(test)]
+#[path = "pull_requests_tests.rs"]
+mod tests;

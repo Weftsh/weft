@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
-    AgentReport, BucketAway, ConnectionKey, EnvTarget, Move, MoveId, Placement, ProjectId, ServerConnection,
-    ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
+    AgentReport, BucketAway, ConnectionKey, EnvTarget, Held, Move, MoveId, NeedsPlan, Placement, ProjectId,
+    ServerCap, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
+    without_nul,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -27,6 +28,10 @@ pub struct MemoryServers(
     /// How far each server's install keys have gone and the call key bound to it, by server and team
     /// (`crate::install_keys`).
     pub(crate) Mutex<BTreeMap<(ServerId, TeamId), weft_domain::call_key::Binding>>,
+    /// How often `placements`, `moving` or `spreads` was read: every team's rows at once.
+    pub(crate) crate::reads::Reads,
+    /// What a test has another control plane commit between two reads (`crate::between`).
+    pub(crate) crate::between::Between,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -49,11 +54,13 @@ impl ServerStore for MemoryServers {
         if &record.team != team {
             return Ok(false);
         }
-        record.agent_version.clone_from(&report.agent_version);
+        record.held = Held::after(record, report.address, report.router_key.as_ref(), now);
+        record.agent_version = without_nul(report.agent_version.as_str());
         record.last_seen = now;
         record.memory_mb = report.memory_mb;
         record.cpus = report.cpus;
         record.router_key.clone_from(&report.router_key);
+        record.router_version.clone_from(&report.router_version);
         record.address = report.address;
         record.updates_itself = report.updates_itself;
         record.router_down = report.router_down;
@@ -62,7 +69,8 @@ impl ServerStore for MemoryServers {
         record.plain_processes = report.plain_processes;
         record.takes_spreads = report.takes_spreads;
         let since = record.bucket_away.as_ref().map_or(now, |away| away.since);
-        record.bucket_away = report.bucket_away.clone().map(|why| BucketAway { since, why });
+        record.bucket_away =
+            report.bucket_away.clone().map(|why| BucketAway { since, why: without_nul(why) });
         Ok(true)
     }
 
@@ -86,51 +94,26 @@ impl ServerStore for MemoryServers {
         Ok(lock(&self.0).get(server).map(|s| s.team.clone()))
     }
 
-    async fn went_offline(
+    /// Counts against `cap` the servers it holds itself: those reserved in the team's clouds are in another store here,
+    /// where Postgres counts all of them in one step.
+    async fn connect(
         &self,
-        server: &ServerId,
-        cutoff: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let Some(record) = servers.get_mut(server) else { return Ok(None) };
-        if record.offline_since.is_some() || record.standing == Standing::Retired || record.last_seen > cutoff
-        {
-            return Ok(None);
+        connection: ServerConnection,
+        cap: Option<ServerCap>,
+    ) -> Result<Result<(), NeedsPlan>, ServerStoreError> {
+        let servers = lock(&self.0);
+        let mut connections = lock(&self.1);
+        let connected = connections.values().filter(|c| c.team == connection.team).map(|c| &c.id);
+        let called = servers.values().filter(|s| s.team == connection.team).map(|s| &s.id);
+        let held: BTreeSet<&ServerId> = connected
+            .chain(called)
+            .filter(|id| servers.get(id).is_none_or(|s| s.standing != Standing::Retired))
+            .collect();
+        if let Some(Err(why)) = cap.map(|cap| cap.one_more(held.len() as u64)) {
+            return Ok(Err(why));
         }
-        record.offline_since = Some(record.last_seen);
-        Ok(record.offline_since)
-    }
-
-    async fn failed(
-        &self,
-        server: &ServerId,
-        last: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let Some(record) = servers.get_mut(server) else { return Ok(None) };
-        if record.offline_since.is_some() || record.standing == Standing::Retired {
-            return Ok(None);
-        }
-        record.offline_since = Some(last);
-        Ok(record.offline_since)
-    }
-
-    async fn came_back(
-        &self,
-        server: &ServerId,
-        cutoff: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let Some(record) = servers.get_mut(server) else { return Ok(None) };
-        if record.last_seen <= cutoff || record.offline_since.is_some_and(|since| record.last_seen <= since) {
-            return Ok(None);
-        }
-        Ok(record.offline_since.take())
-    }
-
-    async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
-        lock(&self.1).insert(connection.id.clone(), connection);
-        Ok(())
+        connections.insert(connection.id.clone(), connection);
+        Ok(Ok(()))
     }
 
     async fn connections(&self, team: &TeamId) -> Result<Vec<ServerConnection>, ServerStoreError> {
@@ -268,19 +251,34 @@ impl ServerStore for MemoryServers {
             plain_processes: false,
             takes_spreads: false,
             router_key: None,
+            held: Held::default(),
             offline_since: None,
             bucket_away: None,
+            router_version: None,
         };
         servers.insert(server.clone(), tombstone);
         Ok(true)
     }
 
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
-        Ok(lock(&self.2).values().cloned().collect())
+        self.9.one_more();
+        let all = lock(&self.2).values().cloned().collect();
+        Ok(self.then_changed(all))
+    }
+
+    async fn placements_of(&self, projects: &[ProjectId]) -> Result<Vec<Placement>, ServerStoreError> {
+        let some = lock(&self.2).values().filter(|p| projects.contains(&p.project)).cloned().collect();
+        Ok(self.then_changed(some))
     }
 }
 
 impl MemoryServers {
+    /// How often every team's placements, moves or spreads were read at once, which no call a server makes every few
+    /// seconds may do (decision 0162).
+    pub fn whole_reads(&self) -> usize {
+        self.9.so_far()
+    }
+
     /// Forgets where the project's apps are placed, their moves and their spreads, for deleting it (decision
     /// 0193): the memory they reserved on their servers is free again.
     pub fn forget_project(&self, project: &weft_domain::ProjectId) {

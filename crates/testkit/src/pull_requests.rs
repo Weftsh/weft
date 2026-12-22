@@ -2,7 +2,7 @@
 //! adapter with a way to open pull requests and read their comments (`PullRequestHost`), as a test sets up
 //! a code host. The same code host acts for whoever holds a token it is given (decision 0092).
 
-use weft_domain::{RepoRef, RepoToken};
+use weft_domain::{CommentMarker, KeptComment, Markdown, ProjectId, ProjectSlug, RepoRef, RepoToken};
 use weft_ports::PullRequests;
 
 /// A code host a test can set up: pull requests opened and closed, comments by others, and every comment
@@ -18,7 +18,20 @@ pub trait PullRequestHost: PullRequests + Sized {
     fn someone_else(&self) -> (RepoToken, String);
 }
 
-const MARKER: &str = "<!-- weft:preview -->";
+const MARKER: &str = "<!-- weft:preview shop prj_1 -->";
+/// What marked the comment before it held the project's id.
+const WAS: &str = "<!-- weft:preview shop -->";
+
+/// The comment kept for shop, `prj_1`, saying `words`.
+pub fn saying(words: &'static str) -> KeptComment {
+    of("prj_1", words)
+}
+
+fn of(project: &str, words: &'static str) -> KeptComment {
+    let (name, id) = (ProjectSlug::parse("shop").unwrap(), ProjectId::parse(project).unwrap());
+    let was = Some(CommentMarker::by_name(&name));
+    KeptComment::new(CommentMarker::of(&name, &id), was, &Markdown::default().says(words))
+}
 
 fn shop() -> RepoRef {
     RepoRef::parse("acme/shop").unwrap()
@@ -36,16 +49,32 @@ pub async fn lists_the_open_pull_requests_of_a_branch(host: &impl PullRequestHos
 
 pub async fn adds_one_comment_and_edits_it_from_then_on(host: &impl PullRequestHost) {
     host.open(&shop(), 1, "feature/x");
-    host.upsert_comment(&shop(), 1, MARKER, &format!("{MARKER}\nBuilding")).await.unwrap();
-    host.upsert_comment(&shop(), 1, MARKER, &format!("{MARKER}\nReady")).await.unwrap();
+    host.upsert_comment(&shop(), 1, &saying("Building")).await.unwrap();
+    host.upsert_comment(&shop(), 1, &saying("Ready")).await.unwrap();
     assert_eq!(host.comments(1), [format!("{MARKER}\nReady")]);
+}
+
+pub async fn edits_the_comment_made_before_markers_held_an_id_and_no_other_projects_after(
+    host: &impl PullRequestHost,
+) {
+    host.open(&shop(), 1, "feature/x");
+    host.upsert_comment(&shop(), 1, &saying("first")).await.unwrap();
+    let us = host.authors(1).remove(0);
+    host.open(&shop(), 2, "feature/x");
+    host.comment_as(2, &us, &format!("{WAS}\nBuilding"));
+    host.upsert_comment(&shop(), 2, &saying("Ready")).await.unwrap();
+    host.upsert_comment(&shop(), 2, &of("prj_2", "Another team's shop")).await.unwrap();
+    assert_eq!(
+        host.comments(2),
+        [format!("{MARKER}\nReady"), "<!-- weft:preview shop prj_2 -->\nAnother team's shop".to_owned()]
+    );
 }
 
 pub async fn leaves_everyone_elses_comments_alone(host: &impl PullRequestHost) {
     host.open(&shop(), 1, "feature/x");
     host.comment_as(1, "octocat", "Looks good");
     host.comment_as(1, "mallory", &format!("quoting the bot: {MARKER}"));
-    host.upsert_comment(&shop(), 1, MARKER, &format!("{MARKER}\nReady")).await.unwrap();
+    host.upsert_comment(&shop(), 1, &saying("Ready")).await.unwrap();
     let comments = host.comments(1);
     assert_eq!(comments.len(), 3, "{comments:?}");
     assert_eq!(comments[..2], ["Looks good".to_owned(), format!("quoting the bot: {MARKER}")]);
@@ -54,13 +83,13 @@ pub async fn leaves_everyone_elses_comments_alone(host: &impl PullRequestHost) {
 pub async fn comments_as_whoever_holds_the_token_it_is_given(host: &impl PullRequestHost) {
     host.open(&shop(), 1, "feature/x");
     host.open(&shop(), 2, "feature/x");
-    host.upsert_comment(&shop(), 2, MARKER, &format!("{MARKER}\nBuilding")).await.unwrap();
+    host.upsert_comment(&shop(), 2, &saying("Building")).await.unwrap();
     let ours = host.authors(2);
     let (token, who) = host.someone_else();
     let held = host.holding(&token);
     assert_eq!(held.open_for(&shop(), "feature/x").await.unwrap(), [1, 2]);
-    held.upsert_comment(&shop(), 1, MARKER, &format!("{MARKER}\nBuilding")).await.unwrap();
-    held.upsert_comment(&shop(), 1, MARKER, &format!("{MARKER}\nReady")).await.unwrap();
+    held.upsert_comment(&shop(), 1, &saying("Building")).await.unwrap();
+    held.upsert_comment(&shop(), 1, &saying("Ready")).await.unwrap();
     assert_eq!(host.comments(1), [format!("{MARKER}\nReady")]);
     assert_eq!(host.authors(1), std::slice::from_ref(&who));
     assert_ne!(ours, [who], "the adapter itself still comments as whoever it was made for");
@@ -75,6 +104,7 @@ macro_rules! pull_requests_contract {
             $crate::__contract_cases!(pull_requests; async $make, $run;
                 lists_the_open_pull_requests_of_a_branch,
                 adds_one_comment_and_edits_it_from_then_on,
+                edits_the_comment_made_before_markers_held_an_id_and_no_other_projects_after,
                 leaves_everyone_elses_comments_alone,
                 comments_as_whoever_holds_the_token_it_is_given);
         }
@@ -86,6 +116,7 @@ macro_rules! pull_requests_contract {
             $crate::__contract_cases!(pull_requests; sync $make;
                 lists_the_open_pull_requests_of_a_branch,
                 adds_one_comment_and_edits_it_from_then_on,
+                edits_the_comment_made_before_markers_held_an_id_and_no_other_projects_after,
                 leaves_everyone_elses_comments_alone,
                 comments_as_whoever_holds_the_token_it_is_given);
         }

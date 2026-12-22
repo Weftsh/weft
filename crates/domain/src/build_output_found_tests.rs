@@ -84,3 +84,25 @@ fn leaves_a_miss_to_the_builds_404_when_the_page_its_error_route_names_is_missin
     let outcome = routes.resolve("GET", "/nowhere", |path| path == "/404.html").outcome;
     assert_eq!(outcome, OutputOutcome::NotFound);
 }
+
+/// Two files whose names a request writes with escapes, one served elsewhere: found by what the files are named, though
+/// the build's config writes the names as they are and a request never does.
+#[test]
+fn a_file_with_a_name_a_request_escapes_keeps_its_override() {
+    let overridden = |file: &str, path: Option<&str>| FileOverride {
+        file: file.to_owned(),
+        path: path.map(str::to_owned),
+        content_type: Some("text/x-menu".to_owned()),
+    };
+    let overrides = vec![overridden("caf\u{e9}.html", Some("caf\u{e9}")), overridden("our menu", None)];
+    let (routes, _) = BuildOutput { overrides, ..BuildOutput::default() }.compile();
+    let exists = |path: &str| ["/caf%C3%A9.html", "/our%20menu"].contains(&path);
+    for (path, file) in [("/caf%c3%a9", "/caf%C3%A9.html"), ("/our%20menu", "/our%20menu")] {
+        let OutputOutcome::Static(found) = routes.resolve("GET", path, exists).outcome else {
+            panic!("no file at {path}")
+        };
+        assert_eq!((found.as_str(), routes.content_type(&found)), (file, Some("text/x-menu")), "{path}");
+    }
+    let moved = routes.resolve("GET", "/caf%C3%A9.html", exists).outcome;
+    assert_eq!(moved, OutputOutcome::NotFound, "served at its own path no more");
+}

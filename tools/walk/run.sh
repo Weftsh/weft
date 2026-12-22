@@ -50,7 +50,7 @@ fi
 MOTO=${WALK_MOTO:-$HOME/.cache/weft-walk/moto}
 [ -x "$MOTO/bin/moto_server" ] || { say "installing moto in $MOTO"; mkdir -p "$(dirname "$MOTO")"; python3 -m venv "$MOTO" && "$MOTO/bin/pip" install -q 'moto[server]' || exit 2; }
 # The picture of a preview takes Chrome, in an image made here once and kept: where every agent finds images, or, once
-# each agent keeps its own (decision 0220), in the folder of the only one whose previews are looked at.
+# each agent keeps its own, in the folder of the only one whose previews are looked at.
 KEPT=${WALK_IMAGES:-$HOME/.cache/weft-walk/images}
 chrome() { say "making Chrome's stand-in image"; sh "$TREE/tools/e2e/chrome-image.sh" "$KEPT" > /dev/null || echo "no screenshot image: previews' screenshots will say so"; }
 if grep -q image-builds "$TREE/tools/e2e/chrome-image.sh"; then

@@ -84,6 +84,7 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
         "{agent_token}",
         "{release_key}",
         "{fetch_release}",
+        "{release_layout}",
     ] {
         assert!(!script.contains(placeholder), "{placeholder} is left in");
     }
@@ -335,66 +336,4 @@ fn starts_both_services_from_the_release_the_agent_moves_checking_each_agent_sta
     assert_eq!(body, Some(AGENT_TRIAL), "written as it is");
     assert!(at(&script, "chmod 0755 /usr/local/lib/weft/agent-trial") < at(&script, "systemctl restart"));
     assert!(!script.contains("{agent_trial}"));
-}
-
-/// Runs the install's releases section on `releases`, as the user running the test, with a release unpacked whose
-/// agent says `agent`; what it said on stderr.
-fn install_release(releases: &std::path::Path, agent: &str) {
-    let script = script();
-    let section = &script[at(&script, "# releases: begin")..at(&script, "# releases: end")];
-    let unpacked = TempDir::new("unpacked");
-    std::fs::write(unpacked.path().join("weft-agent"), agent).unwrap();
-    std::fs::write(unpacked.path().join("weft-router"), "router").unwrap();
-    let out = Command::new("bash")
-        .args([
-            "-c",
-            &format!("set -euo pipefail\nweft_user=\"$(id -un)\"\nweft_group=\"$(id -gn)\"\n{section}"),
-        ])
-        .env("releases", releases)
-        .env("tmp", unpacked.path())
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-}
-
-fn points(releases: &std::path::Path, link: &str) -> Option<String> {
-    std::fs::read_link(releases.join(link)).ok().map(|p| p.display().to_string())
-}
-
-#[test]
-fn lays_the_release_out_for_the_agent_to_move_keeping_the_one_before() {
-    let dir = TempDir::new("releases");
-    let releases = dir.path().join("releases");
-    install_release(&releases, "agent 0.1.0");
-    assert_eq!(points(&releases, "current").as_deref(), Some("0.1.0"));
-    assert_eq!(points(&releases, "previous"), None, "a first install has nothing before it");
-    let agent = releases.join("current/weft-agent");
-    assert_eq!(std::fs::read_to_string(&agent).unwrap(), "agent 0.1.0");
-    assert_eq!(std::fs::metadata(&agent).unwrap().permissions().mode() & 0o777, 0o755);
-
-    // Over a release the agent had moved to, on trial, with a release it went back from.
-    std::fs::create_dir(releases.join("0.0.9")).unwrap();
-    std::os::unix::fs::symlink("0.0.9", releases.join(".link")).unwrap();
-    std::fs::rename(releases.join(".link"), releases.join("current")).unwrap();
-    std::fs::write(releases.join("trial"), "0.0.9\n1\n").unwrap();
-    std::fs::write(releases.join("went-back"), "0.0.8\nit did not start\n").unwrap();
-    install_release(&releases, "agent 0.1.0, again");
-    assert_eq!(points(&releases, "current").as_deref(), Some("0.1.0"));
-    assert_eq!(points(&releases, "previous").as_deref(), Some("0.0.9"));
-    assert!(!releases.join("trial").exists() && !releases.join("went-back").exists(), "installed by hand");
-    assert_eq!(std::fs::read_to_string(releases.join("0.1.0/weft-agent")).unwrap(), "agent 0.1.0, again");
-
-    // The same release again keeps the one before it.
-    install_release(&releases, "agent 0.1.0, once more");
-    assert_eq!(points(&releases, "previous").as_deref(), Some("0.0.9"));
-    assert_eq!(
-        std::fs::read_to_string(releases.join("current/weft-agent")).unwrap(),
-        "agent 0.1.0, once more"
-    );
-    let mut names: Vec<_> = std::fs::read_dir(&releases)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .collect();
-    names.sort();
-    assert_eq!(names, ["0.0.9", "0.1.0", "current", "previous"], "nothing half-made is left");
 }

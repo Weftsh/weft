@@ -1,0 +1,16 @@
+id: hash-kept-of-this-build
+valid:
+  - |
+    fn lock() { sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('marketplace:' || $1, 0))"); }
+  - |
+    fn digest(text: &str) -> Vec<u8> { Sha256::digest(text).to_vec() }
+invalid:
+  - |
+    fn key(service: &MarketplaceService) -> i64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        service.team.hash(&mut h);
+        (h.finish() as i64) ^ 0x6d_6b_74_70 // "mktp"
+    }
+  - |
+    use std::collections::hash_map::RandomState;
