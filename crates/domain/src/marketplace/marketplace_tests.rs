@@ -22,6 +22,20 @@ fn catalog_ships_neon_coming_soon_with_runtime_ready_for_phase_two() {
 }
 
 #[test]
+fn available_templates_always_carry_a_runtime() {
+    // REVIEW / decision 0214: never mark an unimplemented template Available (runtime required).
+    for entry in catalog_entries() {
+        if entry.status == TemplateStatus::Available {
+            assert!(
+                entry.runtime.is_some(),
+                "{} is Available without a RuntimeSpec; keep ComingSoon until the agent can run it",
+                entry.id
+            );
+        }
+    }
+}
+
+#[test]
 fn service_names_match_network_style_rules() {
     assert!(MarketplaceName::parse("shop-db").is_ok());
     assert!(MarketplaceName::parse("").is_err());

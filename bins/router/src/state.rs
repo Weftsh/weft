@@ -364,10 +364,7 @@ impl RouterState {
         Ok(compiled)
     }
 
-    /// The files a build serves: its output directory, or the checkout itself. An app with no output
-    /// directory serves no files: its checkout is its source code, and the app answers everything; but functions in
-    /// `api/` answer beside the checkout's files, as Vercel's do.
-    /// Both are found in the project's root directory; one that leaves the checkout, itself or by a link, serves nothing.
+    /// The files a build serves; none when their folder leaves the checkout (itself or by a link).
     pub(crate) fn site(&self, route: &HostRoute, spec: &DeploySpec) -> Option<Site> {
         let checkout = self.builds(route).join(&route.revision);
         let project = spec.root().ok()?.map(|root| PathBuf::from(root.as_str())).unwrap_or_default();
@@ -384,6 +381,13 @@ impl RouterState {
             _ => (project, Served::Checkout),
         };
         Some(Site { root: BuildRoot::new(&checkout, folder)?, clean_urls, served })
+    }
+
+    /// A build output's `functions/`, for prerender fallbacks: not through `static/`, which may be absent.
+    pub(crate) fn functions(&self, route: &HostRoute, spec: &DeploySpec) -> Option<BuildRoot> {
+        let checkout = self.builds(route).join(&route.revision);
+        let project = spec.root().ok()?.map(|root| PathBuf::from(root.as_str())).unwrap_or_default();
+        BuildRoot::new(&checkout, project.join(".vercel/output/functions"))
     }
 
     fn builds(&self, route: &HostRoute) -> PathBuf {
