@@ -39,19 +39,36 @@ and what makes it safe and easy for an agent in a browser to drive?
   styled with shadcn/ui's look in Tailwind. Nothing else imports them; `web/dashboard` writes no raw
   `<button>`, `<input>`, `<select>`, `<textarea>`, `<dialog>`, no `fetch` and no `/v1/` path. A static check
   holds both lines.
-- **Rules for browser agents** (PRD, "Dashboard rules for browser agents"): every control has a visible name
-  or an `aria-label` (the types in `web/ui` require one where a control has no text); view state lives in the
-  URL; nothing happens only on hover or only by dragging; a destructive dialog says exactly what goes and
-  stays, and opens its button only once the resource's name is typed. Such a button carries
-  `data-agent-confirm`, so the UI SDK's agent bridge leaves it to a person.
+- **Rules for browser agents** (PRD, "Dashboard rules for browser agents"): every control has a visible name or
+  an `aria-label` (the types in `web/ui` require one where a control has no text); view state lives in the URL,
+  which whoever sends a link writes: it is read in one place (`src/asked.ts`), which gives back a tab, a period
+  or a name it knows, never words to draw (changed 21 December 2026: `/?deleted=…` drew any text as Weft's own
+  notice, which now comes from the tab's own storage); nothing happens only on hover or only by dragging; a
+  destructive dialog says exactly what goes and stays, and opens its button only once the resource's name is
+  typed. Such a button carries `data-agent-confirm`, so the UI SDK's agent bridge leaves it to a person.
 - **WebMCP: yes.** The PRD asked whether the dashboard's actions could be WebMCP tools. The UI SDK's agent
   bridge registers `snapshot`, `act` and `query` with `document.modelContext` in a browser that offers it
   (`registerTools`), and does nothing in one that does not. The dashboard registers them, with an `allow` that
-  refuses any step on a control marked `data-agent-confirm`: an agent in the browser reads and changes what
-  a person could, in one call instead of a dozen clicks, and the irreversible stays a person's. The refusal
-  tells the agent, in the UI SDK's words, "Needs a person: … Ask them to do it themselves" (a bare `false`
-  would read as "the person said no"), and the steps before it stay done, so the person finds the dialog open
-  with the name typed. The bridge (`bridgeToBrowserAgent` in `web/ui`, 20 KB gzipped) loads only where
+  refuses any step on a control marked `data-agent-confirm`: an agent in the browser reads and changes what a
+  person could, in one call instead of a dozen clicks, and the irreversible stays a person's. The refusal tells
+  the agent, in the UI SDK's words, "Needs a person: … Ask them to do it themselves" (a bare `false` would read
+  as "the person said no"), and the steps before it stay done, so the person finds the dialog open with the name
+  typed. Changed 21 December 2026: five things are a person's, not two: giving someone or something access,
+  choosing the code that runs, spending the team's money, removing something and changing production. The agent
+  reads words on the page that anyone can write, a commit's message or a line of an app's log, and undoing one
+  of the five does not take back what was done with it meanwhile; the API holds an agent's token back for the
+  same reason (decision 0030). So beside what moved production or removed something, the buttons that add a
+  member, make a token, a bypass token or a share link, let someone into previews, mail the alerts or the
+  encrypted variables, copy variables to another project, connect or install a server, a cloud account or a
+  bucket, make a server, choose its size, raise an account's limit, set its autoscaling, hold an edge address,
+  change a server's key, add a domain, save the build settings, the root directory or the production branch,
+  make or import a project, and deploy the production branch carry the mark, each saying what it does. A secret
+  shown once carries `data-agent-hidden`, which leaves it out of what the three tools say. An agent still fills
+  each form in, for a person to press. It still deploys any other branch by itself, and still sets a variable,
+  production's too: that is what it is for, it replaces a value it is never told, and the activity log says who
+  set it. Every button that sends an operation that changes something is a person's unless
+  `web/dashboard/src/browser-agent.test.ts` names it with why an agent may press it, so a new one is marked or
+  decided as it is written. The bridge (`bridgeToBrowserAgent` in `web/ui`, 20 KB gzipped) loads only where
   `document.modelContext` exists; it hears controls made before it, so it comes after the first render. Its
   loader costs every page about a kilobyte.
 - **Proved in a browser, against the real control plane.** The dashboard's promises are scenarios in

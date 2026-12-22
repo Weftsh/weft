@@ -2,7 +2,8 @@
 
 // A token for an agent, as `weft tokens create` makes one: it reaches one project's previews, or its production
 // too, for some days, and is shown this once, in the CLI's words. The project is picked from the team's own, so a
-// token is never made for a name mistyped.
+// token is never made for a name mistyped. Making one is left to a person (`data-agent-confirm`), and the token shown
+// is out of a browser agent's sight.
 
 import { call, type TokenMade } from "@weft/sdk";
 import { Button, CheckboxField, Command, Notice, SelectField, TextField } from "@weft/ui";
@@ -76,7 +77,13 @@ export function MakeToken({ onMade }: { onMade: () => void }) {
       </Advanced>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <CheckboxField name="production" value="yes" label="Production too" />
-        <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={pending}
+          focusableWhenDisabled
+          data-agent-confirm="Whoever holds the token reaches the project, and its production if that is ticked."
+        >
           {pending ? "Making…" : "Make a token"}
         </Button>
       </div>
@@ -85,6 +92,7 @@ export function MakeToken({ onMade }: { onMade: () => void }) {
         // The CLI's words, so both say the same.
         <Command
           caption={`Made ${made.name ?? "a token"} (${made.id}): it reaches ${reaches(made)}, ${stops(made)}. Give it to the agent as WEFT_TOKEN. It is shown this once:`}
+          secret
           text={made.token}
           what={`the token ${made.name ?? made.id}`}
         />

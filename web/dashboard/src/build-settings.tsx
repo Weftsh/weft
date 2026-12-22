@@ -155,6 +155,7 @@ export function BuildSettings({ project, onSaved }: { project: Project; onSaved:
           disabled={pending}
           focusableWhenDisabled
           aria-label="Save build settings"
+          data-agent-confirm={`${project.name}'s next build runs these commands, production's too.`}
         >
           {pending ? "Saving…" : "Save"}
         </Button>

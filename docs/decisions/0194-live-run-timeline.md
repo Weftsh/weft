@@ -27,7 +27,14 @@ control plane already know.
 - **Wire**: `DeploymentView` and `ServerView` carry optional `timeline` (`TimelineView`), skipped when absent
   so existing clients stay valid.
 
+Changed 21 December 2026: a build's own commands print into the same log, so whoever chooses what a build prints
+chooses these lines too. A marker longer than 512 characters is not read (the agent writes about a hundred), and
+what is read is read in time that grows with the line: a run of spaces is passed over once, where it was read again
+from each of its spaces, and a build printing a thousand lines of them froze the page that shows it for minutes.
+
 ## Held by
 
-Domain tests of step mapping, retry collapse, failed terminal, elapsed words and `parse_progress_line`;
+Domain tests of step mapping, retry collapse, failed terminal, elapsed words and `parse_progress_line`; a test on
+each side, the domain's and the dashboard's, that counts how many characters reading a line takes; the fuzz target
+`request_values`, which reads any text as a progress line and what it read again from how it is written;
 contract OpenAPI and TypeScript held to the new optional field; agent build and health paths emit the markers.

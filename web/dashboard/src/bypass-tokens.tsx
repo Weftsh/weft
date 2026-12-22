@@ -20,6 +20,7 @@ function Made({ name, made }: { name: string; made: BypassMade }) {
       {/* The CLI's words, so both say the same. */}
       <Command
         caption={`A bypass token for ${name}'s ${opens}, shown this once: keep it in your CI's secrets. It opens them within seconds, once each server's router has it.`}
+        secret
         text={made.token}
         what={`the bypass token for ${name}`}
       />
@@ -55,7 +56,11 @@ function MakeToken({
     <form onSubmit={submit} aria-label="Make a bypass token" className="grid gap-3">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <CheckboxField name="production" value="yes" label="Open production too" />
-        <Button type="submit" variant="primary">
+        <Button
+          type="submit"
+          variant="primary"
+          data-agent-confirm={`Whoever holds the token opens ${name}'s protected previews, and production if that is ticked.`}
+        >
           Make a token
         </Button>
       </div>
