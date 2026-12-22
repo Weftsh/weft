@@ -148,6 +148,13 @@ impl ActivityStore for Refusing {
     async fn recent(&self, _team: &TeamId, _limit: usize) -> Result<Vec<Activity>, ActivityStoreError> {
         Ok(Vec::new())
     }
+    async fn recent_done_and_not(
+        &self,
+        _team: &TeamId,
+        _limit: usize,
+    ) -> Result<Vec<Activity>, ActivityStoreError> {
+        Ok(Vec::new())
+    }
     async fn recent_by(
         &self,
         _team: &TeamId,

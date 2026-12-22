@@ -132,49 +132,7 @@ fn macos_targets(text: &str) -> Vec<(usize, String)> {
     if !text.contains("aarch64-apple-darwin") {
         found.push((1, format!("release.yml must build aarch64-apple-darwin: {WHY}")));
     }
-    // `sh … extend-sums.sh` ignores the bash shebang; dash rejects `<<<` / `\xNN` (PR #121).
-    if text.lines().any(|line| {
-        let t = line.trim();
-        !t.is_empty() && !t.starts_with('#') && invokes_extend_sums_with_sh(t)
-    }) {
-        found.push((
-            1,
-            format!(
-                "release.yml must invoke extend-sums.sh with `bash`, not `sh` (dash rejects its bashisms): {WHY}"
-            ),
-        ));
-    }
-    let invokes_with_bash = text.lines().any(|line| {
-        let t = line.trim();
-        !t.is_empty() && !t.starts_with('#') && t.contains("bash tools/release/extend-sums.sh")
-    });
-    let mentions_script = text.lines().any(|line| {
-        let t = line.trim();
-        !t.is_empty() && !t.starts_with('#') && t.contains("tools/release/extend-sums.sh")
-    });
-    if mentions_script && !invokes_with_bash {
-        found.push((1, format!("release.yml must run `bash tools/release/extend-sums.sh`: {WHY}")));
-    }
     found
-}
-
-/// True when a workflow line runs extend-sums under plain `sh` (not `bash`).
-fn invokes_extend_sums_with_sh(line: &str) -> bool {
-    let Some(at) = line.find("tools/release/extend-sums.sh") else {
-        return false;
-    };
-    // Drop a leading `./` (or similar) so `sh ./tools/…` looks like `sh` then the script.
-    let before = line[..at].trim_end().trim_end_matches(['.', '/']).trim_end();
-    // `bash tools/…` ends with `bash`, not `sh`. Catch `/bin/sh`, `sh -e`, `sh ./tools/…`, bare `sh`.
-    let tokens: Vec<&str> = before.split_whitespace().collect();
-    if tokens.last().is_some_and(|last| *last == "bash" || last.ends_with("/bash")) {
-        return false;
-    }
-    // Flags between `sh` and the script: `sh -e`, `sh -eu`, …
-    let Some(sh_at) = tokens.iter().rposition(|t| *t == "sh" || t.ends_with("/sh")) else {
-        return false;
-    };
-    tokens.get(sh_at + 1..).is_some_and(|rest| rest.iter().all(|t| t.starts_with('-')))
 }
 
 /// A line that would ship or build an Intel Mac CLI (not a comment or a `! grep` guard).

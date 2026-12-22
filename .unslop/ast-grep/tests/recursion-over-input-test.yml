@@ -1,0 +1,20 @@
+id: recursion-over-input
+valid:
+  - |
+    fn matches(pieces: &[Piece], text: &[u8]) -> bool {
+        for piece in pieces { step(piece, text); }
+        true
+    }
+  - |
+    impl CloudTask {
+        fn cut(&self, most: usize) -> Self { Self(cut(&self.0, most)) }
+    }
+invalid:
+  - |
+    fn glob(pattern: &[u8], text: &[u8]) -> bool {
+        match pattern {
+            [] => text.is_empty(),
+            [b'*', rest @ ..] => (0..=text.len()).any(|n| text.get(n..).is_some_and(|t| glob(rest, t))),
+            [c, rest @ ..] => text.split_first().is_some_and(|(t, more)| t == c && glob(rest, more)),
+        }
+    }

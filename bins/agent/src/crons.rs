@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use weft_application::{DueCron, Production, due_crons, minute_of, window};
+use weft_application::{DueCron, Production, clock_was_ahead, due_crons, minute_of, window};
 use weft_contracts::{
     AgentLogLine, LOCAL_KEY_FILE, LOCAL_KEY_HEADER, RouteEnvironment, RouteMove, RoutingTable,
 };
@@ -56,11 +56,26 @@ impl Crons {
 
     /// The minutes a check at `now` covers, or `None` when this minute is covered already.
     pub(crate) fn window(&self, now: Timestamp) -> Option<(u64, u64)> {
-        let mark = std::fs::read(self.data_dir.join(WATERMARK))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Watermark>(&bytes).ok())
-            .map(|w| w.covered_through);
-        window(mark, minute_of(now))
+        window(self.mark(), minute_of(now))
+    }
+
+    fn mark(&self) -> Option<u64> {
+        let bytes = std::fs::read(self.data_dir.join(WATERMARK)).ok()?;
+        serde_json::from_slice::<Watermark>(&bytes).ok().map(|w| w.covered_through)
+    }
+
+    /// When this server's clock was ahead and has been set right since the last check, a line saying so for each
+    /// production here that has crons, by project and revision. Asked before `take`, which moves the watermark that
+    /// says it.
+    fn set_right(&self, table: &RoutingTable, now: Timestamp) -> Vec<(String, String, String)> {
+        let ahead = self.mark().and_then(|mark| clock_was_ahead(mark, minute_of(now)));
+        let Some(minutes) = ahead else { return Vec::new() };
+        let text = format!(
+            "this server's clock was {minutes} minutes ahead and has been set right: a cron it ran early runs again at \
+             its time"
+        );
+        let here = self.production_here(table).into_iter().filter(|(_, _, _, spec)| !spec.crons.is_empty());
+        here.map(|(project, revision, _, _)| (project, revision, text.clone())).collect()
     }
 
     /// Moves the watermark to the end of `window`, then says which crons are due in it. If the watermark
@@ -177,6 +192,7 @@ impl crate::Agent {
         let now = self.apps.now();
         let Some(window) = self.crons.window(now) else { return Vec::new() };
         let Ok((table, _)) = self.client.routes() else { return Vec::new() };
+        let set_right = self.crons.set_right(&table, now);
         let due = match self.crons.take(&table, window) {
             Ok(due) => due,
             Err(reason) => {
@@ -185,13 +201,16 @@ impl crate::Agent {
             }
         };
         let at = now.as_millis();
-        let note = move |due: &DueCron, text: String| AgentLogLine {
-            project: due.project.clone(),
-            revision: due.revision.clone(),
+        let line = move |project: String, revision: String, text: String| AgentLogLine {
+            project,
+            revision,
             process: CRON_PROCESS.to_owned(),
             at,
             text,
         };
+        let note = move |due: &DueCron, text| line(due.project.clone(), due.revision.clone(), text);
+        let said = set_right.into_iter().map(|(project, revision, text)| line(project, revision, text));
+        self.apps.notes().lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(said);
         due.into_iter()
             .enumerate()
             .filter_map(|(index, due)| match due.task.clone() {
@@ -274,9 +293,8 @@ mod tests {
         assert!(refused.contains("no cron runs"), "{refused}");
     }
 
-    #[test]
-    fn runs_the_crons_of_each_production_this_server_is_home_to_and_none_of_a_spread() {
-        let data = TempDir::new("agent-crons-spread");
+    /// Builds of prj_1 and prj_2 on this server, each with a cron every minute.
+    fn builds_with_a_cron(data: &TempDir) {
         for project in ["prj_1", "prj_2"] {
             let builds = data.path().join("builds").join(project);
             std::fs::create_dir_all(&builds).unwrap();
@@ -285,6 +303,34 @@ mod tests {
             spec.crons.push(weft_domain::Cron { task, schedule: "* * * * *".to_owned() });
             std::fs::write(builds.join("rev_1.deploy.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
         }
+    }
+
+    #[test]
+    fn a_clock_set_right_after_a_day_ahead_holds_no_cron_back_and_the_projects_logs_say_so() {
+        let data = TempDir::new("agent-crons-clock");
+        builds_with_a_cron(&data);
+        let table: RoutingTable = serde_json::from_value(serde_json::json!({"routes": [
+            {"host": "blog.weft.test", "project": "prj_2", "revision": "rev_1", "environment": "production"}
+        ]}))
+        .unwrap();
+        let crons = Crons::new(data.path().to_path_buf(), "http://127.0.0.1:1");
+        let ahead = crons.window(at_minute(100 + 24 * 60)).unwrap();
+        assert_eq!(crons.take(&table, ahead).unwrap().len(), 1);
+        let right = crons.window(at_minute(100));
+        assert_eq!(right, Some((99, 100)), "the minute it is now, not a day from now");
+        let said = crons.set_right(&table, at_minute(100));
+        let [(project, _, text)] = said.as_slice() else { panic!("{said:?}") };
+        assert_eq!(project, "prj_2");
+        assert!(text.starts_with("this server's clock was 1440 minutes ahead"), "{text}");
+        assert_eq!(crons.take(&table, right.unwrap()).unwrap().len(), 1);
+        assert!(crons.set_right(&table, at_minute(101)).is_empty(), "said once");
+        assert_eq!(crons.window(at_minute(101)), Some((100, 101)));
+    }
+
+    #[test]
+    fn runs_the_crons_of_each_production_this_server_is_home_to_and_none_of_a_spread() {
+        let data = TempDir::new("agent-crons-spread");
+        builds_with_a_cron(&data);
         let table: RoutingTable = serde_json::from_value(serde_json::json!({"routes": [
             {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production",
              "spread_from": "srv_home"},

@@ -10,6 +10,22 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
   piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
   nothing is closed. An upload that keeps moving works as before, however long it takes.
+### Deploys and previews
+
+- A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
+  (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
+  `outputDirectory`, `.` for the project's own (decision 0206).
+- `./dist`, `/dist`, `dist/` and `src/../dist` are one output directory, as on Vercel. One outside the project (`../dist`)
+  stops the deploy and says why (decision 0098).
+- A build output whose `functions/` holds a link back to a folder above it fails its deploy with that reason, and holds
+  up no other build (decision 0023).
+- An image `url` over 3,072 characters answers 400, as in Next.js, and a `remotePatterns` host or path over 256 characters
+  stops the deploy, as on Vercel. Patterns with several `**` are matched in one pass (decision 0026).
+- A cron schedule with a very large step (`5/4294967295`) runs at the one minute it names, and at no other.
+- A preview of a branch with a two-character name (`qa`, `v2`) gets HTTPS where each preview has a certificate of its
+  own: its address is now `qa-<six characters>--<project>-<scope>`, and the one it had still answers (decision 0195).
+- Crons run again as soon as a server's clock that was ahead is set right, and the project's logs say how far ahead it
+  was; before, none ran until the time had passed the wrong one (decision 0012).
 ### Dashboard
 ### Releases
 
@@ -121,6 +137,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
   plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
   open-code / source-available under FSL-1.1-ALv2.
+- A token held to one project's previews reaches that and no more however its request is written: a request
+  with a field its operation does not take, one said twice or one in the wrong place is refused, and says
+  which (decision 0030). Limits on exports and feedback count each caller apart.
 - An app reads its visitor's address in `x-real-ip` and `x-vercel-forwarded-for` as well as `x-forwarded-for`, and none
   of them can be made up by the visitor. Headers only a platform or a proxy would say (`x-vercel-ip-country`,
   `x-middleware-subrequest`, `forwarded`, `cf-connecting-ip` from anyone but Cloudflare) no longer reach an app from a

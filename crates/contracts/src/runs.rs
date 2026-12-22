@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// A command to run against a deployment: production's when `deployment` is left out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct StartRun {
     pub command: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

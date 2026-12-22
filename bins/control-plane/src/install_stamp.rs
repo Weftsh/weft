@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use weft_domain::Timestamp;
 
-/// The newest stamp handed out by this control plane.
+// The newest stamp handed out by this control plane. It limits nobody: it only ever moves on.
+// ast-grep-ignore: count-for-everybody
 static LAST: AtomicU64 = AtomicU64::new(0);
 
 /// The stamp for an install made `now`: `now` itself, unless that is no later than the last one handed out.
