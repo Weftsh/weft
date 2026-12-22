@@ -137,8 +137,10 @@ pub fn step_on(message: &str, surface: Surface) -> Step {
                 "serverInfo": { "name": "weft", "version": crate::VERSION }
             });
             // The calculators answer from what they were asked alone.
-            if surface != Surface::Keyless {
-                hello["instructions"] = json!(INSTRUCTIONS);
+            if surface != Surface::Keyless
+                && let Some(hello) = hello.as_object_mut()
+            {
+                hello.insert("instructions".to_owned(), json!(INSTRUCTIONS));
             }
             answer(id, hello)
         }
