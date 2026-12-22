@@ -23,12 +23,27 @@ pub(crate) fn folder_id(data_dir: &Path) -> Option<String> {
     Some(id)
 }
 
-/// The revisions `table` routes here that have no build in `data_dir`: not one whose app moved off this server,
-/// whose requests the router sends on to where it runs now (decision 0071).
-pub(crate) fn missing(data_dir: &Path, table: &RoutingTable) -> Vec<MissingBuild> {
+impl crate::Agent {
+    /// The builds this server lacks of what it is to serve: first those production waits for, which `table` names
+    /// another in place of (`standing_in`), then those `table` routes here.
+    pub(crate) fn missing(&self, table: &RoutingTable) -> Vec<MissingBuild> {
+        let mut lacking = self.standing_in.asked();
+        for build in missing(&self.config.data_dir, table) {
+            if !lacking.contains(&build) {
+                lacking.push(build);
+            }
+        }
+        lacking.truncate(MOST);
+        lacking
+    }
+}
+
+/// The revisions `table` routes here that have no build in `data_dir`: not one whose app is leaving this server, which
+/// stops what it runs of it, or moved off it, whose requests the router sends on to where it runs now (decision 0071).
+fn missing(data_dir: &Path, table: &RoutingTable) -> Vec<MissingBuild> {
     let routed: BTreeSet<(&str, &str)> = table
         .every_route()
-        .filter(|r| !matches!(r.moving, Some(RouteMove::Forwarding { .. })))
+        .filter(|r| !matches!(r.moving, Some(RouteMove::Leaving { .. } | RouteMove::Forwarding { .. })))
         .map(|r| (r.project.as_str(), r.revision.as_str()))
         .collect();
     routed
@@ -66,7 +81,9 @@ mod tests {
             {"host": "blog.weft.test", "project": "prj_2", "revision": "rev_2", "environment": "production"},
             {"host": "x.weft.test", "project": "../etc", "revision": "rev_3", "environment": "production"},
             {"host": "docs.example", "project": "prj_3", "revision": "rev_4", "environment": "production",
-             "moving": {"part": "forwarding", "id": "mov_1", "to": "203.0.113.2"}}
+             "moving": {"part": "forwarding", "id": "mov_1", "to": "203.0.113.2"}},
+            {"host": "wiki.example", "project": "prj_4", "revision": "rev_5", "environment": "production",
+             "moving": {"part": "leaving", "id": "mov_2"}}
         ]});
         let table: RoutingTable = serde_json::from_value(routes).unwrap();
         let built = data.path().join("builds/prj_2");

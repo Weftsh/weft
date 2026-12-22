@@ -15,6 +15,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A repository whose Dockerfile, `package.json` or other file Weft reads is a link out of it fails its deploy and names the
   file. It was taken for one that is not there, and a repository with such a Dockerfile served as a site (decision 0221).
 - A server's first preview has its screenshot, however long Chrome's image takes to fetch.
+- Promoting a preview that was built on another server no longer takes production down while production's server builds
+  it: the deployment before goes on being served there until the new one answers, and no visitor is turned away. The
+  same holds for a rollback to a deployment whose build the server had removed. If the build fails, production stays on
+  the deployment before, and `weft deployments list`, the dashboard and the activity log say so and why (decision 0036).
 - A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
   (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
   `outputDirectory`, `.` for the project's own (decision 0206). The same goes for a `platform.json` whose crons run a

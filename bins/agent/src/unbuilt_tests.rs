@@ -23,7 +23,7 @@ fn table(routes: &[Value]) -> RoutingTable {
 /// What each route names, once this server, with the builds of `built`, was served `before` and is asked for `asked`.
 fn served(before: &[Value], asked: &[Value], working: bool, built: &[&str]) -> Vec<String> {
     let has = |route: &HostRoute| built.contains(&route.revision.as_str());
-    let (served, _) = servable(table(asked), &table(before), working, has);
+    let (served, _) = servable(table(asked), &table(before), working, has, has);
     served.routes.into_iter().map(|route| route.revision).collect()
 }
 
@@ -59,7 +59,8 @@ fn keeps_nothing_that_is_no_longer_routed_and_all_else_is_as_the_control_plane_s
     let was = table(&[route("prj_1", "rev_1", &json!({})), route("prj_2", "rev_2", &json!({}))]);
     let mut now = table(&[route("prj_1", "rev_0", &json!({"freeze_after_seconds": 60}))]);
     now.key = Some("ed25519:new".to_owned());
-    let (served, _) = servable(now.clone(), &was, true, |route| route.revision != "rev_0");
+    let built = |route: &HostRoute| route.revision != "rev_0";
+    let (served, _) = servable(now.clone(), &was, true, built, built);
     now.routes[0].revision = "rev_1".to_owned();
     assert_eq!(served, now);
 }
@@ -68,10 +69,14 @@ fn keeps_nothing_that_is_no_longer_routed_and_all_else_is_as_the_control_plane_s
 fn leaves_an_app_that_is_arriving_or_leaving_to_its_move() {
     let was = [route("prj_1", "rev_1", &json!({}))];
     let to = |part: Value| [route("prj_1", "rev_0", &json!({ "moving": part }))];
-    for part in ["arriving", "leaving"] {
-        let now = to(json!({"part": part, "id": "mov_1"}));
-        assert_eq!(served(&was, &now, true, &["rev_1"]), ["rev_0"], "{part}");
-    }
+    let arriving = to(json!({"part": "arriving", "id": "mov_1"}));
+    assert_eq!(served(&was, &arriving, true, &["rev_1"]), ["rev_0"], "not served here yet");
+    let leaving = to(json!({"part": "leaving", "id": "mov_1"}));
+    assert_eq!(
+        served(&was, &leaving, true, &["rev_1"]),
+        ["rev_1"],
+        "what still runs here is let go of and stopped"
+    );
     let arrived = to(json!({"part": "arrived", "id": "mov_1"}));
     assert_eq!(served(&was, &arrived, true, &["rev_1"]), ["rev_1"], "placed here, and served here");
 }
@@ -81,8 +86,7 @@ fn leaves_an_app_that_is_arriving_or_leaving_to_its_move() {
 #[test]
 fn sends_a_spreads_visitors_on_unless_a_job_holds_its_build_up() {
     let was = [route("prj_1", "rev_1", &json!({}))];
-    let runs =
-        |revision: &str| json!({"servers": [{"id": "srv_2", "address": "203.0.113.2", "runs": [revision]}]});
+    let runs = |revision: &str| json!({"spread_from": "srv_2", "servers": [{"id": "srv_2", "address": "203.0.113.2", "runs": [revision]}]});
     let now = [route("prj_1", "rev_2", &runs("rev_2"))];
     assert_eq!(served(&was, &now, false, &["rev_1"]), ["rev_2"]);
     assert_eq!(served(&was, &now, true, &["rev_1"]), ["rev_1"]);

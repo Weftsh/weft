@@ -20,6 +20,8 @@ ignores:
 rule:
   any:
     - pattern: whole::write($$$)
+    - pattern: whole::keep($$$)
     - pattern: crate::whole::write($$$)
+    - pattern: crate::whole::keep($$$)
   not:
     inside: { kind: mod_item, has: { field: name, regex: '^tests$' }, stopBy: end }

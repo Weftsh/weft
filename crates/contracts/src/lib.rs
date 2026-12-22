@@ -93,6 +93,7 @@ mod server_views;
 pub mod share;
 pub mod site_marketplace_catalog;
 pub mod smoke;
+pub mod standing_in;
 pub mod storage;
 pub mod timeline;
 pub mod tls_status;
@@ -206,6 +207,7 @@ pub use smoke::{
     SCREENSHOTS_DIR, SMOKE_COOKIE, SMOKE_GRANT_PARAM, SMOKE_GRANT_PURPOSE, SMOKE_GRANT_SECONDS, SmokeReport,
     screenshot_file, smoke_grant, smoke_grant_holds,
 };
+pub use standing_in::{MovingOverView, ReportedStandIn};
 pub use storage::{
     AgentBucket, AgentStorage, BucketUnanswered, ConnectStorage, StoragePolicy, StorageStatus, StorageView,
 };

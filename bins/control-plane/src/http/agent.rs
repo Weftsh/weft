@@ -14,7 +14,7 @@ use weft_domain::{
 use weft_ports::{JobQueue, JobQueueError, ServerStore};
 
 use super::agent_caller::AgentCaller;
-use super::agent_ended::{ended, held_back, live_url_event, move_failed};
+use super::agent_ended::{ended, held_back, live_url_event, rebuild_failed};
 use super::failure::Failure;
 use super::routing_table;
 use crate::changes::HeldFor;
@@ -175,7 +175,7 @@ async fn refused<S: Stores>(
     if job.kind.is_deploy() || job.kind.is_ahead() {
         crate::hooks::deploy_ended(state, &revision).await;
     }
-    move_failed(state, team, server, &job.id, &revision, &why).await?;
+    rebuild_failed(state, team, server, &job.id, &revision, &why).await?;
     Ok(None)
 }
 
@@ -335,7 +335,7 @@ pub(super) async fn report<S: Stores>(
         state.deployments().describe(&revision.project, &revision.id, running).await?;
     }
     if let Some(why) = failed {
-        move_failed(&state, &agent.team, &server, &job, &revision, &why).await?;
+        rebuild_failed(&state, &agent.team, &server, &job, &revision, &why).await?;
     }
     ended(&state, &agent.team, &revision).await;
     // A build that went live moves routing tables: the team's held claims look again (decision 0043).

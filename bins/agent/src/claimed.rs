@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use weft_contracts::{ApiError, AssignedJob, ErrorCode, Work};
 
-use crate::{Agent, Done, Turn, client, moves, work};
+use crate::{Agent, Done, Turn, client, work};
 
 /// How often the routing table is read while a job runs, or as often as the agent polls where that is sooner, but
 /// never without a pause.
@@ -117,12 +117,14 @@ impl Agent {
     }
 
     /// Reads the routing table for the router every few seconds until the work is done, and says how far this server
-    /// has got with each move the table shows it: the router holds a leaving app's visitors until then.
+    /// has got with each move the table shows it: the router holds a leaving app's visitors until then. What it serves
+    /// is said too, once it changed: production may wait for the very build the job makes (`standing_in`).
     fn follow_routes(&self, job: &AssignedJob, finished: &AtomicBool) {
         let mut failing = false;
         until(finished, self.config.poll.clamp(FOLLOWED_AT_MOST_EVERY, FOLLOWED_EVERY), || {
             let followed = self.refresh_routes(true).and_then(|table| {
-                let reached = moves::reports(&table, &*self.apps);
+                self.ship_states();
+                let reached = self.moved(&table);
                 if reached.is_empty() { Ok(()) } else { self.client.renew(&job.id, reached) }
             });
             // Said once until it works again. A lease that was lost is the other thread's to say.

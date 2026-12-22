@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use crate::ids::{ProjectId, ServerId};
 use crate::lifecycle::AppState;
+use crate::one_line::SaidReason;
 use crate::placement::{PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB};
 use crate::time::Timestamp;
 
@@ -65,6 +66,29 @@ pub struct ServerApp {
     pub last_visit: Option<Timestamp>,
     /// How long it may go unvisited before it freezes; `None` when it never freezes.
     pub freeze_after: Option<Duration>,
+    /// The deployment production points at, while its server has no build of it and serves this one in its place.
+    pub stands_in_for: Option<StandsInFor>,
+}
+
+/// The deployment an app is served in place of (decision 0036).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandsInFor {
+    pub revision: String,
+    /// Why its last build on that server failed; `None` until one has.
+    pub failed: Option<SaidReason>,
+}
+
+impl StandsInFor {
+    /// What `why` says in a line: its first, and where that leads to a command's output, the output's last, which is
+    /// where a command says what went wrong. The server's log has the rest.
+    pub fn held(why: impl AsRef<str>) -> SaidReason {
+        let mut lines = why.as_ref().lines().map(str::trim).filter(|line| !line.is_empty());
+        let first = lines.next().unwrap_or("its build failed");
+        match lines.next_back().filter(|_| first.ends_with(':')) {
+            Some(last) => SaidReason::new(&format!("{first} {last}")),
+            None => SaidReason::new(first.trim_end_matches(':')),
+        }
+    }
 }
 
 impl ServerApp {

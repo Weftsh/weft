@@ -59,6 +59,19 @@ pub(crate) fn reports(table: &RoutingTable, here: &dyn Here) -> Vec<MoveReport> 
         .collect()
 }
 
+impl crate::Agent {
+    /// How far this server has got with each move `asked` shows it (`reports`), `asked` as the control plane sent it. An
+    /// app that is leaving has stopped once what stands in for a revision with no build here has too (`unbuilt`).
+    pub(crate) fn moved(&self, asked: &RoutingTable) -> Vec<MoveReport> {
+        let mut reached = reports(asked, &*self.apps);
+        if let Some(served) = self.last_routes() {
+            let here = reports(&served, &*self.apps);
+            reached.retain(|step| step.reached != MoveReached::Stopped || here.contains(step));
+        }
+        reached
+    }
+}
+
 /// The step this server's part leads to; none for forwarding, which is the router's alone, nor for a part this
 /// release does not know.
 const fn step_of(part: &RouteMove) -> Option<MoveReached> {

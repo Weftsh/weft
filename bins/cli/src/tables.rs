@@ -1,7 +1,8 @@
 //! The tables the CLI prints for people: projects, servers and deployments, in columns.
 
 use weft_contracts::{
-    AppView, DeploymentStatus, DeploymentView, DomainView, MoveView, ProjectView, RunsOnView, ServerView,
+    AppView, DeploymentStatus, DeploymentView, DomainView, MoveView, MovingOverView, ProjectView, RunsOnView,
+    ServerView,
 };
 
 pub(crate) fn table(projects: &[ProjectView]) -> String {
@@ -166,6 +167,9 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         if let Some(line) = runs_on(&d.runs_on) {
             row.push_str(&format!("\n    {line}"));
         }
+        if let Some(over) = &d.moving_over {
+            row.push_str(&format!("\n    {}", moving_over(over)));
+        }
         if let Some(reason) = d.error.as_deref().and_then(failure) {
             row.push_str(&format!("\n    {reason}"));
         }
@@ -202,6 +206,37 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         );
     }
     lines.join("\n")
+}
+
+/// What `project`'s production was pointed at, and that its server serves it once it has its build where it lacks it
+/// (decision 0036).
+pub(crate) fn live(project: &str, d: &DeploymentView) -> String {
+    let Some(over) = &d.moving_over else {
+        return format!("{project} now serves {} ({})\n  url   {}", d.id, d.branch, d.url);
+    };
+    format!(
+        "{project}'s production is now {} ({})\n  url   {}\n  {}: `weft deployments list {project}` says when",
+        d.id,
+        d.branch,
+        d.url,
+        moving_over(over)
+    )
+}
+
+/// What production's server serves until it has the build of the deployment production points at, and why its last
+/// build of it failed (decision 0036).
+fn moving_over(over: &MovingOverView) -> String {
+    let (server, meanwhile) = (&over.server, over.serves.as_ref());
+    match (&over.failed, meanwhile) {
+        (Some(why), Some(serves)) => format!(
+            "{server} could not build it and tries again; until it can, it goes on serving {serves}\n    why: {why}"
+        ),
+        (Some(why), None) => format!("{server} could not build it and tries again\n    why: {why}"),
+        (None, Some(serves)) => {
+            format!("{server} is building it; until it is ready, it goes on serving {serves}")
+        }
+        (None, None) => format!("{server} serves it once it has its build"),
+    }
 }
 
 /// When an idle app freezes, that a frozen one wakes on the next visit (decision 0097), or why its server stopped it
