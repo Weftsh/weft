@@ -41,7 +41,7 @@ fn said(agent: &crate::Agent) -> Vec<(String, MoveReached)> {
 }
 
 fn worker_runs(runtime: &MemoryRuntime) -> bool {
-    runtime.processes() == [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]
+    runtime.processes().unwrap() == [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]
 }
 
 fn agent(data: &TempDir, runtime: &Arc<MemoryRuntime>) -> crate::Agent {
@@ -55,11 +55,11 @@ fn builds_an_app_moving_here_but_runs_it_only_once_it_has_arrived() {
     let agent = agent(&data, &runtime);
     part(&data, &json!({"part": "arriving", "id": "mov_1"}));
     let _ = agent.run_once();
-    assert!(runtime.processes().is_empty(), "built here, and run nowhere here yet");
+    assert!(runtime.processes().unwrap().is_empty(), "built here, and run nowhere here yet");
     assert_eq!(said(&agent), [("mov_1".to_owned(), MoveReached::Staged)], "its build is here");
     let refused = agent.apps.wake(SHOP).unwrap_err();
     assert_eq!(refused, "prj_1/rev_1 is moving between servers: it is not woken here");
-    assert!(runtime.processes().is_empty());
+    assert!(runtime.processes().unwrap().is_empty());
     part(&data, &json!({"part": "arrived", "id": "mov_1"}));
     let _ = agent.run_once();
     assert!(worker_runs(&runtime), "arrived: it runs here");
@@ -76,7 +76,7 @@ fn stops_an_app_leaving_here_and_says_so_once_the_router_has_let_go_of_it() {
     part(&data, &json!({"part": "leaving", "id": "mov_1"}));
     router_sends_to(&data, &[SHOP]);
     let _ = agent.run_once();
-    assert!(runtime.processes().is_empty(), "a worker takes no requests: it stops at once");
+    assert!(runtime.processes().unwrap().is_empty(), "a worker takes no requests: it stops at once");
     assert_eq!(said(&agent), [], "the router still sends to it");
     assert!(!agent.apps.stopped(SHOP));
     router_sends_to(&data, &[]);
@@ -87,7 +87,7 @@ fn stops_an_app_leaving_here_and_says_so_once_the_router_has_let_go_of_it() {
     );
     part(&data, &json!({"part": "forwarding", "id": "mov_1", "to": "203.0.113.2"}));
     let _ = agent.run_once();
-    assert!(runtime.processes().is_empty(), "moved: nothing of it runs here");
+    assert!(runtime.processes().unwrap().is_empty(), "moved: nothing of it runs here");
     assert_eq!(said(&agent), [], "the router forwards: nothing to say");
 }
 
@@ -119,6 +119,9 @@ fn says_a_static_site_that_has_arrived_runs_here_once_its_files_are_here() {
     assert_eq!(said(&agent), [("mov_1".to_owned(), MoveReached::Staged)], "its files are here");
     part(&data, &json!({"part": "arrived", "id": "mov_1"}));
     let _ = agent.run_once();
-    assert!(runtime.processes().is_empty(), "a static site has nothing to run: the router serves its files");
+    assert!(
+        runtime.processes().unwrap().is_empty(),
+        "a static site has nothing to run: the router serves its files"
+    );
     assert_eq!(said(&agent), [("mov_1".to_owned(), MoveReached::Running)], "else its move never ends");
 }

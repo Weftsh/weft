@@ -109,8 +109,14 @@ impl BuildContainers {
             oci,
             dir,
         };
-        for id in runner.oci.list().unwrap_or_default().into_keys() {
-            drop(runner.oci.call(&["delete", "--force", &id]));
+        match runner.oci.list_at_start() {
+            Ok(left) => {
+                for id in left.into_keys() {
+                    drop(runner.oci.call(&["delete", "--force", &id]));
+                }
+            }
+            // One left by the agent before runs on, holding what it holds: no reason to build outside containers.
+            Err(why) => eprintln!("a build the agent before this one left may still run: {why}"),
         }
         for folder in ["bundles", "scratch"] {
             for left in std::fs::read_dir(runner.dir.join(folder))?.flatten() {

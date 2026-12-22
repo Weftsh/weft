@@ -26,13 +26,13 @@ pub fn long_running(id: &str, dir: &TempDir) -> ProcessSpec {
 }
 
 fn ids(runtime: &impl Runtime) -> Vec<String> {
-    runtime.processes().into_iter().map(|(id, _)| id).collect()
+    runtime.processes().unwrap().into_iter().map(|(id, _)| id).collect()
 }
 
 pub fn runs_a_process_it_starts(runtime: &impl Runtime, builds: &Path) {
     let dir = TempDir::within(builds, "runtime-contract");
     runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
-    assert_eq!(runtime.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
     runtime.stop("prj_1.rev_1.web").unwrap();
 }
 
@@ -40,7 +40,7 @@ pub fn leaves_a_running_process_alone_when_started_again(runtime: &impl Runtime,
     let dir = TempDir::within(builds, "runtime-contract");
     runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
     runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
-    assert_eq!(runtime.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
     runtime.stop("prj_1.rev_1.web").unwrap();
 }
 
@@ -48,7 +48,7 @@ pub fn stops_a_process_and_forgets_it(runtime: &impl Runtime, builds: &Path) {
     let dir = TempDir::within(builds, "runtime-contract");
     runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
     runtime.stop("prj_1.rev_1.web").unwrap();
-    assert!(runtime.processes().is_empty());
+    assert!(runtime.processes().unwrap().is_empty());
     runtime.stop("prj_1.rev_1.web").unwrap();
     runtime.stop("prj_9.rev_9.web").unwrap();
 }
@@ -70,7 +70,7 @@ pub fn holds_a_running_process_to_new_limits_without_stopping_it(runtime: &impl 
     let dir = TempDir::within(builds, "runtime-contract");
     runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
     runtime.limit("prj_1.rev_1.web", AppLimits::for_environment(EnvTarget::Production)).unwrap();
-    assert_eq!(runtime.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
     runtime.limit("prj_9.rev_9.web", AppLimits::for_environment(EnvTarget::Production)).unwrap();
     runtime.stop("prj_1.rev_1.web").unwrap();
 }
@@ -88,19 +88,19 @@ pub fn snapshots_a_process_or_says_why_not(runtime: &impl Runtime, builds: &Path
         Err(why) => {
             assert!(!why.is_empty(), "says why not");
             assert!(runtime.checkpoint(&spec.id, &image).is_err());
-            assert_eq!(runtime.processes(), running, "left as it was");
+            assert_eq!(runtime.processes().unwrap(), running, "left as it was");
             assert!(runtime.restore(&spec, &image).is_err());
         }
         Ok(()) => {
             std::fs::create_dir_all(&image).unwrap();
             runtime.checkpoint(&spec.id, &image).unwrap();
-            assert!(runtime.processes().is_empty(), "a snapshotted process is not running");
+            assert!(runtime.processes().unwrap().is_empty(), "a snapshotted process is not running");
             let mut changed = spec.clone();
             changed.env.push(("GREETING".to_owned(), "changed".to_owned()));
             assert!(runtime.restore(&changed, &image).is_err(), "restored into another process");
-            assert!(runtime.processes().is_empty());
+            assert!(runtime.processes().unwrap().is_empty());
             runtime.restore(&spec, &image).unwrap();
-            assert_eq!(runtime.processes(), running);
+            assert_eq!(runtime.processes().unwrap(), running);
         }
     }
     runtime.stop("prj_1.rev_1.web").unwrap();

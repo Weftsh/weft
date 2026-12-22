@@ -178,6 +178,7 @@ impl Agent {
             .apps
             .running_apps()
             .into_iter()
+            .flatten()
             .filter_map(|key| {
                 let (project, revision) = key.split_once('/')?;
                 let written = written(&builds.join(project), revision)?;
@@ -195,7 +196,8 @@ impl Agent {
         let routed: BTreeSet<String> =
             table.every_route().map(|route| Upstreams::key(&route.project, &route.revision)).collect();
         let data = &self.config.data_dir;
-        let running = self.apps.running_apps();
+        // Not told what runs, it removes nothing: a build may be the one an app is running from.
+        let Some(running) = self.apps.running_apps() else { return false };
         let mut removed = false;
         for (_, key) in removable_builds(data, SystemTime::now()) {
             if routed.contains(&key) || running.contains(&key) {

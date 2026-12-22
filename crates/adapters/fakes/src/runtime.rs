@@ -22,6 +22,8 @@ pub struct MemoryRuntime {
     failing: Mutex<Option<String>>,
     /// Why the next restores fail, when a test says they do.
     refusing: Mutex<Option<String>>,
+    /// Why it cannot tell what runs, when a test says it cannot.
+    unlisted: Mutex<Option<String>>,
     /// The processes restored from a snapshot, in order.
     restored: Mutex<Vec<String>>,
     /// What tests say each process has used.
@@ -83,6 +85,11 @@ impl MemoryRuntime {
         *lock(&self.refusing) = Some(why.to_owned());
     }
 
+    /// Makes it unable to tell what runs, for `why`, until a test says `None`: everything runs on meanwhile.
+    pub fn cannot_list(&self, why: Option<&str>) {
+        *lock(&self.unlisted) = why.map(str::to_owned);
+    }
+
     /// The image folders it holds a snapshot in.
     pub fn images(&self) -> Vec<PathBuf> {
         lock(&self.snapshots).keys().cloned().collect()
@@ -130,8 +137,11 @@ impl Runtime for MemoryRuntime {
         Ok(())
     }
 
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
-        lock(&self.processes).iter().map(|(id, (_, status))| (id.clone(), status.clone())).collect()
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
+        if let Some(reason) = lock(&self.unlisted).clone() {
+            return Err(RuntimeError::List { reason });
+        }
+        Ok(lock(&self.processes).iter().map(|(id, (_, status))| (id.clone(), status.clone())).collect())
     }
 
     fn output_tail(&self, id: &str) -> String {
@@ -227,8 +237,11 @@ mod tests {
         let spec = weft_testkit::runtime::long_running("prj_1.rev_1.web", &dir);
         runtime.start(&spec).unwrap();
         runtime.exit("prj_1.rev_1.web", Some(1), "boom");
-        assert!(matches!(&runtime.processes()[..], [(_, ProcessStatus::Exited { code: Some(1), .. })]));
+        assert!(matches!(
+            &runtime.processes().unwrap()[..],
+            [(_, ProcessStatus::Exited { code: Some(1), .. })]
+        ));
         runtime.start(&spec).unwrap();
-        assert_eq!(runtime.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+        assert_eq!(runtime.processes().unwrap(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
     }
 }

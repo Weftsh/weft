@@ -77,7 +77,12 @@ impl Apps {
             builds_done: Vec::new(),
             access: Vec::new(),
         };
-        for (id, _) in self.runtime.processes() {
+        // Not told what runs, it sends none of what the apps printed, and forgets of none how far it was sent.
+        let listed = self.listed();
+        if listed.is_none() {
+            collected.reached.clone_from(&sent);
+        }
+        for (id, _) in listed.into_iter().flatten() {
             let Some((project, revision, process)) = split_id(&id) else { continue };
             let (text, next) = self.runtime.read_output(&id, sent.get(&id).copied().unwrap_or(0));
             let env = self.env(project, revision);

@@ -151,7 +151,7 @@ impl Runtime for ProcessRuntime {
         Ok(())
     }
 
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
         let mut all: Vec<(String, ProcessStatus)> = self
             .table()
             .iter_mut()
@@ -177,7 +177,7 @@ impl Runtime for ProcessRuntime {
             all.push((id.clone(), status));
         }
         all.sort_by(|a, b| a.0.cmp(&b.0));
-        all
+        Ok(all)
     }
 
     fn output_tail(&self, id: &str) -> String {

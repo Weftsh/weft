@@ -41,7 +41,7 @@ impl Runtime for TakenOnce {
         self.inner.limit(id, limits)
     }
 
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
         self.inner.processes()
     }
 
@@ -65,6 +65,7 @@ impl Runtime for TakenOnce {
         Some(
             self.inner
                 .processes()
+                .unwrap()
                 .iter()
                 .any(|(found, status)| found == id && *status == ProcessStatus::Running),
         )
@@ -90,7 +91,7 @@ fn starts_a_web_process_on_another_port_when_a_program_took_its_own_before_its_n
     web_only(data.path());
     drop(agent.run_once());
     let id = "prj_1.rev_1.web";
-    assert_eq!(runtime.processes(), [(id.to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [(id.to_owned(), ProcessStatus::Running)]);
     let taken = runtime.stranger.lock().unwrap().as_ref().map(|held| held.local_addr().unwrap().port());
     let port = runtime.inner.spec(id).as_ref().and_then(port_of);
     assert!(taken.is_some() && port.is_some() && port != taken, "{port:?} after {taken:?}");
