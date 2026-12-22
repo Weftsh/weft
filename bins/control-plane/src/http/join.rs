@@ -158,9 +158,14 @@ async fn answer<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap,
     };
     let user = &signed_in.user;
     let team = form_field(&body, "team").and_then(|team| TeamId::parse(&team).ok());
+    let own = team.is_none() && form_field(&body, "own").is_some();
+    // Asked for once more, by a second click or by hand, it is no news to the team they are on.
+    if own && state.accounts().memberships(&user.account()).await.is_ok_and(|on| !on.is_empty()) {
+        return see_other(next.as_str());
+    }
     let on = match team {
         Some(team) => state.accounts().join(&user.account(), &team).await,
-        None if form_field(&body, "own").is_some() => state.accounts().found(user).await.map(Some),
+        None if own => state.accounts().found(user).await.map(Some),
         None => Ok(None),
     };
     match on {

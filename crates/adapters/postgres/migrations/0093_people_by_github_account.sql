@@ -19,6 +19,21 @@ UPDATE members SET github_id = (
     WHERE sessions.login = members.login
     ORDER BY before DESC, CASE WHEN before THEN -until ELSE until END, digest LIMIT 1
 );
+-- Someone who changed their login, and was given or added to a team under the new one since, goes on acting for that
+-- one, the first they joined: they come back onto the older teams now, in the order they were on them.
+UPDATE members SET added_at = back.at
+FROM (
+    SELECT members.team, members.login, (extract(epoch FROM now()) * 1000)::bigint
+        + row_number() OVER (PARTITION BY members.github_id ORDER BY members.added_at, members.team) AS at
+    FROM members
+    JOIN (
+        SELECT DISTINCT ON (github_id) github_id, login FROM sessions ORDER BY github_id, until DESC, digest
+    ) AS goes_by ON goes_by.github_id = members.github_id AND goes_by.login <> members.login
+    WHERE EXISTS (
+        SELECT FROM members AS newer WHERE newer.github_id = goes_by.github_id AND newer.login = goes_by.login
+    )
+) AS back
+WHERE members.team = back.team AND members.login = back.login;
 INSERT INTO named_accounts (project, login, github_id)
 SELECT DISTINCT ON (projects.id, sessions.login) projects.id, sessions.login, sessions.github_id
 FROM projects JOIN sessions ON 'user:' || sessions.login = ANY (string_to_array(projects.access_grantees, ' '))

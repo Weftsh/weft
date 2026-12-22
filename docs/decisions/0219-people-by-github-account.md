@@ -52,7 +52,11 @@ compared with nothing. Who is a member, then, and what is a login for?
   comes to this from v0.1.10 or before; those of the last 12 hours, where one that forgets ended sessions has run. A
   member is taken to be the account that had the login as they were added (the last whose session had begun by then, else
   the first after), and a policy's login the first account to sign in under it. Someone who had renamed their account,
-  and signed in again since, gets the team they had before back, and acts for it, as the first they joined.
+  and signed in again since, gets the team they had before back. They act for it where they have no other; where sign-up
+  gave them another team under the new login, or somebody added them under it, they go on acting for that one, as they did
+  the day before, and are on the old one as someone who joined it at the upgrade. A person cannot say which of two teams
+  they act for, so one who wants the old one's projects has to be taken off the new one. Where nobody else is on it, `weft members
+  remove` refuses that, and the operator takes the row out of `members`.
 - A member no session is kept of is the first account to sign in under their login from then on, as one just added is.
 - The release before reads and writes members by login, and leaves `github_id` empty for those it adds. Nothing it reads
   has changed, and what it leaves empty is filled at that person's next sign-in here.
@@ -70,4 +74,5 @@ compared with nothing. Who is a member, then, and what is a login for?
 - Someone a policy names by `user:<login>` who changes their login has to be named again.
 - A new account under a login a member still has here cannot be added by it until that member is removed, or signs in
   under their new one.
-- A referral code (decision 0198) is still kept by login.
+- A referral code (decision 0198) is still kept by login. Someone who came by a referral's link and is asked onto a team
+  as they sign in counts for nobody, though they start a team of their own on that page.

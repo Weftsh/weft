@@ -42,12 +42,16 @@ fn an_upgrade_knows_whose_each_login_was_from_the_sessions_kept() {
             &[
                 "INSERT INTO members (team, login, added_at) VALUES ('team_gh_alice', 'alice', 1), \
                  ('team_default', 'hubot', 2), ('team_default', 'monalisa', 3), \
-                 ('team_default', 'bob', 43200500)",
+                 ('team_default', 'bob', 43200500), ('team_gh_old', 'old', 4), ('team_guest', 'old', 5), \
+                 ('team_gh_new', 'new', 43200900), ('team_gh_moved', 'moved', 4)",
                 "INSERT INTO sessions (digest, github_id, login, name, orgs, teams, until) VALUES \
                  ('d1', 7, 'alice', NULL, '{}', '{}', 43200100), ('d2', 9, 'alice', NULL, '{}', '{}', 43200200), \
                  ('d3', 7, 'alice', NULL, '{}', '{}', 43200150), ('d4', 8, 'hubot', NULL, '{}', '{}', 43200090), \
                  ('d5', 20, 'bob', NULL, '{}', '{}', 43200100), ('d6', 21, 'bob', NULL, '{}', '{}', 86400400), \
-                 ('d7', 22, 'bob', NULL, '{}', '{}', 86400600)",
+                 ('d7', 22, 'bob', NULL, '{}', '{}', 86400600), ('d8', 30, 'old', NULL, '{}', '{}', 43200003), \
+                 ('d9', 30, 'new', NULL, '{}', '{}', 86400800), \
+                 ('d10', 31, 'moved', NULL, '{}', '{}', 43200003), \
+                 ('d11', 31, 'elsewhere', NULL, '{}', '{}', 86400800)",
                 "INSERT INTO projects (id, team, name, repo, created_at, access_grantees) VALUES \
                  ('prj_shop', 'team_default', 'shop', 'acme/shop', 1, 'org:acme user:alice user:nobody-yet')",
                 // A member's token, the operator's for an agent, and one of somebody removed since.
@@ -67,6 +71,13 @@ fn an_upgrade_knows_whose_each_login_was_from_the_sessions_kept() {
         for (id, on) in [(20, 0), (21, 1), (22, 0)] {
             assert_eq!(teams(&stores, &account(id, "bob")).await.len(), on, "{id}");
         }
+        // Someone acts for the first of these: the one they acted for the day before, not the one they had lost.
+        assert_eq!(
+            teams(&stores, &account(30, "new")).await,
+            ["team_gh_new", "team_gh_old", "team_guest"],
+            "a login changed, and a team since"
+        );
+        assert_eq!(teams(&stores, &account(31, "elsewhere")).await, ["team_gh_moved"], "and none since");
         let shop = ProjectId::parse("prj_shop").unwrap();
         assert!(stores.is_named(&shop, &account(7, "alice")).await.unwrap());
         assert!(!stores.is_named(&shop, &account(9, "alice")).await.unwrap());

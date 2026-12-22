@@ -93,6 +93,11 @@ async fn someone_asked_starts_a_team_of_their_own_and_joins_the_other_later() {
     let (status, _, _, _) = send(&state, form("/v1/auth/join", &browser, HERE, "own=yes")).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert_eq!(team_of(&state, &browser).await.as_deref(), Some("team_gh_bob"));
+    let own = TeamId::parse("team_gh_bob").unwrap();
+    let told = state.activity.recent(&own, 5).await.unwrap().len();
+    let (status, _, _, _) = send(&state, form("/v1/auth/join", &browser, HERE, "own=yes")).await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "a second click goes on as the first did");
+    assert_eq!(state.activity.recent(&own, 5).await.unwrap().len(), told, "and nobody joined again");
     let (_, landed) = signs_in(&state, &github, BOB).await;
     assert_eq!(landed, "/", "on a team, they are not asked again as they sign in");
     let (_, page) = api(&state, &browser, "/v1/auth/join").await;
