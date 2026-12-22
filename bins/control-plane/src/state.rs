@@ -256,14 +256,6 @@ impl<S: Stores> AppState<S> {
     }
 }
 
-fn shell_of(config: &Config) -> Shell {
-    Shell(Arc::new(if config.private_ssh {
-        SshShell::default()
-    } else {
-        SshShell::default().only_to(weft_domain::is_public)
-    }))
-}
-
 impl<S: Stores> Clone for AppState<S> {
     fn clone(&self) -> Self {
         Self {
