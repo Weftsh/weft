@@ -18,15 +18,12 @@ on:
     paths:
       - "**"
       - "!**/*.md"
-      - "!docs/**"
       - "!LICENSE.md"
       - "CLAUDE.md"
       - "README.md"
       - "CHANGELOG.md"
       - "skills/**"
-      - "docs/guide.md"
-      - "docs/self-hosting.md"
-      - "docs/openapi.json"
+      - "docs/**"
   workflow_dispatch:
 
 permissions:
