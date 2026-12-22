@@ -92,6 +92,7 @@ test("ids, times and hashes are written as what they are", () => {
     ["https://shop-2424508s.weft.localhost/", "https://shop-<scope>.weft.localhost/"],
     ["acme/shop@1a2b3c4", "acme/shop@<commit>"],
     ["127.0.0.1:41234 answered, 127.0.0.1:8080 did not", "127.0.0.1:<port> answered, 127.0.0.1:8080 did not"],
+    ['"machine": "12", "ipv4": "203.0.113.12"', '"machine": "<n>", "ipv4": "203.0.113.<n>"'],
     ["Max-Age=599; retry-after: 41", "Max-Age=<n>; retry-after: <n>"],
   ]) assert.equal(normalise(said), kept);
 });

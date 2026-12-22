@@ -53,6 +53,7 @@ const RULES = [
   [/\b(Packed \d+ files?) \([^)]*\)/g, "$1 (<size>)"],
   // Commits, ports, and the stand-in cloud's addresses, which it hands out in the order it is asked.
   [/\b203\.0\.113\.\d+ \(\d+\)/g, "203.0.113.<n> (<n>)"],
+  [/("machine": "|"ipv4": "203\.0\.113\.)\d+"/g, '$1<n>"'],
   [/\bWaiting on \d+/g, "Waiting on <port>"],
   [/([?&]port=)\d+/g, "$1<port>"],
   [/\b(x-amzn-requestid: )\w+/g, "$1<id>"],
