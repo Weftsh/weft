@@ -12,6 +12,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   nothing is closed. An upload that keeps moving works as before, however long it takes.
 ### Deploys and previews
 
+- A server's first preview has its screenshot, however long Chrome's image takes to fetch.
 - A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
   (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
   `outputDirectory`, `.` for the project's own (decision 0206).
@@ -47,6 +48,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- The Feedback dialog takes the keyboard as it opens and gives it back as it closes.
 - Long webhook URLs wrap inside the one-time secret panel and Remove/Rotate confirm dialogs on a phone, with
   no sideways scroll.
 - Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
