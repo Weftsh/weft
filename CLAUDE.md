@@ -96,7 +96,10 @@ down gets paid for again.
 
 ### Standing instructions
 
-- Merge to `main` yourself once every gate is green; do not wait for a review to land green work.
+- Work goes up as a pull request, its review comes first, and you merge it yourself once the review has passed, its CI is
+  green on its newest commit and what it changes was used by hand ("From a feature to main", steps 7 to 11). Never merge
+  on a red or unfinished run. ("Put up the PRs and get reviews first", "Anything passed let's get it merged", "You can
+  only merge with green CI", said 21 and 22 December 2026; until then green work landed without a review.)
 - CI is optimised for speed and the fewest minutes while keeping the bar high: heavy caching, and only what
   a change affects runs (see "CI budget"). CI confirms what the local gates already proved; it should never
   be where a failure is first found. (Said twice, 2 December 2026.)
@@ -136,12 +139,16 @@ down gets paid for again.
   (Asked twice, 2 and 3 December 2026.)
 - Every pixel of the dashboard earns its keep: each thing on a screen is there for a reason a person sees at a
   glance, and anything without one goes. Be creative, but the UX stays dead simple. (Said 3 December 2026.)
+- A new feature with something to look at passes a design review before it merges, a marketing page above all: no
+  generic, machine-made page goes up (`REVIEW.md`, "Design review"). ("We probably need a design review as well for new
+  features so we don't end up with boring AI slop for new marketing pages", said 22 December 2026.)
 - Every feature is tested by hand, end to end, before it is called done: the real binaries (control plane,
   agent, router, CLI, MCP) wired together as a user or agent meets them, through the whole flow the feature is
   part of, not only the piece that changed. Say in the commit message what was run and what it showed. The
   core flows and how to run them are `docs/e2e.md`; a change to one of them runs that flow again and updates
   its "Last run" line. A change to what exists walks the same flows on `main` and on the change and compares the
-  two, so that nobody loses something the app did for them. (Said 2 and 21 December 2026.)
+  two, so that nobody loses something the app did for them. A new feature is walked in full before it goes out, and a
+  merge to `main` is already out on the hosted version: it deploys. (Said 2, 21 and 22 December 2026.)
 - A change to the pipeline (CI, deploy, release, the gates) leaves it as fast as it was, or far faster; never slower
   for a safeguard while another way is untried. Time it on GitHub before and after, and give both numbers.
   ("If you're changing the pipeline at all I expect it to stay fast or get 20x faster", said 21 December 2026.)
@@ -859,10 +866,23 @@ in this order, every time. None is optional because a change feels small or urge
    this file (the map is generated), `README.md`, `specs/README.md`, `docs/`. A change to what a user can do (a
    scenario in `specs/features`, an operation in the contract's catalog) adds its line under `## Unreleased` in
    `CHANGELOG.md`, in the user's words; the gates refuse it otherwise (decision 0110).
-9. **Merge.** Run the gates locally, push the work branch, fast-forward `main` to it. CI runs on `main` and
-   confirms: `tools/ci-wait.sh` waits for it. A red `main` is fixed or reverted before anything else lands, and the
-   pre-push hook holds every other push to `main` until it is. A gate is never bypassed; the only
-   override is a logged break-glass by two maintainers.
+9. **Open a pull request.** Run the gates locally, push the work branch, and say in the pull request what a person will
+   notice, what now holds it, and what was run by hand. Work through every comment until the review passes: fix it, or
+   say why not. A change after the pass is read again. **What a person sees passes a design review too**, beside the
+   code's, before it merges: every new page or screen, and every change to how one looks or reads (`web/site`,
+   `web/dashboard`, `web/ui`). It is judged on screenshots at 1280px and 375px next to the homepage, by the questions in
+   `REVIEW.md`, "Design review". A page that would be as true under another company's name goes back.
+10. **Walk what will land, not only the branch.** Put the newest `main` and every pull request about to be merged
+    together in one tree, build the real binaries, and use what each one adds or changes in full: the way it is meant to
+    go, each way it can be refused, and what stood beside it before. A feature that cannot be walked yet does not go out.
+11. **Merge**, by squash, with the review passed, CI green on the newest commit and `main` green. A merge to `main`
+    deploys the control plane, the dashboard and weft.sh once its CI passes (`deploy.yml`): `tools/ci-wait.sh` waits for
+    that run, then see that the deploy is green and its feature answers there. A red `main` is fixed or reverted before
+    anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
+12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
+    for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every line under
+    `## Unreleased` in `CHANGELOG.md` used by hand, the heavy suites a release waits on (decision 0174), and a rehearsal
+    of the Release workflow. Then the release, the hosted server watched first as it takes it.
 
 ## Testing standards
 
