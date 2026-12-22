@@ -78,7 +78,8 @@ or never sends, is not for the control plane, or another team, to pay for.
 - **Every listing has a last page**: 100 for a bucket, 1,000 for a DNS provider's records, 50 for a cloud's.
 - **A team holds at most 8 of the control plane's threads with its bucket, and all teams 256 of tokio's 512**
   (`bins/control-plane/src/team_turns.rs`). A deadline alone was not enough: requests that each wait 30 s add up faster
-  than they end.
+  than they end. A call that finds none for 30 s says whose it waited for: its own team's, or everybody's, when the
+  control plane is busy with other teams' buckets, which its log says once each time they run out.
 - **Held by rules**: Semgrep's `body-read-without-a-most`, and ast-grep's `http-client-without-a-deadline` and
   `listing-with-no-last-page`.
 - **And by tests.** `weft_testkit::endless::Endless` is a vendor whose answer never ends: the bucket's client, the

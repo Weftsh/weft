@@ -62,28 +62,41 @@ pub(crate) fn endless(within: &str) -> StoreError {
     unavailable(StoreOperation::List, format!("the bucket's listing did not end {within}"))
 }
 
+/// One of the turns a store's calls each take: what counts them, and what a call that waited in vain for one says. Whose
+/// calls hold it is known to whoever made it, not here.
+#[derive(Clone)]
+pub struct Turn {
+    pub counted: Arc<Semaphore>,
+    pub none_left: Arc<dyn Fn() -> String + Send + Sync>,
+}
+
+impl std::fmt::Debug for Turn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Turn").field("counted", &self.counted).finish_non_exhaustive()
+    }
+}
+
 /// The turns a store's calls take: one of each, held until the call has ended, not only until whoever asked has gone.
 /// Each call holds a thread for as long as the bucket makes it wait, so a process that opens buckets others named holds
 /// each of them to a few at once.
-pub(crate) type Turns = Arc<[Arc<Semaphore>]>;
+pub(crate) type Turns = Arc<[Turn]>;
 
-/// Waits for `operation`'s turns, no longer than a bucket has to answer.
+/// Waits for `operation`'s turns, no longer than a bucket has to answer; past that, says which there was none of.
 pub(crate) async fn take(
     turns: &Turns,
     operation: StoreOperation,
     within: Duration,
 ) -> Result<Vec<OwnedSemaphorePermit>, StoreError> {
-    let taking = async {
-        let mut held = Vec::with_capacity(turns.len());
-        for turn in turns.iter() {
-            held.push(Arc::clone(turn).acquire_owned().await.ok()?);
-        }
-        Some(held)
-    };
+    let mut held = Vec::with_capacity(turns.len());
     if turns.is_empty() {
-        return Ok(Vec::new());
+        return Ok(held);
     }
-    tokio::time::timeout(within, taking).await.ok().flatten().ok_or_else(|| {
-        unavailable(operation, "too many calls to this bucket are still waiting on its answers".to_owned())
-    })
+    let until = tokio::time::Instant::now() + within;
+    for turn in turns.iter() {
+        match tokio::time::timeout_at(until, Arc::clone(&turn.counted).acquire_owned()).await {
+            Ok(Ok(taken)) => held.push(taken),
+            _ => return Err(unavailable(operation, (turn.none_left)())),
+        }
+    }
+    Ok(held)
 }
