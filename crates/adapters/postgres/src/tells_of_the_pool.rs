@@ -8,7 +8,7 @@ use weft_domain::{MoveEvent, Standing};
 
 use crate::PgStores;
 use crate::moves::steps;
-use crate::pool::{Tx, locked, retire, stand};
+use crate::pool::{Tx, bury, locked, retire, stand};
 use crate::servers::unavailable;
 use crate::spreads;
 
@@ -29,6 +29,7 @@ async fn made(tx: &mut Tx, step: PoolStep<'_>) -> Result<Option<Stepped>, Server
             }
             when(retire(tx, server).await?, Stepped::default())
         }
+        PoolStep::Bury { server, team, now } => when(bury(tx, server, team, now).await?, Stepped::default()),
         PoolStep::Drain { server, keep_one_active, first } => {
             if !stand(tx, server, Standing::Active, Standing::Draining, keep_one_active).await? {
                 return Ok(None);

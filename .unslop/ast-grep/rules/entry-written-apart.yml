@@ -9,6 +9,7 @@ note: |
   (`crates/ports/src/tells.rs`, `tells_of_the_pool.rs`), which writes both or neither and has a contract case that fails
   the word. An entry of what is no change in the store (a provider did it, a person was refused, nothing was done) takes
   `// ast-grep-ignore: entry-written-apart` on the line before, saying which.
+  The autoscaler writes through `enter` and `write`: each call of them that says something was `done` is held to the same.
 files:
   - crates/application/src/**/*.rs
   - bins/control-plane/src/**/*.rs
@@ -21,3 +22,7 @@ rule:
     - pattern: $ON.activity.record_alert($ENTRY)
     - pattern: activity.record($ENTRY)
     - pattern: activity.record_alert($ENTRY)
+    - pattern: $ON.enter($WHAT, $WHY, $DONE, $MAIL)
+    - pattern: $ON.write($RECENT, ($WHAT, $WHY, $DONE), $MAIL)
+constraints:
+  DONE: { not: { regex: "^false$" } }

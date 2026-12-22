@@ -4,7 +4,7 @@
 //! (`crate::spreads`) run in a transaction that holds one advisory lock, so none of them reads what another is
 //! half-way through changing.
 
-use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, Standing};
+use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, Standing, TeamId, Timestamp};
 use weft_ports::ServerStoreError;
 
 use crate::servers::unavailable;
@@ -188,6 +188,28 @@ pub(crate) async fn retire(tx: &mut Tx, server: &ServerId) -> Result<bool, Serve
             .map_err(unavailable)?;
     }
     Ok(true)
+}
+
+/// Gives up on `server`, whose agent never called in, by a record that says it is retired. One insert-if-absent: an
+/// agent's first call (`seen`, an upsert on the same key) and this cannot both make the record; whichever comes second
+/// finds it there.
+pub(crate) async fn bury(
+    tx: &mut Tx,
+    server: &ServerId,
+    team: &TeamId,
+    now: Timestamp,
+) -> Result<bool, ServerStoreError> {
+    let done = sqlx::query(
+        "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, standing) \
+         VALUES ($1, $3, '', $2, 0, 'retired') ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(server.as_str())
+    .bind(millis(now))
+    .bind(team.as_str())
+    .execute(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    Ok(done.rows_affected() == 1)
 }
 
 pub(crate) async fn placements(stores: &PgStores) -> Result<Vec<Placement>, ServerStoreError> {

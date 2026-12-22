@@ -43,6 +43,7 @@ where
             made = found;
         }
         let mut record = self.record_of(&made).await?;
+        // ast-grep-ignore: pool-changed-untold (a person asked for it by the API, whose own log says who)
         if record.is_none() && !self.servers.bury(&made.id, self.team, self.clock.now()).await? {
             // It called in just now.
             record = self.record_of(&made).await?;

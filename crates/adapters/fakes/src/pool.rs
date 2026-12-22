@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use weft_domain::moves::busy;
 use weft_domain::{
-    EnvTarget, Move, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerId, ServerRecord, Spread,
-    SpreadEvent, SpreadPhase, Standing, Timestamp, without_nul,
+    EnvTarget, Held, Move, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerId, ServerLabel,
+    ServerRecord, Spread, SpreadEvent, SpreadPhase, Standing, TeamId, Timestamp, without_nul,
 };
 use weft_ports::{PoolStep, ServerStoreError, Stepped, TellsOfThePool, WordsOf};
 
@@ -40,6 +40,7 @@ impl Pool<'_> {
                 }
                 when(self.retire(server), Stepped::default())
             }
+            PoolStep::Bury { server, team, now } => when(self.bury(server, team, now), Stepped::default()),
             PoolStep::Drain { server, keep_one_active, first } => {
                 if !self.stand(server, Standing::Active, Standing::Draining, keep_one_active) {
                     return None;
@@ -101,6 +102,38 @@ impl Pool<'_> {
             record.standing = Standing::Retired;
         }
         !runs
+    }
+
+    /// Its agent never called: the record was last seen at the epoch, so it reads as offline.
+    fn bury(&mut self, server: &ServerId, team: &TeamId, now: Timestamp) -> bool {
+        if self.servers.contains_key(server) {
+            return false;
+        }
+        let tombstone = ServerRecord {
+            id: server.clone(),
+            team: team.clone(),
+            agent_version: String::new(),
+            first_seen: now,
+            last_seen: Timestamp::from_millis(0),
+            memory_mb: None,
+            cpus: None,
+            address: None,
+            standing: Standing::Retired,
+            labels: ServerLabel::every(),
+            updates_itself: false,
+            router_down: false,
+            edge_ready: false,
+            builds_ahead: false,
+            plain_processes: false,
+            takes_spreads: false,
+            router_key: None,
+            held: Held::default(),
+            offline_since: None,
+            bucket_away: None,
+            router_version: None,
+        };
+        self.servers.insert(server.clone(), tombstone);
+        true
     }
 
     /// What a drain does to the spreads on `server`: a starting one ends at once, a serving one leaves.

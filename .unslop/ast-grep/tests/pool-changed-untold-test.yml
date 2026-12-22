@@ -14,6 +14,10 @@ valid:
     fn waits() { world.clock.advance(Duration::from_secs(60)); let next = probe.advance(moved, now); }
   - |
     async fn passes() { self.fail_over(server, &fleet, now, &unanswered, &mut done).await?; }
+  - |
+    async fn gives_up_on() { self.moving().take(PoolStep::Bury { server: id, team, now }, AUTOSCALER, says).await?; }
+  - |
+    async fn removes() { self.retire(&record).await?; }
 invalid:
   - |
     async fn next() { if self.servers.book(booking.clone()).await? { self.log(by, what, why).await?; } }
@@ -43,3 +47,9 @@ invalid:
             if !self.servers.advance(&moving.id, event, self.clock.now(), None).await? { return Ok(moved); }
         }
     }
+  - |
+    async fn gives_up_on() { if !self.servers.bury(id, self.team, self.clock.now()).await? { return Ok(None); } }
+  - |
+    async fn destroys() { if !self.servers.retire(id).await? { return Ok(None); } }
+  - |
+    async fn retires_empty() { if store.drain_and_retire(id).await? { return Ok(()); } }

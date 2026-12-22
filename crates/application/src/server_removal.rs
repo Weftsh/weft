@@ -95,6 +95,7 @@ pub(crate) async fn retire_empty<S: ServerStore + MoveStore + SpreadStore>(
     record: &ServerRecord,
 ) -> Result<(), Kept> {
     let id = &record.id;
+    // ast-grep-ignore: pool-changed-untold (a person asked for it by the API, whose own log says who)
     if record.standing == Standing::Retired || store.drain_and_retire(id).await? {
         return Ok(());
     }
@@ -135,6 +136,7 @@ impl<S: ServerStore + MoveStore + SpreadStore, X: Sealer + ?Sized, R: RemoteShel
             }
             // Its agent never called in: buried, so one that calls in later finds it retired. One that called in
             // just now has a record to retire instead.
+            // ast-grep-ignore: pool-changed-untold (as in `retire_empty`)
             if !self.store.bury(&server, team, now).await? {
                 record = self.record(team, &server).await?;
             }

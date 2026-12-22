@@ -95,8 +95,7 @@ fn destroys_no_server_an_app_has_moved_off_until_its_move_is_over() {
     assert_eq!((world.machines(), world.standing(&made.id)), (1, Standing::Draining));
     assert!(step(MoveEvent::End));
     assert_eq!(world.apps_on(&made.id), 0);
-    let destroyed = world.tick().expect("it acts");
-    assert_eq!(destroyed.what, format!("destroyed {} in hetzner", made.id));
+    world.retires_and_destroys(&made);
 }
 
 /// A person drained a server Weft made of a production whose domain reaches it by the server's address: the server
@@ -115,8 +114,8 @@ fn keeps_a_server_that_still_forwards_a_custom_domain_on_its_address() {
     assert_eq!((world.machines(), world.standing(&made.id)), (1, Standing::Draining));
     block_on(world.domains.remove(&project, &apex)).unwrap();
     assert_eq!(world.apps_on(&made.id), 0);
-    let destroyed = world.tick().expect("it acts once nothing reaches it");
-    assert_eq!(destroyed.what, format!("destroyed {} in hetzner", made.id));
+    // It acts once nothing reaches it.
+    world.retires_and_destroys(&made);
 }
 
 impl World {

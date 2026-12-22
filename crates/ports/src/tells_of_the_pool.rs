@@ -1,12 +1,13 @@
 //! What a team is told of where its apps run: a drain begun or stopped, a move booked, ended or cancelled, an app started
-//! again elsewhere, a spread made or ended (decisions 0071, 0177 and 0178). Each is a compare-and-set that one control
-//! plane alone makes, so each is written with its entry, in one step: made first, a store that failed before the entry
-//! was written, or a control plane that stopped, left an app somewhere else with nothing to say when or why.
+//! again elsewhere, a spread made or ended, a server retired or given up on (decisions 0038, 0071, 0177 and 0178). Each
+//! is a compare-and-set that one control plane alone makes, so each is written with its entry, in one step: made first,
+//! a store that failed before the entry was written, or a control plane that stopped, left an app somewhere else with
+//! nothing to say when or why.
 
 use std::future::Future;
 
 use weft_domain::{
-    Move, MoveEvent, MoveId, Placement, ProjectId, ServerId, Spread, SpreadEvent, Standing, Timestamp,
+    Move, MoveEvent, MoveId, Placement, ProjectId, ServerId, Spread, SpreadEvent, Standing, TeamId, Timestamp,
 };
 
 use crate::{MoveStore, ServerStore, ServerStoreError, SpreadStore, Word};
@@ -18,6 +19,8 @@ pub enum PoolStep<'a> {
     Stand { server: &'a ServerId, from: Standing, to: Standing, keep_one_active: bool },
     /// `ServerStore::retire`, or `ServerStore::drain_and_retire` with `drain`.
     Retire { server: &'a ServerId, drain: bool },
+    /// `ServerStore::bury`.
+    Bury { server: &'a ServerId, team: &'a TeamId, now: Timestamp },
     /// `server` drains, as it stood active, and `first` is booked off it if it may be: whether it was is
     /// `Stepped::booked`.
     Drain { server: &'a ServerId, keep_one_active: bool, first: Option<&'a Move> },

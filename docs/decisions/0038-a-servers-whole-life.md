@@ -46,7 +46,8 @@ planes at once. Against the code as it was, it found three faults:
   it, through the same path as any retired server. Destroying without the tombstone could remove a server that
   had just called in and taken an app (`must-fail-unfenced`). Changed 21 December 2026: only where the account's
   scaling is `on` (`must-fail-anymode` does it in a dry run). Elsewhere the log and a mail say that it is billed and
-  how to remove it, and it no longer counts as booting, so it holds up nothing else a dry run would say.
+  how to remove it, and it no longer counts as booting, so it holds up nothing else a dry run would say. Changed 22
+  December 2026: the tombstone and the entry that says why are one step of the store's, both or neither (decision 0071).
 - **Every pass tends every account the team connected**, whatever its mode (changed 21 December 2026): lost answers
   settled, retired servers destroyed. It looked only at the account it adds servers in, so a machine in a second
   account, or in one whose scaling is off, could be billed for ever (`ServerLifecycleAccountsMC`,

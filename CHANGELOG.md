@@ -314,6 +314,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   account's autoscaler is on.
 - A provider that will not destroy a server no longer stops the autoscaler: it goes on adding servers and looking after
   the others, says once why that one still stands, and mails it to the team's alert addresses.
+- A server the autoscaler removes is destroyed only once the activity log says why: "retired srv_…, to remove it", then
+  "destroyed srv_…". One whose agent never called in is always said to have been given up on; a control plane that stopped
+  at the wrong moment destroyed it without a word of that (decision 0071).
 - A cloud account set to `dry-run` (`weft clouds scaling <provider> dry-run`) has nothing destroyed in it. Weft says
   which server it would have destroyed, and that the server is billed until you do.
 - `weft edge enable` turns edge mode on only once the provider has routed the address to a server. When it will not, the

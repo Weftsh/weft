@@ -228,6 +228,7 @@ where
     confirmed(log).await;
     pool(store).await;
     let (srv_1, srv_2, srv_3) = (server("srv_1"), server("srv_2"), server("srv_3"));
+    let (never_called, team) = (server("srv_9"), ours());
     let (first, second) = (id("mov_1"), id("mov_2"));
     let off = booking("mov_1", "shop", "srv_1", "srv_2", 5);
     let again = booking("mov_2", "shop", "srv_1", "srv_2", 6);
@@ -252,6 +253,7 @@ where
             keep_one_active: true,
         },
         PoolStep::Retire { server: &srv_3, drain: false },
+        PoolStep::Bury { server: &never_called, team: &team, now },
     ];
     for step in &steps {
         let (before, told) = (seen(store).await, said(log).await);
@@ -262,7 +264,7 @@ where
         assert!(store.step(log, *step, &|_| vec![word(9, "told")]).await.unwrap().is_some(), "{step:?}");
         assert_ne!(seen(store).await, before, "{step:?}");
     }
-    assert_eq!(said(log).await, ["told"; 12]);
+    assert_eq!(said(log).await, ["told"; 13]);
 }
 
 #[macro_export]

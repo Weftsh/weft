@@ -144,30 +144,40 @@ to say when or why. The autoscaler reads there when it last acted, so it also ac
 - **The change and its entries are one step of the store's** (`TellsOfThePool`, `crates/ports/src/tells_of_the_pool.rs`):
   a drain begun with the first app booked off it, or stopped; a move booked, cancelled, begun without its server's word,
   or ended; an app started again after a failure (decision 0177); a server's spreads dropped, and a spread made or ended
-  by the autoscaler (decision 0178). In Postgres they are one transaction, under the pool's lock.
+  by the autoscaler (decision 0178); a server the autoscaler retires, or gives up on as its agent never called in
+  (decision 0038). In Postgres they are one transaction, under the pool's lock.
 - **What cannot be told is not done.** The step is left for whoever comes next: the loop half a minute later, the next
   failover pass ten seconds later, or the person, who is told that it did not happen. Both are in one database, so what
   keeps an entry from being written nearly always keeps the step from being made too.
 - What an entry needs (an app's name, the domains to point elsewhere) is read before the step.
 - A drain that could book nothing yet, because an app is on its way off the server already, now says that it began.
 - A cancelled move and the end of the drain it was part of are one step, and so are a drain and its first booking.
+- **The autoscaler asks a provider to destroy a server only once the log says why.** It retires an empty, draining server
+  with the entry "retired srv_x, to remove it", then asks, then writes "destroyed srv_x": two entries, where there was one
+  after the fact. No store can undo what a provider did. A server given up on was retired first and its entry written
+  after: where that entry was lost, the next look destroyed the server as any retired one, and nobody read that its first
+  boot had failed.
 
-A step nobody is told of stays as it was: an agent's report, the names of a move seen to have moved, a spread that serves.
-Still written after the change: a server made or destroyed, which happens at its provider and not in the database; and a
-server removed, told by the API's own log (decision 0029), where a removal refused changes nothing there is to tell
-(decision 0063, changed the same day). Which servers hold a team's edge address is written with its entry too (decision
-0086).
+A step nobody is told of stays as it was: an agent's report, the names of a move seen to have moved, a spread that
+serves. Still written after the change: a server made or destroyed, which happens at its provider and not in the
+database; and a server a person removes, told by the API's own log (decision 0029), where a removal refused changes
+nothing there is to tell (decision 0063, changed the same day). Two more could be one step with their entry and are not,
+since what they would lose is said elsewhere: a create whose answer was lost, found or freed by the provider's list
+(`weft servers list` shows the server, or shows it no more), and that the autoscaler began a drain, whose first move was
+told with it. Which servers hold a team's edge address is written with its entry too (decision 0086).
 
 `weft_testkit::tells_of_the_pool_contract!` holds every store to it: each step, with a word that cannot be written, leaves
 the pool as it was. The rule `pool-changed-untold` refuses in `crates/application` each of these steps taken by the stores'
-own methods, a move advanced by an event held in a variable among them, since that may be any. Three places take one and
-say why: an agent's report; the steps on the way of a move whose end is told; and the end of a spread that ran nothing,
-since its project was made private or taken down, which is what the log says.
+own methods, a move advanced by an event held in a variable among them, since that may be any. Four take one and say why:
+an agent's report; the steps on the way of a move whose end is told; the end of a spread that ran nothing, since its
+project was made private or taken down, which is what the log says; and a person's removal of a server.
 
 The rule `entry-written-apart` refuses any other entry written by itself in `crates/application` and the control plane,
-so that the next change with an entry is written as these are; what it lets by says why on the line before. There an entry
-stays apart from what it tells of, because no transaction holds both: what a provider did (a server made or destroyed, an
-address given back or not routed, a second plan paid for at Stripe), an SSH session on a server, whose beginning is
-written first and which is not begun without it (decision 0016), what the store did not do (a push skipped, a deploy or a
-push held for a card, a build that failed on its server, a drain asked for again), and the API's own trail of what each
-request did, written once it is answered (decision 0190).
+so that the next change with an entry is written as these are; what it lets by says why on the line before. It reads
+each call of the autoscaler's own helpers (`enter`, `write`) that says something was done the same way, so an exemption
+is of one entry and not of all that a helper writes. There an entry stays apart from what it tells of, because no
+transaction holds both, but for the two above: what a provider did (a server made or destroyed, an address given back or
+not routed, a second plan paid for at Stripe), an SSH session on a server, whose beginning is written first and which is
+not begun without it (decision 0016), what the store did not do (a push skipped, a deploy or a push held for a card, a
+build that failed on its server, a drain asked for again), and the API's own trail of what each request did, written
+once it is answered (decision 0190).

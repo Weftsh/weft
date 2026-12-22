@@ -27,7 +27,7 @@ use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
 use crate::server_install::Release;
 use crate::server_removal::StillRuns;
-use crate::server_upkeep::{LookedAfter, destroyed};
+use crate::server_upkeep::LookedAfter;
 
 /// Who the autoscaler is in the activity log.
 pub const AUTOSCALER: &str = "autoscaler";
@@ -140,14 +140,14 @@ where
         if let Some((account, provider)) = scaled.and_then(|a| Some((a, provider_for(a.kind)?))) {
             let made: Vec<CloudServer> = made.into_iter().filter(|s| s.kind == account.kind).collect();
             match self.scale(account, provider, (&made, &records), &recent, release).await {
-                Ok(entry) => looked.wrote.extend(entry),
+                Ok(wrote) => looked.wrote.extend(wrote),
                 Err(error) => looked.failed.push(error.to_string()),
             }
         }
         Ok(looked)
     }
 
-    /// One look at the pool of the account it scales: the entry it wrote in the activity log, if it wrote one.
+    /// One look at the pool of the account it scales: the entries it wrote in the activity log, if it wrote any.
     async fn scale<P: ComputeProvider>(
         &self,
         account: &CloudAccount,
@@ -155,7 +155,7 @@ where
         (made, records): (&[CloudServer], &[ServerRecord]),
         recent: &[Activity],
         release: &Release<'_>,
-    ) -> Result<Option<Activity>, AutoscaleError> {
+    ) -> Result<Vec<Activity>, AutoscaleError> {
         let now = self.clock.now();
         let projects = self.projects.list(self.team).await?;
         let waiting = Waiting { jobs: &self.waiting(&projects, now).await?, stranded: self.stranded };
@@ -170,7 +170,10 @@ where
         let decision = decide(&self.policy, &pool, last_action, now);
         let why = explain(&decision, &self.policy, &pool);
         if account.scaling == ScalingMode::On && in_the_pool(&decision, &pool) {
-            return self.step(&decision, &pool, why).await;
+            return Ok(self.step(&decision, &pool, why).await?.into_iter().collect());
+        }
+        if let (ScalingMode::On, Scaling::Destroy(id)) = (account.scaling, &decision) {
+            return self.retire_and_destroy(provider, made, id, why).await;
         }
         let what = match account.scaling {
             ScalingMode::On => self.act(&decision, account, made, provider, release).await?,
@@ -179,7 +182,7 @@ where
         let Some((what, done)) =
             what.filter(|_| !matches!(decision, Scaling::Hold(r) if r != HoldReason::AtMaxServers))
         else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
         // Mailed as well (decision 0100): a server added near or at the limit, and a hold at it.
         let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);
@@ -189,11 +192,13 @@ where
                 Scaling::ScaleOut => done && Headroom::of(kept, account.max_servers) != Headroom::Room,
                 _ => false,
             };
-        self.write(recent, (what, why, done), alert).await
+        // ast-grep-ignore: entry-written-apart (its provider made it; a drain is told with its first move)
+        Ok(self.write(recent, (what, why, done), alert).await?.into_iter().collect())
     }
 
-    /// Does what `decision`, one not `in_the_pool`, says, through the store's compare-and-sets: what it did, in the
-    /// activity log's words, or `None` when another control plane (or a person) got there first.
+    /// Does what `decision`, one that neither `step` nor `retire_and_destroy` does, says, through the store's
+    /// compare-and-sets: what it did, in the activity log's words, or `None` when another control plane (or a person)
+    /// got there first.
     async fn act<P: ComputeProvider>(
         &self,
         decision: &Scaling,
@@ -209,7 +214,8 @@ where
             | Scaling::Undrain(_)
             | Scaling::Relieve { .. }
             | Scaling::Spread { .. }
-            | Scaling::EndSpread { .. } => None,
+            | Scaling::EndSpread { .. }
+            | Scaling::Destroy(_) => None,
             Scaling::ScaleOut => match self.scale_out(account.kind, provider, release).await {
                 Ok((server, _)) => {
                     let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);
@@ -223,15 +229,6 @@ where
                 Err(error) => Some((format!("could not add a server in {kind}: {error}"), false)),
             },
             Scaling::Drain(id) => self.drain_with_apps(id).await?,
-            Scaling::Destroy(id) => {
-                let Some(server) = made.iter().find(|m| &m.id == id) else { return Ok(None) };
-                if !self.servers.retire(id).await? {
-                    return Ok(None);
-                }
-                // What its provider says against it is said, and mailed, by the upkeep of the next look.
-                let gone = self.destroy_server(provider, server).await.is_ok();
-                Some((if gone { destroyed(server) } else { format!("retired {id}, to remove it") }, true))
-            }
         })
     }
 
@@ -283,10 +280,12 @@ where
         if !done && newest.is_some_and(|e| !e.done && e.what == what) {
             return Ok(None);
         }
+        // ast-grep-ignore: entry-written-apart (whoever has this write what was done says why it stands apart)
         self.enter(what, why, done, alert).await.map(Some)
     }
 
-    /// Writes an entry in the team's log, mailed to those it told Weft to alert where `alert` says.
+    /// Writes an entry in the team's log, mailed to those it told Weft to alert where `alert` says: of what was not
+    /// `done`, or of what no store did. A change to the pool is written with its entry (`Moving::take`).
     pub(crate) async fn enter(
         &self,
         what: String,
@@ -303,10 +302,10 @@ where
             done,
         };
         if alert {
-            // ast-grep-ignore: entry-written-apart (done at the cloud's provider, or not done: see `step`)
+            // ast-grep-ignore: entry-written-apart (the rule reads each call of this that says `done`)
             self.activity.record_alert(entry.clone()).await.map_err(ActivityStoreError::from)?;
         } else {
-            // ast-grep-ignore: entry-written-apart (as above: a change of the pool goes through `Moving::take`)
+            // ast-grep-ignore: entry-written-apart (as above)
             self.activity.record(entry.clone()).await?;
         }
         Ok(entry)

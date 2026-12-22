@@ -10,6 +10,12 @@ valid:
     async fn keeps_a_check() { self.uptime.record(self.activity, &project, check, None).await?; }
   - |
     async fn keeps_metrics() { state.metrics.record(&server, minutes).await?; }
+  - |
+    async fn stands() { Ok(Some(self.enter(format!("{what}{detail}"), why, false, mail).await?)) }
+  - |
+    async fn holds() { self.write(recent, (account.held(), why, false), true).await }
+  - |
+    async fn traces() { let _in = span.enter(); file.write(&bytes).await?; }
 invalid:
   - |
     async fn takes_down() { if self.abuse.take_down(&takedown).await? { self.activity.record_alert(entry).await?; } }
@@ -32,3 +38,15 @@ invalid:
     async fn over_http() { state.projects.delete(&project).await?; state.activity.record(entry).await?; }
   - |
     async fn by_hand(activity: &impl ActivityStore) { store.forget(&id).await?; activity.record(entry).await?; }
+  - |
+    async fn gives_up_on() {
+        if !self.servers.bury(id, self.team, self.clock.now()).await? {
+            return Ok(None);
+        }
+        let what = format!("gave up on {id}");
+        return Ok(Some(
+            self.enter(what, format!("{never}; it will be destroyed"), true, false).await?,
+        ));
+    }
+  - |
+    async fn scales() { self.write(recent, (what, why, done), alert).await }

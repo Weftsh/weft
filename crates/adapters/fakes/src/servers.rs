@@ -205,36 +205,7 @@ impl ServerStore for MemoryServers {
     }
 
     async fn bury(&self, server: &ServerId, team: &TeamId, now: Timestamp) -> Result<bool, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        if servers.contains_key(server) {
-            return Ok(false);
-        }
-        // Its agent never called: it was last seen at the epoch, so it reads as offline.
-        let tombstone = ServerRecord {
-            id: server.clone(),
-            team: team.clone(),
-            agent_version: String::new(),
-            first_seen: now,
-            last_seen: Timestamp::from_millis(0),
-            memory_mb: None,
-            cpus: None,
-            address: None,
-            standing: Standing::Retired,
-            labels: ServerLabel::every(),
-            updates_itself: false,
-            router_down: false,
-            edge_ready: false,
-            builds_ahead: false,
-            plain_processes: false,
-            takes_spreads: false,
-            router_key: None,
-            held: Held::default(),
-            offline_since: None,
-            bucket_away: None,
-            router_version: None,
-        };
-        servers.insert(server.clone(), tombstone);
-        Ok(true)
+        Ok(self.untold(PoolStep::Bury { server, team, now })?.is_some())
     }
 
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {

@@ -9,12 +9,13 @@
 use weft_domain::{Activity, CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId, ServerPhase};
 use weft_domain::{ServerRecord, lost, phase_of};
 use weft_ports::{
-    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, Ids, JobQueue, ProjectStore,
+    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, Ids, JobQueue, PoolStep, ProjectStore,
     ProviderError, Sealer, TellsOfThePool,
 };
 
-use crate::autoscaling::{AutoscaleError, Autoscaling};
+use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 use crate::clouds::CloudError;
+use crate::moving_steps::saying;
 
 /// What one look at a team's servers came to.
 #[derive(Debug, Default)]
@@ -76,6 +77,7 @@ where
                 Ok(settled) => {
                     let why =
                         "the cloud's answer to creating it never came, so the cloud was asked what it holds";
+                    // ast-grep-ignore: entry-written-apart (what its provider's list says)
                     looked.wrote.push(self.enter(settled.join("; "), why.to_owned(), true, false).await?);
                 }
                 Err(error) => looked.failed.push(format!("{}: {error}", account.kind.as_str())),
@@ -103,9 +105,9 @@ where
         recent: &mut Vec<Activity>,
     ) -> Result<Option<Activity>, AutoscaleError> {
         let (id, kind) = (&server.id, server.kind.as_str());
-        let retired = format!("{id} was retired: it runs no apps and takes none");
+        let retired = retired(id);
         let Err(error) = self.destroy_server(provider, server).await else {
-            return Ok(Some(self.enter(destroyed(server), retired, true, false).await?));
+            return self.say_destroyed(server).await.map(Some);
         };
         let mail = waits_for_a_person(&error);
         let not_yet = if mail { "refuses to destroy" } else { "has not destroyed yet" };
@@ -117,6 +119,37 @@ where
             mail,
         };
         self.stands(recent, unfinished).await
+    }
+
+    /// Retires `id`, one of `made` that drains and runs no apps, for `why`, and has its provider destroy it: the
+    /// entries it wrote, none where another control plane, or a person, got there first. No store can undo what a
+    /// provider did, so the log says why before the provider is asked. What the provider says against it is said, and
+    /// mailed, by the next look, which asks again (`finish_retired`).
+    pub(crate) async fn retire_and_destroy(
+        &self,
+        provider: &impl ComputeProvider,
+        made: &[CloudServer],
+        id: &ServerId,
+        why: String,
+    ) -> Result<Vec<Activity>, AutoscaleError> {
+        let Some(server) = made.iter().find(|server| &server.id == id) else { return Ok(Vec::new()) };
+        let retire = PoolStep::Retire { server: id, drain: false };
+        let says = saying(format!("retired {id}, to remove it"), why);
+        let Some((_, entry)) = self.moving().take(retire, AUTOSCALER, says).await? else {
+            return Ok(Vec::new());
+        };
+        let mut wrote = vec![entry];
+        if self.destroy_server(provider, server).await.is_ok() {
+            wrote.push(self.say_destroyed(server).await?);
+        }
+        Ok(wrote)
+    }
+
+    /// That `server`, which was retired, is gone.
+    async fn say_destroyed(&self, server: &CloudServer) -> Result<Activity, AutoscaleError> {
+        let what = format!("destroyed {} in {}", server.id, server.kind.as_str());
+        // ast-grep-ignore: entry-written-apart (its provider did it; why it was to go was written as it was retired)
+        self.enter(what, retired(&server.id), true, false).await
     }
 
     /// A server whose agent never called in by its boot deadline: given up on where the autoscaler may remove servers,
@@ -133,13 +166,10 @@ where
         let never = format!("its agent never called in within {minutes} minutes of its creation");
         let what = match scaling {
             ScalingMode::On => {
-                if !self.servers.bury(id, self.team, self.clock.now()).await? {
-                    return Ok(None);
-                }
-                let what = format!("gave up on {id}");
-                return Ok(Some(
-                    self.enter(what, format!("{never}; it will be destroyed"), true, false).await?,
-                ));
+                let bury = PoolStep::Bury { server: id, team: self.team, now: self.clock.now() };
+                let says = saying(format!("gave up on {id}"), format!("{never}; it will be destroyed"));
+                let given_up = self.moving().take(bury, AUTOSCALER, says).await?;
+                return Ok(given_up.map(|(_, entry)| entry));
             }
             ScalingMode::DryRun => format!("would give up on {id} and destroy it in {kind}"),
             ScalingMode::Off => format!("{id} never called in, and stands in {kind} still"),
@@ -166,9 +196,9 @@ where
     }
 }
 
-/// A server its provider removed, in the log's words.
-pub(crate) fn destroyed(server: &CloudServer) -> String {
-    format!("destroyed {} in {}", server.id, server.kind.as_str())
+/// Why `server` goes, or has gone, in the log's words.
+fn retired(server: &ServerId) -> String {
+    format!("{server} was retired: it runs no apps and takes none")
 }
 
 /// Whether asking again changes nothing until a person acts: the provider answered, and said no.

@@ -293,6 +293,16 @@ impl World {
         server
     }
 
+    /// The next look retires `made`, which runs nothing, and destroys it, each told, and does nothing else.
+    fn retires_and_destroys(&self, made: &CloudServer) {
+        let looked = self.look(|_| Some(&self.cloud));
+        let said: Vec<&str> = looked.wrote.iter().map(|entry| entry.what.as_str()).collect();
+        let retired = format!("retired {}, to remove it", made.id);
+        assert_eq!(said, [retired, format!("destroyed {} in hetzner", made.id)], "{looked:?}");
+        assert!(looked.wrote.iter().all(|entry| entry.done) && looked.failed.is_empty(), "{looked:?}");
+        assert_eq!(looked.wrote[0].why, format!("{} is draining and runs no apps", made.id));
+    }
+
     fn standing(&self, server: &ServerId) -> Standing {
         block_on(self.servers.list(&TeamId::first()))
             .unwrap()
@@ -311,8 +321,7 @@ fn drains_a_server_it_made_that_runs_no_apps_and_then_destroys_it() {
     assert_eq!(drained.what, format!("draining {}, which runs no apps, to remove it", made.id));
     assert!(drained.done && drained.why.ends_with("below 30%"), "{drained:?}");
     assert_eq!(world.standing(&made.id), Standing::Draining);
-    let destroyed = world.tick().expect("it acts");
-    assert_eq!(destroyed.what, format!("destroyed {} in hetzner", made.id));
+    world.retires_and_destroys(&made);
     assert_eq!((world.machines(), world.standing(&made.id)), (0, Standing::Retired));
     assert!(block_on(world.clouds.servers(&world.team)).unwrap().is_empty());
     assert_eq!(world.tick(), None, "the team's own server is never drained");

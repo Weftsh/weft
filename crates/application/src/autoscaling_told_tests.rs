@@ -56,3 +56,38 @@ fn does_nothing_to_the_pool_that_it_cannot_write_down() {
     waits_until_it_can_say("stopped spreading shop's production", spread_as(SpreadPhase::Starting));
     waits_until_it_can_say("shop's production leaves srv_two", spread_as(SpreadPhase::Serving));
 }
+
+/// A machine its provider removed is not brought back: nothing is asked of the provider before the log says why.
+#[test]
+fn destroys_no_server_that_it_cannot_say_it_retired() {
+    let world = with_an_empty_server();
+    let draining = world.tick().expect("it drains");
+    let held = world.holds();
+    world.activity.refuse_for(&world.team);
+    let looked = world.look(|_| Some(&world.cloud));
+    assert!(looked.wrote.is_empty() && !looked.failed.is_empty(), "{looked:?}");
+    assert_eq!((world.holds(), world.machines()), (held, 1), "after {}", draining.what);
+}
+
+/// A first boot that failed is told, or the server stands as it stood and the next look tells it: retired all the same,
+/// it was destroyed at the next look, and nobody ever read that its agent never called in.
+#[test]
+fn gives_up_on_no_server_that_it_cannot_say_it_of() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let autoscaling = world.autoscaling();
+    let clouds = autoscaling.cloud();
+    let (made, _) =
+        block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
+    world.clock.advance(weft_domain::BOOT_DEADLINE);
+    world.calls_in("srv_own", 2);
+    let held = world.holds();
+    world.activity.refuse_for(&world.team);
+    block_on(world.autoscaling().tick(|_| Some(&world.cloud), &test_release())).unwrap_err();
+    assert_eq!((world.holds(), world.machines()), (held, 1), "no record of it says that it is retired");
+    let entries = MemoryActivity::default();
+    let look = Autoscaling { activity: &entries, ..world.autoscaling() };
+    for said in [format!("gave up on {}", made.id), format!("destroyed {} in hetzner", made.id)] {
+        let looked = block_on(look.tick(|_| Some(&world.cloud), &test_release())).unwrap();
+        assert_eq!(looked.wrote.iter().map(|entry| &entry.what).collect::<Vec<_>>(), [&said]);
+    }
+}
