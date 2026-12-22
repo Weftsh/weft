@@ -173,8 +173,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
   what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
   added or its secret is rotated, and the list afterwards has no secret (decision 0209).
-- One team's webhooks no longer wait for another's: each look sends every team's oldest first, all at once, and goes on
-  until nothing is due. A delivery one release cannot read holds up no other (decision 0236).
+- One team's webhooks no longer wait for another's: each look sends every team's oldest first, 20 at once and up to 200
+  in a look. A delivery one release cannot read holds up no other (decision 0236).
 - A webhook is sent `deploy.failed` whichever way a deploy fails: also when its server goes quiet, its build passes the
   time limit, or it fails on a build server. It is sent `server.offline` also when the server's apps were started on
   another server. An event is queued once however often it is reported, under one `webhook-id`, so a receiver can tell a

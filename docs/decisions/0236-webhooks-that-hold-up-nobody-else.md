@@ -12,7 +12,7 @@ arrive though the control plane is told of it twice, or by some way other than a
 
 - **The teams take turns.** A claim takes every team's oldest due delivery before any team's second. All a pass claims
   (20) is POSTed at once, and each one's end is kept as it comes. While passes are full, up to ten follow each other in
-  one look, so what is due goes out in that look.
+  one look, so up to 200 go out in it, and what is still due waits half a minute for the next.
 - **What waits is bounded.** 1,000 deliveries wait for one endpoint at most. Past that a test is refused, with why, and
   an event is not queued, which the control plane logs. A team's 20 endpoints are counted in the transaction that adds
   one, so adding many at once never passes the limit.
