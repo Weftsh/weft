@@ -127,7 +127,8 @@ function serve(app) {
 async function fetched(app, req, res) {
   try {
     const context = { waitUntil: (promise) => Promise.resolve(promise).catch((e) => console.error(e)) };
-    await web((...given) => app.fetch(...given), req, res, env, context);
+    const name = `${req.method} ${req.url.split('?', 1)[0]}`;
+    await web((...given) => app.fetch(...given), { req, res, name }, env, context);
   } catch (error) {
     console.error(error);
     answerFor(res, 500, '');

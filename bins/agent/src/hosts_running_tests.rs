@@ -35,9 +35,19 @@ impl Host {
     /// The function host, on `engine`, over these functions in `api/`: each a name, the seconds it may run (0 for as
     /// long as it likes) and its source.
     pub(super) fn functions(engine: &str, functions: &[(&str, f64, &str)]) -> Self {
-        let api = Some(manifest(functions));
+        Self::over(engine, functions, manifest(functions))
+    }
+
+    /// The same, over functions their project says to stop as soon as their visitor leaves (`supportsCancellation`).
+    pub(super) fn cancelling(engine: &str, functions: &[(&str, f64, &str)]) -> Self {
+        let api = manifest(functions);
+        let cancels = api.functions.iter().map(|function| function.name.clone()).collect();
+        Self::over(engine, functions, ApiFunctions { cancels, ..api })
+    }
+
+    fn over(engine: &str, functions: &[(&str, f64, &str)], api: ApiFunctions) -> Self {
         let command = format!("WEFT_API=.weft/api-functions.json exec {engine} .weft/function-host.mjs");
-        Self::start(&DeploySpec { api, ..serving(&command) }, functions, &[])
+        Self::start(&DeploySpec { api: Some(api), ..serving(&command) }, functions, &[])
     }
 
     /// The server host on Bun: `bun` itself, or, for `node`, a Node that has what the hosts use of Bun (`STAND_IN`), so
@@ -218,8 +228,7 @@ fn manifest(functions: &[(&str, f64, &str)]) -> ApiFunctions {
     ApiFunctions {
         functions: functions.iter().map(|(name, ..)| function(name)).collect(),
         extensions: vec!["mjs".to_owned()],
-        time_limits: std::collections::BTreeMap::new(),
-        rest_to_app: false,
+        ..ApiFunctions::default()
     }
 }
 

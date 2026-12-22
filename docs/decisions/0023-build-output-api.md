@@ -68,18 +68,26 @@ directory linked under several names, which the reader and the host follow.
   for outputs that leave function files outside their `.func` directory.
 - Each function in a container of its own, once the containerd runtime lands.
 
-Changed 21 December 2026: how a web-standard handler's answer is sent, in the function host, beside a server, and by the
+Changed 22 December 2026: how a web-standard handler's answer is sent, in the function host, beside a server, and by the
 server host (decision 0133), which held the same few lines twice. They read the body as fast as the handler made it and
-never looked at who took it: what nobody had taken yet was held in memory, and what nobody was left to take went on being
-made, timers and calls to a model with it.
+never looked at who took it: what nobody had taken yet was held in memory, and a stream with no end of its own went on
+for ever after its visitor had left, timers and calls to a model with it.
 
 - **An answer is made no faster than its visitor takes it**, wherever the handler runs.
-- **It ends once nobody waits for it**: the visitor has left, or the function has run past its time limit. The body is
-  cancelled and `request.signal` aborts, the two ways a web handler can be told. Neither is logged as a failure.
-- This is not what Vercel does unless a project asks for it there (`supportsCancellation`), as far as we know: it lets the
-  function run on, to its time limit. A function here has no time limit unless its project sets one, so running on would
-  be for ever. Work that must outlive the visitor (saving the whole of an AI's answer, say) is handed to `waitUntil`, one
-  half of the body's `tee()` for instance, and goes on.
+- **A visitor who leaves stops nothing.** The rest of the answer is read and thrown away, none of it held, so that what a
+  function does at its end (saving the whole of an AI's answer, say) is done as it was before. The same goes for the body
+  of an answer to `HEAD`.
+- **It goes on until it ends, or its function's time limit is reached** (`maxDuration`, decision 0067). Where the project
+  sets none, that is 5 minutes after the visitor left, Vercel's own limit where a project sets none. The body is
+  then cancelled and `request.signal` aborts, the two ways a web handler can be told, and the project's logs say so.
+  While its visitor waits, a function with no limit of its own still has none.
+- **`supportsCancellation: true` stops it as its visitor leaves**, as Vercel spells it and does: on the functions a
+  pattern names in vercel.json or platform.json, or in a function's own `.vc-config.json`, which the first over-rules. It
+  suits a function whose work is worth nothing without its visitor. A server's own `fetch` has neither that key nor a
+  limit to set, so it always has the 5 minutes; on Bun, `Bun.serve` decides for the server's own routes.
+- We tried cancelling for every function as its visitor left, and took it back before it shipped: a function that saved
+  its answer at the end would have stopped saving it. The price is up to 5 minutes of an answer nobody reads, which the
+  key above spares a project.
 - Pages the router keeps (decision 0148) and functions that take `(req, res)` are as they were. A deployment gets this at
   its next build, as the host is written beside it.
 

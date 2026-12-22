@@ -7,16 +7,21 @@ use super::running_tests::{Host, answer, engines, head, leave};
 
 /// `handler`, the source of a function called `handler` that takes a `Request`, in each place, and what each is called.
 fn everywhere(handler: &str) -> Vec<(String, &'static str, Host)> {
-    let function = format!("{handler}\nexport const GET = handler, HEAD = handler;");
-    let app = format!("{handler}\nexport default {{ fetch: handler }};");
-    let api = [("it", 0.0, function.as_str())];
-    let mut hosts = vec![("the server host".to_owned(), "", Host::server("node", &app, &[]))];
-    for engine in engines() {
-        hosts.push((format!("the function host on {engine}"), "it", Host::functions(engine, &api)));
-        let other = "export default { fetch: () => new Response('the app') };";
-        hosts.push((format!("beside Bun.serve on {engine}"), "it", Host::on_bun(engine, other, &api)));
-    }
-    hosts
+    let function = &format!("{handler}\nexport const GET = handler, HEAD = handler;");
+    let app = &format!("{handler}\nexport default {{ fetch: handler }};");
+    // Started side by side: starting them is most of what these tests take.
+    std::thread::scope(|scope| {
+        let mut starting =
+            vec![("the server host".to_owned(), "", scope.spawn(|| Host::server("node", app, &[])))];
+        for engine in engines() {
+            let host = scope.spawn(move || Host::functions(engine, &[("it", 0.0, function)]));
+            starting.push((format!("the function host on {engine}"), "it", host));
+            let other = "export default { fetch: () => new Response('the app') };";
+            let host = scope.spawn(move || Host::on_bun(engine, other, &[("it", 0.0, function)]));
+            starting.push((format!("beside Bun.serve on {engine}"), "it", host));
+        }
+        starting.into_iter().map(|(place, name, host)| (place, name, host.join().unwrap())).collect()
+    })
 }
 
 /// Asks for `target` and leaves once the answer has begun.
@@ -51,29 +56,78 @@ fn an_answer_is_made_no_faster_than_its_visitor_takes_it() {
     }
 }
 
-/// A visitor who leaves an event stream or an AI's answer: the function is told both ways a web handler can be, so its
-/// timers and the model it calls stop. Nothing of it is a failure to log.
+/// Work a function finishes at the end of its answer, saving it say, is finished though its visitor has left: the rest
+/// is read and thrown away. So it is for one who asked for the head alone.
 #[test]
-fn a_function_is_told_its_visitor_left_and_its_answer_is_cancelled() {
-    let events = "const told = [];
+fn an_answer_goes_on_to_its_end_after_its_visitor_has_left() {
+    let saves = "const told = [];
         const handler = (request) => {
-          if (request.url.endsWith('?told')) return new Response(`told ${told.sort()}`);
+          if (request.url.endsWith('?told')) return new Response(`told ${told}.`);
           request.signal.addEventListener('abort', () => told.push('aborted'));
+          let left = 400;
           return new Response(new ReadableStream({
-            start(stream) { stream.enqueue(new TextEncoder().encode('data: 1\\n\\n')); },
+            // 25 MB, more than waits between the two for a visitor who takes nothing.
+            pull(stream) {
+              if (left-- > 0) return stream.enqueue(new Uint8Array(65536));
+              told.push('saved');
+              stream.close();
+            },
             cancel() { told.push('cancelled'); },
           }));
         };";
-    for (place, name, mut host) in everywhere(events) {
+    for (place, name, mut host) in everywhere(saves) {
+        begin_and_leave(&host, "/api/it", name);
+        host.until(&format!("{place} saves it"), |host| {
+            host.get(name, "/api/it?told").contains("told saved.")
+        });
+        assert!(answer(host.send(&head("HEAD", "/api/it", name, ""))).starts_with("HTTP/1.1 200"), "{place}");
+        host.until("the same", |host| host.get(name, "/api/it?told").contains("told saved,saved."));
+        assert!(!host.said().contains("function api/it"), "{place}: {}", host.said());
+    }
+}
+
+/// An event stream, which has no end of its own.
+const EVENTS: &str = "const told = [];
+    const handler = (request) => {
+      if (request.url.endsWith('?told')) return new Response(`told ${told.sort()}`);
+      request.signal.addEventListener('abort', () => told.push('aborted'));
+      return new Response(new ReadableStream({
+        start(stream) { stream.enqueue(new TextEncoder().encode('data: 1\\n\\n')); },
+        cancel() { told.push('cancelled'); },
+      }));
+    };";
+
+/// What never ends is stopped five minutes after its visitor left, and told so in both the ways a web handler can be, so
+/// that its timers and the model it calls stop. The five minutes are made short from inside the process.
+#[test]
+fn an_answer_with_no_end_is_stopped_five_minutes_after_its_visitor_left() {
+    let short = "const wait = setTimeout;
+        globalThis.setTimeout = (done, ms, ...given) => wait(done, ms === 300000 ? 50 : ms, ...given);";
+    for (place, name, mut host) in everywhere(&format!("{short}\n{EVENTS}")) {
         begin_and_leave(&host, "/api/it", name);
         host.until(&format!("{place} tells it"), |host| {
             host.get(name, "/api/it?told").contains("told aborted,cancelled")
         });
-        assert!(!host.said().contains("failed"), "{place}: {}", host.said());
+        let said = host.said();
+        assert!(said.contains("its visitor left, and its answer was stopped 300s later"), "{place}: {said}");
+        assert!(!said.contains("failed"), "{place}: {said}");
     }
 }
 
-/// A function past its time limit has nobody waiting for it either: Weft has answered, or cut its answer off.
+/// A project may say that nothing goes on without its visitor, as Vercel spells it: `supportsCancellation`.
+#[test]
+fn a_function_whose_project_says_so_is_stopped_as_its_visitor_leaves() {
+    for engine in engines() {
+        let events = format!("{EVENTS}\nexport const GET = handler;");
+        let mut host = Host::cancelling(engine, &[("it", 0.0, &events)]);
+        begin_and_leave(&host, "/api/it", "it");
+        host.until(engine, |host| host.get("it", "/api/it?told").contains("told aborted,cancelled"));
+        assert!(!host.said().contains("function api/it"), "nothing to log: {}", host.said());
+    }
+}
+
+/// A function past its time limit is stopped, whether its visitor waits (Weft has answered, or cut its answer off) or has
+/// left.
 #[test]
 fn a_function_past_its_limit_is_told_nobody_waits_for_it() {
     let slow = "await new Promise((resolve) => setTimeout(resolve, 80));
@@ -92,7 +146,7 @@ fn a_function_past_its_limit_is_told_nobody_waits_for_it() {
           return new Response('nobody reads this');
         };";
     for engine in engines() {
-        let mut host = Host::functions(engine, &[("slow", 0.05, slow)]);
+        let mut host = Host::functions(engine, &[("slow", 0.05, slow), ("left", 0.4, slow)]);
         // The first is answered for while its function still loads, and the function is called all the same.
         for _ in 0..2 {
             let answered = host.get("slow", "/api/slow");
@@ -102,6 +156,8 @@ fn a_function_past_its_limit_is_told_nobody_waits_for_it() {
         host.until("each is told", |host| {
             host.get("slow", "/api/slow?told").contains("told late,late,begun")
         });
+        begin_and_leave(&host, "/api/left?begun", "left");
+        host.until("and one left", |host| host.get("left", "/api/left?told").contains("told begun"));
     }
 }
 

@@ -1,46 +1,83 @@
 // What Weft's hosts say for a function through Node's response, the same in each: the function host, the functions beside
 // a server (`functions.mjs`), and the server host.
-import { once } from 'node:events';
 
 /** Each response Weft has answered itself, in place of the function that had it. */
 const over = new WeakSet();
+/** How long a handler with no time limit goes on once its visitor has left: Vercel's limit where a project sets none. */
+const LEFT_MS = 300_000;
 
 /** Answers `req` through `res` with what `call` makes of it, a web-standard handler: given a `Request`, and what else is
- * `given`, it returns a `Response`, whose body is read no faster than the visitor takes it. Once nobody waits for the
- * answer, the visitor gone or Weft having answered itself, the body is cancelled and `request.signal` says so. Throws
- * what the handler, or its body, failed with, for its host to answer. */
-export async function web(call, req, res, ...given) {
+ * `given`, it returns a `Response`, whose body is read no faster than the visitor takes it. One who leaves stops nothing:
+ * the rest is read and thrown away, so that what the handler does at its end is done, until the time it `ends` (by
+ * `performance.now()`), or for `LEFT_MS`. Then, once Weft has answered itself, or at once where the project says it
+ * `cancels`, the body is cancelled and `request.signal` says so. `name` is what the logs call it. Throws what the
+ * handler, or its body, failed with, for its host to answer. */
+export async function web(call, { req, res, name, ends, cancels = false }, ...given) {
   // A path, as every browser and the router send: another host's address is nothing this app answers for.
   if (!req.url.startsWith('/')) return answerFor(res, 400, 'This request names no path.\n');
-  const gone = new AbortController();
-  let request;
-  // Nobody may be left before the handler is called, which is called all the same: a webhook's sender need not wait.
-  if (res.destroyed || over.has(res)) gone.abort();
-  res.on('close', () => {
-    if (!res.writableFinished || over.has(res)) gone.abort();
+  const stopped = new AbortController();
+  let [request, left, timer] = [undefined, false, undefined];
+  const stop = () => {
+    stopped.abort();
     // Kept until now: Node's `Request` takes its signal with it once nobody holds the request, whoever listens to that.
     request = null;
-  });
+  };
+  const leave = () => {
+    if (left) return;
+    left = true;
+    if (cancels || over.has(res)) return stop();
+    const more = ends === undefined ? LEFT_MS : Math.max(1, ends - performance.now());
+    timer = setTimeout(() => {
+      console.error(`${name}: its visitor left, and its answer was stopped ${Math.round(more / 100) / 10}s later`);
+      stop();
+    }, more);
+  };
+  // Nobody may be left before the handler is called, which is called all the same: a webhook's sender need not wait.
+  if (res.destroyed || over.has(res)) leave();
+  const closed = () => (!res.writableFinished || over.has(res)) && leave();
+  res.on('close', closed);
   try {
-    request = asked(req, gone.signal);
+    request = asked(req, stopped.signal);
     const response = await call(request, ...given);
     const body = response.body ? reading(response.body) : null;
     const cancel = () => Promise.resolve(body?.cancel()).catch(() => undefined);
-    if (gone.signal.aborted) return void cancel();
-    gone.signal.addEventListener('abort', cancel);
+    if (stopped.signal.aborted) return void cancel();
+    stopped.signal.addEventListener('abort', cancel);
+    const headless = req.method === 'HEAD';
     // The head goes with the first piece, so that a body that fails before it has one can still be answered for.
-    let piece = req.method === 'HEAD' ? { done: true } : await body?.read();
-    if (gone.signal.aborted) return;
-    res.writeHead(response.status, headersOf(response));
-    for (; piece && !piece.done; piece = await body.read()) {
-      if (!res.write(piece.value)) await once(res, 'drain', { signal: gone.signal });
+    let piece = headless ? undefined : await body?.read();
+    if (!left) res.writeHead(response.status, headersOf(response));
+    if (headless) {
+      res.end();
+      leave();
+      piece = await body?.read();
     }
-    res.end();
-    if (req.method === 'HEAD') cancel();
+    for (; piece && !piece.done; piece = await body.read()) {
+      // A turn of the event loop for each piece nobody takes: a body that is never slow would keep every other waiting.
+      if (left) await new Promise((next) => setImmediate(next));
+      else if (!res.write(piece.value)) await taken(res);
+    }
+    if (!left) res.end();
   } catch (error) {
-    // What stops because its visitor left has not failed.
-    if (!gone.signal.aborted || error?.name !== 'AbortError') throw error;
+    // What stops because it was told to has not failed.
+    if (!stopped.signal.aborted || error?.name !== 'AbortError') throw error;
+  } finally {
+    clearTimeout(timer);
+    res.off('close', closed);
   }
+}
+
+/** Resolves once the visitor has taken what `res` holds for them, or has left. */
+function taken(res) {
+  return new Promise((resolve) => {
+    const done = () => {
+      res.off('drain', done);
+      res.off('close', done);
+      resolve();
+    };
+    res.on('drain', done);
+    res.on('close', done);
+  });
 }
 
 /** A `Response`'s headers as Node takes them, each cookie one of its own. */
