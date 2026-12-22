@@ -1,6 +1,7 @@
 //! Marketplace operations (decision 0214): browse the catalog, provision Self-Hosted Neon, link projects,
 //! and BYO-S3 backup & restore. Listed in `OPERATIONS`.
 
+use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
 const SERVICE: Input =
@@ -15,6 +16,7 @@ pub(crate) const CATALOG: Operation = Operation {
     path: "/v1/marketplace/catalog",
     cli: &["marketplace", "catalog"],
     mcp_tool: "list_marketplace_catalog",
+    effect: Effect::READS,
     summary: "Browse curated marketplace templates (Available and Coming Soon)",
     inputs: &[],
 };
@@ -26,6 +28,7 @@ pub(crate) const LIST: Operation = Operation {
     path: "/v1/marketplace/services",
     cli: &["marketplace", "list"],
     mcp_tool: "list_marketplace_services",
+    effect: Effect::READS,
     summary: "List the team's provisioned marketplace services",
     inputs: &[],
 };
@@ -37,6 +40,7 @@ pub(crate) const SHOW: Operation = Operation {
     path: "/v1/marketplace/services/{service}",
     cli: &["marketplace", "show"],
     mcp_tool: "get_marketplace_service",
+    effect: Effect::READS,
     summary: "Show one marketplace service, its links, and whether BYO-S3 backup is configured",
     inputs: &[SERVICE],
 };
@@ -48,6 +52,7 @@ pub(crate) const PROVISION: Operation = Operation {
     path: "/v1/marketplace/services",
     cli: &["marketplace", "provision"],
     mcp_tool: "provision_marketplace_service",
+    effect: Effect::ADDS.outside(),
     summary: "Provision an Available marketplace template on the team",
     inputs: &[
         Input { name: "template", summary: "Catalog id, such as neon", required: true, flag: false },
@@ -67,6 +72,7 @@ pub(crate) const DELETE: Operation = Operation {
     path: "/v1/marketplace/services/{service}",
     cli: &["marketplace", "delete"],
     mcp_tool: "delete_marketplace_service",
+    effect: Effect::OVERWRITES,
     summary: "Delete a marketplace service and its backup config records",
     inputs: &[SERVICE],
 };
@@ -78,6 +84,7 @@ pub(crate) const LINK: Operation = Operation {
     path: "/v1/marketplace/services/{service}/links",
     cli: &["marketplace", "link"],
     mcp_tool: "link_marketplace_service",
+    effect: Effect::OVERWRITES,
     summary: "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL)",
     inputs: &[
         SERVICE,
@@ -98,6 +105,7 @@ pub(crate) const UNLINK: Operation = Operation {
     path: "/v1/marketplace/services/{service}/links/{project}",
     cli: &["marketplace", "unlink"],
     mcp_tool: "unlink_marketplace_service",
+    effect: Effect::OVERWRITES,
     summary: "Unlink a project and remove the env vars this service injected",
     inputs: &[
         SERVICE,
@@ -118,6 +126,7 @@ pub(crate) const BACKUP_CONFIG: Operation = Operation {
     path: "/v1/marketplace/services/{service}/backup",
     cli: &["marketplace", "backup-config"],
     mcp_tool: "configure_marketplace_backup",
+    effect: Effect::OVERWRITES.outside(),
     summary: "Configure BYO-S3 backup credentials for a stateful marketplace service",
     inputs: &[
         SERVICE,
@@ -143,6 +152,7 @@ pub(crate) const BACKUP: Operation = Operation {
     path: "/v1/marketplace/services/{service}/backups",
     cli: &["marketplace", "backup"],
     mcp_tool: "backup_marketplace_service",
+    effect: Effect::ADDS.every_time().outside(),
     summary: "Start an on-demand backup to the service's BYO-S3 bucket",
     inputs: &[SERVICE],
 };
@@ -154,6 +164,7 @@ pub(crate) const BACKUPS: Operation = Operation {
     path: "/v1/marketplace/services/{service}/backups",
     cli: &["marketplace", "backups"],
     mcp_tool: "list_marketplace_backups",
+    effect: Effect::READS,
     summary: "List backups for a marketplace service (newest first)",
     inputs: &[SERVICE],
 };
@@ -165,6 +176,7 @@ pub(crate) const RESTORE: Operation = Operation {
     path: "/v1/marketplace/services/{service}/restore",
     cli: &["marketplace", "restore"],
     mcp_tool: "restore_marketplace_service",
+    effect: Effect::OVERWRITES.every_time().outside(),
     summary: "One-click restore a marketplace service from a completed BYO-S3 backup",
     inputs: &[SERVICE, Input { name: "backup", summary: "Backup id (bak_…)", required: true, flag: false }],
 };

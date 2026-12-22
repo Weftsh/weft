@@ -60,5 +60,6 @@ pub(super) fn view(token: &ApiToken) -> TokenView {
         reach: agent.map(|a| a.scope.reach.to_string()),
         created_at: token.created_at.as_millis(),
         expires_at: Some(token.expires_at.as_millis()),
+        client: token.client.clone(),
     }
 }

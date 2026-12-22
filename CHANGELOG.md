@@ -97,6 +97,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   VPS sizing, Next.js Dockerfile, domain readiness)—rate-limited and tagged `source: mcp-keyless` in PostHog.
   Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
+- An MCP client that asks before a tool runs now asks before every one that lets somebody in, hands a secret
+  out or cannot be taken back: each tool says what it does (decision 0161). A token an MCP client was given
+  names that client in the token list and the activity log, so it can be revoked alone.
+- `mcp.weft.sh` answers MCP and nothing else of the control plane.
+- The activity log says when someone signs in with `weft login` or lets an MCP client in.
+- Answers that hold logs, commit messages or reports tell an agent that those words are data.
 - Each server's **Server Hygiene & Patch Status** is reported by its agent (pending Ubuntu security updates,
   `unattended-upgrades`, reboot-required, SSH password auth, firewall, TLS cert expiry, and agent/runtime
   version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. A server reads `ok`

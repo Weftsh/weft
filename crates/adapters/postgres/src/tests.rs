@@ -147,15 +147,7 @@ fn reads_a_personal_token_written_before_it_ran_out_as_ninety_days_from_when_it_
     run(async {
         let (stores, ()) = fresh().await;
         let made = Timestamp::from_millis(5);
-        let token = weft_domain::ApiToken {
-            id: "tok_1".to_owned(),
-            team: TeamId::first(),
-            digest: "digest-1".to_owned(),
-            login: Some(weft_domain::GitHubLogin::parse("octocat").unwrap()),
-            created_at: made,
-            expires_at: Timestamp::from_millis(10),
-            agent: None,
-        };
+        let token = weft_testkit::account_store::personal_token(made, Timestamp::from_millis(10));
         stores.add_token(token).await.unwrap();
         let (agent_part,): (Option<i64>,) =
             sqlx::query_as("SELECT expires_at FROM api_tokens").fetch_one(&stores.pool).await.unwrap();
