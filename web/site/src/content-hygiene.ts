@@ -3,11 +3,11 @@
 
 export const HYGIENE = {
   eyebrow: "Server hygiene",
-  headline: "Patch status and host posture on servers you own.",
+  headline: "Is your server patched? Weft reads its files and tells you.",
   lead: "weft-agent runs seven read-only, file-only probes during idle house-keeping. Nothing shells out to apt, systemctl, sshd or ufw. Nothing blocks a deploy. The report shows up in the dashboard, the CLI and MCP.",
   probesTitle: "Seven read-only host probes",
   probesLead:
-    "Each check reads files on the host. One whose file is missing, stale or closed to the agent is said to be unknown, by name. Collection runs only while the agent is idle — never from sync, claim or post-build.",
+    "Each check reads files on the host. One whose file is missing, stale or closed to the agent is said to be unknown, by name. The checks run only while the agent is idle, never during a deploy.",
   probes: [
     {
       title: "Pending OS & security updates",
@@ -22,11 +22,11 @@ export const HYGIENE = {
       body: "Checks whether /var/run/reboot-required is present after a kernel or library update.",
     },
     {
-      title: "SSH posture",
+      title: "SSH passwords",
       body: "Reads sshd_config and the files it includes, in the order sshd does, for whether anyone can sign in with a password.",
     },
     {
-      title: "Firewall posture",
+      title: "Firewall",
       body: "Reads whether ufw is enabled, or Weft's own firewall table is configured. It reads the files, not the rules the kernel has loaded.",
     },
     {
@@ -40,7 +40,7 @@ export const HYGIENE = {
   ],
   surfacesTitle: "Where you see it",
   surfacesLead:
-    "The agent posts a HygieneReport to the control plane. Fresh reports (within two hours) enrich servers.list, so every surface that lists servers can show posture at a glance.",
+    "The agent sends its report to the control plane. While the report is under two hours old, it shows wherever your servers are listed.",
   surfaces: [
     {
       title: "Dashboard",
@@ -52,12 +52,12 @@ export const HYGIENE = {
     },
     {
       title: "MCP",
-      body: "servers.list returns the same shape, so coding agents can read host patch and hygiene posture.",
+      body: "servers.list returns the same report, so a coding agent can read it too.",
     },
   ],
   boundaryTitle: "What Weft checks vs. what Weft does not claim",
   boundaryLead:
-    "You keep root. You own your server's security. Weft gives clean visibility into basic host hygiene — nothing more.",
+    "You keep root. You own your server's security. Weft reads a few files and says what it found, nothing more.",
   checks: [
     "Pending OS and security updates from update-notifier",
     "Whether unattended-upgrades is on",
@@ -77,15 +77,15 @@ export const HYGIENE = {
   how: [
     {
       title: "Idle house-keeping only",
-      body: "Probes run when no job is in progress. Zero host subprocesses — file reads alone.",
+      body: "Probes run when no job is in progress. They start no program on the server: they only read files.",
     },
     {
-      title: "POST /v1/agent/hygiene",
-      body: "The agent sends a structured HygieneReport. Heartbeat and claim paths stay unchanged.",
+      title: "One report to the control plane",
+      body: "The agent sends what it found on a call of its own, apart from the ones that bring your deploys.",
     },
     {
       title: "Two-hour freshness",
-      body: "servers.list only includes hygiene while the report is fresh; stale posture is omitted, not guessed.",
+      body: "A report older than two hours is left out of the list, never shown as if it were still true.",
     },
   ],
   faqTitle: "Hygiene questions",
@@ -103,7 +103,7 @@ export const HYGIENE = {
       a: "That check is reported as unknown, by name, and the rest of the report still lands. A server reads ok only once patch status, unattended-upgrades, SSH passwords and firewall are all known and good.",
     },
   ],
-  final: "See posture on the servers you already own",
+  final: "Find out what your server is missing",
   finalNote: "Open code under FSL-1.1-ALv2 · you keep root",
   related: {
     docs: "Read the Weft guide →",

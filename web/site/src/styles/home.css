@@ -385,7 +385,7 @@
   padding-top: 10px;
   border-top: 1px dashed var(--rule);
   color: var(--clay-ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* A vercel.json with notes in the margin */
@@ -584,7 +584,7 @@
 .receipt tr:last-child td {
   position: relative;
   color: var(--clay-ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* $0.00, circled by hand. */

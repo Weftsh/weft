@@ -3,9 +3,8 @@
 // The repository a new project builds. When Weft's GitHub App reads repositories for the team, they are shown as a
 // searchable list (private/public, default branch) the person can pick; typing still filters, and a free-text
 // owner/name remains valid. A team it reads nothing for yet is told how a private repository gets read (decision 0045).
-// Rows use Button with ! overrides on every breakpoint: Button's base justify-center/items-center/shrink-0 win CSS
-// source order and centre the name in the full-width listbox (WEF-83). owner/name is flush left (ellipsis when
-// narrow); badges stay flush right; dividers separate rows.
+// In each row owner/name is flush left (ellipsis when narrow) and the badges flush right (WEF-83); dividers separate
+// the rows.
 
 import { Badge, Button, TextField, cx } from "@weft/ui";
 import { useId, useMemo, useState } from "react";
@@ -15,10 +14,10 @@ import { useOperation } from "./use-operation.ts";
 
 const link = "text-accent underline underline-offset-4";
 
-/** Full-width list row: ! beats Button's inline-flex / justify-center / items-center / h-10 (CSS source order). */
+/** A full-width list row. */
 const rowClass = cx(
-  "!flex !h-auto w-full !min-w-0 !shrink !items-center !justify-between !gap-3 !rounded-none",
-  "!px-3.5 !py-2.5 text-left !font-normal hover:bg-muted/60",
+  "flex h-auto w-full min-w-0 shrink items-center justify-between gap-3 rounded-none",
+  "px-3.5 py-2.5 text-left font-normal hover:bg-muted/60",
 );
 
 export interface RepoChoice {

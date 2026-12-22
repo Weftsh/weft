@@ -2,6 +2,8 @@
 //! words and marks: a field counts whatever its visibility and however its line is laid out, and what a comment or a
 //! string says is no code.
 
+use crate::scan::strip_comments_preserving_newlines;
+
 /// Deserialisers that hold what they read to a length: each cuts text as `weft_domain::OneLine<N>` does. A field read
 /// by any other (`one_or_many`, say) is text of any length still.
 const CUTS: [&str; 2] = ["cut_to", "said_places"];
@@ -200,13 +202,10 @@ fn variants(inside: &[Token]) -> Field {
 fn tokens(text: &str) -> Vec<Token> {
     let part_of_a_word = |c: char| c.is_alphanumeric() || c == '_';
     let mut tokens = Vec::new();
-    let mut rest = text;
+    let text = strip_comments_preserving_newlines(text);
+    let mut rest = text.as_str();
     while let Some(c) = rest.chars().next() {
-        if rest.starts_with("//") {
-            rest = rest.split_once('\n').map_or("", |(_, after)| after);
-        } else if let Some(inside) = rest.strip_prefix("/*") {
-            rest = past_comment(inside);
-        } else if let Some((said, after)) = quoted(rest) {
+        if let Some((said, after)) = quoted(rest) {
             tokens.push(Token::Text(said.to_owned()));
             rest = after;
         } else if part_of_a_word(c) {
@@ -223,28 +222,6 @@ fn tokens(text: &str) -> Vec<Token> {
         }
     }
     tokens
-}
-
-/// What follows a block comment, and those inside it, from just after it opens.
-fn past_comment(mut rest: &str) -> &str {
-    let mut depth = 1_usize;
-    while depth > 0 {
-        let close = rest.find("*/").unwrap_or(rest.len());
-        match rest.find("/*").filter(|open| *open < close) {
-            Some(open) => {
-                depth += 1;
-                rest = rest.get(open + 2..).unwrap_or_default();
-            }
-            None => {
-                depth -= 1;
-                rest = rest.get(close + 2..).unwrap_or_default();
-            }
-        }
-        if rest.is_empty() {
-            break;
-        }
-    }
-    rest
 }
 
 /// The string or character `rest` starts with, plain, of bytes or raw, and what follows it. A lifetime is neither.
