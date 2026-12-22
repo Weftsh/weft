@@ -95,6 +95,23 @@ fn semicolon_bounds_statements_so_adjacent_or_is_not_a_false_positive() {
 }
 
 #[test]
+fn lifetimes_and_char_lits_do_not_fuse_assert_with_later_or() {
+    // Regression: treating `'a` / `'static` / `'/'` as quotes suppressed `;` splitting.
+    let text = r#"
+fn check<'a>(s: &'static str) {
+    let _ = '/';
+    assert!(text.contains("(rate_limited)"));
+    if ready
+        || other.contains("x")
+    {
+        let _ = s;
+    }
+}
+"#;
+    assert_eq!(disjunctive_error_contains("mcp_http_tests.rs", text), Vec::<String>::new());
+}
+
+#[test]
 fn unrelated_disjunctive_contains_is_allowed() {
     let text = r#"
     assert!(err.contains("boom") || err.contains("startup"), "{err}");
