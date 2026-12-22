@@ -110,6 +110,22 @@ pub(super) fn server<'a>(world: &'a Weft, id: &str) -> &'a Server {
     pool(world).servers.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("{id} is not running"))
 }
 
+/// Where a server's router listens: at the pool's port, or at one of its own choosing for the pool's first server.
+/// Never one the kernel hands out: free at srv_1's address, it may be taken at srv_2's, as by the router's own tests,
+/// whose visitors come from 127.0.0.2. A port found free may be another scenario's app's before it is listened on, as
+/// the agents choose theirs from the same range: the first server takes another then. Shared, so a scenario that fails
+/// the server holds its port as its router stops (`failover.rs`).
+fn listen(address: IpAddr, pools: Option<u16>) -> std::io::Result<tokio::net::TcpListener> {
+    let at = |port| super::down::shared_listener(std::net::SocketAddr::new(address, port));
+    if let Some(port) = pools {
+        return at(port);
+    }
+    (0..20)
+        .map(|_| at(weft_testkit::free_port()))
+        .find(Result::is_ok)
+        .unwrap_or_else(|| at(weft_testkit::free_port()))
+}
+
 /// A server of `memory_mb` joins the pool, at the next address on the loopback, and has called in once it returns.
 pub(super) async fn join(world: &mut Weft, id: &str, memory_mb: u64) {
     let count = world.pool.as_ref().map_or(0, |p| p.servers.len());
@@ -126,12 +142,9 @@ pub(super) async fn join_at(
     address: IpAddr,
     channel: Option<std::net::SocketAddr>,
 ) {
-    // One port for the whole pool, each router at an address of its own. Never one the kernel hands out: free at srv_1's
-    // address, it may be taken at srv_2's, as by the router's own tests, whose visitors come from 127.0.0.2.
-    let port = world.pool.as_ref().and_then(|p| p.port).unwrap_or_else(weft_testkit::free_port);
-    // Shared, so a scenario that fails the server holds its port as its router stops (`failover.rs`).
-    let listener = super::down::shared_listener(std::net::SocketAddr::new(address, port))
+    let listener = listen(address, world.pool.as_ref().and_then(|p| p.port))
         .unwrap_or_else(|e| panic!("{id}'s router cannot listen at {address}: {e}"));
+    let port = listener.local_addr().unwrap().port();
     let (fetched, reach) = (Fetches::default(), Arc::new(AtomicBool::new(true)));
     let source: Box<dyn Source + Send + Sync> = match world.repositories.clone() {
         Some(repositories) => Box::new(repositories),
