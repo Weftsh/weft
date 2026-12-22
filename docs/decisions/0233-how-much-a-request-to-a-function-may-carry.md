@@ -47,7 +47,7 @@ MB today?
 - Refused now and not before, from a project's next deploy: a body over 112 MB (56 in a preview) that its function
   reads whole; and a large one that comes while others hold the room, which the visitor sends again.
 - Whoever can send an app some 25 MB a second without end can still keep others' bodies out of it, as they could fill its
-  network: its firewall's addresses and rate limit (decision 0160) are for them. A visitor on a slow line may be asked to
+  network: its firewall's addresses and rate limit (decision 0056) are for them. A visitor on a slow line may be asked to
   send again while an app is that busy, and so may one whose function is slow to take what they send.
 - The host cannot tell a function that keeps every piece from one that lets each go, so one that takes Node's request
   by its `data` events or in a `for await` loop, as some upload parsers and frameworks' adapters do, is counted as

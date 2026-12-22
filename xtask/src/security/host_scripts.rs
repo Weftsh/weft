@@ -1,6 +1,6 @@
-//! What the scripts Weft writes beside a build (the hosts that run people's functions, `bins/agent/src/*.mjs` and
-//! `crates/adapters/frameworks/src/*.mjs`) may not do with what a visitor sends. Each is JavaScript that reads as right
-//! and was wrong in more than one of them.
+//! What the scripts Weft writes beside a build (the hosts that run people's functions, in `bins/agent/src` and
+//! `crates/adapters/frameworks/src`) may not do with what a visitor sends. Each is JavaScript that reads as right and was
+//! wrong in more than one of them.
 
 use std::path::Path;
 
@@ -13,9 +13,13 @@ pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
 
 /// Each script written beside a build, and what it says.
 pub(super) fn texts(root: &Path, files: &[String]) -> impl Iterator<Item = (String, String)> {
-    let script = |file: &&String| file.ends_with(".mjs") && HOSTS.iter().any(|dir| file.starts_with(dir));
     let read = |file: &String| Some((file.clone(), std::fs::read_to_string(root.join(file)).ok()?));
-    files.iter().filter(script).filter_map(read)
+    files.iter().filter(|file| is_script(file)).filter_map(read)
+}
+
+fn is_script(file: &str) -> bool {
+    [".mjs", ".cjs", ".js"].iter().any(|kind| file.ends_with(kind))
+        && HOSTS.iter().any(|dir| file.starts_with(dir))
 }
 
 /// Whether `line` of a script is more than a comment.
@@ -55,6 +59,13 @@ fn resolves_what_was_asked(line: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_every_script_written_beside_a_build_whatever_its_kind() {
+        assert!(is_script("bins/agent/src/functions.mjs"));
+        assert!(is_script("crates/adapters/frameworks/src/gatsby-ssr.cjs"));
+        assert!(!is_script("bins/agent/src/hosts.rs") && !is_script("web/site/tests/serve.mjs"));
+    }
 
     #[test]
     fn refuses_a_visitors_path_resolved_against_the_apps_address() {
