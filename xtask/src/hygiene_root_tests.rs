@@ -30,6 +30,17 @@ fn missing_collect_from_is_flagged() {
 }
 
 #[test]
+fn commented_out_collect_from_does_not_satisfy_the_gate() {
+    let root = temp_dir("commented-fn");
+    let path = root.join(COLLECT);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "// fn collect_from(root: &Path) {}\npub fn collect() {}\n").unwrap();
+    let bad = shape(&root);
+    assert!(bad.iter().any(|p| p.contains("collect_from")), "{bad:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn absolute_etc_literal_is_flagged() {
     let root = temp_dir("etc");
     let path = root.join(COLLECT);

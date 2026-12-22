@@ -13,14 +13,15 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
         Err(error) => return vec![format!("{COLLECT}: {error}")],
     };
     let mut problems = Vec::new();
-    if !text.contains("fn collect_from") {
+    // Strip comments once over the whole file (string/char-aware, multi-line `/* */`), keep `\n`.
+    let code = strip_rust_comments_preserving_newlines(&text);
+    // Require a real `fn collect_from` in code — a commented-out name must not satisfy the gate.
+    if !code.contains("fn collect_from") {
         problems.push(format!(
             "{COLLECT}: missing `collect_from(root, …)`; parameterize host probes by root so tests can \
              materialise lockdown files (PR #80)"
         ));
     }
-    // Strip comments once over the whole file (string/char-aware, multi-line `/* */`), keep `\n`.
-    let code = strip_rust_comments_preserving_newlines(&text);
     for (number, line) in code.lines().enumerate() {
         if absolute_etc_literal(line) {
             problems.push(format!(

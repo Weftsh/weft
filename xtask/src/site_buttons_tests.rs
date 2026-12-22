@@ -52,6 +52,15 @@ fn data_class_alone_does_not_satisfy_the_gate() {
 }
 
 #[test]
+fn opaque_class_expression_does_not_inherit_btn_from_another_attribute() {
+    // `class={x}` has no quoted design-system token; `title="a btn here"` must not count.
+    let text = "<button class={x} title=\"a btn here\">Run</button>\n";
+    let bad = problems_in(text);
+    assert_eq!(bad.len(), 1, "{bad:?}");
+    assert!(bad[0].1.contains("no .btn") || bad[0].1.contains("missing class"), "{bad:?}");
+}
+
+#[test]
 fn class_after_aria_label_containing_class_word_passes() {
     let text = "<button aria-label=\"first class\" class=\"btn\">Go</button>\n";
     assert_eq!(problems_in(text), Vec::<(usize, &str)>::new());
