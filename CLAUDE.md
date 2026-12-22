@@ -357,6 +357,9 @@ down gets paid for again.
   address", or use `127.0.0.1`. It stayed red for three pushes because nobody looked: after each push to `main`,
   `tools/ci-wait.sh` waits for its run before the next thing starts, and `.githooks/pre-push` refuses new work on
   a red `main` (see "Standing instructions").
+- `towards("http://weft.invalid")` returned `Some(..)` here while CI gets `None`: this cloud sandbox's DNS answers
+  every name (including `.invalid`). Hold "does not resolve" to a host getaddrinfo rejects everywhere (a space in
+  the name), not to `.invalid` alone.
 - CRIU would not checkpoint or restore a runc container: "Can't lookup mount" for the app's output, then
   "mount-v2" remount errors on restore, then "mntns-compat-mode only valid on restore"; and on a real server, after
   a restore, every runc command said "no cgroup mount found in mountinfo" (the restore had taken away the server's
@@ -705,6 +708,9 @@ down gets paid for again.
 - `https.feature`'s "answers over HTTPS" panicked `UnexpectedEof` / missing TLS close_notify under load (run
   50895617272): the step asks `Connection: close`, and rustls treats a FIN without close_notify as an error once
   the HTTP body is already read. `https_get` treats that UnexpectedEof as end-of-stream when bytes have arrived.
+- The marketing site's gate failed on unrelated pushes, "Axe finds nothing wrong" cut at 30 s: it read 16 pages at two
+  widths one after another, 18 to 30 s on the runner, so each new page brought it nearer Playwright's fixed limit. It
+  reads them in three tabs, and a scenario's limit grows with the pages (`web/site/playwright.config.ts`).
 
 ## Map
 

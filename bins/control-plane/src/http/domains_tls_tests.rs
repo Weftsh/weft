@@ -1,42 +1,37 @@
 //! enrich_tls: an `active` word wins over a stale wait/refusal; live domains keep their detail.
 
 use weft_contracts::DomainView;
-use weft_domain::{HostTls, ServerApps, ServerId, Timestamp};
+use weft_domain::{SaidTls, ServerApps, ServerId, ServerTls, Timestamp};
 
 use super::{apply_problems, problems_for};
 
-fn word(server: &str, tls: Vec<HostTls>) -> ServerApps {
+fn word(server: &str, tls: Vec<SaidTls>) -> ServerApps {
     ServerApps {
         server: ServerId::parse(server).unwrap(),
         at: Timestamp::from_millis(1),
         apps: Vec::new(),
-        tls,
+        tls: ServerTls::held(tls),
     }
 }
 
-fn wait(host: &str, detail: &str) -> HostTls {
-    HostTls {
+fn wait(host: &str, detail: &str) -> SaidTls {
+    SaidTls {
         host: host.into(),
         state: "waiting_dns".into(),
         detail: Some(detail.into()),
-        not_after: None,
-        failures: None,
         retry_at: Some(20_000),
         observed: vec!["198.51.100.10".into()],
         expected: vec!["203.0.113.50".into()],
+        ..SaidTls::default()
     }
 }
 
-fn active(host: &str) -> HostTls {
-    HostTls {
+fn active(host: &str) -> SaidTls {
+    SaidTls {
         host: host.into(),
         state: "active".into(),
-        detail: None,
         not_after: Some(9_999_999_999),
-        failures: None,
-        retry_at: None,
-        observed: Vec::new(),
-        expected: Vec::new(),
+        ..SaidTls::default()
     }
 }
 

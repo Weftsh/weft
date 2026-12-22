@@ -1,7 +1,7 @@
 use weft_adapter_fakes::{MemoryDeployments, MemoryServers};
 use weft_domain::{
     AgentReport, EnvTarget, Placement, ProductionAlias, RevisionId, RevisionStatus, ServerApp, ServerId,
-    Spread, TeamId, Timestamp, failover,
+    ServerTls, Spread, TeamId, Timestamp, failover,
 };
 use weft_ports::{ServerStore, SpreadStore};
 use weft_testkit::block_on;
@@ -66,7 +66,7 @@ impl World {
                 freeze_after: None,
             })
             .collect();
-        let said = ServerApps { server: server(on), at: NOW, apps, tls: Vec::new() };
+        let said = ServerApps { server: server(on), at: NOW, apps, tls: ServerTls::default() };
         block_on(SpreadsServed { servers: &self.servers, deployments: &self.deployments }.said(&said))
             .unwrap()
     }

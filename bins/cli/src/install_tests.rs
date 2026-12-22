@@ -120,14 +120,22 @@ fn asks_which_release_when_it_did_not_come_with_one() {
 
 #[test]
 fn every_build_the_installer_downloads_is_one_the_release_makes() {
-    for target in [
-        "x86_64-unknown-linux-musl",
-        "aarch64-unknown-linux-musl",
-        "x86_64-apple-darwin",
-        "aarch64-apple-darwin",
-    ] {
+    for target in ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl", "aarch64-apple-darwin"] {
         assert!(RELEASE_WORKFLOW.contains(target), "the release does not build {target}");
     }
+    // Intel Mac CLI builds were dropped so macos-latest queue time cannot block Linux agent releases
+    // (decision 0216; run 50930661479). A `! grep … x86_64-apple-darwin` guard may mention the name.
+    assert!(
+        !RELEASE_WORKFLOW.lines().any(|line| {
+            let trimmed = line.trim();
+            !trimmed.starts_with('#')
+                && !trimmed.contains("! grep")
+                && !trimmed.contains("'! grep")
+                && !trimmed.contains("\"! grep")
+                && trimmed.contains("x86_64-apple-darwin")
+        }),
+        "the release must not build x86_64-apple-darwin"
+    );
     for made in [
         "weft-cli-$VERSION-$target.tar.gz",
         "weft-control-plane-$VERSION-$target.tar.gz\" \"$bins\" weft-control-plane weft dashboard",
@@ -135,9 +143,17 @@ fn every_build_the_installer_downloads_is_one_the_release_makes() {
         "install/cli.sh",
         "install/self-host.sh",
         "@WEFT_VERSION@",
+        "build-linux",
+        "build-macos",
+        "publish-macos",
+        "needs: [build-linux, dashboard]",
     ] {
         assert!(RELEASE_WORKFLOW.contains(made), "the release does not make {made}");
     }
+    assert!(
+        !RELEASE_WORKFLOW.contains("needs: [build-linux, build-macos"),
+        "publish must not wait on build-macos"
+    );
 }
 
 /// Where `needle` first appears in the self-host script, failing if it does not.
