@@ -34,7 +34,7 @@ fn builds_a_zola_site_on_vercels_default_zola_first_on_its_path() {
     assert_eq!(spec.build.toolchain.unwrap().to_string(), "Node 22.11.0 with npm and Zola 0.13.0");
     assert_eq!(said, ["Node 22.11.0, fetched from nodejs.org", "Zola 0.13.0, fetched from github.com"]);
     assert_eq!(handed, [vec![folder("zola", "0.13.0"), folder("node", "22.11.0")]], "only the build runs");
-    assert_eq!(spec.build.output_directory.as_deref(), Some("public"));
+    assert_eq!(spec.build.output_directory, Some("public".into()));
 }
 
 #[test]

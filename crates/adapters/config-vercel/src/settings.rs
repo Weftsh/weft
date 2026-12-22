@@ -96,6 +96,9 @@ pub(crate) fn images(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigE
     Ok(())
 }
 
+/// The longest pattern of a host or a path Vercel takes: each image request is matched against it.
+const LONGEST_PATTERN: usize = 256;
+
 /// One of `images.remotePatterns`: its host is required, and a protocol other than http or https refused.
 fn remote_pattern(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<RemotePattern, ConfigError> {
     let entry = object(at, value)?;
@@ -104,6 +107,12 @@ fn remote_pattern(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<Remo
     let protocol = text("protocol");
     if protocol.as_deref().is_some_and(|p| !["http", "https"].contains(&p.trim_end_matches(':'))) {
         return Err(invalid(&format!("{at}.protocol"), "must be http or https"));
+    }
+    for (key, value) in [("hostname", Some(&hostname)), ("pathname", text("pathname").as_ref())] {
+        if value.is_some_and(|pattern| pattern.chars().count() > LONGEST_PATTERN) {
+            let message = format!("must be at most {LONGEST_PATTERN} characters, as on Vercel");
+            return Err(invalid(&format!("{at}.{key}"), &message));
+        }
     }
     for key in
         entry.keys().filter(|k| !["protocol", "hostname", "port", "pathname", "search"].contains(&k.as_str()))

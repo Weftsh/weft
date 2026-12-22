@@ -110,7 +110,7 @@ mod tests {
         BuildSettings {
             install_command: Some(install.to_owned()),
             build_command: Some(build.to_owned()),
-            output_directory: output.map(str::to_owned),
+            output_directory: output.map(Into::into),
             framework: Some("astro".to_owned()),
             ..BuildSettings::default()
         }
@@ -129,7 +129,7 @@ mod tests {
         };
         let spec = DeploySpec::from_preset(preset);
         assert_eq!(spec.source, ConfigKind::Detected);
-        assert_eq!(spec.build.output_directory.as_deref(), Some("dist"));
+        assert_eq!(spec.build.output_directory, Some("dist".into()));
         assert_eq!(spec.build.framework.as_deref(), Some("astro"));
     }
 
@@ -137,7 +137,7 @@ mod tests {
     fn never_overrides_what_the_configuration_set() {
         let mut spec = DeploySpec::empty(ConfigKind::Vercel);
         spec.build.build_command = Some("make site".to_owned());
-        spec.build.output_directory = Some("public".to_owned());
+        spec.build.output_directory = Some("public".into());
         spec.fill_from(Preset {
             build: settings("pnpm install", "pnpm run build", None),
             services: vec![web("pnpm run start")],
@@ -145,7 +145,7 @@ mod tests {
         });
         assert_eq!(spec.build.install_command.as_deref(), Some("pnpm install"));
         assert_eq!(spec.build.build_command.as_deref(), Some("make site"));
-        assert_eq!(spec.build.output_directory.as_deref(), Some("public"));
+        assert_eq!(spec.build.output_directory, Some("public".into()));
         assert!(spec.services.is_empty(), "an output directory was chosen, so no app is added");
     }
 
@@ -187,7 +187,7 @@ mod tests {
         let mut build = settings("npm install", "npm run build", Some("build"));
         build.default_routes = Some(spa.clone());
         let mut chosen = DeploySpec::empty(ConfigKind::Vercel);
-        chosen.build.output_directory = Some("out".to_owned());
+        chosen.build.output_directory = Some("out".into());
         chosen.fill_from(Preset { build: build.clone(), services: Vec::new(), warnings: Vec::new() });
         assert_eq!(
             chosen.build.default_routes,

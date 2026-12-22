@@ -39,6 +39,10 @@ pub struct TokenView {
     /// while their person is a member.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<u64>,
+    /// The MCP client a member's token was given to, by the name that client gave itself (decision 0161); absent for
+    /// `weft login`'s own and for an agent's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
 }
 
 /// The answer to `tokens.create`: the token, shown this once, and what it is.

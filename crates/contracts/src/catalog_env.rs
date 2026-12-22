@@ -1,5 +1,6 @@
 //! Environment variables: list, set, unset, pull, same-team copy, and encrypted export (decision 0200).
 
+use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
@@ -35,6 +36,7 @@ pub(crate) const LIST: Operation = Operation {
     path: "/v1/projects/{name}/env",
     cli: &["env", "list"],
     mcp_tool: "list_env",
+    effect: Effect::READS,
     summary: "List a project's environment variables and the environments each is set for, never their values",
     inputs: &[PROJECT],
 };
@@ -46,6 +48,7 @@ pub(crate) const SET: Operation = Operation {
     path: "/v1/projects/{name}/env/{key}",
     cli: &["env", "set"],
     mcp_tool: "set_env",
+    effect: Effect::OVERWRITES.every_time().outside(),
     summary: "Set an environment variable for production, previews or both, and deploy again what each runs",
     inputs: &[
         PROJECT,
@@ -80,6 +83,7 @@ pub(crate) const UNSET: Operation = Operation {
     path: "/v1/projects/{name}/env/{key}",
     cli: &["env", "unset"],
     mcp_tool: "unset_env",
+    effect: Effect::OVERWRITES.outside(),
     summary: "Remove an environment variable from every environment, and deploy again what each runs",
     inputs: &[PROJECT, ENV_KEY, DRY_RUN, NO_REDEPLOY],
 };
@@ -91,6 +95,7 @@ pub(crate) const PULL: Operation = Operation {
     path: "/v1/projects/{name}/env/values/{environment}",
     cli: &["env", "pull"],
     mcp_tool: "pull_env",
+    effect: Effect::HANDS_OUT,
     summary: "Show every environment variable's value in one environment, as a .env file",
     inputs: &[PROJECT, ENVIRONMENT],
 };
@@ -102,6 +107,7 @@ pub(crate) const COPY_FROM: Operation = Operation {
     path: "/v1/projects/{name}/env/copy-from",
     cli: &["env", "copy-from"],
     mcp_tool: "copy_env_from",
+    effect: Effect::OVERWRITES.every_time().outside(),
     summary: "Copy variables from another project on the same team, resealing server-side (never returns values)",
     inputs: &[
         PROJECT,
@@ -141,6 +147,7 @@ pub(crate) const EXPORT: Operation = Operation {
     path: "/v1/projects/{name}/env/export",
     cli: &["env", "export"],
     mcp_tool: "export_env",
+    effect: Effect::HANDS_OUT.every_time().outside(),
     summary: "Email an encrypted .env for one environment; the HTTP answer is only the one-time key (never values or the blob)",
     inputs: &[PROJECT, ENVIRONMENT],
 };

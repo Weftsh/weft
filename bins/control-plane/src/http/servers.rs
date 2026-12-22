@@ -16,6 +16,7 @@ use weft_domain::{Caller, ServerConnection, SshTarget, TeamId};
 use super::Team;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
+use crate::writing::writing;
 
 pub(super) async fn connect<S: Stores>(
     State(state): State<AppState<S>>,
@@ -27,7 +28,7 @@ pub(super) async fn connect<S: Stores>(
     state.may_add_server(&team).await?;
     let connecting = state.connect();
     let connect = connecting.connect(&team, &input.host, input.user.as_deref(), input.port.as_deref());
-    let connection = super::allowance::within(&state, &team, Added::Server, connect).await?;
+    let connection = writing(super::allowance::within(&state, &team, Added::Server, connect)).await?;
     let target = &connection.target;
     Ok((
         StatusCode::CREATED,

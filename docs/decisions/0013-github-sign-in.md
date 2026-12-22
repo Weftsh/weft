@@ -19,6 +19,7 @@ let them do?
   add|list|remove <login>`. Removing a member stops their sessions and tokens on their next request.
 - **Sessions are cookies on the control plane's own host**: a random token (`weft_session`, `HttpOnly`,
   `Secure`, `SameSite=Lax`), kept only as a digest with the identity read at sign-in, for 12 hours.
+  (Changed 21 December 2026: one nobody signed out of is forgotten within ten minutes of its end; it stayed for good.)
 - **The OAuth `state` is bound to the browser** by a short-lived cookie holding the same random value, so a
   sign-in started elsewhere cannot be finished here (login CSRF).
 - **`weft login`** opens the browser at the control plane, which signs the person in if needed and hands a

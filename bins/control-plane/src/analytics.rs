@@ -15,7 +15,7 @@ use axum::middleware::Next;
 use axum::response::Response;
 use weft_contracts::secrets::handed_out_by;
 use weft_contracts::{Method, operation_at};
-use weft_domain::{Caller, Captured, TeamId};
+use weft_domain::{Caller, Captured, TeamId, Through};
 use weft_ports::{Analytics, AnalyticsError};
 
 use crate::audit::{self, AlsoNamed, Asked, Done, Refused};
@@ -76,10 +76,12 @@ pub(crate) async fn capture_operations<S: Stores>(
         .and_then(|path| operation_at(request.method().as_str(), path.as_str()));
     let caller = request.extensions().get::<Caller>().cloned().unwrap_or(Caller::Operator);
     let team = request.extensions().get::<Team>().map_or_else(TeamId::first, |Team(team)| team.clone());
+    let through = request.extensions().get::<Through>().cloned();
     let path = request.uri().path().to_owned();
     let response = next.run(request).await;
     let Some(operation) = operation else { return response };
-    let asked = Asked { team: &team, caller: &caller, operation: operation.id, path: &path };
+    let through = through.as_ref();
+    let asked = Asked { team: &team, caller: &caller, through, operation: operation.id, path: &path };
     if response.status() == StatusCode::FORBIDDEN {
         let why = response.extensions().get::<Refused>().map(|Refused(why)| why.clone()).unwrap_or_default();
         audit::write(&state, &asked, Done::Refused(why)).await;
