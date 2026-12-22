@@ -13,9 +13,13 @@ import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { TABS, TEAM_TABS } from "../../src/links.ts";
+import { startConfirming } from "./confirm.ts";
 import { reveal, test } from "./fixtures.ts";
 
 const { When, Then } = createBdd(test);
+
+/** Long unbroken path token: `break-words` alone fails in Grid; `wrap-anywhere` must hold (PR #83 / #150). */
+const LONG_UNBROKEN = "https://hooks.example.com/wh_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 interface Tour {
   health: PageHealth;
@@ -133,4 +137,55 @@ Then("list and picker rows stay left-aligned", async ({ page }) => {
   const list = page.getByRole("listbox", { name: "Repositories Weft can read" });
   await expect(list.getByRole("option").first()).toBeVisible({ timeout: 15_000 });
   await assertListboxRowsLeftAligned(page, list);
+});
+
+When("I open the team's webhooks at 375px signed in as {string}", async ({ page }, login: string) => {
+  await page.setViewportSize({ width: 375, height: 844 });
+  await page.goto("/team/?tab=webhooks");
+  // Sign in on this URL (do not leave for `/`): the tab query must survive the OAuth round-trip.
+  await page.getByRole("link", { name: "Continue with GitHub" }).click();
+  await page.getByLabel("GitHub login").fill(login);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Webhooks" })).toBeVisible();
+});
+
+Then("the one-time secret Command and the page do not scroll sideways", async ({ page }) => {
+  const secret = page.getByRole("status").filter({ hasText: "shown once" });
+  await expect(secret).toBeVisible();
+  await expect(secret).toContainText(LONG_UNBROKEN);
+  const figure = secret.locator("figure");
+  await expect(figure).toBeVisible();
+  const cardOverflow = await figure.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(cardOverflow, "Command figure horizontal overflow").toBeLessThanOrEqual(0);
+  const pageOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(pageOverflow, "page horizontal overflow at 375px with Command").toBeLessThanOrEqual(0);
+});
+
+When("I start removing the long unbroken webhook URL", async ({ page }) => {
+  // Accessible name stays `${verb} ${subject}` even when confirmLabel is short (PR #83 overflow).
+  await startConfirming(page, "Remove", LONG_UNBROKEN);
+});
+
+Then("the open confirm dialog and the page do not scroll sideways", async ({ page }) => {
+  const open = page.getByRole("alertdialog");
+  await expect(open).toBeVisible();
+  await expect(open).toContainText(LONG_UNBROKEN);
+  const dialogOverflow = await open.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(dialogOverflow, "alertdialog horizontal overflow").toBeLessThanOrEqual(0);
+  const pageOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(pageOverflow, "page horizontal overflow at 375px with Confirm").toBeLessThanOrEqual(0);
+  // Wrap path keeps single-line confirms at Cancel's 40px (`min-h-10`), not a shorter `h-auto` alone.
+  const footerHeights = await open.evaluate((el) =>
+    [...el.querySelectorAll("button")].map((b) => Math.round(b.getBoundingClientRect().height)),
+  );
+  expect(footerHeights.length, "Confirm footer Cancel + confirm").toBe(2);
+  for (const height of footerHeights) {
+    expect(height, `Confirm footer button height at 375px (${height}px)`).toBeGreaterThanOrEqual(40);
+  }
 });

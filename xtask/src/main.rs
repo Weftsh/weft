@@ -33,6 +33,7 @@ mod public_leaks;
 mod rule_pack;
 mod rust_tests;
 mod scan;
+mod sealed_sql;
 mod secret_shapes;
 mod security;
 mod semgrep;
