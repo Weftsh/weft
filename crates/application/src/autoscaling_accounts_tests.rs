@@ -138,6 +138,29 @@ fn says_once_that_a_provider_will_not_destroy_a_server_and_mails_it() {
     assert_eq!(world.machines(), 0, "billed no more");
 }
 
+/// A provider that refuses at one look and does not answer at the next wrote an entry, and mailed one, at every look.
+#[test]
+fn says_once_that_a_server_stands_whose_provider_answers_one_way_and_then_another() {
+    let world = World::new(4096, "4", ScalingMode::On);
+    world.confirm_an_address();
+    let kept = world.made_and_retired();
+    let name = machine_name(&kept.id);
+    let look = |error: ProviderError| {
+        world.cloud.refuse_to_destroy(&name, error);
+        world.clock.advance(Duration::from_secs(30));
+        world.own_calls_in(4096);
+        (world.tick().map(|entry| entry.what), world.alerts().len())
+    };
+    let refused = || ProviderError::Rejected("protected".to_owned());
+    let unanswered = || ProviderError::Unavailable("timed out".to_owned());
+    let (first, mailed) = look(refused());
+    assert!(first.is_some_and(|what| what.contains("refuses to destroy")) && mailed == 1);
+    for error in [unanswered(), refused(), unanswered(), unanswered(), refused(), refused()] {
+        assert_eq!(look(error), (None, 0), "it is retired, and is billed, all the while");
+    }
+    assert_eq!(world.entries().len(), 1);
+}
+
 /// The token of one account ran out while a server there is still to be settled.
 #[test]
 fn an_account_that_cannot_be_read_keeps_no_other_waiting() {
