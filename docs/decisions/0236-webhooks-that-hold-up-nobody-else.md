@@ -49,6 +49,8 @@ arrive though the control plane is told of it twice, or by some way other than a
 - A deploy's event is queued after its end is kept, not in the same transaction: a control plane that stops between the
   two, or a store that fails there, loses the event unless the agent's report is sent again.
 - An outage over before a look could queue its event is not told, as when the store fails for just that long.
+- An endpoint sent more than 100 other deliveries within an hour of a server going offline may be sent that outage
+  again, under the same `webhook-id`: the row that says it was queued has been forgotten.
 - A webhook may name any public host and port, as an uptime check may.
 - A rotated secret stops at once. Standard Webhooks allows signing with the old one beside it for a while; that waits
   for someone to ask.

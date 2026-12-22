@@ -12,6 +12,11 @@ pub enum WebhookUrlError {
          or local address"
     )]
     Refused(String),
+    #[error(
+        "`{0}` cannot be sent to: its path and its query hold {LONGEST} characters each at most, and no space, double \
+         quote, backtick or angle bracket (write a space as %20)"
+    )]
+    Unsendable(String),
 }
 
 /// The most a path, and a query, may hold: what a receiver's own address has, with room for a token in either.
@@ -66,7 +71,7 @@ impl WebhookUrl {
             part.len() <= LONGEST && !part.contains(but) && !part.chars().any(never_in_a_request)
         };
         if !sendable(&path, '`') || !query.as_deref().is_none_or(|query| sendable(query, '"')) {
-            return Err(refused());
+            return Err(WebhookUrlError::Unsendable(said(text)));
         }
         Ok(Self { host, port, path, query })
     }
@@ -182,6 +187,16 @@ mod tests {
         assert!(WebhookUrl::parse(&format!("https://hooks.example.com/x?{long}")).is_ok());
         assert!(WebhookUrl::parse(&format!("https://hooks.example.com/x?{long}a")).is_err());
         assert!(WebhookUrl::parse(&format!("https://hooks.example.com/{long}")).is_err());
+    }
+
+    /// Both were told to use https and a public address, which they had.
+    #[test]
+    fn a_refusal_of_what_no_request_can_carry_says_so() {
+        for text in [format!("/{}", "a".repeat(LONGEST)), "/x?a=\"b".to_owned(), "/a b".to_owned()] {
+            let refused =
+                WebhookUrl::parse(&format!("https://hooks.example.com{text}")).unwrap_err().to_string();
+            assert!(refused.contains("2048 characters") && refused.contains("double quote"), "{refused}");
+        }
     }
 
     #[test]

@@ -248,44 +248,68 @@ pub async fn hands_out_every_teams_first_before_any_teams_second(store: &impl We
 }
 
 /// A report sent again, its answer lost, was a second event with a name of its own.
-pub async fn queues_a_message_once_and_nothing_for_an_endpoint_that_is_gone(store: &impl WebhookStore) {
-    let hook = endpoint("team_a", "whook_a", &[], true);
-    let other = endpoint("team_a", "whook_b", &[], true);
-    store.create(&hook).await.unwrap();
-    store.create(&other).await.unwrap();
-    assert!(matches!(queue(store, &hook, "msg_1", 1).await, WebhookQueued::Queued(_)));
+pub async fn queues_a_message_once(store: &impl WebhookStore) {
+    let (hook, other) = two_endpoints(store).await;
+    assert!(is_queued(&queue(store, &hook, "msg_1", 1).await));
     assert_eq!(queue(store, &hook, "msg_1", 2).await, WebhookQueued::Already);
-    assert!(matches!(queue(store, &other, "msg_1", 2).await, WebhookQueued::Queued(_)), "the other's own");
-    let sent = store.claim(at(2), Duration::from_secs(30), 1).await.unwrap();
-    assert!(store.end(&sent[0], WebhookDeliveryEnd::Sent { at: at(3), status_code: 200 }).await.unwrap());
+    assert!(is_queued(&queue(store, &other, "msg_1", 2).await), "the other's own");
+    send_one(store, at(2)).await;
     assert_eq!(queue(store, &hook, "msg_1", 4).await, WebhookQueued::Already, "sent already");
+}
+
+pub async fn queues_nothing_for_an_endpoint_that_is_gone(store: &impl WebhookStore) {
+    let (hook, _) = two_endpoints(store).await;
+    assert!(is_queued(&queue(store, &hook, "msg_1", 1).await));
     assert!(store.delete(&hook.team, &hook.id).await.unwrap());
     assert_eq!(queue(store, &hook, "msg_2", 5).await, WebhookQueued::Gone);
-    assert!(
-        store.deliveries(&hook.team, &hook.id, 10).await.unwrap().is_empty(),
-        "its deliveries went with it"
-    );
+    let left = store.deliveries(&hook.team, &hook.id, 10).await.unwrap();
+    assert!(left.is_empty(), "its deliveries went with it");
 }
 
 pub async fn holds_what_waits_for_an_endpoint_to_its_most(store: &impl WebhookStore) {
-    let hook = endpoint("team_a", "whook_a", &[], true);
-    let other = endpoint("team_a", "whook_b", &[], true);
-    store.create(&hook).await.unwrap();
-    store.create(&other).await.unwrap();
-    let ask = async |hook: &WebhookEndpoint, msg_id: &str| {
-        let event = WebhookEventType::DeploySucceeded;
-        let message = WebhookMessage { event, msg_id, payload: "{}", due: at(1) };
-        store.enqueue(&hook.team, &hook.id, &message, 2).await.unwrap()
-    };
-    assert!(matches!(ask(&hook, "msg_1").await, WebhookQueued::Queued(_)));
-    assert!(matches!(ask(&hook, "msg_2").await, WebhookQueued::Queued(_)));
-    assert_eq!(ask(&hook, "msg_3").await, WebhookQueued::Full);
-    assert_eq!(ask(&hook, "msg_2").await, WebhookQueued::Already, "it waits, so nothing is refused");
-    assert!(matches!(ask(&other, "msg_3").await, WebhookQueued::Queued(_)), "the other's own");
-    let sent = store.claim(at(1), Duration::from_secs(30), 1).await.unwrap();
-    assert_eq!(ask(&hook, "msg_3").await, WebhookQueued::Full, "one being sent waits still");
-    assert!(store.end(&sent[0], WebhookDeliveryEnd::Sent { at: at(2), status_code: 200 }).await.unwrap());
-    assert!(matches!(ask(&hook, "msg_3").await, WebhookQueued::Queued(_)), "one was sent");
+    let (hook, other) = two_endpoints(store).await;
+    assert!(is_queued(&queue_to_two(store, &hook, "msg_1").await));
+    assert!(is_queued(&queue_to_two(store, &hook, "msg_2").await));
+    assert_eq!(queue_to_two(store, &hook, "msg_3").await, WebhookQueued::Full);
+    let again = queue_to_two(store, &hook, "msg_2").await;
+    assert_eq!(again, WebhookQueued::Already, "it waits, so nothing is refused");
+    assert!(is_queued(&queue_to_two(store, &other, "msg_3").await), "the other's own");
+}
+
+pub async fn has_room_for_a_delivery_once_one_is_sent(store: &impl WebhookStore) {
+    let (hook, _) = two_endpoints(store).await;
+    queue_to_two(store, &hook, "msg_1").await;
+    queue_to_two(store, &hook, "msg_2").await;
+    let sending = store.claim(at(1), Duration::from_secs(30), 1).await.unwrap();
+    assert_eq!(queue_to_two(store, &hook, "msg_3").await, WebhookQueued::Full, "one being sent waits still");
+    let sent = WebhookDeliveryEnd::Sent { at: at(2), status_code: 200 };
+    assert!(store.end(&sending[0], sent).await.unwrap());
+    assert!(is_queued(&queue_to_two(store, &hook, "msg_3").await), "one was sent");
+}
+
+async fn two_endpoints(store: &impl WebhookStore) -> (WebhookEndpoint, WebhookEndpoint) {
+    let two = (endpoint("team_a", "whook_a", &[], true), endpoint("team_a", "whook_b", &[], true));
+    store.create(&two.0).await.unwrap();
+    store.create(&two.1).await.unwrap();
+    two
+}
+
+/// Queues `msg_id` where two deliveries may wait.
+async fn queue_to_two(store: &impl WebhookStore, hook: &WebhookEndpoint, msg_id: &str) -> WebhookQueued {
+    let event = WebhookEventType::DeploySucceeded;
+    let message = WebhookMessage { event, msg_id, payload: "{}", due: at(1) };
+    store.enqueue(&hook.team, &hook.id, &message, 2).await.unwrap()
+}
+
+/// The oldest due at `now`, sent.
+async fn send_one(store: &impl WebhookStore, now: Timestamp) {
+    let claimed = store.claim(now, Duration::from_secs(30), 1).await.unwrap();
+    let sent = WebhookDeliveryEnd::Sent { at: now, status_code: 200 };
+    assert!(store.end(&claimed[0], sent).await.unwrap());
+}
+
+fn is_queued(answer: &WebhookQueued) -> bool {
+    matches!(answer, WebhookQueued::Queued(_))
 }
 
 pub async fn prunes_terminal_deliveries_past_the_kept_limit(store: &impl WebhookStore) {
@@ -321,8 +345,10 @@ macro_rules! webhook_store_contract {
                 a_change_writes_only_what_it_names,
                 a_team_holds_no_more_than_the_most_webhooks,
                 hands_out_every_teams_first_before_any_teams_second,
-                queues_a_message_once_and_nothing_for_an_endpoint_that_is_gone,
+                queues_a_message_once,
+                queues_nothing_for_an_endpoint_that_is_gone,
                 holds_what_waits_for_an_endpoint_to_its_most,
+                has_room_for_a_delivery_once_one_is_sent,
                 prunes_terminal_deliveries_past_the_kept_limit);
         }
     };
@@ -340,8 +366,10 @@ macro_rules! webhook_store_contract {
                 a_change_writes_only_what_it_names,
                 a_team_holds_no_more_than_the_most_webhooks,
                 hands_out_every_teams_first_before_any_teams_second,
-                queues_a_message_once_and_nothing_for_an_endpoint_that_is_gone,
+                queues_a_message_once,
+                queues_nothing_for_an_endpoint_that_is_gone,
                 holds_what_waits_for_an_endpoint_to_its_most,
+                has_room_for_a_delivery_once_one_is_sent,
                 prunes_terminal_deliveries_past_the_kept_limit);
         }
     };
