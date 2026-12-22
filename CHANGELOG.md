@@ -110,6 +110,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   takes the place of a variable the project has, and says what to do instead; it reaches production alone unless told
   otherwise, as a preview would share production's data; unlinking and deleting take away only what the service itself
   wrote; and each deploys again what it changed, or says what it would change with `--dry-run`.
+- Dashboard Marketplace polish: **Marketplace** in the main nav; Self-Hosted Neon detail with a durable
+  S3 WAL / object-storage vs ephemeral compute split, an honest interactive PITR / branch & clone preview
+  (disabled: no live WAL or provisioned database), and tailored catalog cards showing
+  resource footprint, backup wiring, and env injection such as `DATABASE_URL`.
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
   catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
 
