@@ -2,7 +2,8 @@
 # Run on weft-sh by .github/workflows/deploy.yml: installs a built control plane, its dashboard and the marketing
 # site, each swapped into place atomically, restarts the control plane, and puts the previous ones back if it does
 # not come up healthy. When deploy.tgz holds a Caddyfile, validates it, installs it to /etc/caddy/Caddyfile and
-# reloads Caddy; a rollback restores the previous Caddyfile and the deployed marker. Usage:
+# reloads Caddy; a rollback restores the previous Caddyfile and the deployed marker. When it holds a
+# control-plane.public.env, the control plane's unit reads it last, and a rollback puts back what was there. Usage:
 # install.sh <dir with deploy.tgz and deploy.tgz.sha256> <commit>
 set -euo pipefail
 
@@ -35,6 +36,7 @@ dash="${WEFT_DEPLOY_DASH:-/usr/local/share/weft/dashboard}"
 site="${WEFT_DEPLOY_SITE:-/var/www/weft-site}"
 caddyfile="${WEFT_DEPLOY_CADDYFILE:-/etc/caddy/Caddyfile}"
 caddy_bin="${WEFT_DEPLOY_CADDY_BIN:-caddy}"
+settings="${WEFT_DEPLOY_SETTINGS:-/etc/systemd/system/weft-control-plane.service.d/deploy.env}"
 health_url="${WEFT_DEPLOY_HEALTH_URL:-http://127.0.0.1:4700/healthz}"
 health_tries="${WEFT_DEPLOY_HEALTH_TRIES:-30}"
 health_sleep="${WEFT_DEPLOY_HEALTH_SLEEP:-1}"
@@ -54,6 +56,9 @@ cp -a "$dash" "$keep/dashboard"
 cp -a "$site" "$keep/site"
 if [ "$have_caddy" -eq 1 ] && [ -e "$caddyfile" ]; then
   cp -a "$caddyfile" "$keep/Caddyfile"
+fi
+if [ -e "$settings" ]; then
+  cp -a "$settings" "$keep/control-plane.public.env"
 fi
 if [ -e "$deployed_file" ]; then
   cp -a "$deployed_file" "$keep/deployed"
@@ -117,6 +122,14 @@ if [ "$have_caddy" -eq 1 ]; then
   reload_caddy
 fi
 
+if [ -f "$new/control-plane.public.env" ]; then
+  install_file "$new/control-plane.public.env" "$settings" 0644
+  # systemd reads a drop-in's files after the unit's own, and the last to set a name wins; `-`, so that none is none.
+  printf '[Service]\nEnvironmentFile=-%s\n' "$settings" > "$dir/deploy.conf"
+  install_file "$dir/deploy.conf" "${settings%.env}.conf" 0644
+  run_systemctl daemon-reload
+fi
+
 healthy() {
   for _ in $(seq 1 "$health_tries"); do
     if [ "$(curl -s -o /dev/null -w '%{http_code}' "$health_url")" = 200 ]; then return 0; fi
@@ -155,6 +168,11 @@ swap_dir "$keep/site" "$site"
 if [ "$have_caddy" -eq 1 ] && [ -e "$keep/Caddyfile" ]; then
   install_file "$keep/Caddyfile" "$caddyfile" 0644
   reload_caddy
+fi
+if [ -e "$keep/control-plane.public.env" ]; then
+  install_file "$keep/control-plane.public.env" "$settings" 0644
+else
+  rm -f "$settings"
 fi
 if [ -e "$keep/deployed" ]; then
   cp -a "$keep/deployed" "$deployed_file"
