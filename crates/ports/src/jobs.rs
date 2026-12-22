@@ -28,6 +28,7 @@ pub enum JobQueueError {
 /// - `claim` leases to `server` the oldest claimable job of `projects` that `eligible` accepts, or returns `None`.
 /// - `waiting` lists the claimable jobs of `projects`, oldest first, without claiming any. Neither reads any other
 ///   project's, nor stops at a job it cannot read: one team's queue costs no other team's claims anything.
+/// - `open` counts what is asked for in `project` and queued or running: what `enqueue` holds to its most.
 /// - `renew` and `finish` succeed only for the server holding a live lease.
 /// - `expire` fails the jobs whose last attempt ran out of lease, and returns them.
 pub trait JobQueue: Send + Sync {
@@ -47,6 +48,8 @@ pub trait JobQueue: Send + Sync {
         projects: &[ProjectId],
         now: Timestamp,
     ) -> impl Future<Output = Result<Vec<Job>, JobQueueError>> + Send;
+
+    fn open(&self, project: &ProjectId) -> impl Future<Output = Result<usize, JobQueueError>> + Send;
 
     fn renew(
         &self,

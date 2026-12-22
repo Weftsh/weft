@@ -251,6 +251,7 @@ pub async fn holds_a_project_to_the_most_it_may_have_waiting(queue: &impl JobQue
         queue.enqueue(build_job(&format!("job_{n}"), &format!("rev_{n}"), 1)).await.unwrap();
     }
     let run = queue.enqueue(run_job("run_1", "npm run seed", 1)).await.unwrap();
+    assert_eq!(queue.open(run.kind.app().0).await, Ok(MOST_WAITING_JOBS));
     let full = Err(JobQueueError::Full(MOST_WAITING_JOBS));
     assert_eq!(queue.enqueue(build_job("job_over", "rev_over", 2)).await, full);
     assert_eq!(queue.enqueue(run_job("run_over", "npm run seed", 2)).await, full);
@@ -264,7 +265,9 @@ pub async fn holds_a_project_to_the_most_it_may_have_waiting(queue: &impl JobQue
     let of_run = |job: &Job| job.id == run.id;
     queue.claim(&server("s2"), &mine(), at(0), LEASE, &of_run).await.unwrap().unwrap();
     assert_eq!(queue.enqueue(build_job("job_over", "rev_over", 2)).await, full, "one running still counts");
+    assert_eq!(queue.open(run.kind.app().0).await, Ok(MOST_WAITING_JOBS), "as it does here");
     queue.finish(&run.id, &server("s2"), at(1), Ok(())).await.unwrap();
+    assert_eq!(queue.open(run.kind.app().0).await, Ok(MOST_WAITING_JOBS - 1));
     assert_eq!(queue.enqueue(build_job("job_over", "rev_over", 2)).await.unwrap().id.as_str(), "job_over");
 }
 
@@ -276,6 +279,7 @@ pub async fn counts_against_a_project_only_the_work_asked_for_in_it(queue: &impl
     assert_eq!(rebuild.id.as_str(), "job_rebuild", "Weft's own work for the project is not counted");
     let other = queue.enqueue(theirs(build_job("job_other", "rev_other", 2))).await.unwrap();
     assert_eq!(other.id.as_str(), "job_other", "another project's room is its own");
+    assert_eq!(queue.open(other.kind.app().0).await, Ok(1));
 }
 
 #[macro_export]

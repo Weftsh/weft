@@ -10,6 +10,15 @@ use crate::lock;
 #[derive(Debug, Default)]
 pub struct MemoryJobs(Mutex<Vec<Job>>);
 
+fn pending(job: &&Job) -> bool {
+    matches!(job.lease.state, JobState::Queued | JobState::Leased { .. })
+}
+
+/// What is asked for in `project` and not ended.
+fn asked_for(jobs: &[Job], project: &ProjectId) -> usize {
+    jobs.iter().filter(pending).filter(|j| j.kind.is_asked_for() && j.kind.app().0 == project).count()
+}
+
 impl JobQueue for MemoryJobs {
     async fn enqueue(&self, job: Job) -> Result<Job, JobQueueError> {
         let mut jobs = lock(&self.0);
@@ -17,7 +26,6 @@ impl JobQueue for MemoryJobs {
         if let Some(existing) = jobs.iter().find(|j| j.kind.idempotency_key() == key) {
             return Ok(existing.clone());
         }
-        let pending = |j: &&Job| matches!(j.lease.state, JobState::Queued | JobState::Leased { .. });
         let one_at_a_time = job.kind.pending_key();
         let busy = jobs
             .iter()
@@ -26,8 +34,7 @@ impl JobQueue for MemoryJobs {
         if let Some(existing) = busy {
             return Ok(existing.clone());
         }
-        let of = |j: &&Job| j.kind.is_asked_for() && j.kind.app().0 == job.kind.app().0;
-        if job.kind.is_asked_for() && jobs.iter().filter(pending).filter(of).count() >= MOST_WAITING_JOBS {
+        if job.kind.is_asked_for() && asked_for(&jobs, job.kind.app().0) >= MOST_WAITING_JOBS {
             return Err(JobQueueError::Full(MOST_WAITING_JOBS));
         }
         jobs.push(job.clone());
@@ -54,6 +61,10 @@ impl JobQueue for MemoryJobs {
     async fn waiting(&self, projects: &[ProjectId], now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
         let mine = |j: &&Job| projects.contains(j.kind.app().0) && j.lease.claimable(now);
         Ok(lock(&self.0).iter().filter(mine).cloned().collect())
+    }
+
+    async fn open(&self, project: &ProjectId) -> Result<usize, JobQueueError> {
+        Ok(asked_for(&lock(&self.0), project))
     }
 
     async fn renew(
