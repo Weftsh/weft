@@ -6,7 +6,7 @@
 use weft_domain::{Discount, PlanStanding, TeamBilling, TeamId};
 use weft_ports::{BillingStore, BillingStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns billing is read from, in `BillingRow`'s order.
 macro_rules! billing_columns {
@@ -94,7 +94,7 @@ impl BillingStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(billing).collect()
+        Ok(readable(rows, billing))
     }
 
     async fn billing_for_customer(&self, customer: &str) -> Result<Option<TeamBilling>, BillingStoreError> {

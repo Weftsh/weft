@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use weft_domain::{Health, Rollout, ServerId, Stage, Taken};
 use weft_ports::{RolloutStore, RolloutStoreError};
 
-use crate::{PgStores, corrupt};
+use crate::{PgStores, corrupt, readable};
 
 fn unavailable(error: impl std::fmt::Display) -> RolloutStoreError {
     RolloutStoreError::Unavailable(error.to_string())
@@ -71,15 +71,14 @@ impl RolloutStore for PgStores {
         .await
         .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
-        let mut taken = BTreeMap::new();
-        for (server, previous, at, health, detail) in rows {
-            let health = match health {
-                None => None,
-                Some(h) => Some(Health::parse(&h).ok_or_else(|| bad(format!("health {h}")))?),
-            };
+        // A server whose health does not read is one the rollout still waits to hear from.
+        let taken: BTreeMap<_, _> = readable(rows, |(server, previous, at, health, detail)| {
+            let health = health.as_deref().and_then(Health::parse);
             let server = ServerId::parse(&server).map_err(bad)?;
-            taken.insert(server, Taken { previous, at: unsigned(at)?, health, detail });
-        }
+            Ok::<_, RolloutStoreError>((server, Taken { previous, at: unsigned(at)?, health, detail }))
+        })
+        .into_iter()
+        .collect();
         let stage = Stage::parse(&stage).ok_or_else(|| bad(format!("stage {stage}")))?;
         let rollout =
             Rollout::from_parts(version, stage, halted, halted_because, unsigned(started_at)?, taken);

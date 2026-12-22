@@ -12,7 +12,7 @@ use weft_domain::{
 };
 use weft_ports::{BackgroundJobError, BackgroundJobStore};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns a job is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
@@ -157,8 +157,7 @@ impl PgStores {
         .fetch_all(&mut **tx)
         .await
         .map_err(unavailable)?;
-        for row in &rows {
-            let mut job = read_job(row)?;
+        for mut job in readable(&rows, read_job) {
             if job.delivery.lapse(now) {
                 write(tx, &job).await?;
             }
@@ -229,8 +228,7 @@ impl BackgroundJobStore for PgStores {
         .await
         .map_err(unavailable)?;
         let mut claimed = Vec::new();
-        for row in &rows {
-            let mut job = read_job(row)?;
+        for mut job in readable(&rows, read_job) {
             if job.delivery.claim(server, now).is_ok() {
                 write(&mut tx, &job).await?;
                 claimed.push(job);
@@ -297,7 +295,7 @@ impl BackgroundJobStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.iter().map(read_job).collect()
+        Ok(readable(&rows, read_job))
     }
 
     async fn prune(&self, now: Timestamp) -> Result<u64, BackgroundJobError> {

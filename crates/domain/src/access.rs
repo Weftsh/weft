@@ -35,6 +35,8 @@ pub struct AccessPolicy {
     /// The ids of this project's revoked share links, as its servers' routing tables name them (decision 0186): never
     /// kept with the project.
     pub revoked_links: BTreeSet<String>,
+    /// Those it names in words this release cannot read (`Grantee::Unread`): kept and shown, and let in by nothing.
+    pub unread: BTreeSet<String>,
 }
 
 impl Default for AccessPolicy {
@@ -49,6 +51,7 @@ impl Default for AccessPolicy {
             protect_production: false,
             private: false,
             revoked_links: BTreeSet::new(),
+            unread: BTreeSet::new(),
         }
     }
 }

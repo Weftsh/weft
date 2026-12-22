@@ -62,6 +62,8 @@ impl EnvStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
+        // All or none of a project's variables: an app deployed without the one that does not read may serve what it guards.
+        // ast-grep-ignore: list-read-fails-whole
         rows.into_iter()
             .map(|(name, target, sealed, write_only, updated_at)| {
                 let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("env_vars", e));

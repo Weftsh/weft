@@ -1,0 +1,31 @@
+id: list-read-fails-whole
+language: Rust
+severity: error
+files: ['crates/adapters/postgres/src/**']
+ignores: ['**/tests*.rs', '**/*_tests.rs']
+message: One row this release cannot read fails the whole list, for everyone whose rows are in it
+note: |
+  A table holds what every release wrote, a later one too once an operator goes back, and a list is read for a routing
+  table, a claim or a pass over every team. Read it with `readable(rows, read)` (`crates/adapters/postgres/src/rows.rs`),
+  which leaves out the row that does not read and says so, and give what must stay shut a closed reading in `read`.
+  Where all of the rows are one thing, and part of it is worse than none (a project's variables), say so beside an
+  `ast-grep-ignore`.
+utils:
+  fails-by-itself:
+    kind: try_expression
+    not:
+      any:
+        - has: { stopBy: end, kind: await_expression }
+        - inside: { stopBy: end, kind: closure_expression }
+rule:
+  any:
+    # What a function that answers a `Result` ends with is one, so this `collect` stops at the first row refused.
+    - pattern: $ROWS.collect()
+      inside:
+        kind: block
+        inside: { kind: function_item, has: { field: return_type, regex: '^Result<' } }
+    - pattern: $ROWS.collect::<Result<$$$OF>>()
+    # A loop over what was fetched, left at the first row refused; a `?` on a statement awaited is Postgres's own.
+    - kind: for_expression
+      has: { field: body, has: { stopBy: end, matches: fails-by-itself } }
+      inside: { stopBy: end, kind: function_item, has: { stopBy: end, pattern: $QUERY.fetch_all($$$CONNECTION) } }

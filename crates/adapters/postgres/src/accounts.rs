@@ -1,7 +1,7 @@
 use weft_domain::{ApiToken, GitHubLogin, GitHubUser, Member, SignedIn, TeamId, Timestamp};
 use weft_ports::{AccountStore, AccountStoreError};
 
-use crate::{PgStores, api_tokens, corrupt, millis, timestamp};
+use crate::{PgStores, api_tokens, corrupt, millis, readable, timestamp};
 
 fn unavailable(error: impl std::fmt::Display) -> AccountStoreError {
     AccountStoreError::Unavailable(error.to_string())
@@ -45,9 +45,9 @@ impl AccountStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter()
-            .map(|(name, at)| Ok(Member { login: login("members", &name)?, added_at: timestamp(at) }))
-            .collect()
+        Ok(readable(rows, |(name, at)| {
+            Ok::<_, AccountStoreError>(Member { login: login("members", &name)?, added_at: timestamp(at) })
+        }))
     }
 
     async fn teams_of(&self, member: &GitHubLogin) -> Result<Vec<TeamId>, AccountStoreError> {
@@ -57,9 +57,7 @@ impl AccountStore for PgStores {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.into_iter()
-            .map(|(team,)| TeamId::parse(&team).map_err(|e| unavailable(corrupt("members", e))))
-            .collect()
+        Ok(readable(rows, |(team,)| TeamId::parse(&team).map_err(|e| corrupt("members", e))))
     }
 
     async fn start_session(&self, digest: &str, signed_in: SignedIn) -> Result<(), AccountStoreError> {

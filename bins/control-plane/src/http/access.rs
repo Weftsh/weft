@@ -71,7 +71,17 @@ async fn deny<S: Stores>(
     body: Result<Json<ChangeAccess>, JsonRejection>,
 ) -> Result<Json<AccessView>, Failure> {
     let Json(input) = body?;
-    let who = Grantee::parse(&input.who).map_err(weft_application::ProjectError::from)?;
+    let who = match Grantee::parse(&input.who) {
+        Ok(who) => who,
+        // Words of a later release's, which no person can name otherwise, are taken off as the policy holds them.
+        Err(wrong) => state
+            .projects()
+            .get(&team, &name)
+            .await?
+            .access
+            .unread_named(&input.who)
+            .ok_or(weft_application::ProjectError::from(wrong))?,
+    };
     let project = state
         .projects()
         .change_access(&team, &name, |policy| {

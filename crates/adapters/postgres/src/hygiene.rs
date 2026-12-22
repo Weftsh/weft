@@ -3,7 +3,7 @@
 use weft_domain::{HygieneBody, ServerHygiene, TeamId, Timestamp};
 use weft_ports::{HygieneStore, HygieneStoreError};
 
-use crate::PgStores;
+use crate::{PgStores, corrupt, readable};
 
 fn unavailable(error: impl std::fmt::Display) -> HygieneStoreError {
     HygieneStoreError::Unavailable(error.to_string())
@@ -46,12 +46,10 @@ impl HygieneStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let mut out = Vec::with_capacity(rows.len());
-        for (server, at, body) in rows {
-            let body: HygieneBody = serde_json::from_str(&body).map_err(unavailable)?;
-            let server = weft_domain::ServerId::parse(&server).map_err(unavailable)?;
-            out.push(body.into_report(server, Timestamp::from_millis(unsigned(at))));
-        }
-        Ok(out)
+        Ok(readable(rows, |(server, at, body)| {
+            let body: HygieneBody = serde_json::from_str(&body).map_err(|e| corrupt("server_hygiene", e))?;
+            let server = weft_domain::ServerId::parse(&server).map_err(|e| corrupt("server_hygiene", e))?;
+            Ok::<_, String>(body.into_report(server, Timestamp::from_millis(unsigned(at))))
+        }))
     }
 }

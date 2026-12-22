@@ -140,6 +140,9 @@ impl std::fmt::Debug for BuildTools<'_> {
 }
 
 pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
+    if let Err(reason) = crate::build_root::known(request.root) {
+        return BuildOutcome::failed(reason, None);
+    }
     // Live run timeline: clone covers git fetch and folder archive unpack alike (decision 0194).
     (tools.say)("weft:progress step=clone");
     match tools.source.fetch(request.repo, request.branch, request.commit, request.token, request.workdir) {
@@ -163,17 +166,10 @@ fn build_fetched(
     fetched: Option<&Fetched>,
 ) -> BuildOutcome {
     let failed = BuildOutcome::failed;
-    let dir = request
-        .root
-        .map_or_else(|| request.workdir.to_path_buf(), |root| request.workdir.join(root.as_str()));
-    if let Some(root) = request.root
-        && !dir.is_dir()
-    {
-        return failed(
-            format!("the root directory {root} is not in the repository on {}", request.branch),
-            None,
-        );
-    }
+    let dir = match crate::build_root::found(request) {
+        Ok(dir) => dir,
+        Err(reason) => return failed(reason, None),
+    };
     let files = (tools.open)(&dir);
     let none = ProjectBuild::default();
     let settings = request.settings.unwrap_or(&none);

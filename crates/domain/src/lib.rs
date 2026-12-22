@@ -153,6 +153,8 @@ pub mod webhooks;
 mod lifecycle_conformance;
 mod lockdown;
 #[cfg(test)]
+mod stored_text_tests;
+#[cfg(test)]
 mod wake_conformance;
 
 pub use access::{
