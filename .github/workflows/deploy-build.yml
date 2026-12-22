@@ -20,10 +20,14 @@ on:
       - "!**/*.md"
       - "!LICENSE.md"
       - "CLAUDE.md"
+      - "CONTRIBUTING.md"
       - "README.md"
+      - "ROADMAP.md"
       - "CHANGELOG.md"
       - "skills/**"
       - "docs/**"
+      - "web/site/src/**/*.md"
+      - "web/dashboard/src/**/*.md"
   workflow_dispatch:
 
 permissions:
