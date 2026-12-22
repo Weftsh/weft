@@ -35,10 +35,23 @@ describe("buildHealthcheck", () => {
       expected_status: 200,
       timeout_seconds: 5,
       host: "https://shop.example.com",
+      schedule: "0 3 * * *",
     });
     assert.equal(result.path, "/health");
     assert.match(result.curl, /curl/);
-    assert.match(result.curl, /https:\/\/shop\.example\.com\/health/);
+    assert.match(result.curl, /'https:\/\/shop\.example\.com\/health'/);
     assert.match(result.platform_json, /"\/health"/);
+    assert.match(result.platform_json, /"0 3 \* \* \*"/);
+  });
+
+  it("shell-quotes URLs so query ampersands do not background curl", () => {
+    const result = buildHealthcheck({
+      method: "GET",
+      path: "/health?token=a&verbose=1",
+      expected_status: 200,
+      timeout_seconds: 5,
+      host: "https://shop.example.com",
+    });
+    assert.match(result.curl, /'https:\/\/shop\.example\.com\/health\?token=a&verbose=1'/);
   });
 });

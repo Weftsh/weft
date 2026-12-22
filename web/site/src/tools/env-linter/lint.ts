@@ -60,7 +60,7 @@ const MIN_SECRET_LEN: Record<string, number> = {
 };
 
 function shellQuote(value: string): string {
-  if (value === "") return '""';
+  if (value === "") return "''";
   if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(value)) return value;
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
@@ -201,18 +201,18 @@ export function lintEnv(text: string, project?: string): LintResult {
         });
       }
     }
-
-    if (/^(NODE_ENV|APP_ENV|ENVIRONMENT)$/i.test(parsed.key) && /prod/i.test(parsed.value)) {
-      if (entries.some((e) => /test|example|changeme/i.test(e.value))) {
-        issues.push({
-          severity: "warning",
-          line: lineNo,
-          key: parsed.key,
-          message: "Production env with test-like values elsewhere in this file.",
-        });
-      }
-    }
   });
+
+  // After every line is parsed: production env + test-like values elsewhere (order-independent).
+  const prodEnv = entries.find((e) => /^(NODE_ENV|APP_ENV|ENVIRONMENT)$/i.test(e.key) && /prod/i.test(e.value));
+  if (prodEnv && entries.some((e) => /test|example|changeme/i.test(e.value))) {
+    issues.push({
+      severity: "warning",
+      line: prodEnv.line,
+      key: prodEnv.key,
+      message: "Production env with test-like values elsewhere in this file.",
+    });
+  }
 
   const keys = new Set(entries.map((e) => e.key));
   if (!keys.has("DATABASE_URL") && !keys.has("POSTGRES_URL")) {
@@ -242,8 +242,9 @@ export function lintEnv(text: string, project?: string): LintResult {
     }
   }
 
-  const projectFlag = project?.trim() ? ` --project ${shellQuote(project.trim())}` : "";
-  const weft_commands = entries.map((entry) => `weft env set ${entry.key}=${shellQuote(entry.value)}${projectFlag}`);
+  // Matches `EnvCommand::Set`: `weft env set <project> <key> [value]` (no --project / KEY=VALUE).
+  const projectArg = shellQuote(project?.trim() || "<project>");
+  const weft_commands = entries.map((entry) => `weft env set ${projectArg} ${entry.key} ${shellQuote(entry.value)}`);
 
   const summary = {
     errors: issues.filter((i) => i.severity === "error").length,

@@ -9,8 +9,20 @@ describe("lintEnv", () => {
     assert.ok(result.issues.some((i) => i.message.includes("Duplicate key")));
     assert.ok(result.issues.some((i) => i.key === "SESSION_SECRET" && i.severity === "error"));
     assert.ok(result.issues.some((i) => i.message.includes("spaces or #")));
-    assert.ok(result.weft_commands.some((c) => c.includes("weft env set PORT=3000 --project shop")));
+    assert.ok(result.weft_commands.some((c) => c === "weft env set shop PORT 3000"));
+    assert.ok(result.weft_commands.every((c) => /^weft env set shop [A-Za-z_][A-Za-z0-9_]* /.test(c)));
+    assert.ok(!result.weft_commands.some((c) => c.includes("--project")));
     assert.equal(result.summary.keys, 8); // includes the duplicate key line
+  });
+
+  it("uses <project> placeholder when no project name is given", () => {
+    const result = lintEnv("PORT=3000\n");
+    assert.equal(result.weft_commands[0], "weft env set '<project>' PORT 3000");
+  });
+
+  it("warns when NODE_ENV=production appears before test-like values", () => {
+    const result = lintEnv("NODE_ENV=production\nSTRIPE_SECRET_KEY=sk_test_replace_me\n");
+    assert.ok(result.issues.some((i) => /Production env with test-like values/.test(i.message)));
   });
 
   it("detects leaked key shapes and weak placeholders", () => {

@@ -34,12 +34,17 @@ function readInput(form: HTMLFormElement) {
     return Number.isFinite(value) ? value : fallback;
   };
   const serverRaw = String(data.get("server_count") ?? "").trim();
+  const serviceSizes: ServiceSize[] = ["starter", "standard", "pro"];
+  const dataSizes: DataSize[] = ["none", "starter", "standard", "pro"];
+  const serviceRaw = String(data.get("service_size") ?? "standard");
+  const postgresRaw = String(data.get("postgres") ?? "none");
+  const redisRaw = String(data.get("redis") ?? "none");
   return {
     web_services: Math.max(0, Math.round(num("web_services", 1))),
     workers: Math.max(0, Math.round(num("workers", 1))),
-    service_size: String(data.get("service_size") ?? "standard") as ServiceSize,
-    postgres: String(data.get("postgres") ?? "none") as DataSize,
-    redis: String(data.get("redis") ?? "none") as DataSize,
+    service_size: (serviceSizes.includes(serviceRaw as ServiceSize) ? serviceRaw : "standard") as ServiceSize,
+    postgres: (dataSizes.includes(postgresRaw as DataSize) ? postgresRaw : "none") as DataSize,
+    redis: (dataSizes.includes(redisRaw as DataSize) ? redisRaw : "none") as DataSize,
     monthly_bandwidth_gb: Math.max(0, num("monthly_bandwidth_gb", 100)),
     team_seats: Math.max(0, Math.round(num("team_seats", 2))),
     server_count: serverRaw === "" ? undefined : Math.max(1, Math.round(Number(serverRaw))),
@@ -52,7 +57,12 @@ function applyUrlToForm(form: HTMLFormElement): void {
     const value = url.searchParams.get(key);
     const input = form.elements.namedItem(key);
     if (value === null) continue;
-    if (input instanceof HTMLInputElement || input instanceof HTMLSelectElement) input.value = value;
+    if (input instanceof HTMLSelectElement) {
+      const allowed = [...input.options].some((option) => option.value === value);
+      if (allowed) input.value = value;
+      continue;
+    }
+    if (input instanceof HTMLInputElement) input.value = value;
   }
 }
 
@@ -114,12 +124,14 @@ function render(): void {
     const savingsAnnual = el.querySelector("#savings-annual") as HTMLElement;
     const savingsPercent = el.querySelector("#savings-percent") as HTMLElement;
     const savingsLabel = el.querySelector("#savings-label") as HTMLElement;
+    const cheapestTitle =
+      result.cheapest_paas === "railway" ? "Railway" : result.cheapest_paas === "render" ? "Render" : "Heroku";
     if (monthly >= 0) {
       savingsMonthly.textContent = money(monthly);
-      savingsLabel.textContent = `saved / month vs ${result.cheapest_paas}`;
+      savingsLabel.textContent = `saved / month vs ${cheapestTitle}`;
     } else {
       savingsMonthly.textContent = money(-monthly);
-      savingsLabel.textContent = `more / month than ${result.cheapest_paas} (unusual — check seats)`;
+      savingsLabel.textContent = `more / month than ${cheapestTitle} (unusual — check seats)`;
     }
     savingsAnnual.textContent = money(Math.abs(result.savings_vs_cheapest.annual_usd));
     savingsPercent.textContent = String(Math.abs(result.savings_vs_cheapest.percent));

@@ -47,7 +47,18 @@ describe("calculatePaasBill", () => {
       server_count: 3,
     });
     assert.equal(overridden.weft.servers, 3);
-    assert.match(overridden.weft.droplet_rationale, /server_count=3/);
+    assert.match(overridden.weft.droplet_rationale, /override of 3 servers/);
+    const light = recommendServers({
+      web_services: 1,
+      workers: 0,
+      service_size: "starter",
+      postgres: "none",
+      redis: "none",
+      monthly_bandwidth_gb: 10,
+      team_seats: 1,
+    });
+    assert.equal(light.count, 1);
+    assert.match(light.rationale, /1 server covers/);
   });
 
   it("adds managed data lines only when selected", () => {

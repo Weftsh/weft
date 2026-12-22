@@ -18,6 +18,13 @@ function readFields(form: HTMLFormElement): CronFields {
   };
 }
 
+function currentCronExpression(el: HTMLElement): string {
+  const form = el.querySelector("#cron-form") as HTMLFormElement;
+  const expressionInput = el.querySelector("#cron-expression") as HTMLInputElement;
+  const fromFields = fieldsToExpression(readFields(form));
+  return expressionInput.value.trim() || fromFields;
+}
+
 function renderCron(el: HTMLElement): void {
   const form = el.querySelector("#cron-form") as HTMLFormElement;
   const expressionInput = el.querySelector("#cron-expression") as HTMLInputElement;
@@ -36,6 +43,7 @@ function renderCron(el: HTMLElement): void {
     status.textContent = result.error ?? "Invalid cron.";
     summary.textContent = "";
     next.replaceChildren();
+    renderHealth(el);
     return;
   }
   status.dataset.tone = "";
@@ -52,17 +60,20 @@ function renderCron(el: HTMLElement): void {
   const url = new URL(location.href);
   url.searchParams.set("cron", result.expression);
   history.replaceState(null, "", url);
+  renderHealth(el);
 }
 
 function renderHealth(el: HTMLElement): void {
   const form = el.querySelector("#health-form") as HTMLFormElement;
   const data = new FormData(form);
+  const cron = parseCron(currentCronExpression(el));
   const result = buildHealthcheck({
     method: String(data.get("method") ?? "GET") === "HEAD" ? "HEAD" : "GET",
     path: String(data.get("path") ?? "/health"),
     expected_status: Number(data.get("expected_status") ?? 200),
     timeout_seconds: Number(data.get("timeout_seconds") ?? 5),
     host: String(data.get("host") ?? ""),
+    schedule: cron.ok ? cron.expression : currentCronExpression(el),
   });
   (el.querySelector("#health-curl") as HTMLElement).textContent = result.curl;
   (el.querySelector("#health-platform") as HTMLElement).textContent = result.platform_json;
@@ -136,7 +147,6 @@ function boot(): void {
   });
 
   renderCron(el);
-  renderHealth(el);
 }
 
 boot();

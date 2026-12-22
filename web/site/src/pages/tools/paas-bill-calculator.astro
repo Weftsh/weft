@@ -11,8 +11,8 @@ import { NO_CARD, PAGES } from "../../content";
     </p>
     <h1 id="paas-title">PaaS bill → Weft</h1>
     <p class="lead">
-      Estimate a month on Railway, Render or Heroku against Weft hosted plus a boring VPS at list price. Same web
-      services, workers, managed data, egress and seats — numbers update as you type.
+      Compare your monthly Railway, Render, or Heroku bill to Weft + a DigitalOcean VPS at list price. Adjust services,
+      databases, bandwidth, and seats to see the difference live.
     </p>
   </section>
 
@@ -269,6 +269,10 @@ import { NO_CARD, PAGES } from "../../content";
     border-top: 1px solid var(--rule);
   }
   .savings-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35em;
     color: var(--ink);
     font: 400 clamp(26px, 3.2vw, 34px) / 1.2 var(--serif);
   }

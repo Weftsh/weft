@@ -12,8 +12,8 @@ import { CRON_PRESETS } from "../../tools/cron-healthcheck/cron";
     </p>
     <h1 id="cron-title">Cron & healthcheck</h1>
     <p class="lead">
-      Build a five-field cron with a human summary and the next five UTC runs, then shape an HTTP health probe with curl
-      and a Weft path-cron sketch.
+      Build a five-field cron expression, preview the next five UTC runs, and generate a curl check and Weft path-cron
+      config for your <code>/health</code> endpoint.
     </p>
   </section>
 
@@ -141,6 +141,9 @@ import { CRON_PRESETS } from "../../tools/cron-healthcheck/cron";
   }
   .eyebrow a:hover {
     color: var(--clay-ink);
+  }
+  .lead :global(code) {
+    font: 500 0.95em/1.3 var(--mono);
   }
   .tool {
     padding-bottom: 88px;

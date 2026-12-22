@@ -6,6 +6,8 @@ export interface HealthcheckInput {
   expected_status: number;
   timeout_seconds: number;
   host?: string;
+  /** Five-field cron from the left pane; defaults to every 5 minutes. */
+  schedule?: string;
 }
 
 export interface HealthcheckResult {
@@ -20,6 +22,10 @@ function normalizePath(path: string): string {
   return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
 }
 
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
 /** Build curl and Weft-oriented healthcheck snippets from probe settings. */
 export function buildHealthcheck(input: HealthcheckInput): HealthcheckResult {
   const path = normalizePath(input.path);
@@ -28,41 +34,34 @@ export function buildHealthcheck(input: HealthcheckInput): HealthcheckResult {
   const timeout = Math.min(120, Math.max(1, Math.round(input.timeout_seconds)));
   const status = Math.min(599, Math.max(100, Math.round(input.expected_status)));
   const method = input.method === "HEAD" ? "HEAD" : "GET";
+  const schedule = (input.schedule?.trim() || "*/5 * * * *").replace(/\s+/g, " ");
 
+  const quotedUrl = shellQuote(url);
   const curl =
     method === "HEAD"
-      ? `curl -sS -o /dev/null -w '%{http_code}\\n' -I --max-time ${timeout} ${url}`
-      : `curl -sS -o /dev/null -w '%{http_code}\\n' --max-time ${timeout} ${url}`;
+      ? `curl -sS -o /dev/null -w '%{http_code}\\n' -I --max-time ${timeout} ${quotedUrl}`
+      : `curl -sS -o /dev/null -w '%{http_code}\\n' --max-time ${timeout} ${quotedUrl}`;
 
   const platform = {
     $schema: "https://weft.sh/schema/platform.json",
     crons: [
       {
         path,
-        schedule: "*/5 * * * *",
+        schedule,
       },
     ],
-    // Hint for operators: Weft path crons GET the path on the production host.
-    notes: `Path cron GETs ${path} on production. Expect HTTP ${status} within ${timeout}s.`,
   };
 
   const notes = [
     `Probe ${method} ${path}; treat any status other than ${status} as failure.`,
     `Timeout ${timeout}s — keep health handlers cheaper than this.`,
-    "On Weft, prefer a path cron (vercel.json / platform.json) that hits your /health on a schedule, or an external uptime check against the production URL.",
+    `Path cron schedule "${schedule}" GETs ${path} on production (or use an external uptime check).`,
   ];
 
   return {
     path,
     curl,
-    platform_json: `${JSON.stringify(
-      {
-        $schema: platform.$schema,
-        crons: platform.crons,
-      },
-      null,
-      2,
-    )}\n`,
+    platform_json: `${JSON.stringify(platform, null, 2)}\n`,
     notes,
   };
 }

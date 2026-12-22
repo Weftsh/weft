@@ -1,4 +1,6 @@
 // Turn a parsed docker-compose.yml into concrete Weft setup steps (CLI commands and notes).
+// Command shapes match `bins/cli` clap: `projects create <name> --repo`, `env set <project> <key> [value]`,
+// `deploy [project]`.
 
 import type { ComposeFile, ComposeService } from "./parse.ts";
 
@@ -16,6 +18,9 @@ export interface WeftConversion {
 }
 
 const DATA_IMAGES = /postgres|mysql|mariadb|mongo|redis|valkey|memcached|elastic|rabbitmq|kafka/i;
+
+/** Placeholder GitHub repo for `weft projects create --repo` (required by clap). */
+export const REPO_PLACEHOLDER = "owner/repo";
 
 function hostPort(mapping: string): number | null {
   // "8080:80", "127.0.0.1:8080:80", "80", "8080:80/tcp"
@@ -70,7 +75,9 @@ function lowestExposedPort(services: ComposeService[]): number | null {
   return Math.min(...ports);
 }
 
-function shellQuote(value: string): string {
+/** Quote a value for a POSIX shell (empty → `''`). */
+export function shellQuote(value: string): string {
+  if (value === "") return "''";
   if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(value)) return value;
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
@@ -79,7 +86,14 @@ function shellQuote(value: string): string {
 export function convertCompose(file: ComposeFile, nameOverride?: string): WeftConversion {
   const notes = [...file.warnings];
   const name = nameOverride?.trim() || projectName(file.services);
-  const commands: string[] = [`weft projects create ${shellQuote(name)}`];
+  const commands: string[] = [`weft projects create ${shellQuote(name)} --repo ${REPO_PLACEHOLDER}`];
+  const seenEnvKeys = new Set<string>();
+
+  const pushEnv = (key: string, value: string) => {
+    if (seenEnvKeys.has(key)) return;
+    seenEnvKeys.add(key);
+    commands.push(`weft env set ${shellQuote(name)} ${key} ${shellQuote(value)}`);
+  };
 
   const services = file.services.map((service) => {
     const role = roleOf(service);
@@ -97,7 +111,7 @@ export function convertCompose(file: ComposeFile, nameOverride?: string): WeftCo
       const listen = service.ports.map(containerPort).find((n) => n !== null) ?? ports[0];
       if (listen) {
         serviceNotes.push(`Map the process to listen on PORT (compose container port ${listen}).`);
-        commands.push(`weft env set PORT=${listen} --project ${shellQuote(name)}`);
+        pushEnv("PORT", String(listen));
       } else {
         serviceNotes.push("Expose a web port and listen on Weft's PORT.");
       }
@@ -118,9 +132,12 @@ export function convertCompose(file: ComposeFile, nameOverride?: string): WeftCo
       serviceNotes.push(`Depends on: ${service.depends_on.join(", ")} (start order is your app's concern on Weft).`);
     }
 
-    for (const [key, value] of Object.entries(service.environment)) {
-      if (key === "PORT") continue;
-      commands.push(`weft env set ${key}=${shellQuote(value || '""')} --project ${shellQuote(name)}`);
+    // App env only — skip data-container vars (POSTGRES_PASSWORD, etc.).
+    if (role !== "data") {
+      for (const [key, value] of Object.entries(service.environment)) {
+        if (key === "PORT") continue;
+        pushEnv(key, value);
+      }
     }
 
     return { name: service.name, role, ports, notes: serviceNotes };
@@ -132,6 +149,7 @@ export function convertCompose(file: ComposeFile, nameOverride?: string): WeftCo
   } else {
     notes.push("No host ports found — set PORT for the web process Weft should route.");
   }
+  notes.push(`Replace --repo ${REPO_PLACEHOLDER} with your GitHub owner/name before running create.`);
 
   const web = services.filter((s) => s.role === "web");
   const workers = services.filter((s) => s.role === "worker");
@@ -147,7 +165,7 @@ export function convertCompose(file: ComposeFile, nameOverride?: string): WeftCo
   };
 
   commands.push(`# Deploy from the linked repo once the Dockerfile or build is ready`);
-  commands.push(`weft deploy --project ${shellQuote(name)}`);
+  commands.push(`weft deploy ${shellQuote(name)}`);
 
   if (file.services.some((s) => s.build)) {
     notes.push("Services with build: keep a Dockerfile at the repo root (or set the build context Weft should use).");

@@ -122,18 +122,32 @@ function providerBill(
 /** How many s-2vcpu-4gb droplets the workload wants when the caller does not override. */
 export function recommendServers(input: PaasBillInput): { count: number; rationale: string } {
   if (input.server_count !== undefined) {
+    const count = Math.max(1, input.server_count);
     return {
-      count: Math.max(1, input.server_count),
-      rationale: `Caller set server_count=${input.server_count}.`,
+      count,
+      rationale: `Using your override of ${count} server${count === 1 ? "" : "s"}.`,
     };
   }
   const processes = Math.max(1, input.web_services + input.workers);
   const byProcess = Math.max(1, Math.ceil(processes / PROCESSES_PER_SERVER));
   const byBandwidth = Math.max(1, Math.ceil(input.monthly_bandwidth_gb / BANDWIDTH_PER_SERVER_GB) || 1);
   const count = Math.max(1, byProcess, byBandwidth);
+  if (count === 1) {
+    return {
+      count,
+      rationale: `1 server covers up to ${PROCESSES_PER_SERVER} processes and ${BANDWIDTH_PER_SERVER_GB} GB egress.`,
+    };
+  }
+  const reasons: string[] = [];
+  if (byProcess > 1) {
+    reasons.push(`${processes} processes need ${byProcess} (≤${PROCESSES_PER_SERVER} each)`);
+  }
+  if (byBandwidth > 1) {
+    reasons.push(`${input.monthly_bandwidth_gb} GB egress needs ${byBandwidth}`);
+  }
   return {
     count,
-    rationale: `Sized from max(1, ceil(processes/${PROCESSES_PER_SERVER}), ceil(bandwidth/${BANDWIDTH_PER_SERVER_GB}GB)) → ${count}.`,
+    rationale: `${count} servers: ${reasons.join("; ") || "workload size"}.`,
   };
 }
 
