@@ -33,7 +33,7 @@ import type {
   ServerInstalled,
   ServerUndrained,
 } from "./server-types.ts";
-import type { StoragePolicy, StorageStatus, StorageView } from "./storage-types.ts";
+import type { StoragePolicy, StorageStatus } from "./storage-types.ts";
 import type { Timeline } from "./timeline-types.ts";
 import type { OperationId } from "./operations.ts";
 
