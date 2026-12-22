@@ -11,8 +11,8 @@ import { NO_CARD, PAGES } from "../../content";
     </p>
     <h1 id="dc-title">Custom domain / SSL / CAA</h1>
     <p class="lead">
-      Enter a hostname to see the DNS record Weft expects and the CAA values Let's Encrypt needs. This tool never
-      connects to your host — advice only (decision 0211).
+      Enter a hostname to see the DNS record Weft expects and the CAA values Let's Encrypt needs. It only gives advice,
+      and never connects to your host.
     </p>
   </section>
 
@@ -51,7 +51,7 @@ import { NO_CARD, PAGES } from "../../content";
     </article>
   </section>
 
-  <FinalCta title="Ship on servers you own" note={NO_CARD} />
+  <FinalCta title="Give the domain an app to answer for it" note={NO_CARD} />
 </Base>
 
 <script>
@@ -131,7 +131,10 @@ import { NO_CARD, PAGES } from "../../content";
   }
   .dc-dns :global(dd) {
     font-family: var(--mono);
-    word-break: break-all;
+    overflow-wrap: anywhere;
+  }
+  .dc-dns :global(dd:last-child) {
+    font-family: inherit;
   }
   #dc-caa {
     margin: 8px 0 0;

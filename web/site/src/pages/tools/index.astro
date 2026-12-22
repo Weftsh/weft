@@ -8,9 +8,8 @@ import { NO_CARD, PAGES, TOOLS } from "../../content";
   <section class="wrap page-head" aria-labelledby="tools-title">
     <h1 id="tools-title">Tools</h1>
     <p class="lead">
-      Small, keyless utilities for people and agents. Each tool has a page and a JSON API documented in{" "}
-      <a href="/llms.txt">llms.txt</a>. For curated apps on your servers, see the <a href="/marketplace">Marketplace</a>
-      .
+      Small, keyless utilities for people and agents. Most have a page and a JSON API documented in{" "}
+      <a href="/llms.txt">llms.txt</a>; the rest work in your browser alone.
     </p>
   </section>
 
@@ -23,14 +22,12 @@ import { NO_CARD, PAGES, TOOLS } from "../../content";
           </h2>
           <p>{tool.body}</p>
         </div>
-        <p class="tool-api">
-          <code>{tool.api}</code>
-        </p>
+        <p class="tool-api">{tool.api ? <code>{tool.api}</code> : "In your browser alone"}</p>
       </article>
     ))}
   </section>
 
-  <FinalCta title="Ready to move off Vercel?" note={NO_CARD} />
+  <FinalCta title="Ship on servers you own" note={NO_CARD} />
 </Base>
 
 <style>

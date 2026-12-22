@@ -6,6 +6,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use crate::scan::strip_sql_comments;
+
 /// Where every sealed column is read a page at a time and written again: `SealedValues` on Postgres.
 const RESEALS: &str = "crates/adapters/postgres/src/sealed.rs";
 
@@ -46,10 +48,8 @@ fn unknown(migrations: &str, reseals: &str) -> Vec<String> {
 
 /// The `bytea` columns of the tables no later statement drops, as (table, column).
 fn columns_of_bytes(migrations: &str) -> BTreeSet<(String, String)> {
-    let code: Vec<&str> =
-        migrations.lines().map(|line| line.split("--").next().unwrap_or_default()).collect();
     let mut found: BTreeSet<(String, String)> = BTreeSet::new();
-    for statement in code.join("\n").to_ascii_lowercase().split(';') {
+    for statement in strip_sql_comments(migrations).to_ascii_lowercase().split(';') {
         let words: Vec<&str> = statement
             .split(|c: char| c.is_whitespace() || c == '(' || c == ',' || c == ')')
             .filter(|word| !word.is_empty() && !["if", "not", "exists", "only", "column"].contains(word))
@@ -102,6 +102,8 @@ mod tests {
     fn reads_an_added_column_and_forgets_a_dropped_one() {
         let added = "ALTER TABLE teams ADD COLUMN IF NOT EXISTS sealed_note bytea;";
         assert_eq!(unknown(added, "").len(), 1);
+        let after_a_string = "CREATE TABLE teams (note text DEFAULT '--', sealed_note bytea);";
+        assert_eq!(unknown(after_a_string, "").len(), 1);
         for dropped in ["DROP TABLE IF EXISTS teams;", "ALTER TABLE teams DROP COLUMN IF EXISTS sealed_note;"]
         {
             assert_eq!(unknown(&format!("{added}\n{dropped}"), ""), Vec::<String>::new(), "{dropped}");

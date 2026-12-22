@@ -89,7 +89,7 @@ CMD ["node", "server.js"]
         next_config_snippet: "/** @type {import('next').NextConfig} */\nconst nextConfig = { output: 'standalone' };\nmodule.exports = nextConfig;\n"
             .to_owned(),
         notes: vec![
-            "A Dockerfile in the project root makes this an image app (decision 0077); platform.json, vercel.json and a Procfile win over it.",
+            "A Dockerfile in the project root makes this an image app; platform.json, vercel.json and a Procfile win over it.",
             "Weft sets PORT; the image must listen on it (HOSTNAME=0.0.0.0).",
             "Do not add USER or HEALTHCHECK; Weft ignores both.",
             "Without a Dockerfile, Weft already runs Next.js with next build && next start.",

@@ -20,7 +20,7 @@ export const STARTER_DOCS = {
 
 export const STARTER = {
   eyebrow: "Nx monorepo starter",
-  headline: "Ship a web app, API and worker on Weft from day one.",
+  headline: "Web, API, and worker. Ready to deploy.",
   lead: "An MIT-licensed Nx workspace wired for Weft Deploy: Vite + React UI, a Hono API, and a BullMQ worker, with architecture gates and Marketplace env vars already named.",
   cloneLabel: "Clone on GitHub",
   licenceNote:
@@ -51,7 +51,8 @@ export const STARTER = {
   packagesLead: "Strict module boundaries keep domain rules, config, data and integrations in libraries apps import.",
   packages: ["domain", "config", "db", "billing", "webhooks", "queue", "ui"],
   gatesTitle: "Architecture and quality gates",
-  gatesLead: "The same ergonomics Weft uses: declared boundaries, TypeScript strict, and CI that refuses a red build.",
+  gatesLead:
+    "The same rules Weft holds itself to: declared boundaries, TypeScript strict, and CI that refuses a red build.",
   gates: [
     {
       title: "architecture.json",
@@ -67,10 +68,10 @@ export const STARTER = {
     },
     {
       title: "Weft MCP for agents",
-      body: ".cursor/mcp.json is pre-wired to https://mcp.weft.sh/v1/mcp for AI coding agents.",
+      body: ".cursor/mcp.json points at https://mcp.weft.sh/v1/mcp for AI coding agents.",
     },
   ],
-  deployTitle: "One-click and CLI deploy to Weft",
+  deployTitle: "Deploy all three with the CLI",
   deployLead:
     "weft/projects.json names each app's Dockerfile and marks the worker as worker_only, with Marketplace env vars ready to fill.",
   deploy: [
@@ -95,7 +96,7 @@ export const STARTER = {
   },
   quickTitle: "Quick start",
   quickLead:
-    "Fork the starter on GitHub, so your project deploys your own copy. Then clone it, check architecture, sign in and deploy with the Weft CLI, with your GitHub login in place of YOUR-LOGIN.",
+    "Fork the starter on GitHub, so your project deploys your own copy. Then clone it, check architecture, sign in and make one project per app, with your GitHub login in place of YOUR-LOGIN. Before you deploy the API and the worker, set the variables .env.example names on each, with weft env set.",
   commands: [
     "git clone https://github.com/YOUR-LOGIN/weft-starter",
     "cd weft-starter",
@@ -103,7 +104,12 @@ export const STARTER = {
     "pnpm run arch:check",
     "weft login",
     "weft projects create weft-starter-web --repo YOUR-LOGIN/weft-starter --dockerfile apps/web/Dockerfile",
+    "weft projects create weft-starter-api --repo YOUR-LOGIN/weft-starter --dockerfile apps/api/Dockerfile",
+    "weft projects create weft-starter-worker --repo YOUR-LOGIN/weft-starter --dockerfile apps/worker/Dockerfile",
+    "weft projects update weft-starter-worker --worker-only on",
     "weft deploy weft-starter-web",
+    "weft deploy weft-starter-api",
+    "weft deploy weft-starter-worker",
   ],
   relatedTitle: "Related",
   related: [

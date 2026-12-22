@@ -1,0 +1,252 @@
+---
+import Base from "../../layouts/Base.astro";
+import FinalCta from "../../components/FinalCta.astro";
+import { NO_CARD, PAGES } from "../../content";
+import "../../styles/tools.css";
+import { LOADS, MOST } from "../../tools/paas-bill/calculate";
+import { PRICE_PAGES, READ } from "../../tools/paas-bill/rates";
+import { DO_DROPLET_USD } from "../../tools/vercel-savings/rates";
+
+const SIDES = [
+  ["railway", "Railway"],
+  ["render", "Render"],
+  ["heroku", "Heroku"],
+  ["weft", "Weft"],
+] as const;
+const HOW_BUSY = { quiet: "Hardly", steady: "Steadily", busy: "Very" } as const;
+---
+
+<Base page={PAGES.paasBillCalculator}>
+  <section class="wrap page-head" aria-labelledby="bill-title">
+    <p class="tool-eyebrow">
+      <a href={PAGES.tools.path}>Tools</a> · Cost
+    </p>
+    <h1 id="bill-title">What the same apps cost on your own server</h1>
+    <p class="lead">
+      Railway, Render and Heroku at the prices they publish, beside Weft on a server in your own cloud account. With one
+      or two small apps, one of them costs less. Fill in yours to see whether that turns.
+    </p>
+  </section>
+
+  <section class="wrap tool ph-no-capture" aria-label="Bill calculator" data-paas-bill>
+    <div class="tool-fields bill-fields">
+      <label>
+        <span>Web apps</span>
+        <input id="bill-web" name="web" type="number" min="1" max={MOST.apps} value="4" />
+      </label>
+      <label>
+        <span>Background workers</span>
+        <input id="bill-workers" name="workers" type="number" min="0" max={MOST.apps} value="3" />
+      </label>
+      <label>
+        <span>How busy each is</span>
+        <select id="bill-load" name="load">
+          {Object.entries(HOW_BUSY).map(([load, name]) => (
+            <option value={load} selected={load === "steady"}>
+              {`${name}: ${LOADS[load as keyof typeof LOADS].says}`}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <span>GB sent to visitors a month</span>
+        <input id="bill-traffic" name="traffic" type="number" min="0" max={MOST.trafficGb} value="100" />
+      </label>
+      <label>
+        <span>$ a month for a server of 4 GB and 2 CPUs</span>
+        <input id="bill-server" name="server" type="number" min="0" max={MOST.serverUsd} value={DO_DROPLET_USD} />
+      </label>
+      <div class="bill-checks">
+        <label>
+          <input id="bill-team" name="team" type="checkbox" checked /> More than one person
+        </label>
+        <label>
+          <input id="bill-postgres" name="postgres" type="checkbox" checked /> Postgres
+        </label>
+        <label>
+          <input id="bill-redis" name="redis" type="checkbox" /> Redis
+        </label>
+      </div>
+    </div>
+
+    <div class="bill">
+      <p class="bill-verdict" id="bill-verdict" role="status" aria-live="polite"></p>
+      <table>
+        <caption>Dollars a month, before tax</caption>
+        <thead>
+          <tr>
+            <td></td>
+            {SIDES.map(([, name]) => (
+              <th scope="col">{name}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody id="bill-rows"></tbody>
+      </table>
+      <button type="button" class="button-quiet tool-copy" id="bill-link">
+        Copy a link to this bill
+      </button>
+    </div>
+
+    <div class="tool-parts">
+      <section aria-labelledby="bill-how-title">
+        <h2 id="bill-how-title">What each price is made of</h2>
+        <dl class="tool-rows bill-how">
+          {SIDES.map(([side, name]) => (
+            <>
+              <dt>{name}</dt>
+              <dd class={side === "weft" ? undefined : "tool-stays"}>
+                <p id={`bill-how-${side}`} />
+              </dd>
+            </>
+          ))}
+        </dl>
+        <p class="tool-says">
+          Weft's side is for a server you rent yourself, priced as DigitalOcean's, the one Weft makes. Put in what yours
+          costs. Running Weft yourself is free, and takes its fee off.
+        </p>
+        <p class="tool-says">
+          The prices were read on {READ}, from what each company publishes:{" "}
+          {PRICE_PAGES.map(({ name, href }, i) => (
+            <>
+              {i === 0 ? "" : i === PRICE_PAGES.length - 1 ? " and " : ", "}
+              <a class="link" href={href}>
+                {name}
+              </a>
+            </>
+          ))}
+          . They change, and what an app uses is your own guess, so take this for a sum and not a quote.
+        </p>
+      </section>
+    </div>
+  </section>
+
+  <FinalCta title="Put the next app on a server you already pay for" note={NO_CARD} />
+</Base>
+
+<script>
+  import "../../scripts/paas-bill.ts";
+</script>
+
+<style>
+  .bill-fields {
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  }
+
+  .bill-checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 22px;
+    min-height: 48px;
+    align-items: center;
+  }
+
+  .bill-checks label {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 9px;
+    font-weight: 400;
+    font-size: 16px;
+  }
+
+  .bill-checks input {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--clay-ink);
+  }
+
+  .bill {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 22px;
+  }
+
+  .bill-verdict {
+    max-width: 30em;
+    color: var(--ink);
+    font: 400 clamp(23px, 2.4vw, 30px) / 1.3 var(--serif);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    color: var(--ink);
+    font-size: 17px;
+  }
+
+  caption {
+    padding-bottom: 8px;
+    color: var(--muted);
+    font-size: 14px;
+    text-align: left;
+  }
+
+  /* The rows are made by the page's script. */
+  table :global(th),
+  table :global(td) {
+    padding: 12px 0 12px 16px;
+    border-top: 1px solid var(--rule);
+    font-weight: 400;
+    text-align: right;
+    vertical-align: baseline;
+  }
+
+  thead :global(th) {
+    width: 17%;
+    border-top: 0;
+    font: 400 20px/1.2 var(--serif);
+  }
+
+  thead td {
+    border-top: 0;
+  }
+
+  table :global(th[scope="row"]) {
+    padding-left: 0;
+    color: var(--ink-soft);
+    text-align: left;
+  }
+
+  table :global(tr > :last-child) {
+    padding-right: 14px;
+    border-right: 2px solid var(--clay);
+  }
+
+  table :global(.bill-total th),
+  table :global(.bill-total td) {
+    border-top-color: var(--ink);
+    color: var(--ink);
+    font: 400 22px/1.3 var(--serif);
+  }
+
+  .bill-how {
+    margin-top: 0;
+  }
+
+  @media (max-width: 620px) {
+    table {
+      font-size: 13.5px;
+    }
+
+    table :global(th),
+    table :global(td) {
+      padding-left: 6px;
+    }
+
+    thead :global(th) {
+      font-size: 15px;
+    }
+
+    table :global(tr > :last-child) {
+      padding-right: 7px;
+    }
+
+    table :global(.bill-total th),
+    table :global(.bill-total td) {
+      font-size: 15px;
+    }
+  }
+</style>

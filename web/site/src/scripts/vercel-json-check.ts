@@ -137,7 +137,7 @@ async function check(el: HTMLElement): Promise<void> {
       return;
     }
     render(el, payload as CheckAnswer);
-    status.textContent = "Updated from POST /api/tools/vercel-json-check";
+    status.textContent = "Updated.";
   } catch (error) {
     status.dataset.tone = "error";
     status.textContent = error instanceof Error ? error.message : "Could not reach the API.";
