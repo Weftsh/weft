@@ -35,6 +35,7 @@ impl<S: Stores> AppState<S> {
             sealer: &*self.sealer,
             ids: &*self.ids,
             clock: &*self.clock,
+            published: self.names_published.load(std::sync::atomic::Ordering::Relaxed),
         }
     }
 }
@@ -59,15 +60,18 @@ async fn choose_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Resul
     done
 }
 
-/// The other half, for the teams whose address is in `cloud`: the provider brought to each record, and why it could not
-/// be. One team after another: each holds a connection to the database for its edge lock until the provider answers, and
-/// the pool has ten for everything.
-async fn bring_every_team_in<S: Stores>(state: &AppState<S>, cloud: CloudKind) -> Vec<(TeamId, String)> {
+/// The other half, for the teams whose address is in `cloud`: the provider brought to each record, what that wrote in the
+/// team's activity log, or why it could not be. One team after another: each holds a connection to the database for its
+/// edge lock until the provider answers, and the pool has ten for everything.
+async fn bring_every_team_in<S: Stores>(
+    state: &AppState<S>,
+    cloud: CloudKind,
+) -> Vec<(TeamId, Result<Vec<Activity>, String>)> {
     let edges = match state.servers.edges().await {
         Ok(edges) => edges,
-        Err(error) => return vec![(TeamId::first(), error.to_string())],
+        Err(error) => return vec![(TeamId::first(), Err(error.to_string()))],
     };
-    let mut failed = Vec::new();
+    let mut done = Vec::new();
     for edge in edges.into_iter().filter(|edge| edge.cloud == cloud) {
         let brought = match state.provider(cloud) {
             Some(provider) => {
@@ -75,11 +79,9 @@ async fn bring_every_team_in<S: Stores>(state: &AppState<S>, cloud: CloudKind) -
             }
             None => Err(format!("this control plane reaches no {} account", cloud.as_str())),
         };
-        if let Err(why) = brought {
-            failed.push((edge.team, why));
-        }
+        done.push((edge.team, brought.map(|told| told.into_iter().collect())));
     }
-    failed
+    done
 }
 
 /// One look at every team's edge, both halves of it and one cloud after another, for whoever takes the loop's turn
@@ -87,7 +89,7 @@ async fn bring_every_team_in<S: Stores>(state: &AppState<S>, cloud: CloudKind) -
 pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<Vec<Activity>, String>)> {
     let mut done = choose_every_team(state).await;
     for cloud in CloudKind::ALL {
-        done.extend(bring_every_team_in(state, cloud).await.into_iter().map(|(team, why)| (team, Err(why))));
+        done.extend(bring_every_team_in(state, cloud).await);
     }
     done
 }
@@ -106,27 +108,29 @@ pub(crate) async fn run_every<S: Stores>(pause: Duration, state: AppState<S>) {
     tokio::join!(choose(&state, pause, &chosen), first, second, third);
 }
 
+fn say(looked: Vec<(TeamId, Result<Vec<Activity>, String>)>) {
+    for (team, outcome) in looked {
+        match outcome {
+            Ok(told) => {
+                for entry in told {
+                    eprintln!("edge: {team}: {}: {}", entry.what, entry.why);
+                }
+            }
+            Err(error) => eprintln!("edge: {team}: {error}"),
+        }
+    }
+}
+
 async fn choose<S: Stores>(state: &AppState<S>, pause: Duration, chosen: &watch::Sender<()>) {
     loop {
         tokio::time::sleep(pause).await;
-        for (team, outcome) in choose_every_team(state).await {
-            match outcome {
-                Ok(told) => {
-                    for entry in told {
-                        eprintln!("edge: {team}: {}: {}", entry.what, entry.why);
-                    }
-                }
-                Err(error) => eprintln!("edge: {team}: {error}"),
-            }
-        }
+        say(choose_every_team(state).await);
         chosen.send_replace(());
     }
 }
 
 async fn bring<S: Stores>(state: &AppState<S>, cloud: CloudKind, mut chosen: watch::Receiver<()>) {
     while chosen.changed().await.is_ok() {
-        for (team, error) in bring_every_team_in(state, cloud).await {
-            eprintln!("edge: {team}: {error}");
-        }
+        say(bring_every_team_in(state, cloud).await);
     }
 }

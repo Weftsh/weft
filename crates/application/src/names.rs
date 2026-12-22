@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use core::net::IpAddr;
 
 use weft_domain::{
-    Connection, EnvTarget, MoveId, MovePhase, OurDomains, Placement, ProjectId, ServerId, ServerRecord,
-    Spread, SpreadPhase, Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, failover, spreads,
-    wanted_zone, zone_changes,
+    Connection, EdgeRecord, EnvTarget, MoveId, MovePhase, OurDomains, Placement, ProjectId, ServerId,
+    ServerRecord, Spread, SpreadPhase, Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, failover,
+    spreads, wanted_zone, zone_changes,
 };
 use weft_ports::{
     AbuseStore, AbuseStoreError, ChallengeStore, DeploymentStore, DeploymentStoreError, Dns, DnsError,
@@ -64,6 +64,15 @@ pub struct Pass {
     pub calls: u32,
 }
 
+/// The moves, the leaving spreads and the edges at whose address no name belongs, whose names no pass has yet recorded
+/// as pointing where they should.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Unrecorded {
+    switched: Vec<MoveId>,
+    leaving: Vec<(ProjectId, ServerId)>,
+    edges: Vec<EdgeRecord>,
+}
+
 #[derive(Debug)]
 pub struct Names<'a, P, D, S, N, A> {
     pub projects: &'a P,
@@ -99,14 +108,17 @@ where
     /// holds, which no pass will move, so it holds back no move's end.
     ///
     /// It records the same for each spread that was leaving before it read where apps run (decision 0178): its
-    /// server is out of the names from `now`, and the spread may go once a leaving window has run from then.
+    /// server is out of the names from `now`, and the spread may go once a leaving window has run from then. And for each
+    /// edge at whose address no name belonged before that, as it was turned off or held by no server, and which has not
+    /// changed since: the address is given back, and the last server that carried it destroyed, only once no name leads
+    /// there.
     ///
     /// The values of DNS-01 challenges go first, since a router waits on them: what is published is read, then
     /// what servers keep, and each value brought in or taken out on its own (`crate::challenges`).
     pub async fn reconcile(&self, now: Timestamp) -> Result<Pass, NamesError> {
         let published = self.dns.listed().await?;
         let challenges = publish_challenges(self.dns, self.servers, published.challenges, now).await?;
-        let (switched, leaving) = self.to_record().await?;
+        let unrecorded = self.to_record().await?;
         let wanted = self.wanted(now).await?;
         let mut pass = Pass { challenges, calls: published.calls, ..Pass::default() };
         let changes = zone_changes(&published.names, &wanted, self.domains);
@@ -120,11 +132,14 @@ where
                 Err(down @ (DnsError::Unavailable(_) | DnsError::Limited { .. })) => return Err(down.into()),
             }
         }
-        for id in &switched {
+        for id in &unrecorded.switched {
             self.servers.names_moved(id, now).await?;
         }
-        for (project, server) in &leaving {
+        for (project, server) in &unrecorded.leaving {
             self.servers.names_left(project, server, now).await?;
+        }
+        for edge in &unrecorded.edges {
+            self.servers.edge_names_left(edge, now).await?;
         }
         pass.wanted = wanted;
         Ok(pass)
@@ -136,15 +151,12 @@ where
     /// allows. What someone else changed at the provider is not seen here: that is for the pass every so often.
     pub async fn settled(&self, last: &Pass, now: Timestamp) -> Result<bool, NamesError> {
         let kept = kept_challenges(self.servers, now).await?;
-        let (switched, leaving) = self.to_record().await?;
-        Ok(switched.is_empty()
-            && leaving.is_empty()
+        Ok(self.to_record().await? == Unrecorded::default()
             && kept == last.challenges.published
             && self.wanted(now).await? == last.wanted)
     }
 
-    /// The moves and the leaving spreads whose names have not been recorded as pointing where they should.
-    async fn to_record(&self) -> Result<(Vec<MoveId>, Vec<(ProjectId, ServerId)>), NamesError> {
+    async fn to_record(&self) -> Result<Unrecorded, NamesError> {
         let switched: Vec<MoveId> = self
             .servers
             .moving()
@@ -161,7 +173,9 @@ where
             .filter(|s| s.phase == SpreadPhase::Leaving && s.left_at.is_none())
             .map(|s| (s.project, s.server))
             .collect();
-        Ok((switched, leaving))
+        let edges = self.servers.edges().await?.into_iter();
+        let edges = edges.filter(|edge| !edge.has_names() && edge.names_left.is_none()).collect();
+        Ok(Unrecorded { switched, leaving, edges })
     }
 
     /// The zone as it should be: every project's names on our domains (production while something is live,
@@ -186,7 +200,7 @@ where
         let mut edges: BTreeMap<TeamId, IpAddr> = BTreeMap::new();
         for team in projects.iter().map(|p| &p.team).collect::<BTreeSet<_>>() {
             servers.insert(team.clone(), self.servers.list(team).await?);
-            if let Some(edge) = self.servers.edge(team).await?.filter(|e| e.on() && e.holder.is_some()) {
+            if let Some(edge) = self.servers.edge(team).await?.filter(EdgeRecord::has_names) {
                 edges.insert(team.clone(), edge.address);
             }
         }

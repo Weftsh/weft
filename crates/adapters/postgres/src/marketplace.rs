@@ -11,11 +11,17 @@ use weft_domain::{BackupId, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWo
 use weft_ports::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
 
 use crate::marketplace_links::{held, links_of, read_link};
-use crate::{PgStores, corrupt};
+use crate::{PgStores, corrupt, readable};
 
-/// Reads each field of a row's struct from the column of its name.
+/// Reads each field of a row's struct from the column of its name; the row names itself by its `id`.
 macro_rules! from_row {
     ($row:ident: $($column:ident),+ $(,)?) => {
+        impl crate::rows::Named for $row {
+            fn name(&self) -> String {
+                self.id.clone()
+            }
+        }
+
         impl<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> for $row {
             fn from_row(row: &'r sqlx::postgres::PgRow) -> Result<Self, sqlx::Error> {
                 Ok(Self { $($column: sqlx::Row::try_get(row, stringify!($column))?),+ })
@@ -204,15 +210,16 @@ impl MarketplaceStore for PgStores {
         .await
         .map_err(unavailable)?;
         let mut by_service: BTreeMap<String, BTreeSet<MarketplaceLink>> = BTreeMap::new();
-        for (service, project, target) in links {
-            by_service.entry(service).or_default().insert(read_link(&project, &target)?);
+        let links = readable(links, |(service, project, target)| {
+            read_link(&project, &target).map(|link| (service, link))
+        });
+        for (service, link) in links {
+            by_service.entry(service).or_default().insert(link);
         }
-        rows.into_iter()
-            .map(|row| {
-                let links = by_service.remove(&row.id).unwrap_or_default();
-                read_service(row, links)
-            })
-            .collect()
+        Ok(readable(rows, |row| {
+            let links = by_service.remove(&row.id).unwrap_or_default();
+            read_service(row, links)
+        }))
     }
 
     async fn find(

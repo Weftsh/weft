@@ -56,6 +56,14 @@ export function connected(cloud: Cloud): string {
   return `Connected ${cloud.provider} in ${cloud.region}: Weft may run ${upTo(cloud, " there")}. Make one with its Make a server button, or with \`weft servers create ${cloud.provider}\`.`;
 }
 
+/**
+ * Whether a refusal to connect may be taken on, as `weft clouds connect --leave-servers` does: a conflict over the
+ * servers the token does not see. The other conflict, a limit below the servers `held` there, stays refused.
+ */
+export function mayLeaveServers(code: string, maxServers: string, held: Cloud | undefined): boolean {
+  return code === "conflict" && Number(maxServers) >= (held?.servers.length ?? 0);
+}
+
 export function limited(cloud: Cloud): string {
   return `${cloud.provider} may now run ${upTo(cloud, "")}.`;
 }

@@ -11,7 +11,9 @@ use weft_application::{
 };
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
-use weft_ports::{BackgroundJobError, JobQueueError, ProviderError, RemoteError};
+use weft_ports::{
+    BackgroundJobError, BypassStoreError, JobQueueError, ProviderError, RemoteError, ShareLinkStoreError,
+};
 
 #[derive(Debug)]
 pub(crate) struct Failure(ApiError);
@@ -118,6 +120,7 @@ impl From<CloudError> for Failure {
             | CloudError::NoSuchServer(_)
             | CloudError::Provider(ProviderError::NotFound(_)) => ErrorCode::NotFound,
             CloudError::AtLimit { .. }
+            | CloudError::AnotherAccount { .. }
             | CloudError::BelowServers { .. }
             | CloudError::HasServers(_)
             | CloudError::InEdge { .. }
@@ -170,6 +173,7 @@ impl From<ProjectError> for Failure {
             | ProjectError::InvalidRoot(_)
             | ProjectError::InvalidBranch(_)
             | ProjectError::InvalidGrantee(_)
+            | ProjectError::TooManyGrantees
             | ProjectError::InvalidFreeze(_)
             | ProjectError::InvalidBuild(_)
             | ProjectError::InvalidRange(_)
@@ -287,7 +291,18 @@ impl From<BypassError> for Failure {
     fn from(error: BypassError) -> Self {
         let code = match &error {
             BypassError::UnknownScope(_) => ErrorCode::InvalidInput,
-            BypassError::Store(_) => ErrorCode::Unavailable,
+            BypassError::Store(BypassStoreError::Full(_)) => ErrorCode::Conflict,
+            BypassError::Store(BypassStoreError::Unavailable(_)) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+impl From<ShareLinkStoreError> for Failure {
+    fn from(error: ShareLinkStoreError) -> Self {
+        let code = match &error {
+            ShareLinkStoreError::Full(_) => ErrorCode::Conflict,
+            ShareLinkStoreError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
     }

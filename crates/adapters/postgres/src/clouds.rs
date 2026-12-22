@@ -6,7 +6,7 @@ use weft_domain::{
 };
 use weft_ports::{CloudStore, CloudStoreError, LimitSet};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 fn unavailable(error: impl std::fmt::Display) -> CloudStoreError {
     CloudStoreError::Unavailable(error.to_string())
@@ -118,36 +118,35 @@ impl CloudStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter()
-            .map(
-                |(
-                    owner,
-                    provider,
+        Ok(readable(
+            rows,
+            |(
+                owner,
+                provider,
+                region,
+                max_servers,
+                sealed_token,
+                created_at,
+                scaling,
+                cents,
+                currency,
+                size,
+            )| {
+                Ok::<_, CloudStoreError>(CloudAccount {
+                    team: team(&owner, "team_cloud_accounts")?,
+                    kind: kind(&provider, "team_cloud_accounts")?,
                     region,
-                    max_servers,
+                    max_servers: u32::try_from(max_servers).unwrap_or(0),
+                    scaling: ScalingMode::parse(&scaling).ok_or_else(|| {
+                        unavailable(corrupt("team_cloud_accounts", format!("scaling {scaling}")))
+                    })?,
                     sealed_token,
-                    created_at,
-                    scaling,
-                    cents,
-                    currency,
+                    created_at: timestamp(created_at),
+                    price: price(cents, currency),
                     size,
-                )| {
-                    Ok(CloudAccount {
-                        team: team(&owner, "team_cloud_accounts")?,
-                        kind: kind(&provider, "team_cloud_accounts")?,
-                        region,
-                        max_servers: u32::try_from(max_servers).unwrap_or(0),
-                        scaling: ScalingMode::parse(&scaling).ok_or_else(|| {
-                            unavailable(corrupt("team_cloud_accounts", format!("scaling {scaling}")))
-                        })?,
-                        sealed_token,
-                        created_at: timestamp(created_at),
-                        price: price(cents, currency),
-                        size,
-                    })
-                },
-            )
-            .collect()
+                })
+            },
+        ))
     }
 
     async fn teams(&self) -> Result<Vec<TeamId>, CloudStoreError> {
@@ -156,7 +155,7 @@ impl CloudStore for PgStores {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.into_iter().map(|(owner,)| team(&owner, "team_cloud_accounts")).collect()
+        Ok(readable(rows, |(owner,)| team(&owner, "team_cloud_accounts")))
     }
 
     async fn disconnect(&self, team_id: &TeamId, kind: CloudKind) -> Result<bool, CloudStoreError> {
@@ -309,18 +308,16 @@ impl CloudStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter()
-            .map(|(id, owner, provider, machine, region, created_at)| {
-                Ok(CloudServer {
-                    id: ServerId::parse(&id).map_err(|e| unavailable(corrupt("cloud_servers", &e)))?,
-                    team: team(&owner, "cloud_servers")?,
-                    kind: kind(&provider, "cloud_servers")?,
-                    machine: machine_id(&machine)?,
-                    region,
-                    created_at: timestamp(created_at),
-                })
+        Ok(readable(rows, |(id, owner, provider, machine, region, created_at)| {
+            Ok::<_, CloudStoreError>(CloudServer {
+                id: ServerId::parse(&id).map_err(|e| unavailable(corrupt("cloud_servers", &e)))?,
+                team: team(&owner, "cloud_servers")?,
+                kind: kind(&provider, "cloud_servers")?,
+                machine: machine_id(&machine)?,
+                region,
+                created_at: timestamp(created_at),
             })
-            .collect()
+        }))
     }
 
     async fn forget(&self, team_id: &TeamId, server: &ServerId) -> Result<bool, CloudStoreError> {

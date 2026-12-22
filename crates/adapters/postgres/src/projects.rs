@@ -2,12 +2,13 @@ use sqlx::Row as _;
 use sqlx::postgres::PgRow;
 use weft_domain::FirewallChange;
 use weft_domain::{
-    AccessPolicy, FreezeAfter, FreezePolicy, Grantee, Project, ProjectBuild, ProjectId, ProjectSlug, RepoRef,
+    AccessPolicy, FreezeAfter, FreezePolicy, Project, ProjectBuild, ProjectId, ProjectSlug, RepoRef,
     RootDirectory, TeamId,
 };
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
 
-use crate::{PgStores, corrupt, is_unique_violation, millis, timestamp};
+use crate::projects_fields::{access, build, root};
+use crate::{PgStores, corrupt, is_unique_violation, millis, readable, timestamp};
 
 /// The columns a project is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
@@ -20,20 +21,9 @@ macro_rules! columns {
     };
 }
 
-/// A policy as kept: who it lets in, as people name them, space-separated; `None` for the default.
-fn access(grantees: Option<&str>, protect_production: bool, private: bool) -> Result<AccessPolicy, String> {
-    let Some(grantees) = grantees else {
-        return Ok(AccessPolicy { protect_production, private, ..AccessPolicy::default() });
-    };
-    let grantees: Vec<Grantee> = grantees
-        .split_whitespace()
-        .map(Grantee::parse)
-        .collect::<Result<_, _>>()
-        .map_err(|e| e.to_string())?;
-    Ok(AccessPolicy { private, ..AccessPolicy::from_grantees(&grantees, protect_production) })
-}
-
-/// A project from its row, read by column name: there are more columns than sqlx reads into a tuple.
+/// A project from its row, read by column name: there are more columns than sqlx reads into a tuple. What of it this
+/// release cannot read is read closed (`projects_fields`): the project is there to see, set right and delete, and
+/// nothing of it is served, let in or built that should not be. Only a row whose names do not read is no project.
 fn project(row: &PgRow) -> Result<Project, ProjectStoreError> {
     let bad = |e: &dyn std::fmt::Display| ProjectStoreError::Unavailable(corrupt("projects", e));
     let text = |column: &str| row.try_get::<String, _>(column).map_err(|e| bad(&e));
@@ -41,27 +31,24 @@ fn project(row: &PgRow) -> Result<Project, ProjectStoreError> {
     let flag = |column: &str| row.try_get::<bool, _>(column).map_err(|e| bad(&e));
     let number = |column: &str| row.try_get::<Option<i32>, _>(column).map_err(|e| bad(&e));
     let after = |column: &str| -> Result<FreezeAfter, ProjectStoreError> {
-        let minutes = number(column)?.map(u32::try_from).transpose().map_err(|e| bad(&e))?;
-        Ok(FreezeAfter::from_stored(minutes))
+        Ok(FreezeAfter::from_stored(number(column)?.and_then(|minutes| u32::try_from(minutes).ok())))
     };
-    let access = access(maybe("access_grantees")?.as_deref(), flag("protect_production")?, flag("private")?);
-    let firewall = crate::firewall::read(
-        &text("firewall_rules")?,
-        number("rate_limit_requests")?,
-        number("rate_limit_seconds")?,
-    );
     Ok(Project {
         id: ProjectId::parse(&text("id")?).map_err(|e| bad(&e))?,
         team: TeamId::parse(&text("team")?).map_err(|e| bad(&e))?,
         name: ProjectSlug::parse(&text("name")?).map_err(|e| bad(&e))?,
         repo: RepoRef::parse(&text("repo")?).map_err(|e| bad(&e))?,
-        root: RootDirectory::parse(&maybe("root_directory")?.unwrap_or_default()).map_err(|e| bad(&e))?,
-        access: access.map_err(|e| bad(&e))?,
+        root: root(maybe("root_directory")?.as_deref()),
+        access: access(maybe("access_grantees")?.as_deref(), flag("protect_production")?, flag("private")?),
         freeze: FreezePolicy {
             previews: after("freeze_previews_minutes")?,
             production: after("freeze_production_minutes")?,
         },
-        firewall: firewall.map_err(|e| bad(&e))?,
+        firewall: crate::firewall::read(
+            &text("firewall_rules")?,
+            number("rate_limit_requests")?,
+            number("rate_limit_seconds")?,
+        ),
         production_branch: text("production_branch")?,
         branch_previews_enabled: flag("branch_previews_enabled")?,
         auto_deploy: flag("auto_deploy")?,
@@ -69,18 +56,11 @@ fn project(row: &PgRow) -> Result<Project, ProjectStoreError> {
         uptime_alerts_enabled: flag("uptime_alerts_enabled")?,
         uptime_recovery_alerts: flag("uptime_recovery_alerts")?,
         downtime_alert_delay_seconds: number("downtime_alert_delay_seconds")?
-            .map(u32::try_from)
-            .transpose()
-            .map_err(|e| bad(&e))?,
+            .and_then(|seconds| u32::try_from(seconds).ok()),
         pause_alerts_during_deploy: row
             .try_get::<Option<bool>, _>("pause_alerts_during_deploy")
             .map_err(|e| bad(&e))?,
-        build: maybe("build_settings")?
-            .as_deref()
-            .map(serde_json::from_str)
-            .transpose()
-            .map_err(|e| bad(&e))?
-            .unwrap_or_default(),
+        build: build(maybe("build_settings")?.as_deref()),
         imported_from: maybe("imported_from")?,
         created_at: timestamp(row.try_get::<i64, _>("created_at").map_err(|e| bad(&e))?),
     })
@@ -176,7 +156,7 @@ impl ProjectStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.iter().map(project).collect()
+        Ok(readable(&rows, project))
     }
 
     async fn all(&self) -> Result<Vec<Project>, ProjectStoreError> {
@@ -184,7 +164,7 @@ impl ProjectStore for PgStores {
             .fetch_all(&self.pool)
             .await
             .map_err(unavailable)?;
-        rows.iter().map(project).collect()
+        Ok(readable(&rows, project))
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<Project>, ProjectStoreError> {
@@ -194,7 +174,7 @@ impl ProjectStore for PgStores {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.iter().map(project).collect()
+        Ok(readable(&rows, project))
     }
 
     async fn set_root(

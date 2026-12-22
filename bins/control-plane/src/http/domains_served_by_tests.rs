@@ -131,11 +131,13 @@ async fn a_server_that_only_passes_the_domain_on_as_the_edge_says_nothing_of_its
         cloud: CloudKind::Hetzner,
         address_id: "1".to_owned(),
         address: "203.0.113.9".parse().unwrap(),
+        region: None,
         holder: Some(server("srv_1")),
         standby: None,
         revision: 1,
         since: plane.state.clock.now(),
         ending: None,
+        names_left: None,
     };
     plane.state.servers.start_edge(&edge).await.unwrap();
     plane.refused("srv_1", "refused at the edge").await;

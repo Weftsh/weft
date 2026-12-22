@@ -1,0 +1,22 @@
+id: unlisted-taken-for-none
+language: Rust
+severity: error
+message: What a runtime could not list is taken here for nothing running
+note: |
+  `Runtime::processes`, and an engine's own `list`, fail when they cannot tell: a server short of memory for a moment, a
+  runtime service starting again. Everything may still be running. Read as an empty list, it had every app on the
+  server taken out of service, stopped and started again at once. Say what happens then: leave the turn alone
+  (`Apps::listed`), refuse, or ask again.
+files:
+  - bins/agent/src/**/*.rs
+  - crates/adapters/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  any:
+    - pattern: $RUNTIME.processes().unwrap_or_default()
+    - pattern: $RUNTIME.processes().unwrap_or($$$)
+    - pattern: $RUNTIME.processes().unwrap_or_else($$$)
+    - pattern: $RUNTIME.list().unwrap_or_default()
+    - pattern: $RUNTIME.list().unwrap_or($$$)
+    - pattern: $RUNTIME.list().unwrap_or_else($$$)

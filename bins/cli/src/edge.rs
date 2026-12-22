@@ -1,7 +1,7 @@
 //! `weft edge` (decision 0086): one permanent address for every app of the team in a connected cloud account,
 //! starting with one online production server and adding automatic failover standby once a second joins.
 
-use weft_contracts::{ApiError, EdgeShown, EdgeView, EnableEdge};
+use weft_contracts::{ApiError, DomainView, EdgeShown, EdgeView, EnableEdge};
 use weft_domain::Timestamp;
 
 use crate::Done;
@@ -42,13 +42,15 @@ pub(crate) fn text(done: &EdgeDone) -> String {
             view.address
         ),
         EdgeDone::Off(view) | EdgeDone::Shown(EdgeShown { edge: Some(view) }) if view.ending.is_some() => {
-            format!(
+            let off = format!(
                 "Edge mode is off: every app answers at its own server's address again, and {} is given back to {} \
-                 at {}, once resolvers have let it go.",
+                 {}.",
                 view.address,
                 view.cloud,
                 when(view.given_back_at)
-            )
+            );
+            let left = view.repoint.iter().map(|domain| repointed(view, domain));
+            std::iter::once(off).chain(left).collect::<Vec<_>>().join("\n")
         }
         EdgeDone::Off(view) | EdgeDone::Shown(EdgeShown { edge: Some(view) }) => {
             format!("Every app answers at {} ({}), {}.", view.address, view.cloud, held(view))
@@ -83,7 +85,26 @@ fn held(view: &EdgeView) -> String {
 }
 
 fn when(at: Option<u64>) -> String {
-    at.map_or_else(|| "once a pass looks".to_owned(), |at| Timestamp::from_millis(at).iso8601())
+    at.map_or_else(
+        || "two minutes after the last of Weft's names has left it".to_owned(),
+        |at| format!("at {}, once resolvers have let it go", Timestamp::from_millis(at).iso8601()),
+    )
+}
+
+/// The record a person makes in place of the one they may have pointed at the address.
+fn repointed(view: &EdgeView, domain: &DomainView) -> String {
+    let (name, address) = (&domain.domain, &view.address);
+    let to = match domain.records.as_slice() {
+        [] => "at the server its production runs on, whose agent has not said its address yet".to_owned(),
+        records => {
+            let values: Vec<&str> = records.iter().map(|record| record.value.as_str()).collect();
+            format!("at {}", values.join(" and "))
+        }
+    };
+    format!(
+        "{name}: {} gives {address} to another customer then, so if that is its A record, point it {to}",
+        view.cloud
+    )
 }
 
 #[cfg(test)]
@@ -99,6 +120,7 @@ mod tests {
             since: 0,
             ending,
             given_back_at: ending.map(|at| at + 120_000),
+            repoint: Vec::new(),
         }
     }
 
@@ -134,5 +156,39 @@ mod tests {
         assert!(off.contains("95.217.0.50 is given back to hetzner at 1970-01-01T00:02:00.000Z"), "{off}");
         let shown = EdgeDone::Shown(EdgeShown { edge: Some(view(Some("srv_1"), None, Some(0))) });
         assert_eq!(text(&shown), off);
+        let waits = EdgeView { given_back_at: None, ..view(Some("srv_1"), None, Some(0)) };
+        let waits = text(&EdgeDone::Off(waits));
+        assert!(waits.ends_with("two minutes after the last of Weft's names has left it."), "{waits}");
+    }
+
+    #[test]
+    fn says_each_custom_domain_that_may_still_point_at_the_address_that_goes_to_another_customer() {
+        let domain = |domain: &str, value: Option<&str>| DomainView {
+            domain: domain.into(),
+            url: format!("https://{domain}"),
+            records: value
+                .map(|value| weft_contracts::DomainRecord {
+                    kind: "A".into(),
+                    name: "@".into(),
+                    zone: domain.into(),
+                    value: value.into(),
+                })
+                .into_iter()
+                .collect(),
+            status: None,
+            status_detail: None,
+        };
+        let repoint = vec![domain("shop.example", Some("203.0.113.1")), domain("new.example", None)];
+        let off = text(&EdgeDone::Off(EdgeView { repoint, ..view(Some("srv_1"), None, Some(0)) }));
+        let lines: Vec<&str> = off.lines().skip(1).collect();
+        assert_eq!(
+            lines,
+            [
+                "shop.example: hetzner gives 95.217.0.50 to another customer then, so if that is its A record, point \
+                 it at 203.0.113.1",
+                "new.example: hetzner gives 95.217.0.50 to another customer then, so if that is its A record, point \
+                 it at the server its production runs on, whose agent has not said its address yet",
+            ]
+        );
     }
 }

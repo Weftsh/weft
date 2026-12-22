@@ -28,4 +28,13 @@ const ALLOWED: &[(&str, u32, &str)] = &[
     ("2606:4700::", 32, "Cloudflare's own, which it publishes (decision 0102)"),
     ("2a01:4f8::", 64, "the made-up servers of older tests, in a network Hetzner gives nobody"),
     ("2a01:4f9::", 64, "the same"),
+    // What `weft_domain::is_public` is tested at (decision 0111): blocks no server of anyone's is in, and the address
+    // just past one of them. An address of 6to4's block carries an IPv4 one, so those that may be named are said whole.
+    ("2001::", 23, "kept by IANA for protocols, Teredo's among them"),
+    ("2001:200::1", 128, "the first address past those"),
+    ("2002::", 128, "6to4's block, by its name"),
+    ("2002:101:101::1", 128, "6to4, carrying 1.1.1.1"),
+    ("2002:a00:5::1", 128, "6to4, carrying a private address"),
+    ("2002:7f00:1::", 128, "6to4, carrying a machine's own"),
+    ("2620:4f:8000::", 48, "kept by IANA for AS112"),
 ];

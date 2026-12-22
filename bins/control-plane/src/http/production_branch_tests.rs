@@ -124,3 +124,18 @@ async fn routes_the_production_branchs_preview_name_where_production_runs() {
     assert_eq!(hosts("srv_1").await, ["shop-1757ems0.weft.test", "main--shop-1757ems0.preview.test"]);
     assert_eq!(hosts("srv_2").await, ["feature-login--shop-1757ems0.preview.test"]);
 }
+
+/// A space left beside a slash would be trimmed as the directory is read back, and make another of it, or none.
+#[tokio::test]
+async fn refuses_a_root_directory_that_would_not_read_back_and_keeps_one_with_spaces_and_a_slash_after_it() {
+    let app = app();
+    for root in [".. /", "../", " .. /", "web/.. /"] {
+        let shop = json!({"name": "shop", "repo": "acme/shop", "root_directory": root});
+        let (status, refused) = authed(&app, Method::POST, "/v1/projects", Some(shop)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{root:?}: {refused}");
+        assert!(refused["message"].as_str().is_some_and(|why| why.contains("root")), "{refused}");
+    }
+    let shop = json!({"name": "shop", "repo": "acme/shop", "root_directory": " apps/web / "});
+    let (status, created) = authed(&app, Method::POST, "/v1/projects", Some(shop)).await;
+    assert_eq!((status, &created["root_directory"]), (StatusCode::CREATED, &json!("apps/web")), "{created}");
+}

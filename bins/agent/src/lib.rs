@@ -284,11 +284,6 @@ impl Agent {
     /// restarted) all the same, as the router keeps serving it.
     fn sync(&self) -> Result<(), ApiError> {
         let fetched = self.refresh_routes(false);
-        // What a crashed app said goes before it is started again, which begins its output afresh. Only then: whatever
-        // else the table asks for starts at once, however slow the control plane is to take lines.
-        if fetched.is_ok() && self.apps.last_words_wait() {
-            self.ship_logs();
-        }
         for problem in self.apps.keep_routed(fetched.is_ok()) {
             eprintln!("{problem}");
         }

@@ -85,9 +85,11 @@ impl Apps {
 
     /// Adds what each running process used since it was last read to its app's minute `current`.
     fn read_usage(&self, ledger: &mut Ledger, current: u64) {
+        // Not told what runs, it counts nothing now: what was used meanwhile is counted once it is.
+        let Some(listed) = self.listed() else { return };
         let mut cpu = BTreeMap::new();
         let mut used: BTreeMap<String, (u64, u64)> = BTreeMap::new();
-        for (id, status) in self.runtime.processes() {
+        for (id, status) in listed {
             let (ProcessStatus::Running, Some(app)) = (status, app_of(&id)) else { continue };
             let Some(usage) = self.runtime.usage(&id) else { continue };
             // A process seen for the first time is counted from now on; one whose time went back was started

@@ -3,6 +3,7 @@
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_ports::{Allowance, DnsListing, StoredChallenge};
 
+use super::edge::edge_on;
 use super::*;
 
 /// A provider that removes names and takes no new ones, as one whose calls run out on the way through a long pass.

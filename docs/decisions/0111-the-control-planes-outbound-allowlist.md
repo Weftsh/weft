@@ -42,3 +42,22 @@ Built. The vendor clients' tests fail without `max_redirects(0)`, and the SSH ad
 the control plane logs every host its settings make it reach, `host:port` and what for, with no URL's user or password
 (`bins/control-plane/src/egress.rs`), and which of the addresses teams name it reaches at private addresses too;
 `docs/self-hosting.md` sets the same out as a table for an operator's firewall.
+
+## Changed 21 December 2026: what counts as public
+
+`weft_domain::is_public` was a list of `if`s that knew only some of the ranges kept for something else, and not the
+forms in which an IPv6 address carries an IPv4 one.
+
+- **It is a table now** (`crates/domain/src/address.rs`), of IANA's special-purpose registries for IPv4 and IPv6, and
+  an address that carries an IPv4 one is judged by that one too. A property test tries every range's ends and every
+  way to carry a private address.
+- **A crate that opens a connection says who names the host.** `cargo xtask check` (`xtask/src/security/outbound.rs`)
+  holds a list of every adapter with a client of its own: one whose host comes from a customer must judge each address
+  as it resolves and connect to the one it judged, and an adapter that is on no list fails until it is put on one. That
+  it has a client is read from its Cargo.toml (ureq, hyper-util, russh, lettre, instant-acme, sqlx, tokio's `net`), and
+  a socket opened with tokio or the standard library alone from its code.
+- **What was saved is still read.** The table narrows what is taken from now on, so a webhook's URL is read back by its
+  form alone (`WebhookUrl::saved`): one at an address now refused fails its own deliveries, is still its team's to see
+  and to remove, and never stops another's (decision 0209).
+- **What this cannot know**: a network's own NAT64 prefix, chosen by its operator, looks like any other public IPv6
+  range. An operator with one blocks private destinations at the NAT64 itself.
