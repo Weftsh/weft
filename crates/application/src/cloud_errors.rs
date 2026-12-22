@@ -25,8 +25,9 @@ pub enum CloudError {
     /// would have each of them called gone and billed on.
     #[error(
         "this token does not see {}, which Weft made in {kind} with the token before it: it opens another account or \
-         project. Connect with a token of that one. Where they are gone from it, or yours to remove there, connect with \
-         `--leave-servers`: Weft cannot remove them then, and any that still runs is billed until you do",
+         project. Connect with a token of that one. Where they are gone from it, or yours to remove there, connect all \
+         the same (`weft clouds connect --leave-servers`): Weft cannot remove them then, and any that still runs is \
+         billed until you do",
         listed(.unseen)
     )]
     AnotherAccount { kind: &'static str, unseen: Vec<String> },
