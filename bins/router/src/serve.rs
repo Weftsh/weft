@@ -100,11 +100,11 @@ pub(crate) async fn for_route(
     let internal = call.as_ref().map(|call| call.label.as_str());
     let asked =
         preview::Asked { method: &method, uri: &uri, headers: request.headers(), this_server, internal };
+    let let_in = LetIn::of(state, &route, &asked);
     let passed = match preview::gate(state, &route, &asked, address) {
         Ok(passed) => passed,
         Err(answered) => return answered,
     };
-    let let_in = LetIn::of(state, &route, &asked);
     let_in.stay_with(&mut request);
     // Before the build's middleware, routes or app see it: what of it is theirs to see, and no more.
     let secure = request.extensions().get::<Secure>().is_some();
@@ -136,8 +136,9 @@ pub(crate) async fn for_route(
         Some(routes) => output::answer(&target, routes, request).await,
         None => routed::answer(&target, &compiled, request).await,
     };
-    finish(&mut response, headers, passed.cookies);
+    // By what the app says of its answer, before the deploy's own headers take the place of any it sent.
     let_in.end_with(&mut response);
+    finish(&mut response, headers, passed.cookies);
     if method == Method::HEAD {
         *response.body_mut() = Body::empty();
     }

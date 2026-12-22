@@ -155,8 +155,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   all; a proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare and the team's own servers are not held to that (decision 0204).
 - A server's router no longer grows with every preview it has ever served: what it keeps of a deployment is let go of
   ten minutes after its last address is gone.
-- Revoking a share link or a bypass token, removing a member or protecting production also closes the WebSockets and
-  streams of events they had open, within seconds; before, those went on until they were closed (decision 0186).
+- Revoking a share link or a bypass token, removing a member or protecting production also closes what they had open,
+  within seconds: WebSockets, streams of events, and any other answer still arriving that gave no length.
+  Before, those went on until they ended by themselves (decision 0186).
 - Apps are left running when a server cannot say for a moment what runs on it. The agent took them all for gone, and
   stopped and started every app at once (decision 0034).
 - The last lines of an app that crashed are in its logs. It was started again before they were sent, so the line that
