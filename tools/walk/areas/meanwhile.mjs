@@ -1,0 +1,235 @@
+// What goes on on a server while it builds something that takes minutes, and what its agent waits for no longer than it
+// should: a repository that says nothing, a build it lacks, an app that prints, an agent that stops half way.
+import fs from "node:fs";
+import http from "node:http";
+import { address, area, built, check, commit, deploy, done, equal, git, hostOf, includes, lacks, PATIENCE, push, put, quietly, repo, sleep, step, until, write } from "../lib.mjs";
+import { GITHUB, newcomer, server } from "../team.mjs";
+
+area("meanwhile", "What goes on while a server builds, and what is not waited for");
+// Its server clones through here: what one repository is asked for is never answered.
+const [CLONES, MUTE] = [4788, "mw-mute"];
+const between = http.createServer((q, r) => {
+  if (q.url.includes(MUTE)) return;
+  q.pipe(http.request(`${GITHUB}${q.url}`, { method: q.method, headers: q.headers }, (back) => back.pipe(r.writeHead(back.statusCode, back.headers))).on("error", () => r.destroy()));
+});
+await new Promise((yes) => between.listen(CLONES, "127.0.0.1", yes));
+
+let [bea, box] = [];
+const mine = () => ({ token: bea.token, as: "mw-bea" });
+const app = (version) => `const secret = (process.env.KEY || "").split("\\n");
+require("http").createServer((q, r) => {
+  if (q.url === "/crash") { r.end("going\\n"); return setTimeout(() => { console.log("last words of ${version}"); process.exit(3); }, 50); }
+  if (q.url === "/api/tick") { console.log("cron ticked"); return r.end("ok"); }
+  if (q.url === "/secret") { console.log(secret.join("\\n")); return r.end("said\\n"); }
+  if (q.url === "/much") { const line = "x".repeat(999) + "\\n"; for (let i = 0; i < 60; i++) process.stdout.write(line.repeat(1000)); return r.end("said\\n"); }
+  r.end("${version}\\n");
+}).listen(process.env.PORT);
+`;
+const files = (version, build = "true", more = {}) => ({ "package.json": { name: "mw", private: true, scripts: { start: "node server.js", build } }, "server.js": app(version), ...more });
+/** A project of these files, live in production: its working folder, its address, and its deployment. */
+const live = async (name, given, more = "") => {
+  const work = await repo(name, given);
+  await bea.weft(`projects create ${name} --repo acme/${name} ${more}`.trim(), { code: 0 });
+  const one = await deploy(name, [], mine());
+  const host = await address(name, mine());
+  await until(`${name} to answer`, async () => (await at(host)).status === 200, { timeout: 60_000 });
+  return { name, work, host, one };
+};
+const next = async (project, given) => { put(project.work, given); await commit(project.work, "next"); await push(project.work, project.name); return deploy(project.name, [], mine()); };
+const at = (host, path = "/", options = {}) => quietly(() => box.visit(host, path, { timeout: 20_000, ...options }));
+const answers = (project, wanted, options = {}) => until(`${project.name} to answer ${wanted}`, async () => (await at(project.host)).text === `${wanted}\n`, { timeout: 60_000, ...options });
+const logs = async (name, lines = 400) => (await quietly(() => bea.weft(["logs", name, "--lines", String(lines)], { code: 0, max: 1e8 }))).out;
+/** Asks `project`'s production again and again while `fn` runs: every answer that was not a 200. */
+async function visited(project, fn) {
+  let [stop, missed] = [false, []];
+  const visitor = (async () => { while (!stop) { const a = await at(project.host).catch((e) => ({ status: String(e.message) })); if (a.status !== 200) missed.push(`${a.status} ${String(a.text ?? "").slice(0, 80).trim()}`); await sleep(50); } })();
+  try { await fn(); } finally { stop = true; await visitor; }
+  if (missed.length > 0) console.log(`[meanwhile] ${missed.length} visitors were not answered: ${[...new Set(missed)].join(" | ")}`);
+  equal([...new Set(missed)], [], "what visitors were answered beside the app's own");
+}
+let two, falls, gate, gone, ticks, preview, link, long;
+await step("a team with a server that runs six apps, and a preview opened by a link", async () => {
+  bea = await newcomer("mw-bea");
+  box = await server(bea, { name: "busy", address: "127.0.0.39", env: { WEFT_GIT_BASE: `http://127.0.0.1:${CLONES}` } });
+  two = await live("mw-two", files("two v1"));
+  two.first = two.one;
+  two.one = await next(two, files("two v2"));
+  falls = await live("mw-falls", files("falls"));
+  gate = await live("mw-gate", files("gate"));
+  gone = await live("mw-gone", files("gone"));
+  ticks = await live("mw-ticks", files("ticks", "true", { "vercel.json": { crons: [{ path: "/api/tick", schedule: "* * * * *" }] } }));
+  await git(two.work, "checkout", "-q", "-b", "idea");
+  await push(two.work, two.name, "idea");
+  preview = hostOf((await deploy(two.name, ["--branch", "idea"], mine())).url);
+  await git(two.work, "checkout", "-q", "main");
+  await bea.weft("access allow mw-two share-links", { code: 0 });
+  link = (await bea.weft("--json share mw-two --branch idea --days 2", { code: 0 })).json();
+  link.jar = await until("the link to let its visitor in", async () => {
+    const opened = await at(preview, new URL(link.url).pathname + new URL(link.url).search);
+    const jar = [opened.headers["set-cookie"]].flat().filter(Boolean).map((c) => c.split(";")[0]).join("; ");
+    return jar && (await at(preview, "/", { headers: { cookie: jar } })).status === 200 && jar;
+  });
+  await answers(two, "two v2");
+}, { timeout: 400_000 });
+
+// All of it is asked for at once, as soon as the build is under way, and each step then says what came of its part.
+const HELD = "an agent reads its routing table and looks after its apps between two jobs only, so all of it waits for the build (#166)";
+const soon = 20_000 / PATIENCE + 10_000; // what a wait is given, whatever the machine's patience: seconds, not the build's minutes
+const came = {};
+const begin = () => {
+  const from = (visitor) => at(gate.host, "/", { from: "127.0.0.9", headers: { "x-forwarded-for": visitor, "x-forwarded-proto": "http" } });
+  const parts = {
+    link: async () => {
+      await bea.weft(["share-links", "revoke", "mw-two", link.id ?? link.link?.id], { code: 0 });
+      await until("the link to let nobody in", async () => (await at(preview, "/", { headers: { cookie: link.jar } })).status !== 200, { timeout: soon });
+    },
+    gate: async () => {
+      await bea.weft("firewall block mw-gate 198.51.100.66", { code: 0 });
+      await until("the address to be refused", async () => (await from("198.51.100.66")).status === 403, { timeout: soon });
+      equal((await from("198.51.100.4")).status, 200, "another address");
+    },
+    back: async () => {
+      await bea.weft("rollback mw-two", { code: 0 });
+      await answers(two, "two v1", { timeout: soon });
+    },
+    falls: async () => {
+      await at(falls.host, "/crash");
+      await until("it to have gone", async () => (await at(falls.host)).status !== 200, { timeout: 5_000, every: 20 }).catch(() => {});
+      await answers(falls, "falls", { timeout: soon });
+      await until("its last words", async () => (await logs("mw-falls")).includes("last words of falls"), { timeout: soon });
+    },
+    gone: async () => {
+      await bea.weft("projects delete mw-gone", { code: 0 });
+      await until("it to answer nobody", async () => (await at(gone.host)).status !== 200, { timeout: soon });
+    },
+    ticks: async () => {
+      const count = async () => (await logs("mw-ticks", 1000)).split("cron ticked").length - 1;
+      const before = await count();
+      await until("its cron to run twice more", async () => (await count()) >= before + 2, { timeout: 150_000 / PATIENCE, every: 1000 });
+    },
+  };
+  for (const [name, fn] of Object.entries(parts)) came[name] = fn().then(() => undefined, (error) => error);
+};
+const what = async (name, said) => { const error = await came[name]; if (error) throw error; write(said); };
+await step("a build that takes minutes is taken by that server", async () => {
+  await repo("mw-long", files("long", "for i in $(seq 170); do echo working on $i; sleep 1; done"));
+  await bea.weft("projects create mw-long --repo acme/mw-long", { code: 0 });
+  long = (await bea.weft("--json deploy mw-long", { code: 0 })).json();
+  long = long.deployment ?? long;
+  await until("the server to build it", async () => /working on 3$/m.test((await quietly(() => bea.weft(["deployments", "logs", "mw-long", long.id], { max: 1e7 }))).out), { timeout: 60_000 });
+  await quietly(async () => begin());
+}, { timeout: 100_000 });
+await step("meanwhile a share link revoked lets nobody in", () => what("link", "within seconds"), { known: HELD });
+await step("meanwhile an address the firewall now blocks is refused", () => what("gate", "within seconds, and another is let in"), { known: HELD });
+await step("meanwhile a rollback is what production serves", () => what("back", "within seconds"), { known: HELD });
+await step("meanwhile an app that crashes is started again, and its last words are in its log", () => what("falls", "within seconds"), { known: HELD });
+await step("meanwhile a project deleted answers nobody", () => what("gone", "within seconds"), { known: HELD });
+await step("meanwhile a cron runs each minute", () => what("ticks", "twice in the build's time"), { known: HELD, timeout: 170_000 });
+await step("and the build goes on through all of it, to its end", async () => {
+  const list = (await quietly(() => bea.weft("--json deployments list mw-long", { code: 0 }))).json();
+  equal((list.deployments ?? list)[0].status, "building", "the build, once the last of that was seen");
+  await built("mw-long", { id: long.id, ...mine(), timeout: 250_000 });
+  await until("mw-long to answer", async () => (await at(await address("mw-long", mine()))).text === "long\n", { timeout: 60_000 });
+}, { timeout: 300_000 });
+
+const LACKED = "a rollback to a deployment whose build its server has removed answers 503 until it is built again (#166)";
+/** Takes a deployment's build off the server's disk, as when it was removed to make room. */
+const remove = (one) => {
+  const folder = fs.readdirSync(`${box.data}/builds`).map((p) => `${box.data}/builds/${p}`).find((p) => fs.readdirSync(p).some((f) => f.startsWith(one.id)));
+  check(folder, `no build of ${one.id} on the server`);
+  for (const name of fs.readdirSync(folder).filter((f) => f.startsWith(one.id))) fs.rmSync(`${folder}/${name}`, { recursive: true, force: true });
+};
+await step("a rollback to a deployment whose build the server no longer has costs no visitor an answer, and takes effect once it is built again", async () => {
+  const three = await next(two, files("two v3", "sleep 8"));
+  // Rolled back, production waits for a promote before what is deployed next goes live by itself again.
+  await bea.weft(["promote", "mw-two", three.id]);
+  const four = await next(two, files("two v4"));
+  await answers(two, "two v4");
+  remove(three);
+  await visited(two, async () => {
+    await bea.weft("rollback mw-two", { code: 0 });
+    await sleep(3_000);
+    equal((await at(two.host)).text, "two v4\n", "what is served while it is built again");
+    await answers(two, "two v3", { timeout: 90_000 });
+  });
+  includes(await logs("mw-two"), new RegExp(`this server has no build of ${three.id}: it serves ${four.id}`), "the project's log");
+  write("the log says what was served meanwhile");
+}, { timeout: 250_000, known: LACKED });
+await step("and while it cannot be built again, visitors go on getting the deployment rolled back from", async () => {
+  const five = await next(two, files("two v5"));
+  await bea.weft(["promote", "mw-two", five.id]);
+  const six = await next(two, files("two v6"));
+  await answers(two, "two v6");
+  remove(five);
+  const bare = `${two.work}/../../git/acme/mw-two.git`;
+  fs.renameSync(bare, `${bare}.away`);
+  try {
+    await visited(two, async () => {
+      await bea.weft("rollback mw-two", { code: 0 });
+      await sleep(20_000);
+      equal((await at(two.host)).text, "two v6\n", "what is served while it cannot be built");
+    });
+  } finally {
+    fs.renameSync(`${bare}.away`, bare);
+    await bea.weft(["promote", "mw-two", six.id], { code: 0 });
+  }
+  await answers(two, "two v6");
+}, { timeout: 200_000, known: LACKED });
+
+await step("every line of a secret is taken out of what a build and an app print", async () => {
+  const key = ["-----BEGIN WALK KEY-----", "bGluZSBvbmUgb2YgYSBrZXk", "bGluZSB0d28gb2YgYSBrZXk", "-----END WALK KEY-----"];
+  await quietly(() => bea.weft(["env", "set", "mw-falls", "KEY", key.join("\n")], { code: 0 }));
+  const one = await next(falls, files("falls v2", "node -e 'console.log(process.env.KEY)'"));
+  await answers(falls, "falls v2");
+  await at(falls.host, "/secret");
+  await at(falls.host, "/crash");
+  const said = await until("what the app printed", async () => { const all = await logs("mw-falls"); return all.includes("last words of falls v2") && all; }, { timeout: 60_000 });
+  const making = (await quietly(() => bea.weft(["deployments", "logs", "mw-falls", one.id, "--lines", "1000"], { code: 0, max: 1e7 }))).out;
+  // A key's first and last line say what it is, not what is in it: they are left to be read.
+  for (const line of key.slice(1, 3)) { lacks(making, line, "the build's log"); lacks(said, line, "the app's log"); }
+}, { timeout: 200_000, known: "a value of several lines is looked for whole, in one line, so its lines are sent as they are (#166)" });
+await step("what an app prints is let go of once it is sent, and all of it once the app is stopped", async () => {
+  const kept = () => fs.readdirSync(`${box.data}/containers`).filter((f) => f.endsWith(".log")).map((f) => ({ f, on: fs.statSync(`${box.data}/containers/${f}`).blocks * 512 }));
+  await at(gate.host, "/much", { timeout: 90_000 });
+  const project = (await quietly(() => bea.weft("--json projects get mw-gate", { code: 0 }))).json().id;
+  await until("it to be let go of", async () => kept().filter((one) => one.f.startsWith(project)).reduce((sum, one) => sum + one.on, 0) < 5e6, { timeout: 60_000, every: 1000 });
+  await bea.weft("projects delete mw-gate", { code: 0 });
+  await until("the rest to go with the app", async () => kept().every((one) => !one.f.startsWith(project)), { timeout: 30_000 });
+  write("sixty megabytes printed, less than five on the disk soon after, and nothing once the project is deleted");
+}, { timeout: 250_000, known: "what an app prints stays on its server's disk for as long as the app runs, and after (#166)" });
+
+for (const [signal, words] of [["SIGTERM", "asked to stop"], ["SIGKILL", "stopped at once"]]) {
+  await step(`an agent ${words} in the middle of a build and started again ends it, and no visitor of the server's is refused`, async () => {
+    const version = `two ${signal}`;
+    put(two.work, files(version, "sleep 12"));
+    await commit(two.work, version);
+    await push(two.work, "mw-two");
+    await visited(two, async () => {
+      const one = (await bea.weft("--json deploy mw-two", { code: 0 })).json();
+      const id = (one.deployment ?? one).id;
+      await until("the server to take it", async () => box.said().includes(`${id}}: taken`), { timeout: 60_000 });
+      await sleep(3_000);
+      await box.stop(["running"], signal);
+      await box.starts();
+      await built("mw-two", { id, ...mine(), timeout: 120_000 });
+      await answers(two, version);
+    });
+  }, { timeout: 250_000 });
+}
+await step("a repository that answers nothing fails its deploy in a few minutes, saying so, and the deploy after it goes ahead", async () => {
+  await repo(MUTE, files("mute"));
+  await bea.weft(`projects create ${MUTE} --repo acme/${MUTE}`, { code: 0 });
+  const mute = (await bea.weft(`--json deploy ${MUTE}`, { code: 0 })).json();
+  await until("the server to ask for it", async () => box.said().includes(`${(mute.deployment ?? mute).id}}: taken`), { timeout: 60_000 });
+  put(two.work, files("two at last"));
+  await commit(two.work, "at last");
+  await push(two.work, "mw-two");
+  await bea.weft("deploy mw-two", { code: 0 });
+  const one = await built(MUTE, { id: (mute.deployment ?? mute).id, status: "failed", ...mine(), timeout: 200_000 });
+  write(`why it failed: ${one.error}`);
+  await answers(two, "two at last", { timeout: 90_000 });
+}, { timeout: 350_000, known: "a clone that says nothing is waited for without an end, and every deploy of its server with it (#166)" });
+await box?.stop();
+between.close();
+between.closeAllConnections();
+done();

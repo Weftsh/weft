@@ -14,14 +14,15 @@ const RULES = [
   [/ssh-ed25519 [A-Za-z0-9+/=]+/g, "ssh-ed25519 <key>"],
   [/SHA256:[A-Za-z0-9+/=]{20,}/g, "SHA256:<fingerprint>"],
   [/-----BEGIN ([A-Z ]+)-----[\s\S]*?-----END \1-----/g, "<pem $1>"],
-  [/([?&](?:grant|link|token|state|code|code_challenge|code_verifier|X-Amz-[A-Za-z-]+|sig|nonce)=)[^&\s"'<>)]+/g, "$1<value>"],
+  [/([?&](?:grant|link|token|state|code|challenge|code_challenge|code_verifier|X-Amz-[A-Za-z-]+|sig|nonce)=)[^&\s"'<>)]+/g, "$1<value>"],
   // The same in an address that is itself part of another.
-  [/\b((?:state|code|code_challenge|code_verifier)%(?:25)*3D)[A-Za-z0-9_-]+/g, "$1<value>"],
+  [/\b((?:state|code|challenge|code_challenge|code_verifier)%(?:25)*3D)[A-Za-z0-9_-]+/g, "$1<value>"],
   [/\beyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+){0,2}/g, "<jwt>"],
   // Hashes, before a time is looked for: one may end in what reads as one (`...5s=`).
   [/\b[0-9a-f]{40,64}\b/g, "<hash>"],
-  // Ids: a prefix, then what is made up for each.
-  [/\b(dep|rev|prj|job|bgj|srv|run|shl|byp|tok|bpt|up|upl|upd|req|net|usr|ses|evt|mov|rpt|rep|acc|cld|del|crn|img|abr|abuse|key|team|ins|msg|wmc|req|ntw|dom|cert|fbk|fb|pat|agt|atk|apt|whook)_(?!(?:default|browser|dev|a|b|c)\b)(?:[a-z0-9]{16}|(?=[a-z0-9]*\d)[a-z0-9]{8,})\b/g, "$1_<id>"],
+  // Ids: a prefix, then what is made up for each; one may be within another's name, as in a webhook's message id.
+  [/(?:\b|(?<=\bmsg_[a-z_]{1,40}_))(dep|rev|prj|job|bgj|srv|run|shl|byp|tok|bpt|up|upl|upd|req|net|usr|ses|evt|mov|rpt|rep|acc|cld|del|crn|img|abr|abuse|key|team|ins|msg|wmc|req|ntw|dom|cert|fbk|fb|pat|agt|atk|apt|whook)_(?!(?:default|browser|dev|a|b|c)\b)(?:[a-z0-9]{16}|(?=[a-z0-9]*\d)[a-z0-9]{8,})(?![a-z0-9])/g, "$1_<id>"],
+  [/(_<id>)_\d{13}\b/g, "$1_<ms>"],
   // Stripe's stand-in counts what it makes, an event's among them.
   [/\b(cs|cus|sub|evt|bps|in|si|di|cbt)_test_\d+\b/g, "$1_test_<n>"],
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "<uuid>"],
@@ -52,6 +53,7 @@ const RULES = [
   [/\b(Packed \d+ files?) \([^)]*\)/g, "$1 (<size>)"],
   // Commits, ports, and the stand-in cloud's addresses, which it hands out in the order it is asked.
   [/\b203\.0\.113\.\d+ \(\d+\)/g, "203.0.113.<n> (<n>)"],
+  [/("machine": "|"ipv4": "203\.0\.113\.)\d+"/g, '$1<n>"'],
   [/\bWaiting on \d+/g, "Waiting on <port>"],
   [/([?&]port=)\d+/g, "$1<port>"],
   [/\b(x-amzn-requestid: )\w+/g, "$1<id>"],

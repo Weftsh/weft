@@ -63,10 +63,10 @@ await step("a checkout git cannot read is an error in git's words, not a folder 
   put(plain, site);
   equal((await weft(`deploy ${P} --folder . --dry-run`, { cwd: plain, env })).code, 0, "a folder outside any checkout");
 });
-/** Runs `weft dev` in the folder for as long as `then` takes: what it printed, once it says where the app runs or ends. */
-async function dev(args, then = async () => {}) {
+/** Runs `weft dev` in the folder (or in `cwd`) for as long as `then` takes: what it printed, once it says where the app runs or ends. */
+async function dev(args, then = async () => {}, cwd = folder) {
   const mine = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(NODE_OPTIONS|BASH_ENV|npm_)/i.test(name)));
-  const child = spawn(W, ["dev", ...args], { cwd: folder, env: { ...mine, PWD: folder, WEFT_API_URL: CP, WEFT_TOKEN: operator(), ...env }, detached: true });
+  const child = spawn(W, ["dev", ...args], { cwd, env: { ...mine, PWD: cwd, WEFT_API_URL: CP, WEFT_TOKEN: operator(), ...env }, detached: true });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (out += d));
@@ -120,6 +120,27 @@ await step("a value that starts with a dash is set; pulled, a shell sources the 
   check(wrong.code !== 0, "a name with a space was taken");
   lacks(wrong.all, "hunter-of-secrets", "the error");
   lacks((await weft(["env", "set", P, "--environment", "preview", "hunter-of-secrets=1", "x", "y"])).err, "hunter-of-secrets", "the error");
+});
+await step("values of every odd shape come back from env pull to a shell as they were set", async () => {
+  const odd = { AMP: "a&b=c", HASH: "a #b", SPACES: "  two  ", SINGLE: "it's", BOTH: `"it's"`, SLASH: "ends in \\", LITERAL: "a\\nb", DOLLAR: "$HOME ${PATH} $$", TICKS: "`id`", SEMI: "a;b|c>d", LINES: "one\ntwo\n\nfour", UNICODE: "smörgås ✓", EQUALS: "=x=", EXCLAIM: "a!b", PERCENT: "100%d", TILDE: "~/x", GLOB: "*" };
+  for (const [name, value] of Object.entries(odd)) await quietly(() => weft(["env", "set", P, name, value, "--environment", "preview"], { code: 0 }));
+  const file = `${home}/odd.env`;
+  fs.writeFileSync(file, (await quietly(() => weft(["env", "pull", P, "--environment", "preview"], { code: 0 }))).out);
+  const got = {};
+  for (const name of Object.keys(odd)) got[name] = (await quietly(() => run("env", ["-i", "HOME=/nowhere", "sh", "-c", `set -a; . "$0"; printf '%s' "$${name}"`, file], { cwd: home }))).out;
+  equal(got, odd, "what a shell that sources the file has");
+  write(`${Object.keys(odd).length} values, each as it was set`);
+}, { timeout: 90_000, known: "the file env pull writes is for dotenv libraries: a shell runs backticks in it and cuts a value at an & (#164)" });
+await step("weft dev passes on all a noisy build prints, and leaves the folder's own .env as it is", async () => {
+  const [noisy, own] = [`${home}/noisy`, 'GREETING=mine\nLOCAL="kept"\n'];
+  put(noisy, { ...site, "noisy.js": 'for (let i = 0; i < 40000; i++) console.log("making " + i + " " + "x".repeat(80));\n', ".env": own, "package.json": { ...site["package.json"], scripts: { dev: "node noisy.js && node server.js" } } });
+  await weft(["projects", "update", P, "--dev-command", ""], { code: 0 });
+  await weft(["link", P], { code: 0, cwd: noisy, env });
+  const ran = await quietly(() => dev([], async () => {}, noisy));
+  equal(ran.out.split("making ").length - 1, 40_000, "lines the build printed that came through");
+  equal(JSON.parse(ran.answer.text).greeting, "hello", "the preview's variable, not the one in the folder's own file");
+  equal(fs.readFileSync(`${noisy}/.env`, "utf8"), own, "the folder's own .env");
+  write("forty thousand lines passed on, the app answers with its preview's variables, and .env is as it was");
 });
 await step("saved tokens that cannot be read are said to be so, and are not written over; logged out with them mended, they are gone", async () => {
   const saved = `${home}/config/credentials.json`;

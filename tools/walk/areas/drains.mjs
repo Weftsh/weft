@@ -1,7 +1,7 @@
 // Production and the preview it was promoted from: one revision, two apps of it, each moved off a server by itself, in
 // either order, with visitors of production coming all the while and its process killed in the middle.
 import fs from "node:fs";
-import { address, area, check, commit, deploy, done, equal, git, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
+import { address, area, check, commit, deploy, done, equal, git, includes, lacks, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
 import { newcomer, server } from "../team.mjs";
 
 area("drains", "A server drained, with production on a promoted preview");
@@ -87,4 +87,18 @@ await step("production leaves by itself, as the autoscaler moves an app off a bu
 }, { timeout: 400_000 });
 await hal?.from.stop();
 await hal?.to.stop();
+let ivy;
+await step("a server whose previews no other takes is not drained in part: it says why, and production answers all along", async () => {
+  ivy = await promoted("dr-ivy", "dr-cap", [{ name: "drp", address: "127.0.0.44" }, { name: "drq", address: "127.0.0.45" }]);
+  await ivy.who.weft(["servers", "label", ivy.to.id, "prod"], { code: 0 });
+  const refused = await ivy.who.weft(["servers", "drain", ivy.from.id], { code: 6 });
+  includes(refused.all, "no server has the label `preview`", "why it is not drained");
+  // Two of the moves' looks, half a minute apart.
+  const [ends, answers] = [Date.now() + 65_000, {}];
+  while (Date.now() < ends) { const { status } = await ivy.ask(); answers[status] = (answers[status] ?? 0) + 1; await sleep(100); }
+  equal(Object.keys(answers), ["200"], "what visitors of production's were answered");
+  lacks((await ivy.who.weft("servers list", { code: 0 })).out, "moving ", "the servers");
+});
+await ivy?.from.stop();
+await ivy?.to.stop();
 done();

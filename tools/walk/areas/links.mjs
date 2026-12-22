@@ -115,7 +115,8 @@ await step("a site whose whole folder is a link out of the build shows nothing o
   write(`the deployment is ${one.status}`);
   await sleep(6000);
   const got = await visit(host, "/hostname", { short: (text) => (text.trim() === fs.readFileSync("/etc/hostname", "utf8").trim() ? "the server's own /etc/hostname" : text.slice(0, 200)) });
-  lacks(got.text, fs.readFileSync("/etc/hostname", "utf8").trim(), "a visitor's answer");
+  // The page that says no app is there names the site's own address, whose letters may hold a short name of the server's.
+  lacks(got.text.replaceAll(host, ""), fs.readFileSync("/etc/hostname", "utf8").trim(), "a visitor's answer");
   equal(got.status, 404, "the server's /etc/hostname");
 });
 await step("an image whose app stands behind links of its own", async () => {

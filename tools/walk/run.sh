@@ -20,10 +20,17 @@ stop() { # <tree>: everything the walk started, and nothing else
   pkill -f "$tree/tools/e2e/acme.mjs" 2>/dev/null
   # Agents and routers go before the apps they would start again; down.sh does the rest.
   "$tree/tools/e2e/down.sh"
-  runuser -u postgres -- "$(ls -d /usr/lib/postgresql/*/bin | tail -1)/pg_ctl" -D /tmp/weft-e2e-pg -m fast -w -s stop 2>/dev/null
-  sleep 0.5
+  runuser -u postgres -- "$(ls -d /usr/lib/postgresql/*/bin | tail -1)/pg_ctl" -D /tmp/weft-e2e-pg/data -m fast -w -s stop 2>/dev/null
+  # An agent finishes what it holds first, and would write its folder anew once that is moved away.
+  for _ in $(seq 100); do pgrep -f "$tree/target/debug/weft-" > /dev/null || break; sleep 0.2; done
+  pkill -KILL -f "$tree/target/debug/weft-" 2>/dev/null; sleep 0.5
   # An app from an image, or one started as down.sh read the list, outlives its container's state.
-  for id in $(pgrep -f "^(runc|pasta) .*$WEFT_E2E/" 2>/dev/null); do kill "$id" 2>/dev/null; done
+  for id in $(pgrep -f "^runc .*$WEFT_E2E/" 2>/dev/null); do kill "$id" 2>/dev/null; done
+  # What runs on in the cgroups the walk made for its own servers: their apps, once their agents were killed.
+  for id in $(find /sys/fs/cgroup/*/walk-* -name cgroup.procs -exec cat {} + 2>/dev/null | sort -un); do kill -KILL "$id" 2>/dev/null; done
+  # The network of each app still up when its agent went: pasta and the `sleep` that holds it name no folder, but began
+  # in the walk's (pasta.sh). The first of a process namespace takes no other signal from outside.
+  for id in $(pgrep -x pasta) $(pgrep -f '^sleep infinity$'); do grep -qzx "PWD=$WEFT_E2E\(/.*\)\?" "/proc/$id/environ" 2>/dev/null && kill -KILL "$id" 2>/dev/null; done
   for address in $PUBLIC; do ip address del "$address/32" dev lo 2>/dev/null; done
   find /sys/fs/cgroup/*/walk-* -depth -type d -exec rmdir {} + 2>/dev/null
   # Out of the way at once, then removed: hundreds of thousands of small files, which take a busy disk minutes.
@@ -55,6 +62,10 @@ KEPT=${WALK_IMAGES:-$HOME/.cache/weft-walk/images}
 chrome() { say "making Chrome's stand-in image"; sh "$TREE/tools/e2e/chrome-image.sh" "$KEPT" > /dev/null || echo "no screenshot image: previews' screenshots will say so"; }
 if grep -q image-builds "$TREE/tools/e2e/chrome-image.sh"; then
   [ -s "$KEPT/image-builds/base/store/overlay-images/images.json" ] || chrome
+  # What most apps here start from, kept too: Docker Hub counts what an address asks of it, and refuses past a hundred
+  # in six hours. The `walls` area's own server still pulls what it needs itself, through the build's wall.
+  base() { buildah --root "$KEPT/image-builds/base/store" --runroot "$KEPT/image-builds/base/run" "$@"; }
+  base images -q docker.io/library/node:22-alpine >/dev/null 2>&1 || base pull -q docker.io/library/node:22-alpine >/dev/null || echo "no node:22-alpine kept: the apps built from it ask Docker Hub"
 else
   buildah images -q localhost/weft-try-cft:158 >/dev/null 2>&1 || chrome
   buildah images -q docker.io/library/node:22-alpine >/dev/null 2>&1 || buildah pull -q docker.io/library/node:22-alpine >/dev/null || echo "no node:22-alpine: the Dockerfile app will fail"
@@ -97,6 +108,9 @@ for try in 1 2 3 4; do
 done
 curl -fs --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz || { cat "$OUT/stack/up.log"; stop "$TREE" >/dev/null 2>&1; exit 2; }
 say "$(tail -1 "$OUT/stack/up.log")"
+# A stand-in that found its port taken has gone, and what answers there is another run's: of an older tree, or an older key.
+taken=$(grep -l EADDRINUSE "$WEFT_E2E"/*.log 2>/dev/null)
+[ -z "$taken" ] || { echo "something else holds the port of: $(basename -a $taken | tr '\n' ' ')(pgrep -af tools/e2e says what)"; stop "$TREE" > /dev/null 2>&1; exit 2; }
 # Until srv_a has called in, a deploy says there is no server for it.
 (umask 077; printf 'Authorization: Bearer %s\n' "$(cat "$WEFT_E2E/token")" > "$WEFT_E2E/walk/operator")
 for _ in $(seq 60); do
@@ -108,10 +122,12 @@ done
 # A machine shared with other work is slow: every wait is WALK_PATIENCE times what a quiet one needs.
 export WALK_PATIENCE=${WALK_PATIENCE:-2}; AREA_LIMIT=$((540 * WALK_PATIENCE))
 # Areas in a wave run side by side, each with projects and people of its own; the next wave starts when all have ended.
-FIRST="people scopes site serves shop previews env folders kinds links servers domains storage mcp clients tools networks firewall freeze limits market hygiene laptop held website"
+FIRST="people signin scopes site serves shop previews env folders kinds bodies links servers domains storage mcp clients tools networks firewall freeze limits market hygiene laptop held website"
 SECOND="abuse clouds dashboard"
 # Beside both, since what it waits for takes minutes.
-LONG="failures buttons webhooks intake certificates machines walls trees places drains promoted billing installs"
+LONG="failures cutoff meanwhile buttons webhooks intake certificates machines walls trees places ahead drains promoted billing installs"
+# By itself: it puts into the database what no release here wrote, which on a tree that cannot take that breaks every list.
+LAST="unread"
 wanted() { [ -z "${WALK_ONLY:-}" ] || case " $WALK_ONLY " in *" $1 "*) true ;; *) false ;; esac; }
 wave() {
   local pids=() names=() i
@@ -129,6 +145,7 @@ wave $LONG & long=$!
 wave $FIRST; say "first wave done"
 wave $SECOND; say "second wave done"
 wait "$long"; say "the long one done"
+wave $LAST; say "the last done"
 
 # ---- what the stack said of itself, and the summary ------------------------------------------------------------------
 cp "$WEFT_E2E"/*.log "$WEFT_E2E"/walk/*.log "$OUT/stack/" 2>/dev/null

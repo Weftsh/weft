@@ -1,5 +1,7 @@
 // Servers Weft makes in a cloud account, through the stand-in for the providers' APIs; and edge mode, as far as here.
-import { area, check, done, equal, includes, lacks, notHere, step, until, weft } from "../lib.mjs";
+import { area, check, CP, done, equal, includes, lacks, notHere, step, until, weft, write } from "../lib.mjs";
+import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
+import { reveal } from "../forms.mjs";
 import { newcomer } from "../team.mjs";
 
 area("clouds", "Servers made in the team's own cloud account");
@@ -58,4 +60,50 @@ await step("destroyed servers go, once, and the account can then be disconnected
   await uma.weft("clouds disconnect hetzner", { code: 5 });
   await uma.weft("activity", { code: 0 });
 });
+await step("connected again with a token that sees none of the servers Weft made, an account is refused, in the CLI and in the form, until a person says to leave them", async () => {
+  const vic = await newcomer("cl-vic");
+  await vic.weft("clouds connect hetzner --region fsn1 --max-servers 1", { env: { HCLOUD_TOKEN: "walk-hetzner-first" }, code: 0 });
+  await vic.weft("clouds scaling hetzner off", { code: 0 });
+  // One may have been added between the two, at the autoscaler's look.
+  if ((await vic.weft("servers create hetzner")).code !== 0) includes((await vic.weft("servers list", { code: 0 })).out, "srv_");
+  const other = { HCLOUD_TOKEN: "walk-hetzner-second" };
+  includes((await vic.weft("clouds connect hetzner --region fsn1 --max-servers 1", { env: other, code: 6 })).all, "--leave-servers");
+  const page = await person();
+  await signIn(page, "cl-vic");
+  await page.goto(`${CP}/servers/`);
+  await settled(page);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    await shot(page, `clouds-servers-${width}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await reveal(page, "Add a server");
+  await page.getByText("Servers Weft makes in your cloud", { exact: true }).click();
+  const form = page.getByRole("form", { name: "Connect a cloud account" });
+  await form.getByRole("textbox", { name: "Region" }).fill("fsn1");
+  await form.getByLabel("API token").first().fill(other.HCLOUD_TOKEN);
+  await form.getByRole("button", { name: "Connect the account" }).click();
+  await page.getByRole("button", { name: /^Connect all the same/ }).waitFor();
+  write(`the form says: ${(await form.getByRole("alert").first().innerText()).trim()}`);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    await settled(page);
+    equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
+    await shot(page, `clouds-refused-${width}`);
+  }
+  await page.getByRole("button", { name: /^Connect all the same/ }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.waitFor();
+  write(`it asks once more: ${(await dialog.innerText()).trim().replace(/\s+/g, " ")}`);
+  await shot(page, "clouds-leaving-375", { fullPage: false });
+  await dialog.getByLabel("Type hetzner to confirm").fill("hetzner");
+  await dialog.getByRole("button", { name: "Connect and leave them" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await settled(page);
+  lacks(await words(page), "walk-hetzner-second", "the page");
+  await page.context().close();
+  await vic.weft("servers list", { code: 0 });
+  await vic.weft("clouds list", { code: 0 });
+});
+await close();
 done();
