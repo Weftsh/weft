@@ -31,9 +31,14 @@ impl Client {
             return serde_json::from_str(&text)
                 .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()));
         }
-        Err(serde_json::from_str(&text).unwrap_or_else(|_| {
+        let mut failed = serde_json::from_str(&text).unwrap_or_else(|_| {
             let said: String = text.chars().take(500).collect();
             ApiError::new(ErrorCode::Internal, format!("{status}: {said}"))
-        }))
+        });
+        // The control plane's own failure, or a proxy's before it. Internal is this agent's: an answer it cannot read.
+        if failed.code == ErrorCode::Internal {
+            failed.code = ErrorCode::Unavailable;
+        }
+        Err(failed)
     }
 }

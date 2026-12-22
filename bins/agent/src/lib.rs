@@ -339,7 +339,9 @@ impl Agent {
             std::fs::write(&temp, json)?;
             std::fs::rename(&temp, self.config.data_dir.join("routes.json"))
         });
-        written.map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write routes.json: {e}")))?;
+        // Not Internal: a full disk is no reason to ask for a release, which it could not hold either (`unread`).
+        written
+            .map_err(|e| ApiError::new(ErrorCode::Unavailable, format!("cannot write routes.json: {e}")))?;
         *self.etag.lock().unwrap_or_else(PoisonError::into_inner) = etag;
         edge::write_addresses(&self.config.data_dir, table.edge.as_ref());
         Ok(table)

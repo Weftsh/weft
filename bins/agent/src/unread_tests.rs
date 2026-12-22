@@ -24,6 +24,11 @@ impl Took {
 }
 
 fn control_plane(routes: String, rest: Value) -> (String, Took) {
+    answering("200 OK", routes, rest)
+}
+
+/// As `control_plane`, its answer about the routing table with this status.
+fn answering(status: &'static str, routes: String, rest: Value) -> (String, Took) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, weft_testkit::free_port())).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let took = Took::default();
@@ -48,11 +53,13 @@ fn control_plane(routes: String, rest: Value) -> (String, Took) {
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
             let path = first.split(' ').nth(1).unwrap_or_default().to_owned();
-            let answer = if path.starts_with("/v1/agent/routes") { routes.clone() } else { rest.to_string() };
+            let table = path.starts_with("/v1/agent/routes");
+            let answer = if table { routes.clone() } else { rest.to_string() };
+            let status = if table { status } else { "200 OK" };
             calls.0.lock().unwrap().push((path, serde_json::from_slice(&body).unwrap_or_default()));
-            let head =
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length:";
-            let _ = (&stream).write_all(format!("{head} {}\r\n\r\n{answer}", answer.len()).as_bytes());
+            let head = "content-type: application/json\r\nconnection: close\r\ncontent-length:";
+            let answer = format!("HTTP/1.1 {status}\r\n{head} {}\r\n\r\n{answer}", answer.len());
+            let _ = (&stream).write_all(answer.as_bytes());
         }
     });
     (url, took)
@@ -85,6 +92,31 @@ fn an_agent_that_cannot_read_its_table_is_still_told_of_the_release_that_reads_i
     // The table is read again every few seconds; a release is asked for as often as a claim held to its end.
     assert!(agent.turn(None, &mut || {}).is_err());
     assert_eq!((took.to("/v1/agent/routes").len(), took.to("/v1/agent/claim").len()), (2, 1));
+}
+
+/// A release that cannot be taken on a full disk is one that failed, and stops every other server's: none is asked for.
+#[test]
+fn an_agent_that_cannot_write_its_table_down_asks_for_no_release() {
+    let data = TempDir::new("agent-unwritten");
+    let (url, took) = control_plane(json!({ "routes": [] }).to_string(), take());
+    let agent = calling(&data, Arc::new(MemoryRuntime::default()), &url);
+    std::fs::create_dir_all(data.path().join(".routes.json.tmp")).unwrap();
+    let Err(error) = agent.turn(None, &mut || {}) else { panic!("it was written") };
+    assert!(error.message.starts_with("cannot write routes.json: "), "{error:?}");
+    assert!(took.to("/v1/agent/claim").is_empty());
+}
+
+#[test]
+fn an_agent_whose_control_plane_fails_asks_it_for_nothing_more() {
+    let own = json!({ "code": "internal", "message": "the store is away" }).to_string();
+    for (status, said) in [("500 Internal Server Error", own.as_str()), ("502 Bad Gateway", "<h1>Bad</h1>")] {
+        let data = TempDir::new("agent-its-failure");
+        let (url, took) = answering(status, said.to_owned(), take());
+        let agent = calling(&data, Arc::new(MemoryRuntime::default()), &url);
+        let Err(error) = agent.turn(None, &mut || {}) else { panic!("{status} was read") };
+        assert!(!error.message.contains("cannot read its routing table"), "{error:?}");
+        assert!(took.to("/v1/agent/claim").is_empty(), "{status}");
+    }
 }
 
 /// What a trial is for: a release that cannot read its table must not count as healthy, which any claim would make it.

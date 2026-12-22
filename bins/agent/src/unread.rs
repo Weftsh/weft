@@ -1,5 +1,5 @@
-//! A routing table this agent cannot take: one with a value it cannot read, from a control plane newer than it is, or
-//! larger than it reads, or one it cannot write down. Its apps run on by the last table, and it does no work, as before;
+//! A routing table this agent cannot read: one with a value it does not know, from a control plane newer than it is, or
+//! larger than it reads. Its apps run on by the last table, and it does no work, as before;
 //! but it asks for word of a release, as the release that reads the table is told of only in a claim's answer: an agent
 //! that claimed nothing until it had read its table would never be told, and only installing it again by hand would
 //! end it.
@@ -56,7 +56,9 @@ impl Agent {
     /// The turn after the routing table could not be taken, for `error`: asks for word of a release, now and then, and
     /// for nothing else.
     ///
-    /// Never while the control plane is what fails, as the claim would meet the same. Nor by a release on trial: it
+    /// Never while the control plane is what fails, as the claim would meet the same; nor where the table could not be
+    /// written, as no release mends a full disk, and one that could not be taken there would stop every other server's.
+    /// Only a table it cannot read is `Internal`. Nor by a release on trial: it
     /// goes back by itself once it has gone five minutes with no claim answered, and one that cannot read its table is
     /// what a trial is there to find.
     pub(crate) fn ask_for_a_release(&self, error: ApiError) -> Result<Turn, ApiError> {

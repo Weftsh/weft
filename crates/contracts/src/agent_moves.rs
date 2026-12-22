@@ -20,7 +20,8 @@ pub enum RouteMove {
     /// for as long as this server is the team's, keeping its own certificate for that domain.
     Forwarding { id: String, to: core::net::IpAddr },
     /// A part this release does not know, from a newer control plane: the app may run on another server by now, so
-    /// this one neither runs nor serves it, and holds its requests.
+    /// this one neither runs nor serves it, and holds its requests. So a part added here is only ever sent to an agent
+    /// that said it knows it.
     #[serde(other)]
     Unknown,
 }
