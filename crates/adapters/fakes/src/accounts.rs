@@ -5,7 +5,7 @@ use weft_domain::{
     ApiToken, GitHubAccount, GitHubLogin, Invitation, Member, Membership, ProjectId, SignedIn, TeamId,
     Timestamp,
 };
-use weft_ports::{AccountStore, AccountStoreError};
+use weft_ports::{AccountStore, AccountStoreError, Removal};
 
 use crate::lock;
 
@@ -78,6 +78,13 @@ impl MemoryAccounts {
         let theirs = sessions.values().filter(|s| s.user.login == *login && at < s.until);
         theirs.max_by_key(|s| s.until).map(|s| s.user.id)
     }
+
+    fn remove(&self, members: &mut Members, team: &TeamId, login: &GitHubLogin) -> bool {
+        let key = (team.clone(), login.clone());
+        let asked = lock(&self.invitations).remove(&key).is_some();
+        lock(&self.tokens).retain(|_, token| token.team != *team || token.login.as_ref() != Some(login));
+        members.remove(&key).is_some() || asked
+    }
 }
 
 impl AccountStore for MemoryAccounts {
@@ -94,11 +101,19 @@ impl AccountStore for MemoryAccounts {
     }
 
     async fn remove_member(&self, team: &TeamId, login: &GitHubLogin) -> Result<bool, AccountStoreError> {
+        Ok(self.remove(&mut lock(&self.members), team, login))
+    }
+
+    async fn remove_unless_last(
+        &self,
+        team: &TeamId,
+        login: &GitHubLogin,
+    ) -> Result<Removal, AccountStoreError> {
         let mut members = lock(&self.members);
-        let key = (team.clone(), login.clone());
-        let asked = lock(&self.invitations).remove(&key).is_some();
-        lock(&self.tokens).retain(|_, token| token.team != *team || token.login.as_ref() != Some(login));
-        Ok(members.remove(&key).is_some() || asked)
+        if members.keys().filter(|(of, _)| of == team).map(|(_, name)| name).eq([login]) {
+            return Ok(Removal::Last);
+        }
+        Ok(if self.remove(&mut members, team, login) { Removal::Done } else { Removal::NotThere })
     }
 
     async fn members(&self, team: &TeamId) -> Result<Vec<Member>, AccountStoreError> {

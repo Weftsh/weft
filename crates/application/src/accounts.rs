@@ -7,7 +7,7 @@ use weft_domain::{
     ApiToken, Caller, GitHubAccount, GitHubLogin, GitHubUser, Invitation, LoginError, Member, Membership,
     ProjectId, SESSION_LENGTH, SignedIn, TeamId, Timestamp, TokenError, TooNew, personal_token_expires,
 };
-use weft_ports::{AccountStoreError, Clock, Ids, InvitationStore, Tokens};
+use weft_ports::{AccountStoreError, Clock, Ids, InvitationStore, Removal, Tokens};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AccountError {
@@ -117,14 +117,15 @@ impl<S: InvitationStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized>
         login: &str,
     ) -> Result<(GitHubLogin, bool), AccountError> {
         let login = GitHubLogin::parse(login)?;
-        if self.open_sign_up
-            && *team != TeamId::first()
-            && self.store.members(team).await?.iter().map(|m| &m.login).eq([&login])
-        {
-            return Err(AccountError::LastMember(login));
+        if !self.open_sign_up || *team == TeamId::first() {
+            let removed = self.store.remove_member(team, &login).await?;
+            return Ok((login, removed));
         }
-        let removed = self.store.remove_member(team, &login).await?;
-        Ok((login, removed))
+        match self.store.remove_unless_last(team, &login).await? {
+            Removal::Done => Ok((login, true)),
+            Removal::NotThere => Ok((login, false)),
+            Removal::Last => Err(AccountError::LastMember(login)),
+        }
     }
 
     pub async fn members(&self, team: &TeamId) -> Result<Vec<Member>, AccountError> {

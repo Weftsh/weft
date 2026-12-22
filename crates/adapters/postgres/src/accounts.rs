@@ -2,7 +2,7 @@ use weft_domain::{
     ApiToken, GitHubAccount, GitHubLogin, GitHubUser, Member, Membership, ProjectId, SignedIn, TeamId,
     Timestamp,
 };
-use weft_ports::{AccountStore, AccountStoreError};
+use weft_ports::{AccountStore, AccountStoreError, Removal};
 
 use crate::{PgStores, api_tokens, corrupt, members, millis, timestamp};
 
@@ -35,6 +35,17 @@ impl AccountStore for PgStores {
         let removed = members::remove(&mut tx, team, login).await?;
         tx.commit().await.map_err(unavailable)?;
         Ok(removed)
+    }
+
+    async fn remove_unless_last(
+        &self,
+        team: &TeamId,
+        login: &GitHubLogin,
+    ) -> Result<Removal, AccountStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let removal = members::remove_unless_last(&mut tx, team, login).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(removal)
     }
 
     async fn members(&self, team: &TeamId) -> Result<Vec<Member>, AccountStoreError> {

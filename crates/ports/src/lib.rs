@@ -75,7 +75,7 @@ pub mod uptime;
 pub mod webhooks;
 
 pub use abuse::{AbuseStore, AbuseStoreError, ReputationError, UrlReputation};
-pub use accounts::{AccountStore, AccountStoreError};
+pub use accounts::{AccountStore, AccountStoreError, Removal};
 pub use activity::{ActivityStore, ActivityStoreError};
 pub use alerts::{AddedAddress, AlertStore, AlertStoreError};
 pub use allowances::{AllowanceStore, AllowanceStoreError, Took};
