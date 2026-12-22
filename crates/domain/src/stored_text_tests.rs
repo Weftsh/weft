@@ -82,6 +82,8 @@ fn typed_by_people() -> Kept {
         EnvTarget by |t| EnvTarget::parse(t).ok(), |v| v.to_string(), &[];
         FreezeAfter by |t| FreezeAfter::parse(t).ok(), |v| v.to_string(), &["default", "never", "007", "+15"];
         RunCommand by |t| RunCommand::parse(t).ok(), |v| v.to_string(), &["npm run migrate", " ls\n"];
+        LocalPath by LocalPath::parse, |v| v.as_str().to_owned(), &["/project/?name=shop&tab=env"];
+        MachineId by |t| MachineId::parse(t).ok(), |v| v.to_string(), &["48261037", "m-srv_1"];
         JobPath by |t| JobPath::parse(t).ok(), |v| v.as_str().to_owned(), &["/api/email?to=ann", "/"];
         BlobPath by |t| BlobPath::parse(t).ok(), |v| v.to_string(), &["avatars/ada.png", "a=b"];
         ObjectKey by |t| ObjectKey::parse(t).ok(), |v| v.to_string(), &["blobs/prj_1/ada.png", "uploads/a"];
