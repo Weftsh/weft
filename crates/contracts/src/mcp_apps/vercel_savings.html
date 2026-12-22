@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'"/>
+<title>Vercel savings</title>
+<style>
+  :root { color-scheme: light; --ink:#0f172a; --muted:#64748b; --accent:#0d9488; --bg:#f8fafc; }
+  body { margin:0; font:14px/1.45 ui-sans-serif,system-ui,sans-serif; color:var(--ink); background:var(--bg); padding:16px; }
+  h1 { font-size:1.15rem; margin:0 0 8px; }
+  p { color:var(--muted); margin:0 0 12px; }
+  label { display:block; margin:8px 0 4px; font-weight:600; }
+  input { width:100%; max-width:240px; padding:8px; border:1px solid #cbd5e1; border-radius:6px; }
+  button { margin-top:12px; padding:8px 14px; border:0; border-radius:6px; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; }
+  #out { margin-top:16px; white-space:pre-wrap; font-family:ui-monospace,monospace; font-size:12px; }
+</style>
+</head>
+<body>
+  <h1>Vercel → Weft savings</h1>
+  <p>Estimate monthly Vercel Pro spend versus Weft on a droplet. Secrets never leave this sandbox.</p>
+  <label for="seats">Team seats</label>
+  <input id="seats" type="number" min="1" value="2"/>
+  <label for="bw">Monthly bandwidth (GB)</label>
+  <input id="bw" type="number" min="0" value="100"/>
+  <button type="button" id="go">Estimate</button>
+  <div id="out" aria-live="polite"></div>
+  <script>
+  (function () {
+    function post(method, params) {
+      var msg = { jsonrpc: "2.0", id: String(Date.now()), method: method, params: params || {} };
+      parent.postMessage(msg, "*");
+    }
+    window.addEventListener("message", function (ev) {
+      var data = ev.data;
+      if (!data || data.jsonrpc !== "2.0") return;
+      if (data.result) {
+        document.getElementById("out").textContent = JSON.stringify(data.result, null, 2);
+      } else if (data.method === "ui/notifications/tool-result" && data.params) {
+        document.getElementById("out").textContent = JSON.stringify(data.params, null, 2);
+      }
+    });
+    document.getElementById("go").addEventListener("click", function () {
+      post("tools/call", {
+        name: "vercel_savings",
+        arguments: {
+          team_seats: Number(document.getElementById("seats").value),
+          monthly_bandwidth_gb: Number(document.getElementById("bw").value)
+        }
+      });
+    });
+    post("ui/initialize", {});
+  })();
+  </script>
+</body>
+</html>

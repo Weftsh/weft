@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'"/>
+<title>Server status</title>
+<style>
+  :root { color-scheme: light; --ink:#0f172a; --muted:#64748b; --accent:#b45309; --bg:#f8fafc; }
+  body { margin:0; font:14px/1.45 ui-sans-serif,system-ui,sans-serif; color:var(--ink); background:var(--bg); padding:16px; }
+  h1 { font-size:1.15rem; margin:0 0 8px; }
+  p { color:var(--muted); margin:0 0 12px; }
+  button { margin-top:8px; padding:8px 14px; border:0; border-radius:6px; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; }
+  #out { margin-top:16px; white-space:pre-wrap; font-family:ui-monospace,monospace; font-size:12px; }
+</style>
+</head>
+<body>
+  <h1>Server status</h1>
+  <p>List the team's servers and hygiene standing. Sandboxed — host mediates every tool call.</p>
+  <button type="button" id="go">Refresh servers</button>
+  <div id="out" aria-live="polite"></div>
+  <script>
+  (function () {
+    function post(method, params) {
+      parent.postMessage({ jsonrpc: "2.0", id: String(Date.now()), method: method, params: params || {} }, "*");
+    }
+    window.addEventListener("message", function (ev) {
+      var data = ev.data;
+      if (!data || data.jsonrpc !== "2.0") return;
+      if (data.result) document.getElementById("out").textContent = JSON.stringify(data.result, null, 2);
+    });
+    document.getElementById("go").addEventListener("click", function () {
+      post("tools/call", { name: "list_servers", arguments: {} });
+    });
+    post("ui/initialize", {});
+  })();
+  </script>
+</body>
+</html>

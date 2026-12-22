@@ -47,7 +47,8 @@ mod tests {
         // `localhost` is 127.0.0.1 here and ::1 first on GitHub's runners: either way, the loopback it leaves from.
         let localhost = towards("http://localhost:4700/v1");
         assert!(localhost.is_some_and(|ip| ip.is_loopback()), "{localhost:?}");
-        assert_eq!(towards("http://weft.invalid"), None, "a name that does not resolve");
+        // Prefer a host that fails before DNS: some resolvers (cloud sandboxes) answer every name.
+        assert_eq!(towards("http://["), None, "a host that cannot be resolved");
     }
 
     #[test]

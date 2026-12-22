@@ -1,7 +1,9 @@
-//! MCP over Streamable HTTP (decisions 0161 and 0213): authenticated `/v1/mcp` (every contract operation;
-//! 401 on connect for OAuth 2.1 discovery) and unauthenticated `/v1/mcp/keyless` (stateless calculators).
-//! Authenticated calls go through this control plane's API in process; keyless calls POST to `/api/tools/*`
-//! with PostHog `source: mcp-keyless`, forwarding the caller's IP and User-Agent for rate limits.
+//! MCP over Streamable HTTP: authenticated `/v1/mcp` (every contract operation; 401 on connect for OAuth 2.1
+//! discovery) and unauthenticated `/v1/mcp/keyless` (stateless calculators). Dual-era: legacy `initialize`
+//! clients keep working; modern clients use `server/discover` (`2026-07-28`) with elicitation, tasks, skills,
+//! and `ui://` apps.
+
+use std::sync::OnceLock;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -9,23 +11,28 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method as HttpMethod, Request, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::post;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tower::ServiceExt;
 use weft_contracts::keyless_mcp::KeylessTool;
-use weft_contracts::mcp::{self, PROTOCOL_VERSIONS, Step, Surface};
+use weft_contracts::mcp::{self, PROTOCOL_VERSIONS, Step, Surface, TaskMethod, ToolCall};
+use weft_contracts::mcp_tasks;
 use weft_contracts::{ApiError, ErrorCode, IDEMPOTENCY_KEY_HEADER, Method, Operation};
 
 use super::Failure;
 use super::auth::{bearer, by_token, from_here, unauthorized};
+use super::mcp_http_elicit::{apply_elicited_fields, maybe_elicit};
+use super::mcp_tasks_store::TaskStore;
 use super::oauth::{MCP_KEYLESS_PATH, MCP_PATH, resource_metadata_for};
 use crate::state::{AppState, Stores};
 
-/// The largest answer of the API a tool call reads: a project's whole log page is the longest.
 const LARGEST_ANSWER: usize = 16 << 20;
-/// The header a client names the MCP version it speaks in, after `initialize`.
 const PROTOCOL_HEADER: &str = "mcp-protocol-version";
-/// How keyless tools tag PostHog and the JSON body (`X-Weft-Tool-Source`).
 const MCP_KEYLESS_SOURCE: &str = "mcp-keyless";
+
+fn task_store() -> &'static TaskStore {
+    static STORE: OnceLock<TaskStore> = OnceLock::new();
+    STORE.get_or_init(TaskStore::default)
+}
 
 /// `/v1/mcp` (auth) and `/v1/mcp/keyless` (no token): authenticated calls go to `api`, keyless to `tools`.
 pub(super) fn routes<S: Stores>(api: Router, tools: Router) -> Router<AppState<S>> {
@@ -40,7 +47,6 @@ pub(super) fn routes<S: Stores>(api: Router, tools: Router) -> Router<AppState<S
     Router::new().route(MCP_PATH, post(auth)).route(MCP_KEYLESS_PATH, post(keyless))
 }
 
-/// 401, with where a client reads how to sign in (RFC 9728), and `invalid_token` when it sent one that did not work.
 fn sign_in_first<S: Stores>(state: &AppState<S>, headers: &HeaderMap, sent_one: bool) -> Response {
     let error = if sent_one { "error=\"invalid_token\", " } else { "" };
     let challenge = format!("Bearer {error}resource_metadata=\"{}\"", resource_metadata_for(state, headers));
@@ -95,10 +101,8 @@ async fn serve_auth<S: Stores>(
     match mcp::step_on(body, Surface::Http) {
         Step::Answer(answer) => Json(answer).into_response(),
         Step::Notification => StatusCode::ACCEPTED.into_response(),
-        Step::Call(call) => {
-            let outcome = perform(api, token, call.op, &call.arguments).await;
-            Json(call.finish(outcome)).into_response()
-        }
+        Step::Call(call) => Json(run_tool_call(state, api, token, call).await).into_response(),
+        Step::Task(task) => Json(run_task(task)).into_response(),
         Step::Keyless(_) => {
             Failure::new(ErrorCode::InvalidInput, "keyless tools are at /v1/mcp/keyless").into_response()
         }
@@ -120,7 +124,7 @@ async fn serve_keyless<S: Stores>(
     match mcp::step_on(body, Surface::Keyless) {
         Step::Answer(answer) => Json(answer).into_response(),
         Step::Notification => StatusCode::ACCEPTED.into_response(),
-        Step::Call(_) => sign_in_first(state, headers, false),
+        Step::Call(_) | Step::Task(_) => sign_in_first(state, headers, false),
         Step::Keyless(call) => {
             let outcome = perform_keyless(tools, headers, call.tool, &call.arguments).await;
             Json(call.finish(outcome)).into_response()
@@ -128,7 +132,78 @@ async fn serve_keyless<S: Stores>(
     }
 }
 
-/// `op` with `arguments`, asked of the API in process with the caller's token, as the CLI asks it over HTTP.
+async fn run_tool_call<S: Stores>(
+    state: &AppState<S>,
+    api: Router,
+    token: &str,
+    mut call: ToolCall,
+) -> Value {
+    if let Some(elicited) = maybe_elicit(state, &call) {
+        return call.reply(elicited);
+    }
+    apply_elicited_fields(&mut call);
+    if mcp_tasks::is_long_running(call.op) && call.capabilities.tasks {
+        return spawn_task(api, token, call).await;
+    }
+    let outcome = perform(api, token, call.op, &call.arguments).await;
+    call.finish(outcome)
+}
+
+async fn spawn_task(api: Router, token: &str, call: ToolCall) -> Value {
+    let store = task_store();
+    let created = store.create(&format!("Running {}", call.op.mcp_tool));
+    let task_id = created.get("taskId").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let op = call.op;
+    let arguments = call.arguments.clone();
+    let token = token.to_owned();
+    let reply = call.reply(created);
+    tokio::spawn(async move {
+        let outcome = perform(api, &token, op, &arguments).await;
+        match outcome {
+            Ok(value) => {
+                let result = json!({
+                    "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default() }],
+                    "isError": false
+                });
+                store.complete(&task_id, result);
+            }
+            Err(error) => store.fail(&task_id, &error.message),
+        }
+    });
+    reply
+}
+
+fn run_task(task: mcp::TaskCall) -> Value {
+    let store = task_store();
+    let task_id = task.task_id.clone();
+    match task.method {
+        TaskMethod::Get => match store.get(&task_id) {
+            Some(result) => task.reply(result),
+            None => task.fail(-32602, &format!("unknown task: {task_id}")),
+        },
+        TaskMethod::Result => match store.result_only(&task_id) {
+            Some(Ok(result)) => task.reply(result),
+            Some(Err(error)) => json!({ "jsonrpc": "2.0", "id": task.id, "error": error }),
+            None => task.fail(-32602, &format!("unknown task: {task_id}")),
+        },
+        TaskMethod::Cancel => {
+            if store.get(&task_id).is_none() {
+                return task.fail(-32602, &format!("unknown task: {task_id}"));
+            }
+            store.cancel(&task_id);
+            task.reply(mcp_tasks::ack())
+        }
+        TaskMethod::Update => {
+            // Elicitation mid-task is acknowledged; work continues without extra input for now.
+            if store.get(&task_id).is_none() {
+                return task.fail(-32602, &format!("unknown task: {task_id}"));
+            }
+            let _ = task.input_responses;
+            task.reply(mcp_tasks::ack())
+        }
+    }
+}
+
 async fn perform(
     api: Router,
     token: &str,
@@ -163,7 +238,6 @@ async fn perform(
     read_api_answer(response).await
 }
 
-/// A keyless tool: POST its `/api/tools/*` path, forwarding client IP and User-Agent for rate limits.
 async fn perform_keyless(
     tools: Router,
     headers: &HeaderMap,
@@ -204,8 +278,6 @@ async fn read_api_answer(response: Response) -> Result<Value, ApiError> {
                 .map_err(|error| unexpected(format!("the answer is not JSON: {error}")))
         };
     }
-    // API routes answer `{ code, message }`; keyless `/api/tools/*` answer `{ error, fields? }` (and
-    // `{ error, code: "rate_limited" }` on 429). Prefer ApiError, then the tools envelope, else internal.
     if let Ok(error) = serde_json::from_slice::<ApiError>(&bytes) {
         return Err(error);
     }
@@ -213,7 +285,6 @@ async fn read_api_answer(response: Response) -> Result<Value, ApiError> {
         .unwrap_or_else(|| unexpected(format!("the control plane answered {status}"))))
 }
 
-/// `/api/tools/*` error body → ApiError: 400 is invalid_input, 429 is rate_limited, with field details kept.
 fn tools_error(status: StatusCode, bytes: &[u8]) -> Option<ApiError> {
     let value: Value = serde_json::from_slice(bytes).ok()?;
     let error = value.get("error")?.as_str()?;
@@ -241,3 +312,7 @@ fn tools_error(status: StatusCode, bytes: &[u8]) -> Option<ApiError> {
 #[cfg(test)]
 #[path = "mcp_http_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mcp_http_wave2_tests.rs"]
+mod wave2_tests;

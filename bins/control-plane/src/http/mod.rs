@@ -46,6 +46,8 @@ mod jobs;
 mod logs;
 mod marketplace;
 mod mcp_http;
+mod mcp_http_elicit;
+mod mcp_tasks_store;
 mod members;
 mod metrics;
 mod networks;
