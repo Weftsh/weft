@@ -171,7 +171,9 @@ impl ComputeProvider for FakeCloud {
 
     async fn destroy(&self, token: &str, id: &MachineId) -> Result<(), ProviderError> {
         self.check(token)?;
-        lock(&self.machines).remove(id).ok_or_else(|| ProviderError::NotFound(id.to_string()))?;
+        let name = lock(&self.machines).get(id).map(|kept| kept.machine.name.clone());
+        self.lets_go_of(&name.ok_or_else(|| ProviderError::NotFound(id.to_string()))?)?;
+        lock(&self.machines).remove(id);
         // An address routed to a server that is gone is routed nowhere.
         let mut addresses = lock(&self.addresses);
         addresses

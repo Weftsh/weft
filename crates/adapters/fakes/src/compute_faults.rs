@@ -1,5 +1,7 @@
 //! What a provider can do to a caller, which a test has [`FakeCloud`] do.
 
+use std::collections::BTreeMap;
+
 use weft_ports::ProviderError;
 
 use super::{FakeCloud, lock};
@@ -11,6 +13,8 @@ pub(super) struct Faults {
     left_out: Option<(String, u32)>,
     /// The token that opens the account in place of the one it was made with.
     renewed: Option<String>,
+    /// The servers it will not destroy, by name, and what it says.
+    kept: BTreeMap<String, ProviderError>,
 }
 
 impl FakeCloud {
@@ -29,6 +33,21 @@ impl FakeCloud {
     pub(crate) fn check(&self, token: &str) -> Result<(), ProviderError> {
         let opens = lock(&self.faults).renewed.as_deref().unwrap_or(&self.token) == token;
         if opens { Ok(()) } else { Err(ProviderError::Refused("unauthorized".to_owned())) }
+    }
+
+    /// It says `error` whenever it is asked to destroy the server named `name`, and does not.
+    pub fn refuse_to_destroy(&self, name: &str, error: ProviderError) {
+        lock(&self.faults).kept.insert(name.to_owned(), error);
+    }
+
+    /// It destroys the server named `name` when it is asked to.
+    pub fn destroys_again(&self, name: &str) {
+        lock(&self.faults).kept.remove(name);
+    }
+
+    /// Whether the server named `name` may be destroyed.
+    pub(super) fn lets_go_of(&self, name: &str) -> Result<(), ProviderError> {
+        lock(&self.faults).kept.get(name).cloned().map_or(Ok(()), Err)
     }
 
     /// The next `lists` lists leave out the server named `name`, as one read a page at a time can when another server

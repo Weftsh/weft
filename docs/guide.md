@@ -179,7 +179,8 @@ there once it has called in. Some server always keeps room for one more producti
 headroom rather than on a booting server. Agents say how many processors they have (`WEFT_CPUS` on the agent says
 otherwise). `weft activity` says what it did and why, with the
 figures, beside every change people made, under who made it (decision 0029). `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to
-you). When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers
+you). In either, a server whose agent never calls in is not removed for you: `weft activity` and a mail say that it is
+billed, and how to remove it. When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers
 first, one at a time (decision 0071), unless one fits nowhere or is a production that a custom domain reaches by
 that server's address, which only you can point elsewhere; then it is kept, and `weft activity` says why. `weft
 servers drain <server>` moves a server's apps off by hand (`weft servers undrain` stops it, letting the move under
