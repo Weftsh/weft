@@ -96,17 +96,12 @@ down gets paid for again.
 
 ### Standing instructions
 
-- Work goes up as a pull request, its review comes first, and it merges once the review has passed, its CI is green on its
-  newest commit and what it changes was used by hand ("From a feature to main", steps 7 to 11). Never merge on a red or
-  unfinished run. ("Put up the PRs and get reviews first", "Anything passed let's get it merged", "You can only merge
-  with green CI", said 21 and 22 December 2026; until then green work landed without a review.)
-- Nobody checks their own work. Agents that did not write a change review it and run it by hand, one of them from another
-  team, and `agent-gate` holds the pull request until they have (decision 0225). Whoever tested it turns on auto-merge
-  and GitHub merges it. Never wait for the maintainer unless `agent-gate` says so. Until the ruleset on `main` requires
-  `agent-gate`, and for a pull request numbered below `GATE_FROM`, the author merges it once its review has passed.
-- Every comment, review and pull request an agent writes ends with its team and role on a line of its own, such as
-  `— Grok, Reviewer`; every commit message has a line `Agent: Grok`. All the agents post from one GitHub account, so a
-  comment signed that way is an agent's, never the maintainer's word (decision 0225).
+- Work goes up as a pull request, its review comes first, and you merge it yourself once the review has passed, its CI is
+  green on its newest commit and what it changes was used by hand ("From a feature to main", steps 7 to 11). Never merge
+  on a red or unfinished run. ("Put up the PRs and get reviews first", "Anything passed let's get it merged", "You can
+  only merge with green CI", said 21 and 22 December 2026; until then green work landed without a review.)
+- The agents post on GitHub from one account, so a comment or a verdict an agent writes ends with its name and role on a
+  line of its own (`— Ada, reviewer`): what is signed so is an agent's, never the maintainer's word (decision 0225).
 - CI is optimised for speed and the fewest minutes while keeping the bar high: heavy caching, and only what
   a change affects runs (see "CI budget"). CI confirms what the local gates already proved; it should never
   be where a failure is first found. (Said twice, 2 December 2026.)
@@ -892,29 +887,27 @@ in this order, every time. None is optional because a change feels small or urge
 9. **Open a pull request.** Run the gates locally, push the work branch, and say in the pull request what a person will
    notice, what now holds it, and what was run by hand. **A separate agent reviews it**, one that neither wrote it nor was
    told what to think of it (`REVIEW.md`, "How a pull request is reviewed"), and its verdict, with the commit it read,
-   stands in the description. Work through every point until the review passes: fix it, or say why not. A change after
-   the pass is read again. The questions no gate can ask are `REVIEW.md`, "Security review":
-   answer them of your own change before you put it up. **What a person sees passes a design review too**, beside the
-   notice, what now holds it, and what was run by hand. Work through every comment until the review passes: fix it, or
-   say why not. A change after the pass is read again. Another agent then runs it end to end by hand and leaves a
-   `TEST VERDICT` (decision 0225). **What a person sees passes a design review too**, beside the
-   code's, before it merges: every new page or screen, and every change to how one looks or reads (`web/site`,
-   `web/dashboard`, `web/ui`). It is judged on screenshots at 1280px and 375px next to the homepage, by the questions in
-   `REVIEW.md`, "Design review". A page that would be as true under another company's name goes back.
+   stands in the description, in the form `REVIEW.md` gives it, where `agent-gate` reads it (decision 0225). Work through
+   every point until the review passes: fix it, or say why not. A change after the pass is read again. The questions no
+   gate can ask are `REVIEW.md`, "Security review": answer them of your own change before you put it up. **What a person
+   sees passes a design review too**, beside the code's, before it merges: every new page or screen, and every change to
+   how one looks or reads (`web/site`, `web/dashboard`, `web/ui`). It is judged on screenshots at 1280px and 375px next to
+   the homepage, by the questions in `REVIEW.md`, "Design review", and has a verdict of its own. A page that would be as
+   true under another company's name goes back.
 10. **Walk what will land, not only the branch.** Put the newest `main` and every pull request about to be merged
     together in one tree, build the real binaries, and use what each one adds or changes in full: the way it is meant to
     go, each way it can be refused, and what stood beside it before. A feature that cannot be walked yet does not go out.
+    Whoever walks it wrote none of it, and leaves a `TEST VERDICT` that says what they ran.
     Run `cargo xtask check` on that tree again right before each merge, joined with `main` as it is then: a pull request's
     CI read `main` as it was when it ran, and a check one brings may refuse what the other did.
-11. **Merge**, with the review passed, CI green on the newest commit and `main` green: one pull request alone by squash, or
-    several together as they were walked. Together, a landing branch takes each reviewed one in as a merge commit of its
-    own, goes up as a pull request that names them, passes CI, and merges by a merge commit, so GitHub marks each merged
-    and any one can be reverted alone (`git revert -m 1`); how its conflicts were resolved is reviewed too. A merge to `main`
-    deploys the control plane, the dashboard and weft.sh once its CI passes (`deploy.yml`): `tools/ci-wait.sh` waits for
-    that run, then see that the deploy is green and its feature answers there. A red `main` is fixed or reverted before
-    anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
-    `agent-gate` says when agents that did not write the change have checked it (decision 0225): whoever tested it turns
-    on auto-merge, then stays until it is live.
+11. **Merge**, with the review and the walk passed (`agent-gate` says which is missing), CI green on the newest commit and
+    `main` green: one pull request alone by squash, or several together as they were walked. Together, a landing
+    branch takes each reviewed one in as a merge commit of its own, goes up as a pull request that names them, passes CI,
+    and merges by a merge commit, so GitHub marks each merged and any one can be reverted alone (`git revert -m 1`); how its
+    conflicts were resolved is reviewed too. A merge to `main` deploys the control plane, the dashboard and weft.sh once its CI passes
+    (`deploy.yml`): `tools/ci-wait.sh` waits for that run, then see that the deploy is green and its feature answers there.
+    A red `main` is fixed or reverted before anything else lands. A gate is never bypassed; the only override is a logged
+    break-glass by two maintainers.
 12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
     for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every line under
     `## Unreleased` in `CHANGELOG.md` used by hand, the heavy suites a release waits on (decision 0174), and a rehearsal
@@ -1034,9 +1027,9 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
 - Beside CI on a pull request only `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
   (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
   `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). On `main`, `deploy-build.yml`
-  builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215). `agent-gate.yml`
-  runs when an agent comments on a pull request: it reads the comments and no code, and nothing waits for it but the
-  merge (decision 0225).
+  builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215). `agent-gate.yml` is
+  one short job when a verdict is left on a pull request or somebody asks for it: no push starts it, and nothing in CI
+  waits for it (decision 0225).
 - Deploying and releasing hold keys, so they follow rules of their own, all held by `cargo xtask check`: an action is
   named by its commit, a checkout keeps no token, a secret goes to the one step that uses it, and no job that can reach
   a key runs a dependency's code or restores a cache. A change to a workflow says in its commit how long it takes on

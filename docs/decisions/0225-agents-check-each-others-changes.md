@@ -1,41 +1,62 @@
-# 0225: Agents check each other's changes, and a gate holds them to it
+# 0225: Agents check each other's changes, and a status says whether they have
 
-Date: 2026-12-21. Status: proposed. Adds to decisions 0208 (the required check) and 0215 (the pipeline's rules).
+Date: 2026-12-22. Status: accepted. Adds to decisions 0208 (the required check) and 0215 (the pipeline's rules).
 
 ## Question
 
-The guide asks for a review, a design review and a walk by hand before a merge (`CLAUDE.md`, "From a feature to main",
-steps 7 to 11). Three teams of agents (Grok, Duet and Muse) write, review, test and merge changes from the maintainer's
-one GitHub account. GitHub sees one author, so its own review rules cannot tell them apart, and a rule that lives only
-in a guide is skipped the day an agent forgets it. What makes sure that somebody other than the writer has checked a
-change, with nobody waiting for the maintainer?
+The guide asks for a review by an agent that did not write the change, a design review of what a person sees, and a walk by
+hand of what will land (`CLAUDE.md`, "From a feature to main", steps 9 to 11). The agents post from one GitHub account, so
+GitHub sees one author and its own review rules cannot tell them apart; and a rule that lives only in a guide is skipped
+the day somebody forgets it. What says, on the pull request itself, that a step is missing?
 
 ## Decision
 
-- **Verdicts are signed comments.** `VERDICT`, `DESIGN VERDICT` (for a change to a screen) and `TEST VERDICT` (with a
-  photo, or a line that says `No screen:`), each `PASS` or `BLOCK`, each naming the commit, each signed with a team and a
-  role: `— Grok, Reviewer`. They are the verdicts reviewers here already leave, and a signature.
-- **A test is a run by hand, end to end.** The tester runs the whole flow on the real programs, as `docs/e2e.md` sets it
-  up, and the verdict's `End to end:` line says what was run. It is the builder's own run (step 7) done again by somebody
-  else, and it is done once more live after the deploy.
-- **A design verdict comes from another team, with photos.** It asks what `REVIEW.md`, "Design review", asks.
-- **`agent-gate` reads them.** `.github/agent-gate.sh` posts the `agent-gate` status, which the ruleset on `main` requires
-  beside `gates` and `signed`. It passes when every verdict a change needs is there and none blocks. A builder's
-  signature is no verdict, and at least one verdict comes from a team that did not build the change.
-- **Only the shared account and named teammates count.** This repository is public, and anyone can comment on it.
-- **A verdict outlives a merge of `main`.** It counts for a later commit while the pull request's own change is
-  identical, line for line. No merge queue: it would run CI once more for every change.
-- **A rollback waits for nobody.** A pull request whose files are exactly those of a recent commit on `main` passes.
-- **Some changes still wait for the maintainer**: sign-in, permissions, keys, billing, a migration that drops or rewrites
-  data, the gate itself, an outside contributor's pull request, and one whose reviewer asks for a person. He approves in
-  the `lundin` environment, which takes a permission the agents' tokens do not have.
-- **What was open when it started finishes as it started.** `GATE_FROM` names the first pull request it holds, and is
-  cleared once the older ones are merged, since an old one reopened with new code would pass too.
+- **A verdict has one form, and one place that gives it**: `REVIEW.md`, "How a pull request is reviewed". `VERDICT` for the
+  change, `DESIGN VERDICT` for a screen, `TEST VERDICT` for the walk with a line on what was run, each naming the whole
+  commit it is about and signed by somebody who did not build it.
+- **`agent-gate` reads them** from the description, where the guide keeps them, and from comments and reviews. It posts a
+  status by that name on the newest commit: what is missing, a `BLOCK`, or that all is there. `.github/agent-gate.sh` asks
+  GitHub and `.github/agent-gate.jq` judges.
+- **Only the word of an account that may push here counts**, and GitHub is asked which may: anyone can comment on a public
+  repository. A stranger's description counts for nothing either.
+- **What is unclear blocks.** A `BLOCK` with no signature or no commit stands, as does a first word that is not `PASS`; a
+  verdict with a short commit id, or by a name in `Built by:`, does not pass. When GitHub stops answering half way, the
+  run fails and the status says so in place of an earlier success.
+- **A verdict outlives a merge of `main`** or a rebase, while the pull request's own change is the same, line for line and
+  under the same headings of the files it touches. A change after the verdict is read again, as the guide says.
+- **A whole revert of `main`'s last merge waits for nobody**: one commit on `main`'s newest that brings back exactly the
+  files `main` had before it.
+- **Little waits for the maintainer**: a change by somebody who may not push here, one whose verdict asks for a person, one
+  to the gate itself, and one of more files than GitHub lists. The workflow's second job asks him in the `maintainer`
+  environment. A run counts as approved only when GitHub lists a person's approval of it, since a job whose environment
+  asks nobody runs at once.
+- **It blocks nothing by itself.** A ruleset on `main` that requires `agent-gate`, posted by GitHub Actions, makes it do so,
+  which is the maintainer's to set, as is a required reviewer for the `maintainer` environment.
+
+## What it leaves out
+
+The first draft had three named teams, one verdict of which had to come from another; levels of how much waits for the
+maintainer; a pattern for files that always do, and one for migrations; and a number below which every pull request passed.
+The guide has none of these: a reviewer is whoever did not write the change, `cargo xtask check` holds what a migration may
+drop (decision 0112), and work already open lands through a pull request that the gate reads like any other. Each was a
+setting outside the repository, where no review sees it change. What waits for the maintainer is a line of
+`.github/agent-gate.jq` now, and a change to it waits for him.
+
+## What was checked
+
+`xtask`'s tests run the rules over a table of pull requests, and the script against a stand-in for GitHub: a stranger's
+verdict and a bot's, the builder's own, a short id, an example in a code block, a `BLOCK` said while it reads, a change
+that moved, an approval nobody gave, no answer from GitHub. The script was run against open pull requests of this
+repository with its posts printed and not sent. The workflow itself first runs once it is on `main`: GitHub starts a
+workflow for comments from there only.
 
 ## What follows
 
-- `agent-gate.yml` runs no code from a pull request, checks out `main`'s script only, and may write statuses, which
-  `WRITES` in `xtask/src/workflows_supply.rs` names. It adds nothing to a CI run.
-- Merging deploys weft.sh (decision 0215), so whoever tested a change watches the deploy and tries it live.
-- The gate catches a step that was skipped, not an agent that signs as another. A token that can edit workflow files,
-  or approve a deployment, can also get around it, so the agents' tokens should have neither.
+- It starts on a comment that holds a verdict and by hand. A comment by somebody nothing of was ever merged takes no runner,
+  and no push starts it, so CI waits for nothing new. It runs `main`'s script and no code of a pull request's, reads
+  no secret, and may write statuses, which `WRITES` in `xtask/src/workflows_supply.rs` names.
+- It catches a step that was forgotten. It cannot tell an agent that signs with another's name, nor stop somebody who may
+  push here and sets out to get round it: that is what not giving out that right is for.
+- An edit of the description starts nothing: of GitHub's two events for it, one runs the pull request's own copy of the
+  workflow and the other is refused here (`pull_request_target`, decision 0215). Whoever changes a verdict there starts
+  the gate by hand.

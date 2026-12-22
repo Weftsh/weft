@@ -36,7 +36,31 @@ By a separate agent, on every pull request, before it merges (said 22 December 2
   it did not check.
 - The author checks each finding against the code, fixes what is real starting with a test that fails for it, and answers
   what is not. What changed after the verdict is read again, by the same rules.
-- It changes nothing itself: not the branch, not GitHub.
+- It changes nothing itself: not the branch, not GitHub. The author copies its verdict into the description as it was
+  given.
+
+A verdict is written like this, in plain text (a code block or a quotation is taken for an example), with the whole id of
+the commit it read, and signed on its last line by somebody the description's `Built by:` does not name:
+
+```
+VERDICT: PASS
+Commit 0f0e0d0c0b0a0f0e0d0c0b0a0f0e0d0c0b0a0f0e
+Not checked: the upgrade suite
+— Ada, reviewer
+```
+
+It is `BLOCK` while a blocker is left. A review of a screen (below) is a `DESIGN VERDICT:` and names the widths it looked at,
+1280px and 375px, or says `No screen:` and why. Whoever walked the change by hand (`CLAUDE.md`, step 10) leaves a
+`TEST VERDICT:` with `End to end:` and what they ran. `Needs human check:` and a reason asks for the maintainer, who is also
+asked about a change by somebody who may not push here and about one to the gate itself.
+
+The `agent-gate` status reads them all, from the description and from comments by anybody who may push here, and says what a
+pull request still lacks (decision 0225). A comment with a verdict starts it. After the description changed, or `main` was
+merged in, start it by hand:
+
+```sh
+gh api -X POST repos/Weftsh/weft/actions/workflows/agent-gate.yml/dispatches -f ref=main -f 'inputs[pr]=<number>'
+```
 
 ## Security review: what no gate can tell
 

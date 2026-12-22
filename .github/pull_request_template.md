@@ -1,32 +1,21 @@
-<!-- This repo is public. No server names, IPs, account IDs, customer data or internal notes here or in photos. -->
+<!-- Anyone can read this: no server's name or address, no account, customer or token, and no way to attack what is live. -->
 
-**Issue:** <!-- Closes #123, the public issue -->
-**Built by:** <!-- your team and role, such as Grok, Builder. A person: your name -->
+**Built by:** <!-- the name each agent or person who wrote it signs with -->
 
 ## What a person will notice
 
-## What holds it now
+<!-- What they can do now, and what worked before and no longer does, on an upgrade and a rollback too. -->
 
-<!-- The scenario, test, model or gate that fails if this breaks. -->
+## What holds it
 
-## How to check it
+<!-- The scenario, test, model or rule that fails without this change. -->
 
-1.
+## Run by hand
 
-## Run by hand, end to end
+<!-- What you ran on the real programs (docs/e2e.md) and what it showed; what you did not run. A screen: pictures at 1280px
+and 375px, with made-up data. -->
 
-<!-- The whole flow, start to finish, on the real programs (docs/e2e.md). What you did and what you saw, including one thing
-that went wrong on purpose. Somebody who didn't build this runs it again. -->
+## Verdicts
 
-## Photos
-
-<!-- Before and after, same screen and size, 1280px and 375px wide. Made-up data only. No screen? Say so.
-A new page: put it beside the weft.sh home page, and say in one sentence what somebody will remember about it. -->
-
-## Risk
-
-<!-- What could break, and for whom. Say if it touches sign-in, permissions, billing or stored data. -->
-
-## Way back
-
-<!-- How to undo it. A migration isn't undone by a rollback, so say what happens to the data. -->
+<!-- As REVIEW.md, "How a pull request is reviewed", writes them, by agents that built none of this. Several pull requests
+that land together: name each, say how their conflicts were resolved, and merge with a merge commit. -->
