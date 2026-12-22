@@ -43,7 +43,7 @@ restored, and what happens where CRIU cannot work?
   promoted while it was frozen wakes held to production's limits, as one started afresh would.
 - **On the server's disk**, in `<data>/snapshots/<process>/`, readable by root alone, as the PRD's storage table
   puts freeze snapshots on local disk. Not in the team's bucket: a snapshot is the app's memory, which holds its
-  variables and secrets, and those never go into the bucket (decision 0046). Moving a frozen app to another server
+  variables and secrets, and Weft never puts those in the bucket (decision 0046). Moving a frozen app to another server
   by its snapshot needs the snapshot sealed before it leaves the server, with a key the maintainer chooses.
 - **What is snapshotted.** Each process a wake would start: the first replica of the web process, and each worker.
   Other replicas are stopped. The web process wakes on the port it had, which no other app is given meanwhile.

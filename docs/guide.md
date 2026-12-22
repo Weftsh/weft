@@ -869,9 +869,11 @@ weft storage show                                       # the place and the key'
 ```
 
 Each server then keeps every build it makes in the bucket, and a server that lacks one (a new disk, an app moved
-to it) takes it from there instead of building again; variables stay with the control plane. A server runs, or builds
-from, only what the control plane sealed for the app's own servers: anything else it finds there it leaves, says so in
-the deployment's log, and builds the commit again. The apps' image and page
+to it) takes it from there instead of building again. Variables stay with the control plane, but a kept build is the
+app's whole folder, with what its build and the app, as it started, wrote into it, and every server of the team and
+anyone else with the bucket's key can read it: have an app that writes a secret to a file write it in `/tmp`, which is
+not kept. A server runs, or builds from, only what the control plane sealed for the app's own servers: anything else it
+finds there it leaves, says so in the deployment's log, and builds the commit again. The apps' image and page
 caches go there too, once a minute (the router's optimised images, and Next.js's optimised images, fetch cache and the
 pages it renders again), and come back with the build, so an image is made once and a page rendered again before a
 move is the page served after it (decision 0106). A control plane checks

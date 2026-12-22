@@ -56,7 +56,7 @@ lose the network or answer late?
   The key names its team, project and environment, signed with HMAC-SHA256 under a key derived from
   `WEFT_SECRET_KEY` for this one purpose, as servers' keys are (decision 0041): `wak1.<team>.<project>.<environment>.<signature>`.
   Checking it is a signature check, with no lookup. It is the same for every build of an environment, so a revision
-  rolled back to keeps working, and it never reaches the bucket (revision variables never do). It may queue jobs for
+  rolled back to keeps working, and Weft never puts it in the bucket, as no revision variable is (0046). It may queue jobs for
   its own project from production, and nothing else: every other operation, and every other project's, is `403`.
   It acts in its team: a project of the same name in another team is not its project. Its requests are the app's
   traffic, not changes to the team's setup: neither the audit trail (decision 0029) nor analytics hear of them,

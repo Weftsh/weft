@@ -21,7 +21,7 @@ not be settled by reading the repo, and says what would settle it. Keep it true:
 | Keys each server makes | `<data>/identity-key` (signs `x-weft-identity` and `x-weft-caller`, 0059, 0167), the router key (proves one router to another, 0167), the server's own request key (lets its crons past the firewall, 0056) | Readable by the `weft` user alone; never shown to an app. |
 | A revision's variables on a server | `<revision>.env.json` beside its build, the agent's user only (0006) | Captured when the job is claimed; redacted from logs before they leave the server (0008). |
 | Frozen apps' memory | `/var/lib/weft-runtime/snapshots`, root alone (0132) | A CRIU image is a process's whole state. |
-| The team's bucket | The team's own S3 | Builds, caches, blobs. Revision variables never go there (0057). The secret goes to every server of the team. |
+| The team's bucket | The team's own S3 | Builds, caches, blobs. Weft puts no revision's variables there (0057), but a kept build is a whole folder, with what its build and its app wrote into it, variables where they wrote those (0046; section 5, 23). The secret goes to every server of the team, so each can read all that is there (0227). |
 | Customer source | GitHub | A server gets an installation token that reads one repository for an hour, handed to git in its environment (0045). |
 | Weft's release key | The repository secret `WEFT_RELEASE_SIGNING_KEY`; its public half compiled into the agent and the control plane, and written into `install.sh` and `self-host.sh` as they are published (0069, 0189) | Signs `SHA256SUMS` of every release. |
 | Availability | Every server | Each serves from its last routing table while the control plane is down (`docs/self-hosting.md`, "The control plane is down"). |
@@ -260,6 +260,13 @@ Each is stated as the code is today, with where it is tracked. "Not tracked" mea
     is done, seconds for most of it and minutes for a very large store of layers, so an app that writes faster than the
     removal makes room goes on for that long. A build, one-off command or cron already running when the disk crosses
     the floor runs on to its time limit, and a frozen app's snapshot is written whatever the floor.
+23. **A build kept in the team's bucket holds what its app wrote into its folder until it was packed** (0046): in the
+    seconds after it went live, or until the bucket took it where it was away. An app that writes its variables to a
+    file as it starts (a `.env`, a cached settings file) has them in the bucket that way, as has a build that puts
+    them into its output. Every server of the team can read them there, one that runs only another project's previews
+    too, and so can whoever else holds the bucket's key: the seal says who may put a build there, not who may read it
+    (0227). A server that takes the build back starts from that folder. Nothing outside it is in it, and what the app
+    writes in `/tmp` is not kept.
 
 ## 6. How it is held
 
