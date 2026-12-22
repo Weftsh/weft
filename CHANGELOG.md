@@ -34,6 +34,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI attaches afterward
   with the same `SHA256SUMS` re-signed and every Linux digest unchanged; Intel Mac CLI builds are not shipped.
 
+### Servers
+
+- `weft servers drain` finishes where a project's production runs a promoted preview, and production stays up while the
+  two move: before, the drain stood still and production was not started again if it stopped (decision 0071).
+
 ### Marketplace
 
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
