@@ -21,6 +21,9 @@ const EVENTS = [
   "backup.completed",
 ] as const;
 
+/** Events a webhook may name that nothing raises yet (`WebhookEventType::NOT_SENT_YET`). */
+const NOT_SENT_YET: readonly string[] = ["server.hygiene_alert", "backup.completed"];
+
 function deliveryTone(status: string): Tone {
   if (status === "succeeded") return "good";
   if (status === "failed" || status === "gave_up") return "bad";
@@ -86,7 +89,12 @@ function AddEndpoint({ onCreated }: { onCreated: (made: WebhookCreated) => void 
         <legend className="text-sm font-medium">Events</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-2">
           {EVENTS.map((name) => (
-            <CheckboxField key={name} name="events" value={name} label={name} />
+            <CheckboxField
+              key={name}
+              name="events"
+              value={name}
+              label={NOT_SENT_YET.includes(name) ? `${name} (not sent yet)` : name}
+            />
           ))}
         </div>
       </fieldset>

@@ -6646,7 +6646,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "events": {
-                    "description": "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert, backup.completed",
+                    "description": "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline. server.hygiene_alert and backup.completed can be named too, and are not sent yet",
                     "type": "string"
                   },
                   "url": {

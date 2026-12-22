@@ -117,6 +117,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   characters in its path and in its query, and none a request cannot carry.
 - Turning a webhook off stays, though someone changes its events or address at the same time. A field `webhooks` does
   not know, such as a misspelt `enabled`, is refused and no longer ignored.
+- `server.hygiene_alert` and `backup.completed` are said not to be sent yet, in the CLI, the API and the dashboard.
 
 ## 0.1.9 (2026-12-21)
 

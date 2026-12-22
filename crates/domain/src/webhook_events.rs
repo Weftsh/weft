@@ -45,6 +45,9 @@ impl WebhookEventType {
         Self::BackupCompleted,
     ];
 
+    /// Those a webhook may name and be tested with that nothing in Weft raises yet: said wherever the events are listed.
+    pub const NOT_SENT_YET: [Self; 2] = [Self::ServerHygieneAlert, Self::BackupCompleted];
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::DeployStarted => "deploy.started",

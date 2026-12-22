@@ -24,8 +24,8 @@ pub enum WebhooksCommand {
         /// The HTTPS address to POST events to
         #[arg(long)]
         url: String,
-        /// An event type, repeated for each one: deploy.started, deploy.succeeded, deploy.failed, server.offline,
-        /// server.hygiene_alert, backup.completed
+        /// An event type, repeated for each one: deploy.started, deploy.succeeded, deploy.failed, server.offline.
+        /// server.hygiene_alert and backup.completed can be named too, and are not sent yet
         #[arg(long = "event", required = true)]
         event: Vec<String>,
     },

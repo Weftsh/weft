@@ -1546,7 +1546,7 @@ Name an HTTPS address that receives Standard Webhooks when a deploy ends or a se
 | Input | | What it is |
 | --- | --- | --- |
 | `url` | required | The HTTPS address to POST events to, with no username or password and not a private or local address |
-| `events` | required | Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert, backup.completed |
+| `events` | required | Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline. server.hygiene_alert and backup.completed can be named too, and are not sent yet |
 
 ## `weft webhooks show`
 

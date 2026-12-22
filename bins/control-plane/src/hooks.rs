@@ -248,6 +248,16 @@ fn said(pass: &DeliveryPass) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// Two events were offered that nothing raises: whoever subscribed to them alone heard nothing, and was not told.
+    #[test]
+    fn every_event_a_webhook_may_name_is_raised_here_or_said_not_to_be_sent_yet() {
+        let raised = include_str!("hooks.rs");
+        for event in WebhookEventType::ALL {
+            let here = raised.contains(&format!("WebhookEventType::{event:?}"));
+            assert_eq!(here, !WebhookEventType::NOT_SENT_YET.contains(&event), "{event}");
+        }
+    }
+
     #[test]
     fn says_nothing_of_a_pass_that_did_nothing() {
         assert_eq!(said(&DeliveryPass::default()), None);

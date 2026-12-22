@@ -34,7 +34,7 @@ pub(crate) const CREATE: Operation = Operation {
         },
         Input {
             name: "events",
-            summary: "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert, backup.completed",
+            summary: "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline. server.hygiene_alert and backup.completed can be named too, and are not sent yet",
             required: true,
             flag: false,
         },
