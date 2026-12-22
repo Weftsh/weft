@@ -161,10 +161,11 @@ fn page(
 }
 
 /// The page's fallback as its first answer, as of when the build was kept on this server, read only from a file under
-/// the build output's functions.
+/// the build output's functions. Those are opened from the checkout, not through `static/`, which a build may omit.
 async fn fallback(target: &Target<'_>, page: &Page) -> Option<Answer> {
     let named = page.prerender.fallback.as_deref()?;
-    let functions = target.site?.root.beside("functions")?;
+    let compiled = target.state.compiled(target.route).ok()?;
+    let functions = target.state.functions(target.route, &compiled.spec)?;
     let body = functions.read(&functions.path().join(named)).await?;
     let route = target.route;
     let deploy = target.state.data_dir().join("builds").join(&route.project);
