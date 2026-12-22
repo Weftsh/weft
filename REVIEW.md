@@ -80,7 +80,7 @@ something, or hands something out. For each, the change says the answer or shows
 ## Design review
 
 A verdict of its own, beside the code's, on every new page or screen and every change to how one looks or reads
-(`CLAUDE.md`, "From a feature to main", step 9). It needs screenshots at 1280px and 375px, the homepage's beside them,
+(`docs/working/flow.md`, step 9). It needs screenshots at 1280px and 375px, the homepage's beside them,
 and passes only when each of these does:
 
 - **It could only be Weft's.** Read every heading, paragraph and card as if another company's name were on it. One that is
