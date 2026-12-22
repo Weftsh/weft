@@ -406,6 +406,10 @@ running go on serving. Once there is room, a deploy starts the project's new dep
 across restarts of the agent, and is forgotten once nothing routes it. A build, `weft run` or cron already running when
 the disk crosses the floor runs on to its time limit.
 
+An agent that Weft's script did not install, run as root or from a home outside its data folder, leaves the one store
+all Dockerfile builds shared before decision 0220 where it is: clear it once, as that agent's user, with
+`buildah rmi --all`, which takes what anyone built there by hand too.
+
 ### A certificate is not issued
 
 `weft domains list <project>` says where each custom domain stands: still waiting for its record, pointing somewhere

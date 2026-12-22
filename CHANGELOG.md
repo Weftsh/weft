@@ -108,6 +108,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   once for the server, and a build is given those its own project's Dockerfiles name: by no name does it find one that
   another project's brought there, nor production's build one that a preview's did. So a branch cannot change what
   production's next build starts from. Each project's first build after the upgrade starts with nothing cached, once.
+  On a server whose agent Weft's script did not install, clear the store every project shared, once, as that agent's
+  user: `buildah rmi --all` (docs/self-hosting.md).
 - A project's Dockerfile path may not end in `.in`, a name buildah puts through a preprocessor first; the setting says so
   when it is refused.
 - A Dockerfile or an ignore file larger than 32 MB fails the deploy, which says so.
