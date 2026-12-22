@@ -138,6 +138,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A Build Output API build that keeps prerender fallbacks under `functions/` but leaves no `static/`
   directory on disk still answers those fallbacks on the first visit. The link fix had looked for
   `functions/` through `static/`, which every such deploy names but a build may omit on disk.
+- A rewrite in `vercel.json` leads only to a path of your own app. A destination with no slash at its start is read
+  from the site's root, as Vercel reads it, with a warning on the deploy; one that is neither a path nor an
+  `https://` URL stops the deploy.
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control

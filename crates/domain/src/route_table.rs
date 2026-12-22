@@ -38,7 +38,7 @@ pub enum RouteOutcome {
         location: String,
         status: u16,
     },
-    /// Serve this path (or URL) instead; the browser's URL does not change.
+    /// Serve this path (from `/`), or the URL the deploy itself names, instead; the browser's URL does not change.
     Rewrite {
         destination: String,
     },
@@ -155,7 +155,7 @@ impl RouteTable {
         }
         for (matcher, destination, status) in &self.redirects {
             if let Some(captures) = matcher.applies(request) {
-                let location = fill_with(destination, &captures, &matcher.env.0);
+                let location = fill_with(destination, &captures, &matcher.env.0).into_location();
                 return RouteOutcome::Redirect { location, status: *status };
             }
         }
@@ -193,7 +193,7 @@ impl RouteTable {
     fn rewritten(&self, request: &RouteRequest<'_>) -> Option<RouteOutcome> {
         self.rewrites.iter().find_map(|(matcher, destination)| {
             let captures = matcher.applies(request)?;
-            let filled = fill_with(destination, &captures, &matcher.env.0);
+            let filled = fill_with(destination, &captures, &matcher.env.0).into_destination();
             let destination = filled.split_once('#').map_or(filled.as_str(), |(asked, _)| asked).to_owned();
             Some(RouteOutcome::Rewrite { destination })
         })

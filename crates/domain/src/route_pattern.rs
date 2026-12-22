@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 
 use fancy_regex::Regex;
 
+use crate::filled::Filled;
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PatternError {
     #[error("`{pattern}`: {problem}")]
@@ -166,14 +168,13 @@ fn push_param(body: &mut String, pattern: &str, modifier: Option<char>) {
 /// so `https://api.example.com:8443/:path*` keeps its port. A modifier after a name (`:path*`) is dropped.
 #[must_use]
 pub fn fill(destination: &str, captures: &Captures) -> String {
-    fill_with(destination, captures, &[])
+    fill_with(destination, captures, &[]).into_text()
 }
 
 /// `fill`, with each `$NAME` of `env` (longest name first) replaced by its value as well (decision 0154), unless
 /// the route captured a name of its own that is the same: all in one pass, so what a value brings in is never read.
-#[must_use]
-pub fn fill_with(destination: &str, captures: &Captures, env: &[(String, String)]) -> String {
-    let mut out = String::with_capacity(destination.len());
+pub(crate) fn fill_with(destination: &str, captures: &Captures, env: &[(String, String)]) -> Filled {
+    let mut out = Filled::default();
     let mut chars = destination.char_indices().peekable();
     let is_name = |n: &(usize, char)| n.1.is_ascii_alphanumeric() || n.1 == '_';
     while let Some((at, c)) = chars.next() {
@@ -185,7 +186,7 @@ pub fn fill_with(destination: &str, captures: &Captures, env: &[(String, String)
             }
             match captures.named.get(&name) {
                 Some(value) => {
-                    out.push_str(value);
+                    out.push_asked(value);
                     // `*` and `+` mark a repeated name; a `?` starts the query, as when Vercel reads the
                     // destination as a URL, and marks the name optional only when nothing follows it.
                     chars.next_if(|(_, m)| matches!(m, '*' | '+'));
@@ -194,8 +195,8 @@ pub fn fill_with(destination: &str, captures: &Captures, env: &[(String, String)
                     }
                 }
                 None => {
-                    out.push(':');
-                    out.push_str(&name);
+                    out.push_own(":");
+                    out.push_own(&name);
                 }
             }
         } else if c == '$' && chars.peek().is_some_and(|(_, d)| d.is_ascii_digit()) {
@@ -208,17 +209,20 @@ pub fn fill_with(destination: &str, captures: &Captures, env: &[(String, String)
                 .ok()
                 .and_then(|n| n.checked_sub(1))
                 .and_then(|i| captures.positional.get(i));
-            out.push_str(value.map_or("", String::as_str));
+            out.push_asked(value.map_or("", String::as_str));
         } else if let Some((name, value)) =
             (c == '$').then(|| crate::route_env::variable(after, env)).flatten()
         {
-            out.push_str(captures.named.get(name).unwrap_or(value));
+            match captures.named.get(name) {
+                Some(captured) => out.push_asked(captured),
+                None => out.push_own(value),
+            }
             // A variable's name is ASCII, a byte a character.
             for _ in 0..name.len() {
                 chars.next();
             }
         } else {
-            out.push(c);
+            out.push_own(c.encode_utf8(&mut [0; 4]));
         }
     }
     out

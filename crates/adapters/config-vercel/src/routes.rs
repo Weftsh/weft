@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 use weft_domain::{
-    ConditionField, ConditionValue, Conditions, HeaderRule, Redirect, Rewrite, RouteCondition,
+    ConditionField, ConditionValue, Conditions, DeploySpec, HeaderRule, Redirect, Rewrite, RouteCondition,
 };
 use weft_ports::ConfigError;
 
@@ -18,11 +18,49 @@ pub(crate) fn rewrites(value: &Value) -> Result<Vec<Rewrite>, ConfigError> {
             Ok(Rewrite {
                 env: env(&key, rule.get("env"))?,
                 source: required_string(&format!("{key}.source"), rule.get("source"))?,
-                destination: required_string(&format!("{key}.destination"), rule.get("destination"))?,
+                destination: destination(&format!("{key}.destination"), rule.get("destination"))?,
                 when: conditions(&key, rule.get("has"), rule.get("missing"))?,
             })
         })
         .collect()
+}
+
+/// Where a rewrite leads: a path on the app, or an `http` or `https` URL. What starts as the rest of an address does, or
+/// names another scheme, is neither, and stops the deploy here, though the router reads it as a path all the same.
+fn destination(key: &str, value: Option<&Value>) -> Result<String, ConfigError> {
+    let text = required_string(key, value)?;
+    let scheme =
+        text.split_once("://").map(|(scheme, _)| scheme).filter(|scheme| !scheme.contains(['/', '?', '#']));
+    let web = |scheme: &str| ["http", "https"].iter().any(|web| scheme.eq_ignore_ascii_case(web));
+    // `:name` begins with what a segment captured; a port is a number.
+    let port = text.strip_prefix(':').is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+    if port
+        || text.starts_with(['@', '\\'])
+        || scheme.is_some_and(|scheme| !scheme.starts_with(['$', ':']) && !web(scheme))
+    {
+        return Err(invalid(key, "must be a path on the app (`/api/:path*`) or an `https://` URL"));
+    }
+    Ok(text)
+}
+
+/// A warning for each rewrite whose destination has no slash at its start: read as a path from the app's root, which
+/// is what it means on Vercel, whatever folder the visitor's own path is in.
+pub(crate) fn rewrites_said(spec: &mut DeploySpec, file: &str) {
+    let said = |rule: &Rewrite| {
+        let text = rule.destination.as_str();
+        let variable =
+            text.strip_prefix('$').is_some_and(|rest| rule.env.iter().any(|name| rest.starts_with(name)));
+        (!text.starts_with('/') && !text.contains("://") && !variable).then(|| {
+            format!(
+                "`{text}` has no `/` at its start, so it is read as a path from the app's root: `/{text}`"
+            )
+        })
+    };
+    let warnings: Vec<(usize, String)> =
+        spec.rewrites.iter().enumerate().filter_map(|(i, rule)| Some((i, said(rule)?))).collect();
+    for (i, message) in warnings {
+        spec.warn(file, &format!("rewrites[{i}].destination"), &message);
+    }
 }
 
 pub(crate) fn redirects(value: &Value) -> Result<Vec<Redirect>, ConfigError> {

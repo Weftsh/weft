@@ -36,6 +36,14 @@ its user alone. What is filled, from what, and what reaches the router?
   written whole before `<revision>.deploy.json`, which the router waits for, so its routes are never compiled without
   it. It is never packed into the build's archive, never sent to the team's bucket, never logged, and nothing filled
   from it is logged.
+- **Where a filled destination leads.** (Changed 21 December 2026.) A rewrite's leads to a path from the app's root,
+  unless the deploy itself begins it with `http://` or `https://`, in its own words or by a variable it lists; a
+  redirect's leads off the site only where the deploy names the other place the same way. What a request brings
+  (`:path*`, `$1`, a condition's value) says which page of the place, never which place (`weft_domain`'s `Filled`).
+  The router joins an app's address to a path as parts (`OriginForm`), never as text. A rewrite written as neither a
+  path nor an `http(s)` URL (`ftp://…`) stops the deploy, and one with no `/` at its start (`index.html`) is read from
+  the root, as on Vercel, with a warning. A rewrite to another host is still answered 502: the router asks no address
+  but the app's own for a rewrite.
 - **What is not filled.** A name `$` cannot say (a letter or `_`, then letters, digits and `_`) is left out of the list
   with a warning on the deploy. A vercel.json rule's `env` that is not a list of names stops the deploy, as Vercel's
   schema would; a build output route's or transform's is named on the deploy and the route or transform followed

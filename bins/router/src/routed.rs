@@ -34,9 +34,8 @@ pub(crate) async fn answer(
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
             (status, [(header::LOCATION, location)]).into_response()
         }
-        RouteOutcome::Rewrite { destination }
-            if destination.starts_with("http://") || destination.starts_with("https://") =>
-        {
+        // A URL the deploy itself names: a path is from the root (`RouteOutcome::Rewrite`).
+        RouteOutcome::Rewrite { destination } if !destination.starts_with('/') => {
             text(StatusCode::BAD_GATEWAY, "Rewrites to other hosts are not supported on Weft yet.")
         }
         RouteOutcome::Rewrite { destination } => {
@@ -71,3 +70,7 @@ fn parse_query(text: &str) -> Vec<(String, String)> {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "routed_tests.rs"]
+mod tests;

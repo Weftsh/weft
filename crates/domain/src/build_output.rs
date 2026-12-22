@@ -313,7 +313,7 @@ impl OutputRoutes {
                 return done(walk.resolved(outcome));
             }
             if let Some(dest) = &route.entry.dest {
-                let dest = fill(dest, Some(&captures), route, &route.env);
+                let dest = fill(dest, Some(&captures), route, &route.env).into_text();
                 walk.add_query(&dest);
                 if let Some(function) = self.function(&dest) {
                     return done(walk.resolved(OutputOutcome::Function(function)));
@@ -341,7 +341,7 @@ impl OutputRoutes {
             };
             Some((route, captures))
         })?;
-        let dest = fill(route.entry.dest.as_deref()?, Some(&captures), route, &route.env);
+        let dest = fill(route.entry.dest.as_deref()?, Some(&captures), route, &route.env).into_text();
         let file = format!("/{}", dest.split('?').next().unwrap_or(&dest).trim_start_matches('/'));
         let status = route.entry.status.unwrap_or(404);
         exists(&file).then_some(OutputOutcome::ErrorPage { file, status })
