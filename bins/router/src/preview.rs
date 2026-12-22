@@ -16,7 +16,7 @@ use weft_domain::{AccessPolicy, Decision, Environment, GitHubIdentity, ProjectId
 use weft_ports::{SignatureCheck, Tokens};
 
 use crate::access::{At, Seen};
-use crate::cookies::{cookie, either, own};
+use crate::cookies::{cookie, own};
 use crate::percent::{self, Malformed};
 use crate::proxy::plain as text;
 use crate::state::RouterState;
@@ -173,7 +173,10 @@ fn judge(state: &RouterState, route: &HostRoute, asked: &Asked<'_>) -> Judged {
     match sign_in {
         Some(sign_in) if browser => {
             let path = uri.path_and_query().map_or("/", |p| p.as_str());
-            let back = Back { route, port: host_port(headers), path };
+            // The port the browser asked on: a router whose ports 80 and 443 were taken answers on another
+            // (`router_port` in the install script), and sign-in must send the browser back there.
+            let port = crate::entry::asked_host(headers).and_then(|host| host.port());
+            let back = Back { route, port, path };
             (Some(Seen::SentToSignIn), Err(send_to_sign_in(state, &sign_in, &back)))
         }
         _ => {
@@ -330,13 +333,6 @@ struct Back<'a> {
     path: &'a str,
 }
 
-/// The port the browser named in its Host header: a router whose ports 80 and 443 were taken answers on another
-/// (`router_port` in the install script), and sign-in must send the browser back there.
-fn host_port(headers: &HeaderMap) -> Option<u16> {
-    let (_, port) = headers.get(header::HOST)?.to_str().ok()?.rsplit_once(':')?;
-    port.bytes().all(|b| b.is_ascii_digit()).then(|| port.parse().ok()).flatten()
-}
-
 /// Off to the control plane to sign in, keeping a fresh verifier in this browser.
 fn send_to_sign_in(state: &RouterState, sign_in: &PreviewSignIn, back: &Back<'_>) -> Response {
     let verifier = RandomTokens.issue();
@@ -370,31 +366,4 @@ fn take_grant(
     let session = set_cookie(state, PREVIEW_COOKIE, &format!("{grant_text}~{verifier}"), seconds);
     let cleared = set_cookie(state, PENDING_COOKIE, "", 0);
     Some((redirect(&path, &[session, cleared]), grant.login))
-}
-
-/// The request's `Cookie` header without Weft's own cookies, by either name, which are no business of the app's.
-pub(crate) fn strip_credentials(headers: &mut HeaderMap) {
-    let kept: Vec<String> = headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';'))
-        .map(str::trim)
-        .filter(|pair| {
-            let name = pair.split('=').next().unwrap_or_default();
-            !pair.is_empty()
-                && ![PREVIEW_COOKIE, PENDING_COOKIE, BYPASS_COOKIE, SHARE_COOKIE]
-                    .iter()
-                    .any(|ours| either(name, ours))
-        })
-        .map(str::to_owned)
-        .collect();
-    headers.remove(header::COOKIE);
-    headers.remove(BYPASS_HEADER);
-    if let Ok(value) = HeaderValue::try_from(kept.join("; "))
-        .map_err(|_| ())
-        .and_then(|v| if kept.is_empty() { Err(()) } else { Ok(v) })
-    {
-        headers.insert(header::COOKIE, value);
-    }
 }

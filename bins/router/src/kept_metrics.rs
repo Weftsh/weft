@@ -1,6 +1,7 @@
 //! Each project's minutes kept on the server (decision 0099): `<data>/metrics/<project>/<day>.jsonl`, a line per
 //! deployment and minute, appended as each minute is handed over. Whenever a day's first file is made, every
-//! project's files older than 14 days go, and a project's oldest days past 64 MB.
+//! project's files older than 14 days go, and a project's oldest days past 64 MB; a day whose own file has reached
+//! that takes no more.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
@@ -26,6 +27,15 @@ pub(crate) struct Missed {
 /// Appends each of `ended` to its project's file for its day, then sweeps if a day's file was made. A file that cannot
 /// be written keeps no other project's minutes from theirs: its own are handed back.
 pub(crate) fn keep(data_dir: &Path, ended: Vec<(String, KeptMinute)>, now_ms: u64) -> Result<(), Missed> {
+    keep_within(data_dir, ended, now_ms, MOST_BYTES)
+}
+
+fn keep_within(
+    data_dir: &Path,
+    ended: Vec<(String, KeptMinute)>,
+    now_ms: u64,
+    most_bytes: u64,
+) -> Result<(), Missed> {
     let mut lines: BTreeMap<PathBuf, (String, Vec<(String, KeptMinute)>)> = BTreeMap::new();
     for (project, minute) in ended {
         // A folder is only ever a project's id, whatever a routing table says.
@@ -41,9 +51,13 @@ pub(crate) fn keep(data_dir: &Path, ended: Vec<(String, KeptMinute)>, now_ms: u6
     let mut made = false;
     let mut missed: Option<Missed> = None;
     for (path, (text, minutes)) in lines {
-        let new = !path.exists();
+        // The sweep never takes the newest day, so the day being written holds itself to the project's room.
+        let there = std::fs::metadata(&path).map(|file| file.len());
+        if there.as_ref().is_ok_and(|bytes| *bytes >= most_bytes) {
+            continue;
+        }
         let written = append(&path, &text);
-        made |= new && path.exists();
+        made |= there.is_err() && path.exists();
         if let Err(error) = written {
             let why = std::io::Error::new(error.kind(), format!("{}: {error}", path.display()));
             missed.get_or_insert(Missed { minutes: Vec::new(), why }).minutes.extend(minutes);

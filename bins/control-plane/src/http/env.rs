@@ -7,18 +7,29 @@ use std::collections::BTreeSet;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
-use axum::{Extension, Json};
-use weft_application::PlanError;
+use axum::routing::{get, post, put};
+use axum::{Extension, Json, Router};
+use weft_application::{EnvEdit, PlanError};
 use weft_contracts::{
     CopyEnv, EnvChanged, EnvCopied, EnvList, EnvValues, EnvVarView, ErrorCode, RedeployView, SetEnv,
     UnsetEnv, url_of,
 };
-use weft_domain::{EnvTarget, Project, TeamId};
+use weft_domain::{Caller, EnvTarget, Project, TeamId};
 
 use super::Team;
 use super::failure::Failure;
 use crate::analytics::DryRun;
 use crate::state::{AppState, Stores};
+
+/// List, set, unset, pull, same-team copy, encrypted export (decision 0200).
+pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
+        .route("/v1/projects/{name}/env", get(list::<S>))
+        .route("/v1/projects/{name}/env/copy-from", post(copy_from::<S>))
+        .route("/v1/projects/{name}/env/export", post(super::env_export::export::<S>))
+        .route("/v1/projects/{name}/env/{key}", put(set::<S>).delete(unset::<S>))
+        .route("/v1/projects/{name}/env/values/{environment}", get(pull::<S>))
+}
 
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
@@ -43,6 +54,7 @@ pub(super) async fn list<S: Stores>(
 pub(super) async fn set<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     Path((name, key)): Path<(String, String)>,
     body: Result<Json<SetEnv>, JsonRejection>,
 ) -> Result<Response, Failure> {
@@ -50,21 +62,29 @@ pub(super) async fn set<S: Stores>(
     let project = state.projects().get(&team, &name).await?;
     let targets = input.environments.unwrap_or_default();
     let vars = state.env_vars();
-    // Write-only is not on the wire anymore (decision 0200): sets are always readable for pull/export.
+    let edit = EnvEdit {
+        name: &key,
+        value: &input.value,
+        targets: &targets,
+        only: input.only,
+        reach: caller.reach(),
+    };
     let set = if input.dry_run {
-        vars.would_set(&project.id, &key, &input.value, &targets, false).await?
+        vars.would_edit(&project.id, &edit).await?
     } else {
-        vars.set(&project.id, &key, &input.value, &targets, false).await?
+        vars.edit(&project.id, &edit).await?
     };
     let again = if input.no_redeploy {
         Again::default()
     } else {
-        redeploy(&state, &team, &project, &set.targets, input.dry_run).await?
+        redeploy(&state, &team, &project, &set.changed(), input.dry_run).await?
     };
     let changed = EnvChanged {
         name: set.name.to_string(),
         environments: set.targets.iter().map(ToString::to_string).collect(),
         replaced: set.replaced.iter().map(ToString::to_string).collect(),
+        unchanged: set.unchanged.iter().map(ToString::to_string).collect(),
+        removed_from: set.removed.iter().map(ToString::to_string).collect(),
         removed: None,
         dry_run: input.dry_run,
         redeploys: again.redeploys,
@@ -103,6 +123,8 @@ pub(super) async fn unset<S: Stores>(
         name: key,
         environments: Vec::new(),
         replaced: Vec::new(),
+        unchanged: Vec::new(),
+        removed_from: Vec::new(),
         removed: Some(removed),
         dry_run: query.dry_run,
         redeploys: again.redeploys,
@@ -252,3 +274,7 @@ pub(super) async fn copy_from<S: Stores>(
         Ok(Json(copied).into_response())
     }
 }
+
+#[cfg(test)]
+#[path = "env_edit_tests.rs"]
+mod edit_tests;

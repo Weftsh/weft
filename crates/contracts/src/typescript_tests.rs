@@ -6,6 +6,7 @@ fn web_sdk_has_every_operation_of_the_contract() {
     for (file, wanted) in [
         ("operations.ts", typescript()),
         ("marketplace-operations.ts", marketplace_operations_typescript()),
+        ("webhook-operations.ts", webhook_operations_typescript()),
         ("operator-routes.ts", operator_routes_typescript()),
         ("clouds.ts", clouds_typescript()),
     ] {
@@ -45,25 +46,27 @@ fn routes_carry_only_what_a_request_needs() {
 }
 
 #[test]
-fn a_page_carries_no_route_only_the_operators_token_may_take() {
-    let (ours, operators, mkt) =
-        (typescript(), operator_routes_typescript(), marketplace_operations_typescript());
+fn a_page_carries_no_route_no_session_may_take() {
+    let (ours, operators, mkt, hooks) = (
+        typescript(),
+        operator_routes_typescript(),
+        marketplace_operations_typescript(),
+        webhook_operations_typescript(),
+    );
     let routes =
         ours.split("export const ROUTES:").nth(1).and_then(|t| t.split("};").next()).unwrap_or_default();
     for op in OPERATIONS {
         let line = format!("  {}: [", quoted(op.id));
-        if operator_only(op) {
-            assert!(
-                operators.contains(&line) && !routes.contains(&line),
-                "{} is the operator's alone",
-                op.id
-            );
+        if operator_only(op) || token_only(op) {
+            assert!(operators.contains(&line) && !routes.contains(&line), "{} is no session's", op.id);
         } else if marketplace(op) {
             assert!(
-                mkt.contains(&line) && routes.contains("...MARKETPLACE_ROUTES"),
+                mkt.contains(&line) && !operators.contains(&line) && routes.contains("...MARKETPLACE_ROUTES"),
                 "{} is marketplace's",
                 op.id
             );
+        } else if webhooks(op) {
+            assert!(hooks.contains(&line) && routes.contains("...WEBHOOK_ROUTES"), "{} is webhooks'", op.id);
         } else {
             assert!(routes.contains(&line) && !operators.contains(&line), "{} is a session's", op.id);
         }

@@ -25,6 +25,7 @@
 //! TLS untouched, after a PROXY header naming the visitor (`proxy_v2`), and each plain request with who sent it.
 
 mod access;
+mod admitted;
 mod again;
 mod build_root;
 pub mod callers;
@@ -37,6 +38,7 @@ mod crossing;
 mod dns01;
 pub mod duties;
 mod edge;
+mod entry;
 mod files;
 mod firewall;
 pub mod forward;
@@ -56,6 +58,7 @@ mod load;
 mod meter;
 mod middleware;
 mod moving;
+mod names;
 pub mod open_files;
 mod opening;
 mod output;
@@ -81,6 +84,9 @@ mod spread_on;
 mod state;
 pub mod stopping;
 pub mod tls;
+#[cfg(test)]
+#[path = "told_app_tests.rs"]
+mod told_app;
 mod transforms;
 mod turns;
 mod waking;

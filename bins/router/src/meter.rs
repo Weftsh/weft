@@ -34,11 +34,15 @@ const MOST_ROUTES: usize = 100;
 /// The longest path a slow request is kept with.
 const LONGEST_PATH: usize = 200;
 
+/// The longest method a slow request is kept with: longer than any registered one.
+const LONGEST_METHOD: usize = 20;
+
 /// Which app an answer is for (`<project>/<revision>`), set on the response by whatever answered for it.
 #[derive(Debug, Clone)]
 pub(crate) struct ForApp(pub(crate) String);
 
-/// What was asked: its method, its path (never its query) and the route it is counted under.
+/// What was asked: its method, its path (never its query) and the route it is counted under, each cut to what is worth
+/// keeping, as a visitor writes all three.
 #[derive(Debug, Clone)]
 pub(crate) struct Asked {
     pub(crate) method: String,
@@ -48,7 +52,12 @@ pub(crate) struct Asked {
 
 impl Asked {
     pub(crate) fn of(method: &str, path: &str) -> Self {
-        Self { method: method.to_owned(), path: shortened(path, LONGEST_PATH), route: metric_route(path) }
+        // A method may be any word a request's head has room for, some 400 KB of it, and five a minute are kept.
+        Self {
+            method: shortened(method, LONGEST_METHOD),
+            path: shortened(path, LONGEST_PATH),
+            route: metric_route(path),
+        }
     }
 }
 

@@ -65,6 +65,9 @@ and when is it sent? What is an allow or a deny, where is the access log kept, a
 - An app learns who is looking with no SDK and no call out, and a request that reached it some other way (another
   process on the server, a forged header from a visitor) carries no identity it can trust.
 - The header is per request and lasts a minute; an app that wants its own session makes one from it.
+- Changed 21 December 2026: a visitor's `Connection` header can no longer have it taken off, nor can the build's
+  middleware or transforms change it. The build's routes and middleware read a request without it, and a page kept for
+  everyone is rendered without it unless its `allowHeader` names it (decision 0216).
 - Identity for production's own users (its sign-in, not Weft's) stays the app's: Weft names only the people its
   policy let in.
 - The access log is as close to real time as the app's logs, a minute behind at most.

@@ -141,6 +141,14 @@ pub(crate) async fn stand(
     Ok(allowed)
 }
 
+/// What a server said of itself, which is nobody's once it is removed: its hosts and its patch state would otherwise
+/// stay for good, and an autoscaler removes servers daily. Its apps' states go with its word on them. Each is given the
+/// server and its team. A word on its way as its server is removed may be kept yet: one row, which nobody is shown.
+const SAID: &[&str] = &[
+    "DELETE FROM app_state_words WHERE server = $1 AND team = $2",
+    "DELETE FROM server_hygiene WHERE server = $1 AND team = $2",
+];
+
 pub(crate) async fn retire(stores: &PgStores, server: &ServerId) -> Result<bool, ServerStoreError> {
     let mut tx = locked(stores).await?;
     let (hosting,): (bool,) = sqlx::query_as(concat!(
@@ -155,11 +163,20 @@ pub(crate) async fn retire(stores: &PgStores, server: &ServerId) -> Result<bool,
     .map_err(unavailable)?;
     let allowed = !hosting && standing_of(&mut tx, server).await? == Some(Standing::Draining);
     if allowed {
-        sqlx::query("UPDATE servers SET standing = 'retired' WHERE id = $1")
-            .bind(server.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
+        let team: String =
+            sqlx::query_scalar("UPDATE servers SET standing = 'retired' WHERE id = $1 RETURNING team")
+                .bind(server.as_str())
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        for forget in SAID {
+            sqlx::query(*forget)
+                .bind(server.as_str())
+                .bind(&team)
+                .execute(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        }
     }
     tx.commit().await.map_err(unavailable)?;
     Ok(allowed)
@@ -193,3 +210,7 @@ pub(crate) async fn placements_of(
     .map_err(unavailable)?;
     rows.into_iter().map(placed).collect()
 }
+
+#[cfg(test)]
+#[path = "pool_tests.rs"]
+mod tests;

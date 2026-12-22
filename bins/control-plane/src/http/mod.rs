@@ -40,6 +40,7 @@ mod feedback;
 mod firewall;
 mod github;
 mod github_app;
+mod hooks;
 mod hygiene;
 mod import;
 mod jobs;
@@ -85,7 +86,10 @@ pub(crate) mod tools;
 mod uploads;
 mod uptime;
 
+pub(crate) use self::auth::BySession;
 pub(crate) use self::failure::Failure;
+#[cfg(test)]
+use self::routes::operations;
 pub use self::routes::router;
 pub(crate) use self::team::Team;
 
@@ -192,15 +196,21 @@ mod diagnose_tests;
 #[cfg(test)]
 mod disk_tests;
 #[cfg(test)]
+mod hooks_tests;
+#[cfg(test)]
 mod hygiene_tests;
 #[cfg(test)]
 mod metrics_tests;
 #[cfg(test)]
 mod moves_tests;
 #[cfg(test)]
+mod operation_inputs_tests;
+#[cfg(test)]
 mod router_links_tests;
 #[cfg(test)]
 mod runs_tests;
+#[cfg(test)]
+mod scope_attack_tests;
 #[cfg(test)]
 mod server_list_tests;
 #[cfg(test)]

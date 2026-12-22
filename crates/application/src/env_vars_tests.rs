@@ -82,6 +82,8 @@ fn refuses_bad_names_reserved_names_and_unknown_environments() {
     let set = |name: &str, targets: &str| block_on(world.vars().set(&shop(), name, "x", targets, false));
     assert!(matches!(set("9LIVES", ""), Err(EnvVarError::Invalid(EnvError::InvalidName(_)))));
     assert!(matches!(set("PORT", ""), Err(EnvVarError::Invalid(EnvError::Reserved(_)))));
+    let empty = block_on(world.vars().set(&shop(), "KEY", "", "", false));
+    assert_eq!(empty, Err(EnvVarError::Invalid(EnvError::EmptyValue)));
     assert!(matches!(set("KEY", "staging"), Err(EnvVarError::Invalid(EnvError::UnknownEnvironment(_)))));
     assert!(block_on(world.store.list(&shop())).unwrap().is_empty());
 }
@@ -116,25 +118,15 @@ fn says_which_environments_a_set_replaces() {
 }
 
 #[test]
-fn a_dry_run_says_what_would_change_and_changes_nothing() {
+fn says_whether_an_unset_would_remove_anything_and_removes_nothing() {
     let world = World::new();
     block_on(world.vars().set(&shop(), "API_URL", "https://api", "production", false)).unwrap();
-    let would = block_on(world.vars().would_set(&shop(), "API_URL", "https://staging", "", false)).unwrap();
-    assert_eq!((would.targets.len(), would.replaced.len()), (2, 1));
     assert!(block_on(world.vars().would_unset(&shop(), "API_URL")).unwrap());
     assert!(!block_on(world.vars().would_unset(&shop(), "MISSING")).unwrap());
-    let production = block_on(world.vars().values(&shop(), EnvTarget::Production)).unwrap();
-    assert_eq!(production["API_URL"], "https://api");
-    assert!(block_on(world.vars().values(&shop(), EnvTarget::Preview)).unwrap().is_empty());
-}
-
-#[test]
-fn a_dry_run_is_refused_for_what_the_change_would_be_refused_for() {
-    let world = World::new();
-    let refused = block_on(world.vars().would_set(&shop(), "PORT", "8080", "", false));
-    assert!(matches!(refused, Err(EnvVarError::Invalid(_))), "{refused:?}");
-    let refused = block_on(world.vars().would_set(&shop(), "KEY", "x", "staging", false));
-    assert!(matches!(refused, Err(EnvVarError::Invalid(_))), "{refused:?}");
+    assert_eq!(
+        block_on(world.vars().values(&shop(), EnvTarget::Production)).unwrap()["API_URL"],
+        "https://api"
+    );
     let refused = block_on(world.vars().would_unset(&shop(), "9LIVES"));
     assert!(matches!(refused, Err(EnvVarError::Invalid(_))), "{refused:?}");
 }
@@ -167,13 +159,4 @@ fn copies_between_projects_resealing_without_returning_values() {
     assert!(done.overwritten.iter().any(|n| n.as_str() == "SHARED"));
     assert_eq!(block_on(world.vars().values(&other, EnvTarget::Production)).unwrap()["SHARED"], "plain");
     assert_eq!(block_on(world.vars().values(&other, EnvTarget::Production)).unwrap()["EXTRA"], "copied");
-}
-
-#[test]
-fn keeps_a_value_when_set_with_an_empty_string_on_edit() {
-    let world = World::new();
-    block_on(world.vars().set(&shop(), "KEY", "kept", "production", false)).unwrap();
-    let set = block_on(world.vars().set(&shop(), "KEY", "", "", false)).unwrap();
-    assert_eq!(set.targets.len(), 2);
-    assert_eq!(block_on(world.vars().values(&shop(), EnvTarget::Preview)).unwrap()["KEY"], "kept");
 }

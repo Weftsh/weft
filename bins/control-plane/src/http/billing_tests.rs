@@ -182,7 +182,7 @@ async fn an_agent_token_is_refused_billing() {
     let (app, stripe) = billing();
     call(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"})), Some(TOKEN))
         .await;
-    let scoped = json!({"name": "claude", "project": "shop", "scope": "previews-and-production"});
+    let scoped = json!({"name": "claude", "project": "shop", "reach": "production"});
     let (_, made) = call(&app, Method::POST, "/v1/tokens", Some(scoped), Some(TOKEN)).await;
     let agent = made["token"].as_str().unwrap().to_owned();
     for (method, path) in [

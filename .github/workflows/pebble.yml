@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -23,34 +28,39 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
       # The toolchain pinned in rust-toolchain.toml and the dependencies, from the caches main's CI saves; this
       # workflow saves nothing.
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: stable
           cache: false
       - name: Pebble, at the pinned version
         run: |
           go install "github.com/letsencrypt/pebble/v2/cmd/pebble@$PEBBLE"
-          echo "PEBBLE_DIR=$(go env GOMODCACHE)/github.com/letsencrypt/pebble/v2@$PEBBLE" >> "$GITHUB_ENV"
-          echo "PEBBLE_BIN=$(go env GOPATH)/bin/pebble" >> "$GITHUB_ENV"
+          pebble_dir=$(go env GOMODCACHE)
+          echo "PEBBLE_DIR=$pebble_dir/github.com/letsencrypt/pebble/v2@$PEBBLE" >> "$GITHUB_ENV"
+          pebble_bin=$(go env GOPATH)
+          echo "PEBBLE_BIN=$pebble_bin/bin/pebble" >> "$GITHUB_ENV"
       # No random waits before a check, no nonces refused at random: the contract is about Weft's side.
       - name: Start Pebble, asking DNS of the tests
         run: |

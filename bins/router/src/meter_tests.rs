@@ -137,6 +137,21 @@ fn counts_routes_past_a_hundred_in_a_minute_as_other() {
     assert_eq!(kept.all.totals.requests, 150);
 }
 
+/// A visitor writes the method and the path of every request a minute keeps, each as long as a request's head may be.
+#[test]
+fn a_minute_takes_no_more_room_for_what_a_visitor_writes_in_it() {
+    let meter = Meter::default();
+    let (method, path) = ("M".repeat(40_000), format!("/{}", "p/".repeat(1_000)));
+    for n in 0..120 {
+        meter.answered("prj_a/rev_1", &Asked::of(&method, &format!("/page-{n}{path}")), TWO, 403, n);
+    }
+    let [(_, kept)] = meter.ended(TWO + 2 * MINUTE_MS).try_into().unwrap();
+    assert_eq!((kept.slowest.len(), kept.slowest[0].method.as_str()), (5, "MMMMMMMMMMMMMMMMMMMM\u{2026}"));
+    let line = serde_json::to_string(&kept).unwrap();
+    assert!(line.len() < 32 * 1024, "{} bytes a minute", line.len());
+    assert_eq!(Asked::of("VERSION-CONTROL", "/").method, "VERSION-CONTROL", "a method there is, whole");
+}
+
 /// A router started again (an update, a new certificate) counts every minute from nothing, and the control plane
 /// keeps the last count the agent sends (decision 0054): its reports carry on from what the router before it last
 /// reported, so neither the minutes before nor the one in progress lose what was counted.
