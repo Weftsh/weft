@@ -31,7 +31,10 @@
 (*                    of the deployment served meanwhile still run;        *)
 (*   Early = TRUE     a server calls the crons of what the newest table    *)
 (*                    names once its build is there, while it still serves *)
-(*                    the deployment before.                               *)
+(*                    the deployment before;                               *)
+(*   Unstarted = TRUE a build is one once it is written, before its        *)
+(*                    processes answered: an agent that stops in between   *)
+(*                    leaves one that the next takes for good.             *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -45,7 +48,8 @@ CONSTANTS
     AtOnce,
     OldRules,
     Workers,
-    Early
+    Early,
+    Unstarted
 
 VARIABLES
     live,      \* what production serves: "made-production", "made-preview", or None
@@ -57,10 +61,11 @@ VARIABLES
     by,        \* by[s]: the version of the rules s serves it by, 0 where it serves nothing
     read,      \* read[s]: the version in the newest table s read, 0 where it serves nothing
     working,   \* working[s]: the deployments whose workers s runs as production's
+    cut,       \* the builds taken for good whose processes never answered, by server and deployment
     promotes, moves
 
 control == <<live, placed, ready, rules, promotes, moves>>
-server == <<serves, by, read, working>>
+server == <<serves, by, read, working, cut>>
 vars == <<control, built, server>>
 
 None == "none"
@@ -87,6 +92,7 @@ Init ==
                        ELSE IF production = None THEN {} ELSE {production}]
         /\ serves = [s \in Servers |-> IF s = production THEN "made-production" ELSE None]
         /\ working = [s \in Servers |-> IF s = production THEN {"made-production"} ELSE {}]
+        /\ cut = {}
         /\ rules = 0
         /\ by = [s \in Servers |-> 0]
         /\ read = [s \in Servers |-> 0]
@@ -134,8 +140,8 @@ Refresh(s) ==
        /\ read' = [read EXCEPT ![s] = IF now = None THEN 0 ELSE rules]
        /\ by' = [by EXCEPT ![s] = IF now = None THEN 0 ELSE IF OldRules /\ waits THEN @ ELSE rules]
        /\ working' = [working EXCEPT ![s] = IF now # None /\ s \in built[now] THEN {now} ELSE {}]
+       /\ UNCHANGED <<control, built, cut>>
        /\ server' # server
-       /\ UNCHANGED <<control, built>>
 
 \* While s works on a job, which may take minutes, it starts and stops nothing: it reads the newest table for its
 \* rules alone, for what it serves (rules_alone).
@@ -143,18 +149,30 @@ ReadRules(s) ==
     /\ serves[s] # None /\ ServesHere(s)
     /\ read' = [read EXCEPT ![s] = rules]
     /\ by' = [by EXCEPT ![s] = rules]
-    /\ UNCHANGED <<control, built, serves, working>>
+    /\ UNCHANGED <<control, built, serves, working, cut>>
     /\ server' # server
 
 \* A server asks for the build of what it is routed to and lacks, and is let build it. One that fails changes
-\* nothing, and is asked for again. What production is to serve starts its web processes alone as it is built.
-Rebuild(s, r) ==
+\* nothing, and is asked for again. What production is to serve starts its web processes alone as it is built, and is
+\* a build once they answered.
+Asked(s, r) ==
     /\ Routed(s, r) /\ s \notin built[r]
     /\ \E a \in (IF ByOwn THEN {MadeAs(r)} ELSE RunsAs(r)) : placed[a] = s
+
+Rebuild(s, r) ==
+    /\ Asked(s, r)
     /\ built' = [built EXCEPT ![r] = @ \cup {s}]
     /\ working' = IF Workers /\ r = live /\ ServesHere(s)
                   THEN [working EXCEPT ![s] = @ \cup {r}] ELSE working
-    /\ UNCHANGED <<control, serves, by, read>>
+    /\ UNCHANGED <<control, serves, by, read, cut>>
+
+\* The agent stops before the processes of what it built answered. The next asks for the build again, which changes
+\* nothing here, unless it takes what it finds for one.
+Stop(s, r) ==
+    /\ Unstarted /\ Asked(s, r)
+    /\ built' = [built EXCEPT ![r] = @ \cup {s}]
+    /\ cut' = cut \cup {<<s, r>>}
+    /\ UNCHANGED <<control, serves, by, read, working>>
 
 \* A server short of disk removes a build that no table routes and it does not serve.
 Remove(s, r) ==
@@ -173,7 +191,7 @@ Next ==
     \/ Move
     \/ ChangeRules
     \/ \E s \in Servers : Refresh(s) \/ ReadRules(s)
-    \/ \E s \in Servers, r \in Deployments : Rebuild(s, r) \/ Remove(s, r)
+    \/ \E s \in Servers, r \in Deployments : Rebuild(s, r) \/ Stop(s, r) \/ Remove(s, r)
     \/ Rest
 
 Spec ==
@@ -192,6 +210,7 @@ TypeOK ==
     /\ by \in [Servers -> 0..MaxRules]
     /\ read \in [Servers -> 0..MaxRules]
     /\ working \in [Servers -> SUBSET Deployments]
+    /\ cut \in SUBSET (Servers \X Deployments)
     /\ promotes \in 0..MaxPromotes
     /\ moves \in 0..MaxMoves
 
@@ -213,11 +232,11 @@ CronsOfWhatIsServed ==
         (ServesHere(s) /\ serves[s] # None /\ s \in built[serves[s]]) => CronsOf(s) = serves[s]
 
 \* A server that serves production never comes to answer that it is not ready while it goes on being production's:
-\* what it served before is still built there.
+\* what it served before is still built there, and what it comes to serve answered.
 NeverTurnedAway ==
     [][\A s \in Servers :
           (/\ serves[s] # None /\ s \in built[serves[s]]
-           /\ serves'[s] # None) => s \in built'[serves'[s]]]_vars
+           /\ serves'[s] # None) => s \in built'[serves'[s]] /\ <<s, serves'[s]>> \notin cut']_vars
 
 \* A server builds a deployment again only where an app that deployment runs as is placed.
 BuiltWhereItRuns ==

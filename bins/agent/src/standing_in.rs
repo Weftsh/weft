@@ -7,6 +7,7 @@
 //! at all. A build that fails leaves it so, is told to the control plane, and is asked for again.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -21,6 +22,9 @@ use crate::Agent;
 
 /// How often the rules of what stands in are read while a job is worked on, when no claim is held to say they changed.
 const RULES_EVERY: Duration = Duration::from_secs(2);
+
+/// What `<revision>.` is followed by in the name of the file that marks a build whose processes have yet to answer.
+const UNSTARTED: &str = "unstarted";
 
 /// A production served by the revision before, while the one its table names has no build here.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,8 +43,6 @@ pub(crate) struct StandingIn(Mutex<Standing>);
 #[derive(Debug, Default)]
 struct Standing {
     waits: Vec<Wait>,
-    /// The revision (`<project>/<revision>`) being built and started now: not built until its processes answer.
-    building: Option<String>,
     /// Why the last build here of each revision waited for failed, by its key.
     failed: BTreeMap<String, SaidReason>,
     /// The same of a build whose job's end the control plane has yet to be told of.
@@ -57,10 +59,6 @@ impl StandingIn {
         !self.now().waits.is_empty()
     }
 
-    fn building(&self, key: &str) -> bool {
-        self.now().building.as_deref() == Some(key)
-    }
-
     /// Whether production waits here for `revision` of `project`.
     pub(crate) fn waits_for(&self, project: &str, revision: &str) -> bool {
         self.now().waits.iter().any(|wait| wait.project == project && wait.wanted == revision)
@@ -72,14 +70,9 @@ impl StandingIn {
         now.waits = waits;
     }
 
-    /// A build of `key` begins, or ended as `end` says.
-    fn began(&self, key: &str) {
-        self.now().building = Some(key.to_owned());
-    }
-
+    /// A build of `key` ended as `end` says.
     fn ended(&self, key: &str, end: &Result<(), String>) {
         let mut now = self.now();
-        now.building = None;
         now.unsaid = end.as_ref().err().map(|why| (key.to_owned(), StandsInFor::held(why)));
         if end.is_ok() {
             now.failed.remove(key);
@@ -207,6 +200,26 @@ pub(crate) fn rules_alone(table: &mut RoutingTable, served: &RoutingTable) {
     }
 }
 
+/// Removes the build `mark` is beside, by its deploy spec, which makes it one, and then `mark`.
+fn drop_unstarted(mark: &Path) {
+    match std::fs::remove_file(mark.with_extension("deploy.json")) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            eprintln!("cannot remove a build that did not start: {error}");
+        }
+        _ => drop(std::fs::remove_file(mark)),
+    }
+}
+
+/// Removes each build production waited for that the agent before this one did not live to start: whether it starts,
+/// nobody knows, so it is asked for again, and what stands in goes on being served meanwhile.
+pub(crate) fn clear_unstarted(data_dir: &Path) {
+    let within = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let beside = within(&data_dir.join("builds")).flat_map(|project| within(&project.path()));
+    let marks =
+        beside.map(|file| file.path()).filter(|path| path.extension().is_some_and(|e| e == UNSTARTED));
+    marks.for_each(|mark| drop_unstarted(&mark));
+}
+
 impl Agent {
     /// The routing table for this server, with what stands in for each production it has no build of, and the table's
     /// `ETag`.
@@ -229,12 +242,13 @@ impl Agent {
         Ok(table)
     }
 
-    /// Whether `revision`'s build is here, and not still being started. Its ids are checked before they become a path.
+    /// Whether `revision`'s build is here, and its processes answered where production waited for them. Its ids are
+    /// checked before they become a path.
     fn built(&self, project: &str, revision: &str) -> bool {
         ProjectId::parse(project).is_ok()
             && RevisionId::parse(revision).is_ok()
-            && !self.standing_in.building(&Upstreams::key(project, revision))
             && self.deploy_spec(project, revision).is_file()
+            && !self.unstarted(project, revision).exists()
     }
 
     /// Whether this server can go on serving `revision`: its build is here, and the disk floor did not stop it.
@@ -242,8 +256,13 @@ impl Agent {
         self.built(project, revision) && !self.apps.is_stopped(project, revision)
     }
 
-    fn deploy_spec(&self, project: &str, revision: &str) -> std::path::PathBuf {
+    fn deploy_spec(&self, project: &str, revision: &str) -> PathBuf {
         self.config.data_dir.join("builds").join(project).join(format!("{revision}.deploy.json"))
+    }
+
+    /// What marks a build production waits for, beside it, from before it is made until its processes answered.
+    fn unstarted(&self, project: &str, revision: &str) -> PathBuf {
+        self.deploy_spec(project, revision).with_file_name(format!("{revision}.{UNSTARTED}"))
     }
 
     /// Writes the control plane's routing table to `<data>/routes.json` for the router, atomically, so the router
@@ -268,8 +287,9 @@ impl Agent {
         written.map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write routes.json: {e}")))
     }
 
-    /// Does `build`, a job's build of `revision`, holding production to the revision that stands in for it until it
-    /// ended. One that failed leaves no build behind, so it is asked for again.
+    /// Does `build`, a job's build of `revision`, holding production to the revision that stands in for it until its
+    /// processes answered. One that failed leaves no build behind, so it is asked for again, as is one this agent does
+    /// not live to start (`clear_unstarted`).
     pub(crate) fn while_standing_in(
         &self,
         (project, revision): (&str, &str),
@@ -278,13 +298,14 @@ impl Agent {
         if !self.standing_in.waits_for(project, revision) {
             return build();
         }
-        let key = Upstreams::key(project, revision);
-        self.standing_in.began(&key);
-        let end = build();
+        let mark = self.unstarted(project, revision);
+        let cannot = |error: std::io::Error| format!("cannot keep {}: {error}", mark.display());
+        let end = std::fs::write(&mark, "").map_err(cannot).and_then(|()| build());
+        let end = end.and_then(|()| std::fs::remove_file(&mark).map_err(cannot));
         if end.is_err() {
-            let _ = std::fs::remove_file(self.deploy_spec(project, revision));
+            drop_unstarted(&mark);
         }
-        self.standing_in.ended(&key, &end);
+        self.standing_in.ended(&Upstreams::key(project, revision), &end);
         end
     }
 

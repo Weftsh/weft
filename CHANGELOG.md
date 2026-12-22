@@ -19,6 +19,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   `weft deployments list`, the dashboard and the activity log say so and why (decision 0036).
 - After a promote or a rollback, crons are the new deployment's from the moment visitors get it, and the older one's until
   then. They could be called some time before, and reach the older one (decision 0036).
+- An agent that stops while a promoted deployment starts no longer leaves it half started for the next one to serve: the
+  next builds it again, and the deployment before goes on being served meanwhile (decision 0036).
 - A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
   (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
   `outputDirectory`, `.` for the project's own (decision 0206).
