@@ -524,6 +524,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Agents and servers
 
+- An app's calls to the team's other apps by their private names go on when the router's listener for them fails: it is
+  taken up again within a quarter of a second, where every call was refused until the app was deployed again
+  (decision 0167).
 - A server that goes back from an agent release keeps that release from its own team's servers
   alone: every other team's servers take it as before. The release stops for everyone only when the operator halts it,
   or when servers of two teams or more, and at least a quarter of the teams that took it, cannot run it; and never once

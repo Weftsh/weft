@@ -117,6 +117,13 @@ app's, and gives the port to another app only once the app before it is gone and
 lets go, within a quarter of a second, where visitors' sockets are handed over whole: a call made in that moment
 finds nothing listening and fails as a call to a peer that is restarting does.
 
+Changed 22 December 2026: a port whose listener ended (a panic, most likely) is taken up again at the router's next look,
+a quarter of a second at most. Before, the router kept the ended listener's handle, said in `callers-held.json` that it
+held the port, and the app's every call was refused until it was deployed again. Where something else has the port by
+then, the router says that it does not hold it, and the agent forwards nothing there, as before. The Rust rule pack
+refuses a task's handle kept in a map or a field in a file that never asks whether the task ended
+(`held-task-never-asked`).
+
 ## How a call crosses to another server
 
 A call whose target runs on another of the team's servers goes to that server's router over the channel

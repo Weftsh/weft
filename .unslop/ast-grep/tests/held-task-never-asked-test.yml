@@ -1,0 +1,30 @@
+id: held-task-never-asked
+valid:
+  - |
+    type Held = BTreeMap<u16, (String, JoinHandle<()>)>;
+    fn apply(held: &mut Held) { held.retain(|_, (_, task)| !task.is_finished()); }
+  - |
+    struct Worker { thread: Option<std::thread::JoinHandle<()>> }
+    impl Drop for Worker { fn drop(&mut self) { if let Some(thread) = self.thread.take() { drop(thread.join()); } } }
+  - 'struct Duties { running: JoinSet<()>, names: HashMap<Id, &''static str> }'
+  - 'pub fn deliver(&self) -> Result<Vec<JoinHandle<()>>, ApiError> { self.each() }'
+  - |
+    #[cfg(test)]
+    mod tests {
+        struct Serving { task: JoinHandle<()> }
+    }
+invalid:
+  # What there was (`bins/router/src/callers.rs`).
+  - |
+    type Held = BTreeMap<u16, (String, JoinHandle<()>)>;
+    async fn apply(state: &Arc<RouterState>, wanted: &CallerPorts, held: &mut Held) {
+        held.retain(|port, (revision, task)| {
+            let kept = wanted.ports.iter().any(|want| want.port == *port && want.revision == *revision);
+            if !kept {
+                task.abort();
+            }
+            kept
+        });
+    }
+  - 'struct Listeners { tasks: HashMap<u16, tokio::task::JoinHandle<()>> }'
+  - 'struct Listener(u16, JoinHandle<()>);'

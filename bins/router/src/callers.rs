@@ -5,9 +5,12 @@
 //! ever forwarded once its listener is that app's (`specs/tla/CallerPorts.tla`).
 //!
 //! A port the agent no longer lists, or lists for another revision, is let go at once. The router binds on a timer, so
-//! a port another process holds (the router before it, while it stops) is bound as soon as it is free.
+//! a port another process holds (the router before it, while it stops) is bound as soon as it is free, and one whose
+//! listener ended, by a panic most likely, is taken up again: the app's every call would otherwise be refused, with
+//! `callers-held.json` saying that the port is held, until the app was deployed again.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
@@ -59,8 +62,8 @@ pub async fn keep(state: Arc<RouterState>, mut stop: Stop) {
     }
 }
 
-/// Lets go of each port the agent no longer asks for as it was held, then listens on each it asks for and is not
-/// listened on. A port that cannot be bound is tried again next time, and said once.
+/// Lets go of each port the agent no longer asks for as it was held, and of each whose listener ended, then listens on
+/// each it asks for and is not listened on. A port that cannot be bound is tried again next time, and said once.
 async fn apply(
     state: &Arc<RouterState>,
     wanted: &CallerPorts,
@@ -69,11 +72,19 @@ async fn apply(
     stop: &Stop,
 ) {
     held.retain(|port, (revision, task)| {
-        let kept = wanted.ports.iter().any(|want| want.port == *port && want.revision == *revision);
-        if !kept {
+        let asked = wanted.ports.iter().any(|want| want.port == *port && want.revision == *revision);
+        let ended = task.is_finished();
+        if asked && ended {
+            // Never `eprintln!`, which panics on a full disk: that may be what ended it, and would end this too.
+            let _unsaid = writeln!(
+                std::io::stderr(),
+                "the listener for {revision}'s calls on port {port} ended: the router listens there again"
+            );
+        }
+        if !asked {
             task.abort();
         }
-        kept
+        asked && !ended
     });
     for want in &wanted.ports {
         if held.contains_key(&want.port) {
