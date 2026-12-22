@@ -79,6 +79,7 @@ impl Agent {
         };
         let done = said(Done { job: job.id.clone(), outcome, reported });
         if reported {
+            self.standing_in.told();
             // A build made here is kept in the team's bucket, once it is live, for any server that lacks it; a
             // prebuild was kept there before it was reported (decision 0094).
             if fresh && !matches!(job.work, Work::Build { ahead: true, .. }) {

@@ -23,6 +23,8 @@ struct Standing {
     waits: Vec<StandIn>,
     /// Why the last build here of each revision waited for failed, by its key.
     failed: BTreeMap<String, SaidReason>,
+    /// The same of a build whose job's end the control plane has yet to be told of.
+    unsaid: Option<(String, SaidReason)>,
 }
 
 impl StandingIn {
@@ -46,10 +48,20 @@ impl StandingIn {
     /// A build of `key` ended as `end` says.
     fn ended(&self, key: &str, end: &Result<(), String>) {
         let mut now = self.now();
-        match end {
-            Ok(()) => now.failed.remove(key),
-            Err(why) => now.failed.insert(key.to_owned(), StandsInFor::held(why)),
-        };
+        now.unsaid = end.as_ref().err().map(|why| (key.to_owned(), StandsInFor::held(why)));
+        if end.is_ok() {
+            now.failed.remove(key);
+        }
+    }
+
+    /// The control plane was told how the last build's job ended, so this server's own word may say why it failed. Said
+    /// before, the control plane would take the job's end for one of a build it knew to fail, and leave it out of the
+    /// team's activity log.
+    pub(crate) fn told(&self) {
+        let mut now = self.now();
+        if let Some((key, why)) = now.unsaid.take() {
+            now.failed.insert(key, why);
+        }
     }
 
     /// The revisions waited for, which are asked for before anything else this server lacks.
