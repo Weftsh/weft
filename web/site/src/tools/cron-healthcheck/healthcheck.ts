@@ -1,67 +1,30 @@
-// HTTP healthcheck probe builder: curl snippet and Weft/platform.json-oriented config.
+// The two things people mean by "check my app on a schedule": a cron, which Weft runs and whose answer it only writes
+// down, and a check, whose answer something has to act on. Each is given as what it is.
 
-export interface HealthcheckInput {
-  method: "GET" | "HEAD";
-  path: string;
-  expected_status: number;
-  timeout_seconds: number;
-  host?: string;
-  /** Five-field cron from the left pane; defaults to every 5 minutes. */
-  schedule?: string;
+import { shellQuote } from "../common/commands.ts";
+
+/** What a cron does at its time: a path of the app called with GET, or a command run in a copy of production's build. */
+export interface Task {
+  kind: "path" | "command";
+  text: string;
 }
 
-export interface HealthcheckResult {
-  path: string;
-  curl: string;
-  platform_json: string;
-  notes: string[];
+/** The `platform.json` that runs `task` on `schedule`, or why there is none. */
+export function platformJson(task: Task, schedule: string): { text: string } | { refused: string } {
+  const text = task.text.trim();
+  if (!text) return { refused: task.kind === "path" ? "Give it a path to call." : "Give it a command to run." };
+  if (task.kind === "path" && !text.startsWith("/")) return { refused: "A path starts with `/`." };
+  const cron = `{ "${task.kind}": ${JSON.stringify(text)}, "schedule": ${JSON.stringify(schedule)} }`;
+  return { text: `{\n  "$schema": "https://weft.sh/schema/platform.json",\n  "crons": [${cron}]\n}` };
 }
 
-function normalizePath(path: string): string {
-  const trimmed = path.trim() || "/health";
-  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-}
-
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
-/** Build curl and Weft-oriented healthcheck snippets from probe settings. */
-export function buildHealthcheck(input: HealthcheckInput): HealthcheckResult {
-  const path = normalizePath(input.path);
-  const host = (input.host?.trim() || "https://app.example.com").replace(/\/$/, "");
-  const url = `${host}${path}`;
-  const timeout = Math.min(120, Math.max(1, Math.round(input.timeout_seconds)));
-  const status = Math.min(599, Math.max(100, Math.round(input.expected_status)));
-  const method = input.method === "HEAD" ? "HEAD" : "GET";
-  const schedule = (input.schedule?.trim() || "*/5 * * * *").replace(/\s+/g, " ");
-
-  const quotedUrl = shellQuote(url);
-  const curl =
-    method === "HEAD"
-      ? `curl -sS -o /dev/null -w '%{http_code}\\n' -I --max-time ${timeout} ${quotedUrl}`
-      : `curl -sS -o /dev/null -w '%{http_code}\\n' --max-time ${timeout} ${quotedUrl}`;
-
-  const platform = {
-    $schema: "https://weft.sh/schema/platform.json",
-    crons: [
-      {
-        path,
-        schedule,
-      },
-    ],
-  };
-
-  const notes = [
-    `Probe ${method} ${path}; treat any status other than ${status} as failure.`,
-    `Timeout ${timeout}s — keep health handlers cheaper than this.`,
-    `Path cron schedule "${schedule}" GETs ${path} on production (or use an external uptime check).`,
-  ];
-
-  return {
-    path,
-    curl,
-    platform_json: `${JSON.stringify(platform, null, 2)}\n`,
-    notes,
-  };
+/** One line for a script or another machine's own cron: it prints `up` and ends with 0, or prints `down` and does not. */
+export function check(url: string, status: number, seconds: number): { text: string } | { refused: string } {
+  const address = URL.canParse(url.trim()) ? new URL(url.trim()) : undefined;
+  if (!address || !/^https?:$/.test(address.protocol))
+    return { refused: "Give it an address that starts with https://." };
+  const expected = Number.isInteger(status) && status >= 100 && status <= 599 ? status : 200;
+  const most = Number.isInteger(seconds) && seconds >= 1 && seconds <= 120 ? seconds : 5;
+  const asks = `curl -s -o /dev/null -w '%{http_code}' --max-time ${most} ${shellQuote(address.href)}`;
+  return { text: `if [ "$(${asks})" = ${expected} ]; then echo up; else echo down; false; fi` };
 }

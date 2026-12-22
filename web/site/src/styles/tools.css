@@ -143,12 +143,19 @@
 
 .tool-stack {
   display: grid;
+  align-content: start;
   gap: 24px;
 }
 
 .tool-says {
   max-width: 44em;
   margin-bottom: 10px;
+}
+
+.tool-note {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
 }
 
 .tool-list {

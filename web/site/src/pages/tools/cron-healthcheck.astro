@@ -1,126 +1,164 @@
 ---
 import Base from "../../layouts/Base.astro";
 import FinalCta from "../../components/FinalCta.astro";
+import ToolSheet from "../../components/ToolSheet.astro";
 import { NO_CARD, PAGES } from "../../content";
-import { CRON_PRESETS } from "../../tools/cron-healthcheck/cron";
+import "../../styles/tools.css";
+import { FIELDS, LONGEST, PRESETS } from "../../tools/cron-healthcheck/cron";
 ---
 
 <Base page={PAGES.cronHealthcheck}>
   <section class="wrap page-head" aria-labelledby="cron-title">
-    <p class="eyebrow">
+    <p class="tool-eyebrow">
       <a href={PAGES.tools.path}>Tools</a> · Cron
     </p>
-    <h1 id="cron-title">Cron & healthcheck</h1>
+    <h1 id="cron-title">See when a cron will run</h1>
     <p class="lead">
-      Build a five-field cron expression, preview the next five UTC runs, and generate a curl check and Weft path-cron
-      config for your <code>/health</code> endpoint.
+      Write its five fields and read them back in words, with the next five runs. Then take the file that has Weft keep
+      the schedule, or the line that checks your app is up, which is another thing.
     </p>
   </section>
 
-  <section class="wrap tool" aria-label="Cron and healthcheck builder" data-cron-health>
-    <div class="split">
-      <div class="pane">
-        <h2>Cron expression</h2>
-        <label class="field">
-          <span>Preset</span>
-          <select id="cron-preset">
-            <option value="">Custom</option>
-            {CRON_PRESETS.map((preset) => (
-              <option value={preset.id}>{preset.label}</option>
-            ))}
-          </select>
-        </label>
-        <form id="cron-form" class="cron-fields">
+  <section class="wrap tool ph-no-capture" aria-label="Cron schedule" data-cron>
+    <div class="tool-pair">
+      <div class="tool-stack">
+        <div class="tool-fields">
           <label>
-            <span>Minute</span>
-            <input name="minute" value="0" autocomplete="off" />
-          </label>
-          <label>
-            <span>Hour</span>
-            <input name="hour" value="3" autocomplete="off" />
-          </label>
-          <label>
-            <span>Day of month</span>
-            <input name="dayOfMonth" value="*" autocomplete="off" />
-          </label>
-          <label>
-            <span>Month</span>
-            <input name="month" value="*" autocomplete="off" />
-          </label>
-          <label>
-            <span>Day of week</span>
-            <input name="dayOfWeek" value="*" autocomplete="off" />
-          </label>
-        </form>
-        <label class="field">
-          <span>Expression</span>
-          <div class="expr-row">
-            <input id="cron-expression" value="0 3 * * *" autocomplete="off" aria-label="Cron expression" />
-            <button type="button" class="button-quiet" id="cron-copy">
-              Copy
-            </button>
-          </div>
-        </label>
-        <p class="status" id="cron-status" role="status" aria-live="polite"></p>
-        <p class="summary" id="cron-summary"></p>
-        <h3>Next five runs (UTC)</h3>
-        <ol id="cron-next" class="next"></ol>
-      </div>
-
-      <div class="pane health">
-        <h2>Healthcheck probe</h2>
-        <form id="health-form" class="health-fields">
-          <label>
-            <span>Method</span>
-            <select name="method">
-              <option value="GET" selected>
-                GET
-              </option>
-              <option value="HEAD">HEAD</option>
+            <span>Start from</span>
+            <select id="cron-preset">
+              <option value="">Your own</option>
+              {PRESETS.map(([expression, name]) => (
+                <option value={expression}>{name}</option>
+              ))}
             </select>
           </label>
           <label>
-            <span>Path</span>
-            <input name="path" value="/health" autocomplete="off" />
+            <span>Schedule, in UTC</span>
+            <input
+              id="cron-expression"
+              class="cron-mono"
+              type="text"
+              value={PRESETS[0]?.[0]}
+              maxlength={LONGEST}
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+            />
           </label>
-          <label>
-            <span>Expected status</span>
-            <input name="expected_status" type="number" min="100" max="599" value="200" />
-          </label>
-          <label>
-            <span>Timeout (seconds)</span>
-            <input name="timeout_seconds" type="number" min="1" max="120" value="5" />
-          </label>
-          <label class="wide">
-            <span>Host (for curl)</span>
-            <input name="host" value="https://app.example.com" autocomplete="off" />
-          </label>
-        </form>
-
-        <div class="snippet">
-          <div class="snippet-head">
-            <h3>curl</h3>
-            <button type="button" class="button-quiet" id="health-copy-curl">
-              Copy
-            </button>
-          </div>
-          <pre tabindex="0"><code id="health-curl"></code></pre>
         </div>
-        <div class="snippet">
-          <div class="snippet-head">
-            <h3>Weft path cron</h3>
-            <button type="button" class="button-quiet" id="health-copy-platform">
-              Copy
-            </button>
-          </div>
-          <pre tabindex="0"><code id="health-platform"></code></pre>
+        <div class="cron-fields">
+          {FIELDS.map(([name, low, high]) => (
+            <label>
+              <span>{name}</span>
+              <input class="cron-mono" type="text" maxlength={LONGEST} autocomplete="off" data-cron-field={name} />
+              <small>{`${low} to ${high}`}</small>
+            </label>
+          ))}
         </div>
-        <ul id="health-notes" class="note-list"></ul>
+        <p class="tool-note">
+          Weft reads what Vercel does: <code>*</code>, lists (<code>1,15</code>), ranges (<code>1-5</code>) and steps (
+          <code>*/15</code>). Sunday is 0, or 7. Names such as <code>MON</code> are refused.
+        </p>
       </div>
+      <div class="tool-answer">
+        <h2>In words</h2>
+        <p class="cron-words" id="cron-words" role="status" aria-live="polite"></p>
+        <div id="cron-next-part">
+          <p class="tool-note">The next five, in UTC</p>
+          <ol class="cron-next" id="cron-next"></ol>
+        </div>
+      </div>
+    </div>
+
+    <div class="tool-parts">
+      <section aria-labelledby="cron-file-title">
+        <h2 id="cron-file-title">Have Weft keep it</h2>
+        <div class="tool-fields">
+          <label>
+            <span>At each time, Weft should</span>
+            <select id="cron-kind">
+              <option value="path">call a path of your app</option>
+              <option value="command">run a command</option>
+            </select>
+          </label>
+          <label>
+            <span>Path or command</span>
+            <input
+              id="cron-task"
+              class="cron-mono"
+              type="text"
+              maxlength="1000"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+          </label>
+        </div>
+        <p class="tool-status" data-tone="error" id="cron-file-refused" hidden></p>
+        <div id="cron-file-part">
+          <ToolSheet id="cron-file" name="platform.json" copies="platform.json" />
+        </div>
+        <p class="tool-says" data-cron-says="path">
+          The server that runs production calls the path with GET, and with your <code>CRON_SECRET</code> as its bearer
+          token where you set one, so your app can turn anyone else away. A run missed while the server was down is made
+          once when it is back. Previews run no crons.
+        </p>
+        <p class="tool-says" data-cron-says="command" hidden>
+          It runs once in a copy of production's build, with production's variables. What it prints and how it ended are
+          in <code>weft logs</code>. While one run is still going, the next is skipped. Previews run no crons.
+        </p>
+        <p class="tool-says">
+          A <code>platform.json</code> is read in place of a <code>vercel.json</code> or a <code>Dockerfile</code>{" "}
+          beside it. With a <code>vercel.json</code>, put the path in its own <code>crons</code>, in the same words. An
+          app built from its <code>Dockerfile</code> runs no crons.
+        </p>
+      </section>
+
+      <section aria-labelledby="cron-health-title">
+        <h2 id="cron-health-title">If it is a health check you are after</h2>
+        <p class="tool-says">
+          A cron acts on no answer: Weft writes what the path said in the log, and a 500 is one more line there. A
+          health check asks whether an app is well, and somebody hears of it when it is not.
+        </p>
+        <p class="tool-says">
+          Weft has one running already. It asks each production for its front page once a minute, from outside. When two
+          checks in a row get no answer under 500, <code>weft activity</code> says production is down, and the addresses
+          your team confirmed for alerts are mailed.
+        </p>
+        <p class="tool-says">
+          For a path, a status or a time limit of your own, run this from another machine. It prints <code>up</code>, or
+          it prints <code>down</code> and fails.
+        </p>
+        <div class="tool-fields">
+          <label>
+            <span>Address</span>
+            <input
+              id="health-url"
+              type="url"
+              value="https://shop.example.com/health"
+              maxlength="2000"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+          <label>
+            <span>Status it should answer</span>
+            <input id="health-status" type="number" min="100" max="599" value="200" />
+          </label>
+          <label>
+            <span>Seconds it may take</span>
+            <input id="health-seconds" type="number" min="1" max="120" value="5" />
+          </label>
+        </div>
+        <p class="tool-status" data-tone="error" id="health-check-refused" hidden></p>
+        <div id="health-check-part">
+          <ToolSheet id="health-check" name="Your terminal" copies="the check" />
+        </div>
+      </section>
     </div>
   </section>
 
-  <FinalCta title="Ship on servers you own" note={NO_CARD} />
+  <FinalCta title="Your schedule, kept on your own server" note={NO_CARD} />
 </Base>
 
 <script>
@@ -128,168 +166,74 @@ import { CRON_PRESETS } from "../../tools/cron-healthcheck/cron";
 </script>
 
 <style>
-  .eyebrow {
-    margin: 0 0 12px;
-    color: var(--muted);
-    font-size: 14px;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+  .tool .cron-mono {
+    font-family: var(--mono);
   }
-  .eyebrow a {
-    color: inherit;
-    text-decoration: none;
-  }
-  .eyebrow a:hover {
-    color: var(--clay-ink);
-  }
-  .lead :global(code) {
-    font: 500 0.95em/1.3 var(--mono);
-  }
-  .tool {
-    padding-bottom: 88px;
-  }
-  .split {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0;
-    border-top: 1px solid var(--ink);
-  }
-  .pane {
-    padding: 28px 28px 36px;
-    min-width: 0;
-  }
-  .pane + .pane {
-    border-left: 1px solid var(--rule);
-  }
-  .health {
-    background: var(--card);
-  }
-  .pane h2 {
-    font: 500 20px/1.25 var(--sans);
-    margin-bottom: 18px;
-  }
-  .pane h3 {
-    margin-top: 20px;
-    font: 500 15px/1.3 var(--sans);
-  }
-  .field,
-  .cron-fields label,
-  .health-fields label {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--ink);
-    margin-bottom: 14px;
-  }
+
   .cron-fields {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 8px;
+    gap: 12px;
+    align-items: end;
   }
-  .health-fields {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px 16px;
-  }
-  .health-fields .wide {
-    grid-column: 1 / -1;
-  }
-  input,
-  select {
-    padding: 10px 12px;
-    border: 1px solid var(--rule);
-    border-radius: 0;
-    background: var(--paper);
-    color: var(--ink);
-    font: 400 15px/1.3 var(--mono);
-    width: 100%;
-  }
-  .health input,
-  .health select {
-    background: var(--card);
-  }
-  .expr-row {
+
+  .cron-fields label {
     display: flex;
-    gap: 10px;
-    align-items: stretch;
+    flex-direction: column;
+    gap: 6px;
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.25;
   }
-  .expr-row .button-quiet,
-  .snippet-head .button-quiet {
-    width: auto;
-    padding: 8px 14px;
-    border-color: var(--rule);
-    flex-shrink: 0;
+
+  .cron-fields span::first-letter {
+    text-transform: uppercase;
   }
-  .status {
+
+  .cron-fields small {
     color: var(--muted);
     font-size: 13px;
   }
-  .status[data-tone="error"] {
-    color: var(--clay-ink);
-  }
-  .summary {
-    margin-top: 8px;
+
+  .cron-words {
+    margin-top: 12px;
     color: var(--ink);
-    font: 400 22px/1.25 var(--serif);
-    max-width: 28em;
+    font: 400 21px/1.4 var(--serif);
   }
-  .next {
+
+  .cron-words[data-tone="error"] {
+    color: var(--clay-ink);
+    font: 400 16px/1.5 var(--sans);
+  }
+
+  #cron-next-part {
+    margin-top: 24px;
+  }
+
+  .cron-next {
     margin: 10px 0 0;
-    padding-left: 1.2em;
-    font: 400 14px/1.5 var(--mono);
-    color: var(--ink-soft);
+    padding: 0;
+    list-style: none;
   }
-  .snippet {
-    margin-top: 18px;
-  }
-  .snippet-head {
+
+  .cron-next :global(li) {
     display: flex;
-    align-items: center;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: 12px;
+    gap: 2px 16px;
+    padding: 10px 0;
+    border-top: 1px solid var(--rule);
+    color: var(--ink);
+    font-size: 16px;
   }
-  .snippet-head h3 {
-    margin-top: 0;
-  }
-  pre {
-    margin-top: 8px;
-    padding: 14px;
-    overflow-x: auto;
-    background: var(--ink);
-    color: var(--paper);
-    font: 400 12.5px/1.45 var(--mono);
-    max-width: 100%;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .note-list {
-    margin: 16px 0 0;
-    padding-left: 1.15em;
+
+  .cron-next :global(li span) {
     color: var(--muted);
-    font-size: 14px;
   }
-  .note-list :global(li + li) {
-    margin-top: 6px;
-  }
-  @media (max-width: 900px) {
-    .split {
-      grid-template-columns: 1fr;
-    }
-    .pane + .pane {
-      border-left: 0;
-      border-top: 1px solid var(--rule);
-    }
-    .cron-fields {
-      grid-template-columns: 1fr 1fr;
-    }
-  }
+
   @media (max-width: 520px) {
-    .cron-fields,
-    .health-fields {
-      grid-template-columns: 1fr;
+    .cron-fields {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 </style>

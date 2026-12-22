@@ -30,26 +30,3 @@ Then("the PaaS comparison shows Railway Render Heroku and Weft totals", async ({
   expect(savingsText).not.toMatch(/vs (railway|render|heroku)\b/);
 });
 
-When("a visitor opens the cron healthcheck tool on a desktop", async ({ page }) => {
-  await page.setViewportSize(DESKTOP);
-  await page.goto("/tools/cron-healthcheck?cron=0%203%20*%20*%20*");
-  await expect(page.locator("#cron-summary")).not.toBeEmpty({ timeout: 15_000 });
-});
-
-When("they open the same cron healthcheck URL on a phone", async ({ page }) => {
-  const url = page.url();
-  await page.setViewportSize(PHONE);
-  await page.goto(url);
-  await expect(page.locator("#cron-summary")).not.toBeEmpty({ timeout: 15_000 });
-});
-
-Then("the cron summary and next runs are visible", async ({ page }) => {
-  await expect(page.locator("#cron-summary")).not.toBeEmpty();
-  await expect(page.locator("#cron-next li").first()).toBeVisible();
-});
-
-Then("the healthcheck curl snippet is visible", async ({ page }) => {
-  await expect(page.locator("#health-curl")).toContainText("curl");
-  await expect(page.locator("#health-platform")).toContainText("/health");
-  await expect(page.locator("#health-platform")).toContainText("0 3 * * *");
-});

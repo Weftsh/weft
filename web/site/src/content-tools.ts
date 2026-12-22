@@ -63,9 +63,9 @@ export const TOOL_PAGES = {
   },
   cronHealthcheck: {
     path: "/tools/cron-healthcheck",
-    title: "Cron & healthcheck builder · Weft",
+    title: "See when a cron will run · Weft",
     description:
-      "Build a five-field cron with next run times, plus an HTTP health probe with curl and a Weft path-cron sketch.",
+      "Read a five-field cron schedule back in words, with its next five runs, then take the platform.json that has Weft keep it, or a check for your app.",
   },
 } as const;
 
@@ -107,10 +107,10 @@ export const TOOLS = [
   },
   {
     id: "cron-healthcheck",
-    title: "Cron & healthcheck builder",
-    body: "Five-field cron with human summary and next runs, plus curl / Weft path-cron health probe snippets.",
+    title: "Read a cron schedule",
+    body: "Five fields in words, with the next five runs, the platform.json that keeps them, and a check for your app.",
     href: "/tools/cron-healthcheck",
-    api: "client-side",
+    api: null,
   },
   {
     id: "vps-size",

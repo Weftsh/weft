@@ -233,15 +233,18 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, dom
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
 
-  Scenario: The cron and healthcheck builder shows next runs and curl
-    When a visitor opens the cron healthcheck tool on a desktop
-    Then the cron summary and next runs are visible
-    And the healthcheck curl snippet is visible
+  Scenario: A cron schedule is read back in words, with its next runs and the file that keeps it
+    When a visitor writes the schedule "30 6 * * 1-5" on a desktop
+    Then the schedule reads "At 06:30, Monday to Friday."
+    And its next 5 runs are at "06:30", from Monday to Friday
+    And its platform.json calls "/api/nightly" on "30 6 * * 1-5"
+    And the check asks "https://shop.example.com/health" for 200 within 5 seconds
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
-    When they open the same cron healthcheck URL on a phone
-    Then the cron summary and next runs are visible
-    And the healthcheck curl snippet is visible
+    When they write the schedule "0 0 * * MON" there
+    Then the schedule is refused, naming "MON"
+    When they open the same schedule on a phone
+    Then the schedule is refused, naming "MON"
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
 

@@ -1,207 +1,131 @@
-// 5-field cron expression helpers: validation, human summary, next run times. Pure: no I/O.
+// A cron schedule read as Weft reads one (`crates/domain/src/cron.rs`): five fields in UTC, with `*`, lists, ranges and
+// steps, and nothing else. What the control plane would refuse is refused here in its words, so a schedule this page
+// takes is one a deploy takes.
 
-export type CronFieldName = "minute" | "hour" | "dayOfMonth" | "month" | "dayOfWeek";
-
-export interface CronFields {
-  minute: string;
-  hour: string;
-  dayOfMonth: string;
-  month: string;
-  dayOfWeek: string;
+/** One field: the values that match, and whether it is `*`, which says nothing of the day. */
+interface Field {
+  values: number[];
+  any: boolean;
 }
 
-export interface CronParseResult {
-  ok: boolean;
+export interface Schedule {
   expression: string;
-  fields?: CronFields;
-  error?: string;
-  summary?: string;
-  next_runs?: string[];
+  minute: Field;
+  hour: Field;
+  day: Field;
+  month: Field;
+  weekday: Field;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export const FIELDS = [
+  ["minute", 0, 59],
+  ["hour", 0, 23],
+  ["day of month", 1, 31],
+  ["month", 1, 12],
+  ["day of week", 0, 7],
+] as const;
 
-const RANGES: Record<CronFieldName, { min: number; max: number; names?: string[] }> = {
-  minute: { min: 0, max: 59 },
-  hour: { min: 0, max: 23 },
-  dayOfMonth: { min: 1, max: 31 },
-  month: { min: 1, max: 12, names: MONTHS },
-  dayOfWeek: { min: 0, max: 7, names: WEEKDAYS }, // 7 == Sunday
-};
+/** Longer than any schedule: a list of every minute is 169 characters. */
+export const LONGEST = 200;
 
-function expandField(raw: string, name: CronFieldName): number[] | string {
-  const spec = RANGES[name];
-  const token = raw.trim().toLowerCase();
-  if (!token) return "empty field";
+/** Says why it is no schedule, for the visitor. */
+export class CronError extends Error {}
 
-  const resolve = (part: string): number | string => {
-    if (/^\d+$/.test(part)) return Number(part);
-    if (spec.names) {
-      const idx = spec.names.findIndex((n) => n.toLowerCase() === part);
-      if (idx >= 0) return name === "month" ? idx + 1 : idx;
+function number(text: string): number {
+  if (!/^\d+$/.test(text)) {
+    throw new CronError(`\`${text}\` is not a number (names such as MON or JAN are not supported)`);
+  }
+  return Number(text);
+}
+
+/** `text` at the first `mark`, or whole. */
+function cut(text: string, mark: string): [string, string | undefined] {
+  const at = text.indexOf(mark);
+  return at < 0 ? [text, undefined] : [text.slice(0, at), text.slice(at + 1)];
+}
+
+function field(text: string, low: number, high: number): Field {
+  const values = new Set<number>();
+  let any = false;
+  for (const part of text.split(",")) {
+    const [range, every] = cut(part, "/");
+    const step = every === undefined ? 1 : number(every);
+    if (step === 0) throw new CronError("a step of 0 never moves");
+    const [first, last] = cut(range, "-");
+    let from = low;
+    let to = high;
+    if (range === "*") any ||= step === 1;
+    else {
+      from = number(first);
+      // `5/15` means from 5 to the end, every 15.
+      if (last !== undefined) to = number(last);
+      else if (every === undefined) to = from;
     }
-    return `unknown value "${part}"`;
-  };
+    if (from < low || to > high || from > to) throw new CronError(`\`${part}\` is outside ${low}-${high}`);
+    for (let value = from; value <= to; value += step) values.add(value);
+  }
+  return { values: [...values].sort((a, b) => a - b), any };
+}
 
-  const out = new Set<number>();
-  for (const piece of token.split(",")) {
-    const [rangePart, stepPart] = piece.split("/");
-    const step = stepPart !== undefined ? Number(stepPart) : 1;
-    if (!Number.isInteger(step) || step < 1) return "step must be a positive integer";
-    const range = rangePart!;
-    let start = spec.min;
-    let end = spec.max;
-    if (range !== "*") {
-      if (range.includes("-")) {
-        const [a, b] = range.split("-");
-        const left = resolve(a!);
-        const right = resolve(b!);
-        if (typeof left === "string") return left;
-        if (typeof right === "string") return right;
-        start = left;
-        end = right;
-      } else {
-        const only = resolve(range);
-        if (typeof only === "string") return only;
-        start = only;
-        end = only;
+export function readCron(text: string): Schedule {
+  const parts = text
+    .slice(0, LONGEST + 1)
+    .split(/\s+/)
+    .filter(Boolean);
+  if (text.length > LONGEST) throw new CronError(`it is longer than ${LONGEST} characters`);
+  if (parts.length !== FIELDS.length) {
+    throw new CronError(`it has ${parts.length} ${parts.length === 1 ? "field" : "fields"}, and a schedule has five`);
+  }
+  const read = FIELDS.map(([name, low, high], i) => {
+    try {
+      return field(parts[i] ?? "", low, high);
+    } catch (error) {
+      if (!(error instanceof CronError)) throw error;
+      throw new CronError(`${name}: ${error.message}`);
+    }
+  });
+  const [minute, hour, day, month, weekday] = read as [Field, Field, Field, Field, Field];
+  // Sunday is 0, and 7 too.
+  weekday.values = [...new Set(weekday.values.map((value) => value % 7))].sort((a, b) => a - b);
+  return { expression: parts.join(" "), minute, hour, day, month, weekday };
+}
+
+/** As standard cron has it: where both day fields say something, a day that matches either one matches. */
+function onDay({ day, month, weekday }: Schedule, date: Date): boolean {
+  if (!month.values.includes(date.getUTCMonth() + 1)) return false;
+  const byDate = day.values.includes(date.getUTCDate());
+  const byName = weekday.values.includes(date.getUTCDay());
+  if (day.any) return weekday.any || byName;
+  return weekday.any ? byDate : byDate || byName;
+}
+
+/** Days looked through for a run: past the eight years that can stand between two 29ths of February (1896 to 1904,
+ *  2096 to 2104). */
+const FURTHEST = 366 * 9;
+
+/** The next `count` runs after `from`, or fewer where the schedule names days no calendar has. */
+export function nextRuns(schedule: Schedule, from: Date, count: number): Date[] {
+  const runs: Date[] = [];
+  const midnight = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());
+  for (let ahead = 0; ahead < FURTHEST; ahead += 1) {
+    const day = midnight + ahead * 86_400_000;
+    if (!onDay(schedule, new Date(day))) continue;
+    for (const hour of schedule.hour.values) {
+      for (const minute of schedule.minute.values) {
+        const at = day + (hour * 60 + minute) * 60_000;
+        if (at > from.getTime()) runs.push(new Date(at));
+        if (runs.length === count) return runs;
       }
     }
-    if (start > end) return "range start must be ≤ end";
-    for (let n = start; n <= end; n += step) {
-      if (n < spec.min || n > spec.max) return `${name} out of range`;
-      // day-of-week 7 → 0
-      out.add(name === "dayOfWeek" && n === 7 ? 0 : n);
-    }
   }
-  return [...out].sort((a, b) => a - b);
+  return runs;
 }
 
-function describeField(values: number[], name: CronFieldName, raw: string): string {
-  if (raw.trim() === "*") {
-    if (name === "minute") return "every minute";
-    if (name === "hour") return "every hour";
-    if (name === "dayOfMonth") return "every day of the month";
-    if (name === "month") return "every month";
-    return "every day of the week";
-  }
-  if (name === "month") return values.map((v) => MONTHS[v - 1]).join(", ");
-  if (name === "dayOfWeek") return values.map((v) => WEEKDAYS[v]).join(", ");
-  if (name === "minute") return `minute ${values.join(", ")}`;
-  if (name === "hour") return `hour ${values.join(", ")}`;
-  return `day ${values.join(", ")}`;
-}
-
-function summarize(fields: CronFields, expanded: Record<CronFieldName, number[]>): string {
-  const { minute, hour, dayOfMonth, month, dayOfWeek } = fields;
-  if (minute === "0" && hour === "*" && dayOfMonth === "*" && month === "*" && dayOfWeek === "*") {
-    return "At minute 0 of every hour";
-  }
-  if (
-    dayOfMonth === "*" &&
-    month === "*" &&
-    dayOfWeek === "*" &&
-    hour !== "*" &&
-    minute !== "*" &&
-    !hour.includes(",") &&
-    !hour.includes("-") &&
-    !hour.includes("/") &&
-    !minute.includes(",") &&
-    !minute.includes("-") &&
-    !minute.includes("/")
-  ) {
-    return `Every day at ${hour.padStart(2, "0")}:${minute.padStart(2, "0")} UTC`;
-  }
-  if (dayOfMonth === "*" && month === "*" && dayOfWeek !== "*" && hour !== "*" && minute !== "*") {
-    const hh = hour.includes(",") || hour.includes("-") || hour.includes("/") ? hour : hour.padStart(2, "0");
-    const mm = minute.includes(",") || minute.includes("-") || minute.includes("/") ? minute : minute.padStart(2, "0");
-    return `At ${hh}:${mm} UTC on ${describeField(expanded.dayOfWeek, "dayOfWeek", dayOfWeek)}`;
-  }
-  const parts = [
-    describeField(expanded.minute, "minute", minute),
-    describeField(expanded.hour, "hour", hour),
-    describeField(expanded.dayOfMonth, "dayOfMonth", dayOfMonth),
-    describeField(expanded.month, "month", month),
-    describeField(expanded.dayOfWeek, "dayOfWeek", dayOfWeek),
-  ];
-  return parts.join("; ");
-}
-
-function matches(date: Date, expanded: Record<CronFieldName, number[]>): boolean {
-  const dow = date.getUTCDay();
-  const dom = date.getUTCDate();
-  const month = date.getUTCMonth() + 1;
-  const hour = date.getUTCHours();
-  const minute = date.getUTCMinutes();
-  if (!expanded.minute.includes(minute)) return false;
-  if (!expanded.hour.includes(hour)) return false;
-  if (!expanded.month.includes(month)) return false;
-  const domOk = expanded.dayOfMonth.includes(dom);
-  const dowOk = expanded.dayOfWeek.includes(dow);
-  // Standard cron: if both DOM and DOW are restricted, match either (OR).
-  const domStar = expanded.dayOfMonth.length === 31;
-  const dowStar = expanded.dayOfWeek.length === 7;
-  if (domStar && dowStar) return true;
-  if (domStar) return dowOk;
-  if (dowStar) return domOk;
-  return domOk || dowOk;
-}
-
-function nextRuns(expanded: Record<CronFieldName, number[]>, from: Date, count: number): string[] {
-  const cursor = new Date(from.getTime());
-  cursor.setUTCSeconds(0, 0);
-  cursor.setUTCMinutes(cursor.getUTCMinutes() + 1);
-  const out: string[] = [];
-  // Cap search at ~2 years of minutes.
-  for (let i = 0; i < 60 * 24 * 366 * 2 && out.length < count; i++) {
-    if (matches(cursor, expanded)) {
-      out.push(cursor.toISOString().replace(/\.000Z$/, "Z"));
-    }
-    cursor.setUTCMinutes(cursor.getUTCMinutes() + 1);
-  }
-  return out;
-}
-
-/** Parse a 5-field cron expression and describe it. */
-export function parseCron(expression: string, now: Date = new Date()): CronParseResult {
-  const trimmed = expression.trim().replace(/\s+/g, " ");
-  const parts = trimmed.split(" ");
-  if (parts.length !== 5) {
-    return { ok: false, expression: trimmed, error: "Use five fields: minute hour day-of-month month day-of-week." };
-  }
-  const fields: CronFields = {
-    minute: parts[0]!,
-    hour: parts[1]!,
-    dayOfMonth: parts[2]!,
-    month: parts[3]!,
-    dayOfWeek: parts[4]!,
-  };
-  const expanded = {} as Record<CronFieldName, number[]>;
-  for (const name of Object.keys(fields) as CronFieldName[]) {
-    const result = expandField(fields[name], name);
-    if (typeof result === "string") {
-      return { ok: false, expression: trimmed, fields, error: `${name}: ${result}` };
-    }
-    expanded[name] = result;
-  }
-  return {
-    ok: true,
-    expression: trimmed,
-    fields,
-    summary: summarize(fields, expanded),
-    next_runs: nextRuns(expanded, now, 5),
-  };
-}
-
-export function fieldsToExpression(fields: CronFields): string {
-  return `${fields.minute} ${fields.hour} ${fields.dayOfMonth} ${fields.month} ${fields.dayOfWeek}`;
-}
-
-export const CRON_PRESETS: { id: string; label: string; expression: string }[] = [
-  { id: "hourly", label: "Hourly", expression: "0 * * * *" },
-  { id: "daily", label: "Daily at 03:00 UTC", expression: "0 3 * * *" },
-  { id: "weekdays", label: "Weekdays at 09:00 UTC", expression: "0 9 * * 1-5" },
-  { id: "weekly", label: "Weekly Sunday 04:00 UTC", expression: "0 4 * * 0" },
-  { id: "every-15", label: "Every 15 minutes", expression: "*/15 * * * *" },
+export const PRESETS: readonly (readonly [string, string])[] = [
+  ["0 3 * * *", "Every night"],
+  ["*/15 * * * *", "Every 15 minutes"],
+  ["0 * * * *", "Every hour"],
+  ["0 9 * * 1-5", "Each weekday morning"],
+  ["0 4 * * 0", "Every Sunday"],
+  ["0 0 1 * *", "The first of each month"],
 ];
