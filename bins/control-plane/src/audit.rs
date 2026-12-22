@@ -61,7 +61,7 @@ pub(crate) async fn write<S: Stores>(state: &AppState<S>, asked: &Asked<'_>, don
             let key = format!("{team}\n{}", caller.identity());
             let written = |key: String, most: u32| {
                 let limit = RateLimit::new(most, 60).ok();
-                limit.is_none_or(|limit| state.refusals_written.take(key, &limit, state.clock.now()).is_ok())
+                limit.is_none_or(|limit| state.counted.refusals.take(key, &limit, state.clock.now()).is_ok())
             };
             if !written(format!("{key}\n{operation}"), 1) {
                 return;

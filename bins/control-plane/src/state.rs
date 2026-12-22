@@ -73,14 +73,13 @@ pub struct AppState<S: Stores> {
     pub(crate) webhook_sending: crate::hooks::Sending,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,
-    /// When each caller, team and server may next call the API (decision 0184): this control plane's own count.
-    pub(crate) api_counts: Arc<crate::api_limits::ApiCounts>,
+    /// When each caller, team and server may next call the API (decision 0184), and which callers' refusals of which
+    /// operations went into the activity log in the last minute (decision 0190).
+    pub(crate) counted: Arc<crate::api_limits::Counted>,
     /// What each caller, team and visitor has had it do this minute, beside its calls (`crate::quotas`).
     pub(crate) quotas: Arc<crate::quotas::Quotas>,
     /// Who sends requests that name no caller, by address, and what each may still ask.
     pub(crate) visitors: Arc<crate::visitors::Visitors>,
-    /// Which callers' refusals of which operations went into the activity log in the last minute (decision 0190).
-    pub(crate) refusals_written: Arc<crate::api_limits::ApiCounts>,
     /// Stripe and its settings, when the operator bills (decision 0087); `None` charges, asks for and refuses nothing.
     pub(crate) stripe: Option<crate::billing::Billed>,
     pub buckets: crate::buckets::Opener,
@@ -208,10 +207,9 @@ impl<S: Stores> AppState<S> {
             webhooks: Arc::new(stores.29),
             webhook_sending: crate::hooks::Sending::new(),
             abuse: config.abuse,
-            api_counts: Arc::default(),
+            counted: Arc::default(),
             quotas: Arc::default(),
             visitors: Arc::default(),
-            refusals_written: Arc::default(),
             stripe: None,
             buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
             providers: crate::cloud::providers(&config.cloud_apis),
@@ -294,10 +292,9 @@ impl<S: Stores> Clone for AppState<S> {
             webhooks: Arc::clone(&self.webhooks),
             webhook_sending: self.webhook_sending.clone(),
             abuse: self.abuse,
-            api_counts: Arc::clone(&self.api_counts),
+            counted: Arc::clone(&self.counted),
             quotas: Arc::clone(&self.quotas),
             visitors: Arc::clone(&self.visitors),
-            refusals_written: Arc::clone(&self.refusals_written),
             stripe: self.stripe.clone(),
             buckets: self.buckets.clone(),
             providers: self.providers.clone(),
