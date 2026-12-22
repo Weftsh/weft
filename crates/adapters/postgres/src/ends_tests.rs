@@ -12,7 +12,7 @@ enum Past {
     Stays(&'static str),
 }
 
-const ENDS: [(&str, &str, Past); 9] = [
+const ENDS: [(&str, &str, Past); 10] = [
     (
         "alert_addresses",
         "token_until",
@@ -34,6 +34,7 @@ const ENDS: [(&str, &str, Past); 9] = [
         "expires_at",
         Past::Stays("the team's links are listed with who made each and when it ends"),
     ),
+    ("webhook_deliveries", "lease_until", Past::Stays("a delivery whose lease ran out is sent again")),
 ];
 
 /// The columns of every table whose name says that a row ends: `until`, `expires_at`, and what ends in one of them.
