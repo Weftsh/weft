@@ -13,7 +13,7 @@ use weft_domain::autoscale::decide;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Job, MoveCause,
     NeedsPlan, Placement, Pool, Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerId,
-    ServerRecord, Standing, TeamId, Timestamp, explain,
+    ServerPhase, ServerRecord, Standing, TeamId, Timestamp, explain, phase_of,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
@@ -307,7 +307,8 @@ where
         }
     }
 
-    /// A server retired earlier that its provider has not destroyed yet is asked for again, first.
+    /// A server retired earlier that its provider has not destroyed yet is asked for again, first. One whose machine's
+    /// id is not known has none to destroy yet: `settle` finds it or frees it, and nothing waits for it here.
     async fn finish_retired<P: ComputeProvider>(
         &self,
         provider: &P,
@@ -315,7 +316,7 @@ where
         records: &[ServerRecord],
     ) -> Result<Option<(String, String, bool)>, AutoscaleError> {
         let retired =
-            |m: &&CloudServer| records.iter().any(|r| r.id == m.id && r.standing == Standing::Retired);
+            |m: &&CloudServer| phase_of(m, records.iter().find(|r| r.id == m.id)) == ServerPhase::Retired;
         let Some(server) = made.iter().find(retired) else { return Ok(None) };
         let (what, done) = self.destroy(provider, server).await;
         Ok(Some((what, format!("{} was retired: it runs no apps and takes none", server.id), done)))

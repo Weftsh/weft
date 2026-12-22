@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use crate::cloud::CloudServer;
-use crate::server::{ServerRecord, Standing};
+use crate::server::{Connection, ServerRecord, Standing};
 use crate::time::Timestamp;
 
 /// How long a new machine has to call in before it is given up on, destroyed, and stops counting as booting.
@@ -42,6 +42,8 @@ pub enum ServerEvent {
     Found,
     FoundCalledIn,
     NotFound,
+    /// Made, then deleted at the provider, before its answer was settled.
+    Vanished,
     CalledIn,
     Lost,
     Drain,
@@ -62,6 +64,7 @@ pub const TRANSITIONS: &[(ServerPhase, ServerEvent, ServerPhase)] = &[
     (P::Reserved, E::Found, P::Booting),
     (P::Reserved, E::FoundCalledIn, P::Active),
     (P::Reserved, E::NotFound, P::None),
+    (P::Reserved, E::Vanished, P::Gone),
     (P::Booting, E::CalledIn, P::Active),
     (P::Booting, E::Lost, P::Retired),
     (P::Active, E::Drain, P::Draining),
@@ -97,6 +100,7 @@ impl ServerEvent {
             Self::Found => "found",
             Self::FoundCalledIn => "found_called_in",
             Self::NotFound => "not_found",
+            Self::Vanished => "vanished",
             Self::CalledIn => "called_in",
             Self::Lost => "lost",
             Self::Drain => "drain",
@@ -128,6 +132,13 @@ pub fn unsettled(row: &CloudServer, now: Timestamp) -> bool {
 /// How long until `row`'s reservation, whose answer has not come, may be settled.
 pub fn settles_in(row: &CloudServer, now: Timestamp) -> Duration {
     RESERVATION_SETTLES.saturating_sub(now.since(row.created_at))
+}
+
+/// Whether a reservation whose machine no list of the provider's shows is kept for what its `record` says. An agent
+/// called in from that machine, so it was made, and an app may be placed on it: it is kept until it is retired. A
+/// retired one runs nothing, and is kept only while its agent calls in, its machine there whatever the lists say.
+pub fn kept_unlisted(record: Option<&ServerRecord>, now: Timestamp) -> bool {
+    record.is_some_and(|r| r.standing != Standing::Retired || r.connection(now) == Connection::Online)
 }
 
 /// Whether `row`'s machine is past its boot deadline with no call from its agent: it is given up on.

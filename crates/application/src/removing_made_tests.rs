@@ -13,6 +13,33 @@ fn lost_answer(world: &World, kind: CloudKind) -> CloudServer {
     row
 }
 
+/// A server in Hetzner whose answer was lost and whose agent has just called in, though no list shows its machine.
+fn called_in_and_unlisted(world: &World) -> CloudServer {
+    let row = lost_answer(world, CloudKind::Hetzner);
+    world.cloud.leave_out_of_lists(&weft_domain::machine_name(&row.id), u32::MAX);
+    world.clock.advance(weft_domain::RESERVATION_SETTLES);
+    calls_in(world, &row.id);
+    calls_in(world, &id("srv_own"));
+    row
+}
+
+fn calls_in(world: &World, server: &ServerId) {
+    let report = AgentReport::new("0.1.0", Some(4096));
+    block_on(world.servers.seen(server, &world.team, &report, world.clock.now())).unwrap();
+}
+
+/// Time enough for a server to read as offline, in which only the team's own calls in.
+fn goes_quiet(world: &World) {
+    world.clock.advance(weft_domain::OFFLINE_AFTER);
+    calls_in(world, &id("srv_own"));
+}
+
+/// `server` retired, as a removal cut short right after leaves it.
+fn retire(world: &World, server: &CloudServer) {
+    assert!(block_on(world.servers.stand(&server.id, Standing::Active, Standing::Draining, false)).unwrap());
+    assert!(block_on(world.servers.retire(&server.id)).unwrap());
+}
+
 fn kept(world: &World) -> Vec<CloudServer> {
     block_on(world.clouds.servers(&world.team)).unwrap()
 }
@@ -86,16 +113,67 @@ fn frees_a_place_whose_machine_was_never_made_when_it_is_removed() {
 #[test]
 fn never_forgets_a_server_that_calls_in_and_frees_one_that_is_gone() {
     let world = World::new(4096, "2", ScalingMode::Off);
-    let row = lost_answer(&world, CloudKind::Hetzner);
-    world.cloud.leave_out_of_lists(&weft_domain::machine_name(&row.id), 4);
-    world.clock.advance(weft_domain::RESERVATION_SETTLES);
-    let report = AgentReport::new("0.1.0", Some(2048));
-    block_on(world.servers.seen(&row.id, &world.team, &report, world.clock.now())).unwrap();
+    let row = called_in_and_unlisted(&world);
     assert!(remove(&world, &row).unwrap_err().to_string().contains("try again in 1 min"));
     assert_eq!(kept(&world), std::slice::from_ref(&row));
     world.clock.advance(weft_domain::OFFLINE_AFTER);
     remove(&world, &row).unwrap();
     assert!(kept(&world).is_empty(), "deleted at the provider, then removed here");
+    assert_eq!(world.standing(&row.id), Standing::Retired, "one that calls in again is never placed on");
+}
+
+/// `must-fail-quiet`: a server whose machine is gone holds its apps until someone moves them, and was forgotten with an
+/// app still placed on it.
+#[test]
+fn never_forgets_a_quiet_server_in_no_list_while_an_app_is_placed_on_it() {
+    for mode in [ScalingMode::Off, ScalingMode::On] {
+        let world = World::new(4096, "2", mode);
+        let row = called_in_and_unlisted(&world);
+        let placement = Placement {
+            project: ProjectId::parse("prj_1").unwrap(),
+            environment: EnvTarget::Production,
+            server: row.id.clone(),
+            memory_mb: 256,
+            placed_at: world.clock.now(),
+        };
+        block_on(world.servers.place(placement)).unwrap();
+        goes_quiet(&world);
+        let refused = remove(&world, &row);
+        assert_eq!(refused, Err(AutoscaleError::RunsApps { server: row.id.to_string(), apps: 1 }));
+        world.tick();
+        assert_eq!(kept(&world), std::slice::from_ref(&row), "by a person or a look ({mode:?})");
+        assert_eq!(world.standing(&row.id), Standing::Active, "it takes its app back if it calls in again");
+        world.servers.forget_project(&ProjectId::parse("prj_1").unwrap());
+        remove(&world, &row).unwrap();
+        assert_eq!((kept(&world).len(), world.standing(&row.id)), (0, Standing::Retired));
+    }
+}
+
+/// `must-fail-kept`: a removal cut short once the server was retired left a place under the limit held for good.
+#[test]
+fn frees_the_place_of_a_retired_server_in_no_list_once_its_agent_is_quiet() {
+    for mode in [ScalingMode::Off, ScalingMode::On] {
+        let world = World::new(4096, "2", mode);
+        let row = called_in_and_unlisted(&world);
+        retire(&world, &row);
+        world.tick();
+        assert_eq!(kept(&world), std::slice::from_ref(&row), "its agent calls in: its machine is there");
+        goes_quiet(&world);
+        let freed = world.tick().expect("it says so");
+        assert_eq!(freed.what, format!("freed {}'s place: hetzner has it no more", row.id), "{mode:?}");
+        assert!(kept(&world).is_empty());
+    }
+}
+
+/// A server that cannot be destroyed yet, its machine's id not known, is nothing the pool waits for.
+#[test]
+fn adds_a_server_where_a_retired_one_has_no_machine_to_destroy_yet() {
+    let world = World::new(4096, "3", ScalingMode::On);
+    let row = called_in_and_unlisted(&world);
+    retire(&world, &row);
+    world.place("prj_1", 4096);
+    let added = world.tick().expect("the pool is full");
+    assert!(added.done && added.what.starts_with("added"), "{added:?}");
 }
 
 /// Its record is the tombstone an agent still booting meets: it is refused, never placed on.

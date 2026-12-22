@@ -352,8 +352,8 @@ pub use server::{
 };
 pub use server_key::ServerKey;
 pub use server_phase::{
-    BOOT_DEADLINE, RESERVATION_SETTLES, ServerEvent, ServerPhase, lost, machine_name, phase_of, settles_in,
-    unsettled,
+    BOOT_DEADLINE, RESERVATION_SETTLES, ServerEvent, ServerPhase, kept_unlisted, lost, machine_name,
+    phase_of, settles_in, unsettled,
 };
 pub use serves::Serves;
 pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_session};

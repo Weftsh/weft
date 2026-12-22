@@ -54,7 +54,11 @@ machine that went on being billed. Removal now follows the same life (`RemoveByH
 provider never answered is settled first, so its removal is refused for the ten minutes an answer may still be on its
 way. A machine's id is a type that cannot be empty (`MachineId`), so no call to a provider can name nothing. Lost
 answers are now settled in every account, not only the one the autoscaler scales: with scaling off, a machine a person
-had asked for was never looked for. And Hetzner's listing is read page by page: its fifty a page left servers out.
+had asked for was never looked for. A reservation in no list whose agent has called in is kept, by a pass or a person,
+until it is retired, and freed then once its agent is quiet: an app may be placed on it, so a person's removal drains
+and retires it first, as it does any server, and is refused while an app is there (`NoneForgottenInUse`,
+`EveryPlaceGivenBack`, with `must-fail-quiet` and `must-fail-kept`). And Hetzner's listing is read page by page: its
+fifty a page left servers out.
 
 ## Why
 

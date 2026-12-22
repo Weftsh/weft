@@ -121,3 +121,15 @@ fn settles_a_reservation_only_once_no_answer_can_still_be_on_its_way() {
 fn names_the_machine_after_the_server() {
     assert_eq!(machine_name(&ServerId::parse("srv_k3vq9x2m").unwrap()), "weft-srv-k3vq9x2m");
 }
+
+#[test]
+fn keeps_a_reservation_in_no_list_until_it_is_retired_and_quiet() {
+    let quiet = Timestamp::from_millis(crate::server::OFFLINE_AFTER.as_millis() as u64);
+    let calling = Timestamp::from_millis(0);
+    for standing in [Standing::Active, Standing::Draining] {
+        assert!(kept_unlisted(Some(&record(standing)), quiet), "an app may be placed on it: {standing:?}");
+    }
+    assert!(kept_unlisted(Some(&record(Standing::Retired)), calling), "its machine is there: it calls in");
+    assert!(!kept_unlisted(Some(&record(Standing::Retired)), quiet));
+    assert!(!kept_unlisted(None, calling), "never made");
+}
