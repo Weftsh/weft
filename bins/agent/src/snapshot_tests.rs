@@ -60,6 +60,57 @@ fn a_frozen_app_wakes_from_its_snapshot_where_it_was() {
     assert_eq!(runtime.restored(), [WORKER, WORKER]);
 }
 
+/// The new lines sent this turn, which the control plane took.
+fn taken(agent: &Agent) -> Vec<String> {
+    let collected = agent.apps.collect_logs(0);
+    let said = collected.lines.iter().map(|line| line.text.clone()).collect();
+    agent.apps.sent(collected);
+    said
+}
+
+/// Its output goes on where it was, so what was sent of it is not sent again, nor said to be missing where a server
+/// has let go of it since.
+#[test]
+fn a_woken_app_s_lines_go_on_where_they_were_sent_to_across_an_agent_s_restart_too() {
+    let data = TempDir::new("agent-snapshot-lines");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let (agent, boot) = running_agent(&data, &runtime);
+    runtime.print(WORKER, "one\n");
+    assert_eq!(taken(&agent), ["one"]);
+    runtime.print(WORKER, "two\n");
+    assert_eq!(freeze(&agent, &boot), AgentAnswer::Done);
+    // Turns go by as it sleeps.
+    assert_eq!((taken(&agent), taken(&agent)), (vec![], vec![]));
+    assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+    assert_eq!(taken(&agent), ["two"], "what it said before it was frozen is sent again, or lost");
+    freeze(&agent, &boot);
+    let _ = taken(&agent);
+    drop(agent);
+
+    let (agent, boot) = (stranded(&data, Arc::clone(&runtime)), RwLock::new(None));
+    command(&agent, &boot, r#"{"command":"hello","boot":"b1"}"#);
+    let _ = taken(&agent);
+    assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+    runtime.print(WORKER, "three\n");
+    assert_eq!(taken(&agent), ["three"]);
+}
+
+/// An app stopped where its snapshot could not be taken begins its output afresh, however far the one before was sent.
+#[test]
+fn an_app_that_wakes_afresh_has_all_of_its_new_output_sent() {
+    let data = TempDir::new("agent-snapshot-afresh");
+    let runtime = Arc::new(MemoryRuntime::default());
+    runtime.cannot_snapshot("CRIU is not installed");
+    let (agent, boot) = running_agent(&data, &runtime);
+    runtime.print(WORKER, "one\n");
+    assert_eq!(taken(&agent), ["one"]);
+    assert_eq!(freeze(&agent, &boot), AgentAnswer::Done);
+    let _ = taken(&agent);
+    assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+    runtime.print(WORKER, "one again\ntwo\n");
+    assert_eq!(taken(&agent), ["one again", "two"]);
+}
+
 #[test]
 fn the_next_agent_on_the_server_wakes_an_app_from_the_snapshot_the_last_one_took() {
     let data = TempDir::new("agent-snapshot-restart");

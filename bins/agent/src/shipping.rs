@@ -70,10 +70,15 @@ impl Apps {
             let env = self.env(&note.project, &note.revision);
             note.text = redact(&note.text, secrets(&env));
         }
+        // A frozen app's process is not listed below, and goes on with the same output once it wakes from its snapshot:
+        // what was sent of that is remembered while it sleeps.
+        let frozen =
+            |id: &str| split_id(id).is_some_and(|(project, revision, _)| self.is_frozen(project, revision));
+        let reached = sent.iter().filter(|(id, _)| frozen(id)).map(|(id, at)| (id.clone(), *at)).collect();
         let mut collected = Collected {
             notes: notes.len(),
             lines: notes,
-            reached: BTreeMap::new(),
+            reached,
             builds_done: Vec::new(),
             access: Vec::new(),
         };

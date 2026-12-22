@@ -37,7 +37,9 @@ snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (
   whole log (decision 0085), and the lines say how much is missing (`crates/os/src/output.rs`). All of it counts here
   as what the app wrote. It frees the file's blocks in place (`fallocate`, a hole), so nothing that has the file open
   is told of it, CRIU among them. Where a filesystem has no holes the file grows, and it counts as what the app wrote,
-  as it does everywhere. It goes with its process: once stopped, or with a frozen app's snapshot.
+  as it does everywhere. It goes with its process: once stopped, or with a frozen app's snapshot. How far a frozen
+  app's was sent is remembered while it sleeps, so once it wakes it goes on from there: what was let go of is not taken
+  for lost, nor what was sent sent again.
 - **A reserve for the record.** The agent keeps a file of 1 MiB in its data folder, its blocks allocated
   (`fallocate`), and lets go of it just before it writes a stop down, so that the record has room on a disk an app has
   filled. It takes it again once the disk stays above the floor with it, never sooner: taken back at the floor, it would
