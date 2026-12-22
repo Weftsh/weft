@@ -3,7 +3,11 @@
 //! with a spread elsewhere, each of its routes names the app's other servers, so a router whose own replicas are not
 //! up sends a visitor on, once, to one that runs the routed revision, and believes the visitor one of them sends on.
 
+use core::net::IpAddr;
+
 use serde::{Deserialize, Serialize};
+
+use crate::{HostRoute, RouteMove, RoutingTable};
 
 /// Another of the team's servers running a route's production, where its router is, and the revisions its agent last
 /// said run there (decision 0097).
@@ -23,5 +27,17 @@ impl RouteServer {
     /// Whether its agent last said `revision` runs there.
     pub fn runs(&self, revision: &str) -> bool {
         self.runs.iter().any(|runs| runs == revision)
+    }
+}
+
+impl RoutingTable {
+    /// The servers that pass an authority's challenge for `route`'s host on to this one, so a host that DNS leads to
+    /// one of them gets its certificate here (decision 0210): the one its app has just moved here from (decision 0071),
+    /// and the others running its production (decision 0178). `forwarders` names servers and no hosts, so for any other
+    /// route it says only that one of them may.
+    pub fn challenges_passed_by(&self, route: &HostRoute) -> impl Iterator<Item = IpAddr> {
+        let arrived = matches!(route.moving, Some(RouteMove::Arrived { .. }));
+        let from = self.forwarders.iter().copied().filter(move |_| arrived);
+        from.chain(route.servers.iter().map(|server| server.address))
     }
 }
