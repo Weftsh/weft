@@ -22,13 +22,25 @@ export async function startConfirming(
   await expect.poll(() => onScreen(page), { message: "the dialog lies wholly on screen" }).toBe(true);
 }
 
-// A person reads what they confirm: the dialog lies wholly inside the window. The UI SDK's `@layer ui-sdk`, declared
-// after Tailwind's layers, once undid its centring and left it at the top left with its title above the page.
+// A person reads what they confirm: the dialog lies wholly inside the window and does not scroll sideways
+// (PR #83: a long URL subject + `whitespace-nowrap` confirm label overflowed at 375px). The UI SDK's
+// `@layer ui-sdk`, declared after Tailwind's layers, once undid its centring and left it at the top left
+// with its title above the page.
 async function onScreen(page: Page): Promise<boolean> {
-  const box = await dialog(page).boundingBox();
+  const open = dialog(page);
+  const box = await open.boundingBox();
   const window = page.viewportSize();
   if (!box || !window) return false;
-  return box.x >= 0 && box.y >= 0 && box.x + box.width <= window.width && box.y + box.height <= window.height;
+  // Sub-pixel rounding on transformed dialogs: allow 1px of slack on each edge.
+  const slack = 1;
+  const inView =
+    box.x >= -slack &&
+    box.y >= -slack &&
+    box.x + box.width <= window.width + slack &&
+    box.y + box.height <= window.height + slack;
+  if (!inView) return false;
+  const overflow = await open.evaluate((el) => el.scrollWidth - el.clientWidth);
+  return overflow <= 0;
 }
 
 export async function typeAndConfirm(

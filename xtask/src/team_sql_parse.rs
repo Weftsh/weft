@@ -9,7 +9,7 @@ pub(super) const NOT_WRITTEN_HERE: &str = "\u{1}";
 
 /// A name or keyword in lower case, a `$1`, an operator or a mark. A string is `'` alone, and a comment nothing, so what
 /// either says is never read as SQL.
-pub(super) fn tokens(sql: &str) -> Vec<String> {
+pub(crate) fn tokens(sql: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = sql;
     while let Some(first) = rest.chars().next() {

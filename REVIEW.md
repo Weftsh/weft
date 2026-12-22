@@ -11,10 +11,6 @@ Keep this file short. When a bullet gains a gate, delete the prose here and poin
   or changed — not every environment.
 - **Webhook body limits (#83):** check HTTP `2xx` status before failing delivery on response body size
   limits (`LengthLimitError`). Lands with outbound webhooks.
-- **Sealed-row metadata (#83):** `update()` on a row that holds sealed ciphertext must not write
-  `sealed_secret` / `created_at` (so concurrent `reseal` / secret rotation / `WEFT_SECRET_KEY` rotation
-  cannot be clobbered). Enforced for `SealedValues` via `reseal` compare-and-set; apply the same rule to
-  any store `update()` that shares a row with sealed bytes (e.g. webhooks).
 - **Host-file collector unknowns (#80):** keep `Unknown` reachable when every probe misses (do not count
   always-present defaults as “known”). Prefer Weft lockdown files over conflicting Ubuntu defaults in
   tests (`hygiene_collect_tests`); OpenSSH `*.conf` first-match-wins is held there too.
@@ -42,6 +38,11 @@ Keep this file short. When a bullet gains a gate, delete the prose here and poin
 - Postgres `MIGRATIONS` versions must match each `include_str!` filename prefix and stay sequential `1..=N`
   (`xtask` `migrations` registry; PR #106 Blocker: a renumbered file left at a stale version permanently skips
   intermediates because `migrate()` filters `*v > applied`).
+- Sealed-row metadata (#83): a non-secret `UPDATE` must not write `sealed*` beside mutable metadata
+  (`xtask` `sealed_sql`); `SealedValues` contract `a_metadata_update_keeps_a_resealed_ciphertext` for every
+  kind with `HAS_METADATA_UPDATE` (webhooks `update`, cloud `set_scaling` / limit / size).
+- Confirm dialogs (#83): `Confirm` / `Command` wrap long subjects; Playwright `onScreen` and the guardrails
+  scenario assert `alertdialog` `scrollWidth <= clientWidth` at 375px with a long webhook URL subject.
 - Any new `xtask` static gate that parses code/SQL/config must ship adversarial parser-boundary unit tests:
   comments with unmatched quotes, char literals `'"'` / `b'"'`, trailing clauses (`RETURNING` / `ORDER BY` /
   `LIMIT`), earliest-match clause ordering, and optional SQL keywords (`IF NOT EXISTS` / `IF EXISTS`).

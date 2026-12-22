@@ -16,6 +16,8 @@ use weft_ports::{
 pub trait Kind {
     type Store: SealedValues;
     const KIND: SealedKind;
+    /// The store can change non-secret columns on a row that also holds sealed bytes (PR #83).
+    const HAS_METADATA_UPDATE: bool = false;
 
     fn store(&self) -> &Self::Store;
 
@@ -25,6 +27,13 @@ pub trait Kind {
     async fn read(&self, n: u8) -> Option<(Vec<u8>, String)>;
 
     async fn remove(&self, n: u8);
+
+    /// Change non-secret columns for value `n`, leaving sealed bytes alone. Kinds with
+    /// [`Self::HAS_METADATA_UPDATE`] must implement this; a buggy store that wrote sealed from a stale
+    /// read fails the contract.
+    async fn update_metadata(&self, _n: u8) {
+        assert!(!Self::HAS_METADATA_UPDATE, "{} must implement update_metadata", Self::KIND.as_str());
+    }
 }
 
 fn team(n: u8) -> TeamId {
@@ -126,6 +135,7 @@ pub struct CloudTokens<'a, S>(pub &'a S);
 impl<S: CloudStore + SealedValues> Kind for CloudTokens<'_, S> {
     type Store = S;
     const KIND: SealedKind = SealedKind::CloudTokens;
+    const HAS_METADATA_UPDATE: bool = true;
 
     fn store(&self) -> &S {
         self.0
@@ -158,6 +168,10 @@ impl<S: CloudStore + SealedValues> Kind for CloudTokens<'_, S> {
 
     async fn remove(&self, n: u8) {
         self.0.disconnect(&team(n), CloudKind::Hetzner).await.unwrap();
+    }
+
+    async fn update_metadata(&self, n: u8) {
+        assert!(self.0.set_scaling(&team(n), CloudKind::Hetzner, ScalingMode::Off).await.unwrap());
     }
 }
 
@@ -247,6 +261,7 @@ pub struct WebhookSecrets<'a, S>(pub &'a S);
 impl<S: WebhookStore + SealedValues> Kind for WebhookSecrets<'_, S> {
     type Store = S;
     const KIND: SealedKind = SealedKind::WebhookSecrets;
+    const HAS_METADATA_UPDATE: bool = true;
 
     fn store(&self) -> &S {
         self.0
@@ -286,5 +301,17 @@ impl<S: WebhookStore + SealedValues> Kind for WebhookSecrets<'_, S> {
     async fn remove(&self, n: u8) {
         let id = WebhookEndpointId::parse(&format!("whook_{n}")).unwrap();
         self.0.delete(&team(n), &id).await.unwrap();
+    }
+
+    async fn update_metadata(&self, n: u8) {
+        let id = WebhookEndpointId::parse(&format!("whook_{n}")).unwrap();
+        let mut endpoint = self.0.get(&team(n), &id).await.unwrap().expect("endpoint for metadata update");
+        // Stale sealed bytes a buggy UPDATE would write back over a concurrent reseal / set_secret.
+        endpoint.sealed_secret = b"stale-overwrite".to_vec();
+        endpoint.created_at = Timestamp::from_millis(99);
+        endpoint.url = WebhookUrl::parse("https://hooks.example.com/metadata").unwrap();
+        endpoint.enabled = !endpoint.enabled;
+        endpoint.updated_at = Timestamp::from_millis(42);
+        assert!(self.0.update(&endpoint).await.unwrap());
     }
 }

@@ -14,3 +14,9 @@ Feature: Dashboard UI and API guardrails
     And the console held no error and no page threw
     And no page scrolls sideways at the guardrail widths
     And list and picker rows stay left-aligned
+
+  Scenario: A confirm dialog with a long URL subject does not overflow at phone width
+    Given octocat is a member of the team
+    And the team has a webhook "https://hooks.example.com/weft/with/a/very/long/path/that-must-wrap-at-phone-width" for "deploy.succeeded"
+    When I open a remove confirm for that long webhook URL at 375px signed in as "octocat"
+    Then the open confirm dialog and the page do not scroll sideways

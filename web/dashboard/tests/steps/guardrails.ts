@@ -13,9 +13,12 @@ import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { TABS, TEAM_TABS } from "../../src/links.ts";
-import { reveal, test } from "./fixtures.ts";
+import { startConfirming } from "./confirm.ts";
+import { asOperator, reveal, test } from "./fixtures.ts";
 
-const { When, Then } = createBdd(test);
+const { Given, When, Then } = createBdd(test);
+
+const longWebhook: { url: string | undefined } = { url: undefined };
 
 interface Tour {
   health: PageHealth;
@@ -133,4 +136,38 @@ Then("list and picker rows stay left-aligned", async ({ page }) => {
   const list = page.getByRole("listbox", { name: "Repositories Weft can read" });
   await expect(list.getByRole("option").first()).toBeVisible({ timeout: 15_000 });
   await assertListboxRowsLeftAligned(page, list);
+});
+
+Given("the team has a webhook {string} for {string}", async ({ request }, url: string, event: string) => {
+  await asOperator(request, "POST", "/v1/hooks", { url, events: [event] });
+  longWebhook.url = url;
+});
+
+When(
+  "I open a remove confirm for that long webhook URL at 375px signed in as {string}",
+  async ({ page }, login: string) => {
+    const url = longWebhook.url;
+    expect(url, "the Given named a webhook URL").toBeTruthy();
+    await page.setViewportSize({ width: 375, height: 844 });
+    await page.goto("/team/?tab=webhooks");
+    await page.getByRole("link", { name: "Continue with GitHub" }).click();
+    await page.getByLabel("GitHub login").fill(login);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Webhooks" })).toBeVisible();
+    // Accessible name stays `${verb} ${subject}` even when confirmLabel is short (PR #83 overflow).
+    await startConfirming(page, "Remove", url!);
+  },
+);
+
+Then("the open confirm dialog and the page do not scroll sideways", async ({ page }) => {
+  const open = page.getByRole("alertdialog");
+  await expect(open).toBeVisible();
+  const dialogOverflow = await open.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(dialogOverflow, "alertdialog horizontal overflow").toBeLessThanOrEqual(0);
+  const pageOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(pageOverflow, "page horizontal overflow at 375px").toBeLessThanOrEqual(0);
 });
