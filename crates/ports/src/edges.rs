@@ -34,7 +34,8 @@ pub enum EdgeWritten {
 /// - `edge_names_left` records, once, that no name Weft publishes is at the address since `at`, only while the team's
 ///   edge stands as `edge` was read, at its revision, and no name belongs there (`EdgeRecord::has_names`): one that
 ///   took names again meanwhile has them (`specs/tla/EdgeGivenBack.tla`). It leaves the revision, and each write that
-///   moves that on forgets it. It says whether it did.
+///   moves that on forgets it. `edge_made_in` records, once, the region that `edge`'s address was made in, where the
+///   record keeps none. Both say whether they did.
 /// - `lock_edge` takes the team's edge lock, waiting while another holds it, until `unlock_edge` gives it back: a
 ///   provider call for the edge, and the destroy of a server, each read and act under it (the model's `Reconcile`
 ///   and `Destroy`). A lock that is dropped is given back too, soon after; one whose holder is gone is not kept.
@@ -73,6 +74,12 @@ pub trait EdgeStore: Send + Sync {
         &self,
         edge: &EdgeRecord,
         at: Timestamp,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn edge_made_in(
+        &self,
+        edge: &EdgeRecord,
+        region: &str,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn forget_edge(

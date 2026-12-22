@@ -21,11 +21,13 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   (leaving `standby` unset until a second online production server joins, when the next reconciler pass promotes it
   automatically); with zero fit servers it is refused. Changed 21 December 2026: a server is fit only in a region the
   provider routes the address to (DigitalOcean and Vultr: the address's own; Hetzner: its location's network zone), and
-  the address's region is kept with it, as the account's may change. The provider routes the address to the holder before
-  anything is recorded: one that will not (a token without `reserved_ip:update`, say) used to leave edge mode on with
-  every name at an address that led nowhere, said nowhere but in the control plane's own output. Now edge mode stays
-  off, the address is given back, and the person is told in the provider's words. Edge mode never makes a server (`weft servers create` does). A server connected over SSH has no provider behind it, so it cannot
-  hold the address: the PRD's "where the provider offers one". `weft edge` (`edge.show`, `show_edge`) says where it is;
+  the address's region is kept with it, as the account's may change; for one made before that, it is the region of the
+  server the provider routes the address to, kept at the first pass that finds one. The provider routes the address to
+  the holder before anything is recorded: one that will not (a token without `reserved_ip:update`, say) used to leave
+  edge mode on with every name at an address that led nowhere, said nowhere but in the control plane's own output. Now
+  edge mode stays off, the address is given back, and the person is told in the provider's words. Edge mode never makes
+  a server (`weft servers create` does). A server connected over SSH has no provider behind it, so it cannot hold the
+  address: the PRD's "where the provider offers one". `weft edge` (`edge.show`, `show_edge`) says where it is;
   `weft edge disable` (`edge.disable`, `disable_edge`) gives it back.
 - **Every name of the team points at it.** While edge mode is on, Weft's DNS (decision 0050) answers each of the
   team's names, production's and previews', with the edge address alone, and the record a custom domain needs

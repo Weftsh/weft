@@ -221,6 +221,19 @@ impl EdgeStore for PgStores {
         Ok(left.rows_affected() > 0)
     }
 
+    async fn edge_made_in(&self, edge: &EdgeRecord, region: &str) -> Result<bool, ServerStoreError> {
+        let kept = sqlx::query(
+            "UPDATE edges SET region = $3 WHERE team = $1 AND address_id = $2 AND region IS NULL",
+        )
+        .bind(edge.team.as_str())
+        .bind(&edge.address_id)
+        .bind(region)
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(kept.rows_affected() > 0)
+    }
+
     async fn forget_edge(&self, team: &TeamId, at: u64) -> Result<bool, ServerStoreError> {
         let gone = sqlx::query("DELETE FROM edges WHERE team = $1 AND revision = $2")
             .bind(team.as_str())

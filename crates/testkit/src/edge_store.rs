@@ -177,6 +177,21 @@ pub async fn asks_anew_whether_the_names_left_an_address_as_it_is_turned_off(
     assert_eq!(ended.names_left, None, "the edge changed");
 }
 
+pub async fn keeps_the_region_of_an_address_made_before_it_was_kept(store: &(impl ServerStore + EdgeStore)) {
+    called_in(store, "srv_1", &ours()).await;
+    called_in(store, "srv_2", &ours()).await;
+    let before = EdgeRecord { region: None, ..edge(&ours(), "srv_1", "srv_2") };
+    assert!(!store.edge_made_in(&before, "fsn1").await.unwrap(), "no edge");
+    let started = written(store.start_edge(&before).await.unwrap());
+    assert_eq!(started.region, None);
+    let another = EdgeRecord { address_id: "4712".into(), ..started.clone() };
+    assert!(!store.edge_made_in(&another, "ash").await.unwrap(), "another address");
+    assert!(store.edge_made_in(&started, "fsn1").await.unwrap());
+    assert!(!store.edge_made_in(&started, "ash").await.unwrap(), "an address stays where it was made");
+    let kept = EdgeRecord { region: Some("fsn1".into()), ..started };
+    assert_eq!(store.edge(&ours()).await.unwrap(), Some(kept));
+}
+
 pub async fn lists_every_teams_edge(store: &(impl ServerStore + EdgeStore)) {
     for (id, of) in
         [("srv_1", ours()), ("srv_2", ours()), ("srv_8", team("team_b")), ("srv_9", team("team_b"))]
@@ -217,6 +232,7 @@ macro_rules! edge_store_contract {
                 records_once_that_the_names_left_an_address_turned_off,
                 records_that_the_names_left_an_address_no_server_holds_until_one_does,
                 asks_anew_whether_the_names_left_an_address_as_it_is_turned_off,
+                keeps_the_region_of_an_address_made_before_it_was_kept,
                 lists_every_teams_edge,
                 gives_a_teams_lock_back_for_its_next_holder);
         }
