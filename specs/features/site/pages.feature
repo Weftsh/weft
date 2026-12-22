@@ -64,10 +64,10 @@ Feature: weft.sh: what every page of the marketing site promises
     Then the page says "$5/month hosted"
     And its questions answer SSH, Weft going away, DigitalOcean, Next.js and what you pay in total
 
-  Scenario: The starter page names the apps, packages and clone path
+  Scenario: The starter page names the apps, the packages and the commands
     When a visitor opens "/starter"
     Then the page names the three starter apps and seven packages
-    And it links to the MIT starter repository on GitHub
+    And it links to the starter's repository only once anyone can open it
     And it fits a phone and a desktop without scrolling sideways
 
   Scenario: No page ships placeholder copy still in brackets

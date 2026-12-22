@@ -102,7 +102,7 @@ export const NAV = [
 
 export { TOOLS } from "./content-tools";
 export { DOCS } from "./content-docs";
-export { STARTER, STARTER_DOCS, STARTER_PAGE, STARTER_REPO } from "./content-starter";
+export { STARTER, STARTER_DOCS, STARTER_PAGE, STARTER_PUBLIC, STARTER_REPO } from "./content-starter";
 export { MARKETPLACE_PAGE } from "./content-marketplace";
 
 export const HOME = {
