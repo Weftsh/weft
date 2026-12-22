@@ -212,9 +212,14 @@ fn a_body_whose_end_never_comes_gives_way_to_those_that_need_the_room() {
 
             let whole = begin(&host, name, "?waits", 13 * MB, 13 * MB, true);
             host.until("it has come whole", |host| host.get(name, "/").contains("held 1,"));
+            let mut late = begin(&host, name, "", 2_000, 1_000, true);
             std::thread::sleep(Duration::from_millis(300));
             let refused = post(&host, name, "", 2 * MB, true);
             assert!(refused.starts_with("HTTP/1.1 503"), "{engine}, {name}: {refused}");
+            // Its room would not have been enough, so it is not made to give it up.
+            late.write_all(&[b'a'; 1_000]).unwrap();
+            let late = answer(late);
+            assert!(late.contains("read 2000."), "{engine}, {name}: {late}");
             host.get(name, "/?go");
             assert!(answer(whole).contains(&format!("read {}.", 13 * MB)), "{engine}, {name}");
         }

@@ -72,9 +72,13 @@ export function holdBody(name, req, res, most, ends) {
 
   /** The most one body may be. */
   const one = () => most ?? (room * 7) / 8;
-  /** Whether there is room for this one to hold `all`. */
-  const fits = (all) => {
-    const [others, othersLarge] = [held - share, large - (share > SMALL ? share : 0)];
+  /** Whether there is room for this one to hold `all`, once the bodies `without` have let go of theirs. */
+  const fits = (all, without = []) => {
+    let [others, othersLarge] = [held - share, large - (share > SMALL ? share : 0)];
+    for (const body of without) {
+      others -= body.share();
+      othersLarge -= body.share() > SMALL ? body.share() : 0;
+    }
     // An eighth is for small ones alone, and one its project makes room for goes once no other large one is there.
     if (all <= SMALL) return others + all <= room || others - othersLarge + all <= room / 8;
     return (others + all <= room && othersLarge + all <= (room * 7) / 8) || (othersLarge === 0 && all <= most);
@@ -91,12 +95,12 @@ export function holdBody(name, req, res, most, ends) {
     if (all > one()) return 413;
     if (!fits(all)) {
       const behind = [...bodies].filter((body) => body !== me && body.behind());
-      for (const body of behind.sort((a, b) => b.share() - a.share())) {
-        body.giveUp();
-        if (fits(all)) break;
-      }
+      behind.sort((a, b) => b.share() - a.share());
+      // As few as make the room, and none where all of them would not.
+      const few = behind.findIndex((_, n) => fits(all, behind.slice(0, n + 1)));
+      if (few < 0) return 503;
+      behind.slice(0, few + 1).forEach((body) => body.giveUp());
     }
-    if (!fits(all)) return 503;
     hold(all);
     return 0;
   };
