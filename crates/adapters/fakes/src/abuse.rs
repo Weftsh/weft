@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use weft_domain::abuse::{NewReport, Report, ReportState, Said, Takedown};
 use weft_domain::reputation::Threat;
-use weft_domain::{ProjectId, Timestamp};
+use weft_domain::{ProjectId, ProjectSlug, Timestamp};
 use weft_ports::{AbuseStore, AbuseStoreError, ReputationError, UrlReputation};
 
 use crate::lock;
@@ -160,10 +160,13 @@ impl UrlReputation for FakeReputation {
 }
 
 impl MemoryAbuse {
-    /// Forgets reports of abuse and takedowns of the project, for deleting it (decision 0193).
-    pub fn forget_project(&self, project: &ProjectId) {
+    /// Keeps the project's name with the reports of it as it is deleted (decision 0193), and forgets the rest: the
+    /// reports are the operator's, not the team's to delete.
+    pub fn project_deleted(&self, project: &ProjectId, name: &ProjectSlug) {
         let mut held = lock(&self.0);
-        held.reports.retain(|report| &report.project != project);
+        for report in held.reports.iter_mut().filter(|report| &report.project == project) {
+            report.deleted_as = Some(name.clone());
+        }
         held.standings.remove(project);
     }
 }

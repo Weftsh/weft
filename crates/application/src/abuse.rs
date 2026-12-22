@@ -66,7 +66,7 @@ pub struct RawReport<'r> {
     pub contact: Option<&'r str>,
 }
 
-/// An open report, with the name of the project it is about.
+/// An open report, with the name of the project it is about: the one it had, when its team has deleted it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportOf {
     pub report: Report,
@@ -145,12 +145,14 @@ where
         Ok(self.projects.by_id(&id).await?)
     }
 
-    /// The open reports and the projects taken down, each with its project's name.
+    /// The open reports and the projects taken down, each with its project's name. A report of a project its team has
+    /// deleted since stays until the operator closes it, so an app made again under a new id is not a first offence.
     pub async fn overview(&self) -> Result<AbuseOverview, AbuseError> {
         let projects: BTreeMap<ProjectId, Project> =
             self.projects.all().await?.into_iter().map(|p| (p.id.clone(), p)).collect();
         let reports = self.store.open_reports().await?.into_iter().filter_map(|report| {
-            let project = projects.get(&report.project)?.name.clone();
+            let live = projects.get(&report.project).map(|project| project.name.clone());
+            let project = live.or_else(|| report.deleted_as.clone())?;
             Some(ReportOf { report, project })
         });
         let taken_down = self.store.taken_down().await?.into_iter().filter_map(|takedown| {

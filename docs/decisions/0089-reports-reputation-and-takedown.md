@@ -84,3 +84,15 @@ takedown does and how fast, and what a reputation check looks at?
   find it down and tell its team so, when they were told why already. It is checked again once it is put back.
 - Web Risk is billed per lookup above its free tier, to the operator's Google Cloud project: an operator with many
   apps pays for it, and can leave the key unset.
+
+## Changed 21 December 2026
+
+- **The operator says whose project they mean.** A name is a team's own since decision 0195, and a takedown by name alone
+  took the first project that had it: an honest team's `shop` could go down for another's. A takedown and a restore take the
+  address as a report gives it, a team and name (`team_acme/shop`), a project's id, or a name only one team has; a name
+  two teams have is refused, naming both.
+- **What later reporters say is kept.** A report counted on an open one threw its words away, so an owner who reported
+  their own app first, in words that say nothing, hid every victim's. The latest five are kept with the first, each once.
+- **A takedown and the reports outlive the project.** Deleting a project deleted both, so a team could make a taken down
+  app again under its name in a minute with nothing against it. A project taken down is not deleted until the operator puts
+  it back, and open reports of a deleted project stay, with the name it had, until the operator closes them.

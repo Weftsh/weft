@@ -1,19 +1,26 @@
 //! Deleting a project and everything kept for it (decision 0193): in Postgres in one transaction, in memory store
 //! by store.
 
+use weft_adapter_postgres::Deletion;
 use weft_domain::{ProjectSlug, TeamId};
+use weft_ports::{AbuseStore, Clock, ProjectStore};
 
 use crate::state::AppState;
 use crate::stores::{InMemory, Postgres};
 
-/// Deletes the team's project `name` and every row kept for it. Answers the custom domains that pointed at it, or
-/// `None` when the team has no project of that name.
+/// Deletes the team's project `name` and every row kept for it, unless the operator took it down, and what a request
+/// that read it before wrote after.
 pub trait DeleteProject: Sized {
     fn delete_project(
         state: &AppState<Self>,
         team: &TeamId,
         name: &ProjectSlug,
-    ) -> impl Future<Output = Result<Option<Vec<String>>, String>> + Send
+    ) -> impl Future<Output = Result<Deletion, String>> + Send
+    where
+        Self: crate::stores::Stores;
+
+    /// Deletes the rows requests under way as a project was deleted wrote for it after (`crate::left_behind`).
+    fn clear_left_behind(state: &AppState<Self>) -> impl Future<Output = Result<(), String>> + Send
     where
         Self: crate::stores::Stores;
 }
@@ -23,13 +30,12 @@ impl DeleteProject for Postgres {
         state: &AppState<Self>,
         team: &TeamId,
         name: &ProjectSlug,
-    ) -> Result<Option<Vec<String>>, String> {
-        state
-            .projects
-            .delete_project(team, name)
-            .await
-            .map(|gone| gone.map(|gone| gone.domains))
-            .map_err(|e| e.to_string())
+    ) -> Result<Deletion, String> {
+        state.projects.delete_project(team, name, state.clock.now()).await.map_err(|e| e.to_string())
+    }
+
+    async fn clear_left_behind(state: &AppState<Self>) -> Result<(), String> {
+        state.projects.clear_left_behind(state.clock.now()).await.map_err(|e| e.to_string())
     }
 }
 
@@ -38,9 +44,14 @@ impl DeleteProject for InMemory {
         state: &AppState<Self>,
         team: &TeamId,
         name: &ProjectSlug,
-    ) -> Result<Option<Vec<String>>, String> {
+    ) -> Result<Deletion, String> {
+        if let Some(project) = state.projects.find(team, name).await.map_err(|e| e.to_string())?
+            && state.reports.takedown_of(&project.id).await.map_err(|e| e.to_string())?.is_some()
+        {
+            return Ok(Deletion::TakenDown);
+        }
         let Some(project) = state.projects.forget_project(team, name) else {
-            return Ok(None);
+            return Ok(Deletion::NoProject);
         };
         let id = &project.id;
         let domains = state.custom_domains.forget_project(id);
@@ -59,8 +70,13 @@ impl DeleteProject for InMemory {
         state.networks.forget_project(id);
         state.share_links.forget_project(id);
         state.production_keys.forget_project(id);
-        state.reports.forget_project(id);
+        state.reports.project_deleted(id, name);
         state.accounts.forget_agent_tokens(team, name);
-        Ok(Some(domains))
+        Ok(Deletion::Gone { domains })
+    }
+
+    /// What is in memory goes with this process.
+    async fn clear_left_behind(_: &AppState<Self>) -> Result<(), String> {
+        Ok(())
     }
 }

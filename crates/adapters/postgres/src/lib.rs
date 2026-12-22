@@ -58,6 +58,7 @@ use std::time::Duration;
 
 pub use changes::PgChangeFeed;
 pub use locks::PgLock;
+pub use project_deletion::Deletion;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use weft_domain::Timestamp;

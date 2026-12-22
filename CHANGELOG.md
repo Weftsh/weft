@@ -35,6 +35,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `weft abuse takedown` and `weft abuse restore` take an app's address, or its team and name (`team_acme/shop`), or its
   id. A name alone is refused, with whose they are, once two teams have it (decision 0089).
 - `weft abuse` shows what the five latest to report an app wrote and where to answer them, not the first alone.
+- Deleting a project leaves nothing of it behind, and a new project of its name takes none of its keys. One the operator
+  has taken down is deleted only once it is put back (decision 0193).
 
 ### Dashboard
 ### Releases
