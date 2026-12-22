@@ -103,6 +103,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   open-code / source-available under FSL-1.1-ALv2.
 - An idle app freezes again after a visitor left while it was waking. One who closed the page in that moment kept
   the app running, and its memory taken, until the server's router was next started.
+- A certificate authority that stops answering no longer holds up every other certificate on a server: each thing
+  asked of it has a minute and each check 90 seconds, then the next domain has its turn (decision 0018).
 
 ## 0.1.9 (2026-12-21)
 
