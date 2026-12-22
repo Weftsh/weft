@@ -354,12 +354,3 @@ impl<S: Stores> std::fmt::Debug for AppState<S> {
 fn domains_of(config: &Config) -> Domains {
     Domains { platform: config.platform_domain.clone(), previews: config.previews_domain.clone() }
 }
-
-/// SSH to servers people connect: to public addresses alone, unless the operator says otherwise.
-fn shell_of(config: &Config) -> Shell {
-    Shell(Arc::new(if config.private_ssh {
-        SshShell::default()
-    } else {
-        SshShell::default().only_to(weft_domain::is_public)
-    }))
-}
