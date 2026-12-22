@@ -85,7 +85,7 @@ impl Built {
     pub(crate) fn file(&self, path: &str) -> String {
         std::fs::File::open(self.rootfs.join(path))
             .and_then(|file| weft_folders::read_to(file, LARGEST_REPO_FILE))
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .map(|bytes| String::from_utf8(bytes).unwrap())
             .unwrap_or_else(|e| panic!("{path}: {e}\n{:?}\n{}", self.config, self.log))
     }
 }

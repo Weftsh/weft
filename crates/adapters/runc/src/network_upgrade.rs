@@ -7,9 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use weft_os::output_within;
-
-use weft_os::PrivateDir;
+use weft_os::{PrivateDir, output_within};
 
 use super::version::{SINCE, date_in, version_line};
 use super::{PASTA, PASTAS, PATH};
