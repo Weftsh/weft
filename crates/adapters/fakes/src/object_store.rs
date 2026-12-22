@@ -63,9 +63,16 @@ impl ObjectStore for MemoryStore {
         Ok(())
     }
 
-    async fn get(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, StoreError> {
+    async fn get_at_most(&self, key: &ObjectKey, most: u64) -> Result<Option<Vec<u8>>, StoreError> {
         self.check(StoreOperation::Get)?;
-        Ok(lock(&self.objects).get(key).cloned())
+        let found = lock(&self.objects).get(key).cloned();
+        match found {
+            Some(bytes) if bytes.len() as u64 > most => Err(StoreError::Unavailable {
+                operation: StoreOperation::Get,
+                detail: weft_ports::Unread::TooLong(most).to_string(),
+            }),
+            found => Ok(found),
+        }
     }
 
     async fn delete(&self, key: &ObjectKey) -> Result<(), StoreError> {

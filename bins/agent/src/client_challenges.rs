@@ -2,6 +2,7 @@
 //! taken back by the control plane.
 
 use weft_contracts::{ApiError, ErrorCode};
+use weft_ports::{MOST_REFUSAL, text_at_most};
 
 use super::{Client, JSON, json};
 
@@ -38,7 +39,7 @@ impl Client {
         if (200..300).contains(&status) {
             return Ok(());
         }
-        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let text = text_at_most(response.body_mut().as_reader(), MOST_REFUSAL).unwrap_or_default();
         Err(serde_json::from_str(&text)
             .unwrap_or_else(|_| ApiError::new(ErrorCode::Internal, format!("{status}: {text}"))))
     }

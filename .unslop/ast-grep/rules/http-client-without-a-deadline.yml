@@ -1,0 +1,20 @@
+id: http-client-without-a-deadline
+language: Rust
+severity: error
+message: An HTTP client is made with no deadline for a whole call, so whoever it calls can hold it for good
+note: |
+  ureq has no time limit of its own: a server that takes the connection and then says nothing, or one byte a minute,
+  keeps the call, the thread it blocks and whatever waits for them. Say `.timeout_global(Some(..))` where the client is
+  made; a call that needs longer sets its own on the request (decision 0111).
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests.rs"
+  - crates/features/**
+  - crates/testkit/**
+rule:
+  pattern: ureq::Agent::config_builder()
+  not:
+    inside:
+      stopBy: end
+      kind: call_expression
+      pattern: $CHAIN.timeout_global(Some($LIMIT))

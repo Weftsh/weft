@@ -14,6 +14,8 @@ use tokio::sync::Mutex;
 use weft_domain::Timestamp;
 use weft_ports::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate};
 
+mod http;
+
 /// Let's Encrypt's directory.
 pub const LETS_ENCRYPT: &str = "https://acme-v02.api.letsencrypt.org/directory";
 
@@ -106,12 +108,11 @@ impl AcmeAuthority {
         if let Some(account) = cached.as_ref() {
             return Ok(account.clone());
         }
-        let builder = match (&self.http, &self.root) {
-            (Some(http), _) => Ok(Account::builder_with_http(http())),
-            (None, Some(root)) => Account::builder_with_root(root),
-            (None, None) => Account::builder(),
-        }
-        .map_err(unavailable)?;
+        let client = match &self.http {
+            Some(http) => http(),
+            None => Box::new(http::https(self.root.as_deref()).map_err(unavailable)?),
+        };
+        let builder = Account::builder_with_http(client);
         let kept = match tokio::fs::read(&self.account_file).await {
             Ok(bytes) => kept_for(&bytes, &self.directory)
                 .map_err(|e| unavailable(format!("{}: {e}", self.account_file.display())))?,

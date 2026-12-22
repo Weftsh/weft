@@ -16,7 +16,7 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use weft_domain::{Challenges, RECORD_TTL_SECONDS, Zone};
-use weft_ports::{Dns, DnsError};
+use weft_ports::{Dns, DnsError, MOST_PAGES};
 
 use api::{Api, NEEDS, blocking};
 use xml::{Element, escape};
@@ -245,7 +245,7 @@ impl Inner {
         let path = format!("/2013-04-01/hostedzone/{zone}/rrset");
         let mut names: BTreeMap<String, Sets> = BTreeMap::new();
         let mut next: Option<(String, String)> = None;
-        loop {
+        for _ in 0..MOST_PAGES {
             let mut query = vec![("maxitems", "300")];
             if let Some((name, kind)) = &next {
                 query.extend([("name", name.as_str()), ("type", kind.as_str())]);
@@ -260,6 +260,9 @@ impl Inner {
                 _ => return Ok(names),
             }
         }
+        Err(DnsError::Unavailable(format!(
+            "Route 53 listed more than {MOST_PAGES} pages of {zone}'s records"
+        )))
     }
 }
 

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use weft_ports::{Credential, KEY_EDIT_COMMAND, KeyEdit, Ran, Remote, RemoteError, RemoteShell};
+use weft_ports::{Credential, KEY_EDIT_COMMAND, KeyEdit, MOST_SAID, Ran, Remote, RemoteError, RemoteShell};
 
 use crate::lock;
 use crate::ssh_keys::public_of;
@@ -191,6 +191,9 @@ impl RemoteShell for FakeServers {
             (answer, host_key, outlasts)
         };
         let (status, stdout, stderr) = answer(command, stdin);
+        if stdout.len() + stderr.len() > MOST_SAID {
+            return Err(RemoteError::SaidTooMuch);
+        }
         if outlasts {
             return Err(RemoteError::TimedOut { seconds: limit.as_secs(), said: [stdout, stderr].concat() });
         }

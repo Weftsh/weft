@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 use weft_domain::{Challenges, RECORD_TTL_SECONDS, Zone};
-use weft_ports::{Dns, DnsError};
+use weft_ports::{Dns, DnsError, MOST_PAGES};
 
 use api::{Api, Call, IDENTICAL_RECORD, NO_SUCH_RECORD, blocking};
 
@@ -204,8 +204,7 @@ impl Inner {
         name: Option<&str>,
     ) -> Result<Vec<Value>, DnsError> {
         let mut records = Vec::new();
-        let mut page = 1_u64;
-        loop {
+        for page in 1..=MOST_PAGES {
             let at = page.to_string();
             let mut query = vec![("comment.exact", mark), ("per_page", PAGE), ("page", at.as_str())];
             query.extend(kind.map(|kind| ("type", kind)));
@@ -215,8 +214,10 @@ impl Inner {
             if page >= answer.pages {
                 return Ok(records);
             }
-            page += 1;
         }
+        Err(DnsError::Unavailable(format!(
+            "Cloudflare listed more than {MOST_PAGES} pages of {zone}'s records"
+        )))
     }
 }
 

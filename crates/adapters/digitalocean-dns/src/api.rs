@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use weft_ports::DnsError;
+use weft_ports::{DnsError, MOST_ANSWER, text_at_most};
 
 const CALL_LIMIT: Duration = Duration::from_secs(30);
 
@@ -71,7 +71,8 @@ impl Api {
         };
         let mut response = sent.map_err(|e| DnsError::Unavailable(format!("DigitalOcean: {e}")))?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER)
+            .map_err(|e| DnsError::Unavailable(format!("DigitalOcean: {e}")))?;
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         if (200..300).contains(&status) || allow.contains(&status) {
             let next_page = body.pointer("/links/pages/next").and_then(Value::as_str).is_some();

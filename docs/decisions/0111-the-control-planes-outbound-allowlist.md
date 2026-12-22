@@ -59,3 +59,24 @@ forms in which an IPv6 address carries an IPv4 one.
   and to remove, and never stops another's (decision 0209).
 - **What this cannot know**: a network's own NAT64 prefix, chosen by its operator, looks like any other public IPv6
   range. An operator with one blocks private destinations at the NAT64 itself.
+
+## Changed 21 December 2026: how much, and for how long
+
+A review found that where the control plane may reach was held, and how much came back, and for how long, was not
+everywhere. Buckets, servers, git hosts and certificate authorities are other people's machines: what one of them sends,
+or never sends, is not for the control plane, or another team, to pay for.
+
+- **Every answer is read up to a most.** `weft_ports::read_at_most`, `text_at_most` and `copy_at_most` are the way
+  through: 10 MB for a vendor's JSON or XML, 64 KB for one read only to say what went wrong, 64 MB for an object held
+  whole, 5 GB for one written to a file, 1 MB for what a command prints over SSH. Past it the call fails and says so.
+  The router's and the ACME client's, over hyper, are `Limited` the same way.
+- **Every call has a deadline**, set where its client is made. The S3 client gives each call its own: 30 s, and longer
+  by the size of what it moves, and 30 s for a whole listing. SSH's sign-in is inside its connect limit, and git and
+  all it started are killed as one group 20 minutes in.
+- **Every listing has a last page**: 100 for a bucket, 1,000 for a vendor's records.
+- **A team holds at most 8 of the control plane's threads with its bucket, and all teams 256 of tokio's 512**
+  (`bins/control-plane/src/team_turns.rs`). A deadline alone was not enough: requests that each wait 30 s add up faster
+  than they end.
+- **Held by rules**: Semgrep's `body-read-without-a-most`, and ast-grep's `http-client-without-a-deadline` and
+  `listing-with-no-last-page`. The tests are each adapter's against `weft_testkit::endless::Endless`, a vendor whose
+  answer never ends.

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use weft_ports::{ImportError, ImportedProject, ImportedVariable, Importer};
+use weft_ports::{ImportError, ImportedProject, ImportedVariable, Importer, MOST_ANSWER, read_at_most};
 
 const CALL_LIMIT: Duration = Duration::from_secs(20);
 
@@ -117,7 +117,11 @@ impl VercelApi {
             .call()
             .map_err(|e| ImportError::Unavailable(e.to_string()))?;
         match response.status().as_u16() {
-            200 => response.body_mut().read_json().map_err(|e| ImportError::Unavailable(e.to_string())),
+            200 => {
+                let body = read_at_most(response.body_mut().as_reader(), MOST_ANSWER)
+                    .map_err(|e| ImportError::Unavailable(e.to_string()))?;
+                serde_json::from_slice(&body).map_err(|e| ImportError::Unavailable(e.to_string()))
+            }
             401 | 403 => Err(ImportError::Refused(
                 "Vercel did not accept the token for this project or team".to_owned(),
             )),

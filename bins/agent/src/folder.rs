@@ -87,7 +87,7 @@ fn keep(archive: &[u8], packed: &FolderArchive, path: &Path) -> Result<(), Strin
     std::fs::write(path, archive).map_err(|e| format!("could not keep the folder's archive: {e}"))
 }
 
-/// The archive from the team's bucket, by its signed URL alone, at most `bytes` and one more.
+/// The archive from the team's bucket, by its signed URL alone, at most `bytes`.
 fn from_bucket(url: &str, bytes: u64) -> Result<Vec<u8>, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -114,12 +114,7 @@ fn from_bucket(url: &str, bytes: u64) -> Result<Vec<u8>, String> {
 
 /// What `reader` holds, refusing more than `bytes`: an archive is exactly its size.
 pub(crate) fn read_at_most(reader: impl Read, bytes: u64) -> Result<Vec<u8>, String> {
-    let mut held = Vec::new();
-    reader
-        .take(bytes.saturating_add(1))
-        .read_to_end(&mut held)
-        .map_err(|e| format!("the folder's archive was cut off: {e}"))?;
-    Ok(held)
+    weft_ports::read_at_most(reader, bytes).map_err(|e| format!("could not read the folder's archive: {e}"))
 }
 
 /// Unpacks `archive` into `into` once it is within the limits, and says how many files and links it held.

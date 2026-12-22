@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 use weft_domain::{Challenges, RECORD_TTL_SECONDS, Zone};
-use weft_ports::{Dns, DnsError};
+use weft_ports::{Dns, DnsError, MOST_PAGES};
 
 use api::{Api, Call, NO_SUCH_RECORD, blocking};
 
@@ -244,8 +244,7 @@ impl Inner {
 
     fn list_domains(&self) -> Result<Vec<String>, DnsError> {
         let mut names = Vec::new();
-        let mut page = 1_u64;
-        loop {
+        for page in 1..=MOST_PAGES {
             let at = page.to_string();
             let answer =
                 self.api.call(Call::Get(&[("per_page", PAGE), ("page", at.as_str())]), "/domains", &[])?;
@@ -258,8 +257,8 @@ impl Inner {
             if !answer.next_page {
                 return Ok(names);
             }
-            page += 1;
         }
+        Err(endless("the account's domains"))
     }
 
     /// Every name in the domain with its records, reading every page.
@@ -278,8 +277,7 @@ impl Inner {
 
     fn list_records(&self, zone: &str, name: Option<&str>) -> Result<Vec<Record>, DnsError> {
         let mut records = Vec::new();
-        let mut page = 1_u64;
-        loop {
+        for page in 1..=MOST_PAGES {
             let at = page.to_string();
             let mut query = vec![("per_page", PAGE), ("page", at.as_str())];
             query.extend(name.map(|name| ("name", name)));
@@ -296,9 +294,14 @@ impl Inner {
             if !answer.next_page {
                 return Ok(records);
             }
-            page += 1;
         }
+        Err(endless(&format!("{zone}'s records")))
     }
+}
+
+/// The refusal of a listing that always has another page.
+fn endless(what: &str) -> DnsError {
+    DnsError::Unavailable(format!("DigitalOcean listed more than {MOST_PAGES} pages of {what}"))
 }
 
 impl Record {

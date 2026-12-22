@@ -208,3 +208,46 @@ fn sends_the_token_to_no_host_a_redirect_names() {
         .any(|auth| auth.contains(&STANDARD.encode(format!("x-access-token:{TOKEN}"))));
     assert!(!leaked, "the token went to the host the redirect named");
 }
+
+/// A host that takes the connection and never says a word, as a partition or a hostile one does.
+#[test]
+fn stops_git_when_its_host_never_answers() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let held: Vec<_> = listener.incoming().collect();
+        drop(held);
+    });
+    let dir = TempDir::new("git-silent");
+    let source = GitSource { limit: std::time::Duration::from_millis(300), ..GitSource::new(base) };
+    let (done, said) = std::sync::mpsc::channel();
+    let into = dir.path().join("checkout");
+    std::thread::spawn(move || {
+        done.send(source.fetch(&RepoRef::parse("acme/shop").unwrap(), "main", None, None, &into)).unwrap();
+    });
+    let fetched = said.recv_timeout(std::time::Duration::from_secs(20)).expect("git is still waiting");
+    assert!(
+        matches!(&fetched, Err(SourceError::Failed(why)) if why.contains("it was stopped")),
+        "{fetched:?}"
+    );
+}
+
+#[test]
+fn keeps_no_more_of_what_git_prints_than_its_most() {
+    let dir = TempDir::new("git-long-message");
+    upstream(dir.path());
+    let work = dir.path().join("work");
+    let run = |args: &[&str]| {
+        assert!(Command::new("git").args(args).current_dir(&work).status().unwrap().success());
+    };
+    let message = dir.path().join("message");
+    std::fs::write(&message, "long ".repeat(500_000)).unwrap();
+    run(&["config", "user.name", "t"]);
+    run(&["config", "user.email", "t@example.com"]);
+    run(&["commit", "--quiet", "--allow-empty", "-F", message.to_str().unwrap()]);
+    run(&["push", "--quiet", "../acme/shop.git", "main"]);
+    let source = GitSource::new(format!("file://{}", dir.path().display()));
+    let shop = RepoRef::parse("acme/shop").unwrap();
+    let fetched = source.fetch(&shop, "main", None, None, &dir.path().join("checkout")).unwrap();
+    assert_eq!(fetched.note, None, "a message past the most is left out, not cut into something else");
+}

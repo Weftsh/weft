@@ -6,6 +6,9 @@ use weft_contracts::{
     AgentHello, AgentLogLine, AgentMinute, AgentStorage, ApiError, Claimed, Deliveries, DeliveryClaim,
     DeliveryReport, ErrorCode, LogBatch, MetricBatch, MissingBuild, Report, RoutingTable, WentBack,
 };
+use weft_ports::{MOST_ANSWER, MOST_REFUSAL, text_at_most};
+
+use crate::folder::read_at_most;
 
 #[derive(Clone)]
 pub(crate) struct Client {
@@ -291,8 +294,8 @@ impl Client {
         self.read(self.sent(|| self.signed(self.agent.get(&url), "GET", path, b"").call()))
     }
 
-    /// A folder uploaded to deploy that the control plane holds (decision 0096), at `path`: at most `bytes` and one
-    /// more, given as long as 100 MB takes on a slow link.
+    /// A folder uploaded to deploy that the control plane holds (decision 0096), at `path`: at most `bytes`,
+    /// given as long as 100 MB takes on a slow link.
     pub(crate) fn folder(&self, path: &str, bytes: u64) -> Result<Vec<u8>, String> {
         let url = format!("{}{path}", self.base);
         let answer = self.sent(|| {
@@ -304,11 +307,11 @@ impl Client {
         self.heard(answer.headers());
         let status = answer.status().as_u16();
         if !(200..300).contains(&status) {
-            let text = answer.body_mut().read_to_string().unwrap_or_default();
+            let text = text_at_most(answer.body_mut().as_reader(), MOST_REFUSAL).unwrap_or_default();
             let refused = serde_json::from_str::<ApiError>(&text).map(|error| error.message);
             return Err(refused.unwrap_or_else(|_| format!("the control plane answered {status}: {text}")));
         }
-        crate::folder::read_at_most(answer.body_mut().as_reader(), bytes)
+        read_at_most(answer.body_mut().as_reader(), bytes)
     }
 
     /// `request` to `path` (with its query) with `body`, carrying the server's key, signed with its call key.
@@ -352,9 +355,7 @@ impl Client {
         })?;
         self.heard(response.headers());
         let status = response.status().as_u16();
-        let text = response
-            .body_mut()
-            .read_to_string()
+        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER)
             .map_err(|e| ApiError::new(ErrorCode::Unavailable, e.to_string()))?;
         if (200..300).contains(&status) {
             return serde_json::from_str(&text)

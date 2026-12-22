@@ -1,0 +1,37 @@
+rules:
+  - id: body-read-without-a-most
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      An answer's body is read with no most, so whoever answers says how much memory or disk it takes. Read it through
+      `weft_ports::read_at_most`, `text_at_most` or `copy_at_most` (or hyper's `Limited`), each naming the most it may
+      be (decision 0111).
+    pattern-either:
+      # ureq's own readers, whose cap is the library's to change, or none.
+      - pattern: $ANSWER.body_mut().read_to_string()
+      - pattern: $ANSWER.body_mut().read_to_vec()
+      - pattern: $ANSWER.body_mut().read_json()
+      - pattern: $ANSWER.body_mut().read_json::<$T>()
+      - pattern: $BODY.with_config()
+      # Its plain reader, which has no cap at all, handed to anything but the helpers.
+      - patterns:
+          - pattern-either:
+              - pattern: $BODY.as_reader()
+              - pattern: $BODY.into_reader()
+          - pattern-not-inside: read_at_most(...)
+          - pattern-not-inside: weft_ports::read_at_most(...)
+          - pattern-not-inside: text_at_most(...)
+          - pattern-not-inside: weft_ports::text_at_most(...)
+          - pattern-not-inside: copy_at_most(...)
+          - pattern-not-inside: weft_ports::copy_at_most(...)
+          - pattern-not-inside: $READER.take($MOST)
+      # hyper's and axum's.
+      - patterns:
+          - pattern: $BODY.collect().await
+          - pattern-not: Limited::new(...).collect().await
+          - pattern-not: http_body_util::Limited::new(...).collect().await
+      - patterns:
+          - pattern-either:
+              - pattern: to_bytes($BODY, usize::MAX)
+              - pattern: axum::body::to_bytes($BODY, usize::MAX)
+          - pattern-not-inside: mod tests { ... }
