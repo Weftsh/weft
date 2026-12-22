@@ -127,6 +127,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
+- Wave 2 interactive developer micro-tools under **/tools**: Railway / Render / Heroku bill calculator
+  (`/tools/paas-bill-calculator`), `docker-compose.yml` → Weft converter (`/tools/compose-to-weft`), client-side
+  `.env` / secrets linter with no upload (`/tools/env-linter`), and cron & healthcheck builder
+  (`/tools/cron-healthcheck`). Listed on `/tools` with the existing calculators.
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
 - New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on

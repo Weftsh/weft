@@ -1,5 +1,6 @@
 // Deterministic Vercel Pro vs Weft + DigitalOcean bill comparison. Pure: no I/O.
 
+import { weftStack } from "../common/weft-stack.ts";
 import {
   BANDWIDTH_PER_SERVER_GB,
   DO_DROPLET_SLUG,
@@ -14,9 +15,6 @@ import {
   VERCEL_INVOCATION_USD_PER_MILLION,
   VERCEL_SEAT_USD,
   VERCEL_USAGE_CREDIT_USD,
-  WEFT_BASE_USD,
-  WEFT_EXTRA_SERVER_USD,
-  WEFT_INCLUDED_SERVERS,
 } from "./rates.ts";
 import type { MoneyLine, NormalizedInput, VercelSavingsResult } from "./schema.ts";
 
@@ -39,10 +37,6 @@ export function recommendServers(input: NormalizedInput): { count: number; ratio
     count,
     rationale: `Sized from max(1, ceil(bandwidth/${BANDWIDTH_PER_SERVER_GB}GB), ceil(gb-hours/${GB_HOURS_PER_SERVER})) → ${count}.`,
   };
-}
-
-function weftPlatformUsd(servers: number): number {
-  return WEFT_BASE_USD + Math.max(0, servers - WEFT_INCLUDED_SERVERS) * WEFT_EXTRA_SERVER_USD;
 }
 
 /** Compare one month of Vercel Pro usage to Weft hosted plus DigitalOcean droplets at list price. */
@@ -82,24 +76,8 @@ export function calculateVercelSavings(raw: NormalizedInput): VercelSavingsResul
   ];
 
   const { count: servers, rationale } = recommendServers(raw);
-  const platformUsd = roundCents(weftPlatformUsd(servers));
-  const dropletTotal = roundCents(servers * DO_DROPLET_USD);
-  const weftTotal = roundCents(platformUsd + dropletTotal);
-  const weftLines: MoneyLine[] = [
-    {
-      label:
-        servers <= WEFT_INCLUDED_SERVERS
-          ? `Weft hosted (${WEFT_INCLUDED_SERVERS} servers included)`
-          : `Weft hosted (base + ${servers - WEFT_INCLUDED_SERVERS} extra × $${WEFT_EXTRA_SERVER_USD})`,
-      amount_usd: platformUsd,
-    },
-    {
-      label: `${servers} × DigitalOcean ${DO_DROPLET_SLUG} @ $${DO_DROPLET_USD}/mo`,
-      amount_usd: dropletTotal,
-    },
-  ];
-
-  const monthly = roundCents(vercelTotal - weftTotal);
+  const stack = weftStack(servers);
+  const monthly = roundCents(vercelTotal - stack.total_usd);
   const percent = vercelTotal > 0 ? roundCents((monthly / vercelTotal) * 100) : 0;
 
   return {
@@ -115,17 +93,17 @@ export function calculateVercelSavings(raw: NormalizedInput): VercelSavingsResul
       lines: vercelLines,
     },
     weft: {
-      platform_usd: platformUsd,
+      platform_usd: stack.platform_usd,
       servers,
       droplet: {
         slug: DO_DROPLET_SLUG,
         count: servers,
         unit_usd: DO_DROPLET_USD,
-        total_usd: dropletTotal,
+        total_usd: stack.droplet_total_usd,
         rationale,
       },
-      total_usd: weftTotal,
-      lines: weftLines,
+      total_usd: stack.total_usd,
+      lines: stack.lines,
     },
     savings: {
       monthly_usd: monthly,

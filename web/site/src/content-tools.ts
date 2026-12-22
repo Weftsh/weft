@@ -6,7 +6,7 @@ export const TOOL_PAGES = {
     path: "/tools",
     title: "Tools: calculators and agent APIs · Weft",
     description:
-      "Keyless micro-tools for Weft: Vercel savings, vercel.json check, VPS sizing, domain readiness, Next.js Dockerfiles, and a Deployed with Weft badge.",
+      "Micro-tools for Weft: Vercel and PaaS savings, compose and env helpers, cron builders, VPS sizing, domains, Dockerfiles, and a Deployed with Weft badge.",
   },
   vercelCalculator: {
     path: "/tools/vercel-calculator",
@@ -43,6 +43,30 @@ export const TOOL_PAGES = {
     title: "Deployed with Weft badge · Weft",
     description: "Copy Markdown or HTML for a Deployed with Weft README or footer badge that links to weft.sh.",
   },
+  paasBillCalculator: {
+    path: "/tools/paas-bill-calculator",
+    title: "PaaS bill → Weft calculator · Weft",
+    description:
+      "Estimate Railway, Render and Heroku monthly spend against Weft hosted plus a DigitalOcean VPS at list price.",
+  },
+  composeToWeft: {
+    path: "/tools/compose-to-weft",
+    title: "docker-compose.yml → Weft · Weft",
+    description:
+      "Paste a docker-compose.yml and get weft projects create, env set commands, worker mapping and data/volume notes.",
+  },
+  envLinter: {
+    path: "/tools/env-linter",
+    title: ".env secrets linter · Weft",
+    description:
+      "Lint a .env entirely in your browser: leaked keys, weak secrets, duplicates, quotes, then copy weft env set commands.",
+  },
+  cronHealthcheck: {
+    path: "/tools/cron-healthcheck",
+    title: "Cron & healthcheck builder · Weft",
+    description:
+      "Build a five-field cron with next run times, plus an HTTP health probe with curl and a Weft path-cron sketch.",
+  },
 } as const;
 
 export const TOOLS = [
@@ -54,11 +78,39 @@ export const TOOLS = [
     api: "POST /api/tools/vercel-savings",
   },
   {
+    id: "paas-bill-calculator",
+    title: "Railway · Render · Heroku bill → Weft",
+    body: "Multi-service bill estimate vs Weft hosted plus a boring VPS. Web, workers, data, egress, seats.",
+    href: "/tools/paas-bill-calculator",
+    api: "client-side",
+  },
+  {
     id: "vercel-json-check",
     title: "vercel.json compatibility",
     body: "Paste a vercel.json: supported, mapped, warned, and unsupported keys, with a shareable grade.",
     href: "/tools/vercel-json-check",
     api: "POST /api/tools/vercel-json-check",
+  },
+  {
+    id: "compose-to-weft",
+    title: "docker-compose.yml → Weft",
+    body: "Convert compose services into weft projects create, env set, workers and data/volume notes — in the browser.",
+    href: "/tools/compose-to-weft",
+    api: "client-side",
+  },
+  {
+    id: "env-linter",
+    title: ".env / secrets linter",
+    body: "100% client-side .env lint: leaked keys, weak secrets, duplicates, quotes; copy weft env set commands.",
+    href: "/tools/env-linter",
+    api: "client-side (no upload)",
+  },
+  {
+    id: "cron-healthcheck",
+    title: "Cron & healthcheck builder",
+    body: "Five-field cron with human summary and next runs, plus curl / Weft path-cron health probe snippets.",
+    href: "/tools/cron-healthcheck",
+    api: "client-side",
   },
   {
     id: "vps-size",
