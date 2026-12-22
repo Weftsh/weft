@@ -48,7 +48,12 @@ whether a change to any of the team's projects reaches them.
   list and revoke them. A project that has more already keeps them all, and can make none until it is under.
 - An agent token that reaches previews may revoke a token that opens previews alone, as it may make one: a script that
   makes one for each run can clear up after itself. One that opens production is production's to revoke, as before.
-- An access policy names 200 at most (0019) and a project has 750 share links at most that have not run out (0186), as both
-  are in the same table. `weft_contracts::routing_limits` holds a team of fifty projects at every one of these under
-  8 MB, where every agent reads 10, and does not compile when the table gains a field nobody has bounded. The control
-  plane logs an error naming a team whose table passes 8 MB.
+- An access policy names 200 at most (0019) and a project has 750 share links at most (0186), as both are in the same
+  table. One more of any of the three is refused as a conflict with what is there. `weft_contracts::routing_limits`
+  holds a team of fifty projects at every one of these, with a hundred routes each, under 8 MB, where every agent reads
+  10, and does not compile when the table gains a field nobody has bounded.
+- Routes are not capped yet. A project has one for each branch that was ever built, a deleted branch's too until its
+  project goes, and one for each custom domain. Each is 200 to 400 bytes, so tens of thousands of them in one team pass
+  what an agent reads, and no change reaches that team's servers from then on. Until a deleted branch's preview is
+  removed (0007 leaves that for later), what holds this is that the control plane logs an error naming a team whose
+  table passes 8 MB, for its operator to look.
