@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{edit, numbering, problems, shape};
+use super::{edit, listing, numbering, problems, shape};
 
 const WHY: &str = "-- What this is for.\n";
 
@@ -106,4 +106,38 @@ fn refuses_a_migration_the_base_has_that_was_edited_or_removed() {
         edit("D\tcrates/adapters/postgres/migrations/0003_x.sql", "main").unwrap().contains("is removed")
     );
     assert_eq!(edit("A\tcrates/adapters/postgres/migrations/0061_next.sql", "main"), None);
+}
+
+/// As it was once: renamed to 0090 for its place after `main`'s last, and still applied as 114.
+#[test]
+fn refuses_a_migration_listed_under_a_number_that_is_not_its_files() {
+    let list = "const MIGRATIONS: &[(i32, &str, &str)] = &[
+    (89, \"marketplace\", include_str!(\"../migrations/0089_marketplace.sql\")),
+    (114, \"words_of_removed_servers\", include_str!(\"../migrations/0090_words_of_removed_servers.sql\")),
+];";
+    let names = ["0089_marketplace.sql", "0090_words_of_removed_servers.sql"];
+    let found = listing(list, &names);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("0090_words_of_removed_servers.sql as 114"), "{found:?}");
+    assert_eq!(listing(&list.replace("114", "90"), &names), Vec::<String>::new());
+    let renamed = list.replace("114, \"words_of_removed_servers", "90, \"words");
+    assert_eq!(listing(&renamed, &names).len(), 1, "its name is recorded beside its number");
+}
+
+#[test]
+fn reads_the_list_of_migrations_as_code_however_it_is_laid_out() {
+    let list = "const MIGRATIONS: &[(i32, &str, &str)] = &[
+    // (1, \"old\", include_str!(\"../migrations/0001_old.sql\")),
+    (1, \"initial\", include_str!(\"../migrations/0001_initial.sql\")), // the first
+    (
+        2,
+        \"a_name_too_long_for_one_line\",
+        include_str!(\"../migrations/0002_a_name_too_long_for_one_line.sql\"),
+    ),
+];";
+    let names = ["0001_initial.sql", "0002_a_name_too_long_for_one_line.sql"];
+    assert_eq!(listing(list, &names), Vec::<String>::new());
+    let one_more = [names[0], names[1], "0003_never_listed.sql"];
+    assert!(listing(list, &one_more)[0].contains("does not list 0003_never_listed.sql"));
+    assert!(listing(list, &[names[1], names[0]])[0].contains("in order"));
 }
