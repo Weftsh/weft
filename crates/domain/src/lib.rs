@@ -322,8 +322,8 @@ pub use replicas::{
 };
 pub use revision::{BuildEnd, Revision, StatusChangeRefused};
 pub use rollout::{
-    Health, Instruction, Moved, QUIET_SECONDS, Rollout, RolloutError, Stage, TAKE_WITHIN_SECONDS, Taken,
-    cohort,
+    Health, Instruction, LISTENING_GAP_SECONDS, Listening, Moved, QUIET_SECONDS, Rollout, RolloutError,
+    Stage, TAKE_WITHIN_SECONDS, Taken, cohort,
 };
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};

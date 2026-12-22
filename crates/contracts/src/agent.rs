@@ -114,6 +114,11 @@ pub const MOST_NAMED: usize = 100;
 pub struct WentBack {
     pub version: Word,
     pub why: Why,
+    /// It ran, and went back because no claim of its was answered for five minutes: where the control plane was away
+    /// meanwhile, that is held against nobody and the server is offered the release again. An agent from before this
+    /// says it in words alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unanswered: bool,
 }
 
 /// The longest a claim is held (decision 0043): a server counts as offline after a minute without one.

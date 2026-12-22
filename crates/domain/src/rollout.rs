@@ -11,6 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::ids::{ServerId, TeamId};
 use crate::text::without_nul;
 
+#[path = "rollout_away.rs"]
+mod away;
+pub use away::{LISTENING_GAP_SECONDS, Listening};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
     Canary,
@@ -119,7 +123,8 @@ pub struct Taken {
     pub previous: String,
     pub at: u64,
     pub health: Option<Health>,
-    /// What an unhealthy server said, or why it counts as unhealthy.
+    /// What an unhealthy server said, or why it counts as unhealthy; or, before it is either, why it was offered the
+    /// release a second time (`excuse`).
     pub detail: Option<String>,
 }
 
@@ -282,20 +287,10 @@ impl Rollout {
         }
         if runs == self.version {
             taken.health = Some(Health::Healthy);
+            taken.detail = None;
         } else if let Some((version, why)) = failed.filter(|(version, _)| *version == self.version) {
             taken.health = Some(Health::Unhealthy);
             taken.detail = Some(without_nul(format!("did not run {version}: {why}")));
-        }
-    }
-
-    /// Counts as unhealthy every server that took the release and has not called in on it within
-    /// `TAKE_WITHIN_SECONDS`.
-    pub fn overdue(&mut self, now: u64) {
-        let detail = format!("took {} and has not called in on it within ten minutes", self.version);
-        let late = |t: &&mut Taken| t.health.is_none() && now >= t.at + TAKE_WITHIN_SECONDS;
-        for taken in self.taken.values_mut().filter(late) {
-            taken.health = Some(Health::Unhealthy);
-            taken.detail = Some(detail.clone());
         }
     }
 

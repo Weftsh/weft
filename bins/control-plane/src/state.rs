@@ -150,6 +150,8 @@ pub struct AppState<S: Stores> {
     /// The values of DNS-01 challenges this control plane's publisher holds, as its last names pass left them: what
     /// an agent asking for one to be published waits on.
     pub(crate) challenges_published: Arc<tokio::sync::watch::Sender<weft_domain::Challenges>>,
+    /// When the claims this control plane hears began: how long it was there to be called (decision 0069).
+    pub(crate) listening: Arc<std::sync::Mutex<weft_domain::Listening>>,
     /// The apps failed servers hold for want of a server, as the last failover pass left them (decision 0177).
     pub(crate) stranded: Arc<crate::stranded::Stranded>,
 }
@@ -196,6 +198,7 @@ impl<S: Stores> AppState<S> {
             abuse: config.abuse,
             api_counts: Arc::default(),
             refusals_written: Arc::default(),
+            listening: Arc::default(),
             stripe: None,
             buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
             providers: crate::cloud::providers(&config.cloud_apis),
@@ -280,6 +283,7 @@ impl<S: Stores> Clone for AppState<S> {
             abuse: self.abuse,
             api_counts: Arc::clone(&self.api_counts),
             refusals_written: Arc::clone(&self.refusals_written),
+            listening: Arc::clone(&self.listening),
             stripe: self.stripe.clone(),
             buckets: self.buckets.clone(),
             providers: self.providers.clone(),

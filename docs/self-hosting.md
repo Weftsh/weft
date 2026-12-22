@@ -338,8 +338,9 @@ before's `weft-control-plane` with the same settings and database.
 If only servers' agents misbehave on a new release, `weft agents rollout` (the operator's) says which release they are
 moving to and how each server that took it is doing, and `weft agents halt` stops it: no server takes it from then
 on, and each that did goes back to the release it ran before. A server whose agent will not start the new release
-three times, or cannot reach the control plane on it, goes back by itself and halts the rollout too. A halted rollout
-stays halted until the control plane names another release, as it does once it is upgraded to one.
+three times, or cannot reach the control plane on it, goes back by itself and halts the rollout too, unless it was the
+control plane that was away: that server is offered the release again. A halted rollout stays halted until the control
+plane names another release, as it does once it is upgraded to one.
 
 ### The control plane is down
 

@@ -167,9 +167,9 @@ fn counts_a_server_silent_for_ten_minutes_after_taking_it_as_unhealthy() {
     let mut rollout = Rollout::new("1.4.0", 0);
     let moved = fleet(&rollout, 4);
     let canary = take_stage(&mut rollout, &moved);
-    rollout.overdue(100 + TAKE_WITHIN_SECONDS - 1);
+    rollout.overdue(100 + TAKE_WITHIN_SECONDS - 1, 0);
     assert_eq!(rollout.stopped(&moved), None);
-    rollout.overdue(100 + TAKE_WITHIN_SECONDS);
+    rollout.overdue(100 + TAKE_WITHIN_SECONDS, 0);
     let why = rollout.stopped(&moved).unwrap_or_default();
     assert!(why.starts_with(&format!("{} took 1.4.0", canary[0].server)), "{why}");
     assert_eq!(rollout.taken()[&canary[0].server].health, Some(Health::Unhealthy));
@@ -261,7 +261,7 @@ fn a_server_that_fails_once_the_rollout_has_finished_fails_alone() {
     rollout.took((&late.server, &late.team), "1.2.0", now);
     rollout.took((&server(901), &team(0)), "1.2.0", now - 50);
     rollout.heard(&late.server, "1.2.0", Some(("1.4.0", "it did not start")));
-    rollout.overdue(now + TAKE_WITHIN_SECONDS);
+    rollout.overdue(now + TAKE_WITHIN_SECONDS, 0);
     rollout.settle(&[], now + TAKE_WITHIN_SECONDS);
     assert_eq!((rollout.finished_at, rollout.stopped(&moved)), (Some(now), None));
     assert!(moved.iter().all(|m| told(&rollout, m, "1.4.0", &[], now).is_none()), "nobody else goes back");
@@ -327,7 +327,7 @@ proptest! {
                     rollout.took((&m.server, &m.team), "1.3.0", now);
                 }
                 1 => rollout.heard(&m.server, "1.3.0", Some(("bad", "it did not start"))),
-                _ => rollout.overdue(now),
+                _ => rollout.overdue(now, 0),
             }
             rollout.settle(&moved, now);
             prop_assert_eq!(rollout.stage, Stage::Canary);
@@ -369,14 +369,14 @@ proptest! {
                 3 => rollout.heard(&s, "1.4.0", None),
                 _ => others_ask(&mut rollout, now),
             }
-            rollout.overdue(now);
+            rollout.overdue(now, 0);
             rollout.settle(&moved, now);
             prop_assert!(!rollout.halted);
         }
         // The hostile servers go on calling in and never take it: a stage waits an hour for them at most.
         for _ in 0..30 {
             now += 900;
-            rollout.overdue(now);
+            rollout.overdue(now, 0);
             rollout.settle(&moved, now);
             others_ask(&mut rollout, now);
         }

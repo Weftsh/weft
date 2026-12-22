@@ -64,6 +64,29 @@ async fn halts_when_a_server_goes_back_keeping_only_the_start_of_why() {
     assert!(said.contains("did not run 1.4.0: xxx") && said.len() < 400, "{} bytes kept", said.len());
 }
 
+/// A server on trial as the control plane was away goes back by itself and says so: it is told to take it again. One of
+/// before this says it in words alone, and halts the rollout as it did.
+#[tokio::test]
+async fn offers_the_release_again_to_a_server_nobody_was_there_to_answer() {
+    for (unanswered, told) in [(json!(true), json!("take")), (Value::Null, Value::Null)] {
+        let clock = std::sync::Arc::new(weft_adapter_fakes::ManualClock::at(1_000_000));
+        let mut state = releasing();
+        state.clock = clock.clone();
+        let app = router(state);
+        claim(&app, json!({"server": "srv_1", "version": "1.3.0", "updates_itself": true})).await;
+        clock.advance(std::time::Duration::from_secs(360));
+        let mut went_back = json!({"version": "1.4.0", "why": "no claim was answered"});
+        if unanswered == true {
+            went_back["unanswered"] = unanswered;
+        }
+        let back =
+            json!({"server": "srv_1", "version": "1.3.0", "updates_itself": true, "went_back": went_back});
+        assert_eq!(claim(&app, back).await["update"]["action"], told);
+        let (_, view) = call(&app, Method::GET, "/v1/agents/rollout", None, Some(TOKEN)).await;
+        assert_eq!(view["halted"], told.is_null(), "{view}");
+    }
+}
+
 /// A server's own key, for a server of another team than the operator's agent token acts for.
 fn outsiders_key(state: &super::tests::State, server: &ServerId) -> String {
     ServerKeys { auth: state.server_keys.as_ref() }.issue(&TeamId::parse("team_other").unwrap(), server)

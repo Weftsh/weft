@@ -125,6 +125,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `weft logs` and every other command print what an app or a server said without letting it control your terminal: text,
   tabs and colours stay, a colour ends with its line, and codes that would move the cursor, clear the screen, change the
   window's title or set the clipboard are left out, in a file or a pipe too. `--json` still has them, escaped.
+- A control plane that was stopped or cut off while a release was rolling out no longer takes its servers' silence for a
+  bad release: servers that went back because nobody answered them are offered it again, and the rollout goes on.
 
 ## 0.1.9 (2026-12-21)
 

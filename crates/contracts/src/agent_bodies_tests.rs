@@ -40,7 +40,11 @@ fn hello() -> AgentHello {
         updates_itself: true,
         router_down: true,
         edge_ready: true,
-        went_back: Some(agent::WentBack { version: "1.4.1".into(), why: "it did not start".into() }),
+        went_back: Some(agent::WentBack {
+            version: "1.4.1".into(),
+            why: "it did not start".into(),
+            unanswered: true,
+        }),
         moves: vec![MoveReport { id: "mov_1".into(), reached: MoveReached::Staged }].into(),
         runs: true,
         builds_ahead: true,

@@ -90,10 +90,27 @@ release before, a security fix undone with it, until the operator named another 
 - **The operator's own team's servers go first**, before the order above, when it has any: they are the ones whose word
   the operator can trust, and the first to meet a bad release should be theirs.
 
+The same day, a control plane's own absence stopped counting against anyone. Stopped or cut off for five minutes during a
+rollout, it came back to servers that had gone back for want of an answer, and after ten to servers it had not heard:
+it read both as a bad release, halted, and sent every server back from one that was good.
+
+- **Silence is counted while there is somebody to call.** Each control plane keeps, for as long as it runs, since when
+  claims have come to it with no gap over a minute (`Listening`): a server's ten minutes to call in start there when that
+  is after it took the release.
+- **A server that went back because no claim was answered** says so (`WentBack.unanswered`). When the control plane was
+  away after that server took the release, it is offered it again, once; the second time it counts, because on a control
+  plane with one server nobody else's calls tell a release that cannot reach it from a control plane that was not there.
+  While other servers' claims were coming, it is a release that cannot call in, and is held back at once as before. An
+  agent from before this says it in words alone and is read as it was.
+- **No stage is passed by whoever calls first** once the control plane is back: for its first ten minutes, every server
+  that called at any time since the rollout started is one the stage waits for.
+
 What is left: a rollout that has not finished still halts on several teams' word, since that is what a release bad for
 everyone looks like, and stays halted until another release is named. `weft agents rollout` shows at once whose word it
 was (`held_back`, and each server's team). `specs/tla/AgentUpdateTeamsMC.tla` holds the rest: `OneTeamDecidesForItself` and
-`FinishedStays`, with the rule before as its must-fail.
+`FinishedStays`, with the rule before as its must-fail; `AgentUpdateAwayMC.tla` holds `AwayIsNobodysFault` the same way. A server
+that cannot fetch the release because its host is down still counts: it says why in words, and `weft agents rollout`
+shows them.
 
 ## Consequences
 

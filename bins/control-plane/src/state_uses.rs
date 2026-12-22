@@ -235,6 +235,7 @@ impl<S: Stores> AppState<S> {
             servers: &self.servers,
             clock: &*self.clock,
             release: &self.release_version,
+            listening: &self.listening,
         }
     }
 
