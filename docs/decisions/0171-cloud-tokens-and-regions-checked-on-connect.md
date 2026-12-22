@@ -43,7 +43,8 @@ provider's token be, and how does Weft catch a region the provider does not have
   (its servers and the team's edge address). What it does not see is asked of the token it replaces: what neither sees
   is gone, and what the old one still sees refuses the new one, by name. Where the old one no longer answers, one
   thing seen is enough. A person whose servers are all gone and whose old token ran out, or who means to change
-  accounts and remove the servers themselves, says so with `--leave-servers`.
+  accounts and remove the servers themselves, says so with `--leave-servers`. The dashboard's form offers the same under
+  the refusal, "Connect all the same", which asks once more with the provider's name typed.
 - **The scenarios name real regions.** The features' cloud in memory offers each provider's own region names for
   that provider's size (`FakeCloud::offering`), so a scenario reads `hetzner --region fsn1` as a person would type it.
 

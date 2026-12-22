@@ -39,7 +39,10 @@ test("says when the address goes back once edge mode is off, and what it gives w
     /is given back to hetzner at Dec 6, 2026/,
   );
   assert.deepEqual(edgeBadge({ ...edge, ending: 2 }), { label: "Turning off", tone: "neutral" });
-  assert.match(standing({ ...edge, ending: 2 }), /given back to hetzner two minutes after the last of Weft's names has left it\.$/);
+  assert.match(
+    standing({ ...edge, ending: 2 }),
+    /given back to hetzner two minutes after the last of Weft's names has left it\.$/,
+  );
   assert.equal(edgeBadge(undefined), undefined);
   assert.match(
     standing(undefined),
@@ -52,7 +55,13 @@ test("says which custom domains to point elsewhere before another customer has t
   const record = { type: "A" as const, name: "@", zone: "shop.example", value: "203.0.113.1" };
   assert.equal(turnedOff(edge), undefined);
   assert.equal(
-    turnedOff({ ...edge, repoint: [{ ...domain, records: [record] }, { ...domain, domain: "new.example" }] }),
+    turnedOff({
+      ...edge,
+      repoint: [
+        { ...domain, records: [record] },
+        { ...domain, domain: "new.example" },
+      ],
+    }),
     "hetzner gives `95.217.0.53` to another customer then. If it is the A record of a custom domain, change that now. Point `shop.example` at `203.0.113.1`. Point `new.example` at the server its production runs on, whose agent has not said its address yet.",
   );
 });

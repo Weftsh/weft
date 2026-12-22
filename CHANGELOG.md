@@ -97,7 +97,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   for both.
 - Connecting a cloud account again with a token that does not see the servers Weft made there, or the edge address,
   is refused: a token of another account made Weft forget servers that went on being billed. `weft clouds connect
-  --leave-servers` connects it all the same, for an account that is really gone (decision 0171).
+  --leave-servers`, or Connect all the same under the refusal in the dashboard, connects it for an account that is
+  really gone (decision 0171).
 - Every cloud account a team has connected is looked after, not only the one its autoscaler works in: a server whose
   making was cut short is settled, and one retired is destroyed, whichever account it is in and whether or not that
   account's autoscaler is on.
