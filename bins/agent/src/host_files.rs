@@ -6,7 +6,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::time::SystemTime;
 
-use weft_domain::deploy_spec::glob_matches;
+use weft_domain::glob::glob_matches;
 use weft_domain::{HostFile, Timestamp};
 
 /// What the file at `path` says. Bytes that are not UTF-8 (a comment in an old encoding) are replaced, not refused.
