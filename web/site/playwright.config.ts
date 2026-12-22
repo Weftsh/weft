@@ -7,6 +7,8 @@ import { randomBytes } from "node:crypto";
 import { defineConfig } from "@playwright/test";
 import { defineBddConfig } from "playwright-bdd";
 
+import { PAGES } from "./src/content";
+
 const executablePath = process.env.CHROME_PATH || undefined;
 const TOOLS_PORT = 4790;
 const TOOLS_ORIGIN = `http://127.0.0.1:${TOOLS_PORT}`;
@@ -23,6 +25,8 @@ const testDir = defineBddConfig({
 export default defineConfig({
   testDir,
   fullyParallel: true,
+  // A scenario that opens every page has longer the more pages there are, so adding a page never uses up its limit.
+  timeout: 15_000 + 1_500 * Object.keys(PAGES).length,
   reporter: [["list"]],
   use: {
     baseURL: "http://127.0.0.1:4410",
