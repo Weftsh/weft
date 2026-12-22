@@ -180,4 +180,12 @@ Then("the open confirm dialog and the page do not scroll sideways", async ({ pag
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(pageOverflow, "page horizontal overflow at 375px with Confirm").toBeLessThanOrEqual(0);
+  // Wrap path keeps single-line confirms at Cancel's 40px (`min-h-10`), not a shorter `h-auto` alone.
+  const footerHeights = await open.evaluate((el) =>
+    [...el.querySelectorAll("button")].map((b) => Math.round(b.getBoundingClientRect().height)),
+  );
+  expect(footerHeights.length, "Confirm footer Cancel + confirm").toBe(2);
+  for (const height of footerHeights) {
+    expect(height, `Confirm footer button height at 375px (${height}px)`).toBeGreaterThanOrEqual(40);
+  }
 });
