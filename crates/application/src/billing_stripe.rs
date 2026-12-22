@@ -116,6 +116,10 @@ where
                 Ok(_) | Err(_) => return Err(PlanError::AlreadyOn),
             };
         }
+        if let Some(code) = promo_code {
+            // Before the link given earlier is ended for one with the code: a mistyped one would leave the team neither.
+            self.stripe.takes_code(code).await?;
+        }
         let mut billing = match self.last_session(lock, billing, promo_code.is_some()).await? {
             ControlFlow::Break(answer) => return Ok(answer),
             ControlFlow::Continue(billing) => billing,

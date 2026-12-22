@@ -204,12 +204,19 @@ impl BillingProvider for FakeStripe {
         Ok(lock(&self.0).price.clone().unwrap_or_else(PriceTiers::plan))
     }
 
+    async fn takes_code(&self, code: &str) -> Result<(), BillingError> {
+        if code.trim().eq_ignore_ascii_case("INVALID") {
+            return Err(BillingError::Refused("Promotion code not found or inactive".to_owned()));
+        }
+        Ok(())
+    }
+
     async fn start_checkout(&self, checkout: &NewCheckout) -> Result<CheckoutSession, BillingError> {
         if checkout.price != PLAN_PRICE {
             return Err(BillingError::Refused(format!("No such price: '{}'", checkout.price)));
         }
-        if checkout.promo_code.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("INVALID")) {
-            return Err(BillingError::Refused("Promotion code not found or inactive".to_owned()));
+        if let Some(code) = &checkout.promo_code {
+            self.takes_code(code).await?;
         }
         let mut held = lock(&self.0);
         if let Some(customer) = &checkout.customer {

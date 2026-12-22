@@ -52,11 +52,22 @@ fn segment(id: &str) -> Result<&str, BillingError> {
     }
 }
 
+/// The active promotion code a person knows as `code`.
+fn promotion(api: &Api, code: &str) -> Result<read::PromotionCode, BillingError> {
+    let query = [("code", code), ("active", "true"), ("limit", "1"), ("expand[]", "data.coupon")];
+    read::promotion_code(&api.call(Call::Get(&query), "/v1/promotion_codes", "promotion code")?)
+}
+
 impl BillingProvider for Stripe {
     async fn price(&self, id: &str) -> Result<PriceTiers, BillingError> {
         let path = format!("/v1/prices/{}", segment(id)?);
         let what = format!("price {id}");
         self.call(move |api| read::price(&api.call(Call::Get(&[("expand[]", "tiers")]), &path, &what)?)).await
+    }
+
+    async fn takes_code(&self, code: &str) -> Result<(), BillingError> {
+        let code = code.trim().to_owned();
+        self.call(move |api| promotion(&api, &code).map(|_| ())).await
     }
 
     async fn start_checkout(&self, checkout: &NewCheckout) -> Result<CheckoutSession, BillingError> {
@@ -67,12 +78,7 @@ impl BillingProvider for Stripe {
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(|code| {
-                    let query =
-                        [("code", code), ("active", "true"), ("limit", "1"), ("expand[]", "data.coupon")];
-                    let listed = api.call(Call::Get(&query), "/v1/promotion_codes", "promotion code")?;
-                    read::promotion_code(&listed)
-                })
+                .map(|code| promotion(&api, code))
                 .transpose()?;
             let team = checkout.team.as_str();
             let quantity = checkout.quantity.to_string();

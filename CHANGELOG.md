@@ -37,7 +37,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 ### Hosted plan
 
 - A referral's credit no longer writes over a plan paid for at the same moment, and a checkout opened with a promotion
-  code closes the payment link given before it, so a team cannot pay for two plans.
+  code closes the payment link given before it, so a team cannot pay for two plans. A mistyped code closes nothing.
 - What Stripe says of a plan is taken only when all of it is there. An answer that leaves out its price, its status or
   what is paid for changes nothing: the plan stays as it was, the control plane's log names what was missing, and
   Stripe is asked again. Before, some gaps read as a plan that had lapsed, or as a price that was the plan's.

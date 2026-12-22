@@ -32,6 +32,7 @@ type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, BillingError>> + Sen
 
 trait RunBilling: Send + Sync {
     fn price_owned(&self, id: String) -> Pending<'_, PriceTiers>;
+    fn takes_code_owned(&self, code: String) -> Pending<'_, ()>;
     fn start_checkout_owned(&self, checkout: NewCheckout) -> Pending<'_, CheckoutSession>;
     fn checkout_owned(&self, id: String) -> Pending<'_, CheckoutSession>;
     fn expire_checkout_owned(&self, id: String) -> Pending<'_, CheckoutSession>;
@@ -57,6 +58,10 @@ trait RunBilling: Send + Sync {
 impl<T: BillingProvider> RunBilling for T {
     fn price_owned(&self, id: String) -> Pending<'_, PriceTiers> {
         Box::pin(async move { self.price(&id).await })
+    }
+
+    fn takes_code_owned(&self, code: String) -> Pending<'_, ()> {
+        Box::pin(async move { self.takes_code(&code).await })
     }
 
     fn start_checkout_owned(&self, checkout: NewCheckout) -> Pending<'_, CheckoutSession> {
@@ -120,6 +125,10 @@ impl std::fmt::Debug for Stripe {
 impl BillingProvider for Stripe {
     fn price(&self, id: &str) -> impl Future<Output = Result<PriceTiers, BillingError>> + Send {
         self.0.price_owned(id.to_owned())
+    }
+
+    fn takes_code(&self, code: &str) -> impl Future<Output = Result<(), BillingError>> + Send {
+        self.0.takes_code_owned(code.to_owned())
     }
 
     fn start_checkout(

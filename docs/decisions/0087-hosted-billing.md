@@ -137,6 +137,8 @@ of which Weft followed, showed and could cancel one.
   `BillingProvider::expire_checkout`), under the team's billing lock. Stripe ends none that was paid; that one is taken
   as the team's plan, as at any other checkout. `specs/tla/Checkout.tla` holds it, with what it did before as
   `must-fail-promo`.
+- Stripe is asked of the code before the session open is ended (`BillingProvider::takes_code`): a mistyped one is refused
+  and leaves the team the link it had.
 - A subscription of a team's that is paid for beside the plan it is on is said in the team's activity log each time
   Stripe speaks of it. Weft ends none by itself: money was taken for it, and a person decides on the refund.
 - `BillingStore::save_billing` takes the team's billing lock, so nothing writes a plan without holding it.

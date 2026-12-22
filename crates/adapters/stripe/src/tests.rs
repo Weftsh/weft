@@ -275,6 +275,9 @@ impl BillingProvider for Hosted {
     async fn price(&self, id: &str) -> Result<weft_domain::PriceTiers, weft_ports::BillingError> {
         self.stripe.price(id).await
     }
+    async fn takes_code(&self, code: &str) -> Result<(), weft_ports::BillingError> {
+        self.stripe.takes_code(code).await
+    }
     async fn start_checkout(
         &self,
         c: &weft_ports::NewCheckout,

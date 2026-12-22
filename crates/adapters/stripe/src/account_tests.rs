@@ -130,6 +130,9 @@ impl BillingProvider for Account {
     async fn price(&self, id: &str) -> Result<PriceTiers, BillingError> {
         self.stripe.price(id).await
     }
+    async fn takes_code(&self, code: &str) -> Result<(), BillingError> {
+        self.stripe.takes_code(code).await
+    }
     async fn start_checkout(&self, c: &NewCheckout) -> Result<CheckoutSession, BillingError> {
         self.stripe.start_checkout(c).await
     }

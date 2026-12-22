@@ -247,6 +247,18 @@ fn a_promotion_code_ends_the_link_given_before_so_a_team_never_pays_twice() {
     assert_eq!(paid[0].discounts.len(), 1);
 }
 
+#[test]
+fn a_mistyped_code_leaves_the_link_given_before_to_pay_at() {
+    let world = World::new();
+    world.checkout().unwrap();
+    let first = world.session();
+    let refused = block_on(world.plan().checkout(&world.team, Some("INVALID")));
+    assert!(matches!(refused, Err(PlanError::Refused(_))), "{refused:?}");
+    assert_eq!(world.session(), first);
+    world.stripe.pay(&first);
+    assert_eq!(world.checkout(), Ok(Checkout::On));
+}
+
 /// Sold twice before links were ended, or by hand at Stripe.
 #[test]
 fn a_second_plan_paid_for_is_said_to_the_team_and_replaces_nothing() {

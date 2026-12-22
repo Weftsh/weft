@@ -85,6 +85,8 @@ pub struct Subscription {
 /// - Each answer holds what Stripe said, never a stand-in for what it left out: one that lacks what Weft acts on is
 ///   `Refused` by the name of what was missing, so what was stored before stands.
 /// - `price` reads a price's tiers, to check it is the plan.
+/// - `takes_code` is `Refused` for a promotion code no checkout could be made with now, so that it can be told before
+///   anything is done with it.
 /// - `start_checkout` makes a checkout session in subscription mode; `checkout` reads one; `expire_checkout` ends one
 ///   nobody has paid at, so that nobody can, and answers it as it then is: `Complete` when it was paid first.
 /// - `subscription` reads a subscription as it is now, `NotOurs` for one made for something else; `set_quantity` sets
@@ -92,6 +94,8 @@ pub struct Subscription {
 /// - `portal` makes a link to Stripe's customer portal for `customer`, coming back to `return_url`.
 pub trait BillingProvider: Send + Sync {
     fn price(&self, id: &str) -> impl Future<Output = Result<PriceTiers, BillingError>> + Send;
+
+    fn takes_code(&self, code: &str) -> impl Future<Output = Result<(), BillingError>> + Send;
 
     fn start_checkout(
         &self,

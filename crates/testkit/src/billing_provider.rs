@@ -103,6 +103,14 @@ pub async fn an_expired_session_has_no_link(host: &impl StripeHost) {
     assert_eq!(expired.subscription, None);
 }
 
+pub async fn refuses_a_code_nobody_made_before_and_as_a_session_is(host: &impl StripeHost) {
+    let refused =
+        |said: Result<(), BillingError>| assert!(matches!(said, Err(BillingError::Refused(_))), "{said:?}");
+    refused(host.takes_code("INVALID").await);
+    let with_it = NewCheckout { promo_code: Some("INVALID".to_owned()), ..checkout(host, 1, None) };
+    refused(host.start_checkout(&with_it).await.map(|_| ()));
+}
+
 pub async fn ends_a_session_so_that_nobody_can_pay_at_it(host: &impl StripeHost) {
     let session = host.start_checkout(&checkout(host, 1, None)).await.unwrap();
     let ended = host.expire_checkout(&session.id).await.unwrap();
@@ -187,7 +195,8 @@ macro_rules! billing_provider_contract {
                 reads_the_plans_price, a_checkout_is_open_until_paid_and_names_its_team,
                 a_returning_team_keeps_its_customer, sets_the_quantity_and_answers_the_subscription_as_it_then_is,
                 reads_the_status_stripe_moved_a_subscription_to, a_cancelled_subscription_takes_no_new_quantity,
-                an_expired_session_has_no_link, ends_a_session_so_that_nobody_can_pay_at_it,
+                an_expired_session_has_no_link,
+                refuses_a_code_nobody_made_before_and_as_a_session_is, ends_a_session_so_that_nobody_can_pay_at_it,
                 ends_no_session_that_was_paid_first, makes_a_team_one_customer_however_often_it_is_asked, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer,
                 credits_a_customers_balance_idempotently, says_apart_that_a_customer_is_gone);
         }
@@ -200,7 +209,8 @@ macro_rules! billing_provider_contract {
                 reads_the_plans_price, a_checkout_is_open_until_paid_and_names_its_team,
                 a_returning_team_keeps_its_customer, sets_the_quantity_and_answers_the_subscription_as_it_then_is,
                 reads_the_status_stripe_moved_a_subscription_to, a_cancelled_subscription_takes_no_new_quantity,
-                an_expired_session_has_no_link, ends_a_session_so_that_nobody_can_pay_at_it,
+                an_expired_session_has_no_link,
+                refuses_a_code_nobody_made_before_and_as_a_session_is, ends_a_session_so_that_nobody_can_pay_at_it,
                 ends_no_session_that_was_paid_first, makes_a_team_one_customer_however_often_it_is_asked, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer,
                 credits_a_customers_balance_idempotently, says_apart_that_a_customer_is_gone);
         }
