@@ -107,8 +107,7 @@ impl Stores {
 impl Store {
     fn make(&self) -> std::io::Result<()> {
         folder(&self.dir)?;
-        let pulled = self.base.is_none().then(|| self.pulled());
-        [self.root(), self.run(), self.tmp()].iter().chain(&pulled).try_for_each(|dir| folder(dir))
+        [self.root(), self.run(), self.tmp(), self.pulled()].iter().try_for_each(|dir| folder(dir))
     }
 
     pub(crate) fn dir(&self) -> &Path {
@@ -129,7 +128,7 @@ impl Store {
         self.dir.join("tmp")
     }
 
-    /// A file for each image that was pulled into it (`base_images::Mark`).
+    /// A file for each image that builds pulled into it (`base_images::Mark`).
     pub(crate) fn pulled(&self) -> PathBuf {
         self.dir.join("pulled")
     }

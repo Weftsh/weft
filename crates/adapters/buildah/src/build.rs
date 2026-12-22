@@ -4,28 +4,27 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use weft_domain::ImageConfig;
 use weft_os::PrivateDir;
 use weft_ports::{ImageBuild, ImageBuildError};
 
-use super::base_images::Mark;
 use super::store::Store;
 use super::wall::Behind;
 use super::{Buildah, args, capped, nofile, registries, run, staged};
 
 /// Something buildah is run for behind the wall.
-struct Task<'a> {
+pub(crate) struct Task<'a> {
     /// The line its log starts with.
-    label: String,
-    args: Vec<OsString>,
+    pub(crate) label: String,
+    pub(crate) args: Vec<OsString>,
     /// What of the data folder it sees beside the settings buildah reads.
-    seen: Vec<PathBuf>,
-    tmp: PathBuf,
-    cwd: &'a Path,
-    timeout: Duration,
-    log: &'a Path,
+    pub(crate) seen: Vec<PathBuf>,
+    pub(crate) tmp: PathBuf,
+    pub(crate) cwd: &'a Path,
+    pub(crate) limit: run::Limit,
+    pub(crate) log: &'a Path,
 }
 
 impl Buildah {
@@ -59,8 +58,8 @@ impl Buildah {
         let scratch = own.join("log");
         let log = build.output.unwrap_or(&scratch);
         let left = || build.timeout.saturating_sub(started.elapsed());
-        for image in super::bases::bases(&dockerfile, &declared) {
-            self.pull(&image, left(), log)?;
+        if self.bring_in(&super::bases::bases(&dockerfile, &declared), &left, log)? {
+            self.ask_for_its_own(&store, &left, log);
         }
 
         // The network is the wall's: buildah's own way to one, where it has any, would lead around it.
@@ -88,7 +87,7 @@ impl Buildah {
                 seen: vec![bases.dir().to_owned(), rootfs],
                 tmp: store.tmp(),
                 cwd: &context,
-                timeout: left(),
+                limit: run::Limit::all(left()),
                 log,
             },
         )?;
@@ -107,39 +106,13 @@ impl Buildah {
         config
     }
 
-    /// Pulls `image` into the store of images every project's builds start from, unless it was, and marks it as started
-    /// from now. What goes wrong is in the log and otherwise left to the build, which asks for the image again and says
-    /// what became of it.
-    pub(crate) fn pull(&self, image: &str, timeout: Duration, log: &Path) -> Result<(), ImageBuildError> {
-        let base = self.stores.base().map_err(unavailable("base images"))?;
-        let _building = base.building().map_err(unavailable("base images"))?;
-        let mark = Mark::of(&base, image);
-        if mark.used() {
-            return Ok(());
-        }
-        // An empty folder to run in: nothing `image` could name on a disk is there.
-        let tmp = PrivateDir::in_folder(&base.tmp(), "pull").map_err(unavailable("base images"))?;
-        let outcome = self.behind_the_wall(
-            &base,
-            Task {
-                label: format!("buildah pull {image}"),
-                args: ["pull", "--retry", "0", image].map(OsString::from).to_vec(),
-                seen: Vec::new(),
-                tmp: tmp.path().to_owned(),
-                cwd: tmp.path(),
-                timeout,
-                log,
-            },
-        )?;
-        if outcome.succeeded {
-            mark.pulled();
-        }
-        Ok(())
-    }
-
     /// Runs buildah on `store` behind the wall, under the server's build caps so a heavy build cannot starve the agent
     /// (decision 0194).
-    fn behind_the_wall(&self, store: &Store, task: Task<'_>) -> Result<run::Outcome, ImageBuildError> {
+    pub(crate) fn behind_the_wall(
+        &self,
+        store: &Store,
+        task: Task<'_>,
+    ) -> Result<run::Outcome, ImageBuildError> {
         let own = private()?;
         let mut seen = task.seen;
         seen.extend([store.dir().to_owned(), task.cwd.to_owned()]);
@@ -156,7 +129,7 @@ impl Buildah {
         let stop = || cgroup.iter().for_each(capped::BuildCgroup::kill);
         let printed = run::Printed { log: task.log, errors: &errors };
         let outcome =
-            run::run(command, &task.label, task.timeout, &printed, &stop).map_err(unavailable("buildah"))?;
+            run::run(command, &task.label, &task.limit, &printed, &stop).map_err(unavailable("buildah"))?;
         // What it started and its cgroup go before anything reads what it left.
         drop(cgroup);
         if !wall.stood() && !outcome.timed_out {
@@ -171,7 +144,7 @@ impl Buildah {
 }
 
 /// `error`, said of `what`, as a build that could not be tried.
-fn unavailable(what: &'static str) -> impl Fn(std::io::Error) -> ImageBuildError {
+pub(crate) fn unavailable(what: &'static str) -> impl Fn(std::io::Error) -> ImageBuildError {
     move |error| ImageBuildError::Unavailable(format!("{what}: {error}"))
 }
 

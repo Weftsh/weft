@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::Buildah;
 use super::index::Index;
@@ -27,7 +27,8 @@ const LOOKED_AT_AGAIN: Duration = Duration::from_secs(86_400);
 /// What an image is called once its name is a newer one's, with the start of its id.
 const LEFT: &str = "localhost/weft-left";
 
-/// The file that says an image was pulled, and when a build last started from it.
+/// The file that says an image was pulled: dated when a build last started from it, and holding when its registry was
+/// last asked for it, in seconds since 1970, nothing where that is not known.
 #[derive(Debug)]
 pub(crate) struct Mark(PathBuf);
 
@@ -47,9 +48,17 @@ impl Mark {
         self.date(Duration::ZERO)
     }
 
-    /// Says that it was pulled just now. Without the mark the next build asks again, and buildah finds that it has it.
-    pub(crate) fn pulled(&self) {
-        let _ = std::fs::write(&self.0, "");
+    /// Says that it is there, its registry asked for it just now. Without the mark the next build asks again, and
+    /// buildah finds that it has it.
+    pub(crate) fn asked(&self) {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        let _ = std::fs::write(&self.0, now.as_secs().to_string());
+    }
+
+    /// How long ago its registry was last asked for it; none where no one knows, or the clock has gone back since.
+    pub(crate) fn asked_ago(&self) -> Option<Duration> {
+        let then = Duration::from_secs(std::fs::read_to_string(&self.0).ok()?.trim().parse().ok()?);
+        SystemTime::now().duration_since(UNIX_EPOCH).ok()?.checked_sub(then)
     }
 
     fn date(&self, ago: Duration) -> bool {
@@ -179,7 +188,7 @@ impl Buildah {
             Ok((false, why)) | Err(why) => {
                 eprintln!("buildah: the base image {names} was not removed: {why}");
                 marks.iter().for_each(|mark| {
-                    mark.pulled();
+                    let _ = std::fs::write(&mark.0, "");
                     leave(mark);
                 });
                 false

@@ -30,7 +30,7 @@ and buildah that hands a step the network it asks for. The wall is raised around
 **Each project's production and its previews have a store of their own**, `image-builds/<project>.<kind>` in the agent's
 data folder: layers, the images a Dockerfile may name, and cache mounts, which buildah keeps in `TMPDIR` by their target
 alone. They are apart as the build cache is (0079), and warm from one build to the next as before. Beside them one
-store holds base images, pulled once for the server, which every build reads and none writes. Only an image named as a
+store holds base images, pulled for the server and not for each project, which every build reads and none writes. Only an image named as a
 registry's goes there, asked of the registry alone (`crates/adapters/buildah/src/bases.rs`): an archive in a checkout says
 itself what it is called, and would have been every project's `node:22`.
 
@@ -54,6 +54,30 @@ as the adapter does, not through the adapter:
   folder; where the agent's home is elsewhere, `buildah rmi --all` clears it by hand.
 - The layers of production's build are not lent to previews: they hold what its build arguments made, secrets among
   them.
+
+## How old a base image may be
+
+(Added 22 December 2026.) A tag moves: `node:22` is another image every week or two, often for a security fix in it. A
+base image was pulled once and looked for again only after 30 days without a build, so an app deployed every day
+stayed on what the tag was the first time. Now the first build that starts from it a day or more after its registry
+was last asked asks again (`buildah pull --policy always`), and builds on what the tag is by then
+(`crates/adapters/buildah/src/pull.rs`). The time of asking is in the image's mark beside the store, written before
+asking, so it is once a day for a server and a tag, however it goes and however many builds there are.
+
+- **What it costs**, against a registry on the loopback here: 0.24 s where nothing changed, which reads the manifest
+  and the image's settings and none of its layers, with the way to the registry on top. A newer image is fetched as
+  the first one was, for 5 minutes at most, and every step of the build runs again on it.
+- **A registry that does not answer within 5 seconds, refuses, or limits how often it is asked** leaves the image that
+  is there in use, and the build's log says so and why. A build waits for one that does not answer once, whatever
+  number of images it starts from.
+- **An image named by its digest is never asked for again**: that is how to stay on one.
+- **An image builds pull into the project's own store**, which a `COPY --from=` or a `FROM ${BASE:-node:22}` names, is
+  asked for again the same way. One with a `--platform` buildah asks for at every build, as it did.
+
+`--pull=ifnewer` was not taken: buildah 1.33.7 says nothing where the registry refuses, so the log could not either,
+and waits for as long as it likes where one hangs or answers 429, which it takes as a wish to be asked again later.
+
+Only a build asks. An app that nobody deploys runs on the image it was built with, whatever has been fixed since.
 
 ## What it may keep
 
@@ -111,7 +135,9 @@ fetched, another project's image cannot be named by its path, and nothing starts
 `base_images_tests.rs` and `prune_tests.rs`: an unused base image goes, one that a project's image stands on stays and
 the project builds on, one whose name moved on goes with the last thing that stands on it and with no other image, cache
 mounts past the figure go and those within it are warm, stores go in order until there is room, and after a removal cut
-short, layers first, the project and the base images build as before. `capped_tests.rs`:
+short, layers first, the project and the base images build as before. `pull_tests.rs`, with a registry behind the wall: a
+tag that moved reaches the first build a day later and not one before, one that hangs, refuses or limits the rate leaves
+the image there in use and is not asked again, and a digest never is. `capped_tests.rs`:
 every controller a build is given has a hard limit, buildah starts one cgroup down, and what a gone agent left is
 stopped. `prune_tests.rs`: a build stopped at its time leaves nothing running, not even a step in a session of its own.
 The `ImageBuilder` contract: no builder reads what another project's or kind's builds left.

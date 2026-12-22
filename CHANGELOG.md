@@ -597,6 +597,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   good, and the project's own unused images with it until a later build (decision 0220).
 - A Dockerfile's earlier stages are kept for the next build, as its last one is, up to 5 GB: a first stage that installs an
   app's dependencies runs again only when what it copies has changed, where it ran at every deploy (decision 0192).
+- A Dockerfile's base image is looked for again once a day: a deploy builds on what `node:22` is by then, security fixes
+  included, where it stayed for good on the first one the server pulled. A registry that does not answer or refuses
+  costs a build a few seconds, and its log says that it went on with the image from before (decision 0220).
 - A server short of disk removes the cached pages and images of deployments it no longer serves before it stops any app.
   Nothing removed them, so over many deploys they could fill the disk until an app that had written little was stopped
   (decision 0185).

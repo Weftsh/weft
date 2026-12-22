@@ -19,6 +19,32 @@ pub(crate) struct Outcome {
     pub(crate) tail: String,
 }
 
+/// When what is run is stopped.
+pub(crate) struct Limit {
+    pub(crate) all: Duration,
+    /// How long a pull may go on with no answer from the registry.
+    pub(crate) answer: Option<Duration>,
+}
+
+impl Limit {
+    pub(crate) fn all(all: Duration) -> Self {
+        Self { all, answer: None }
+    }
+
+    /// Whether it is reached by what has run for `elapsed` and printed to `log` from `start` on.
+    fn reached(&self, elapsed: Duration, log: &Path, start: u64) -> bool {
+        let unanswered = |answer: Duration| elapsed >= answer && !answered(&tail(log, start));
+        elapsed >= self.all || self.answer.is_some_and(unanswered)
+    }
+}
+
+/// Whether a pull that `printed` this had the registry say what the image is: from then on it fetches what is new.
+pub(crate) fn answered(printed: &str) -> bool {
+    printed
+        .lines()
+        .any(|line| line.starts_with("Getting image source signatures") || line.starts_with("Copying "))
+}
+
 /// Where what is printed goes.
 pub(crate) struct Printed<'a> {
     /// The build's log, which the program behind the wall opens for itself (`wall.sh`).
@@ -27,13 +53,13 @@ pub(crate) struct Printed<'a> {
     pub(crate) errors: &'a Path,
 }
 
-/// Runs `command`, whose program adds to the log, after a line naming it as `label`. At `timeout` it is stopped, with
+/// Runs `command`, whose program adds to the log, after a line naming it as `label`. At its `limit` it is stopped, with
 /// everything it started: its process group, and what `stop` stops, which is where something that left that group is
 /// found.
 pub(crate) fn run(
     mut command: Command,
     label: &str,
-    timeout: Duration,
+    limit: &Limit,
     printed: &Printed<'_>,
     stop: &dyn Fn(),
 ) -> std::io::Result<Outcome> {
@@ -43,7 +69,7 @@ pub(crate) fn run(
     let errors = File::create(printed.errors)?;
     command.stdin(Stdio::null()).stdout(errors.try_clone()?).stderr(errors).process_group(0);
     let mut child = command.spawn()?;
-    let (status, timed_out) = wait(&mut child, timeout, stop)?;
+    let (status, timed_out) = wait(&mut child, &|elapsed| limit.reached(elapsed, printed.log, start), stop)?;
     Ok(Outcome {
         succeeded: !timed_out && status.is_some_and(|s| s.success()),
         timed_out,
@@ -59,7 +85,7 @@ pub(crate) fn say(log: &Path, line: &str) {
 
 fn wait(
     child: &mut Child,
-    timeout: Duration,
+    up: &dyn Fn(Duration) -> bool,
     stop: &dyn Fn(),
 ) -> std::io::Result<(Option<ExitStatus>, bool)> {
     let started = Instant::now();
@@ -67,7 +93,7 @@ fn wait(
         if let Some(status) = child.try_wait()? {
             return Ok((Some(status), false));
         }
-        if started.elapsed() >= timeout {
+        if up(started.elapsed()) {
             // `kill -KILL -<pgid>` stops buildah and every process it started, with no `unsafe` code.
             let group = format!("-{}", child.id());
             let killed = Command::new("kill").args(["-KILL", "--", &group]).status();

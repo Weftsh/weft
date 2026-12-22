@@ -27,6 +27,7 @@ mod index;
 mod last_build;
 mod nofile;
 mod prune;
+mod pull;
 mod registries;
 mod run;
 mod staged;
@@ -78,6 +79,8 @@ pub struct Buildah {
     caches_hold: u64,
     /// The most the layers of a build's earlier stages may take in its store, in bytes.
     stages_hold: u64,
+    /// How long a build waits for a registry to say whether an image it starts from is still the newest.
+    patience: pull::Patience,
     /// What removes a folder: `weft_folders::remove`, but where a test has it cut short.
     removes: fn(&Path) -> std::io::Result<()>,
 }
@@ -97,6 +100,7 @@ impl Buildah {
             data,
             caches_hold: BUILD_CACHE_LIMIT_BYTES,
             stages_hold: BUILD_CACHE_LIMIT_BYTES,
+            patience: pull::Patience::default(),
             removes: weft_folders::remove,
         }
     }

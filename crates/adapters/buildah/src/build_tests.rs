@@ -1,6 +1,7 @@
 //! What buildah is handed of a build, and what the next one finds of it.
 
 use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
 
 use super::super::testing::{Own, SHOP, With};
 use super::*;

@@ -1,6 +1,7 @@
 //! What these tests build with: buildah as the adapter runs it, over a data folder of each test's own, and a base image
 //! made of this machine's own shell, so no test needs a registry.
 
+use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -155,6 +156,13 @@ impl Own {
 
     pub(crate) fn build(&self, checkout: &Path) -> Built {
         self.build_as(checkout, With::default())
+    }
+}
+
+impl Buildah {
+    /// Brings in `image` alone.
+    pub(crate) fn pull(&self, image: &str, timeout: Duration, log: &Path) -> Result<(), ImageBuildError> {
+        self.bring_in(&BTreeSet::from([image.to_owned()]), &|| timeout, log).map(drop)
     }
 }
 

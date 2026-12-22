@@ -23,7 +23,7 @@ impl Own {
         let mut build = self.buildah.command(&base);
         let made = build.args(["build", "--quiet", "--tag", &tag]).arg(&context).output().unwrap();
         assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
-        self.mark(name).pulled();
+        self.mark(name).asked();
         assert!(self.mark(name).date(ago));
     }
 
@@ -79,7 +79,7 @@ fn a_name_no_build_uses_of_an_image_kept_for_its_other_is_left_for_a_day_too() {
     let base = own.buildah.stores.base_images();
     let tagged = own.buildah.command(&base).args(["tag", "localhost/now", "localhost/before"]).status();
     assert!(tagged.unwrap().success());
-    own.mark("before").pulled();
+    own.mark("before").asked();
     own.mark("before").date(MONTH);
     own.buildah.prune_unused();
     assert!(own.has("now") && own.has("before"));
