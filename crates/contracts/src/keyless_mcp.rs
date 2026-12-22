@@ -350,4 +350,15 @@ mod tests {
         let savings = find("vercel_savings").unwrap();
         assert_eq!(savings.as_mcp_tool()["inputSchema"]["properties"]["team_seats"]["type"], "number");
     }
+
+    #[test]
+    fn string_fields_never_coerce_a_json_number() {
+        // PR #78: never heuristically turn a string-typed MCP argument into a number (or accept one).
+        let tool = find("nextjs_dockerfile").unwrap();
+        let err =
+            body_from_arguments(tool, json!({"package_manager": 123, "node_major": 20}).as_object().unwrap())
+                .unwrap_err();
+        assert!(err.contains("must be a string"), "{err}");
+        assert!(err.contains("package_manager"), "{err}");
+    }
 }

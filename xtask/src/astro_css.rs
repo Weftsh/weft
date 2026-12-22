@@ -36,7 +36,7 @@ pub(crate) fn check_source(path: &str, source: &str) -> Vec<String> {
             if inventory.has(&hit.token) {
                 continue;
             }
-            let line = style.start_line + line_of(&style.css, hit.at) - 1;
+            let line = style.start_line + hit.line - 1;
             let token = hit.token;
             if !seen.insert((line, token.clone())) {
                 continue;
