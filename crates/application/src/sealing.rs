@@ -3,7 +3,8 @@
 //! production or its previews, whichever the object is of, or one that built it. Any other server of the team holds
 //! the bucket's key too, a server taken or removed since among them, and is given no seal.
 
-use weft_domain::{EnvTarget, JobId, JobKind, KeptObject, Project, ServerId, Whose};
+use weft_domain::kept::{KeptObject, Whose};
+use weft_domain::{EnvTarget, JobId, JobKind, Project, ServerId};
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};

@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 use weft_adapter_crypto::{Ed25519Check, sha256_hex};
 use weft_application::ServerKeys;
 use weft_contracts::seals::Seal;
-use weft_domain::{Contents, KeptObject, ServerId, TeamId};
+use weft_domain::kept::{Contents, KeptObject};
+use weft_domain::{ServerId, TeamId};
 use weft_ports::SignatureCheck;
 
 use super::super::router;

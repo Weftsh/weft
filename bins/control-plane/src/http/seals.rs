@@ -5,7 +5,8 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Json, State};
 use weft_contracts::ErrorCode;
 use weft_contracts::seals::{Seal, SealRequest};
-use weft_domain::{Contents, JobId, KeptObject};
+use weft_domain::JobId;
+use weft_domain::kept::{Contents, KeptObject};
 
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;

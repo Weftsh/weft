@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, PoisonError};
 
 use weft_adapter_fs::FsBuildCache;
+use weft_domain::ProjectId;
 use weft_domain::build_cache::{BUILD_CACHE_LIMIT_BYTES, CacheKind, forced_cold};
-use weft_domain::{KeptObject, ProjectId};
+use weft_domain::kept::KeptObject;
 use weft_ports::{BuildCache, BuildCacheError};
 
 use crate::Agent;

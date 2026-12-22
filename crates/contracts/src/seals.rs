@@ -1,10 +1,10 @@
 //! What a server asks the control plane to seal before it keeps it in the team's bucket (decision 0227): one
 //! object, by its key, and the size and digest of what it holds. The seal is the control plane's signature over those
-//! (`weft_domain::KeptObject::sealed`), kept at the end of the object itself, so the two are never apart, and checked
-//! by whichever server reads it back against the keys `GET /v1/agent/storage` names.
+//! (`KeptObject::sealed`), kept at the end of the object itself, so the two are never apart, and checked by whichever
+//! server reads it back against the keys `GET /v1/agent/storage` names.
 
 use serde::{Deserialize, Serialize};
-use weft_domain::{Contents, KeptObject};
+use weft_domain::kept::{Contents, KeptObject};
 
 use crate::bounded::{Name, Text};
 use crate::operations::Method;
@@ -34,11 +34,11 @@ pub struct Seal {
 }
 
 /// How long a seal is at the end of an object: a line of its own, always the same length.
-pub const TRAILER: usize = BEFORE.len() + SIGNATURE + AFTER.len();
+pub const TRAILER: usize = BEFORE.len() + HEX_DIGITS + AFTER.len();
 const BEFORE: &str = "\nweft-seal v1 ";
 const AFTER: &str = "\n";
 /// An Ed25519 signature in hexadecimal.
-const SIGNATURE: usize = 128;
+const HEX_DIGITS: usize = 128;
 
 impl Seal {
     /// `object`'s, holding `contents`, signed with `sign`.
@@ -65,7 +65,7 @@ impl Seal {
     /// The seal in an object's last `TRAILER` bytes; none where they are something else.
     pub fn read(trailer: &[u8]) -> Option<Self> {
         let seal = std::str::from_utf8(trailer).ok()?.strip_prefix(BEFORE)?.strip_suffix(AFTER)?;
-        let digits = seal.len() == SIGNATURE && seal.bytes().all(|digit| digit.is_ascii_hexdigit());
+        let digits = seal.len() == HEX_DIGITS && seal.bytes().all(|digit| digit.is_ascii_hexdigit());
         digits.then(|| Self { seal: seal.to_owned() })
     }
 }

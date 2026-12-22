@@ -2,7 +2,7 @@
 
 use weft_contracts::ApiError;
 use weft_contracts::seals::{SEAL_ROUTE, Seal, SealRequest};
-use weft_domain::{Contents, KeptObject};
+use weft_domain::kept::{Contents, KeptObject};
 
 use super::Client;
 

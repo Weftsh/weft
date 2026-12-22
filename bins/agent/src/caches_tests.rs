@@ -2,9 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use weft_adapter_crypto::sha256_hex;
-use weft_domain::{
-    BucketArea, CacheArea, ConfigKind, DeploySpec, ImageConfig, KeptObject, ObjectKey, ProjectId, RevisionId,
-};
+use weft_domain::kept::{CacheArea, KeptObject};
+use weft_domain::{BucketArea, ConfigKind, DeploySpec, ImageConfig, ObjectKey, ProjectId, RevisionId};
 use weft_ports::{ObjectStore, StoreOperation};
 use weft_testkit::{TempDir, block_on};
 

@@ -12,7 +12,8 @@ use std::task::{Context, Poll, Wake, Waker};
 
 use weft_adapter_s3::{S3Location, S3Store};
 use weft_contracts::{AgentBucket, AgentLogLine, AssignedJob, Work};
-use weft_domain::{DeploySpec, KeptObject, ObjectKey, ProjectId, RevisionId, Whose};
+use weft_domain::kept::{KeptObject, Whose};
+use weft_domain::{DeploySpec, ObjectKey, ProjectId, RevisionId};
 use weft_ports::ObjectStore;
 
 use crate::archive::{self, Built, Made};

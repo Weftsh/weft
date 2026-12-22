@@ -195,7 +195,7 @@ fn from_a_control_plane_that_seals_nothing_keeps_as_before_and_takes_nothing() {
     // A first deploy, which the bucket holds nothing of, is not told of it.
     assert_eq!(shelf::take(&bucket, "prj_1", "rev_2", &dir.path().join("rev_2")), Ok(None));
     let list = KeptObject::AppCaches {
-        area: weft_domain::CacheArea::Pages,
+        area: weft_domain::kept::CacheArea::Pages,
         project: ProjectId::parse("prj_1").unwrap(),
         revision: RevisionId::parse("rev_1").unwrap(),
     };
@@ -227,7 +227,7 @@ fn what_the_control_plane_will_not_seal_is_not_kept() {
 fn reads_no_more_of_an_object_than_it_may_hold() {
     let bucket = Sealing::default();
     let list = KeptObject::AppCaches {
-        area: weft_domain::CacheArea::Pages,
+        area: weft_domain::kept::CacheArea::Pages,
         project: ProjectId::parse("prj_1").unwrap(),
         revision: RevisionId::parse("rev_1").unwrap(),
     };

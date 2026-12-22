@@ -11,7 +11,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use weft_adapter_crypto::sha256_hex;
-use weft_domain::{CacheArea, KeptObject, ObjectKey, ProjectId, RevisionId};
+use weft_domain::kept::{CacheArea, KeptObject};
+use weft_domain::{ObjectKey, ProjectId, RevisionId};
 
 use crate::caches_files;
 use crate::sealed::{Taken, TeamBucket};

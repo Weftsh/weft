@@ -1,9 +1,11 @@
 //! Who may keep what in a team's bucket (decision 0227), as a server that holds the bucket's key would try it.
 
 use weft_domain::build_cache::CacheKind;
+use weft_domain::job::KEEPS_WITHIN;
+use weft_domain::kept::{CacheArea, KeptObject};
 use weft_domain::{
-    BuildEnd, CacheArea, EnvTarget, Job, KEEPS_WITHIN, KeptObject, Move, MoveCause, MoveEvent, MoveId,
-    MovePhase, RevisionId, Spread, SpreadPhase, TeamId, Timestamp,
+    BuildEnd, EnvTarget, Job, Move, MoveCause, MoveEvent, MoveId, MovePhase, RevisionId, Spread, SpreadPhase,
+    TeamId, Timestamp,
 };
 use weft_ports::{MoveStore, SpreadStore};
 use weft_testkit::block_on;

@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use weft_contracts::{RouteMove, Upstreams};
-use weft_domain::{CacheArea, DeploySpec};
+use weft_domain::DeploySpec;
+use weft_domain::kept::CacheArea;
 
 use crate::caches_files::millis;
 use crate::caches_keep::{self, Known, MOST_BYTES, MOST_FILES, Place, Sent};

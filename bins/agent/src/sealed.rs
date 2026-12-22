@@ -13,7 +13,8 @@ use std::sync::Arc;
 use weft_adapter_crypto::{Ed25519Check, sha256_hex, sha256_of};
 use weft_contracts::seals::{Seal, TRAILER};
 use weft_contracts::{ApiError, ErrorCode};
-use weft_domain::{Contents, KeptObject, ObjectKey};
+use weft_domain::ObjectKey;
+use weft_domain::kept::{Contents, KeptObject};
 use weft_ports::SignatureCheck;
 
 use crate::shelf::Shelf;
