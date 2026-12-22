@@ -122,6 +122,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   a removed server's address takes its place once the old one has been quiet for a minute (decision 0167).
 - A server cut off while it built, whose deploy another server then finished, no longer replaces that build with its own
   when it comes back: only the server a build ended under may report its end again.
+- `weft logs` and every other command print what an app or a server said without letting it control your terminal: text,
+  tabs and colours stay, a colour ends with its line, and codes that would move the cursor, clear the screen, change the
+  window's title or set the clipboard are left out, in a file or a pipe too. `--json` still has them, escaped.
 
 ## 0.1.9 (2026-12-21)
 

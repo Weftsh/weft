@@ -49,6 +49,7 @@ mod reference;
 mod referrals;
 mod running;
 mod runs;
+mod screen;
 mod secret;
 mod secret_key;
 mod servers;
@@ -99,15 +100,16 @@ pub fn run_with(
     err: &mut dyn Write,
     open: Open<'_>,
 ) -> i32 {
+    let (out, err) = (&mut screen::Screen::new(out), &mut screen::Screen::new(err));
     let cli = match Cli::try_parse_from(argv) {
         Ok(cli) => cli,
         Err(error) => {
-            let rendered = error.render().to_string();
             let stream: &mut dyn Write = if error.use_stderr() { err } else { out };
-            let _ = write!(stream, "{rendered}");
+            let _ = write!(stream, "{}", error.render());
             return error.exit_code();
         }
     };
+    out.reader = screen::Reader::of(&cli);
     if matches!(cli.command, Command::Mcp) {
         return serve_mcp(&cli, &env, input, out, err);
     }
