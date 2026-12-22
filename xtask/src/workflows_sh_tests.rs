@@ -65,6 +65,20 @@ fn parses_sh_invocations() {
 }
 
 #[test]
+fn parses_sh_option_arguments_and_skips_command_strings() {
+    for (line, want) in [
+        ("sh -o errexit tools/x.sh", Some("tools/x.sh")),
+        ("sh +o errexit tools/x.sh", Some("tools/x.sh")),
+        ("sh +e tools/x.sh", Some("tools/x.sh")),
+        ("sh -c tools/x.sh", None),
+        ("sh -ec tools/x.sh", None),
+        ("sh -c './tools/x.sh'", None),
+    ] {
+        assert_eq!(sh_invoked_script(&words(line)), want, "{line}");
+    }
+}
+
+#[test]
 fn rejects_sh_of_a_bash_script() {
     let root = temp_root("bash-sh");
     write_script(&root, "tools/x.sh", "#!/usr/bin/env bash");
@@ -112,6 +126,31 @@ fn reports_the_workflow_line_of_the_invocation() {
     let found = problems(&root, text);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, 7, "{found:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn resolves_script_under_working_directory() {
+    let root = temp_root("workdir");
+    write_script(&root, "tools/release/extend-sums.sh", "#!/usr/bin/env bash");
+    let text = "jobs:\n  job:\n    steps:\n      - working-directory: tools/release\n        run: sh extend-sums.sh\n";
+    let found = problems(&root, text);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.contains("tools/release/extend-sums.sh"), "{found:?}");
+    // A bare name with no working-directory still misses the nested script.
+    assert_eq!(problems(&root, &workflow("sh extend-sums.sh")), Vec::new());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn line_of_starts_at_the_step_not_an_earlier_mention() {
+    let root = temp_root("line-skip");
+    write_script(&root, "tools/x.sh", "#!/bin/bash");
+    let text = "jobs:\n  prep:\n    steps:\n      - run: echo tools/x.sh\n  job:\n    steps:\n      - name: go\n        run: sh tools/x.sh\n";
+    let found = problems(&root, text);
+    assert_eq!(found.len(), 1, "{found:?}");
+    // Step starts on line 8; do not report the earlier echo on line 4.
+    assert_eq!(found[0].0, 8, "{found:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -2,7 +2,7 @@
 //! dash, which ignores the shebang and crashes on bashisms (`<<<`, `printf '\xNN'`). Caught in
 //! review on PR #121 for `tools/release/extend-sums.sh`; this gate holds every workflow.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const WHY: &str = "on Ubuntu `/bin/sh` is dash, which ignores the shebang and breaks on bashisms: use `bash` instead (PR #121)";
 
@@ -14,22 +14,38 @@ pub(crate) fn problems(root: &Path, text: &str) -> Vec<(usize, String)> {
             continue;
         };
         for words in super::commands(script) {
-            let Some(rel) = sh_invoked_script(&words) else {
+            let Some(invoked) = sh_invoked_script(&words) else {
                 continue;
             };
-            let rel = strip_dot_slash(rel);
-            if !repo_relative(rel) {
+            let invoked = strip_dot_slash(invoked);
+            if !repo_relative(invoked) {
                 continue;
             }
-            let path = root.join(rel);
+            let Some(rel) = under_working_directory(step.working_directory.as_deref(), invoked) else {
+                continue;
+            };
+            let path = root.join(&rel);
             if !path.is_file() || !bash_shebang(&path) {
                 continue;
             }
-            let line = line_of(text, rel).unwrap_or(step.line);
+            let line = line_of(text, invoked, step.line).unwrap_or(step.line);
             found.push((line, format!("`sh {rel}` runs a bash script under dash ({WHY})")));
         }
     }
     found
+}
+
+/// Resolve `script` under a step's `working-directory` when that directory is repo-relative.
+fn under_working_directory(working_directory: Option<&str>, script: &str) -> Option<String> {
+    let Some(dir) = working_directory.map(strip_dot_slash).filter(|d| !d.is_empty()) else {
+        return Some(script.to_owned());
+    };
+    if !repo_relative(dir) {
+        return None;
+    }
+    let joined = PathBuf::from(dir).join(script);
+    let rel = joined.to_string_lossy().replace('\\', "/");
+    repo_relative(&rel).then_some(rel)
 }
 
 /// The script path a command passes to `sh` / `/bin/sh`, if any (`sh -e ./tools/x.sh` → `./tools/x.sh`).
@@ -40,8 +56,24 @@ fn sh_invoked_script(words: &[String]) -> Option<&str> {
     if !is_sh(cmd) {
         return None;
     }
+    let mut skip_next = false;
     for arg in words {
-        if arg.starts_with('-') && arg != "-" {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if arg == "-" {
+            return Some(arg);
+        }
+        if is_sh_flag(arg) {
+            // `sh -c '…'` runs a command string; the path is not fed to dash as a script file.
+            if flag_requests_command_string(arg) {
+                return None;
+            }
+            // `-o` / `+o` take the next word as the option name (`sh -o errexit tools/x.sh`).
+            if flag_takes_option_name(arg) {
+                skip_next = true;
+            }
             continue;
         }
         return Some(arg);
@@ -52,6 +84,20 @@ fn sh_invoked_script(words: &[String]) -> Option<&str> {
 fn is_sh(cmd: &str) -> bool {
     // `bash` / `/bin/bash` must not match: they end in `bash`, not `/sh`.
     cmd == "sh" || cmd.ends_with("/sh")
+}
+
+/// A short `sh` option (`-e`, `+e`, `-eu`) — not `--long` and not a lone `-` / `+`.
+fn is_sh_flag(arg: &str) -> bool {
+    let bytes = arg.as_bytes();
+    matches!(bytes, [b'-' | b'+', second, ..] if *second != b'-')
+}
+
+fn flag_requests_command_string(arg: &str) -> bool {
+    arg == "-c" || arg == "+c" || (is_sh_flag(arg) && arg.contains('c'))
+}
+
+fn flag_takes_option_name(arg: &str) -> bool {
+    arg == "-o" || arg == "+o"
 }
 
 fn strip_dot_slash(path: &str) -> &str {
@@ -93,10 +139,11 @@ fn shebang_is_bash(line: &str) -> bool {
     }
 }
 
-/// The 1-based line that names `rel` (for a clear message); `None` if only the step is known.
-fn line_of(text: &str, rel: &str) -> Option<usize> {
+/// The 1-based line at or after `from_line` that names `rel`; `None` if only the step is known.
+fn line_of(text: &str, rel: &str, from_line: usize) -> Option<usize> {
     (1..)
         .zip(text.lines())
+        .skip(from_line.saturating_sub(1))
         .find(|(_, line)| {
             let t = line.trim();
             !t.is_empty() && !t.starts_with('#') && t.contains(rel)
