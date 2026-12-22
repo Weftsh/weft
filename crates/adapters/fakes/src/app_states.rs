@@ -15,7 +15,7 @@ pub struct MemoryAppStates {
 impl AppStateStore for MemoryAppStates {
     async fn record(&self, team: &TeamId, said: ServerApps) -> Result<(), AppStateStoreError> {
         let mut servers = lock(&self.servers);
-        if servers.get(&said.server).is_some_and(|(_, kept)| kept.at > said.at) {
+        if servers.get(&said.server).is_some_and(|(of, kept)| of != team || kept.at > said.at) {
             return Ok(());
         }
         let mut said = said;

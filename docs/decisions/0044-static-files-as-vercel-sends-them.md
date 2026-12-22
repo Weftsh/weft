@@ -20,6 +20,12 @@ a file the browser has with `304`. How should the router, which reads only what 
 - **Revalidated on every visit**, as Vercel does by default: `Cache-Control: public, max-age=0,
   must-revalidate`. The deploy's own headers (`vercel.json`, or a build output's routes) are applied after and
   win.
+- **Only the build's own files.** (Changed 21 December 2026.) Every folder files are served from (the output directory,
+  the project's root directory, a build output's `static` and `functions`) is found from the checkout the agent made,
+  and one that leads out of it, itself or by a link on the way, serves nothing: a repository, a build command or a
+  running app can make any of them a link. It was judged by its own real place before, so an output directory that was a
+  link to the agent's folder served the server's key. `BuildRoot` (`bins/router/src/build_root.rs`) is the only way to
+  a build's file, and the Rust rule pack holds the router to it (`build-path-judged-apart`).
 - The dashboard's files at the control plane follow the same rules, with copies its build writes (decision
   0042).
 

@@ -1,10 +1,10 @@
 //! The domain's readers of text a visitor or a repository writes: route patterns (vercel.json's, compiled to the
-//! JavaScript regular expressions Vercel uses, look-around included), and the names, addresses, version ranges and
-//! schedules a request or a deploy file carries.
+//! JavaScript regular expressions Vercel uses, look-around included), the names, addresses, version ranges and
+//! schedules a request or a deploy file carries, and the progress lines a build's own commands may print.
 
 use weft_domain::{
-    CronSchedule, CustomDomain, ImageSettings, IpNet, NodeAsk, PathPattern, PreviewLabel, Range, RemoteUrl,
-    Timestamp, Version, fill, image_request,
+    CronSchedule, CustomDomain, ImageSettings, IpNet, MAX_PROGRESS_LINE, NodeAsk, PathPattern, PreviewLabel,
+    Range, RemoteUrl, Timestamp, Version, fill, image_request, parse_progress_line,
 };
 
 /// A pattern, a path and a destination, split at NUL bytes: a pattern reads or is refused, a path matches it or not,
@@ -21,8 +21,8 @@ pub fn route_pattern(data: &[u8]) {
     }
 }
 
-/// The same text as every value a request or a deploy file may carry: each reads or is refused, and what reads once
-/// reads the same again from how it is written.
+/// The same text as every value a request or a deploy file may carry, and as a line of a build's log: each reads or
+/// is refused, and what reads once reads the same again from how it is written.
 pub fn request_values(data: &[u8]) {
     let Ok(text) = std::str::from_utf8(data) else { return };
     if let Some(label) = PreviewLabel::parse(text) {
@@ -51,5 +51,26 @@ pub fn request_values(data: &[u8]) {
         for minute in [0, 59, 60 * 24 * 365] {
             let _ = schedule.matches(Timestamp::from_millis(minute * 60_000));
         }
+    }
+    progress_line(text);
+}
+
+fn progress_line(text: &str) {
+    let at = Timestamp::from_millis(0);
+    let Some(event) = parse_progress_line(text, at) else { return };
+    assert!(text.len() <= MAX_PROGRESS_LINE, "a line of {} bytes read", text.len());
+    let mut written = format!("weft:progress step={}", event.step);
+    if let Some(sub) = &event.sub_status {
+        written.push_str(&format!(" sub={sub}"));
+    }
+    if let Some((reason, attempt)) = &event.retry {
+        written.push_str(&format!(" retry={attempt} reason={reason}"));
+    }
+    if event.done {
+        written.push_str(" done");
+    }
+    // The first attempt goes unwritten in a line that gives only a reason: written out, it may be too long to read.
+    if written.len() <= MAX_PROGRESS_LINE {
+        assert_eq!(parse_progress_line(&written, at), Some(event), "{text:?} written as {written:?}");
     }
 }

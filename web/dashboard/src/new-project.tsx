@@ -117,7 +117,13 @@ export function NewProject({ onMade, other }: { onMade: () => void; other?: Reac
         <div className="grid gap-3 sm:col-span-2">
           {error ? <Refused text={error} /> : null}
           <div>
-            <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={pending}
+              focusableWhenDisabled
+              data-agent-confirm="The repository's code is built and runs on the team's servers."
+            >
               {pending ? "Deploying…" : "Deploy"}
             </Button>
           </div>

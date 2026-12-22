@@ -1,9 +1,10 @@
 //! The `MarketplaceStore` contract: `weft_testkit::marketplace_store_contract!((store, guard))`.
 
 use weft_domain::marketplace::{
-    MAX_SERVICES, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus, TemplateId,
+    MAX_SERVICES, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus,
+    TemplateId,
 };
-use weft_domain::{ServiceId, TeamId, Timestamp};
+use weft_domain::{BucketPlace, ServiceId, TeamId, Timestamp};
 use weft_ports::{MarketplaceStore, MarketplaceStoreError};
 
 fn team(id: &str) -> TeamId {
@@ -86,6 +87,32 @@ pub async fn deletes_only_the_teams_own_service(store: &impl MarketplaceStore) {
     assert!(store.find(&team("team_b"), &name("shop-db")).await.unwrap().is_some());
 }
 
+/// A service's row is keyed by the service alone: where its backups go, and with what key, stays its own team's.
+pub async fn another_teams_backup_config_does_not_take_over_the_services(store: &impl MarketplaceStore) {
+    store.create(service("team_a", "shop-db", "svc_a1")).await.unwrap();
+    let config = |of: &str, bucket: &str| MarketplaceBackupConfig {
+        service: ServiceId::parse("svc_a1").unwrap(),
+        team: team(of),
+        place: BucketPlace {
+            endpoint: "https://s3.example.com".to_owned(),
+            region: "auto".to_owned(),
+            bucket: bucket.to_owned(),
+            prefix: String::new(),
+        },
+        access_key: "AKIA".to_owned(),
+        sealed_secret: vec![1, 2, 3],
+        schedule: None,
+        connected_at: Timestamp::from_millis(1),
+    };
+    store.set_backup_config(config("team_a", "ours")).await.unwrap();
+    store.set_backup_config(config("team_b", "theirs")).await.unwrap();
+    let service = ServiceId::parse("svc_a1").unwrap();
+    assert_eq!(store.backup_config(&service).await.unwrap(), Some(config("team_a", "ours")));
+    assert!(store.backup_configured_ids(&team("team_b")).await.unwrap().is_empty());
+    store.set_backup_config(config("team_a", "moved")).await.unwrap();
+    assert_eq!(store.backup_config(&service).await.unwrap(), Some(config("team_a", "moved")));
+}
+
 #[macro_export]
 macro_rules! marketplace_store_contract {
     (async $make:expr, $run:path) => {
@@ -95,7 +122,8 @@ macro_rules! marketplace_store_contract {
             $crate::__contract_cases!(marketplace_store; async $make, $run;
                 keeps_each_teams_services_apart_by_name,
                 refuses_a_name_the_team_has_and_a_service_past_its_limit,
-                changes_a_service_as_it_is_held, deletes_only_the_teams_own_service);
+                changes_a_service_as_it_is_held, deletes_only_the_teams_own_service,
+                another_teams_backup_config_does_not_take_over_the_services);
         }
     };
     ($make:expr) => {
@@ -105,7 +133,8 @@ macro_rules! marketplace_store_contract {
             $crate::__contract_cases!(marketplace_store; sync $make;
                 keeps_each_teams_services_apart_by_name,
                 refuses_a_name_the_team_has_and_a_service_past_its_limit,
-                changes_a_service_as_it_is_held, deletes_only_the_teams_own_service);
+                changes_a_service_as_it_is_held, deletes_only_the_teams_own_service,
+                another_teams_backup_config_does_not_take_over_the_services);
         }
     };
 }

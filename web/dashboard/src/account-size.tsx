@@ -78,7 +78,14 @@ export function AccountSize({ cloud, onSaved }: { cloud: Cloud; onSaved: (said: 
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="primary" onClick={save} disabled={saving} focusableWhenDisabled>
+        <Button
+          size="sm"
+          variant="primary"
+          onClick={save}
+          disabled={saving}
+          focusableWhenDisabled
+          data-agent-confirm="Servers made in the account from now on are of that size, at its price."
+        >
           {saving ? "Saving…" : "Save the size"}
         </Button>
         <Button size="sm" onClick={() => setOpen(false)}>

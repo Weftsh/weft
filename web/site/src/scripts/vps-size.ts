@@ -9,6 +9,9 @@ type StackAnswer = {
   database: { unit_usd: number };
 };
 
+/** The last answer, held here: analytics records the attributes of what is clicked, and those around it. */
+let last: StackAnswer | undefined;
+
 function root(): HTMLElement | null {
   return document.querySelector("[data-vps-size]");
 }
@@ -109,7 +112,7 @@ async function refresh(el: HTMLElement): Promise<void> {
     (el.querySelector("#stack-fit") as HTMLElement).textContent = answer.fit.rationale;
     stack.hidden = false;
     status.textContent = "Updated from POST /api/tools/vps-size";
-    el.dataset.lastAnswer = JSON.stringify(answer);
+    last = answer;
     drawCard(document.querySelector("#vps-canvas") as HTMLCanvasElement, answer);
   } catch (error) {
     status.dataset.tone = "error";
@@ -139,8 +142,7 @@ function boot(): void {
   });
   el.querySelector("#vps-card")?.addEventListener("click", () => {
     const canvas = document.querySelector("#vps-canvas") as HTMLCanvasElement;
-    const raw = el.dataset.lastAnswer;
-    if (raw) drawCard(canvas, JSON.parse(raw) as StackAnswer);
+    if (last) drawCard(canvas, last);
     const link = document.createElement("a");
     link.download = "weft-vps-stack.png";
     link.href = canvas.toDataURL("image/png");

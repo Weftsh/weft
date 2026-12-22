@@ -22,8 +22,8 @@ impl HygieneStore for PgStores {
         let body = serde_json::to_string(&HygieneBody::from(&said)).map_err(unavailable)?;
         let kept: Option<(String,)> = sqlx::query_as(
             "INSERT INTO server_hygiene (server, team, at, body) VALUES ($1, $2, $3, $4) \
-             ON CONFLICT (server) DO UPDATE SET team = EXCLUDED.team, at = EXCLUDED.at, body = EXCLUDED.body \
-             WHERE server_hygiene.at <= EXCLUDED.at RETURNING server",
+             ON CONFLICT (server) DO UPDATE SET at = EXCLUDED.at, body = EXCLUDED.body \
+             WHERE server_hygiene.team = EXCLUDED.team AND server_hygiene.at <= EXCLUDED.at RETURNING server",
         )
         .bind(said.server.as_str())
         .bind(team.as_str())

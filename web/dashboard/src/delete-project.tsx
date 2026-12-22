@@ -7,14 +7,14 @@
 import { call, type Project } from "@weft/sdk";
 import { Confirm } from "@weft/ui";
 
+import { leaveDeleted, tabStorage } from "./just-deleted.ts";
 import { Setting } from "./setting.tsx";
 
 export function DeleteProject({ project }: { project: Project }) {
   const name = project.name;
   const remove = async () => {
-    const gone = await call("projects.delete", { name });
-    const domains = gone.domains.length > 0 ? `&domains=${encodeURIComponent(gone.domains.join(","))}` : "";
-    window.location.assign(`/?deleted=${encodeURIComponent(gone.name)}${domains}`);
+    leaveDeleted(tabStorage(), await call("projects.delete", { name }));
+    window.location.assign("/");
   };
   return (
     <Setting

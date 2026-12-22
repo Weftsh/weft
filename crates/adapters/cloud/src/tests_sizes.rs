@@ -1,12 +1,13 @@
 //! The sizes each provider offers in a region, as each provider's documentation shows them, against stand-ins.
 
+use axum::extract::Query;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use weft_ports::{ComputeProvider, ProviderError};
 
-use super::{DigitalOcean, Hetzner, Vultr, allowed, run, serve};
+use super::{DigitalOcean, Hetzner, Vultr, allowed, pages, run, serve};
 
 fn answer(headers: &HeaderMap, body: Value) -> (StatusCode, Json<Value>) {
     if allowed(headers) {
@@ -32,10 +33,10 @@ fn digitalocean_lists_the_sizes_it_makes_in_the_region_smallest_first() {
     run(async {
         let app = Router::new().route(
             "/v2/sizes",
-            get(|headers: HeaderMap| async move {
+            get(|headers: HeaderMap, Query(asked): Query<pages::Asked>| async move {
                 answer(
                     &headers,
-                    json!({"sizes": [
+                    pages::digitalocean("sizes", &json!([
                         {"slug": "s-4vcpu-8gb", "vcpus": 4, "memory": 8192, "disk": 160, "price_monthly": 48.0,
                          "regions": ["nyc1", "fra1"], "available": true},
                         {"slug": "s-1vcpu-1gb", "vcpus": 1, "memory": 1024, "disk": 25, "price_monthly": 6.0,
@@ -46,7 +47,7 @@ fn digitalocean_lists_the_sizes_it_makes_in_the_region_smallest_first() {
                          "regions": ["nyc1"], "available": true},
                         {"slug": "s-2vcpu-2gb", "vcpus": 2, "memory": 2048, "disk": 60, "price_monthly": 18.0,
                          "regions": ["fra1"], "available": false},
-                    ]}),
+                    ]), 2, &asked),
                 )
             }),
         );
@@ -73,10 +74,10 @@ fn hetzner_lists_the_x86_server_types_it_offers_in_the_location_with_their_gross
         let app = Router::new()
             .route(
                 "/v1/server_types",
-                get(|headers: HeaderMap| async move {
+                get(|headers: HeaderMap, Query(asked): Query<pages::Asked>| async move {
                     answer(
                         &headers,
-                        json!({"server_types": [
+                        pages::hetzner("server_types", &json!([
                             {"name": "cx32", "cores": 4, "memory": 8.0, "disk": 80, "architecture": "x86",
                              "deprecated": false, "deprecation": null,
                              "locations": [{"name": "fsn1", "available": true}, {"name": "nbg1", "available": false}]},
@@ -91,7 +92,7 @@ fn hetzner_lists_the_x86_server_types_it_offers_in_the_location_with_their_gross
                              "locations": [{"name": "fsn1", "available": true}]},
                             {"name": "cx42", "cores": 8, "memory": 16.0, "disk": 160, "architecture": "x86",
                              "locations": [{"name": "nbg1", "available": true}]},
-                        ]}),
+                        ]), 1, &asked),
                     )
                 }),
             )
@@ -126,10 +127,10 @@ fn vultr_lists_the_plans_offered_in_the_region_without_bare_metal() {
     run(async {
         let app = Router::new().route(
             "/v2/plans",
-            get(|headers: HeaderMap| async move {
+            get(|headers: HeaderMap, Query(asked): Query<pages::Asked>| async move {
                 answer(
                     &headers,
-                    json!({"plans": [
+                    pages::vultr("plans", &json!([
                         {"id": "vc2-4c-8gb", "vcpu_count": 4, "ram": 8192, "disk": 160, "monthly_cost": 40,
                          "type": "vc2", "locations": ["ewr", "fra"]},
                         {"id": "vc2-2c-4gb", "vcpu_count": 2, "ram": 4096, "disk": 80, "monthly_cost": 20,
@@ -138,7 +139,7 @@ fn vultr_lists_the_plans_offered_in_the_region_without_bare_metal() {
                          "type": "vbm", "locations": ["ewr"]},
                         {"id": "vc2-8c-16gb", "vcpu_count": 8, "ram": 16384, "disk": 320, "monthly_cost": 80,
                          "type": "vc2", "locations": ["fra"]},
-                    ], "meta": {"total": 4}}),
+                    ]), 1, &asked),
                 )
             }),
         );

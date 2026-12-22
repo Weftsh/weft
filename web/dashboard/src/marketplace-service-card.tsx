@@ -93,7 +93,11 @@ export function MarketplaceServiceCard({
               options={unlinked.map((name) => ({ value: name, label: name }))}
             />
           </div>
-          <Button type="submit" variant="secondary">
+          <Button
+            type="submit"
+            variant="secondary"
+            data-agent-confirm={`The project's variables get ${service.name}'s address and password.`}
+          >
             Link & wire env
           </Button>
         </form>
@@ -112,7 +116,11 @@ export function MarketplaceServiceCard({
         <TextField name="secret" label="Secret" required secret spellCheck={false} />
         <TextField name="schedule" label="Schedule (cron)" autoComplete="off" spellCheck={false} />
         <div className="flex flex-wrap items-end gap-2">
-          <Button type="submit" variant="secondary">
+          <Button
+            type="submit"
+            variant="secondary"
+            data-agent-confirm={`${service.name}'s backups, all it holds, are kept in the bucket.`}
+          >
             Save backup config
           </Button>
           <Button
@@ -144,6 +152,7 @@ export function MarketplaceServiceCard({
                   type="button"
                   variant="secondary"
                   size="sm"
+                  data-agent-confirm={`Replaces what ${service.name} holds with the backup.`}
                   onClick={() =>
                     void change(
                       () => call("marketplace.restore", { service: service.name, backup: backup.id }),
@@ -164,6 +173,7 @@ export function MarketplaceServiceCard({
         <Button
           type="button"
           variant="danger"
+          data-agent-confirm={`Deletes ${service.name}, which projects may be using.`}
           onClick={() => void change(() => call("marketplace.delete", { service: service.name }), onChanged, setError)}
         >
           Delete

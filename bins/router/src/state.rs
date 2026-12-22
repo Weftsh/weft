@@ -13,6 +13,7 @@ use weft_domain::Timestamp;
 use weft_domain::{AccessPolicy, DeploySpec, Grantee, OutputRoutes, RouteTable, TokenScope};
 use weft_ports::{Clock, ImageFetcher, ImageOptimizer, Tokens};
 
+use crate::build_root::BuildRoot;
 use crate::files::{Served, Site};
 use crate::firewall::Loaded;
 use crate::lifecycle::{AgentLink, Lifecycle};
@@ -366,27 +367,23 @@ impl RouterState {
     /// The files a build serves: its output directory, or the checkout itself. An app with no output
     /// directory serves no files: its checkout is its source code, and the app answers everything; but functions in
     /// `api/` answer beside the checkout's files, as Vercel's do.
-    /// Both are found in the project's root directory; a root that would leave the checkout serves nothing.
+    /// Both are found in the project's root directory; one that leaves the checkout, itself or by a link, serves nothing.
     pub(crate) fn site(&self, route: &HostRoute, spec: &DeploySpec) -> Option<Site> {
         let checkout = self.builds(route).join(&route.revision);
-        let checkout = match spec.root().ok()? {
-            Some(root) => checkout.join(root.as_str()),
-            None => checkout,
-        };
+        let project = spec.root().ok()?.map(|root| PathBuf::from(root.as_str())).unwrap_or_default();
         let clean_urls = spec.url_style.clean_urls;
-        match &spec.build.output_directory {
+        let (folder, served) = match &spec.build.output_directory {
             Some(dir)
                 if Path::new(dir).components().all(|c| matches!(c, std::path::Component::Normal(_))) =>
             {
-                Some(Site { root: checkout.join(dir), clean_urls, served: Served::Output })
+                (project.join(dir), Served::Output)
             }
             // Functions in `api/` answer only what the files do not (decision 0135).
-            _ if spec.api.is_some() => {
-                Some(Site { root: checkout, clean_urls, served: Served::CheckoutWithFunctions })
-            }
-            _ if spec.web().is_some() => None,
-            _ => Some(Site { root: checkout, clean_urls, served: Served::Checkout }),
-        }
+            _ if spec.api.is_some() => (project, Served::CheckoutWithFunctions),
+            _ if spec.web().is_some() => return None,
+            _ => (project, Served::Checkout),
+        };
+        Some(Site { root: BuildRoot::new(&checkout, folder)?, clean_urls, served })
     }
 
     fn builds(&self, route: &HostRoute) -> PathBuf {

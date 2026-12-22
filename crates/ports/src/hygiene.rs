@@ -12,7 +12,8 @@ pub enum HygieneStoreError {
 
 /// Each server's last hygiene report.
 ///
-/// - `record` keeps `said` for `team` in place of what that server said before, unless what is kept was said later.
+/// - `record` keeps `said` for `team` in place of what that server said before, unless what is kept was said later, or
+///   for another team, whose server it then is.
 /// - `read` returns each of `team`'s servers' reports said at or after `since`, in server id order.
 pub trait HygieneStore: Send + Sync {
     fn record(
