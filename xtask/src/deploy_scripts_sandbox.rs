@@ -203,10 +203,15 @@ fn write_deploy_shims(shim_bin: &Path, caddy_log: &Path, systemctl_log: &Path, h
     write_executable(
         &shim_bin.join("systemctl"),
         &format!(
-            "#!/bin/sh\necho \"$*\" >> '{systemctl_log}'\nif [ \"$1\" = restart ]; then echo \"systemctl $*\" >> '{heal_log_for_systemctl}'; fi\nexit 0\n"
+            "#!/bin/sh\necho \"$*\" >> '{systemctl_log}'\nif [ \"$1\" = restart ]; then echo \"systemctl $*\" >> '{heal_log_for_systemctl}'; fi\nif [ \"$1\" = show ]; then printf 'LoadState=loaded\\nUser=weft\\nGroup=\\n'; fi\nexit 0\n"
         ),
     );
     write_executable(&shim_bin.join("journalctl"), "#!/bin/sh\nexit 0\n");
+    // The control plane runs as weft, a user the machine that runs the test need not have.
+    write_executable(
+        &shim_bin.join("id"),
+        "#!/bin/sh\nif [ \"$*\" = '-u weft' ]; then echo 7; else exec /usr/bin/id \"$@\"; fi\n",
+    );
     write_executable(
         &shim_bin.join("getent"),
         "#!/bin/sh\n[ \"$1\" = group ] && [ \"$2\" = weft ] && exit 0\nexit 2\n",

@@ -60,3 +60,24 @@ fn reads_the_scripts_that_run_as_root_and_not_their_tests() {
         assert!(!scripts(file), "{file}");
     }
 }
+
+#[test]
+fn finds_a_whole_tree_given_to_the_group_every_app_runs_in() {
+    // As the deploy's heal did it whatever systemd said, and the uninstall before it.
+    for line in [
+        "    chown -R root:weft \"$etc\" 2>/dev/null || true",
+        "chown -R root:weft \"$root/etc/weft\"",
+        "if [ -d \"$dir\" ]; then chgrp -hR weft \"$dir\"; fi",
+        "chown --recursive weft:weft /srv/keys",
+    ] {
+        assert_eq!(trees_given_to_weft(line).len(), 1, "{line}");
+    }
+    let by_name = r#"
+# chown -R root:weft /etc/weft, never again
+chown root:weft /etc/weft/agent.env
+find "$etc" -type d -exec chown root:weft {} +
+chown -R "$owner" "$dst.next"
+chgrp -R control /etc/control
+"#;
+    assert_eq!(trees_given_to_weft(by_name), Vec::<(usize, &str)>::new());
+}

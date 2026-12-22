@@ -1,5 +1,6 @@
 //! Whose group the control plane's files in `/etc/weft` are given to by a deploy (decision 0205): the group it runs in
-//! alone where it has one, and `weft`'s, which the agent and every app run in, only where that is how it reads them.
+//! alone where it has one, `weft`'s, which the agent and every app run in, only where that is how it reads them, and
+//! none other than they have where that cannot be told.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -106,8 +107,7 @@ fn a_deploy_gives_the_control_planes_secrets_to_its_own_group_and_never_to_the_a
     }
 }
 
-/// Whatever user the hosted control plane runs as, it goes on reading its files: where weft's group is how it does, or
-/// where nobody can say, nothing about that changes.
+/// Where weft's group is how the control plane reads its files, it goes on doing so.
 #[test]
 fn a_control_plane_that_reads_its_secrets_as_weft_or_its_group_keeps_them() {
     for (why, host) in [
@@ -117,15 +117,6 @@ fn a_control_plane_that_reads_its_secrets_as_weft_or_its_group_keeps_them() {
             Host { unit: "LoadState=loaded\nUser=control\nGroup=weft\n", weft_also_in: "" },
         ),
         ("runs in a group weft is in", Host { weft_also_in: "control", ..OWN_USER }),
-        (
-            "is not a unit systemd knows",
-            Host { unit: "LoadState=not-found\nUser=\nGroup=\n", weft_also_in: "" },
-        ),
-        (
-            "has a user nobody can find",
-            Host { unit: "LoadState=loaded\nUser=gone\nGroup=\n", weft_also_in: "" },
-        ),
-        ("has a systemd that says nothing", Host { unit: "", weft_also_in: "" }),
     ] {
         let healed = etc_weft("heal", &host, "weft");
         assert!(healed.out.status.success(), "{why}: {}", said(&healed));
@@ -135,6 +126,38 @@ fn a_control_plane_that_reads_its_secrets_as_weft_or_its_group_keeps_them() {
     let as_weft = Host { unit: "LoadState=loaded\nUser=weft\nGroup=\n", weft_also_in: "" };
     let verified = etc_weft("verify", &as_weft, "weft");
     assert!(verified.out.status.success(), "no deploy fails for it: {}", said(&verified));
+}
+
+/// A moment in which systemd does not answer is no reason to hand the apps' group what it could not read, nor to take
+/// from the control plane what it could: each of its files stays whose it was, and the deploy goes on.
+#[test]
+fn where_nobody_can_say_whom_the_control_plane_runs_as_its_secrets_keep_the_group_they_have() {
+    for (why, unit) in [
+        ("is not a unit systemd knows", "LoadState=not-found\nUser=\nGroup=\n"),
+        ("has a user nobody can find", "LoadState=loaded\nUser=gone\nGroup=\n"),
+        ("has a systemd that says nothing", ""),
+    ] {
+        let host = Host { unit, weft_also_in: "" };
+        let healed = etc_weft("heal", &host, "control");
+        assert!(healed.out.status.success(), "{why}: {}", said(&healed));
+        for call in &healed.calls {
+            let theirs = [".env", ".pem"].iter().any(|end| call.contains(end))
+                && !call.contains("agent.env")
+                && !call.contains("router.env");
+            assert!(
+                call.starts_with("chown root:weft ./") || call.starts_with("chown root:weft . "),
+                "{call}"
+            );
+            assert!(!theirs, "{why}: {call}");
+        }
+        assert!(healed.calls.iter().any(|c| c.contains("./agent.env")), "the agent's stay its own");
+        assert!(said(&healed).contains("cannot tell"), "{why}: {}", said(&healed));
+    }
+    let silent = Host { unit: "", weft_also_in: "" };
+    for group in ["control", "weft"] {
+        let verified = etc_weft("verify", &silent, group);
+        assert!(verified.out.status.success(), "no deploy fails for it in {group}: {}", said(&verified));
+    }
 }
 
 #[test]

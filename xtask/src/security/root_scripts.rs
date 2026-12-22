@@ -3,6 +3,10 @@
 //! (decision 0069). So a script that runs as root acts below that folder only as the weft user, inside
 //! `as_weft ... <<'TAG'`. Removing a name that stands straight in the folder is allowed: `rm` follows no link there, and
 //! the folder itself is root's to name.
+//!
+//! And nothing gives a whole tree to `weft`'s group, which every app on the server runs in: what else stands in it, a
+//! secret of the control plane's or of whoever comes next, would be theirs to read (decision 0205). Files are given to
+//! it by name.
 
 use std::path::Path;
 
@@ -13,6 +17,10 @@ const WRITES: [&str; 14] = [
     "install", "chown", "chgrp", "chmod", "cp", "mv", "ln", "tar", "mkdir", "touch", "tee", "dd", "cd",
     "rsync",
 ];
+
+/// The one script that gives a tree to `weft`'s group, once: only where the control plane reads it as `weft`, which it
+/// asks systemd first.
+const ASKS_FIRST: &str = ".github/deploy/etc-weft.sh";
 
 /// Shell that runs as the weft user from its first line.
 const NOT_ROOT: [&str; 1] = [
@@ -28,6 +36,12 @@ pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
             problems.push(format!(
                 "{file}:{number}: `{line}` acts below /var/lib/weft as root, where the weft user may have left a link \
                  to anywhere: do it as that user, inside `as_weft ... <<'TAG'` (decision 0069)"
+            ));
+        }
+        for (number, line) in trees_given_to_weft(&text).into_iter().skip(usize::from(file == ASKS_FIRST)) {
+            problems.push(format!(
+                "{file}:{number}: `{line}` lets every app on the server read whatever stands in that folder: give \
+                 weft's group the files that are the agent's, by name (decision 0205)"
             ));
         }
     }
@@ -57,6 +71,22 @@ fn followed_as_root(text: &str) -> Vec<(usize, &str)> {
         }
     }
     found
+}
+
+/// The lines of `text`, each with its number, that change the group of a whole tree to `weft`.
+fn trees_given_to_weft(text: &str) -> Vec<(usize, &str)> {
+    let gives = |line: &str| {
+        let mut words = line.split_whitespace().map(|word| word.trim_matches('"'));
+        words.any(|word| matches!(word, "chown" | "chgrp"))
+            && words.clone().any(|word| {
+                word == "--recursive"
+                    || word.strip_prefix('-').is_some_and(|flags| !flags.starts_with('-') && flags.contains('R'))
+            })
+            && words.any(|word| word == "weft" || word.ends_with(":weft"))
+    };
+    let shell = |line: &&str| !line.starts_with('#') && !line.starts_with("//");
+    let lines = text.lines().map(str::trim).enumerate();
+    lines.filter(|(_, line)| shell(line) && gives(line)).map(|(at, line)| (at + 1, line)).collect()
 }
 
 fn acts_below(line: &str) -> bool {
