@@ -116,3 +116,43 @@ fn reads_back_every_state_and_who_by_as_stored() {
         assert_eq!(Reporter::parse(by.as_str()), Some(by));
     }
 }
+
+#[test]
+fn keeps_what_the_first_reports_and_the_latest_said_once_each() {
+    let at = Timestamp::from_millis;
+    let said = |details: &str, seconds: u64| Said {
+        url: "https://shop.weft.test/login".to_owned(),
+        details: details.to_owned(),
+        contact: None,
+        at: at(seconds),
+    };
+    let mut report = Report {
+        id: "abr_1".to_owned(),
+        address: reported_address("https://shop.weft.test/login").unwrap(),
+        project: ProjectId::parse("prj_shop").unwrap(),
+        team: TeamId::parse("team_a").unwrap(),
+        reason: ReportReason::Phishing,
+        details: "testing the form".to_owned(),
+        contact: None,
+        by: Reporter::Someone,
+        times: 1,
+        first_at: at(0),
+        last_at: at(0),
+        state: ReportState::Open,
+        later: Vec::new(),
+        deleted_as: None,
+    };
+    let mut said = |words: &str| report.keep(said(words, 1));
+    said("testing the form");
+    said("it asked for my bank's password");
+    // Its owner's, once a victim has written: as many as they like.
+    for n in 0..40 {
+        said(&format!("nothing wrong here {n}"));
+    }
+    said("it asked for my bank's password");
+    let kept: Vec<&str> = report.later.iter().map(|said| said.details.as_str()).collect();
+    assert_eq!(kept.len(), FIRST_KEPT + LATEST_KEPT, "the first's own words are its own: {kept:?}");
+    assert_eq!(kept[0], "it asked for my bank's password", "nothing said since takes its place");
+    let latest: Vec<String> = (35..40).map(|n| format!("nothing wrong here {n}")).collect();
+    assert_eq!(kept[FIRST_KEPT..], latest);
+}

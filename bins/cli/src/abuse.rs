@@ -130,24 +130,32 @@ fn reported(report: &ReportView, now: u64) -> Vec<String> {
         n => format!("reported {n} times"),
     };
     let last = ago(now.saturating_sub(report.last_at / 1000));
+    let since = if report.deleted { ", deleted since" } else { "" };
     let mut lines = vec![
         format!(
-            "  {}  {} ({})  {}  {times}, last {last}",
+            "  {}  {} ({}{since})  {}  {times}, last {last}",
             report.id, report.project, report.team, report.reason
         ),
         format!("      {}", report.url),
     ];
-    if !report.details.is_empty() {
-        lines.push(format!("      \"{}\"", report.details));
-    }
-    if let Some(contact) = &report.contact {
-        lines.push(format!("      answer at {contact}"));
+    lines.extend(words(&report.details, report.contact.as_deref()));
+    for said in &report.later {
+        lines.push(format!("      {}, {}", said.url, ago(now.saturating_sub(said.at / 1000))));
+        lines.extend(words(&said.details, said.contact.as_deref()));
     }
     lines
 }
 
+/// What a reporter wrote, and where to answer them.
+fn words(details: &str, contact: Option<&str>) -> Vec<String> {
+    let said = (!details.is_empty()).then(|| format!("      \"{details}\""));
+    said.into_iter().chain(contact.map(|contact| format!("      answer at {contact}"))).collect()
+}
+
 #[cfg(test)]
 mod tests {
+    use weft_contracts::SaidView;
+
     use super::*;
 
     fn report(times: u32) -> ReportView {
@@ -162,7 +170,31 @@ mod tests {
             times,
             first_at: 1_000_000,
             last_at: 1_060_000,
+            later: Vec::new(),
+            deleted: false,
         }
+    }
+
+    #[test]
+    fn shows_what_later_reports_said_under_the_first() {
+        let said = SaidView {
+            url: "https://shop.weft.test/pay".to_owned(),
+            details: "It asked for my card".to_owned(),
+            contact: Some("seen@example.com".to_owned()),
+            at: 1_060_000,
+        };
+        let view = AbuseView {
+            reports: vec![ReportView { later: vec![said], ..report(2) }],
+            taken_down: Vec::new(),
+        };
+        let text = text(&AbuseDone::Shown(view, 1_120));
+        assert!(
+            text.contains(
+                "sign-in page\"\n      https://shop.weft.test/pay, 1m ago\n      \"It asked for my card\"\n      \
+                 answer at seen@example.com"
+            ),
+            "{text}"
+        );
     }
 
     #[test]

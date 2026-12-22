@@ -4,6 +4,7 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use weft_application::RawReport;
 use weft_domain::TeamId;
 
 use super::router;
@@ -45,6 +46,35 @@ async fn a_project_taken_down_has_no_routes_and_no_deploys_and_says_why_until_it
     assert_eq!(shown.get("taken_down"), None, "{shown}");
     let (status, _) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
     assert_eq!(status, StatusCode::ACCEPTED);
+}
+
+/// Deleted, it would be made again under its name in a minute, with nothing against it; and what it was reported for
+/// is the operator's to close, whether the app is there or not.
+#[tokio::test]
+async fn a_project_taken_down_is_not_its_teams_to_delete_and_its_reports_outlive_it() {
+    let state = state();
+    let app = router(state.clone());
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    authed(&app, Method::POST, TAKEDOWN, Some(json!({"reason": "Phishing"}))).await;
+    let (status, refused) = authed(&app, Method::DELETE, "/v1/projects/shop", None).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")));
+    let why = refused["message"].as_str().unwrap();
+    assert!(why.ends_with("It can be deleted once the operator has put it back."), "{why}");
+    let (_, listed) = authed(&app, Method::GET, "/v1/abuse", None).await;
+    assert_eq!(listed["taken_down"][0]["project"], "shop", "still down: {listed}");
+    authed(&app, Method::DELETE, TAKEDOWN, None).await;
+    let raw = RawReport {
+        address: "https://shop-1757ems0.weft.test/login",
+        reason: "phishing",
+        details: "It asked for my card",
+        contact: None,
+    };
+    state.abuse_reports().report(raw).await.unwrap();
+    let (status, gone) = authed(&app, Method::DELETE, "/v1/projects/shop", None).await;
+    assert_eq!(status, StatusCode::OK, "{gone}");
+    let (_, listed) = authed(&app, Method::GET, "/v1/abuse", None).await;
+    let report = &listed["reports"][0];
+    assert_eq!((&report["project"], &report["deleted"]), (&json!("shop"), &json!(true)), "{listed}");
 }
 
 /// As the CLI and MCP send what the operator pasted: one segment of the path, its slashes escaped.
