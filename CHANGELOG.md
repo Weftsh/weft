@@ -5,6 +5,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Control plane
+
+- One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
+  piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
+  nothing is closed. An upload that keeps moving works as before, however long it takes.
+
 ### Marketplace
 
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
