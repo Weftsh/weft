@@ -65,7 +65,7 @@ mod tests {
         run(async {
             let (stores, ()) = fresh().await;
             let ids =
-                ["prj_9k2m4x7qp0", "prj_1", "prj_9k2-m4x_7", "shop-of-a-friend", "prj_-", "prj_9k2m4x7r"];
+                ["prj_9k2m4x7qp0", "prj_1", "prj_9k2-m4x_6", "shop-of-a-friend", "prj_-", "prj_9k2m4x7r"];
             for (n, id) in ids.iter().enumerate() {
                 stores.create(project(id, "team_a", &format!("app{n}"))).await.unwrap();
             }
