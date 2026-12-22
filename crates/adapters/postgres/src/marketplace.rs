@@ -10,7 +10,7 @@ use weft_domain::marketplace::{
 use weft_domain::{BackupId, BucketPlace, EnvTarget, ProjectId, ServerId, ServiceId, TeamId, Timestamp};
 use weft_ports::{MarketplaceStore, MarketplaceStoreError};
 
-use crate::{PgStores, corrupt};
+use crate::{PgStores, corrupt, readable};
 
 type ServiceRow =
     (String, String, String, String, String, Option<String>, Option<i32>, Vec<u8>, Option<String>, i64);
@@ -79,7 +79,7 @@ async fn load_links_on(
     .fetch_all(executor)
     .await
     .map_err(unavailable)?;
-    rows.into_iter().map(read_link).map(|r| r.map(|(_, link)| link)).collect()
+    Ok(readable(rows, read_link).into_iter().map(|(_, link)| link).collect())
 }
 
 async fn load_links(
@@ -184,17 +184,14 @@ impl MarketplaceStore for PgStores {
         .await
         .map_err(unavailable)?;
         let mut by_service: BTreeMap<ServiceId, BTreeSet<MarketplaceLink>> = BTreeMap::new();
-        for row in links {
-            let (id, link) = read_link(row)?;
+        for (id, link) in readable(links, read_link) {
             by_service.entry(id).or_default().insert(link);
         }
-        rows.into_iter()
-            .map(|row| {
-                let id = ServiceId::parse(&row.0).map_err(|e| bad(&e))?;
-                let links = by_service.remove(&id).unwrap_or_default();
-                read_service(row, links)
-            })
-            .collect()
+        Ok(readable(rows, |row| {
+            let id = ServiceId::parse(&row.0).map_err(|e| bad(&e))?;
+            let links = by_service.remove(&id).unwrap_or_default();
+            read_service(row, links)
+        }))
     }
 
     async fn find(

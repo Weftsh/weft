@@ -9,7 +9,7 @@ use weft_domain::{
 };
 use weft_ports::AccountStoreError;
 
-use crate::{corrupt, millis, timestamp};
+use crate::{corrupt, millis, readable, timestamp};
 
 macro_rules! columns {
     () => {
@@ -78,7 +78,7 @@ pub(crate) async fn all(pool: &PgPool, team: &TeamId) -> Result<Vec<ApiToken>, A
     let sql = concat!("SELECT ", columns!(), " FROM api_tokens WHERE team = $1 ORDER BY id COLLATE \"C\"");
     let rows: Vec<Row> =
         sqlx::query_as(sql).bind(team.as_str()).fetch_all(pool).await.map_err(unavailable)?;
-    rows.into_iter().map(token).collect()
+    Ok(readable(rows, token))
 }
 
 pub(crate) async fn revoke(pool: &PgPool, team: &TeamId, id: &str) -> Result<bool, AccountStoreError> {

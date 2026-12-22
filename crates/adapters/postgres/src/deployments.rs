@@ -5,7 +5,7 @@ use weft_domain::{
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 type Row = (
     String,
@@ -66,6 +66,16 @@ fn status_text(status: RevisionStatus) -> &'static str {
     }
 }
 
+/// What a revision says of itself, or nothing where this release cannot read it. Nothing that serves the revision rests
+/// on these, and leaving the revision out would take its app down.
+fn facts<T>(id: &str, read: Option<Result<T, serde_json::Error>>) -> Option<T> {
+    read?
+        .inspect_err(
+            |error| tracing::error!(revision = %id, %error, "what a revision says of itself does not read"),
+        )
+        .ok()
+}
+
 fn revision(
     (
         id,
@@ -100,9 +110,9 @@ fn revision(
         },
         failure,
         warnings,
-        running: running.map(|json| serde_json::from_str(&json)).transpose().map_err(|e| bad(&e))?,
-        smoke: smoke.map(|json| serde_json::from_str(&json)).transpose().map_err(|e| bad(&e))?,
-        github: github.map(|json| serde_json::from_str(&json)).transpose().map_err(|e| bad(&e))?,
+        running: facts(&id, running.map(|json| serde_json::from_str(&json))),
+        smoke: facts(&id, smoke.map(|json| serde_json::from_str(&json))),
+        github: facts(&id, github.map(|json| serde_json::from_str(&json))),
         created_at: timestamp(created_at),
     })
 }
@@ -231,7 +241,7 @@ impl DeploymentStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(revision).collect()
+        Ok(readable(rows, revision))
     }
 
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
@@ -248,6 +258,8 @@ impl DeploymentStore for PgStores {
         let parse = |id: &str| RevisionId::parse(id).map_err(|e| unavailable(corrupt("aliases", e)));
         Ok(ProductionAlias::from_parts(
             current.as_deref().map(parse).transpose()?,
+            // One project's own alias, written back as it is read: whole, or not at all.
+            // ast-grep-ignore: list-read-fails-whole
             previous.iter().map(|id| parse(id)).collect::<Result<_, _>>()?,
             usize::try_from(keep).unwrap_or(0),
             u64::try_from(version).unwrap_or(0),
@@ -312,10 +324,10 @@ impl DeploymentStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let by_project = |rows: Vec<Row>| -> Result<HashMap<ProjectId, Revision>, DeploymentStoreError> {
-            rows.into_iter().map(|row| revision(row).map(|r| (r.project.clone(), r))).collect()
+        let by_project = |rows: Vec<Row>| -> HashMap<ProjectId, Revision> {
+            readable(rows, revision).into_iter().map(|r| (r.project.clone(), r)).collect()
         };
-        let (newest, production) = (by_project(newest)?, by_project(production)?);
+        let (newest, production) = (by_project(newest), by_project(production));
         Ok(projects
             .iter()
             .map(|project| Standing {
@@ -348,14 +360,13 @@ impl DeploymentStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let mut production = HashMap::new();
-        for (project, current) in serving {
-            let current = RevisionId::parse(&current).map_err(|e| unavailable(corrupt("aliases", e)))?;
-            production.insert(project, current);
-        }
+        let production: HashMap<String, RevisionId> = readable(serving, |(project, current)| {
+            RevisionId::parse(&current).map(|current| (project, current)).map_err(|e| corrupt("aliases", e))
+        })
+        .into_iter()
+        .collect();
         let mut by_project: HashMap<ProjectId, Vec<Revision>> = HashMap::new();
-        for row in ready {
-            let revision = revision(row)?;
+        for revision in readable(ready, revision) {
             by_project.entry(revision.project.clone()).or_default().push(revision);
         }
         Ok(projects

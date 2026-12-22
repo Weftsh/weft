@@ -300,7 +300,14 @@ fn guards(
         .filter(|project| project.access != weft_domain::AccessPolicy::default())
         .map(|project| ProjectAccess {
             project: project.id.to_string(),
-            allowed: project.access.grantees().iter().map(ToString::to_string).collect(),
+            // Never one this release cannot read: a router of an earlier release lets the whole team in for it.
+            allowed: project
+                .access
+                .grantees()
+                .iter()
+                .filter(|who| !matches!(who, weft_domain::Grantee::Unread(_)))
+                .map(ToString::to_string)
+                .collect(),
             protect_production: project.access.protect_production,
             revoked_links: revoked
                 .iter()

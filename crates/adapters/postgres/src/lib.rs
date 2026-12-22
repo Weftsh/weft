@@ -41,6 +41,7 @@ mod projects;
 mod projects_fields;
 mod referrals;
 mod rollouts;
+mod rows;
 mod sealed;
 mod server_rows;
 mod servers;
@@ -54,6 +55,7 @@ mod webhooks;
 pub use billing::PgBillingLock;
 pub use changes::PgChangeFeed;
 pub use edges::PgEdgeLock;
+use rows::readable;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use weft_domain::Timestamp;
@@ -90,7 +92,6 @@ fn timestamp(ms: i64) -> Timestamp {
     Timestamp::from_millis(u64::try_from(ms).unwrap_or(0))
 }
 
-/// A row that does not parse back into the domain: say which, rather than serve something wrong.
 /// A deployment's or build's environment as kept (decision 0065): null for one a control plane from before
 /// the decision wrote, which meant production's for `main` alone.
 fn environment(kept: Option<&str>, branch: &str) -> Result<weft_domain::EnvTarget, String> {
@@ -100,6 +101,7 @@ fn environment(kept: Option<&str>, branch: &str) -> Result<weft_domain::EnvTarge
     }
 }
 
+/// A row that does not parse back into the domain: say which, rather than serve something wrong.
 fn corrupt(table: &str, what: impl std::fmt::Display) -> String {
     format!("a row in `{table}` does not read back: {what}")
 }
@@ -111,6 +113,10 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests_unreadable.rs"]
+mod tests_unreadable;
 
 #[cfg(test)]
 mod pool_tests {

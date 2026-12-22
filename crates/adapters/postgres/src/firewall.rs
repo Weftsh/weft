@@ -4,34 +4,47 @@
 use weft_domain::{Firewall, FirewallChange, IpAction, IpNet, IpRule, ProjectId, RateLimit};
 use weft_ports::{FirewallChanged, ProjectStoreError};
 
-use crate::{PgStores, corrupt};
+use crate::PgStores;
 
 /// The word kept among the rules while Cloudflare is in front of the project's custom domains (decision 0102).
 const CLOUDFLARE: &str = "cloudflare";
 
 /// The firewall as kept: its rules, `block=<range>` or `allow=<range>` separated by spaces, with `cloudflare`
-/// after them while Cloudflare is in front; and its limit.
-pub(crate) fn read(rules: &str, requests: Option<i32>, seconds: Option<i32>) -> Result<Firewall, String> {
-    let cloudflare = rules.split_whitespace().any(|word| word == CLOUDFLARE);
-    let rules = rules
-        .split_whitespace()
-        .filter(|word| *word != CLOUDFLARE)
-        .map(|rule| {
-            let (action, net) = rule.split_once('=').ok_or_else(|| format!("`{rule}` is not a rule"))?;
-            let action =
-                IpAction::parse(action).ok_or_else(|| format!("`{action}` is not block or allow"))?;
-            Ok(IpRule { net: IpNet::parse(net).map_err(|e| e.to_string())?, action })
-        })
-        .collect::<Result<_, String>>()?;
-    let rate_limit = match (requests, seconds) {
-        (Some(requests), Some(seconds)) => {
-            let requests = u32::try_from(requests).map_err(|e| e.to_string())?;
-            let seconds = u64::try_from(seconds).map_err(|e| e.to_string())?;
-            Some(RateLimit::new(requests, seconds).map_err(|e| e.to_string())?)
+/// after them while Cloudflare is in front; and its limit. Where one of them does not read, it refuses everyone
+/// (`Firewall::close`): a rule nobody can read may be the one that blocks somebody.
+pub(crate) fn read(rules: &str, requests: Option<i32>, seconds: Option<i32>) -> Firewall {
+    let mut firewall =
+        Firewall { cloudflare: words(rules).any(|word| word == CLOUDFLARE), ..Firewall::default() };
+    let limit = limit_of(requests, seconds);
+    firewall.rate_limit = limit.unwrap_or_default();
+    let mut unread = limit.is_none();
+    for word in words(rules).filter(|word| *word != CLOUDFLARE) {
+        match rule(word) {
+            Some(rule) => firewall.rules.push(rule),
+            None => unread = true,
         }
-        _ => None,
-    };
-    Ok(Firewall { rules, rate_limit, cloudflare })
+    }
+    if unread {
+        firewall.close();
+    }
+    firewall
+}
+
+fn words(rules: &str) -> std::str::SplitWhitespace<'_> {
+    rules.split_whitespace()
+}
+
+/// One rule as kept, or `None` when it does not read.
+fn rule(word: &str) -> Option<IpRule> {
+    let (action, net) = word.split_once('=')?;
+    Some(IpRule { net: IpNet::parse(net).ok()?, action: IpAction::parse(action)? })
+}
+
+/// The limit as kept, or `None` when it does not read.
+fn limit_of(requests: Option<i32>, seconds: Option<i32>) -> Option<Option<RateLimit>> {
+    let (Some(requests), Some(seconds)) = (requests, seconds) else { return Some(None) };
+    let limit = RateLimit::new(u32::try_from(requests).ok()?, u64::try_from(seconds).ok()?);
+    limit.ok().map(Some)
 }
 
 /// The firewall's rules as kept.
@@ -70,8 +83,7 @@ pub(crate) async fn change(
     .await
     .map_err(unavailable)?;
     let Some((kept, requests, seconds)) = row else { return Ok(FirewallChanged::NoProject) };
-    let mut firewall =
-        read(&kept, requests, seconds).map_err(|e| ProjectStoreError::Unavailable(corrupt("projects", e)))?;
+    let mut firewall = read(&kept, requests, seconds);
     let changed = match firewall.apply(change) {
         Ok(changed) => changed,
         // Dropping the transaction rolls it back: nothing was written.
@@ -100,26 +112,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_back_what_it_keeps_and_refuses_what_it_could_not_have_written() {
+    fn reads_back_what_it_keeps_and_refuses_everyone_for_a_rule_it_cannot_read() {
         let mut firewall = Firewall::default();
         firewall.set(IpNet::parse("2001:db8::/32").unwrap(), IpAction::Allow).unwrap();
         firewall.set(IpNet::parse("203.0.113.7").unwrap(), IpAction::Block).unwrap();
         firewall.rate_limit = RateLimit::new(3, 60).ok();
         let (requests, seconds) = limit(&firewall);
         assert_eq!(rules(&firewall), "allow=2001:db8::/32 block=203.0.113.7");
-        assert_eq!(read(&rules(&firewall), requests, seconds), Ok(firewall));
-        assert!(read("deny=1.2.3.4", None, None).is_err());
-        assert!(read("block=shop", None, None).is_err());
-        assert!(read("", Some(0), Some(60)).is_err());
+        assert_eq!(read(&rules(&firewall), requests, seconds), firewall);
+        let visitor = "198.51.100.4".parse().unwrap();
+        for (rules, requests) in
+            [("deny=1.2.3.4", None), ("block=shop", None), ("allow=198.51.100.4 ban", None), ("", Some(0))]
+        {
+            let closed = read(rules, requests, Some(60));
+            assert!(!closed.admits(visitor), "{rules} {requests:?}: {closed:?}");
+            assert_eq!(
+                read(&self::rules(&closed), None, None).rules,
+                closed.rules,
+                "shown and kept as rules"
+            );
+        }
     }
 
     #[test]
     fn keeps_cloudflare_in_front_beside_the_rules() {
         let mut firewall = Firewall { cloudflare: true, ..Firewall::default() };
         assert_eq!(rules(&firewall), "cloudflare");
-        assert_eq!(read("cloudflare", None, None), Ok(firewall.clone()));
+        assert_eq!(read("cloudflare", None, None), firewall);
         firewall.set(IpNet::parse("203.0.113.7").unwrap(), IpAction::Block).unwrap();
         assert_eq!(rules(&firewall), "block=203.0.113.7 cloudflare");
-        assert_eq!(read(&rules(&firewall), None, None), Ok(firewall));
+        assert_eq!(read(&rules(&firewall), None, None), firewall);
     }
 }

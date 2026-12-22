@@ -22,6 +22,12 @@ pub enum IpNetError {
 }
 
 impl IpNet {
+    /// Every address there is, IPv4 and IPv6.
+    pub const EVERY: [Self; 2] = [
+        Self { network: IpAddr::V4(Ipv4Addr::UNSPECIFIED), prefix: 0 },
+        Self { network: IpAddr::V6(Ipv6Addr::UNSPECIFIED), prefix: 0 },
+    ];
+
     /// One address alone: `/32` or `/128`. An IPv4 address written as IPv6 is IPv4.
     pub fn host(ip: IpAddr) -> Self {
         let ip = canonical(ip);

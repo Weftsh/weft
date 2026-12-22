@@ -10,7 +10,7 @@ use weft_domain::{
 };
 use weft_ports::{WebhookStore, WebhookStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 const ENDPOINT: &str = "webhook_endpoints";
 const DELIVERY: &str = "webhook_deliveries";
@@ -33,13 +33,13 @@ fn names(events: &[WebhookEventType]) -> Vec<String> {
 
 type EndpointRow = (String, String, String, Vec<String>, bool, Vec<u8>, i64, i64);
 
+/// An endpoint as kept. It goes on getting the events this release knows where it asks for one of a later release's too.
 fn endpoint(
     (id, team, url, events, enabled, sealed_secret, created_at, updated_at): EndpointRow,
 ) -> Result<WebhookEndpoint, WebhookStoreError> {
-    let events = events
-        .iter()
-        .map(|event| WebhookEventType::parse(event).ok_or_else(|| bad(ENDPOINT, format!("event `{event}`"))))
-        .collect::<Result<Vec<_>, _>>()?;
+    let events = readable(events.iter().map(|event| (&id, event)), |(_, event)| {
+        WebhookEventType::parse(event).ok_or_else(|| bad(ENDPOINT, format!("event `{event}`")))
+    });
     Ok(WebhookEndpoint {
         id: WebhookEndpointId::parse(&id).map_err(|e| bad(ENDPOINT, e))?,
         team: TeamId::parse(&team).map_err(|e| bad(ENDPOINT, e))?,
@@ -162,13 +162,14 @@ impl WebhookStore for PgStores {
             .fetch_all(&self.pool)
             .await
             .map_err(unavailable)?;
-        rows.into_iter().map(endpoint).collect()
+        Ok(readable(rows, endpoint))
     }
 
     async fn update(&self, endpoint: &WebhookEndpoint) -> Result<bool, WebhookStoreError> {
-        // Secret and created_at stay; only set_secret / reseal_secret write them.
+        // Secret and created_at stay; only set_secret / reseal_secret write them. So do events this release does not know.
         let done = sqlx::query(
-            "UPDATE webhook_endpoints SET url = $3, events = $4::text[], enabled = $5, updated_at = $6 \
+            "UPDATE webhook_endpoints SET url = $3, enabled = $5, updated_at = $6, events = $4::text[] || \
+             ARRAY(SELECT event FROM unnest(events) event WHERE event <> ALL($7::text[])) \
              WHERE team = $1 AND id = $2",
         )
         .bind(endpoint.team.as_str())
@@ -177,6 +178,7 @@ impl WebhookStore for PgStores {
         .bind(names(&endpoint.events))
         .bind(endpoint.enabled)
         .bind(millis(endpoint.updated_at))
+        .bind(names(&WebhookEventType::ALL))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -258,7 +260,7 @@ impl WebhookStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let mut rows = rows.into_iter().map(delivery).collect::<Result<Vec<_>, _>>()?;
+        let mut rows = readable(rows, delivery);
         rows.sort_by_key(|row| row.id);
         Ok(rows)
     }
@@ -322,7 +324,7 @@ impl WebhookStore for PgStores {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.into_iter().map(delivery).collect()
+        Ok(readable(rows, delivery))
     }
 
     async fn listening(
@@ -337,7 +339,7 @@ impl WebhookStore for PgStores {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.into_iter().map(endpoint).collect()
+        Ok(readable(rows, endpoint))
     }
 }
 

@@ -1,7 +1,7 @@
 use weft_domain::{CustomDomain, ProjectId};
 use weft_ports::{DomainStore, DomainStoreError};
 
-use crate::{PgStores, corrupt, is_unique_violation};
+use crate::{PgStores, corrupt, is_unique_violation, readable};
 
 fn unavailable(error: impl std::fmt::Display) -> DomainStoreError {
     DomainStoreError::Unavailable(error.to_string())
@@ -14,6 +14,10 @@ fn domain(text: &str) -> Result<CustomDomain, DomainStoreError> {
 
 fn project(text: &str) -> Result<ProjectId, DomainStoreError> {
     ProjectId::parse(text).map_err(|e| unavailable(corrupt("domains", e)))
+}
+
+fn owned((name, owner): (String, String)) -> Result<(CustomDomain, ProjectId), DomainStoreError> {
+    Ok((domain(&name)?, project(&owner)?))
 }
 
 impl DomainStore for PgStores {
@@ -71,7 +75,7 @@ impl DomainStore for PgStores {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.iter().map(|(d,)| domain(d)).collect()
+        Ok(readable(rows, |(d,)| domain(&d)))
     }
 
     async fn all(&self) -> Result<Vec<(CustomDomain, ProjectId)>, DomainStoreError> {
@@ -80,7 +84,7 @@ impl DomainStore for PgStores {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.iter().map(|(d, p)| Ok((domain(d)?, project(p)?))).collect()
+        Ok(readable(rows, owned))
     }
 
     async fn of_projects(
@@ -94,6 +98,6 @@ impl DomainStore for PgStores {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.iter().map(|(d, p)| Ok((domain(d)?, project(p)?))).collect()
+        Ok(readable(rows, owned))
     }
 }

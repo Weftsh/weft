@@ -9,7 +9,7 @@ use weft_ports::{ServerStoreError, SpreadStore};
 use crate::moves::{holds_room, in_flight, under_way};
 use crate::pool::locked;
 use crate::servers::unavailable;
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
@@ -268,7 +268,7 @@ impl SpreadStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
     }
 
     async fn spreads_of(&self, projects: &[ProjectId]) -> Result<Vec<Spread>, ServerStoreError> {
@@ -282,6 +282,6 @@ impl SpreadStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
     }
 }

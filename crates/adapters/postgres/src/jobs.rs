@@ -12,7 +12,7 @@ use weft_domain::{
 };
 use weft_ports::{JobQueue, JobQueueError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns a job is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
@@ -83,10 +83,9 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
             .map_err(|e| bad(&e))?,
             branch: text("branch")?,
             commit: row.try_get("commit_sha").map_err(unavailable)?,
-            root: RootDirectory::parse(
-                &row.try_get::<Option<String>, _>("root_directory").map_err(unavailable)?.unwrap_or_default(),
-            )
-            .map_err(|e| bad(&e))?,
+            root: crate::projects_fields::root(
+                row.try_get::<Option<String>, _>("root_directory").map_err(unavailable)?.as_deref(),
+            ),
             pushed: row.try_get("pushed").map_err(unavailable)?,
             again: again(row)?,
             ahead: row.try_get("ahead").map_err(unavailable)?,
@@ -328,14 +327,7 @@ impl JobQueue for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let mut waiting = Vec::new();
-        for row in &rows {
-            let job = read_job(row)?;
-            if job.lease.claimable(now) {
-                waiting.push(job);
-            }
-        }
-        Ok(waiting)
+        Ok(readable(&rows, read_job).into_iter().filter(|job| job.lease.claimable(now)).collect())
     }
 
     async fn renew(
@@ -370,8 +362,7 @@ impl JobQueue for PgStores {
         .await
         .map_err(unavailable)?;
         let mut expired = Vec::new();
-        for row in &rows {
-            let mut candidate = read_job(row)?;
+        for mut candidate in readable(&rows, read_job) {
             if candidate.lease.expire(now) {
                 write(&mut tx, &candidate).await?;
                 expired.push(candidate);

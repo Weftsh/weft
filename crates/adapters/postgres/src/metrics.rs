@@ -1,7 +1,7 @@
 use weft_domain::{MinuteTotals, ProjectId};
 use weft_ports::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
 
-use crate::{PgStores, corrupt};
+use crate::{PgStores, corrupt, readable};
 
 fn unavailable(error: impl std::fmt::Display) -> MetricStoreError {
     MetricStoreError::Unavailable(error.to_string())
@@ -169,33 +169,31 @@ impl MetricStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter()
-            .map(
-                |(
-                    revision,
-                    server,
-                    minute,
-                    requests,
-                    ok,
-                    redirects,
-                    client,
-                    errors,
-                    p50,
-                    p95,
-                    bytes,
-                    cpu,
+        Ok(readable(
+            rows,
+            |(
+                revision,
+                server,
+                minute,
+                requests,
+                ok,
+                redirects,
+                client,
+                errors,
+                p50,
+                p95,
+                bytes,
+                cpu,
+                memory,
+                project,
+            )| {
+                let project = ProjectId::parse(&project).map_err(|e| corrupt("metric_minutes", e))?;
+                let read = (
+                    revision, server, minute, requests, ok, redirects, client, errors, p50, p95, bytes, cpu,
                     memory,
-                    project,
-                )| {
-                    let project =
-                        ProjectId::parse(&project).map_err(|e| unavailable(corrupt("metric_minutes", e)))?;
-                    let read = (
-                        revision, server, minute, requests, ok, redirects, client, errors, p50, p95, bytes,
-                        cpu, memory,
-                    );
-                    Ok((project, row(read)))
-                },
-            )
-            .collect()
+                );
+                Ok::<_, String>((project, row(read)))
+            },
+        ))
     }
 }

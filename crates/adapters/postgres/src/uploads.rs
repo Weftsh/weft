@@ -8,7 +8,7 @@ use weft_domain::upload::{MOST_HELD, MOST_HELD_BYTES, SEND_WITHIN};
 use weft_domain::{ProjectId, RevisionId, TeamId, Timestamp, Upload, UploadId, UploadPlace};
 use weft_ports::{UploadStore, UploadStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns an upload is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
@@ -182,7 +182,7 @@ impl UploadStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.iter().map(read).collect()
+        Ok(readable(&rows, read))
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<Upload>, UploadStoreError> {
@@ -195,6 +195,6 @@ impl UploadStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.iter().map(read).collect()
+        Ok(readable(&rows, read))
     }
 }
