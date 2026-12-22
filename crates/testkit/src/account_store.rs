@@ -213,6 +213,8 @@ macro_rules! account_store_contract {
                 founds_one_team_for_one_account_however_often_it_asks,
                 founds_a_team_of_another_id_where_the_logins_own_is_somebody_elses,
                 founds_a_team_once_and_never_gives_it_back_to_a_founder_who_was_removed,
+                keeps_a_teams_last_member_and_all_that_is_theirs,
+                of_members_who_remove_each_other_at_once_one_stays,
                 a_login_a_policy_names_is_the_first_account_that_comes_under_it);
         }
     };
@@ -241,6 +243,8 @@ macro_rules! account_store_contract {
                 founds_one_team_for_one_account_however_often_it_asks,
                 founds_a_team_of_another_id_where_the_logins_own_is_somebody_elses,
                 founds_a_team_once_and_never_gives_it_back_to_a_founder_who_was_removed,
+                keeps_a_teams_last_member_and_all_that_is_theirs,
+                of_members_who_remove_each_other_at_once_one_stays,
                 a_login_a_policy_names_is_the_first_account_that_comes_under_it);
         }
     };

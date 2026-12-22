@@ -24,7 +24,10 @@ compared with nothing. Who is a member, then, and what is a login for?
   (`AccountStore::found_team`, `specs/tla/SignUp.tla`): `team_gh_<login>` where nobody ever founded that one
   (`teams_founded`), and otherwise a team with a new id. So an account that takes a used login does not get the team made
   under it, and neither does its founder once somebody they added has removed them: it is the team of whoever is on it.
-  The last member of such a team cannot be removed, since nobody could act for it, or add anyone to it, again.
+  The last member of such a team cannot be removed, since nobody could act for it, or add anyone to it, again. (Changed
+  22 December 2026: who is the last is judged in the step that removes, `AccountStore::remove_unless_last`, which takes
+  a lock of the team's in Postgres. It was read first, so two members who removed each other at the same moment were
+  both removed. `specs/tla/LastMember.tla` holds it, and the store's contract.)
 - **Open to sign-up, being added is being asked.** Someone acts for the first team they are on, and there anyone may
   start a team, so which it is has to be theirs to say. A member who adds a login asks it (`invitations`, a table of
   its own, so that nothing which reads who is on a team takes them for a member), and its account is on the team once it

@@ -13,6 +13,16 @@ pub enum AccountStoreError {
     Unavailable(String),
 }
 
+/// What asking for someone to be taken off a team came to (`AccountStore::remove_unless_last`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    Done,
+    /// The login is nobody's on the team, and nobody it asked.
+    NotThere,
+    /// They are the only member: they stay, and nothing changed.
+    Last,
+}
+
 /// Members, sessions and tokens.
 ///
 /// A person is their GitHub account's id, and a login only a name (decision 0219): a member
@@ -23,6 +33,8 @@ pub enum AccountStoreError {
 /// - `members` lists a team's members by login; another team's are never among them.
 /// - `remove_member` says whether the login was a member, or asked to be (`InvitationStore`), and forgets in the same step every token kept under it for
 ///   that team, agents' that they made included: being added again brings none of them back.
+/// - `remove_unless_last` does the same for anyone but the team's only member, judged in the step that removes: of
+///   members removing each other at the same moment, one stays (`specs/tla/LastMember.tla`).
 /// - `add_token` says whether it was kept: a member's is only while that login is on the team, however close to its
 ///   removal it is asked. The operator's have no login, and are always.
 /// - `memberships` lists the teams an account is on, the one it joined first first: another account under a member's
@@ -51,6 +63,12 @@ pub trait AccountStore: Send + Sync {
         team: &TeamId,
         login: &GitHubLogin,
     ) -> impl Future<Output = Result<bool, AccountStoreError>> + Send;
+
+    fn remove_unless_last(
+        &self,
+        team: &TeamId,
+        login: &GitHubLogin,
+    ) -> impl Future<Output = Result<Removal, AccountStoreError>> + Send;
 
     fn members(&self, team: &TeamId) -> impl Future<Output = Result<Vec<Member>, AccountStoreError>> + Send;
 
