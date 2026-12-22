@@ -339,8 +339,8 @@ fn program_asked(
 /// Where in its output directory a site is, now that its build has left it there (decision 0145).
 fn settle_output(files: &dyn weft_ports::RepoFiles, spec: &mut DeploySpec) {
     let build = &mut spec.build;
-    if let (Some(within), Some(base)) = (build.output_within.take(), build.output_directory.as_deref()) {
-        build.output_directory = Some(within.resolve(base, |dir| files.list(dir)));
+    if let (Some(within), Some(base)) = (build.output_within.take(), build.output_directory.as_ref()) {
+        build.output_directory = Some(within.resolve(base.as_str(), |dir| files.list(dir)).into());
     }
 }
 

@@ -131,7 +131,8 @@ pub struct AppName {
 
 /// The names `project` answers on Weft's domains: on the platform domain the build production serves, while
 /// it serves one, and on the previews domain the newest ready build of each branch (`revisions` newest
-/// first). Branches whose names make the same label share it, and the newest build of any of them has it.
+/// first). Branches whose names make the same label share it, and the newest build of any of them has it. A branch of two
+/// characters answers at the address it had before too (`BranchLabel::given_before`), after the one it has.
 pub fn app_names(
     project: &ProjectSlug,
     id: &ProjectId,
@@ -164,16 +165,22 @@ pub fn routed_as<'a>(
 ) -> Vec<&'a Revision> {
     let live = revisions.iter().find(|r| app == EnvTarget::Production && Some(&r.id) == production);
     let previews = newest_of_each_branch(revisions).map(|(_, revision)| revision);
-    live.into_iter().chain(previews.filter(|r| r.environment == app)).collect()
+    let mut routed: Vec<_> = live.into_iter().chain(previews.filter(|r| r.environment == app)).collect();
+    // A branch at two addresses is one deployment.
+    routed.dedup_by(|a, b| a.id == b.id);
+    routed
 }
 
-/// The newest ready build of each branch (`revisions` newest first), by the branch's label.
+/// The newest ready build of each branch (`revisions` newest first), by each label the branch answers at.
 fn newest_of_each_branch(revisions: &[Revision]) -> impl Iterator<Item = (BranchLabel, &Revision)> {
     let mut seen = std::collections::BTreeSet::new();
-    revisions.iter().filter(|r| r.status == RevisionStatus::Ready).filter_map(move |revision| {
-        let label = BranchLabel::from_branch(&revision.branch);
-        seen.insert(label.clone()).then_some((label, revision))
-    })
+    let labels = |branch: &str| {
+        std::iter::once(BranchLabel::from_branch(branch)).chain(BranchLabel::given_before(branch))
+    };
+    let ready = revisions.iter().filter(|r| r.status == RevisionStatus::Ready);
+    ready
+        .flat_map(move |revision| labels(&revision.branch).map(move |label| (label, revision)))
+        .filter(move |(label, _)| seen.insert(label.clone()))
 }
 
 #[cfg(test)]
@@ -318,14 +325,36 @@ mod tests {
         assert_eq!(runs(Some(&revisions[0].id)), [vec![preview, production], vec![production]], "promoted");
     }
 
+    #[test]
+    fn a_branch_of_two_characters_answers_at_the_address_it_had_before_too() {
+        let project_id = id("prj_1");
+        let scope = project_scope(&project_id);
+        let revisions = [
+            built("rev_3", "QA", RevisionStatus::Ready),
+            built("rev_2", "qa", RevisionStatus::Ready),
+            built("rev_1", "qa", RevisionStatus::Ready),
+        ];
+        let names = app_names(&project("shop"), &project_id, None, &revisions, OURS);
+        let at = |label: &str| format!("{label}--shop-{scope}.preview.weft.cx");
+        let given = |branch: &str| at(BranchLabel::from_branch(branch).as_str());
+        let found: Vec<_> = names.iter().map(|n| (n.host.clone(), n.revision.as_str())).collect();
+        // The two branches shared the old address, the newest build of either at it, as they still do.
+        assert_eq!(found, [(given("QA"), "rev_3"), (at("qa"), "rev_3"), (given("qa"), "rev_2")]);
+    }
+
     proptest! {
         #[test]
-        fn preview_hosts_round_trip(branch in ".{0,80}", name in "[a-z]([a-z0-9]|-[a-z0-9]){0,14}") {
+        fn preview_hosts_round_trip_and_are_labels_an_authority_certifies(
+            branch in prop_oneof!["[a-zA-Z0-9_/]{1,4}", ".{0,80}"],
+            name in "[a-z]([a-z0-9]|-[a-z0-9]){0,14}",
+        ) {
             let (branch, project) = (BranchLabel::from_branch(&branch), project(&name));
             let scope = project_scope(&id("prj_k3vq9x2m7d4ha8nf"));
             let host = preview_host(&branch, &project, &scope, "previews.example");
             let label = host.split('.').next().unwrap();
-            prop_assert!(label.len() <= 63);
+            prop_assert!(label.len() <= 63 && !label.starts_with('-') && !label.ends_with('-'));
+            // Hyphens third and fourth make a label a reserved one, which public authorities refuse to certify.
+            prop_assert_ne!(label.get(2..4), Some("--"));
             let parsed = PreviewLabel::from_host(&host, "previews.example").unwrap();
             prop_assert_eq!(parsed, PreviewLabel { branch, project, scope });
         }

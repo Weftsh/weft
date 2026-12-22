@@ -27,7 +27,7 @@ fn to(src: &str, dest: &str) -> RouteEntry {
 /// with no session, two routes no visitor should reach, and everything else to `fn`.
 fn spec() -> DeploySpec {
     let mut spec = DeploySpec::empty(ConfigKind::BuildOutput);
-    spec.build.output_directory = Some(".vercel/output/static".to_owned());
+    spec.build.output_directory = Some(".vercel/output/static".into());
     let command = "node .weft/function-host.mjs".to_owned();
     spec.services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
     let header = |key| vec![condition(ConditionField::Header, Some(key), None)];

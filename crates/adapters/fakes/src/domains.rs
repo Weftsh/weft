@@ -1,16 +1,18 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use weft_domain::{CustomDomain, ProjectId};
 use weft_ports::{DomainStore, DomainStoreError};
 
 use crate::lock;
 
+/// Custom domains in memory. `fail` makes every read of them fail, as a database out of reach.
 #[derive(Debug, Default)]
 pub struct MemoryDomains {
     owners: Mutex<BTreeMap<CustomDomain, ProjectId>>,
     whole_reads: AtomicUsize,
+    failing: AtomicBool,
 }
 
 impl DomainStore for MemoryDomains {
@@ -47,11 +49,13 @@ impl DomainStore for MemoryDomains {
     }
 
     async fn list(&self, project: &ProjectId) -> Result<Vec<CustomDomain>, DomainStoreError> {
+        self.reached()?;
         Ok(lock(&self.owners).iter().filter(|(_, p)| *p == project).map(|(d, _)| d.clone()).collect())
     }
 
     async fn all(&self) -> Result<Vec<(CustomDomain, ProjectId)>, DomainStoreError> {
         self.whole_reads.fetch_add(1, Ordering::SeqCst);
+        self.reached()?;
         Ok(lock(&self.owners).iter().map(|(d, p)| (d.clone(), p.clone())).collect())
     }
 
@@ -59,6 +63,7 @@ impl DomainStore for MemoryDomains {
         &self,
         projects: &[ProjectId],
     ) -> Result<Vec<(CustomDomain, ProjectId)>, DomainStoreError> {
+        self.reached()?;
         let owners = lock(&self.owners);
         let theirs = owners.iter().filter(|(_, project)| projects.contains(project));
         Ok(theirs.map(|(d, p)| (d.clone(), p.clone())).collect())
@@ -70,6 +75,18 @@ impl MemoryDomains {
     /// (decision 0162).
     pub fn whole_reads(&self) -> usize {
         self.whole_reads.load(Ordering::SeqCst)
+    }
+
+    /// Makes every later read fail (`true`), or work again (`false`).
+    pub fn fail(&self, failing: bool) {
+        self.failing.store(failing, Ordering::SeqCst);
+    }
+
+    fn reached(&self) -> Result<(), DomainStoreError> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(DomainStoreError::Unavailable("the fake domains were told to fail".to_owned()));
+        }
+        Ok(())
     }
 
     /// Forgets the custom domains that pointed at the project, for deleting it (decision 0193), and returns them.

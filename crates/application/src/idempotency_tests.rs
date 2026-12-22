@@ -42,7 +42,7 @@ impl World {
     }
 
     fn finish(&self, login: &str, key: &str, status: u16, body: &str) {
-        block_on(self.keys().finish(&of(login), key, status, body)).unwrap();
+        block_on(self.keys().finish(&of(login), key, status, body, false)).unwrap();
     }
 
     /// What the store holds under `key`, as a copy of it would show.
@@ -78,6 +78,20 @@ fn keeps_a_refusal_but_gives_the_key_back_after_its_own_failure() {
     assert_eq!(world.begin("alice", "k", "fp"), Begun::Run, "a 5xx changed nothing: the retry runs");
     world.finish("alice", "k", 403, "forbidden");
     assert!(matches!(world.begin("alice", "k", "fp"), Begun::Replay { status: 403, .. }));
+}
+
+#[test]
+fn a_failure_after_the_write_began_never_gives_the_key_back() {
+    let world = World::new();
+    world.begin("alice", "k", "fp");
+    block_on(world.keys().finish(&of("alice"), "k", 503, "not read back", true)).unwrap();
+    assert_eq!(
+        world.begin("alice", "k", "fp"),
+        Begun::Busy,
+        "production may have moved: look, then a new key"
+    );
+    world.clock.advance(Duration::from_secs(24 * 3600 + 1));
+    assert_eq!(world.begin("alice", "k", "fp"), Begun::Run, "a day later the key is new");
 }
 
 #[test]

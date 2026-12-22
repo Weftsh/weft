@@ -17,6 +17,7 @@ use super::agent::unavailable;
 use super::failure::Failure;
 use crate::analytics::DryRun;
 use crate::state::{AppState, Stores};
+use crate::writing::writing;
 
 pub(super) async fn start<S: Stores>(
     State(state): State<AppState<S>>,
@@ -47,13 +48,14 @@ pub(super) async fn start<S: Stores>(
     }
     // A folder uploaded to deploy (decision 0096), or the branch from the repository.
     let revision = match &input.upload {
-        Some(upload) => super::uploads::deploy(&state, &project, &branch, upload).await?,
-        None => state.builds().deploy(&project, &branch, input.commit).await?.0,
+        Some(upload) => writing(super::uploads::deploy(&state, &project, &branch, upload)).await?,
+        None => writing(state.builds().deploy(&project, &branch, input.commit)).await?.0,
     };
     let mut view = DeploymentView::of(&project, &revision, false, &state.domains);
-    // A deploy of the production branch is production's once ready: say where production is served.
+    // A deploy of the production branch is production's once ready: say where production is served, at its name on
+    // the platform's domain where its own cannot be read now.
     if branch == project.production_branch
-        && let Some(domain) = super::canonical::verified_domain(&state, &project).await?
+        && let Ok(Some(domain)) = super::canonical::verified_domain(&state, &project).await
     {
         view.url = format!("https://{domain}");
     }
@@ -107,8 +109,8 @@ pub(super) async fn promote<S: Stores>(
 ) -> Result<Json<DeploymentView>, Failure> {
     let project = state.projects().get(&team, &name).await?;
     let id = RevisionId::parse(&id).map_err(|_| unknown(&id))?;
-    state.builds().promote(&project, &id).await?;
-    live(&state, &project).await
+    let promoted = writing(state.builds().promote(&project, &id)).await?;
+    Ok(live(&state, &project, &promoted, false).await)
 }
 
 pub(super) async fn rollback<S: Stores>(
@@ -117,15 +119,24 @@ pub(super) async fn rollback<S: Stores>(
     Path(name): Path<String>,
 ) -> Result<Json<DeploymentView>, Failure> {
     let project = state.projects().get(&team, &name).await?;
-    state.builds().rollback(&project).await?;
-    live(&state, &project).await
+    let target = writing(state.builds().rollback(&project)).await?;
+    Ok(live(&state, &project, &target, true).await)
 }
 
-/// The deployment production serves now.
-async fn live<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Json<DeploymentView>, Failure> {
-    let all = views(state, project).await?;
-    let current = all.into_iter().find(|d| d.production).ok_or_else(|| unknown("production"))?;
-    Ok(Json(current))
+/// The deployment production serves now that it was pointed at `moved`. It has moved, so an answer there is: where the
+/// rest about it cannot be read, what it was pointed at (decision 0031).
+async fn live<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    moved: &Revision,
+    rolled_back: bool,
+) -> Json<DeploymentView> {
+    let all = views(state, project).await.unwrap_or_default();
+    Json(all.into_iter().find(|d| d.production).unwrap_or_else(|| {
+        let mut view = DeploymentView::of(project, moved, true, &state.domains);
+        view.rolled_back = rolled_back;
+        view
+    }))
 }
 
 async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<DeploymentView>, Failure> {

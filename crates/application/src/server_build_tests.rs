@@ -213,7 +213,7 @@ fn installs_and_builds_a_repository_with_only_a_package_json() {
     assert_eq!(outcome.result, Ok(()));
     assert_eq!(runner.ran(), ["npm install", "npm run build"]);
     let spec = outcome.spec.unwrap();
-    assert_eq!((spec.source, spec.build.output_directory.as_deref()), (ConfigKind::Detected, Some("dist")));
+    assert_eq!((spec.source, spec.build.output_directory), (ConfigKind::Detected, Some("dist".into())));
 }
 
 #[test]

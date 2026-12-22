@@ -95,6 +95,9 @@ pub(crate) struct RunningShape {
     pub workers: Vec<WorkerShape>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub crons: Vec<CronShape>,
+    /// Nothing of it answers visitors: it runs only workers or crons, and its address answers 404.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_site: bool,
 }
 
 /// `weft_domain::Site`: what serves a deployment's web requests.

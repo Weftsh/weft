@@ -288,8 +288,9 @@ async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> R
             (StatusCode::SERVICE_UNAVAILABLE, failed)
         }
     };
-    // Only that it was used is kept, never the token; a failure of ours gives the code back for a retry.
-    if let Err(error) = used.finish(&codes, &issued.nonce, status.as_u16(), "exchanged").await {
+    // Only that it was used is kept, never the token; a failure of ours gives the code back for a retry, as a token made
+    // before it failed was handed to nobody.
+    if let Err(error) = used.finish(&codes, &issued.nonce, status.as_u16(), "exchanged", false).await {
         eprintln!("oauth: a code's use could not be kept: {error}");
     }
     answer
