@@ -55,3 +55,18 @@ fn idle(what: &str, minutes: Option<u64>, setting: &str) -> String {
     };
     if setting == "default" { format!("{when} (default)") } else { when }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `weft projects create ... --dockerfile apps/web/Dockerfile` printed "dockerfileapps/web/Dockerfile".
+    #[test]
+    fn keeps_every_build_setting_apart_from_its_name() {
+        let mut build = weft_domain::ProjectBuild::default();
+        build.set(BuildSetting::Dockerfile, "apps/web/Dockerfile").unwrap();
+        let lines = build_lines(&build);
+        assert!(lines.contains("\n  dockerfile apps/web/Dockerfile"), "{lines}");
+        assert!(lines.contains("\n  install (the repository's or its framework's)"), "{lines}");
+    }
+}

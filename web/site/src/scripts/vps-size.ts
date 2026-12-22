@@ -111,7 +111,7 @@ async function refresh(el: HTMLElement): Promise<void> {
     fillLines(el.querySelector("#stack-lines") as HTMLUListElement, answer.stack.lines);
     (el.querySelector("#stack-fit") as HTMLElement).textContent = answer.fit.rationale;
     stack.hidden = false;
-    status.textContent = "Updated from POST /api/tools/vps-size";
+    status.textContent = "Updated.";
     last = answer;
     drawCard(document.querySelector("#vps-canvas") as HTMLCanvasElement, answer);
   } catch (error) {

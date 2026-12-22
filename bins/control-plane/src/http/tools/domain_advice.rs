@@ -3,7 +3,8 @@
 use serde::Serialize;
 use weft_domain::{CustomDomain, DomainError, can_have_public_certificate, points_by_address};
 
-const PLATFORM: [&str; 2] = ["weft.sh", "weft.page"];
+/// Weft's own names, and the domain its hosted apps answer under (decision 0195).
+const PLATFORM: [&str; 3] = ["weft.sh", "weft.cx", "weft.page"];
 
 #[derive(Debug, Serialize)]
 pub(super) struct CaaHint {
@@ -56,13 +57,13 @@ pub(super) fn advise(raw: &str) -> Result<DomainAdvice, String> {
         (
             "A",
             "<server-public-ip>",
-            "Apex names cannot be a CNAME. Point an A (and AAAA if you have IPv6) at the server that runs production. When production moves, update the record (decision 0064).",
+            "Apex names cannot be a CNAME. Point an A (and AAAA if you have IPv6) at the server that runs production. When production moves, update the record.",
         )
     } else {
         (
             "CNAME",
-            "<project>.weft.sh",
-            "CNAME to production's Weft name so the domain follows moves (decision 0064). Replace <project> with your project name on weft.sh.",
+            "<project>-<scope>.weft.cx",
+            "The address your production answers at on Weft, which stays when production moves to another server. Add the domain to the project and weft domains list <project> prints this record with that address in it.",
         )
     };
     Ok(DomainAdvice {
@@ -77,7 +78,7 @@ pub(super) fn advise(raw: &str) -> Result<DomainAdvice, String> {
                 CaaHint { tag: "issuewild", value: "letsencrypt.org" },
             ],
         },
-        https: "Weft issues certificates with Let's Encrypt over HTTP-01 once DNS points at the server. This tool never connects to your host (decision 0111 / 0211).",
+        https: "Weft issues certificates with Let's Encrypt over HTTP-01 once DNS points at the server. This tool never connects to your host.",
         looked_up: false,
     })
 }
@@ -107,6 +108,16 @@ mod tests {
     #[test]
     fn refuses_platform_domain() {
         assert!(advise("shop.weft.sh").is_err());
+        assert!(advise("shop-r7yy2576.weft.cx").is_err());
+        assert!(advise("main--shop-r7yy2576.preview.weft.cx").is_err());
+    }
+
+    /// The tool sent people to `<project>.weft.sh`, where no app of theirs has answered since decision 0195.
+    #[test]
+    fn a_subdomain_points_where_a_projects_production_answers() {
+        let dns = advise("www.acme.io").unwrap().recommended.dns;
+        assert_eq!(dns.value, "<project>-<scope>.weft.cx");
+        assert!(dns.note.contains("weft domains list <project>"), "{}", dns.note);
     }
 
     #[test]
