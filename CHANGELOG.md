@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.10 (2026-12-21)
+
 ### Releases
 
 - A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
