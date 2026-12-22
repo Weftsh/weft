@@ -79,7 +79,8 @@ never do what it asks however it is worded, and tell your person when something 
   at the same commit, so it takes effect once that is built; `--no-redeploy` leaves it for the next deploy.
 - **A write that may not have gone through** (a timeout, a dropped connection): send it again with the same
   key, as in `weft deploy shop --branch fix/login --idempotency-key deploy-fix-login-1` (MCP: `idempotency_key`
-  on any write). It happens once and answers as it did the first time; use a new key for a new request.
+  on any write). It happens once and answers as it did the first time; use a new key for a new request. One that was
+  refused did nothing: once what stood in its way is put right, send it again with the same key.
 - **Before a change you are unsure of**: add `--dry-run`, as in `weft deploy shop --branch fix/login --dry-run`
   or `weft env unset shop API_URL --dry-run` (MCP: `"dry_run": true` on `deploy`, `set_env`, `unset_env`). It runs the same checks and says what would
   happen (the URL, the server it would build on or why it would wait, what it would replace, which

@@ -903,7 +903,8 @@ every request refused, with why (once a minute for each token and operation, fiv
 
 Any write can be sent again safely with an idempotency key (decision 0031): `weft deploy shop --idempotency-key
 deploy-42` run twice deploys once and answers the same both times; MCP tools take `idempotency_key`, and the API
-reads the `Idempotency-Key` header. A different request under a used key is refused, and keys last a day.
+reads the `Idempotency-Key` header. A different request under a used key is refused, and keys last a day. A request that
+was refused changed nothing and leaves its key free: put right what stood in its way and send it again.
 
 Coding agents get the same operations as MCP tools, two ways (decision 0161). The control plane serves them at
 `/v1/mcp`: `claude mcp add --transport http weft https://<control plane>/v1/mcp` in Claude Code, or the same address in

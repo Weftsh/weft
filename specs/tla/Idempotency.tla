@@ -9,8 +9,9 @@
 (* answer under the key. Taking the key is one atomic insert-if-absent:    *)
 (* a request that finds the key in flight is told so at once; one that     *)
 (* finds an answer gets that answer back if its body is the same, and is   *)
-(* refused if not. A run that fails before changing anything (the API's    *)
-(* 5xx) gives the key back, so a retry runs. One that fails after it began *)
+(* refused if not. A run that is refused (4xx), or fails before changing   *)
+(* anything (5xx), gives the key back, so a retry runs: what it was        *)
+(* refused for may have been put right. One that fails after it began *)
 (* its write may have changed something (its answer could not be read back, *)
 (* or the store's reply was lost): its key stays in flight. The control    *)
 (* plane may crash while a request is in flight: its key then stays in     *)
@@ -20,13 +21,15 @@
 (* Variant "expiring" gives a crashed request's key back after a while.    *)
 (* Variant "forgiving" gives the key back after every failure, as the code *)
 (* did until 21 December 2026: a rollback whose answer failed ran twice.   *)
+(* Variant "keeping" keeps a refusal as an answer, as the code did until   *)
+(* 22 December 2026: a deploy that waited for a card was refused all day.  *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
     Requests,   \* requests sent with the one key
     Bodies,     \* what each may carry
-    Variant     \* "safe", "naive", "expiring" or "forgiving"
+    Variant     \* "safe", "naive", "expiring", "forgiving" or "keeping"
 
 VARIABLES
     entry,      \* what the store holds under the key: [state, body, run]
@@ -93,14 +96,14 @@ Claim(r) ==
     /\ phase' = [phase EXCEPT ![r] = "begun"]
     /\ UNCHANGED <<body, got, answerOf, effects>>
 
-\* r's write runs: it changes something, or fails before changing anything and gives the key back, or changes
-\* something and fails all the same, and its key stays in flight.
+\* r's write runs: it changes something, or is refused or fails before changing anything and gives the key back, or
+\* changes something and fails all the same, and its key stays in flight.
 Run(r) ==
     /\ phase[r] = "begun"
     /\ \/ /\ effects' = effects \cup {r}
           /\ phase' = [phase EXCEPT ![r] = "ran"]
           /\ UNCHANGED <<entry, got, answerOf>>
-       \/ /\ entry' = Empty
+       \/ /\ entry' = IF Variant = "keeping" THEN [state |-> "done", body |-> body[r], run |-> r] ELSE Empty
           /\ Answer(r, "failed", None)
           /\ UNCHANGED effects
        \/ /\ effects' = effects \cup {r}

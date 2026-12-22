@@ -42,7 +42,7 @@ impl World {
     }
 
     fn finish(&self, login: &str, key: &str, status: u16, body: &str) {
-        block_on(self.keys().finish(&of(login), key, status, body, false)).unwrap();
+        block_on(self.keys().finish(&of(login), key, status, body, Wrote::Nothing)).unwrap();
     }
 
     /// What the store holds under `key`, as a copy of it would show.
@@ -71,20 +71,31 @@ fn refuses_a_second_request_while_the_first_is_in_flight_and_another_request_und
 }
 
 #[test]
-fn keeps_a_refusal_but_gives_the_key_back_after_its_own_failure() {
+fn a_request_that_changed_nothing_leaves_its_key_free() {
+    let world = World::new();
+    let ends = [(503, Wrote::Nothing), (402, Wrote::Nothing), (404, Wrote::Nothing), (402, Wrote::Begun)];
+    for (status, wrote) in ends {
+        assert_eq!(world.begin("alice", "k", "fp"), Begun::Run, "before {status}, {wrote:?}");
+        block_on(world.keys().finish(&of("alice"), "k", status, "refused", wrote)).unwrap();
+    }
+    assert_eq!(world.begin("alice", "k", "another"), Begun::Run, "nor is it the refused request's");
+    world.finish("alice", "k", 201, "{}");
+    assert!(matches!(world.begin("alice", "k", "another"), Begun::Replay { status: 201, .. }));
+}
+
+#[test]
+fn what_was_done_is_answered_once_whatever_its_answer_says() {
     let world = World::new();
     world.begin("alice", "k", "fp");
-    world.finish("alice", "k", 503, "unavailable");
-    assert_eq!(world.begin("alice", "k", "fp"), Begun::Run, "a 5xx changed nothing: the retry runs");
-    world.finish("alice", "k", 403, "forbidden");
-    assert!(matches!(world.begin("alice", "k", "fp"), Begun::Replay { status: 403, .. }));
+    block_on(world.keys().finish(&of("alice"), "k", 404, "gone since", Wrote::Done)).unwrap();
+    assert!(matches!(world.begin("alice", "k", "fp"), Begun::Replay { status: 404, .. }));
 }
 
 #[test]
 fn a_failure_after_the_write_began_never_gives_the_key_back() {
     let world = World::new();
     world.begin("alice", "k", "fp");
-    block_on(world.keys().finish(&of("alice"), "k", 503, "not read back", true)).unwrap();
+    block_on(world.keys().finish(&of("alice"), "k", 503, "not read back", Wrote::Begun)).unwrap();
     assert_eq!(
         world.begin("alice", "k", "fp"),
         Begun::Busy,

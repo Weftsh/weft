@@ -58,6 +58,44 @@ async fn a_team_whose_first_app_is_live_needs_the_plan_for_a_new_build_and_a_dry
     built(&app, &state, "feature/login").await;
 }
 
+/// `asked` of `uri` under one idempotency key, as a client that sends it again does: its status and body.
+async fn keyed(app: &axum::Router, uri: &str, asked: &Value) -> (StatusCode, Value) {
+    let request = Request::post(uri)
+        .header("authorization", format!("Bearer {TOKEN}"))
+        .header("content-type", "application/json")
+        .header(weft_contracts::IDEMPOTENCY_KEY_HEADER, uri.replace('/', "-"))
+        .body(Body::from(asked.to_string()))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    (status, serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap())
+}
+
+/// Refused for want of a card, a deploy before it is begun and a third server as it is written: the client that sends
+/// the same request again once there is one is served, and once.
+#[tokio::test]
+async fn what_waited_for_a_card_goes_through_under_the_key_it_was_refused_with() {
+    let (state, app, stripe) = billed();
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    built(&app, &state, "main").await;
+    for server in ["srv_1", "srv_2"] {
+        assert_eq!(agent(&app, "/v1/agent/claim", json!({"server": server})).await.0, StatusCode::OK);
+    }
+    let asked = [
+        ("/v1/projects/shop/deployments", json!({"branch": "feature/login"})),
+        ("/v1/servers", json!({"host": "203.0.113.9"})),
+    ];
+    for (uri, body) in &asked {
+        assert_eq!(keyed(&app, uri, body).await.0, StatusCode::PAYMENT_REQUIRED, "{uri}");
+    }
+    assert_eq!(paid(&app, &stripe).await.0, StatusCode::OK);
+    for (uri, body) in &asked {
+        let (status, first) = keyed(&app, uri, body).await;
+        assert!(status.is_success(), "{uri}: {status} {first}");
+        assert_eq!(keyed(&app, uri, body).await, (status, first), "{uri}: done once");
+    }
+}
+
 /// A signed push of `after` to `branch` of acme/shop, and what the webhook answers.
 async fn pushed(app: &axum::Router, github: &TestMessageAuth, branch: &str) -> Value {
     let body =

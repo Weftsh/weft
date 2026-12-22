@@ -152,7 +152,7 @@ pub use env_vars::{EnvListing, EnvSet, EnvVarError, EnvVars};
 pub use failover::{FailedOver, FailingOver, FailoverError};
 pub use free_gate::{PlanGate, Unbilled};
 pub use github_app::{AppError, AppRepositories, GitHubApps};
-pub use idempotency::{Begun, Idempotency, IdempotencyError};
+pub use idempotency::{Begun, Idempotency, IdempotencyError, Wrote};
 pub use import_plan::{ImportPlan, PlannedVariable, plan_import};
 pub use install::{InstallSettings, UnsafeSetting, install_script};
 pub use invitations::Added;

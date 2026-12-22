@@ -446,6 +446,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - An `Idempotency-Key` stands for the whole request, its team and its query included, so a dry run's answer
   is never given to the real request, and a rollback tried again with its key moves production once
   (decision 0031).
+- A write that was refused leaves its `Idempotency-Key` free: once there is a card, or the name is put right, the same
+  key goes through. The refusal used to be given again for a day (decision 0031).
 - `weft env set` with no value changes only the environments it names, each keeping its own value; `--only`
   takes the variable out of the others.
 - An app reads its visitor's address in `x-real-ip` and `x-vercel-forwarded-for` as well as `x-forwarded-for`, and none
