@@ -121,12 +121,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A name whose DNS servers never answer no longer holds up the certificates of a server's other names (decision 0210).
 - A server behind NAT keeps the public address you gave it: installing Weft on it again keeps `WEFT_PUBLIC_ADDRESS` in
   `/etc/weft/agent.env`, and `self-host.sh` hands its server's agent the `WEFT_ADDRESS` you set (decision 0050).
-  (for example Coolify during a zero-downtime cutover). `weft-router` waits until the name resolves to this
-  server or edge address before any HTTP-01 order, retries that check every 20 seconds with the observed vs
-  expected addresses recorded, and as soon as DNS flips fires the first ACME order cleanly.
-  `weft servers diagnose` (and `--json`) and project domain status show each host's TLS/ACME standing —
-  waiting on DNS, refused with the last ACME error, or active — so a `rateLimited` or "pointing elsewhere"
-  failure is visible without reading the router's stderr (decision 0210).
 - The certificate of a custom domain or preview that is gone, and its private key, leave the server once the
   certificate has run out; until then a domain brought back is served at once (decision 0212).
 - An agent on the operator's `WEFT_AGENT_TOKEN` that names another team's server is refused what it reports for it, as
