@@ -8,7 +8,7 @@ use sqlx::{FromRow, Postgres, Row, Transaction};
 use weft_domain::abuse::{
     NewReport, Report, ReportReason, ReportState, ReportedAddress, Reporter, Said, Takedown, TakenDownBy,
 };
-use weft_domain::{ProjectId, ProjectSlug, TeamId, Timestamp};
+use weft_domain::{ProjectId, ProjectSlug, TeamId, Timestamp, without_nul};
 use weft_ports::{AbuseStore, AbuseStoreError, TellsOfTakedowns, Word};
 
 use crate::{PgStores, corrupt, millis, readable, timestamp};
@@ -159,8 +159,8 @@ impl AbuseStore for PgStores {
         .bind(report.project.as_str())
         .bind(report.team.as_str())
         .bind(report.reason.as_str())
-        .bind(&report.details)
-        .bind(report.contact.as_deref())
+        .bind(without_nul(&report.details))
+        .bind(report.contact.as_ref().map(without_nul))
         .bind(report.by.as_str())
         .bind(millis(at))
         .fetch_one(&mut *tx)

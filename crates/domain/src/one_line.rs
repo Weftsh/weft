@@ -7,6 +7,8 @@ use std::ops::Deref;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::text::kept_chars;
+
 /// One line of at most `MAX` characters, whatever was sent: the rest is cut, and what would break the line or turn
 /// the words around it (a control character, an ANSI escape, a change of writing direction) is a space. Reading one
 /// from JSON cuts it, so a report that holds these cannot hold more, nor can a row kept before it did.
@@ -72,7 +74,8 @@ impl<'de, const MAX: usize> Deserialize<'de> for OneLine<MAX> {
 }
 
 /// Text an agent sends whose lines are kept (why a build failed) or whose words nobody is shown (an id), of which
-/// only the first `MAX` characters are read: `#[serde(deserialize_with = "weft_domain::cut_to::<200, _, _>")]`.
+/// only the first `MAX` characters are read, a NUL being none ([`kept_chars`]):
+/// `#[serde(deserialize_with = "weft_domain::cut_to::<200, _, _>")]`.
 pub fn cut_to<'de, const MAX: usize, T, D>(deserializer: D) -> Result<T, D::Error>
 where
     T: Cut + Deserialize<'de>,
@@ -83,17 +86,14 @@ where
 
 /// What [`cut_to`] reads.
 pub trait Cut {
-    /// Its first `most` characters.
+    /// Its first `most` characters, without its NULs.
     #[must_use]
     fn cut(self, most: usize) -> Self;
 }
 
 impl Cut for String {
-    fn cut(mut self, most: usize) -> Self {
-        if let Some((end, _)) = self.char_indices().nth(most) {
-            self.truncate(end);
-        }
-        self
+    fn cut(self, most: usize) -> Self {
+        kept_chars(&self, most)
     }
 }
 
@@ -133,6 +133,7 @@ mod tests {
         );
         assert_eq!(Some("no\nmore".to_owned()).cut(7), Some("no\nmore".to_owned()));
         assert_eq!(None::<String>.cut(7), None);
+        assert_eq!("\0no\0\nmore".to_owned().cut(4), "no\nm", "a NUL, which Postgres refuses, takes no room");
     }
 
     proptest! {

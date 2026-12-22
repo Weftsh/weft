@@ -75,7 +75,9 @@ impl Releases {
     pub fn went_back(&self) -> Option<WentBack> {
         let text = std::fs::read_to_string(self.dir.join(WENT_BACK)).ok()?;
         let (version, why) = text.split_once('\n')?;
-        (!version.is_empty()).then(|| WentBack { version: version.into(), why: why.trim_end().into() })
+        let why = why.trim_end();
+        let unanswered = why == crate::moving::UNANSWERED;
+        (!version.is_empty()).then(|| WentBack { version: version.into(), why: why.into(), unanswered })
     }
 
     /// The release on trial: taken, and not yet called in on. A trial noted for a release that never became

@@ -12,6 +12,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
   piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
   nothing is closed. An upload that keeps moving works as before, however long it takes.
+
 ### Deploys and previews
 
 - A server's first preview has its screenshot, however long Chrome's image takes to fetch.
@@ -129,6 +130,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
+- The header keeps to one row on a laptop: its button dropped onto a second where the fonts arrived late. Starter and
+  Server hygiene are in the footer and at /docs.
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
 - New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on
@@ -341,8 +344,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   `functions/` through `static/`, which every such deploy names but a build may omit on disk.
 - A rewrite in `vercel.json` leads only to a path of your own app. A destination with no slash at its start is read
   from the site's root, as Vercel reads it, with a warning on the deploy.
-- A redirect, header rule or middleware in front of a path holds for every way of writing that path, and a redirect
-  that tidies an address never leads off your site.
+- A redirect, header rule or middleware in front of a path holds for every way of writing that path, one with `..` in it
+  too, and a redirect that tidies an address never leads off your site.
 - Files are sent as they are read, so many slow downloads of a large file no longer fill a server's memory.
 - `/_vercel/image` gives an image only to a visitor your redirects, routes and middleware would give it to, and
   answers for nothing but images.
@@ -516,6 +519,35 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   server's log. A bucket's listing ends after 100 pages or 30 seconds, and a cache a server keeps in it is waited on
   down to 32 KB a second, 30 minutes at most. A team has 8 calls to its bucket under way in the control plane at once,
   and a call past them waits 30 seconds for one to end (decision 0111).
+
+### Agents and servers
+
+- A server that goes back from an agent release keeps that release from its own team's servers
+  alone: every other team's servers take it as before. The release stops for everyone only when the operator halts it,
+  or when servers of two teams or more, and at least a quarter of the teams that took it, cannot run it; and never once
+  every server has had an hour with it. `weft agents rollout` and the API say which teams it is held back from
+  (`held_back`). A server that calls in and never takes the release holds a stage up for an hour at most.
+- An agent release that was halted can be started again: have the control plane name the release before, then that one.
+  Restarting the control plane alone still undoes no halt, and `weft agents halt` says both.
+- A line with a NUL byte in it, or thousands of long lines at once, no longer stops every log of the server that printed
+  it from being sent. A server sends its logs in smaller parts, remembers each as it is taken, and leaves out a part the
+  control plane refuses, with a line in the project's logs that says so; the server's whole log still has it.
+- What a server says is held to what is kept of it: an id, a reason or a warning past its length is cut, and a list past
+  its length is read as far as it goes. A server's whole log still keeps every line whole.
+- A server whose clock is wrong no longer wipes its project's metrics: what is kept is judged by the control plane's
+  clock. A minute that has not come yet, or is more than a day old, is not kept, and a log line from the future is dated
+  when it arrives. The server's agent dates what it sends by the control plane's clock, so its metrics and logs are kept
+  under the right time all the same. The dashboard's logs page opens whatever time a line has.
+- One of a team's servers can no longer take the place of another by saying it is at the same address: the server that has
+  said the address longest is believed while it calls in, and its connections are told by its own key. A new server given
+  a removed server's address takes its place once the old one has been quiet for a minute (decision 0167).
+- A server cut off while it built, whose deploy another server then finished, no longer replaces that build with its own
+  when it comes back: only the server a build ended under may report its end again.
+- `weft logs` and every other command print what an app or a server said without letting it control your terminal: text,
+  tabs and colours stay, a colour ends with its line, and codes that would move the cursor, clear the screen, change the
+  window's title or set the clipboard are left out, in a file or a pipe too. `--json` still has them, escaped.
+- A control plane that was stopped or cut off while a release was rolling out no longer takes its servers' silence for a
+  bad release: servers that went back because nobody answered them are offered it again, and the rollout goes on.
 
 ## 0.1.9 (2026-12-21)
 

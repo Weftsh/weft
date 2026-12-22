@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use crate::ids::{ProjectId, ServerId, TeamId};
 use crate::local_path::LocalPath;
+use crate::text::without_nul;
 use crate::time::Timestamp;
 
 /// The most a payload may weigh.
@@ -243,6 +244,10 @@ impl Delivery {
             DeliveryState::Waiting { due: failed_at.plus(backoff(self.attempts)) }
         } else {
             DeliveryState::Dead { at: now }
+        };
+        let outcome = match outcome {
+            Outcome::Unanswered(why) => Outcome::Unanswered(without_nul(why)),
+            answered @ Outcome::Answered(_) => answered,
         };
         self.last = Some(LastAnswer { at: now, attempt: self.attempts, outcome });
     }

@@ -21,6 +21,7 @@ use crate::world::{TOKEN, Weft};
 
 /// A server whose agent takes spreads joins the pool at the next address on the loopback, saying its processors.
 async fn joins(world: &mut Weft, id: &str, memory_mb: u64, cpus: u32) {
+    super::autoscaling_load::enough_minutes_have_been(world);
     let count = world.pool.as_ref().map_or(0, |p| p.servers.len());
     let address = IpAddr::V4(Ipv4Addr::new(127, 0, 0, u8::try_from(count + 1).unwrap()));
     // The first router's HTTPS port, which every router after it shares, as on servers.

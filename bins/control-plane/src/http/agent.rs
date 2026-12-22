@@ -38,7 +38,7 @@ pub(super) async fn claim<S: Stores>(
     heartbeat(&state, &agent.team, &server, &hello).await?;
     take_moves(&state, &agent.team, &server, &hello).await?;
     // Moving the agent comes before any work: it is told with no job, so it is idle when it acts (decision 0069).
-    if let Some(update) = super::agent_updates::update_for(&state, &server, &hello).await {
+    if let Some(update) = super::agent_updates::update_for(&state, &agent.team, &server, &hello).await {
         return Ok(Json(Claimed { job: None, changed: false, update: Some(update) }));
     }
     rebuild_missing(&state, &agent.team, &server, &hello).await?;
@@ -80,7 +80,7 @@ async fn only_a_release<S: Stores>(
     tracing::warn!(%server, %team, version = hello.version.as_deref(), %why, "an agent did not take its routing table");
     // A server is the team's whose agent first called for it, which a heartbeat checks.
     let ours = state.servers.list(team).await.map_err(unavailable)?.iter().any(|record| &record.id == server);
-    let update = if ours { super::agent_updates::update_for(state, server, hello).await } else { None };
+    let update = if ours { super::agent_updates::update_for(state, team, server, hello).await } else { None };
     Ok(Claimed { job: None, changed: false, update })
 }
 
@@ -212,7 +212,7 @@ async fn rebuild_missing<S: Stores>(
     let Some(folder) = hello.folder.as_deref().filter(|_| !hello.missing.is_empty()) else { return Ok(()) };
     let projects = state.projects().list(team).await?;
     for missing in hello.missing.iter().take(weft_application::rebuilds::MOST_AT_ONCE) {
-        let project = projects.iter().find(|p| p.id.as_str() == missing.project);
+        let project = projects.iter().find(|p| p.id.as_str() == missing.project.as_str());
         let revision = weft_domain::RevisionId::parse(&missing.revision);
         if let (Some(project), Ok(revision)) = (project, revision) {
             state.builds().rebuild(&projects, project, &revision, server, folder).await?;
@@ -313,19 +313,18 @@ pub(super) async fn report<S: Stores>(
     let deploy = found.is_some_and(|found| found.kind.is_deploy() || found.kind.is_ahead());
     // What skipped it wins over `succeeded`, which an agent sets false beside it for older control planes.
     let end = match (report.skipped, report.succeeded) {
-        (Some(why), _) => BuildEnd::Skipped(why.chars().take(500).collect()),
+        (Some(why), _) => BuildEnd::Skipped(why.into()),
         (None, true) => BuildEnd::Ready,
         (None, false) => BuildEnd::Failed(report.detail.unwrap_or_else(|| "the build failed".into())),
     };
     // A report is small: a misbehaving agent cannot fill the store with warnings.
-    let warnings: Vec<String> =
-        report.warnings.into_iter().take(MAX_WARNINGS).map(|w| w.chars().take(500).collect()).collect();
+    let warnings: Vec<String> = report.warnings.into_iter().take(MAX_WARNINGS).map(String::from).collect();
     let failed = match &end {
         BuildEnd::Failed(why) => Some(why.clone()),
         BuildEnd::Ready | BuildEnd::Skipped(_) => None,
     };
-    let revision =
-        state.builds().report(&job, &server, end, warnings, report.commit, report.commit_message).await?;
+    let (commit, message) = (report.commit.map(String::from), report.commit_message.map(String::from));
+    let revision = state.builds().report(&job, &server, end, warnings, commit, message).await?;
     if deploy {
         crate::hooks::deploy_ended(&state, &revision).await;
     }

@@ -3,7 +3,8 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use weft_domain::TeamId;
+use weft_application::ServerKeys;
+use weft_domain::{ServerId, TeamId, cohort};
 use weft_ports::ServerStore as _;
 
 use super::router;
@@ -42,10 +43,10 @@ async fn tells_nothing_to_an_agent_that_cannot_update_itself_or_says_no_version(
     let unnamed = claim(&app, json!({"server": "srv_2", "updates_itself": true})).await;
     assert_eq!(unnamed.get("update"), None, "{unnamed}");
     let (_, view) = call(&app, Method::GET, "/v1/agents/rollout", None, Some(TOKEN)).await;
-    assert_eq!(
-        view["cannot_update"],
-        json!([{"server": "srv_1", "team": "team_default", "version": "1.3.0"}])
-    );
+    // Nothing waits for either to take the release, so the operator is told of both: installed again, they move.
+    let stuck =
+        |server: &str, version: &str| json!({"server": server, "team": "team_default", "version": version});
+    assert_eq!(view["cannot_update"], json!([stuck("srv_1", "1.3.0"), stuck("srv_2", "unknown")]));
     assert_eq!(view.get("stage"), None, "nothing has moved: {view}");
 }
 
@@ -93,6 +94,74 @@ async fn halts_when_a_server_goes_back_keeping_only_the_start_of_why() {
     assert_eq!(view["halted"], true, "{view}");
     let said = view["halted_because"].as_str().unwrap_or_default();
     assert!(said.contains("did not run 1.4.0: xxx") && said.len() < 400, "{} bytes kept", said.len());
+}
+
+/// A server on trial as the control plane was away goes back by itself and says so: it is told to take it again. One of
+/// before this says it in words alone, and halts the rollout as it did.
+#[tokio::test]
+async fn offers_the_release_again_to_a_server_nobody_was_there_to_answer() {
+    for (unanswered, told) in [(json!(true), json!("take")), (Value::Null, Value::Null)] {
+        let clock = std::sync::Arc::new(weft_adapter_fakes::ManualClock::at(1_000_000));
+        let mut state = releasing();
+        state.clock = clock.clone();
+        let app = router(state);
+        claim(&app, json!({"server": "srv_1", "version": "1.3.0", "updates_itself": true})).await;
+        clock.advance(std::time::Duration::from_secs(360));
+        let mut went_back = json!({"version": "1.4.0", "why": "no claim was answered"});
+        if unanswered == true {
+            went_back["unanswered"] = unanswered;
+        }
+        let back =
+            json!({"server": "srv_1", "version": "1.3.0", "updates_itself": true, "went_back": went_back});
+        assert_eq!(claim(&app, back).await["update"]["action"], told);
+        let (_, view) = call(&app, Method::GET, "/v1/agents/rollout", None, Some(TOKEN)).await;
+        assert_eq!(view["halted"], told.is_null(), "{view}");
+    }
+}
+
+/// A server's own key, for a server of another team than the operator's agent token acts for.
+fn outsiders_key(state: &super::tests::State, server: &ServerId) -> String {
+    ServerKeys { auth: state.server_keys.as_ref() }.issue(&TeamId::parse("team_other").unwrap(), server)
+}
+
+async fn claim_with(app: &axum::Router, key: &str, hello: Value) -> Value {
+    let (status, claimed) = call(app, Method::POST, "/v1/agent/claim", Some(hello), Some(key)).await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    claimed
+}
+
+/// The attack: a server of one team takes a release every other team's servers already run, and says it went back.
+#[tokio::test]
+async fn one_teams_server_cannot_send_another_teams_servers_back() {
+    let state = releasing();
+    let theirs = outsiders_key(&state, &ServerId::parse("srv_9").unwrap());
+    let app = router(state);
+    let ours = |version: &str| json!({"server": "srv_1", "version": version, "updates_itself": true});
+    assert_eq!(claim(&app, ours("1.3.0")).await["update"]["action"], "take");
+    assert_eq!(claim(&app, ours("1.4.0")).await.get("update"), None, "it runs the release");
+    let old = json!({"server": "srv_9", "version": "0.0.1", "updates_itself": true});
+    assert_eq!(claim_with(&app, &theirs, old).await["update"]["action"], "take");
+    let back = json!({"server": "srv_9", "version": "0.0.1", "updates_itself": true,
+        "went_back": {"version": "1.4.0", "why": "x"}});
+    assert_eq!(claim_with(&app, &theirs, back).await.get("update"), None);
+    assert_eq!(claim(&app, ours("1.4.0")).await.get("update"), None, "another team's server decides nothing");
+    let (_, view) = call(&app, Method::GET, "/v1/agents/rollout", None, Some(TOKEN)).await;
+    assert_eq!((&view["halted"], &view["held_back"]), (&json!(false), &json!(["team_other"])), "{view}");
+}
+
+/// The attack: the server the canary would reach first says it can take a release, and never what it runs, so it is
+/// never told to.
+#[tokio::test]
+async fn a_server_that_does_not_say_its_version_keeps_the_release_from_nobody() {
+    let state = releasing();
+    let ours = ServerId::parse("srv_1").unwrap();
+    let mut ids = (2..).map(|n| ServerId::parse(&format!("srv_{n}")).unwrap());
+    let first = ids.find(|id| cohort(id) < cohort(&ours)).unwrap();
+    let theirs = outsiders_key(&state, &first);
+    let app = router(state);
+    claim_with(&app, &theirs, json!({"server": first.as_str(), "updates_itself": true})).await;
+    let hello = json!({"server": "srv_1", "version": "1.3.0", "updates_itself": true});
+    assert_eq!(claim(&app, hello).await["update"]["action"], "take");
 }
 
 /// Every token but the operator's is refused both operations, with why, and the rollout is left as it was.

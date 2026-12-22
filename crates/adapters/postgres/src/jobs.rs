@@ -58,13 +58,14 @@ fn count(row: &PgRow, column: &str) -> Result<u32, JobQueueError> {
 fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
     let text = |column: &str| -> Result<String, JobQueueError> { row.try_get(column).map_err(unavailable) };
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("jobs", e));
+    let holder: Option<String> = row.try_get("holder").map_err(unavailable)?;
+    let holder = holder.as_deref().map(ServerId::parse).transpose().map_err(|e| bad(&e))?;
     let state = match text("state")?.as_str() {
         "queued" => JobState::Queued,
         "leased" => {
-            let holder: Option<String> = row.try_get("holder").map_err(unavailable)?;
             let until: Option<i64> = row.try_get("lease_until").map_err(unavailable)?;
             JobState::Leased {
-                server: ServerId::parse(&holder.unwrap_or_default()).map_err(|e| bad(&e))?,
+                server: holder.clone().ok_or_else(|| bad(&"a lease with no holder"))?,
                 until: timestamp(until.unwrap_or(0)),
             }
         }
@@ -112,6 +113,8 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
         id: JobId::parse(&text("id")?).map_err(|e| bad(&e))?,
         kind,
         lease: Lease {
+            // Kept once the job has ended (the release before this one cleared it).
+            ended_by: holder.filter(|_| matches!(state, JobState::Succeeded | JobState::Failed { .. })),
             state,
             attempts: count(row, "attempts")?,
             max_attempts: count(row, "max_attempts")?,
@@ -126,13 +129,12 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
 /// (`jobs_told.rs`).
 async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job, now: Timestamp) -> Result<(), JobQueueError> {
     let untold = job.kind.is_deploy() && job.lease.outcome().is_some();
+    let ended_by = job.lease.ended_by.as_ref();
     let (state, holder, until, reason) = match &job.lease.state {
         JobState::Queued => ("queued", None, None, None),
-        JobState::Leased { server, until } => {
-            ("leased", Some(server.to_string()), Some(millis(*until)), None)
-        }
-        JobState::Succeeded => ("succeeded", None, None, None),
-        JobState::Failed { reason } => ("failed", None, None, Some(reason.clone())),
+        JobState::Leased { server, until } => ("leased", Some(server), Some(millis(*until)), None),
+        JobState::Succeeded => ("succeeded", ended_by, None, None),
+        JobState::Failed { reason } => ("failed", ended_by, None, Some(reason.clone())),
     };
     sqlx::query(
         "UPDATE jobs SET state = $2, holder = $3, lease_until = $4, reason = $5, attempts = $6, renewals = $7, \
@@ -140,7 +142,7 @@ async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job, now: Timestamp) ->
     )
     .bind(job.id.as_str())
     .bind(state)
-    .bind(holder)
+    .bind(holder.map(ServerId::as_str))
     .bind(until)
     .bind(reason)
     .bind(number(job.lease.attempts))

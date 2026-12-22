@@ -45,7 +45,7 @@ impl Client {
     }
 
     fn challenge(&self, name: &str, value: &str) -> weft_contracts::challenges::ChallengeValue {
-        let (server, name, value) = (self.server.clone(), name.to_owned(), value.to_owned());
-        weft_contracts::challenges::ChallengeValue { server, name, value }
+        let server = self.server.as_str().into();
+        weft_contracts::challenges::ChallengeValue { server, name: name.into(), value: value.into() }
     }
 }

@@ -112,7 +112,8 @@ fn takes_the_steps_of_a_path_and_leaves_the_rest_as_it_was_written() {
     ] {
         assert_eq!(CanonicalPath::stepped(path).as_deref(), Some(sent), "{path}");
     }
-    for path in ["/", "/files/a%2Fb/%63%26d", "/proxy/https://example.com//x", "/.well-known/x", "/a...b/..c"] {
+    for path in ["/", "/files/a%2Fb/%63%26d", "/proxy/https://example.com//x", "/.well-known/x", "/a...b/..c"]
+    {
         assert_eq!(CanonicalPath::stepped(path), None, "{path}");
     }
 }

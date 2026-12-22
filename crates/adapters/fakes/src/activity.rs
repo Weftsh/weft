@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
-use weft_domain::{Activity, AlertAddress, EmailAddress, TeamAlertSettings, TeamId, Timestamp};
+use weft_domain::{Activity, AlertAddress, EmailAddress, TeamAlertSettings, TeamId, Timestamp, without_nul};
 use weft_ports::{ActivityStore, ActivityStoreError};
 
 use crate::lock;
@@ -32,7 +32,7 @@ pub(crate) struct Log {
     pub(crate) team_settings: BTreeMap<TeamId, TeamAlertSettings>,
     pub(crate) next_alert: u64,
     /// The team whose entries a test has refused.
-    refusing: Option<TeamId>,
+    pub(crate) refusing: Option<TeamId>,
 }
 
 impl MemoryActivity {
@@ -67,7 +67,8 @@ impl ActivityStore for MemoryActivity {
         if log.refusing.as_ref() == Some(&entry.team) {
             return Err(ActivityStoreError::Unavailable("the fake log was told to refuse them".to_owned()));
         }
-        log.entries.push(entry);
+        let (what, why) = (without_nul(entry.what), without_nul(entry.why));
+        log.entries.push(Activity { what, why, ..entry });
         Ok(())
     }
 

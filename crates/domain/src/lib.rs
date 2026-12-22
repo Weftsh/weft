@@ -78,6 +78,7 @@ pub mod github_app;
 pub mod github_ids;
 pub mod glob;
 pub mod grantee;
+pub mod held;
 pub mod host_tls;
 pub mod hostname;
 pub mod hygiene;
@@ -147,6 +148,7 @@ pub mod site_program;
 pub mod smoke;
 pub mod spreads;
 pub mod storage;
+pub mod text;
 pub mod time;
 mod told;
 pub mod toolchain;
@@ -264,6 +266,7 @@ pub use github::{GitHubAccount, GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError, MAX_GRANTEES};
+pub use held::{Held, holder_of_address, holder_of_key};
 pub use host_tls::{HostTls, SaidTls, ServerTls, TlsTrouble, TlsWhy};
 pub use hostname::{
     AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host, routed_as,
@@ -345,7 +348,10 @@ pub use replicas::{
 };
 pub use request_host::RequestHost;
 pub use revision::{BuildEnd, Revision, StatusChangeRefused};
-pub use rollout::{Health, Instruction, Rollout, RolloutError, Stage, TAKE_WITHIN_SECONDS, Taken, cohort};
+pub use rollout::{
+    Health, Instruction, LISTENING_GAP_SECONDS, Listening, Moved, QUIET_SECONDS, Rollout, RolloutError,
+    Stage, TAKE_WITHIN_SECONDS, Taken, cohort,
+};
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
@@ -372,7 +378,8 @@ pub use site_program::{ProgramAsk, ProgramVersion, ProgramVersionError, SiteProg
 pub use smoke::{InvalidScreenshotToken, LONGEST_SMOKE_NOTE, SCREENSHOT_PATH, ScreenshotToken, SmokeTest};
 pub use spreads::{LEAVE_WINDOW, NoSpread, Spread, SpreadEvent, SpreadPhase};
 pub use storage::{BucketArea, KeyError, ObjectKey};
-pub use time::Timestamp;
+pub use text::{Text, kept, kept_chars, without_nul};
+pub use time::{CLOCK_AHEAD, Timestamp};
 pub use told::*;
 pub use toolchain::{
     DEFAULT_NODE_MAJOR, ManagerAsk, ManagerTool, ManagerVersion, NodeAsk, NodeRelease, NodeWanted, Toolchain,

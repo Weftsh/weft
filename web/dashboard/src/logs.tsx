@@ -10,7 +10,7 @@ import { Button, Notice, Words } from "@weft/ui";
 import { useState } from "react";
 
 import { useLog, useNewestInView } from "./use-log.ts";
-import { at, clock } from "./when.ts";
+import { at, clock, iso } from "./when.ts";
 import { WholeLog } from "./whole-log.tsx";
 
 /** The newest lines the page starts with; then up to this many more at a time. */
@@ -20,11 +20,7 @@ const MORE = "1000";
 function Line({ line }: { line: LogLine }) {
   return (
     <li className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-x-3 px-3 py-0.5 hover:bg-muted/60">
-      <time
-        className="text-muted-foreground tabular-nums"
-        dateTime={new Date(line.at).toISOString()}
-        title={at(line.at)}
-      >
+      <time className="text-muted-foreground tabular-nums" dateTime={iso(line.at)} title={at(line.at)}>
         {clock(line.at)}
       </time>
       <span className="text-accent" title={`revision ${line.revision}`}>
