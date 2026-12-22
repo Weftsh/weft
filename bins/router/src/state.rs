@@ -90,6 +90,8 @@ pub struct RouterState {
     pub(crate) pages: crate::page_cache::PageCache,
     /// Whose turn it is for each host an edge server passes to several servers (decision 0178).
     pub(crate) turns: crate::turns::Turns,
+    /// Who has connections open here, each address held to its part of them.
+    pub(crate) connections: crate::connections::Connections,
     /// Who reads the projects' whole logs now (decision 0085).
     pub(crate) whole_logs: crate::whole_log::Readers,
 }
@@ -130,6 +132,7 @@ impl RouterState {
             forwarder: crate::forward::Forwarder::plain(80),
             pages: crate::page_cache::PageCache::default(),
             turns: crate::turns::Turns::default(),
+            connections: crate::connections::Connections::within(crate::open_files::limit()),
             whole_logs: crate::whole_log::Readers::default(),
         }
     }

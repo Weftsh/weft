@@ -275,6 +275,7 @@ RestartSec=2
 # The router moves to each new release by handing its sockets to the next one, which tells systemd it is the main
 # process now (decision 0115).
 NotifyAccess=all
+LimitNOFILE=65536
 
 [Install]
 WantedBy=multi-user.target

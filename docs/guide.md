@@ -739,6 +739,10 @@ over the limit 429 with `Retry-After`, before sign-in, routes or a wake. The vis
 a router behind a proxy names it with `WEFT_TRUSTED_PROXIES=10.0.0.0/8` (ranges, comma-separated) to read the
 proxy's `X-Forwarded-For`. The server's own crons pass with a key the agent keeps beside the builds.
 
+One address may also hold 8,192 connections to a server open at once, a WebSocket among them, so nobody uses up what
+every visitor needs; the next is closed (decision 0204). A proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare and the team's
+other servers are not held to it.
+
 Behind Cloudflare's proxy, `weft firewall cloudflare shop on` serves the project's custom domains to Cloudflare's
 addresses alone (anyone else gets 403) and believes Cloudflare's `CF-Connecting-IP` about who each visitor is, so the
 firewall and rate limit judge the visitor rather than Cloudflare; Weft's own names stay open, and `off` undoes it

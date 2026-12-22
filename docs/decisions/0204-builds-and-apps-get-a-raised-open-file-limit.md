@@ -38,6 +38,16 @@ limit is lower than Weft asks for — including on servers whose systemd unit wa
      it does not restart the agent mid-build. Non-root agents skip the drop-in (no permission); their root
      runtime service still writes it. Self-upgrades still do not rewrite the main unit file (0194).
 
+- **The router may have as many, and one address has at most an eighth of them** (added 21 December 2026). Its unit was
+  left out of the above, so it served with systemd's 1,024, too few for a busy server. `weft-router.service` sets
+  `LimitNOFILE=65536`, the drop-in covers it on servers installed before, and the router raises its own soft limit
+  first thing, so its next release is enough. An address (an IPv6 /64) may hold an eighth of the limit open at once,
+  8,192 connections on such a server and 128 at least: a visitor's connection takes one file and one more to the
+  app, so one address never has more than a quarter of them, while an office behind one address, a thousand people with
+  a page's six connections each, is nowhere near it. The next connection is closed with nothing said, and the
+  router's log says so once a minute. A trusted proxy, Cloudflare, the team's other servers and the server itself carry
+  other people's visitors and are held to nothing.
+
 ## Why
 
 - Production builds hit EMFILE at the default 1,024; a measured `buildah build` without `--ulimit` reports
@@ -56,4 +66,6 @@ an upgraded agent, root vs non-root hard raise) and `nofile_tests` against real 
 argv includes `--ulimit nofile=…`, and a Dockerfile `RUN` sees that `ulimit -n` and opens 3,000 file
 descriptors. The agent's `nofile_limit` tests: drop-in written once and left alone when matching; `raise` safe
 on every start. The install's unit tests: `weft-agent.service` and `weft-runtime.service` keep
-`LimitNOFILE=65536`.
+`LimitNOFILE=65536`, and the agent's hold every unit that lasts to it, installed anew or covered by the drop-in. The
+router's `open_files` and `connections` tests: an office is let in, one address holding its part is refused the next
+over a real socket while what it has is answered, and no proxy or server of the team ever is.

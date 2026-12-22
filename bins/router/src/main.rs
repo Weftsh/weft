@@ -29,6 +29,10 @@ const LOAD_REPORT: Duration = Duration::from_secs(1);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // First, as the state holds each address to its part of these (decision 0204).
+    if let Err(error) = weft_router::open_files::raise() {
+        eprintln!("weft router may have no more files open than it was started with: {error}");
+    }
     let config = Config::from_env(|key| std::env::var(key).ok())?;
     // Started to take over from the router before it (decision 0115): its sockets first, before anything else.
     let taken = match std::env::var_os(handover::TAKE_OVER) {

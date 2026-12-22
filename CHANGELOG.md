@@ -109,6 +109,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   the next is asked to come back in a minute, and one who takes nothing for ten minutes is let go (decision 0085).
 - A server whose disk is full for a moment keeps the minutes it could not write, of metrics and of the access log,
   and writes them once there is room, for up to 15 minutes; its apps are scaled as before meanwhile (decision 0099).
+- A server's router may have 65,536 files and connections open, as builds and apps already could, so a busy server has
+  room for its visitors. One address may hold 8,192 connections of them; a proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare
+  and the team's own servers are not held to that (decision 0204).
 
 ## 0.1.9 (2026-12-21)
 
