@@ -1,39 +1,24 @@
-# Lets a pull request merge once agents that did not write it have reviewed and tested it (decision 0225). It posts
-# the `agent-gate` status, which the ruleset on main requires beside `gates` and `signed`. A commit nobody has judged
-# has no such status, so it cannot merge.
+# Says on a pull request, as the `agent-gate` status, whether agents that did not write it have reviewed it and run it
+# by hand (decision 0225). What a verdict looks like is in REVIEW.md, "How a pull request is reviewed".
 #
-# It runs when the agents' account or a teammate comments on a pull request, and reads verdicts, never code. Some
-# changes also wait for the maintainer: an agent starts this workflow with the pull request's number, and the `approve`
-# job waits until he approves it in the `lundin` environment. An agent's token has no Deployments access, so it can
-# ask but cannot approve.
-#
-# Variables (Settings, Secrets and variables, Actions, Variables):
-#   AGENT_ACCOUNT    the GitHub account the agents share. Nobody else's comments count
-#   AGENT_LEVEL      1 = every merge waits for the maintainer, 2 or 3 = merge without him
-#   GATE_FROM        pull requests numbered below this pass, so work already open finishes as it started. Clear it once
-#                    they are merged: an old pull request reopened with new code would pass too
-#   PROTECTED_PATHS  a pattern for files whose changes always wait for the maintainer
-#   DESIGN_PATHS     a pattern for files that also need a design verdict
-#   SQL_PATHS        a pattern for migrations. One that drops or rewrites data waits for the maintainer
-#   TEAMMATES        GitHub names of people whose own VERDICT counts, separated by spaces. May be empty
+# It starts on what can change its answer and on nothing else: a comment with a verdict in it, and by hand once the
+# description holds one or main was merged in, with
+#   gh api -X POST repos/Weftsh/weft/actions/workflows/agent-gate.yml/dispatches -f ref=main -f 'inputs[pr]=<number>'
+# No push and no pull request starts it, so it takes no runner CI waits for. Started so it runs as main has it, never as a
+# pull request would have it.
 name: Agent gate
 
 on:
   issue_comment:
-    types: [created]
+    types: [created, edited, deleted]
   workflow_dispatch:
     inputs:
       pr:
-        description: "The pull request that waits for the maintainer's approval"
+        description: "The pull request to read again"
         required: true
 
 permissions:
   contents: read
-
-concurrency:
-  group: agent-gate-${{ github.event.issue.number || inputs.pr }}-${{ github.event_name }}
-  # A newer request for approval replaces one still waiting. A check in progress always finishes.
-  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 # `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
 defaults:
@@ -43,13 +28,26 @@ defaults:
 env:
   REPO: ${{ github.repository }}
   PR: ${{ github.event.issue.number || inputs.pr }}
+  RUN: ${{ github.run_id }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
-  gate:
+  verdicts:
+    # Anyone can comment on a public repository. Somebody nothing of was ever merged takes no runner, however much they
+    # write; whose verdict counts is for the script, which asks GitHub who may push. (A member whose membership is
+    # private reads as a CONTRIBUTOR here.)
     if: >-
-      github.event_name == 'issue_comment' && github.event.issue.pull_request &&
-      (github.event.comment.user.login == vars.AGENT_ACCOUNT ||
-       contains(vars.TEAMMATES, github.event.comment.user.login))
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association) &&
+       (contains(github.event.comment.body, 'VERDICT:') || contains(github.event.changes.body.from, 'VERDICT:')))
+    # One person's verdicts on a pull request are read one run at a time, the newest waiting: each reads all there is, so a
+    # hundred at once cost two. Nobody else's comment, and none without a verdict, takes the place of one that waits.
+    concurrency:
+      group: >-
+        agent-gate-${{ github.event.issue.number || inputs.pr }}-${{ github.event.comment.user.login }}-${{
+        contains(format('{0} {1}', github.event.comment.body, github.event.changes.body.from), 'VERDICT:') }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -57,55 +55,37 @@ jobs:
       issues: read
       pull-requests: read
       statuses: write
+    outputs:
+      commit: ${{ steps.read.outputs.commit }}
+      waits: ${{ steps.read.outputs.waits }}
     steps:
-      # Always main's own script, never the one on a pull request's branch.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: .github/agent-gate.sh
+          sparse-checkout: |
+            .github/agent-gate.sh
+            .github/agent-gate.jq
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Read the verdicts on the latest commit
+      - name: Read the verdicts and say where the pull request stands
+        id: read
         env:
           GH_TOKEN: ${{ github.token }}
-          ACCOUNT: ${{ vars.AGENT_ACCOUNT }}
-          LEVEL: ${{ vars.AGENT_LEVEL }}
-          GATE_FROM: ${{ vars.GATE_FROM }}
-          PROTECTED: ${{ vars.PROTECTED_PATHS }}
-          DESIGN: ${{ vars.DESIGN_PATHS }}
-          SQL: ${{ vars.SQL_PATHS }}
-          TEAMMATES: ${{ vars.TEAMMATES }}
         run: bash .github/agent-gate.sh
 
-  # Which commit he is asked about, fixed before he looks: a later push needs a new approval.
-  ask:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: read
-    outputs:
-      commit: ${{ steps.look.outputs.commit }}
-    steps:
-      - name: Name the commit
-        id: look
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          case "$PR" in ''|*[!0-9]*) echo "not a pull request number"; exit 1 ;; esac
-          commit=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          # Not its title: whoever opened it wrote that, and he reads this page to decide.
-          printf 'Approve [#%s](https://github.com/%s/pull/%s/files) at `%s`\n' \
-            "$PR" "$REPO" "$PR" "${commit:0:7}" >> "$GITHUB_STEP_SUMMARY"
-
+  # Only when a pull request waits for nothing but the maintainer. The job is held until he approves it in the
+  # `maintainer` environment (Settings, Environments), and the commit he is asked about was fixed before he looked.
   approve:
-    needs: ask
+    needs: verdicts
+    if: needs.verdicts.outputs.waits == 'true'
+    concurrency:
+      group: agent-gate-approve-${{ github.event.issue.number || inputs.pr }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Holds the job until the maintainer approves it (Settings, Environments, lundin).
-    environment: lundin
+    environment: maintainer
     permissions:
+      actions: read
       contents: read
       issues: read
       pull-requests: read
@@ -114,18 +94,13 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: .github/agent-gate.sh
+          sparse-checkout: |
+            .github/agent-gate.sh
+            .github/agent-gate.jq
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Record the approval, then read the verdicts
+      - name: Keep his approval, then read the verdicts again
         env:
           GH_TOKEN: ${{ github.token }}
-          APPROVED: ${{ needs.ask.outputs.commit }}
-          ACCOUNT: ${{ vars.AGENT_ACCOUNT }}
-          LEVEL: ${{ vars.AGENT_LEVEL }}
-          GATE_FROM: ${{ vars.GATE_FROM }}
-          PROTECTED: ${{ vars.PROTECTED_PATHS }}
-          DESIGN: ${{ vars.DESIGN_PATHS }}
-          SQL: ${{ vars.SQL_PATHS }}
-          TEAMMATES: ${{ vars.TEAMMATES }}
+          APPROVED: ${{ needs.verdicts.outputs.commit }}
         run: bash .github/agent-gate.sh

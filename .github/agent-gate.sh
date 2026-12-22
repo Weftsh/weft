@@ -1,187 +1,125 @@
 #!/usr/bin/env bash
-# Decides whether agents that did not write a pull request have checked it, and posts the `agent-gate` status on its
-# latest commit (decision 0225). .github/workflows/agent-gate.yml runs it and says what each setting means.
+# Says, as the `agent-gate` status on a pull request's newest commit, whether agents that did not write the change have
+# reviewed it and run it by hand, and if not what is missing (decision 0225). It asks GitHub, and agent-gate.jq beside
+# it judges the answers. .github/workflows/agent-gate.yml runs it as main has it; it reads words and never runs a pull
+# request's code.
 #
-# A verdict is a comment or a review that starts with one of these, names the commit, and ends with who wrote it:
-#   VERDICT: PASS          Commit <id>          — Grok, Reviewer
-#   DESIGN VERDICT: PASS   Commit <id>, photos  — Grok, Design Reviewer
-#   TEST VERDICT: PASS     Commit <id>, photos  — Muse, Tester
-# A test verdict also has a line that starts with `End to end:` and says what was run by hand, start to finish.
-# Anything but PASS blocks until the same agent passes it. At least one verdict comes from a team that did not build it,
-# and the design verdict always does.
-#
-# A verdict on an earlier commit still counts while the pull request's own change is identical, as it is after main is
-# merged in with no conflict. CI's `gates` has checked the two together by then.
+# Usage: REPO=<owner/name> PR=<number> agent-gate.sh
+#   APPROVED=<commit> RUN=<run id>   that run waited for the maintainer, who was asked about this commit
 set -euo pipefail
 shopt -s inherit_errexit
+here=$(cd "$(dirname "$0")" && pwd)
+case "${PR:-}" in '' | *[!0-9]*) echo "PR is not a pull request's number" >&2; exit 1 ;; esac
 
-case "${PR:-}" in ''|*[!0-9]*) echo "not a pull request number"; exit 1 ;; esac
-api() { gh api "$@"; }
-
-IFS=$'\t' read -r HEAD BASE AUTHOR FILES < <(api "repos/$REPO/pulls/$PR" \
-  --jq '[.head.sha, .base.ref, .user.login, .changed_files] | @tsv')
-[ -n "${HEAD:-}" ] || { echo "could not read pull request $PR"; exit 1; }
-
-status() {  # commit, context, state, note
-  api "repos/$REPO/statuses/$1" -f context="$2" -f state="$3" -f description="${4:0:139}" --silent
+work=$(mktemp -d)
+HEAD=""
+say() {  # commit, context, state, note
+  gh api "repos/$REPO/statuses/$1" -f context="$2" -f state="$3" -f description="${4:0:140}" -f target_url="${RUN_URL:-}" --silent
 }
-finish() { status "$HEAD" agent-gate "$1" "$2"; echo "$1: $2"; exit 0; }
-has() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
+# What could not be read is not what passed: when GitHub gives no answer, an earlier success is taken back.
+ended() {
+  local code=$?
+  rm -rf "$work"
+  [ "$code" = 0 ] || [ -z "$HEAD" ] || say "$HEAD" agent-gate error "The gate could not read this pull request: start it again" || true
+  exit "$code"
+}
+trap ended EXIT
 
-if [ -n "${APPROVED:-}" ]; then status "$APPROVED" agent-gate/lundin success "Approved by the maintainer"; fi
+# The pull request and what was said on it, as they are now, into a folder.
+hear() {
+  mkdir -p "$1"
+  gh api "repos/$REPO/pulls/$PR" | jq -c '{state, head: .head.sha, base: .base.ref, main: .base.repo.default_branch,
+    author: (.user.login // "ghost"), body: (.body // ""), count: .changed_files}' > "$1/pull"
+  { gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100"
+    gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100"
+  } | jq -c '.[] | select(.body // "" | contains("VERDICT:"))
+        | {who: (.user.login // ""), at: (.updated_at // .submitted_at // ""), text: .body}' > "$1/said"
+}
+hear "$work/now"
+IFS=$'\t' read -r open HEAD main author < <(jq -r '[.state, .head, .main, .author] | @tsv' "$work/now/pull")
+if [ "$open" != open ]; then echo "Pull request $PR is $open: nothing to say"; exit 0; fi
 
-[ -n "${ACCOUNT:-}" ] || finish pending "Set the AGENT_ACCOUNT variable first"
-if [ "$AUTHOR" = "$ACCOUNT" ] && [ "$PR" -lt "${GATE_FROM:-0}" ]; then
-  finish success "Opened before the gate started"
-fi
+finish() {  # state, note, whether the maintainer is asked
+  say "$HEAD" agent-gate "$1" "$2"
+  echo "$1: $2"
+  # Two readings may cross, so the last to speak looks again: anything said since is judged before this one ends.
+  hear "$work/after"
+  if ! diff -r "$work/now" "$work/after" > /dev/null; then rm -rf "$work"; exec bash "$here/agent-gate.sh"; fi
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then printf 'commit=%s\nwaits=%s\n' "$HEAD" "${3:-false}" >> "$GITHUB_OUTPUT"; fi
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf '%s. [What #%s changes, at `%s`](https://github.com/%s/compare/%s...%s)\n' \
+      "$2" "$PR" "${HEAD:0:7}" "$REPO" "$main" "$HEAD" >> "$GITHUB_STEP_SUMMARY"
+  fi
+  exit 0
+}
 
-# An exact return to something main held before has been through the gate already, so a rollback waits for nobody.
-if [ "$AUTHOR" = "$ACCOUNT" ]; then
-  tree=$(api "repos/$REPO/commits/$HEAD" --jq .commit.tree.sha)
-  back=$(api "repos/$REPO/commits?sha=$BASE&per_page=10" \
-    --jq ".[1:] | map(select(.commit.tree.sha == \"$tree\")) | .[0].sha // \"\"")
-  [ -z "$back" ] || finish success "Rollback to ${back:0:7}"
-fi
+# Whether an account may push here, and so whether its word counts: anyone can comment on a public repository. GitHub is
+# asked once for each. A bot's name has brackets in it, and may not.
+declare -A LEVEL=()
+writes() {
+  case "$1" in '' | *[!A-Za-z0-9_-]*) return 1 ;; esac
+  if [ -z "${LEVEL[$1]:-}" ]; then
+    LEVEL[$1]=$(gh api "repos/$REPO/collaborators/$1/permission" --jq .permission) || exit 1
+  fi
+  [ "${LEVEL[$1]}" = admin ] || [ "${LEVEL[$1]}" = write ]
+}
+: > "$work/writers"
+mapfile -t people < <(jq -r .who "$work/now/said" | sort -u)
+for who in "${people[@]}"; do if writes "$who"; then printf '"%s"\n' "$who" >> "$work/writers"; fi; done
+author_writes=false
+if writes "$author"; then author_writes=true; fi
+gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+  | jq -c '.[] | .filename, (.previous_filename // empty)' > "$work/files"
 
-COMMITS=$(api --paginate "repos/$REPO/pulls/$PR/commits?per_page=100" --jq '.[].sha')
+judge() {  # what to ask agent-gate.jq, then the earlier commits whose change is the same
+  local ask=$1
+  shift
+  jq -L "$here" -r --argjson writes "$author_writes" --slurpfile said "$work/now/said" --slurpfile files "$work/files" \
+    --slurpfile writers "$work/writers" "include \"agent-gate\"; . + {author_writes: \$writes, \$files,
+      said: [\$said[] | select(.who | IN(\$writers[]))], same: \$ARGS.positional} | $ask" "$work/now/pull" --args "$@"
+}
 
-# Who built it: "Built by" in the description, "Agent:" on each commit, or the person who opened it.
-builders=$({
-  api "repos/$REPO/pulls/$PR" --jq '(.body // "")
-    | capture("(?i)built by[:*\\s]+(?<a>grok|duet|muse)").a | ascii_downcase'
-  api --paginate "repos/$REPO/pulls/$PR/commits?per_page=100" --jq '.[].commit.message
-    | capture("(?i)(^|\\n)agent:\\s*(?<a>grok|duet|muse)").a | ascii_downcase'
-  [ "$AUTHOR" = "$ACCOUNT" ] || echo "$AUTHOR"
-} | sort -u | tr '\n' ' ')
-[ -n "${builders// /}" ] || finish pending "Add 'Built by' to the description"
-
-# The change by itself, without line numbers or blob names, so that merging main in leaves it as it was.
+# The change by itself, without what a merge of main moves: line numbers and the names of blobs. Where each part of it
+# stands (`@@ ... @@ fn name`) stays, so the same lines somewhere else are another change.
 change() {
-  api "repos/$REPO/compare/$BASE...$1" -H 'Accept: application/vnd.github.diff' \
-    | sed -E '/^index [0-9a-f]+\.\.[0-9a-f]+/d; s/^@@ .*/@@/'
+  gh api "repos/$REPO/compare/$main...$1" -H 'Accept: application/vnd.github.diff' \
+    | sed -E '/^index [0-9a-f]+\.\.[0-9a-f]+/d; s/^@@ -[0-9,]+ \+[0-9,]+ @@/@@/'
 }
-declare -A SAME=()
-NOW=""
-counts() {  # commit id as written in a verdict -> succeeds when that verdict is about this change
-  local id=$1 full was
-  [[ "$HEAD" != "$id"* ]] || return 0
-  full=$(printf '%s\n' "$COMMITS" | grep -m1 "^$id" || true)
-  [ -n "$full" ] || return 1
-  if [ -z "${SAME[$full]:-}" ]; then
-    SAME[$full]=no
-    # A diff GitHub will not give (too large, or an error) is never the same change.
-    [ -n "$NOW" ] || NOW=$(change "$HEAD" 2>/dev/null) || NOW=""
-    was=$(change "$full" 2>/dev/null) || was=""
-    if [ -n "$was" ] && [ "$was" = "$NOW" ] && ! grep -qE '^(Binary files|GIT binary patch)' <<<"$was"; then
-      SAME[$full]=yes
-    fi
-  fi
-  [ "${SAME[$full]}" = yes ]
-}
-
-# Claude Code ends its comments with a line of its own, after the signature. It is left out here.
-# time, kind, verdict, team, role, commit, photo, run by hand, asks for a person
-export WHO="$ACCOUNT ${TEAMMATES:-}"
-READ='.[] | .user.login as $u | select(env.WHO | split(" ") | index($u))
-  | (.body // "") as $raw
-  | ($raw | sub("\\s*(-{3}\\s*)?_Generated by \\[Claude Code\\]\\([^)]*\\)_\\s*$"; "") | gsub("<[^>]*>"; " ") | gsub("^[\\s#*|]+"; "")) as $b
-  | ($b | capture("^(?<k>DESIGN |TEST )?VERDICT:[\\s*]*(?<v>[A-Z]+)")) as $m
-  | (if $u != env.ACCOUNT then {a: $u, r: (($m.k // "") + "review")}
-     else ($b | capture("(?i)[-\u2013\u2014]\\s*(?<a>grok|duet|muse)\\s*,\\s*(?<r>[a-z ]+)[\\s*_|]*$")) end) as $n
-  | [(.created_at // .submitted_at), ($m.k // "CODE " | ascii_downcase | rtrimstr(" ")), $m.v,
-     ($n.a | ascii_downcase), ($n.r | ascii_downcase | gsub("\\s+$"; "") | gsub(" "; "-")),
-     ([$b | match("\\b[0-9a-f]{7,40}\\b"; "g").string][0] // "none"),
-     (if ($raw | test("!\\[|<img|<video|user-attachments|(^|\\n)[*\\s]*No screen:")) then "photo" else "-" end),
-     (if ($raw | test("(?i)(^|\\n)[*\\s]*End to end:[* \\t]*[^\\s*]")) then "ran" else "-" end),
-     (if ($raw | test("(?i)needs human check")) and ($raw | test("(?i)needs human check\\W+none") | not)
-      then "person" else "-" end)] | @tsv'
-rows=$({
-  api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" --jq "$READ"
-  api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" --jq "$READ"
-} | sort)
-
-declare -A LAST=()
-seen=""
-while IFS=$'\t' read -r _ kind verdict team role commit photo ran person; do
-  [ -n "${kind:-}" ] || continue
-  counts "$commit" || continue
-  LAST["$kind $team $role"]="$verdict $photo $ran $person"
-  seen+="$commit "
-done <<<"$rows"
-
-code="" design="" test="" lacks="" plain="" human=""
-for key in "${!LAST[@]}"; do
-  read -r kind team role <<<"$key"
-  read -r verdict photo ran person <<<"${LAST[$key]}"
-  # Each kind is that role's to give: a builder signs as a builder, and that is no verdict.
-  case "$kind:$role" in
-    code:*design*) continue ;;
-    code:*review*) by=code ;;
-    design:*design*) by=design ;;
-    test:*test*) by=test ;;
-    *) continue ;;
-  esac
-  [ "$verdict" = PASS ] || finish pending "$kind verdict from $team is $verdict"
-  [ "$person" != person ] || human=yes
-  case "$by" in
-    code) code+="$team " ;;
-    design) if [ "$photo" = photo ]; then design+="$team "; else plain=yes; fi ;;
-    test)
-      if [ "$ran" != ran ]; then lacks="an 'End to end:' line that says what was run by hand"
-      elif [ "$photo" != photo ]; then lacks="a photo or a 'No screen:' line"
-      else test+="$team "; fi ;;
-  esac
-done
-
-files=$(api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')
-touches() { [ -n "$1" ] && grep -E "$1" >/dev/null <<<"$files"; }
-
-short=${HEAD:0:7}
-[ -n "$code" ] || finish pending "Needs a signed VERDICT on $short"
-if touches "${DESIGN:-}" && [ -z "$design" ]; then
-  [ -z "$plain" ] || finish pending "The DESIGN VERDICT needs photos or a 'No screen:' line"
-  finish pending "Needs a signed DESIGN VERDICT on $short"
-fi
-if [ -z "$test" ]; then
-  [ -z "$lacks" ] || finish pending "The TEST VERDICT needs $lacks"
-  finish pending "Needs a signed TEST VERDICT on $short"
+earlier=$(judge 'earlier[]')
+same=()
+if [ -n "$earlier" ] && now=$(change "$HEAD") && [ -n "$now" ] && ! grep -qE '^(Binary files |GIT binary patch)' <<<"$now"; then
+  while read -r commit; do
+    # A diff GitHub will not give (the commit is gone, or it is too large) is never the same change.
+    if was=$(change "$commit") && [ "$was" = "$now" ]; then same+=("$commit"); fi
+  done <<<"$earlier"
 fi
 
-reason=""
-if has "$builders" grok && has "$builders" duet && has "$builders" muse; then
-  reason="all three teams built it"
-else
-  other=""
-  for team in $design; do has "$builders" "$team" || other=$team; done
-  if touches "${DESIGN:-}" && [ -z "$other" ]; then
-    finish pending "The DESIGN VERDICT must come from a team that didn't build it (${builders% })"
-  fi
-  for team in $code $test; do has "$builders" "$team" || other=$team; done
-  [ -n "$other" ] || finish pending "One verdict must come from a team that didn't build it (${builders% })"
+if [ -n "${APPROVED:-}" ]; then
+  # GitHub makes an environment nobody set up, with nobody to ask, and a job that names it then runs at once. So what
+  # counts is that a person approved this very run.
+  by=$(gh api "repos/$REPO/actions/runs/$RUN/approvals" | jq -r '
+    [.[] | select(.state == "approved" and any(.environments[]; .name == "maintainer")) | .user.login][-1] // ""')
+  [ -n "$by" ] || finish pending "The maintainer environment asks nobody: give it a required reviewer"
+  say "$APPROVED" agent-gate/maintainer success "Approved by $by"
 fi
 
-# What still waits for the maintainer
-case "${LEVEL:-1}" in 2|3) ;; *) reason="level 1" ;; esac
-[ -z "$human" ] || reason="a reviewer asked for a person"
-if [ -n "${SQL:-}" ]; then
-  export SQL
-  drops=$(api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[]
-    | select((.filename | test(env.SQL)) and .status != "removed")
-    | if .patch == null then "unread"
-      else (.patch | split("\n")[] | select(test("^\\+") and (test("^\\+\\s*--") | not))
-        | select(test("(?i)\\b(drop|truncate|delete|rename|update|alter\\s+column)\\b"))) end')
-  [ -z "$drops" ] || reason="a migration changes or drops data"
-fi
-if touches "${PROTECTED:-}"; then reason="protected files"; fi
-[ "$FILES" -lt 3000 ] || reason="too many files to read"
-if [ "$AUTHOR" != "$ACCOUNT" ] && ! has "${TEAMMATES:-}" "$AUTHOR"; then reason="outside contributor"; fi
-
-if [ -n "$reason" ]; then
-  for commit in "$HEAD" $(printf '%s\n' $seen | sort -u); do
-    ok=$(api "repos/$REPO/commits/$commit/statuses?per_page=100" --jq '
-      [.[] | select(.context == "agent-gate/lundin" and .creator.login == "github-actions[bot]")][0].state // ""')
-    [ "$ok" != success ] || finish success "Checked, and approved by the maintainer ($reason)"
+IFS=$'\t' read -r state waits note < <(judge 'judged | [.state, .waits, .note] | @tsv' "${same[@]}")
+if [ "$waits" = true ]; then
+  for commit in "$HEAD" "${same[@]}"; do
+    given=$(gh api "repos/$REPO/commits/$commit/statuses?per_page=100" | jq -r '
+      [.[] | select(.context == "agent-gate/maintainer" and .creator.login == "github-actions[bot]")][0].state // ""')
+    if [ "$given" = success ]; then finish success "Reviewed, run by hand, and approved by the maintainer"; fi
   done
-  finish pending "Waiting for Lundin ($reason). Start the Agent gate workflow with $PR"
+elif [ "$state" = pending ] && [ "$author_writes" = true ]; then
+  # A red main is reverted before anything else lands: one commit on main's newest that brings back exactly what main
+  # was before its last merge has been through this once.
+  commit_of() { gh api "repos/$REPO/git/commits/$1" --jq '[.tree.sha, .parents[0].sha] | @tsv'; }
+  tip=$(gh api "repos/$REPO/git/ref/heads/$main" --jq .object.sha)
+  here_now=$(commit_of "$HEAD")
+  if [ "${here_now#*$'\t'}" = "$tip" ]; then
+    before=$(commit_of "$tip")
+    was=$(commit_of "${before#*$'\t'}")
+    if [ "${was%%$'\t'*}" = "${here_now%%$'\t'*}" ]; then finish success "Takes back $main's last merge, whole"; fi
+  fi
 fi
-finish success "Reviewed and tested on $short"
+finish "$state" "$note" "$waits"

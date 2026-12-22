@@ -27,8 +27,8 @@ const WRITES: &[(&str, &str, &str)] = &[
     ("release.yml", "publish-macos", "id-token"),
     ("release.yml", "publish-macos", "attestations"),
     ("release.yml", "npm", "id-token"),
-    // Posts whether agents that did not write a pull request have checked it (decision 0225).
-    ("agent-gate.yml", "gate", "statuses"),
+    // Says on a pull request whether agents that did not write it have checked it (decision 0225).
+    ("agent-gate.yml", "verdicts", "statuses"),
     ("agent-gate.yml", "approve", "statuses"),
 ];
 

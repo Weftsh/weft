@@ -356,3 +356,7 @@ mod tests;
 #[cfg(test)]
 #[path = "workflows_gates_tests.rs"]
 mod gates_tests;
+
+#[cfg(test)]
+#[path = "agent_gate_tests.rs"]
+mod agent_gate_tests;
