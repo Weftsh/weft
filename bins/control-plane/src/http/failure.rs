@@ -82,12 +82,12 @@ impl From<ProjectError> for Failure {
             | ProjectError::InvalidRoot(_)
             | ProjectError::InvalidBranch(_)
             | ProjectError::InvalidGrantee(_)
-            | ProjectError::TooManyGrantees
             | ProjectError::InvalidFreeze(_)
             | ProjectError::InvalidBuild(_)
             | ProjectError::InvalidRange(_)
             | ProjectError::Firewall(_) => ErrorCode::InvalidInput,
-            ProjectError::NameTaken(_) => ErrorCode::Conflict,
+            // A full list is what is there already, not a word that is wrong, as `BypassError` and `ShareLinkStoreError` say.
+            ProjectError::NameTaken(_) | ProjectError::TooManyGrantees => ErrorCode::Conflict,
             ProjectError::NotFound(_) => ErrorCode::NotFound,
             ProjectError::Unavailable(_) => ErrorCode::Unavailable,
         };
