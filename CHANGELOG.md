@@ -111,10 +111,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   otherwise, as a preview would share production's data; unlinking and deleting take away only what the service itself
   wrote; and each deploys again what it changed, or says what it would change with `--dry-run`.
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
-  catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
-- Every Marketplace catalog app has a dedicated **weft.sh/marketplace/<slug>** detail page (ops footprint,
-  BYO-S3 / ports / env wiring, why it fits a boring VPS vs managed, and a getting-started walkthrough),
-  linked from the catalog cards and included in the sitemap.
+  catalog (held JSON, drift-checked in CI), with search and a category filter.
+- weft.sh/marketplace has a page of its own for Self-Hosted Neon: what is decided so far, that none of it is built, and
+  how to give a project the Postgres you have. Another app gets a page once it can be installed.
 
 ### Docs
 

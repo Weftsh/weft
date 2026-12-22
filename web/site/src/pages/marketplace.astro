@@ -40,7 +40,7 @@ const jsonLd = {
       position: i + 1,
       name: app.name,
       description: app.summary,
-      url: new URL(marketplaceAppPage(app).path, SITE.url).toString(),
+      url: new URL(marketplaceAppPage(app)?.path ?? `${MARKETPLACE_PAGE.path}#${app.id}`, SITE.url).toString(),
     })),
   },
 };
@@ -49,7 +49,7 @@ const jsonLd = {
 <Base page={MARKETPLACE_PAGE}>
   {/* nosemgrep: astro-set-html -- build-time JSON-LD from domain-held catalog, < escaped */}
   <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />
-  <section class="wrap hero mkt-hero" aria-labelledby="marketplace-title">
+  <section class="wrap hero" aria-labelledby="marketplace-title">
     <div class="hero-head">
       <p class="eyebrow">{MARKETPLACE.eyebrow}</p>
       <h1 id="marketplace-title">{MARKETPLACE.headline}</h1>
@@ -60,12 +60,10 @@ const jsonLd = {
         <div class="cta-row">
           <Cta position="hero" variant="large" icon />
           <a class="secondary" href="#catalog" data-cta="marketplace-catalog" data-position="hero">
-            Browse the catalog →
+            {MARKETPLACE.catalogLink}
           </a>
         </div>
-        <p class="price-line">
-          {NO_CARD}
-        </p>
+        <p class="price-line">{NO_CARD}</p>
       </div>
       <MarketplaceNeon />
     </div>
@@ -115,7 +113,7 @@ const jsonLd = {
 
         <div class="mkt-grid">
           {apps.map((app) => {
-            const href = marketplaceAppPage(app).path;
+            const page = marketplaceAppPage(app);
             return (
               <article
                 class="mkt-card"
@@ -126,32 +124,27 @@ const jsonLd = {
                 data-search={searchBlob(app)}
                 aria-labelledby={`app-${app.id}`}
               >
-                <a class="mkt-card-link" href={href} data-cta="marketplace-app" data-position={app.id}>
-                  <div class="mkt-top">
-                    <h3 id={`app-${app.id}`}>{app.name}</h3>
-                    <div class="mkt-badges">
-                      <span class="mkt-badge">{app.category_label}</span>
-                      <span class={`mkt-badge status-${app.status}`}>{app.status_label}</span>
-                    </div>
+                <div class="mkt-top">
+                  <h3 id={`app-${app.id}`}>{app.name}</h3>
+                  <div class="mkt-badges">
+                    <span class="mkt-badge">{app.category_label}</span>
+                    <span class={`mkt-badge status-${app.status}`}>{app.status_label}</span>
                   </div>
-                  <p class="mkt-summary">{app.summary}</p>
-                  {app.highlights.length > 0 && (
-                    <ul class="mkt-highlights">
-                      {app.highlights.map((line) => (
-                        <li>{line}</li>
-                      ))}
-                    </ul>
-                  )}
-                  {app.exports.length > 0 && (
-                    <p class="mkt-wiring">
-                      <span>{MARKETPLACE.exportsLabel}:</span>{" "}
-                      {app.exports.map((exp) => (
-                        <code title={exp.summary}>{exp.name}</code>
-                      ))}
-                    </p>
-                  )}
-                  <p class="mkt-more">{MARKETPLACE.readDocs} →</p>
-                </a>
+                </div>
+                <p class="mkt-summary">{app.summary}</p>
+                {app.exports.length > 0 && (
+                  <p class="mkt-wiring">
+                    <span>{MARKETPLACE.exportsLabel}:</span>{" "}
+                    {app.exports.map((exp) => (
+                      <code title={exp.summary}>{exp.name}</code>
+                    ))}
+                  </p>
+                )}
+                {page && (
+                  <a class="link" href={page.path} data-cta="marketplace-app" data-position={app.id}>
+                    {`${page.available ? MARKETPLACE.app.more : MARKETPLACE.app.morePlanned} ${app.name} →`}
+                  </a>
+                )}
               </article>
             );
           })}

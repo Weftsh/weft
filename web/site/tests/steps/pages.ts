@@ -5,11 +5,8 @@ import { existsSync, readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
-import { fileURLToPath } from "node:url";
-
-import { CTA_EVENT, CTA_LABEL, EXPERIMENTS, NO_CARD, PAGES, SHARE_IMAGE, SITE } from "../../src/content";
-import { marketplaceAppPages } from "../../src/content-marketplace-details";
-import type { MarketplaceCatalog } from "../../src/data/marketplace";
+import { CTA_EVENT, CTA_LABEL, EXPERIMENTS, NO_CARD, SHARE_IMAGE, SITE } from "../../src/content";
+import { SITE_PAGES } from "../site-pages";
 import {
   DESKTOP,
   gathered,
@@ -28,11 +25,6 @@ import {
 
 const DEPLOY = '[data-cta="deploy-with-github"]';
 
-const catalog = JSON.parse(
-  readFileSync(fileURLToPath(new URL("../../src/data/marketplace-catalog.json", import.meta.url)), "utf8"),
-) as MarketplaceCatalog;
-
-const marketplaceSeoPages = () => marketplaceAppPages(catalog.apps);
 const recorded = (page: Page) => page.evaluate(() => (window.weftEvents ?? []) as Recorded[]);
 
 /** What a page says of itself, its footer's links, its links to sign-in and its calls to action to deploy. */
@@ -71,13 +63,12 @@ async function look(page: Page, path: string) {
 }
 
 Then("no two pages share a title or a description", () => {
-  const pages = [...Object.values(PAGES), ...marketplaceSeoPages()];
-  expect(new Set(pages.map((p) => p.title)).size).toBe(pages.length);
-  expect(new Set(pages.map((p) => p.description)).size).toBe(pages.length);
+  expect(new Set(SITE_PAGES.map((p) => p.title)).size).toBe(SITE_PAGES.length);
+  expect(new Set(SITE_PAGES.map((p) => p.description)).size).toBe(SITE_PAGES.length);
 });
 
 Then("every title is at most 65 characters, and every description 70 to 160", () => {
-  for (const { path, title, description } of [...Object.values(PAGES), ...marketplaceSeoPages()]) {
+  for (const { path, title, description } of SITE_PAGES) {
     expect(title.length, `${path}: title`).toBeLessThanOrEqual(65);
     expect(description.length, `${path}: description`).toBeGreaterThanOrEqual(70);
     expect(description.length, `${path}: description`).toBeLessThanOrEqual(160);
@@ -102,7 +93,7 @@ Then("they are sent to {string} with status {int}", async ({}, location: string,
 Then("each page carries its own title and description", () => {
   const titles = gathered("title");
   for (const { path, value: meta } of gathered("meta")) {
-    const own = Object.values(PAGES).find((p) => p.path === path);
+    const own = SITE_PAGES.find((p) => p.path === path);
     expect(titles.find((t) => t.path === path)?.value, `${path}: title`).toBe(own?.title);
     expect(meta.description, `${path}: description`).toBe(own?.description);
   }
@@ -295,6 +286,14 @@ Then("platform.json's schema is served at its $id", async ({ request }) => {
 
 Then("the page says {string}", async ({ page }, words: string) => {
   await expect(page.locator("main")).toContainText(words);
+});
+
+Then("it lists each check with what it reads and what Weft says of it", async ({ page }) => {
+  const rows = await page
+    .locator("table.checks tbody tr")
+    .evaluateAll((all) => all.map((tr) => [...tr.children].map((cell) => cell.textContent?.trim() ?? "")));
+  expect(rows).toHaveLength(7);
+  for (const row of rows) expect(row.filter(Boolean), row[0]).toHaveLength(3);
 });
 
 Then("its questions answer SSH, Weft going away, DigitalOcean, Next.js and what you pay in total", async ({ page }) => {

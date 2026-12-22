@@ -1,7 +1,14 @@
 // `/llms.txt` (llmstxt.org): what Weft is, pricing, where its docs are, and keyless tool APIs, as Markdown.
 import type { APIRoute } from "astro";
-import { SITE } from "../content";
+import { SITE, STARTER_DOCS } from "../content";
+import { marketplaceAppPages } from "../content-marketplace-details";
+import { catalog } from "../data/marketplace";
 import { toolsSections } from "../tools/llms-tools.ts";
+
+/** The apps with a page of their own, the same ones the marketplace links to. */
+const apps = marketplaceAppPages(catalog.apps)
+  .map(({ app, path, description }) => `- [${app.name}](${SITE.url}${path}): ${description}\n`)
+  .join("");
 
 export const GET: APIRoute = () =>
   new Response(
@@ -34,12 +41,12 @@ Human-readable pricing: ${SITE.url}/pricing
 
 ## Optional
 
-- [Nx monorepo starter](${SITE.url}/starter): MIT-licensed Vite + React, Hono API and BullMQ worker workspace wired for Weft Deploy
+- [Nx monorepo starter](${SITE.url}/starter): ${STARTER_DOCS.body}
 - [Moving from Vercel](${SITE.url}/move-from-vercel): what carries over from a Vercel project, and what to do about what does not
-- [Server hygiene & patch status](${SITE.url}/server-hygiene): seven read-only host probes (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift); it reads and reports, and changes nothing: you own your server's security
+- [Server hygiene & patch status](${SITE.url}/server-hygiene): seven checks read from a server's own files (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift); it reads and reports, and changes nothing: you own your server's security
 - [Pricing](${SITE.url}/pricing): self-hosting is free; what the hosted control plane costs
 - [Marketplace](${SITE.url}/marketplace): not open yet: the self-hosted apps being built to run on your servers (Neon, Valkey, Lago, Svix and more). None can be installed today
-- [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents
+${apps}- [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents
 - [Deployed with Weft badge](${SITE.url}/badge.svg): static SVG for READMEs (\`${SITE.url}/tools/badge\`)
 
 ## Keyless tool APIs
