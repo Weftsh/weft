@@ -76,6 +76,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A token held to one project's previews reaches that and no more however its request is written: a request
   with a field its operation does not take, one said twice or one in the wrong place is refused, and says
   which (decision 0030). Limits on exports and feedback count each caller apart.
+- An `Idempotency-Key` stands for the whole request, its team and its query included, so a dry run's answer
+  is never given to the real request, and a rollback tried again with its key moves production once
+  (decision 0031).
+- `weft env set` with no value changes only the environments it names, each keeping its own value; `--only`
+  takes the variable out of the others.
 
 ## 0.1.9 (2026-12-21)
 
