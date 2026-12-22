@@ -147,40 +147,21 @@ down gets paid for again.
 - When gaps remain, build every one of them, layer after layer, without stopping to ask whether to go on; a
   question goes to the maintainer only when the work cannot go on without their answer, and the work that does
   not depend on it carries on meanwhile. ("So we need lots here!", said 5 and 6 December 2026.)
-- Every agent that changes `web/site` or `web/dashboard` UI must keep Weft's button system, live wiring and
-  visual review (WEF-84, Lundin: put guardrails so raw buttons and broken APIs cannot ship again):
-  - Use the shared design-system button classes — site: `button` reset plus `.btn` / `.btn-primary` (and
-    `.cta`) / `.btn-secondary` (and `.button-quiet`) / `.btn-ghost` / `.btn-link` / `.btn-danger` in
-    `web/site/src/styles/buttons.css`; dashboard: `Button` / `buttonClass` from `@weft/ui` (never a raw
-    unstyled `<button>`, held by `xtask` web rules and Playwright UA-face detection).
-  - Capture and visually inspect desktop (`1280px`) and mobile (`375px`) screenshots of every changed page
-    before opening a PR (same bar as "when asked whether something exists, show it").
-  - Never add Vercel-only `web/site/api/*` handlers; live `weft.sh` API routes belong in `weft-control-plane`
-    behind Caddy. (Existing keyless tools handlers stay until moved; do not grow that folder.)
-  - Playwright guardrails in `specs/features/site/guardrails.feature` and
-    `specs/features/dashboard/guardrails.feature` (helpers in `@weft/guardrails`) fail CI on UA-default
-    buttons, unexpected XHR/fetch 4xx/5xx, `console.error` / `pageerror`, horizontal overflow at 375 / 390 /
-    414 / 768 / 1280, and centre-aligned list/picker rows. Negative-path tests that expect a status pass
-    `allowStatuses` into `watchPage`.
-- When bridging internal HTTP handlers into MCP/API wrappers, assert on parsed error codes (e.g.
-  `(rate_limited)` / `(invalid_input)`) rather than disjunctive substring checks that match generic HTTP
-  status fallbacks. (PR #78 follow-up.)
+- UI changes: capture desktop (`1280px`) and mobile (`375px`) screenshots before opening a PR. Design-system
+  buttons, no `web/site/api/*`, SCHEMA_HINT parity, `json-as-unwrap-or`, MCP error-code asserts, and Playwright
+  guardrails are held by gates (`xtask` `web_rules` / `site_buttons` / `tools_proxy` / `tools_schema` /
+  `mcp_hop`, ast-grep, `specs/features/*/guardrails.feature`) — do not restate them here.
 - Every new static gate or Semgrep rule must include a verbatim negative regression test/fixture matching
   the exact failing syntax from the triggering PR/incident (use synthetic non-sensitive values for leak
-  gates).
-- Keyless micro-tool request schemas stay paired: Rust `SCHEMA_HINT` in `bins/control-plane/src/http/tools/`
-  and TS `REQUEST_SCHEMA_HINT` in `web/site/src/tools/*/schema.ts` are held equal by `xtask` static checks
-  (type, required, property keys, bounds, enum, default, oneOf; prose description/examples ignored). Optional
-  JSON fields must not use `Value::as_*` / `.as_*().unwrap_or` (ast-grep `json-as-unwrap-or`): that collapses
-  omitted and wrong-type into the default and returns HTTP 200 (PR #79 / WEF-64).
+  gates), plus adversarial parser-boundary tests (see `REVIEW.md`).
 - Never assume `RoutingTable.addresses` or the router's `points_here()` always match a server's own direct
   IP. Any routing, DNS, or TLS change must preserve and test both: (a) non-edge servers in an edge-enabled
   team, whose public names resolve to the team's edge address rather than that server's IP (decision 0086);
   and (b) Cloudflare-proxied custom domains, whose public DNS resolves to Cloudflare anycast IPs rather than
-  the origin (decision 0102). Parking those hosts in `waiting_dns` breaks issuance and renewals.
-- Review invariants for in-flight feature work (host-file collectors, MCP `oneshot` hops, env scoping,
-  sealed-row metadata updates, webhook 2xx-before-body-limit): see `REVIEW.md`. Do not bloat this file with
-  them; encode as `xtask` gates or `weft-testkit` contracts when the surface lands on `main`.
+  the origin (decision 0102). Parking those hosts in `waiting_dns` breaks issuance and renewals. Held by
+  `bins/router/src/tls_dns_tests.rs` and `bins/control-plane/src/http/edge_tests.rs`.
+- In-flight review invariants that are not yet fully gated: see `REVIEW.md`. Encode as `xtask` gates or
+  `weft-testkit` contracts when the surface lands on `main`; never leave a duplicate prose rule beside a check.
 
 ### Known fixes
 

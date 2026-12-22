@@ -2,43 +2,39 @@
 
 Findings from review that are not (yet) fully enforced by green `main` feature code.
 Deterministic gates live in `xtask` where possible; the rest are checked by hand in review.
-Keep this file short.
+Keep this file short. When a bullet gains a gate, delete the prose here and point at the gate in
+"Static gates already on".
 
-## Host-file collectors (#80)
+## Still judgment / in-flight feature code
 
-- Parameterize collectors by root path (`collect_from(root, …)`); never read only live `/etc`.
-- Test against materialized `lockdown.rs` files (`00-weft.conf`, `52weft-upgrades`, `/etc/weft/firewall.nft`)
-  beside conflicting Ubuntu defaults (`50-cloud-init.conf`, `ufw.conf` with `ENABLED=no`, `20auto-upgrades` `"0"`).
-- Honor OpenSSH sorted `*.conf` first-match-wins precedence (`sshd_config.d` before `sshd_config`).
-- Keep `Unknown` reachable when every probe misses (do not count always-present defaults as “known”).
-
-## In-process `Router::oneshot` and MCP HTTP (#78)
-
-- Forward `x-forwarded-for` / `x-real-ip` (and `user-agent` when needed) across internal `Router::oneshot` hops.
-- Test two distinct client IPs for independent rate-limit buckets (never collapse to a shared `"unknown"`).
-- Never heuristically coerce string arguments to JSON numbers.
-- Preserve OAuth 2.1 `401` discovery (decision 0161) on unauthenticated MCP `initialize` / connect.
-- Assert on parsed error codes (e.g. `(rate_limited)` / `(invalid_input)`) rather than over-broad disjunctive
-  `contains(...) || ...` checks that can pass against `(internal)` fallback text when bridging internal HTTP
-  handlers.
-
-## Environment scoping, feature readiness, webhooks (#81–#83)
-
-- Scope `env.unset` / env mutations to the target environment(s) actually removed or changed.
-- Never mark an unimplemented template `Available`, or merge marketing/landing copy, ahead of its backing feature PR.
-- Check HTTP `2xx` status before failing webhook delivery on response body size limits (`LengthLimitError`).
-- Metadata `update()` on a row that holds sealed ciphertext must not write `sealed_secret` / `created_at`
-  (so concurrent `reseal` / secret rotation / `WEFT_SECRET_KEY` rotation cannot be clobbered). Enforced for
-  `SealedValues` via `reseal` compare-and-set today; apply the same rule to any store `update()` that shares a
-  row with sealed bytes (e.g. webhooks).
+- **Env scoping (#81):** scope `env.unset` / env mutations to the target environment(s) actually removed
+  or changed — not every environment.
+- **Webhook body limits (#83):** check HTTP `2xx` status before failing delivery on response body size
+  limits (`LengthLimitError`). Lands with outbound webhooks.
+- **Sealed-row metadata (#83):** `update()` on a row that holds sealed ciphertext must not write
+  `sealed_secret` / `created_at` (so concurrent `reseal` / secret rotation / `WEFT_SECRET_KEY` rotation
+  cannot be clobbered). Enforced for `SealedValues` via `reseal` compare-and-set; apply the same rule to
+  any store `update()` that shares a row with sealed bytes (e.g. webhooks).
+- **Host-file collector unknowns (#80):** keep `Unknown` reachable when every probe misses (do not count
+  always-present defaults as “known”). Prefer Weft lockdown files over conflicting Ubuntu defaults in
+  tests (`hygiene_collect_tests`); OpenSSH `*.conf` first-match-wins is held there too.
 
 ## Static gates already on
 
 - No committed `/opt/cursor/` paths (`xtask` `cursor_paths`).
 - `UPDATE`/`DELETE` on team-column tables need a team predicate unless allowlisted (`xtask` `team_sql`).
 - Marketing `web/site/src/content*.ts` quoted strings must not hold Markdown backticks (`xtask` `site_prose`);
-  render semantic `<code>` in `.astro` instead (PR #88 Round 2). Site Playwright guardrails assert the same in
-  rendered prose outside `pre`/`code`/`kbd`/`samp`.
+  site Playwright guardrails assert the same in rendered prose outside `pre`/`code`/`kbd`/`samp`.
+- Site `<button>` tags need a design-system class (`xtask` `site_buttons`); dashboard raw controls via
+  `xtask` `web_rules`; Playwright UA-face detection in `specs/features/*/guardrails.feature`.
+- No `web/site/api/` or Netlify `_redirects` (`xtask` `tools_proxy`); SCHEMA_HINT ↔ REQUEST_SCHEMA_HINT
+  (`xtask` `tools_schema`); `json-as-unwrap-or` (ast-grep).
+- MCP keyless `oneshot` hops forward `x-forwarded-for` / `x-real-ip` / `user-agent`; MCP/API tests must
+  not use disjunctive `contains(error_code) || …` (`xtask` `mcp_hop`). String-typed keyless MCP args reject
+  JSON numbers (`weft-contracts` `keyless_mcp` tests).
+- Hygiene host probes are rooted at `collect_from(root, …)` with no absolute `/etc/…` literals
+  (`xtask` `hygiene_root`); Available marketplace templates require a `RuntimeSpec`
+  (`weft-domain` marketplace tests).
 - Any new `xtask` static gate that parses code/SQL/config must ship adversarial parser-boundary unit tests:
   comments with unmatched quotes, char literals `'"'` / `b'"'`, trailing clauses (`RETURNING` / `ORDER BY` /
   `LIMIT`), earliest-match clause ordering, and optional SQL keywords (`IF NOT EXISTS` / `IF EXISTS`).
