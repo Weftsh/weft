@@ -51,7 +51,7 @@ pub(crate) fn write(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
     let put = |path: &str, bytes: &[u8]| write_within(&base, &format!("{root}{path}"), bytes, now);
     put(TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT.as_bytes())
         .and_then(|()| put(ANSWERING, ANSWERING_SCRIPT.as_bytes()))
-        .map_err(|e| format!("built, but could not write what the hosts share: {e}"))?;
+        .map_err(|e| format!("built, but could not write the scripts the hosts share: {e}"))?;
     if output.is_some() || api.is_some() {
         let limits =
             output.map_or_else(|| api.map(|api| &api.time_limits), |output| Some(&output.time_limits));
