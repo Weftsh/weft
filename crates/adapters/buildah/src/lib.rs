@@ -211,6 +211,10 @@ mod testing;
 mod prune_tests;
 
 #[cfg(test)]
+#[path = "installed_tests.rs"]
+mod installed_tests;
+
+#[cfg(test)]
 #[path = "context_tests.rs"]
 mod context_tests;
 

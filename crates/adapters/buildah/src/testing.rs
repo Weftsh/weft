@@ -45,6 +45,7 @@ esac"#;
 pub(crate) struct Own {
     pub(crate) dir: TempDir,
     pub(crate) buildah: Buildah,
+    data: PathBuf,
     /// The store of `localhost/base`, where the test has one.
     base: Option<Store>,
 }
@@ -98,7 +99,7 @@ impl Own {
         let dir = TempDir::new(&format!("buildah-{what}"));
         let data = dir.path().join("data");
         std::fs::create_dir(&data).unwrap();
-        Self { buildah: Buildah::with_program(program(dir.path()), &data), dir, base: None }
+        Self { buildah: Buildah::with_program(program(dir.path()), &data), dir, data, base: None }
     }
 
     /// With a wrapper that runs `first`, shell, and then buildah as it was asked to.
@@ -122,8 +123,14 @@ impl Own {
         own
     }
 
+    /// With the data folder `data`, which is there.
+    pub(crate) fn over(mut self, data: PathBuf) -> Self {
+        self.buildah = Buildah::with_program(self.buildah.program, &data);
+        Self { data, ..self }
+    }
+
     pub(crate) fn data(&self) -> PathBuf {
-        self.dir.path().join("data")
+        self.data.clone()
     }
 
     /// `cache`'s store, which reads `localhost/base` where there is one: no registry has it, so no build pulls it.

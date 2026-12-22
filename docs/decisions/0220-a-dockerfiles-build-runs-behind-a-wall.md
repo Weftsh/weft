@@ -99,7 +99,8 @@ neither a page on the server's loopback nor the metadata addresses, an `ADD` and
 fetched, another project's image cannot be named by its path, and nothing starts where the wall does not stand.
 `build_tests.rs`: a Dockerfile reads no file but its project's, and a project's caches are its own and warm; a short name
 in a `FROM`, a `COPY --from` or a mount never finds an image another project's Dockerfile named, or a preview's; a base
-image is pulled once for the server; and a project builds on after it moves to another.
+image is pulled once for the server; and a project builds on after it moves to another. `installed_tests.rs`: all of it
+where the home of the agent's user is its data folder, as Weft's install has it.
 `capped_tests.rs`: every controller a build is given has a hard limit, buildah starts one cgroup down, and what a gone
 agent left is stopped. `prune_tests.rs`: a build stopped at its time leaves nothing running, not even a step in a
 session of its own. The `ImageBuilder` contract: no builder reads what another project's or kind's builds left.
