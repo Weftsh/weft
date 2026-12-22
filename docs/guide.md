@@ -396,7 +396,11 @@ functions run in that host too, under Node, until workerd does (decision 0027), 
 Middleware, as Next.js writes it, runs before the routes go on: it can redirect, refuse, rewrite, or let the
 request on with headers and cookies of its own (decision 0048). Each function is held to its `maxDuration`, from
 vercel.json's `functions` (`api/*.js`, `app/api/**/*`) or its own `.vc-config.json`: a request it runs past is
-answered 504 (decision 0067). A function with a `.prerender-config.json` (SvelteKit's, Astro's and Nuxt's ISR,
+answered 504 (decision 0067). An answer a function streams from a `Response` is made as its visitor takes it, and goes on
+to its end when they leave, so that what it does there is done, for as long as its `maxDuration`, or 5 minutes where it
+has none (decision 0023). Then, or as soon as they leave where the function's `functions` entry says
+`"supportsCancellation": true`, `request.signal` aborts and the stream is cancelled. A function with a `.prerender-config.json` (SvelteKit's, Astro's
+and Nuxt's ISR,
 Gatsby's deferred pages) has its answers kept by the router, as Vercel keeps them (decision 0148): a page is rendered
 once (each page of a route by the query its route adds, as SvelteKit's `?__pathname=`), answered again until its
 `expiration`, and rendered again behind the stale page after that, one render at a time; its `bypassToken` skips the cache as a `__prerender_bypass` cookie and renders the page again now as an
@@ -416,22 +420,23 @@ variables (decision 0154).
 A project made for Vercel can keep its server code as functions in `api/`, one file each, and deploy with no
 configuration (decision 0135): `api/hello.js` answers `/api/hello`, and `api/users/[id].ts` answers `/api/users/42`
 with `id=42` in its query, beside the site's own files. Each runs in the same host as a build output's functions, on
-the Node the repository asks for, called as Vercel calls it: a default export with Node's `req` and `res` and Vercel's
-helpers (`req.query`, `req.cookies`, `req.body`, `res.status`, `res.send`, `res.json`, `res.redirect`; turn them off
-with `NODEJS_HELPERS=0`), or web-standard handlers (`export function GET(request)`, or `fetch`), or an edge function
-(`export const config = { runtime: 'edge' }`). vercel.json's `functions` gives each its `maxDuration`. Files in a
-folder, or with a name, that starts with `_` or `.` are not functions, so `api/_lib/db.js` is for them to import.
-Nothing in `api/`, nor `package.json`, the lockfiles or `README.md`, is ever served as a file. Two functions that would
-answer the same path (`api/user.js` and `api/user.ts`) stop the deploy, in Vercel's words. Weft runs the Node ones:
-a Go, Python, Ruby or Rust function is named on the deploy and answers 404 (run such an app from its Dockerfile).
-Beside a server made for Vercel (an Express, Hono, Fastify, Koa, H3, Elysia or NestJS app), and beside the Node server
-of Next.js, Nuxt, Nitro, SvelteKit (`adapter-node`) or Astro (`@astrojs/node`), the functions run in the server's own
-process, on Node or Bun as the server does, and answer their paths, with every other path left to the server, as on
-Vercel (decisions 0136, 0137). The rest of `/api` is answered 404, as Vercel answers it, so a Nuxt or SvelteKit app's
-own routes under `/api` are not reached while `api/` holds functions; Next.js alone keeps its own API routes there. A
-framework's server has them loaded before it starts, through `NODE_OPTIONS` (`--import`, from Node 18.18 and 20.6) and
-`BUN_OPTIONS`, after any options the app sets itself. A server Vercel leaves `api/` to (a plain `server.js`, Remix,
-React Router) keeps it, and so does an app with a Procfile, with `api/` named on the deploy as not run.
+the Node the repository asks for, called as Vercel calls it: a default export with Node's `req` and `res` and
+Vercel's helpers (`req.query`, `req.cookies`, `req.body`, `res.status`, `res.send`, `res.json`, `res.redirect`; turn
+them off with `NODEJS_HELPERS=0`), or web-standard handlers (`export function GET(request)`, or `fetch`), or an edge
+function (`export const config = { runtime: 'edge' }`). vercel.json's `functions` gives each its `maxDuration` and
+its `supportsCancellation`, as above. Files in a folder, or with a name, that starts with `_` or `.` are not
+functions, so `api/_lib/db.js` is for them to import. Nothing in `api/`, nor `package.json`, the lockfiles or
+`README.md`, is ever served as a file. Two functions that would answer the same path (`api/user.js` and
+`api/user.ts`) stop the deploy, in Vercel's words. Weft runs the Node ones: a Go, Python, Ruby or Rust function is
+named on the deploy and answers 404 (run such an app from its Dockerfile). Beside a server made for Vercel (an
+Express, Hono, Fastify, Koa, H3, Elysia or NestJS app), and beside the Node server of Next.js, Nuxt, Nitro, SvelteKit
+(`adapter-node`) or Astro (`@astrojs/node`), the functions run in the server's own process, on Node or Bun as the
+server does, and answer their paths, with every other path left to the server, as on Vercel (decisions 0136, 0137).
+The rest of `/api` is answered 404, as Vercel answers it, so a Nuxt or SvelteKit app's own routes under `/api` are
+not reached while `api/` holds functions; Next.js alone keeps its own API routes there. A framework's server has them
+loaded before it starts, through `NODE_OPTIONS` (`--import`, from Node 18.18 and 20.6) and `BUN_OPTIONS`, after any
+options the app sets itself. A server Vercel leaves `api/` to (a plain `server.js`, Remix, React Router) keeps it,
+and so does an app with a Procfile, with `api/` named on the deploy as not run.
 
 ### Procfiles and Dockerfiles
 

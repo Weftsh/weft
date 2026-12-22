@@ -79,7 +79,8 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "maxDuration": { "description": "Seconds a call may take.", "type": "integer", "minimum": 1 }
+          "maxDuration": { "description": "Seconds a call may take.", "type": "integer", "minimum": 1 },
+          "supportsCancellation": { "description": "true stops a call as soon as its visitor leaves: its request.signal aborts and its answer's stream is cancelled. Without it, a call goes on to its end.", "type": "boolean" }
         }
       }
     },

@@ -3,8 +3,8 @@
 //! server in Vercel's zero-config shape (decision 0133), which runs the functions in `api/` beside it when the build has
 //! any (decision 0136), and the preload that loads them into a framework's own server (decision 0137). Beside them go
 //! what puts the functions beside a server, what runs them (with the Bun beside a host on Node for those a build
-//! output gives to Bun, decision 0159), Vercel's helpers for a Node function and how a
-//! project's TypeScript is loaded, which they import. Each is written
+//! output gives to Bun, decision 0159), Vercel's helpers for a Node function, how a
+//! project's TypeScript is loaded and how each answers for a function, which they import. Each is written
 //! within the build through no link: a repository, or the build it ran, can leave `.weft`, or a folder on the way to
 //! the project, as a link to anywhere on the server, and nothing is written there.
 
@@ -14,8 +14,8 @@ use std::collections::BTreeMap;
 
 use weft_adapter_config_vercel::{FUNCTION_HOST, FUNCTION_LIMITS};
 use weft_adapter_frameworks::{
-    BESIDE, BESIDE_SCRIPT, FUNCTIONS_PRELOAD, FUNCTIONS_PRELOAD_SCRIPT, SERVER_HOST, SERVER_HOST_SCRIPT,
-    TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT,
+    ANSWERING, ANSWERING_SCRIPT, BESIDE, BESIDE_SCRIPT, FUNCTIONS_PRELOAD, FUNCTIONS_PRELOAD_SCRIPT,
+    SERVER_HOST, SERVER_HOST_SCRIPT, TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT,
 };
 use weft_domain::{API_MANIFEST, DeploySpec};
 use weft_folders::Folder;
@@ -27,6 +27,8 @@ const FUNCTIONS_SCRIPT: &str = include_str!("functions.mjs");
 /// Where Vercel's helpers for a Node function go, beside the function host that imports them.
 const NODE_HELPERS: &str = ".weft/node-helpers.mjs";
 const NODE_HELPERS_SCRIPT: &str = include_str!("node-helpers.mjs");
+/// The functions that stop as soon as their visitor leaves (decision 0023), by name.
+const FUNCTION_CANCELS: &str = ".weft/function-cancels.json";
 /// The Bun beside a host on Node, for the functions a build output gives to Bun (decision 0159).
 const ON_BUN: &str = ".weft/on-bun.mjs";
 const ON_BUN_SCRIPT: &str = include_str!("on-bun.mjs");
@@ -46,15 +48,19 @@ pub(crate) fn write(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
     let root = spec.root().ok().flatten().map(|root| format!("{}/", root.as_str())).unwrap_or_default();
     let put = |path: &str, bytes: &[u8]| base.write(&format!("{root}{path}"), bytes, None);
     put(TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT.as_bytes())
-        .map_err(|e| format!("built, but could not write the hosts' TypeScript hooks: {e}"))?;
+        .and_then(|()| put(ANSWERING, ANSWERING_SCRIPT.as_bytes()))
+        .map_err(|e| format!("built, but could not write the scripts the hosts share: {e}"))?;
     if output.is_some() || api.is_some() {
         let limits =
             output.map_or_else(|| api.map(|api| &api.time_limits), |output| Some(&output.time_limits));
+        let cancels = output.map_or_else(|| api.map(|api| &api.cancels), |output| Some(&output.cancels));
         let limits = serde_json::to_vec(&limits).unwrap_or_default();
+        let cancels = serde_json::to_vec(&cancels).unwrap_or_default();
         put(FUNCTIONS, FUNCTIONS_SCRIPT.as_bytes())
             .and_then(|()| put(NODE_HELPERS, NODE_HELPERS_SCRIPT.as_bytes()))
             .and_then(|()| put(ON_BUN, ON_BUN_SCRIPT.as_bytes()))
             .and_then(|()| put(FUNCTION_LIMITS, &limits))
+            .and_then(|()| put(FUNCTION_CANCELS, &cancels))
             .map_err(|e| format!("built, but could not write the function host: {e}"))?;
     }
     // Beside a server, the server host runs them in its own process, with no host of their own.
@@ -85,3 +91,15 @@ pub(crate) fn write(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
 #[cfg(test)]
 #[path = "hosts_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hosts_running_tests.rs"]
+mod running_tests;
+
+#[cfg(test)]
+#[path = "hosts_bun_tests.rs"]
+mod bun_tests;
+
+#[cfg(test)]
+#[path = "hosts_visitor_tests.rs"]
+mod visitor_tests;

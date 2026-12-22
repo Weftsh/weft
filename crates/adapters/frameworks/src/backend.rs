@@ -20,6 +20,10 @@ pub const TYPESCRIPT_HOOKS_SCRIPT: &str = include_str!("typescript-hooks.mjs");
 pub const BESIDE: &str = ".weft/beside.mjs";
 /// That module itself.
 pub const BESIDE_SCRIPT: &str = include_str!("beside.mjs");
+/// Where the agent writes, beside every host, how each answers for a function through Node's response, which they import.
+pub const ANSWERING: &str = ".weft/answering.mjs";
+/// That module itself.
+pub const ANSWERING_SCRIPT: &str = include_str!("answering.mjs");
 /// Where the agent writes what loads the functions in `api/` into a framework's own server before it starts (decision
 /// 0137), which its web process is given through `NODE_OPTIONS` and `BUN_OPTIONS`.
 pub use weft_domain::FUNCTIONS_PRELOAD;

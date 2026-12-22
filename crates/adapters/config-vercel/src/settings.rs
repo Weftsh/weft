@@ -48,20 +48,22 @@ pub(crate) fn crons(value: &Value, commands: bool) -> Result<Vec<Cron>, ConfigEr
         .collect()
 }
 
-/// `maxDuration` becomes the function timeout; `memory` is ignored with a warning (autoscaling decides).
+/// `maxDuration` becomes the function timeout, and `supportsCancellation` stops it as its visitor leaves; `memory` is
+/// ignored with a warning (autoscaling decides).
 pub(crate) fn functions(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigError> {
     for (pattern, settings) in object("functions", value)? {
         let key = format!("functions.{pattern}");
-        let mut timeout = None;
+        let (mut timeout, mut cancels) = (None, None);
         for (name, setting) in object(&key, settings)? {
             let at = format!("{key}.{name}");
             match name.as_str() {
                 "maxDuration" => timeout = Some(Duration::from_secs(number(&at, setting)?)),
+                "supportsCancellation" => cancels = Some(boolean(&at, setting)?),
                 "memory" => spec.warn(FILE, &at, "ignored: autoscaling decides memory"),
                 _ => spec.warn(FILE, &at, "not supported by Weft; ignored"),
             }
         }
-        spec.functions.push(FunctionRule { pattern: pattern.clone(), timeout });
+        spec.functions.push(FunctionRule { pattern: pattern.clone(), timeout, cancels });
     }
     Ok(())
 }

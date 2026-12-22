@@ -53,3 +53,8 @@ router from before this release make of such a deploy?
 - A deploy built before this release keeps its warning and runs the server alone until it is built again.
 - Next.js, Nuxt, Nitro, SvelteKit and Astro servers, which Vercel also runs beside their `api/`, are started with their
   own commands, not through this host: decision 0137 loads the same functions into them before they start.
+
+Changed 21 December 2026: on Bun, an upload that does not arrive whole ends its own request alone. Nothing listened for a
+body cut off between `Bun.serve` and the functions' own server, and Bun takes an error nobody listens for as the end of
+the process. The hosts' tests hold it on Node, where a stand-in for `Bun.serve` hands on a body the same way, and on
+Bun where the machine has one.
