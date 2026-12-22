@@ -45,7 +45,7 @@ mod pull_requests;
 mod quotas;
 mod refusals;
 pub mod rekeying;
-mod release_key;
+pub mod release_key;
 pub mod reputation;
 mod scopes;
 pub mod secret_keys;

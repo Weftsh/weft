@@ -148,6 +148,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `self-host.sh` and `install.sh` check that Weft signed the release they download, and install nothing when it did
   not. Where no `openssl` can check it, as on macOS without Homebrew's `openssl@3`, `install.sh` says so and goes by
   the release's sums. For builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key (decision 0189).
+- A control plane built without Weft's release key says so as it starts, and warns with each server it installs that
+  the release's signature was not checked (decision 0189).
 
 ## 0.1.9 (2026-12-21)
 

@@ -72,3 +72,15 @@ server's own install checks Weft's signature on those sums. They are held to the
 - Tested by running `install.sh` against a release in a folder (`bins/cli/src/install_signature_tests.rs`): a release
   Weft signed installs; an archive swapped with sums to match does not, nor one with no signature; a published script
   that lost its key installs nothing. The timed setup gives `self-host.sh` the key it signed with.
+
+## Changed 21 December 2026: a control plane without the key says so where it is read
+
+A control plane built without the key was told apart only by a line in the install script's own log, which nobody
+reads of an install that worked.
+
+- It says which key it holds as it starts, or warns that it holds none.
+- An install it makes over SSH answers with a warning as well: in `weft servers install`, in the dashboard, and in
+  `warnings` for a program.
+- It still starts and still installs. A build from source has no key, and is how Weft is developed and how some people
+  run it; refusing there, or asking for a setting that says "I know", would break them for a mistake that can only be
+  made where Weft is published. That is the workflows' to refuse, and they do.
