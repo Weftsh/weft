@@ -371,6 +371,9 @@ down gets paid for again.
   address", or use `127.0.0.1`. It stayed red for three pushes because nobody looked: after each push to `main`,
   `tools/ci-wait.sh` waits for its run before the next thing starts, and `.githooks/pre-push` refuses new work on
   a red `main` (see "Standing instructions").
+- `towards("http://weft.invalid")` returned `Some(..)` here while CI gets `None`: this cloud sandbox's DNS answers
+  every name (including `.invalid`). Hold "does not resolve" to a host getaddrinfo rejects everywhere (a space in
+  the name), not to `.invalid` alone.
 - CRIU would not checkpoint or restore a runc container: "Can't lookup mount" for the app's output, then
   "mount-v2" remount errors on restore, then "mntns-compat-mode only valid on restore"; and on a real server, after
   a restore, every runc command said "no cgroup mount found in mountinfo" (the restore had taken away the server's

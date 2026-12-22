@@ -7,7 +7,7 @@ it.
 
 ## Install the CLI
 
-The `weft` command installs from a release on Linux or macOS, x86-64 or arm64, checked against the release's
+The `weft` command installs from a release on Linux (x86-64 or arm64) or Apple Silicon macOS, checked against the release's
 `SHA256SUMS` and put in `/usr/local/bin`, or `~/.local/bin` (decision 0060):
 
 ```sh

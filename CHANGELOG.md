@@ -5,6 +5,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Releases
+
+- A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
+  finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
+  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI attaches afterward
+  with the same `SHA256SUMS` re-signed and every Linux digest unchanged; Intel Mac CLI builds are not shipped.
+
 ### Marketplace
 
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
