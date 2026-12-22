@@ -25,7 +25,7 @@ fn asks(guard: Guard, says: &Value) -> Needs {
 #[test]
 fn a_deploy_of_the_projects_own_production_branch_needs_production_whatever_it_is_called() {
     let deploy = |production_branch, says: &Value| {
-        let found = Found { production_branch, deployment: None };
+        let found = Found { production_branch, ..Found::default() };
         needs(BRANCH, Some("shop".to_owned()), &said(says), found)
     };
     assert_eq!(deploy(Some("release"), &json!({"branch": "release"})), on_shop(Reach::Production));
