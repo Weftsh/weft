@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { chromesOwnPage } from "@weft/guardrails";
 import { expect } from "@playwright/test";
 
 import { Given, Then, When } from "./common";
@@ -49,6 +50,14 @@ async function serve(answer: RequestListener): Promise<string> {
   await new Promise<void>((up) => server.listen(0, "127.0.0.1", up));
   servers.push(server);
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+function closeServers() {
+  for (const server of servers) {
+    server.closeAllConnections();
+    server.close();
+  }
+  servers = [];
 }
 
 /** A site of these pages, its sitemap in the two files Astro writes, at the address the real one has. */
@@ -93,11 +102,7 @@ When("what is deployed there is looked at", async () => {
     });
   });
   rmSync(out, { recursive: true, force: true });
-  for (const server of servers) {
-    server.closeAllConnections();
-    server.close();
-  }
-  servers = [];
+  closeServers();
 });
 
 Then("the look fails, naming the broken page with each of its faults and the unknown address", () => {
@@ -129,6 +134,17 @@ Then("it finds nothing wrong with the dashboard, whose refusals to somebody sign
 Then("there is a picture of every page at both widths, and a sheet of each width's", () => {
   const pictures = ["app", "broken", "no-such-page-of-weft", "sheet"];
   expect(looked.pictures).toEqual(pictures.flatMap((name) => [`${name}-1280.png`, `${name}-375.png`]));
+});
+
+When("the unknown address is opened and Chrome's own page for it is waited for", async ({ page }) => {
+  await expect(page.goto(`${origins[0]}/no-such-page-of-weft`)).rejects.toThrow("ERR_HTTP_RESPONSE_CODE_FAILURE");
+  await chromesOwnPage(page);
+  closeServers();
+});
+
+Then("Chrome's own page is there to photograph", async ({ page }) => {
+  expect(page.url()).toBe("chrome-error://chromewebdata/");
+  expect((await page.screenshot()).length).toBeGreaterThan(0);
 });
 
 Then("the look finds nothing wrong", () => {

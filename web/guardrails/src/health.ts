@@ -64,6 +64,14 @@ export class PageHealth {
   }
 }
 
+/**
+ * Waits for the page Chrome puts in place of an answer with nothing in it. `goto` fails some 60 ms before that page is
+ * there, and a picture taken between the two is refused at times ("Unable to capture screenshot").
+ */
+export async function chromesOwnPage(page: Page): Promise<void> {
+  await page.waitForURL("chrome-error://chromewebdata/", { waitUntil: "load", timeout: 5_000 });
+}
+
 /** Start collecting for `page` (same options as the constructor). */
 export function watchPage(page: Page, options?: PageHealthOptions): PageHealth {
   return new PageHealth(page, options);

@@ -15,6 +15,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import {
+  chromesOwnPage,
   headerLines,
   inStandIns,
   runTogether,
@@ -130,7 +131,9 @@ async function look(browser, page) {
     const shown = await open().catch(() => (answered === undefined ? open() : undefined));
     if (answered !== page.status) faults.push(`answered ${answered}, not ${page.status}`);
     if (!shown) {
-      // Chrome puts an error page of its own in place of a 404 with nothing in it.
+      // Chrome puts an error page of its own in place of a 404 with nothing in it. A page that never ended has none:
+      // its picture is of what came.
+      await chromesOwnPage(tab).catch(() => undefined);
       await tab.screenshot({ path: join(OUT, named(page)) });
       return [...faults, `answered ${answered} with nothing in it: an empty page`];
     }

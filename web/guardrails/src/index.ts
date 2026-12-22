@@ -8,7 +8,7 @@ export {
   type UaButtonFinding,
 } from "./buttons.ts";
 export { inStandIns, inWebFonts, roomOfWords } from "./fonts.ts";
-export { PageHealth, watchPage, type PageHealthOptions, type PageHealthReport } from "./health.ts";
+export { chromesOwnPage, PageHealth, watchPage, type PageHealthOptions, type PageHealthReport } from "./health.ts";
 export { assertNoHorizontalOverflow, sidewaysScroll } from "./overflow.ts";
 export { MOST_ALIKE, repeatedButtons } from "./repeated.ts";
 export { headerLines, runTogether } from "./text.ts";
