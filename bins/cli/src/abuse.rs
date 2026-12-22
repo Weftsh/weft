@@ -139,7 +139,7 @@ fn reported(report: &ReportView, now: u64) -> Vec<String> {
         format!("      {}", report.url),
     ];
     lines.extend(words(&report.details, report.contact.as_deref()));
-    for said in &report.latest {
+    for said in &report.later {
         lines.push(format!("      {}, {}", said.url, ago(now.saturating_sub(said.at / 1000))));
         lines.extend(words(&said.details, said.contact.as_deref()));
     }
@@ -170,13 +170,13 @@ mod tests {
             times,
             first_at: 1_000_000,
             last_at: 1_060_000,
-            latest: Vec::new(),
+            later: Vec::new(),
             deleted: false,
         }
     }
 
     #[test]
-    fn shows_what_the_latest_reports_said_under_the_first() {
+    fn shows_what_later_reports_said_under_the_first() {
         let said = SaidView {
             url: "https://shop.weft.test/pay".to_owned(),
             details: "It asked for my card".to_owned(),
@@ -184,7 +184,7 @@ mod tests {
             at: 1_060_000,
         };
         let view = AbuseView {
-            reports: vec![ReportView { latest: vec![said], ..report(2) }],
+            reports: vec![ReportView { later: vec![said], ..report(2) }],
             taken_down: Vec::new(),
         };
         let text = text(&AbuseDone::Shown(view, 1_120));

@@ -14,7 +14,7 @@ pub struct AbuseView {
 }
 
 /// An open report: the first one's address and words, counted again each time the same project is reported for
-/// the same reason, with what the latest of those said.
+/// the same reason, with what those said.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ReportView {
     pub id: String,
@@ -32,10 +32,10 @@ pub struct ReportView {
     pub times: u32,
     pub first_at: u64,
     pub last_at: u64,
-    /// What the latest reports counted on this one said, five at most, the newest last: each once, and none that said
-    /// what the first did.
+    /// What later reports counted on this one said, the newest last: the first five of them and the latest five, each
+    /// once, and none that said what this one did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub latest: Vec<SaidView>,
+    pub later: Vec<SaidView>,
     /// Its team deleted the project since: `project` is the name it had.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deleted: bool,
@@ -76,7 +76,7 @@ impl ReportView {
             times: report.times,
             first_at: report.first_at.as_millis(),
             last_at: report.last_at.as_millis(),
-            latest: report.latest.iter().map(SaidView::of).collect(),
+            later: report.later.iter().map(SaidView::of).collect(),
             deleted: report.deleted_as.is_some(),
         }
     }

@@ -118,7 +118,7 @@ fn reads_back_every_state_and_who_by_as_stored() {
 }
 
 #[test]
-fn keeps_what_the_latest_reports_said_once_each() {
+fn keeps_what_the_first_reports_and_the_latest_said_once_each() {
     let at = Timestamp::from_millis;
     let said = |details: &str, seconds: u64| Said {
         url: "https://shop.weft.test/login".to_owned(),
@@ -139,13 +139,20 @@ fn keeps_what_the_latest_reports_said_once_each() {
         first_at: at(0),
         last_at: at(0),
         state: ReportState::Open,
-        latest: Vec::new(),
+        later: Vec::new(),
         deleted_as: None,
     };
-    for (n, words) in ["testing the form", "a", "b", "a", "c", "d", "e", "f"].into_iter().enumerate() {
-        report.keep(said(words, n as u64));
+    let mut said = |words: &str| report.keep(said(words, 1));
+    said("testing the form");
+    said("it asked for my bank's password");
+    // Its owner's, once a victim has written: as many as they like.
+    for n in 0..40 {
+        said(&format!("nothing wrong here {n}"));
     }
-    let kept: Vec<&str> = report.latest.iter().map(|said| said.details.as_str()).collect();
-    assert_eq!(kept, ["a", "c", "d", "e", "f"], "the first's own words are its own, and each is kept once");
-    assert_eq!(report.latest[0].at, at(3), "as it was last said");
+    said("it asked for my bank's password");
+    let kept: Vec<&str> = report.later.iter().map(|said| said.details.as_str()).collect();
+    assert_eq!(kept.len(), FIRST_KEPT + LATEST_KEPT, "the first's own words are its own: {kept:?}");
+    assert_eq!(kept[0], "it asked for my bank's password", "nothing said since takes its place");
+    let latest: Vec<String> = (35..40).map(|n| format!("nothing wrong here {n}")).collect();
+    assert_eq!(kept[FIRST_KEPT..], latest);
 }

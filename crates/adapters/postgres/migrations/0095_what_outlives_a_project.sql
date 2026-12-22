@@ -1,7 +1,7 @@
--- What the latest reports counted on an open one say (decision 0089), as JSON: their addresses, words and where to answer
+-- What later reports counted on an open one said (decision 0089), as JSON: their addresses, words and where to answer
 -- each. An app's owner could otherwise report it first, in bland words, and every victim's would be thrown away. The
 -- release before writes none, and leaves what is here as it is.
-ALTER TABLE abuse_reports ADD COLUMN latest text NOT NULL DEFAULT '[]';
+ALTER TABLE abuse_reports ADD COLUMN later text NOT NULL DEFAULT '[]';
 
 -- Each project deleted (decision 0193), kept for good: whose it was and by what name, so a report of it still says; when,
 -- so rows a request wrote for it as it went are found and deleted too; and the first generation a production key of a new

@@ -19,7 +19,7 @@ fn unavailable(error: impl std::fmt::Display) -> AbuseStoreError {
 /// The columns a report is read from, in `ReportRow`'s order.
 macro_rules! report_columns {
     () => {
-        "id, url, host, project, team, reason, details, contact, reporter, times, first_at, last_at, state, latest"
+        "id, url, host, project, team, reason, details, contact, reporter, times, first_at, last_at, state, later"
     };
 }
 
@@ -40,25 +40,25 @@ type ReportRow = (
     String,
 );
 
-/// What a later report said, as `latest` holds it: its address, its words, where to answer and when.
+/// What a later report said, as `later` holds it: its address, its words, where to answer and when.
 type SaidKept = (String, String, Option<String>, u64);
 
-fn written(latest: &[Said]) -> Result<String, AbuseStoreError> {
-    let kept: Vec<SaidKept> = latest
+fn written(later: &[Said]) -> Result<String, AbuseStoreError> {
+    let kept: Vec<SaidKept> = later
         .iter()
         .map(|said| (said.url.clone(), said.details.clone(), said.contact.clone(), said.at.as_millis()))
         .collect();
     serde_json::to_string(&kept).map_err(unavailable)
 }
 
-fn read_latest(text: &str) -> Option<Vec<Said>> {
+fn read_later(text: &str) -> Option<Vec<Said>> {
     let kept: Vec<SaidKept> = serde_json::from_str(text).ok()?;
     let said = |(url, details, contact, at)| Said { url, details, contact, at: Timestamp::from_millis(at) };
     Some(kept.into_iter().map(said).collect())
 }
 
 fn report(row: ReportRow) -> Result<Report, AbuseStoreError> {
-    let (id, url, host, project, team, reason, details, contact, by, times, first_at, last_at, state, latest) =
+    let (id, url, host, project, team, reason, details, contact, by, times, first_at, last_at, state, later) =
         row;
     let bad = |what: &str| unavailable(corrupt("abuse_reports", format!("{what} of {id}")));
     Ok(Report {
@@ -67,7 +67,7 @@ fn report(row: ReportRow) -> Result<Report, AbuseStoreError> {
         reason: ReportReason::parse(&reason).ok_or_else(|| bad("reason"))?,
         by: Reporter::parse(&by).ok_or_else(|| bad("reporter"))?,
         state: ReportState::parse(&state).ok_or_else(|| bad("state"))?,
-        latest: read_latest(&latest).ok_or_else(|| bad("latest"))?,
+        later: read_later(&later).ok_or_else(|| bad("later"))?,
         deleted_as: None,
         times: u32::try_from(times).map_err(|_| bad("times"))?,
         address: ReportedAddress { url, host },
@@ -157,9 +157,9 @@ impl AbuseStore for PgStores {
         if counted.id != id {
             let NewReport { address, details, contact, .. } = report;
             counted.keep(Said { url: address.url, details, contact, at });
-            sqlx::query("UPDATE abuse_reports SET latest = $2 WHERE id = $1")
+            sqlx::query("UPDATE abuse_reports SET later = $2 WHERE id = $1")
                 .bind(&counted.id)
-                .bind(written(&counted.latest)?)
+                .bind(written(&counted.later)?)
                 .execute(&mut *tx)
                 .await
                 .map_err(unavailable)?;

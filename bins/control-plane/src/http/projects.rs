@@ -312,7 +312,10 @@ pub(super) async fn delete<S: Stores + crate::project_deletion::DeleteProject>(
     }
     let project = state.projects().get(&team, &name).await?;
     // Deleted, an app taken down for phishing would be made again in a minute with nothing against it.
-    super::abuse::refuse_taken_down(&state, &project).await?;
+    super::abuse::refuse_taken_down(&state, &project).await.map_err(|refused| {
+        let again = "It can be deleted once the operator has put it back.";
+        Failure::new(ErrorCode::Forbidden, format!("{} {again}", refused.message()))
+    })?;
     let done = S::delete_project(&state, &team, &project.name).await.map_err(|e| {
         Failure::new(ErrorCode::Unavailable, format!("projects are unavailable right now: {e}"))
     })?;

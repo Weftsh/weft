@@ -3002,7 +3002,7 @@
         "type": "object"
       },
       "ReportView": {
-        "description": "An open report: the first one's address and words, counted again each time the same project is reported for\nthe same reason, with what the latest of those said.",
+        "description": "An open report: the first one's address and words, counted again each time the same project is reported for\nthe same reason, with what those said.",
         "properties": {
           "contact": {
             "description": "Where to answer the reporter, if they gave anywhere.",
@@ -3031,8 +3031,8 @@
             "minimum": 0,
             "type": "integer"
           },
-          "latest": {
-            "description": "What the latest reports counted on this one said, five at most, the newest last: each once, and none that said\nwhat the first did.",
+          "later": {
+            "description": "What later reports counted on this one said, the newest last: the first five of them and the latest five, each\nonce, and none that said what this one did.",
             "items": {
               "$ref": "#/components/schemas/SaidView"
             },

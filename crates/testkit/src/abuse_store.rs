@@ -75,7 +75,7 @@ pub async fn keeps_what_later_reporters_say_beside_the_first(store: &impl AbuseS
     let url = "https://shop.weft.test/login";
     let bland =
         NewReport { contact: None, ..report("prj_shop", ReportReason::Phishing, url, "testing the form") };
-    assert!(store.report(bland.clone(), "abr_1", at(10)).await.unwrap().latest.is_empty());
+    assert!(store.report(bland.clone(), "abr_1", at(10)).await.unwrap().later.is_empty());
     let victim = "It asked for my card, and 200 euros are gone";
     let said = report("prj_shop", ReportReason::Phishing, "https://shop.weft.test/pay", victim);
     store.report(said, "abr_2", at(20)).await.unwrap();
@@ -88,7 +88,7 @@ pub async fn keeps_what_later_reporters_say_beside_the_first(store: &impl AbuseS
         contact: Some("seen@example.com".to_owned()),
         at: at(20),
     };
-    assert_eq!(open[0].latest, [kept]);
+    assert_eq!(open[0].later, [kept]);
 }
 
 pub async fn dismisses_an_open_report_and_counts_the_next_one_afresh(store: &impl AbuseStore) {

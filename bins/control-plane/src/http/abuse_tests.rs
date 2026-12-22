@@ -58,6 +58,8 @@ async fn a_project_taken_down_is_not_its_teams_to_delete_and_its_reports_outlive
     authed(&app, Method::POST, TAKEDOWN, Some(json!({"reason": "Phishing"}))).await;
     let (status, refused) = authed(&app, Method::DELETE, "/v1/projects/shop", None).await;
     assert_eq!((status, refused["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")));
+    let why = refused["message"].as_str().unwrap();
+    assert!(why.ends_with("It can be deleted once the operator has put it back."), "{why}");
     let (_, listed) = authed(&app, Method::GET, "/v1/abuse", None).await;
     assert_eq!(listed["taken_down"][0]["project"], "shop", "still down: {listed}");
     authed(&app, Method::DELETE, TAKEDOWN, None).await;

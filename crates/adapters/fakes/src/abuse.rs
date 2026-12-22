@@ -64,7 +64,7 @@ impl AbuseStore for MemoryAbuse {
             first_at: at,
             last_at: at,
             state: ReportState::Open,
-            latest: Vec::new(),
+            later: Vec::new(),
             deleted_as: None,
         };
         held.reports.push(kept.clone());
