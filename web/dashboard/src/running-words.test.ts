@@ -86,7 +86,8 @@ test("says of a deployment of workers what it runs, and never that it serves a s
   assert.equal(runningSummary(procfile), "Runs 1 worker");
   assert.deepEqual(runningLines(procfile), ["Nothing that answers visitors", "The worker emails, `node mail.js`"]);
   const image: Running = { site: { kind: "image", dockerfile: "Dockerfile" }, workers, no_site: true };
-  assert.equal(runningSummary(image), "Runs a Dockerfile's image and 1 worker");
+  assert.equal(runningSummary(image), "Runs a Dockerfile's image and 1 worker, answering no visitors");
   assert.equal(runningLines(image)[0], "The image `Dockerfile` builds, which answers no visitors");
+  assert.equal(runningSummary({ ...image, no_site: false }), "Runs a Dockerfile's image and 1 worker");
   assert.equal(runningSummary({ site: { kind: "files" }, no_site: true }), "Answers no visitors");
 });
