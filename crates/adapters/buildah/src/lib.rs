@@ -23,6 +23,8 @@ mod base_images;
 mod bases;
 mod build;
 mod capped;
+mod index;
+mod last_build;
 mod nofile;
 mod prune;
 mod registries;
@@ -32,7 +34,6 @@ mod store;
 mod wall;
 
 use std::ffi::OsString;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -75,6 +76,8 @@ pub struct Buildah {
     stores: Stores,
     /// The most a store's cache mounts may take, in bytes.
     caches_hold: u64,
+    /// The most the layers of a build's earlier stages may take in its store, in bytes.
+    stages_hold: u64,
     /// What removes a folder: `weft_folders::remove`, but where a test has it cut short.
     removes: fn(&Path) -> std::io::Result<()>,
 }
@@ -93,6 +96,7 @@ impl Buildah {
             stores: Stores::new(&data),
             data,
             caches_hold: BUILD_CACHE_LIMIT_BYTES,
+            stages_hold: BUILD_CACHE_LIMIT_BYTES,
             removes: weft_folders::remove,
         }
     }
@@ -164,8 +168,7 @@ impl ImageBuilder for Buildah {
         // After every build, whether it succeeded, failed or was stopped: what it left unused goes now.
         let store = build.cache.folder().and_then(|folder| self.stores.of(&folder).ok());
         if let (Some(said), Some(log)) = (store.and_then(|store| self.prune(&store)), build.output) {
-            let _ =
-                std::fs::File::options().append(true).open(log).and_then(|mut log| writeln!(log, "{said}"));
+            run::say(log, &said);
         }
         built
     }

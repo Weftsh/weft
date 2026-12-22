@@ -45,3 +45,23 @@ A store is pruned only when a build has used it since it last was, and removed w
 Changed 22 December 2026: base images no build starts from any more go too, cache mounts have a limit, and under the
 floor of free disk whole stores go before an app is stopped, once no build that could be removed is left. What goes when,
 and what it costs, is in decision 0220, "What it may keep".
+
+Changed 22 December 2026: what the last build used stays, its Dockerfile's earlier stages included. A stage that the
+project's image is not built on (`FROM node AS deps`, whose files a later stage copies) has no name, so this prune
+took its layers after every build, and the app's dependencies were installed again at each deploy. Measured through
+the adapter on this sandbox's four shared cores, a two-stage Dockerfile whose first stage takes 10 s: its second
+build, with only the second stage's files changed, took 13.4 s before and 2.6 s now.
+
+- **Which they are** buildah says step by step in the build's log, whether it made a layer or found it, and nowhere
+  else: its index does not tell what the last build found there from what no build has asked for in weeks, and a
+  layer's age says neither. A step may print such a line too. Only an image the project's own store holds is taken for
+  one, so it can keep some of its own and no more than the limit.
+- **They are given names**, `localhost/weft-kept:built-<n>`, the last image of each stage, and what an older build
+  used and this one did not loses its own, and goes. A build that fails or is stopped leaves the ones of the last that
+  did not fail, and has what it used named `failed-<n>` until one succeeds.
+- **The limit** is 5 GB for a project's production and 5 GB for its previews, the figure of the build caches (0155),
+  counted beside the project's image and apart from its cache mounts, and 20 stages. Steps are kept in the order they
+  ran for as long as they fit, and the build's log says how many were not. A server short of disk gives them up with
+  the rest of the store, before it stops an app (0220).
+
+Held by `last_build_tests.rs`.

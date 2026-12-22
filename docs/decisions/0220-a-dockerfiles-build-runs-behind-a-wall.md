@@ -62,6 +62,8 @@ limit, a base image was never removed, and however short the disk nothing of a s
 
 - **Cache mounts.** After a build, a store's go whole once they take more than a build command's cache may, 5 GB (one
   figure for both, `BUILD_CACHE_LIMIT_BYTES`, 0155), and the build's log says so.
+- **Earlier stages.** The layers of the last build's earlier stages stay, up to the same 5 GB again; those of builds
+  before it go (0192, as changed 22 December 2026).
 - **Base images.** One goes once no build has started from it for 30 days and nothing stands on it. The month alone is
   not enough: a project's store holds only the layers its own builds made and reads those below from the store of base
   images, and with one gone every later build in that store fails, whatever its Dockerfile starts from by then. A project

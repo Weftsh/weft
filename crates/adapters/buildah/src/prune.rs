@@ -5,7 +5,8 @@
 //!
 //! `buildah rmi --prune` removes only the images with no name that no named image is built on and no container
 //! uses: the earlier builds of each project go, and the layers its next build reuses (the intermediate ones it
-//! shares with its named image, and its base images, which are named) stay. `buildah prune --all` would remove the
+//! shares with its named image, those of its last build's earlier stages (`last_build`) and its base images, all named)
+//! stay. `buildah prune --all` would remove the
 //! base images too, and every build would pull them again.
 //!
 //! A store is pruned only while no build uses it, of this agent or another, and only when one has since it last was:
@@ -30,6 +31,11 @@ const LIMIT: Duration = Duration::from_secs(300);
 
 /// Where buildah kept what Weft built before each project had a store: the store it uses when it is told of none.
 const SHARED_BEFORE: &str = ".local/share/containers/storage";
+
+/// `bytes`, said to a person.
+pub(crate) fn size(bytes: u64) -> String {
+    if bytes >= 1 << 30 { format!("{} GB", bytes >> 30) } else { format!("{} MB", bytes >> 20) }
+}
 
 impl Buildah {
     /// Prunes the stores builds have used since they last were, and removes those none has used for a month.
@@ -127,8 +133,7 @@ impl Buildah {
             return None;
         }
         aside.iter().for_each(|mount| self.remove(mount));
-        let hold = self.caches_hold;
-        let past = if hold >= 1 << 30 { format!("{} GB", hold >> 30) } else { format!("{} MB", hold >> 20) };
+        let past = size(self.caches_hold);
         let said =
             format!("dropped the cache mounts, grown past {past}: the next build starts with them empty");
         eprintln!("buildah: {}: {said}", store.dir().display());

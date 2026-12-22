@@ -13,6 +13,8 @@ const TAIL_BYTES: u64 = 4096;
 pub(crate) struct Outcome {
     pub(crate) succeeded: bool,
     pub(crate) timed_out: bool,
+    /// Where in the log what it printed starts.
+    pub(crate) start: u64,
     /// The end of what it printed.
     pub(crate) tail: String,
 }
@@ -45,8 +47,14 @@ pub(crate) fn run(
     Ok(Outcome {
         succeeded: !timed_out && status.is_some_and(|s| s.success()),
         timed_out,
+        start,
         tail: tail(printed.log, start),
     })
+}
+
+/// Adds a line of Weft's own to `log`.
+pub(crate) fn say(log: &Path, line: &str) {
+    let _ = File::options().append(true).open(log).and_then(|mut log| writeln!(log, "{line}"));
 }
 
 fn wait(

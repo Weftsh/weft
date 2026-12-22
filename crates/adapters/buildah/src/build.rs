@@ -92,6 +92,9 @@ impl Buildah {
                 log,
             },
         )?;
+        if let Some(said) = self.keep_what_it_used(&store, build.tag, &outcome, log) {
+            run::say(log, &said);
+        }
         if outcome.timed_out {
             return Err(ImageBuildError::TimedOut(build.timeout.as_secs()));
         }

@@ -13,14 +13,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
-
 use super::Buildah;
+use super::index::Index;
 use super::prune::run;
 use super::store::{Store, UNUSED_FOR};
 
@@ -108,7 +105,8 @@ impl Buildah {
         if index.nameless().next().is_some() {
             return going.values().flatten().for_each(leave);
         }
-        going.extend(index.left().map(|id| (id.clone(), Vec::new())));
+        let left = index.images.iter().filter(|image| image.names.iter().all(|name| name.starts_with(LEFT)));
+        going.extend(left.map(|image| (image.id.clone(), Vec::new())));
         if going.is_empty() {
             return base.pruned(&alone);
         }
@@ -203,101 +201,6 @@ impl Buildah {
 /// Leaves the image of `mark` for a day.
 fn leave(mark: &Mark) {
     mark.date(UNUSED_FOR.saturating_sub(LOOKED_AT_AGAIN));
-}
-
-/// What buildah says a store holds, in the store's own index files.
-#[derive(Debug, Default)]
-struct Index {
-    layers: BTreeMap<String, Option<String>>,
-    images: Vec<Image>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Layer {
-    id: String,
-    #[serde(default)]
-    parent: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Image {
-    id: String,
-    #[serde(default)]
-    names: Vec<String>,
-    /// Its last layer, and the copies of it made for other users' namespaces.
-    #[serde(default)]
-    layer: Option<String>,
-    #[serde(default, rename = "mapped-layers")]
-    mapped: Vec<String>,
-}
-
-impl Index {
-    /// None where it cannot be read, or not as Weft knows it.
-    fn of(store: &Store) -> Option<Self> {
-        let layers = entries::<Layer>(store, "layers")?;
-        let images = entries(store, "images")?;
-        Some(Self { layers: layers.into_iter().map(|layer| (layer.id, layer.parent)).collect(), images })
-    }
-
-    /// `store`'s once it holds nothing but what is kept for the next build.
-    fn settled(store: &Store) -> Option<Self> {
-        if store.unpruned() { None } else { Self::of(store) }
-    }
-
-    /// The images with no name.
-    fn nameless(&self) -> impl Iterator<Item = &String> {
-        self.images.iter().filter(|image| image.names.is_empty()).map(|image| &image.id)
-    }
-
-    /// The images whose name is a newer one's (`LEFT`).
-    fn left(&self) -> impl Iterator<Item = &String> {
-        let left = |image: &&Image| image.names.iter().all(|name| name.starts_with(LEFT));
-        self.images.iter().filter(left).map(|image| &image.id)
-    }
-
-    /// The layers it needs and does not hold itself.
-    fn stands_on(&self) -> Vec<String> {
-        let below = self.layers.values().flatten().chain(self.images.iter().flat_map(Image::last));
-        below.filter(|layer| !self.layers.contains_key(*layer)).cloned().collect()
-    }
-
-    /// Each image's layers, by the image's id.
-    fn images(&self) -> BTreeMap<String, BTreeSet<String>> {
-        let layers = |image: &Image| {
-            let mut all = BTreeSet::new();
-            for last in image.last() {
-                let mut next = Some(last);
-                while let Some(layer) = next.filter(|layer| all.insert((*layer).clone())) {
-                    next = self.layers.get(layer).and_then(Option::as_ref);
-                }
-            }
-            all
-        };
-        self.images.iter().map(|image| (image.id.clone(), layers(image))).collect()
-    }
-}
-
-impl Image {
-    fn last(&self) -> impl Iterator<Item = &String> {
-        self.layer.iter().chain(&self.mapped)
-    }
-}
-
-/// What `store`'s index of its `what` lists, whichever driver keeps it (`overlay-layers/layers.json`).
-fn entries<T: DeserializeOwned>(store: &Store, what: &str) -> Option<Vec<T>> {
-    let mut all = Vec::new();
-    for folder in std::fs::read_dir(store.root()).ok()? {
-        let folder = folder.ok()?;
-        if !folder.file_name().to_string_lossy().ends_with(&format!("-{what}")) {
-            continue;
-        }
-        match std::fs::read(folder.path().join(format!("{what}.json"))) {
-            Ok(text) => all.extend(serde_json::from_slice::<Vec<T>>(&text).ok()?),
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(_) => return None,
-        }
-    }
-    Some(all)
 }
 
 #[cfg(test)]
