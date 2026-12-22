@@ -57,7 +57,7 @@ pub struct ServerView {
     /// 0097): absent when its memory is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<crate::RoomView>,
-    /// A live multi-step timeline while the server is being made or installed (decision 0194).
+    /// A live multi-step timeline while the server is being made or installed (decision 0224).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<crate::TimelineView>,
     /// Server Hygiene & Patch Status as the agent last reported (decision 0212): absent when stale or never sent.

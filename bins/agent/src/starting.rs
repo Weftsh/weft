@@ -45,7 +45,7 @@ impl Apps {
         self.start_reporting(process, None)
     }
 
-    /// As `start`, and when `progress` is set, writes health wait markers into that build log (decision 0194).
+    /// As `start`, and when `progress` is set, writes health wait markers into that build log (decision 0224).
     pub(super) fn start_reporting(
         &self,
         process: &WantedProcess,

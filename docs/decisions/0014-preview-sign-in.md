@@ -35,7 +35,7 @@ preview, and what does the router check on each request without calling out?
   the bypass cookie) from what it passes to the app.
   Changed 21 December 2026: nor do the build's routes and middleware, which anyone who can push a branch writes and
   which could send a credential on in a redirect. They are taken off as soon as the visitor is let in
-  (decision 0216).
+  (decision 0223).
 - **One key.** The signing key is derived from `WEFT_SECRET_KEY`, so grants survive a restart; without one, a
   fresh key lives as long as the control plane's memory, as sealed variables do.
 

@@ -35,7 +35,7 @@ export interface Server {
   readonly states?: States;
   /** How many more apps fit in the memory its apps leave free, for an active server of known size. */
   readonly room?: RoomLeft;
-  /** A live multi-step timeline while the server is being made or installed (decision 0194). */
+  /** A live multi-step timeline while the server is being made or installed (decision 0224). */
   readonly timeline?: Timeline;
   /**
    * Server Hygiene & Patch Status as the agent last reported (decision 0212).
