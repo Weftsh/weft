@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { E } from "./stack.mjs";
-import { Failed, quietly } from "./transcript.mjs";
+import { Failed, notHere, quietly } from "./transcript.mjs";
 import { api, run, until, visit, weft } from "./send.mjs";
 
 export * from "./stack.mjs";
@@ -30,6 +30,7 @@ export async function built(project, { id, status = "ready", timeout = 140_000, 
     },
     { timeout },
   );
+  if (/toomanyrequests/.test(found.error ?? "")) notHere("Docker Hub takes no more pulls from this address for now, so the image cannot be built");
   if (status && found.status !== status) throw new Failed(`${project}'s deployment is ${found.status}, not ${status}: ${JSON.stringify(found).slice(0, 700)}`);
   return found;
 }

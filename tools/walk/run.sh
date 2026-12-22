@@ -57,6 +57,10 @@ KEPT=${WALK_IMAGES:-$HOME/.cache/weft-walk/images}
 chrome() { say "making Chrome's stand-in image"; sh "$TREE/tools/e2e/chrome-image.sh" "$KEPT" > /dev/null || echo "no screenshot image: previews' screenshots will say so"; }
 if grep -q image-builds "$TREE/tools/e2e/chrome-image.sh"; then
   [ -s "$KEPT/image-builds/base/store/overlay-images/images.json" ] || chrome
+  # What most apps here start from, kept too: Docker Hub counts what an address asks of it, and refuses past a hundred
+  # in six hours. The `walls` area's own server still pulls what it needs itself, through the build's wall.
+  base() { buildah --root "$KEPT/image-builds/base/store" --runroot "$KEPT/image-builds/base/run" "$@"; }
+  base images -q docker.io/library/node:22-alpine >/dev/null 2>&1 || base pull -q docker.io/library/node:22-alpine >/dev/null || echo "no node:22-alpine kept: the apps built from it ask Docker Hub"
 else
   buildah images -q localhost/weft-try-cft:158 >/dev/null 2>&1 || chrome
   buildah images -q docker.io/library/node:22-alpine >/dev/null 2>&1 || buildah pull -q docker.io/library/node:22-alpine >/dev/null || echo "no node:22-alpine: the Dockerfile app will fail"
