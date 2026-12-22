@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { area, ask, check, CP, done, E, equal, includes, step, TREE, until, write, titled, together } from "../lib.mjs";
-import { close, person, settled, shot, sideways } from "../browser.mjs";
+import { close, person, settled, shot, sideways, words } from "../browser.mjs";
 import { every } from "../press.mjs";
 
 area("website", "weft.sh, the marketing site");
@@ -77,23 +77,20 @@ await step("the tools work in the browser: savings, a vercel.json, a server's si
   equal(own(page), [], "errors in the browser");
   await page.context().close();
 });
-await step("the marketplace page finds an app by its name and by its category, and says when there is none, on a desktop and a phone", async () => {
+await step("the marketplace page is one list, a line for each service under what it is for, and offers nothing to press that does nothing, on a desktop and a phone", async () => {
   for (const [width, height] of [[1280, 900], [375, 800]]) {
     const page = await person({ width, height });
     await page.goto(`${AT}/marketplace`);
-    const shown = async () => (await page.locator("[data-marketplace-app]").evaluateAll((cards) => cards.filter((c) => c.checkVisibility()).map((c) => c.id))).join(" ");
-    const told = async (what) => write(`${width}: ${what}: ${await shown()} (${(await page.locator("[data-marketplace-count]").innerText()).trim()})`);
-    await told("all of it");
-    await page.getByRole("searchbox").fill("neon");
-    includes(await shown(), "neon");
-    await told("neon");
-    await page.getByRole("searchbox").fill("no such app");
-    equal([await shown(), await page.locator("[data-marketplace-empty]").isVisible()], ["", true], "apps shown for a name there is not, and that it says so");
-    await page.getByRole("searchbox").fill("");
-    await page.locator("[data-marketplace-category]").selectOption({ label: "Cache & Queues" });
-    await told("Cache & Queues");
+    const needs = await page.locator("[data-marketplace-need]").evaluateAll((all) => all.map((need) => [need.querySelector("h2").innerText, [...need.querySelectorAll("[data-marketplace-app]")].filter((app) => app.checkVisibility()).map((app) => app.id)]));
+    for (const [need, apps] of needs) write(`${width}: ${need}: ${apps.join(" ")}`);
+    const apps = needs.flatMap(([, ids]) => ids);
+    check(apps.length > 10 && apps.includes("neon") && new Set(apps).size === apps.length, `the list names ${apps.length} services: ${apps}`);
+    equal(await page.locator("[data-marketplace-need] button, [data-marketplace-need] a").count(), 0, "things to press in the list");
+    includes(await words(page), "None can be installed yet");
+    await page.goto(`${AT}/marketplace#neon`);
+    check(await page.locator("#neon").evaluate((app) => { const { top } = app.getBoundingClientRect(); return top >= 0 && top < innerHeight; }), "a link to one service does not lead to it");
     equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
-    await shot(page, `site-${width}-marketplace-by-category`);
+    await shot(page, `site-${width}-marketplace`);
     equal(own(page), [], "errors in the browser");
     await page.context().close();
   }

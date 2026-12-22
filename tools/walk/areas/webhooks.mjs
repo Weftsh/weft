@@ -1,7 +1,7 @@
 // Outbound webhooks (decision 0209): an address of a team's that Weft tells of its deploys and servers, from the CLI,
 // from an agent over MCP and from the Team page's Webhooks tab. Its secret is shown once, and nobody outside the team
 // sees or changes it.
-import { api, area, check, deploy, done, equal, includes, lacks, put, quietly, commit, push, repo, step, until, write } from "../lib.mjs";
+import { api, area, check, deploy, done, equal, includes, lacks, put, quietly, commit, push, repo, run, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { removing, reveal } from "../forms.mjs";
 import { agentWith } from "../over-mcp.mjs";
@@ -85,6 +85,36 @@ await step("a test is an event the webhook asked for; an address longer than one
     await ann.weft(["webhooks", "delete", id], { code: 0 });
   }
 }, { known: "a test always sent `deploy.succeeded`, and `backup.completed`, which nothing sends, could be asked for (#199)" });
+await step("one added before an address was held to today's rules stays: it is listed, shown, turned off, turned on and removed as any other", async () => {
+  const old = {
+    "a reserved address": "https://192.0.0.8/hook",
+    "one inside IPv6": "https://[64:ff9b::7f00:1]/hook",
+    "a query of 3,000 characters": `https://hooks.walk.example/hook?${"a".repeat(3000)}`,
+    "a space in its path": "https://hooks.walk.example/a b",
+    "a backtick in its path": "https://hooks.walk.example/`a`",
+  };
+  // Each is one that an earlier release took (its `WebhookUrl::parse`); a form none took is no webhook's.
+  const failed = [];
+  for (const [what, url] of Object.entries(old)) {
+    const made = await quietly(() => ann.weft(["webhooks", "create", "--url", "https://hooks.walk.example/before", "--event", "deploy.failed"], { code: 0 }));
+    shown(made.out);
+    const id = /whook_\w+/.exec(made.out)[0];
+    // As a release before kept it.
+    await quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:55432/postgres", "-c", `UPDATE webhook_endpoints SET url = '${url}' WHERE id = '${id}'`], { code: 0 }));
+    write(`a webhook at ${what}`);
+    const does = async (words, holds) => {
+      const ran = await ann.weft(["--json", "webhooks", ...words], { short: (text) => text.replaceAll("a".repeat(3000), "a{3000}") });
+      if (ran.code !== 0 || !holds(ran)) failed.push(`${what}: weft webhooks ${words.join(" ").replace(id, "<id>")}: ${ran.code} ${ran.all.slice(0, 160)}`);
+    };
+    await does([], (ran) => ran.json().length === 2 && ran.json().some((h) => h.id === id && h.url === url));
+    await does(["show", id], (ran) => (ran.json().webhook ?? ran.json()).url === url);
+    await does(["update", id, "--enabled", "off"], (ran) => (ran.json().webhook ?? ran.json()).enabled === false);
+    await does(["update", id, "--enabled", "on", "--event", "server.offline"], (ran) => (ran.json().webhook ?? ran.json()).enabled === true);
+    await does(["delete", id], () => true);
+    equal((await quietly(() => ann.weft("--json webhooks"))).code, 0, "the list, once it is gone");
+  }
+  equal(failed, [], "what did not work as before");
+});
 const hook = async (path, ...asked) => {
   const made = await ann.weft(["webhooks", "create", "--url", `${TOLD}${path}`, ...asked.flatMap((event) => ["--event", event])], { code: 0 });
   return { id: /whook_\w+/.exec(made.out)[0], secret: shown(made.out) };

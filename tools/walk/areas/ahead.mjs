@@ -58,6 +58,8 @@ await step("a deploy built ahead on the team's build server runs its release com
   builds = await server(ivo, { name: "ahb", address: "127.0.0.43", cgroups: true });
   await ivo.weft(["servers", "label", builds.id, "build"], { code: 0 });
   await until("the build server to be online", async () => { const list = (await quietly(() => ivo.weft("--json servers list", { code: 0 }))).json(); return (list.servers ?? list).find((s) => s.id === builds.id).status === "online"; });
+  // A claim the app's server already holds is answered as the team stood when it asked: it ends within 20 s.
+  await sleep(25_000);
   await repo("ah-rel", files("rel v1", { Procfile: "web: node server.js\nrelease: echo RELEASE RAN\n" }));
   await ivo.weft("projects create ah-rel --repo acme/ah-rel", { code: 0 });
   const one = await deploy("ah-rel", [], mine());
