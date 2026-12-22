@@ -12,6 +12,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   nothing is closed. An upload that keeps moving works as before, however long it takes.
 - One address holds at most an eighth of the connections a control plane can take, 8,192 on a server Weft installed it on.
   A proxy on another machine has everyone's: name it in `WEFT_TRUSTED_PROXIES`, and it is held to nothing (decision 0204).
+
 ### Deploys and previews
 
 - A repository whose Dockerfile, `package.json` or other file Weft reads is a link out of it fails its deploy and names the
@@ -86,8 +87,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A control plane on HTTPS signs nobody in to a preview served over plain HTTP, except on `localhost`. Set
   `WEFT_ROUTER_SCHEME=https` on a router behind something that does TLS for it; until then its visitors are asked to go on
   over HTTPS as they sign in.
-- The activity log says when someone joins a team that asked them, and when an installation of the GitHub App is
-  connected.
 - The activity log says when `weft login` or an MCP client makes a token, by the token's id, when someone joins a team,
   and when an installation of the GitHub App is connected.
 - `weft login` no longer leaves a working token in your browser's history. The browser takes back a code that works
@@ -103,8 +102,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   Stripe is asked again. Before, some gaps read as a plan that had lapsed, or as a price that was the plan's.
 - Two servers are free without a card, however many are added at the same moment: before, servers connected or made in
   a cloud at once could each find room for one and all stay. A team that has more keeps every one.
-- Two servers are free without a card, and that is now held to for servers added at the same moment too. A team that
-  has more keeps every one.
 - A plan that ended or changed at Stripe is found out even when Stripe's word of it never arrives: as someone opens the
   plan, as the team asks to pay, and once its month is over. Before, such a team stayed on a plan that was no more, and
   was told it had one when it wanted to pay again.
