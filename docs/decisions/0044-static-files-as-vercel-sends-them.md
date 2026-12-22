@@ -15,6 +15,8 @@ a file the browser has with `304`. How should the router, which reads only what 
   browser whose `Accept-Encoding` takes gzip, with `Vary: Accept-Encoding`. The copy is made once per file as it
   is on disk (its path, size and when it was written) on a blocking thread, and kept in memory, at most 64 MB of
   copies, the oldest let go first (`bins/router/src/gzip.rs`). A copy gzip makes no smaller is not used.
+  (Changed 22 December 2026: such a file is remembered by its name, which now counts towards the 64 MB as a copy does,
+  so it goes in its turn; it counted for nothing, and was remembered until the router stopped.)
 - **Every file has a tag.** Its size and when it was written, per copy (`weft_domain::negotiation`), so making
   it reads nothing. An `If-None-Match` that names it is answered `304` with no body.
 - **Revalidated on every visit**, as Vercel does by default: `Cache-Control: public, max-age=0,

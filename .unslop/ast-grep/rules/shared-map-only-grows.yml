@@ -1,0 +1,38 @@
+id: shared-map-only-grows
+language: Rust
+severity: error
+message: The router keeps a map for as long as it runs, and nothing in this file ever takes an entry out
+note: |
+  A router serves for weeks, and what it keys a map by (a revision, a host, a visitor's address) comes anew every day: the
+  routes and the app entry of every revision ever served stayed until it stopped. Say beside the map where its entries
+  go: a `retain`, `remove`, `clear` or `extract_if` in the file that holds it, as compiled.rs lets go of the revisions no
+  route names, or a bound past which the oldest go, as gzip.rs and turns.rs have. A map whose keys are fixed while the
+  router runs says so in a `// ast-grep-ignore: shared-map-only-grows` above it.
+files:
+  - bins/router/src/**/*.rs
+ignores:
+  - bins/router/src/**/*_tests.rs
+rule:
+  kind: generic_type
+  regex: '^(std::sync::)?(Mutex|RwLock)<'
+  has:
+    stopBy: end
+    kind: type_identifier
+    regex: '^(HashMap|BTreeMap|HashSet|BTreeSet)$'
+  inside:
+    stopBy: end
+    any:
+      - kind: field_declaration
+      - kind: ordered_field_declaration_list
+  not:
+    inside:
+      kind: source_file
+      stopBy: end
+      has:
+        stopBy: end
+        any:
+          - pattern: $MAP.retain($$$)
+          - pattern: $MAP.remove($$$)
+          - pattern: $MAP.clear()
+          - pattern: $MAP.extract_if($$$)
+          - pattern: std::mem::take($$$)

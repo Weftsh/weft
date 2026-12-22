@@ -57,6 +57,12 @@ impl Default for Gzipped {
     }
 }
 
+/// What an entry takes in memory: its copy, if gzip saved anything, and its name, twice, with what the map adds. A file
+/// not worth a copy counted for nothing, and so was remembered for good.
+fn takes(version: &Version, copy: Option<&Bytes>) -> usize {
+    copy.map_or(0, Bytes::len) + 2 * version.path.as_os_str().len() + 200
+}
+
 #[derive(Default)]
 struct Kept {
     copies: HashMap<Version, Option<Bytes>>,
@@ -66,15 +72,16 @@ struct Kept {
 
 impl Kept {
     fn keep(&mut self, version: Version, copy: Option<Bytes>) {
-        let len = copy.as_ref().map_or(0, Bytes::len);
-        if self.copies.insert(version.clone(), copy).is_none() {
-            self.order.push_back(version);
+        self.bytes += takes(&version, copy.as_ref());
+        match self.copies.insert(version.clone(), copy) {
+            // Made twice at once: the one it takes the place of is let go.
+            Some(before) => self.bytes = self.bytes.saturating_sub(takes(&version, before.as_ref())),
+            None => self.order.push_back(version),
         }
-        self.bytes += len;
         while self.bytes > KEPT {
             let Some(oldest) = self.order.pop_front() else { break };
-            let freed = self.copies.remove(&oldest).flatten().map_or(0, |copy| copy.len());
-            self.bytes = self.bytes.saturating_sub(freed);
+            let Some(copy) = self.copies.remove(&oldest) else { continue };
+            self.bytes = self.bytes.saturating_sub(takes(&oldest, copy.as_ref()));
         }
     }
 }
@@ -193,13 +200,43 @@ mod tests {
     #[test]
     fn lets_the_oldest_copies_go_past_what_may_be_kept() {
         let mut kept = Kept::default();
-        let half = Bytes::from(vec![0u8; KEPT / 2]);
+        let half = Bytes::from(vec![0u8; KEPT / 2 - 1_000]);
         kept.keep(version("a"), Some(half.clone()));
         kept.keep(version("b"), None);
         kept.keep(version("c"), Some(half.clone()));
-        assert_eq!((kept.copies.len(), kept.bytes), (3, KEPT));
-        kept.keep(version("d"), Some(Bytes::from_static(&[0])));
+        assert_eq!(kept.copies.len(), 3, "all of them fit");
+        let last = Bytes::from(vec![0u8; 2_000]);
+        kept.keep(version("d"), Some(last.clone()));
         assert!(!kept.copies.contains_key(&version("a")), "the oldest went");
-        assert!(kept.copies.contains_key(&version("d")) && kept.bytes == KEPT / 2 + 1);
+        let held = [(version("b"), None), (version("c"), Some(half)), (version("d"), Some(last))];
+        assert_eq!(kept.bytes, held.iter().map(|(name, copy)| takes(name, copy.as_ref())).sum::<usize>());
+        assert_eq!((kept.copies.len(), kept.order.len()), (3, 3));
+    }
+
+    #[test]
+    fn a_file_not_worth_a_copy_is_forgotten_in_its_turn_too() {
+        let mut kept = Kept::default();
+        let nearly_all = Bytes::from(vec![0u8; KEPT - 10_000]);
+        kept.keep(version("first"), Some(nearly_all.clone()));
+        for n in 0..100 {
+            kept.keep(version(&format!("{n}")), None);
+        }
+        assert!(!kept.copies.contains_key(&version("first")), "a hundred names take the room a copy had");
+        kept.keep(version("last"), Some(nearly_all));
+        assert!(!kept.copies.contains_key(&version("0")) && kept.copies.contains_key(&version("99")));
+        assert_eq!(kept.copies.len(), kept.order.len());
+        assert!(kept.bytes <= KEPT);
+    }
+
+    #[test]
+    fn a_copy_made_twice_at_once_counts_once() {
+        let mut kept = Kept::default();
+        for _ in 0..2 {
+            kept.keep(version("a"), Some(Bytes::from_static(b"copy")));
+        }
+        assert_eq!(
+            (kept.bytes, kept.order.len()),
+            (takes(&version("a"), Some(&Bytes::from_static(b"copy"))), 1)
+        );
     }
 }

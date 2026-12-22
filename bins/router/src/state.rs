@@ -2,7 +2,7 @@
 //! where each app listens (`<data>/upstreams.json`), both reloaded when they change, and each build's
 //! compiled routes (`<data>/builds/<project>/<revision>.deploy.json`, cached).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -10,10 +10,12 @@ use std::time::{Duration, SystemTime};
 use weft_adapter_crypto::RandomTokens;
 use weft_contracts::{HostRoute, PreviewSignIn, Upstreams};
 use weft_domain::Timestamp;
-use weft_domain::{AccessPolicy, DeploySpec, Grantee, OutputRoutes, RouteTable, Serves, TokenScope};
+use weft_domain::{AccessPolicy, DeploySpec, Grantee, Serves, TokenScope};
 use weft_ports::{Clock, ImageFetcher, ImageOptimizer, Tokens};
 
 use crate::build_root::BuildRoot;
+pub(crate) use crate::compiled::Compiled;
+use crate::compiled::CompiledBuilds;
 use crate::files::{Served, Site};
 use crate::firewall::Loaded;
 use crate::lifecycle::{AgentLink, Lifecycle};
@@ -37,15 +39,6 @@ impl Clock for WallClock {
     }
 }
 
-/// A build's routes, compiled once.
-#[derive(Debug)]
-pub(crate) struct Compiled {
-    pub(crate) spec: DeploySpec,
-    pub(crate) table: RouteTable,
-    /// A build that left `.vercel/output`: its own routes, which answer in place of `table`.
-    pub(crate) output: Option<OutputRoutes>,
-}
-
 pub struct RouterState {
     data_dir: PathBuf,
     pub(crate) routes: Watched<Loaded>,
@@ -53,7 +46,7 @@ pub struct RouterState {
     /// Held while a request chooses and counts its replica, and while a load report reads the upstreams' generation
     /// and the counts, so the report sees the request in flight or upstreams read after it.
     choosing: Mutex<()>,
-    compiled: Mutex<HashMap<String, Arc<Compiled>>>,
+    compiled: CompiledBuilds,
     pub(crate) client: AppClient,
     /// `http` or `https`: how visitors reach this router.
     pub(crate) scheme: String,
@@ -107,7 +100,7 @@ impl RouterState {
             routes: Watched::default(),
             upstreams: Watched::default(),
             choosing: Mutex::default(),
-            compiled: Mutex::default(),
+            compiled: CompiledBuilds::default(),
             client: client(),
             scheme: "http".to_owned(),
             clock: Arc::new(WallClock),
@@ -341,27 +334,9 @@ impl RouterState {
         Ok(())
     }
 
+    /// The routes of `route`'s build, compiled once.
     pub(crate) fn compiled(&self, route: &HostRoute) -> Result<Arc<Compiled>, String> {
-        let key = format!("{}/{}", route.project, route.revision);
-        if let Some(found) = self.compiled.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
-            return Ok(Arc::clone(found));
-        }
-        let path = self.builds(route).join(format!("{}.deploy.json", route.revision));
-        let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        let spec: DeploySpec =
-            serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-        let env = crate::route_vars::read(&self.builds(route), &route.revision);
-        let table = RouteTable::compile_with(&spec, &env).map_err(|e| e.to_string())?;
-        let output = spec.output.as_ref().map(|output| {
-            let (routes, skipped) = output.compile_with(&env);
-            for route in skipped {
-                eprintln!("{key}: a route in .vercel/output/config.json is left out: {route}");
-            }
-            routes
-        });
-        let compiled = Arc::new(Compiled { spec, table, output });
-        self.compiled.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::clone(&compiled));
-        Ok(compiled)
+        self.compiled.of(&self.builds(route), route, || self.routes.held())
     }
 
     /// The files a build serves (`Serves`); none when their folder leaves the checkout (itself or by a link).

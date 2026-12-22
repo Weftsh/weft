@@ -31,6 +31,7 @@ mod build_root;
 pub mod callers;
 mod calls;
 mod challenges;
+mod compiled;
 pub mod config;
 mod cookies;
 mod crossing;
