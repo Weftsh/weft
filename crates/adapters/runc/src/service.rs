@@ -211,12 +211,7 @@ impl RuntimeService {
     }
 
     fn forget(&self, id: &str) -> Result<(), String> {
-        match std::fs::remove_dir_all(self.snapshots.join(id)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                Err(format!("cannot remove its snapshot: {e}"))
-            }
-            _ => Ok(()),
-        }
+        weft_folders::remove(&self.snapshots.join(id)).map_err(|e| format!("cannot remove its snapshot: {e}"))
     }
 
     fn unpin(&self, id: &str) {

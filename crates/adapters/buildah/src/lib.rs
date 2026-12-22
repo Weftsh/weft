@@ -213,7 +213,9 @@ impl ArgFile {
 
 impl Drop for ArgFile {
     fn drop(&mut self) {
-        // Removed whether or not the build succeeded; a folder left behind is only readable by this user.
+        // Removed whether or not the build succeeded; a folder left behind is only readable by this user,
+        // and holds the one file the agent wrote.
+        // ast-grep-ignore: folder-by-path
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }

@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use weft_domain::{BucketArea, ObjectKey};
+use weft_folders::Folder;
 
 use crate::caches_files;
 use crate::shelf::Shelf;
@@ -42,8 +43,9 @@ pub(crate) struct Place {
 }
 
 impl Place {
-    fn folder(&self) -> PathBuf {
-        self.base.join(&self.under)
+    /// The cache's folder, opened: an error where the app has none, or has a link on the way to it.
+    fn folder(&self) -> std::io::Result<Folder> {
+        Folder::open(&self.base)?.folder(&self.under)
     }
 }
 
@@ -122,7 +124,8 @@ pub(crate) fn keep(
     let mut sent = Sent::default();
     let (mut files, mut bytes) = known.totals();
     for place in places {
-        let (found, whole) = caches_files::walk(&place.folder(), MOST_ENTRIES);
+        let Ok(folder) = place.folder() else { continue };
+        let (found, whole) = caches_files::walk(&folder, MOST_ENTRIES);
         let mut seen = BTreeSet::new();
         for file in found {
             let name = format!("{}/{}", place.name, file.path);
@@ -142,9 +145,7 @@ pub(crate) fn keep(
                 sent.over = true;
                 continue;
             }
-            let Some(contents) = caches_files::read_exactly(&place.folder().join(&file.path), LARGEST) else {
-                continue;
-            };
+            let Ok(contents) = folder.read(&file.path, LARGEST) else { continue };
             let size = u64::try_from(contents.len()).unwrap_or(u64::MAX);
             bucket.put(&key, contents)?;
             (files, bytes) = (files + more, bytes.saturating_sub(was).saturating_add(size));
@@ -152,7 +153,7 @@ pub(crate) fn keep(
             sent.files += 1;
         }
         // A walk cut short says nothing of what it did not reach, nor one of a folder that went as it was walked.
-        if !whole || !place.folder().is_dir() {
+        if !whole || place.folder().is_err() {
             continue;
         }
         let prefix = format!("{}/", place.name);
@@ -272,7 +273,8 @@ fn fetch(bucket: &dyn Shelf, key: &ObjectKey, place: &Place, path: &str, kept: K
     if u64::try_from(bytes.len()).ok() != Some(kept.size) {
         return Err(format!("{key} is not the size its manifest says"));
     }
-    caches_files::write_within(&place.base, path, &bytes, kept.modified).map_err(|e| e.to_string())
+    let put = Folder::open(&place.base).and_then(|base| base.write(path, &bytes, Some(kept.modified)));
+    put.map_err(|e| e.to_string())
 }
 
 /// A manifest as the bucket keeps it: empty when there is none, or when what is there is not one.

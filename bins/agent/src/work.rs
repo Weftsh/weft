@@ -96,7 +96,7 @@ impl Agent {
                 worked.fresh = true;
                 let Some(spec) = self.build_here(job, &workdir, log, worked)? else {
                     // Skipped: its checkout is not kept, and nothing of it runs.
-                    let _ = crate::tree::remove(&workdir);
+                    let _ = weft_folders::remove(&workdir);
                     return Ok(());
                 };
                 spec
@@ -242,9 +242,6 @@ fn take_build(
 
 /// An empty directory at `path`, whatever was there before.
 pub(crate) fn fresh(path: &Path) -> std::io::Result<()> {
-    match crate::tree::remove(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
+    weft_folders::remove(path)?;
     std::fs::create_dir_all(path)
 }

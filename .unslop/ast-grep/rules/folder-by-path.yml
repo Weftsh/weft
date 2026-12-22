@@ -1,0 +1,44 @@
+id: folder-by-path
+language: Rust
+severity: error
+message: A folder is removed, copied or packed by its path, where whoever wrote in it chose what the path leads to
+note: |
+  A repository, a build or a running app wrote what the agent removes, copies and packs, as root on most servers: any
+  name in it may be a link to anywhere, swapped in between the look and the use, and it may be deeper than a stack or a
+  process's open files. `weft_folders` does each of these by descriptors, following no link and never recursing:
+  `remove`, `copy`, `Folder::{walk, give, read, write}`; the agent packs with `archive_pack::append`. A folder only
+  Weft has ever written in takes `// ast-grep-ignore: folder-by-path` on the line before, and why on the one before that.
+files:
+  - bins/agent/src/**/*.rs
+  - crates/application/src/**/*.rs
+  - crates/adapters/buildah/src/**/*.rs
+  - crates/adapters/fs/src/**/*.rs
+  - crates/adapters/runc/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  # Releases, their signature checked before they are unpacked, in folders nothing else writes in.
+  - bins/agent/src/release_check.rs
+  - bins/agent/src/releases.rs
+  - bins/agent/src/runtime_update.rs
+rule:
+  any:
+    - pattern: std::fs::remove_dir_all($$$)
+    - pattern: fs::remove_dir_all($$$)
+    - pattern: std::fs::copy($$$)
+    - pattern: fs::copy($$$)
+    - pattern: std::process::Command::new("cp")
+    - pattern: Command::new("cp")
+    - pattern: Command::new("rm")
+    - pattern: Command::new("tar")
+    - pattern: Command::new("chown")
+    - pattern: $TAR.append_dir_all($$$)
+    - pattern: $TAR.append_path_with_name($$$)
+    - pattern: $TAR.append_path($$$)
+  not:
+    inside:
+      stopBy: end
+      kind: mod_item
+      follows:
+        stopBy: { not: { kind: attribute_item } }
+        kind: attribute_item
+        regex: ^#\[cfg\(test\)\]$

@@ -117,6 +117,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   its claims already were (decision 0212).
 - What a server said of itself goes with it when it is removed: no patch status or certificate standing is shown for a
   removed server, and what earlier removals left is deleted (decision 0212).
+- The agent copies a build for `weft run` and cron commands, and packs it for the team's bucket, through no link in it,
+  each file as it was when it was opened: an app writing to its folder meanwhile no longer leaves the kept build
+  unreadable. A build whose app holds a socket is kept now, without it, and a file with holes as what it stores. A
+  build of folders thousands deep is removed like any other (decision 0221).
 - CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run

@@ -1,0 +1,15 @@
+id: folder-by-path
+valid:
+  - 'fn f() { weft_folders::remove(&checkout) }'
+  - 'fn f() { weft_folders::copy(build, copy, Owner::Kept) }'
+  - 'fn f() { std::fs::remove_dir(&empty) }'
+  - 'fn f() { std::fs::remove_file(&record) }'
+  - 'fn f() { crate::archive_pack::append(&mut tar, workdir, BUILD) }'
+  - '#[cfg(test)] mod tests { fn f() { std::fs::remove_dir_all(dir).unwrap(); } }'
+invalid:
+  - 'fn f() { std::fs::remove_dir_all(&checkout) }'
+  - 'fn f() { drop(if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) }) }'
+  - 'fn f() { let status = std::process::Command::new("cp").args(["-a", "--reflink=auto", "--"]).arg(build).arg(copy).status(); }'
+  - 'fn f() { tar.append_dir_all(at, item.path())?; }'
+  - 'fn f() { tar.append_path_with_name(item.path(), at)?; }'
+  - 'fn f() { std::fs::copy(&from, &to) }'

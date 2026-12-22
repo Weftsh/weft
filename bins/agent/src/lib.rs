@@ -13,6 +13,7 @@ mod app_ports;
 mod app_states;
 mod apps;
 mod archive;
+mod archive_pack;
 mod bucket_watch;
 mod build_cache;
 mod build_hooks;
@@ -62,7 +63,6 @@ mod split_runtime;
 mod systems;
 mod this_server;
 mod toolchains;
-mod tree;
 mod vercel_vars;
 mod work;
 

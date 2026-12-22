@@ -43,6 +43,8 @@ rule. Which rules does the Rust pack hold, how do they run, and where does a rul
 
 - Each rule was seen to fail with its pattern broken (its cases then report what they miss), and a planted
   `eprintln!("... {agent_token}")` fails `cargo xtask check`, naming the file, the line and this decision.
+- One more since 21 December 2026, for folders someone else wrote (`0221-folders-someone-else-wrote.md`):
+  `folder-by-path`, seen to find the code it was written for.
 - A new rule is a YAML file and its cases. `cargo xtask check` fails until every case holds, and until the tree passes
   it or says, line by line, why not.
 - `.unslop/` is a global input (`xtask/src/affected.rs`): a change to a rule runs every Rust gate, as a change to

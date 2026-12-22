@@ -22,6 +22,7 @@ pub mod change_feed;
 pub mod cloud_store;
 pub mod compute_provider;
 pub mod config_source;
+mod deep;
 pub mod deployment_store;
 pub mod disk_write_store;
 pub mod dns;
@@ -79,6 +80,7 @@ pub mod uptime_store;
 pub mod url_reputation;
 pub mod webhook_store;
 
+pub use deep::deep_tree;
 pub use local_ports::{free_port, free_ports};
 pub use run::{all_at_once, block_on};
 pub use temp_dir::TempDir;
