@@ -5,6 +5,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Deploys and previews
+
+- A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
+  (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
+  `outputDirectory`, `.` for the project's own (decision 0206).
+
 ### Marketplace
 
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:

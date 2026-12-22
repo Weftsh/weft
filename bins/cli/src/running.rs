@@ -7,7 +7,7 @@ const FUNCTIONS_NAMED: usize = 5;
 
 /// Each thing `running` runs, one line each, as `runs: ...`, then the runtime it runs on (decision 0090).
 pub(crate) fn lines(running: &Running) -> Vec<String> {
-    let mut lines = vec![site(&running.site)];
+    let mut lines = vec![if running.no_site { no_site(&running.site) } else { site(&running.site) }];
     lines.extend(running.functions.iter().take(FUNCTIONS_NAMED).map(|f| format!("the function {f}")));
     if running.functions.len() > FUNCTIONS_NAMED {
         lines.push(format!("{} more functions", running.functions.len() - FUNCTIONS_NAMED));
@@ -38,6 +38,14 @@ fn site(site: &Site) -> String {
         },
         Site::Image { dockerfile } => format!("the image `{dockerfile}` builds"),
         Site::Output => "a build output's routes, files and functions".to_owned(),
+    }
+}
+
+/// The same for a deployment that answers no visitors: it runs only workers or crons (decision 0206).
+fn no_site(built: &Site) -> String {
+    match built {
+        Site::Files { .. } | Site::Server { .. } | Site::Output => "nothing that answers visitors".to_owned(),
+        Site::Image { .. } => format!("{}, which answers no visitors", site(built)),
     }
 }
 
@@ -78,7 +86,8 @@ mod tests {
     }
 
     fn running(site: Site) -> Running {
-        Running { site, toolchain: None, functions: Vec::new(), workers: Vec::new(), crons: Vec::new() }
+        let (functions, workers, crons) = (Vec::new(), Vec::new(), Vec::new());
+        Running { site, toolchain: None, functions, workers, crons, no_site: false }
     }
 
     #[test]
@@ -115,6 +124,18 @@ mod tests {
             said.last().map(String::as_str),
             Some("runs: a cron running `node digest.js` at 0 8 * * *")
         );
+    }
+
+    #[test]
+    fn says_when_nothing_answers_visitors() {
+        let mut worker = Running { no_site: true, ..running(Site::Files { directory: None }) };
+        worker.workers = vec![Worker { name: "emails".to_owned(), command: "node mail.js".to_owned() }];
+        assert_eq!(
+            lines(&worker),
+            ["runs: nothing that answers visitors", "runs: the worker emails, `node mail.js`"]
+        );
+        let image = Running { no_site: true, ..running(Site::Image { dockerfile: "Dockerfile".to_owned() }) };
+        assert_eq!(lines(&image), ["runs: the image `Dockerfile` builds, which answers no visitors"]);
     }
 
     #[test]

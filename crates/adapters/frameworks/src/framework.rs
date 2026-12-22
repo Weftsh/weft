@@ -254,7 +254,9 @@ impl Framework {
                             message: "has no entry that imports it in app, index, server, src/index, src/app or \
                                       src/server (.js, .cjs, .mjs, .ts, .cts or .mts), and no start script: add one",
                         });
-                        Serve::Checkout
+                        // As on Vercel, whose backends serve `public` beside the server; never the checkout, which is
+                        // the server's source.
+                        Serve::Files("public".to_owned())
                     }
                 };
                 return Plan::new(None, serve, problems);

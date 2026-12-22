@@ -79,3 +79,14 @@ test("adds the background jobs the app queues, by path, each once", () => {
   const many = ["/a", "/b", "/c", "/d", "/e", "/f"];
   assert.equal(jobsLine(many), "Background jobs the app queues, to `/a`, `/b`, `/c`, `/d`, `/e` and 1 more");
 });
+
+test("says of a deployment of workers what it runs, and never that it serves a site", () => {
+  const workers = [{ name: "emails", command: "node mail.js" }];
+  const procfile: Running = { site: { kind: "files" }, workers, no_site: true };
+  assert.equal(runningSummary(procfile), "Runs 1 worker");
+  assert.deepEqual(runningLines(procfile), ["Nothing that answers visitors", "The worker emails, `node mail.js`"]);
+  const image: Running = { site: { kind: "image", dockerfile: "Dockerfile" }, workers, no_site: true };
+  assert.equal(runningSummary(image), "Runs a Dockerfile's image and 1 worker");
+  assert.equal(runningLines(image)[0], "The image `Dockerfile` builds, which answers no visitors");
+  assert.equal(runningSummary({ site: { kind: "files" }, no_site: true }), "Answers no visitors");
+});

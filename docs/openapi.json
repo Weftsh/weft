@@ -3321,6 +3321,10 @@
             },
             "type": "array"
           },
+          "no_site": {
+            "description": "Nothing of it answers visitors: it runs only workers or crons, and its address answers 404.",
+            "type": "boolean"
+          },
           "site": {
             "$ref": "#/components/schemas/Site"
           },

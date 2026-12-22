@@ -362,7 +362,9 @@ and Gatsby) finds them in the next build (decision 0156).
 
 A repository can instead say all of it in one file of Weft's own, `platform.json` (decision 0061): vercel.json's
 keys that Weft applies, said the same way, and a Procfile's processes as `processes` (`web` takes HTTP traffic,
-`release` runs before a revision takes traffic, any other name is a worker). It comes first: a `vercel.json` or
+`release` runs before a revision takes traffic, any other name is a worker). A deploy that runs only workers has no
+website: its address answers 404, and nothing of the repository is served. To serve files beside a worker, name their
+folder in `outputDirectory` (`.` for the project's own). It comes first: a `vercel.json` or
 Procfile beside it is named on the deploy as not used. Every key is checked against its schema
 (`skills/weft/platform.schema.json`, served at `https://weft.sh/schema/platform.json` for `$schema`), so a key
 Weft does not know stops the deploy and names where it is, where in `vercel.json` it would be a warning. It is

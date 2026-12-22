@@ -49,7 +49,7 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     firewall::note_visitor(&mut request, &state.trusted());
     let ours = firewall::from_ourselves(&state, &host, &request);
     let Some((route, matched, guard)) = state.match_route(&host, ours) else {
-        return text(StatusCode::NOT_FOUND, &format!("No app is deployed at {host}."));
+        return moving::not_here(&host);
     };
     let app = Upstreams::key(&route.project, &route.revision);
     // The project's firewall first (decision 0056): before sign-in, the build's routes or a wake, or a move's hold.
@@ -121,8 +121,9 @@ pub(crate) async fn for_route(
             );
         }
     };
-    let app = compiled.spec.web().is_some();
-    if !app && method != Method::GET && method != Method::HEAD {
+    let (app, api) = (compiled.spec.web().is_some(), compiled.spec.api.is_some());
+    let nothing = compiled.spec.serves() == weft_domain::Serves::Nothing;
+    if !app && !nothing && method != Method::GET && method != Method::HEAD {
         return text(StatusCode::METHOD_NOT_ALLOWED, "static deployments answer GET and HEAD only");
     }
     let site = state.site(&route, &compiled.spec);
@@ -130,9 +131,8 @@ pub(crate) async fn for_route(
         return images::answer(state, &route, settings, site.as_ref(), &uri, request.headers()).await;
     }
     let secure = request.extensions().get::<Secure>().is_some();
-    let api = compiled.spec.api.is_some();
-    let target =
-        Target { state, route: &route, matched: &matched, site: site.as_ref(), app, api, host, secure };
+    let (route, matched, site) = (&route, &matched, site.as_ref());
+    let target = Target { state, route, matched, site, app, api, nothing, host, secure };
     let (mut response, headers) = match &compiled.output {
         Some(routes) => output::answer(&target, routes, request).await,
         None => routed::answer(&target, &compiled, request).await,
@@ -181,6 +181,8 @@ pub(crate) struct Target<'a> {
     pub(crate) app: bool,
     /// Its functions are in `api/` (decision 0135): the app answers only the functions the routes name.
     pub(crate) api: bool,
+    /// It answers no visitors: it runs only workers or crons (decision 0206).
+    nothing: bool,
     pub(crate) host: &'a str,
     /// Whether the visitor came over HTTPS.
     pub(crate) secure: bool,
@@ -195,7 +197,7 @@ impl<'a> Target<'a> {
         (host, secure): (&'a str, bool),
         app: bool,
     ) -> Self {
-        Self { state, route, matched, site: None, app, api: false, host, secure }
+        Self { state, route, matched, site: None, app, api: false, nothing: false, host, secure }
     }
 
     /// A file if one is there (Vercel's filesystem phase), else the app, else the build's 404.
@@ -214,10 +216,11 @@ impl<'a> Target<'a> {
         if self.api && !readable && self.site.is_some_and(|site| site.resolve(path).is_some()) {
             return text(StatusCode::METHOD_NOT_ALLOWED, "static files answer GET and HEAD only");
         }
-        if !self.app || self.api {
-            return not_found(self.site).await;
+        match (self.nothing, !self.app || self.api) {
+            (true, _) => moving::not_here(self.host),
+            (false, true) => not_found(self.site).await,
+            (false, false) => self.to_app(path, query, request).await,
         }
-        self.to_app(path, query, request).await
     }
 
     /// The function `name`, run by the host the agent writes beside the build, given `path` and `query`.

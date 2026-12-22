@@ -120,6 +120,7 @@ pub mod running;
 pub mod server;
 pub mod server_key;
 pub mod server_phase;
+pub mod serves;
 pub mod session;
 pub mod share_links;
 pub mod sign_up;
@@ -336,6 +337,7 @@ pub use server_key::ServerKey;
 pub use server_phase::{
     BOOT_DEADLINE, RESERVATION_SETTLES, ServerEvent, ServerPhase, lost, machine_name, phase_of, unsettled,
 };
+pub use serves::Serves;
 pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_session};
 pub use share_links::{REVOKED_NAMED_FOR, Revocation, ShareLinkRecord};
 pub use sign_up::{TooNew, old_enough};

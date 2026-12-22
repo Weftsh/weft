@@ -23,7 +23,7 @@ fn data(signer: &Ed25519Signer) -> TempDir {
     std::fs::create_dir_all(dir.path().join("builds/prj_shop/rev_1")).unwrap();
     std::fs::write(dir.path().join("builds/prj_shop/rev_1/index.html"), "<h1>Preview</h1>").unwrap();
     let spec = json!({
-        "source": "Procfile", "build": {"output_directory": null, "env": {}}, "services": [],
+        "source": "Detected", "build": {"output_directory": null, "env": {}}, "services": [],
         "redirects": [], "rewrites": [], "headers": [],
         "url_style": {"clean_urls": false, "trailing_slash": null},
         "crons": [], "functions": [], "images": null,

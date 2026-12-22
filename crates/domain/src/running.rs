@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::deploy_spec::{Cron, DeploySpec, ServiceKind};
+use crate::serves::Serves;
 use crate::toolchain::Toolchain;
 
 /// The most of each list a deployment keeps: what an agent says is held to it, so a report stays small.
@@ -56,6 +57,10 @@ pub struct Running {
     pub workers: Vec<Worker>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub crons: Vec<Cron>,
+    /// Nothing of it answers visitors: it runs only workers or crons (decision 0206), and its address answers as one
+    /// with no app. `site` still says what was built.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_site: bool,
 }
 
 impl Running {
@@ -85,6 +90,7 @@ impl Running {
             },
             workers: workers.map(|s| Worker { name: s.name.clone(), command: s.command.clone() }).collect(),
             crons: spec.crons.clone(),
+            no_site: spec.serves() == Serves::Nothing,
         }
         .bounded()
     }
@@ -111,6 +117,7 @@ impl Running {
             crons: (self.crons.into_iter().take(RUNNING_LIST_LIMIT))
                 .map(|c| Cron { task: c.task.cut(TEXT_LIMIT), schedule: cut(c.schedule) })
                 .collect(),
+            no_site: self.no_site,
         }
     }
 }
