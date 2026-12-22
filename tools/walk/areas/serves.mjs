@@ -41,6 +41,8 @@ await step("its preview runs the worker with the previews' variables, and answer
   const one = await deploy("wk", ["--branch", "try-it"]);
   await until("the preview's worker in the logs", async () => (await weft("logs wk --lines 200", { code: 0 })).out.includes("started with 3 letters"), { every: 1000 });
   const host = hostOf(one.url);
+  // Closed to strangers, as any preview is, from the moment the router knows its address.
+  await serves(host, "/", (answer) => answer.status === 401);
   for (const path of ["/", "/notes.txt"]) lacks((await visit(host, path)).text, "written for ourselves");
 });
 await step("a web process added beside the worker opens the address, and taken away again closes it", async () => {

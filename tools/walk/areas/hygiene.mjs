@@ -33,7 +33,9 @@ function host(name, spoiled = {}) {
   return at;
 }
 const nora = await newcomer("hy-nora");
-const all = async () => { const said = (await nora.weft(["--json", "servers", "list"], { code: 0 })).json(); return said.servers ?? said; };
+// Servers are listed by ids made up for the run: written down in the order of their addresses.
+const inOrder = (said) => JSON.stringify((said.servers ?? said).sort((a, b) => a.address?.localeCompare(b.address)), null, 1);
+const all = async () => { const said = (await nora.weft(["--json", "servers", "list"], { code: 0, short: (out) => inOrder(JSON.parse(out)) })).json(); return said.servers ?? said; };
 const hygiene = (one) => until(`${one.name}'s hygiene`, async () => (await all()).find((s) => s.id === one.id)?.hygiene, { timeout: 90_000, every: 1000 });
 /** What is said of a server's hygiene, its certificate's days and versions left out. */
 const told = (name, said) => write(`${name}: ${said.standing}: ${said.summary}\n  ${JSON.stringify({ security: said.security_updates_pending, updates: said.updates_pending, reboot: said.reboot_required, upgrades: said.unattended_upgrades, passwords: said.ssh_password_auth, firewall: said.firewall_active, unknown: said.unknown })}`);
@@ -78,9 +80,11 @@ await step("one kept well is said to be ok, and one whose files say too little t
   check(little.unknown?.length === 2, `what it does not know: ${JSON.stringify(little.unknown)}`);
 }, { timeout: 160_000 });
 await step("weft servers list, weft servers diagnose and an agent's list_servers say the same of each", async () => {
-  const list = (await nora.weft("servers list", { code: 0 })).out;
+  const of = (one) => Number(/127\.0\.0\.(\d+)/.exec(one)?.[1] ?? 0);
+  const list = (await nora.weft("servers list", { code: 0, short: (out) => out.split(/\n(?=srv_)/).sort((a, b) => of(a) - of(b)).join("\n") })).out;
   const agent = await agentWith(nora.token);
-  const theirs = (await agent.call("list_servers")).json();
+  const theirs = (await quietly(() => agent.call("list_servers"))).json();
+  write(`an agent's list_servers: ${inOrder(theirs)}`);
   for (const one of [behind, kept, shut]) {
     const said = (await all()).find((s) => s.id === one.id).hygiene;
     includes(list, said.summary, "weft servers list");
