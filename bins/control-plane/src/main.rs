@@ -309,6 +309,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
             .map_err(|e| anyhow::anyhow!("reading the sealed values to check the secret key: {e}"))?;
         eprintln!("{}", weft_control_plane::rekeying::said(keys, &standing).map_err(anyhow::Error::msg)?);
     }
+    let asked_to_stop = signalled();
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     eprintln!("weft control plane on http://{}", listener.local_addr()?);
     if config.agent_token.is_none() {
@@ -323,7 +324,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
     let (stopped, how) = tokio::sync::oneshot::channel();
     let stopping = async move {
         let ended = tokio::select! {
-            () = signalled() => None,
+            () = asked_to_stop => None,
             ended = loops.first_ended() => Some(ended),
             ended = name_server.first_ended() => Some(ended),
         };
