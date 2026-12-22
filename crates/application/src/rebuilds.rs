@@ -9,8 +9,8 @@
 //! (`specs/tla/Promotion.tla`), with the variables it was made with (decision 0065).
 
 use weft_domain::{
-    EnvTarget, Job, JobId, JobKind, Lease, Move, Project, Rebuild, Revision, RevisionId, RevisionStatus,
-    ServerId,
+    EnvTarget, Job, JobId, JobKind, Lease, Move, Placement, Project, Rebuild, Revision, RevisionId,
+    RevisionStatus, ServerId,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
@@ -107,9 +107,11 @@ impl<
         // A promoted preview that leaves a server its previews stay on: the agent there takes the two for one app and
         // would stop neither, its router holding production's visitors meanwhile. The move waits for the build as it
         // did before promoted previews were built elsewhere, and is called off with production where it is.
+        // ast-grep-ignore: app-by-what-a-deploy-was-made-as -- where its previews are, beside every app it runs as below.
+        let previews = |p: &&Placement| p.environment == revision.environment;
         let shares_what_it_leaves = |m: &Move| {
             m.environment != revision.environment
-                && placed.iter().any(|p| p.environment == revision.environment && p.server == m.from)
+                && placed.iter().filter(previews).any(|p| p.server == m.from)
         };
         Ok(moving.iter().any(|m| {
             m.phase.holds_room()
