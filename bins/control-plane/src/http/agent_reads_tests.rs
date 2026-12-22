@@ -4,6 +4,7 @@
 use weft_domain::{CustomDomain, ProjectId};
 use weft_ports::DomainStore;
 
+use super::super::team_tests::member_of;
 use super::*;
 
 impl Plane {
@@ -26,7 +27,11 @@ async fn what_an_agent_asks_every_few_seconds_reads_no_other_teams_rows() {
     let forwarding = json!({"part": "forwarding", "id": id.as_str(), "to": "203.0.113.2"});
     assert_eq!(plane.part("srv_1", "shop.example.com").await, Some(forwarding), "it moved off srv_1");
     let before = [plane.table("srv_1").await, plane.table("srv_2").await];
-    let theirs = ProjectId::parse("prj_theirs").unwrap();
+    let member = member_of(&plane.state, "team_other", "hubot").await;
+    let blog = json!({"name": "blog", "repo": "globex/blog"});
+    let (status, blog) = call(&plane.app, Method::POST, "/v1/projects", Some(blog), Some(&member)).await;
+    assert_eq!(status, StatusCode::CREATED, "{blog}");
+    let theirs = ProjectId::parse(blog["id"].as_str().unwrap()).unwrap();
     for n in 0..20 {
         let domain = CustomDomain::parse(&format!("a{n}.example.org"), &[]).unwrap();
         plane.state.custom_domains.add(&theirs, &domain).await.unwrap();

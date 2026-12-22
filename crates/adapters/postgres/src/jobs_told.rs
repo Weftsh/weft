@@ -5,7 +5,7 @@ use weft_domain::{Job, JobId, Timestamp};
 use weft_ports::{JobQueueError, UNTOLD_AFTER};
 
 use super::{read_job, unavailable};
-use crate::{PgStores, millis};
+use crate::{PgStores, millis, readable};
 
 impl PgStores {
     /// A row another control plane is handing out is passed by.
@@ -21,7 +21,7 @@ impl PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.iter().map(read_job).collect()
+        Ok(readable(&rows, read_job))
     }
 
     pub(super) async fn is_job_told(&self, id: &JobId) -> Result<bool, JobQueueError> {

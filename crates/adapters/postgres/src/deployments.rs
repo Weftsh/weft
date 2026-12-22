@@ -252,15 +252,15 @@ impl DeploymentStore for PgStores {
         named: &BTreeSet<RevisionId>,
     ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
         let named: Vec<&str> = named.iter().map(RevisionId::as_str).collect();
-        let known: Vec<String> =
-            sqlx::query_scalar("SELECT id FROM revisions WHERE project = $1 AND id = ANY($2)")
+        let known: Vec<(String,)> =
+            sqlx::query_as("SELECT id FROM revisions WHERE project = $1 AND id = ANY($2)")
                 .bind(project.as_str())
                 .bind(named)
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        let parse = |id: &String| RevisionId::parse(id).map_err(|e| unavailable(corrupt("revisions", e)));
-        known.iter().map(parse).collect()
+        let parse = |(id,): (String,)| RevisionId::parse(&id).map_err(|e| corrupt("revisions", e));
+        Ok(readable(known, parse).into_iter().collect())
     }
 
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {

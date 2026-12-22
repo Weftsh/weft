@@ -243,7 +243,7 @@ impl AbuseStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(takedown).collect()
+        Ok(readable(rows, takedown))
     }
 
     async fn takedown_of(&self, project: &ProjectId) -> Result<Option<Takedown>, AbuseStoreError> {

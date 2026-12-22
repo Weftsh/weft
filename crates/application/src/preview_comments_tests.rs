@@ -221,7 +221,7 @@ fn comments_once_on_each_open_pull_request_of_the_branch_and_edits_it_after() {
 
 /// Two teams' projects of one name on one repository: the second does not put its link where the first's was.
 #[test]
-fn another_teams_project_of_the_same_name_edits_no_comment_but_its_own() {
+fn a_look_alike_project_of_the_same_name_edits_no_comment_but_its_own() {
     let prs = FakePullRequests::default();
     prs.open(&repo(), 7, "feature/login");
     let comments = PreviewComments { pull_requests: &prs };

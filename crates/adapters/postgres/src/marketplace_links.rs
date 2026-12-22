@@ -183,8 +183,8 @@ pub(super) async fn unlink(
         .map_err(unavailable)?;
     tx.commit().await.map_err(unavailable)?;
     service.links.retain(|link| link.project != *project || !targets.contains(&link.target));
-    let changed = taken.iter().map(|(p, t)| read_link(p, t).map(|link| link.target));
-    Ok(Some(Relinked { service, changed: changed.collect::<Result<_, _>>()? }))
+    let changed = readable(taken, |(project, target)| read_link(&project, &target).map(|link| link.target));
+    Ok(Some(Relinked { service, changed: changed.into_iter().collect() }))
 }
 
 pub(super) async fn delete(
@@ -212,5 +212,5 @@ pub(super) async fn delete(
         .map_err(unavailable)?;
     leave_backups(&mut tx, team).await?;
     tx.commit().await.map_err(unavailable)?;
-    taken.iter().map(|(project, target)| read_link(project, target)).collect::<Result<_, _>>().map(Some)
+    Ok(Some(readable(taken, |(project, target)| read_link(&project, &target)).into_iter().collect()))
 }

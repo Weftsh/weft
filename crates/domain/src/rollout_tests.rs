@@ -6,13 +6,14 @@ fn server(n: u32) -> ServerId {
     ServerId::parse(&format!("srv_{n}")).unwrap()
 }
 
-fn team(n: u32) -> TeamId {
-    TeamId::parse(&format!("team_{n}")).unwrap()
+fn team(id: &str) -> TeamId {
+    TeamId::parse(id).unwrap()
 }
 
 /// `count` servers, all running 1.3.0, and the order a rollout to 1.4.0 moves them in, shared out among `teams`.
 fn fleet_of(rollout: &Rollout, count: u32, teams: u32) -> Vec<Moved> {
-    let servers: Vec<(ServerId, TeamId)> = (0..count).map(|n| (server(n), team(n % teams))).collect();
+    let servers: Vec<(ServerId, TeamId)> =
+        (0..count).map(|n| (server(n), team(&format!("team_{}", n % teams)))).collect();
     rollout.moves(servers.iter().map(|(s, t)| (s, t, "1.3.0")))
 }
 
@@ -76,7 +77,7 @@ fn reaches_at_least_one_server_in_every_stage_however_few_there_are() {
 fn moves_the_servers_on_another_version_and_leaves_those_installed_on_it() {
     let rollout = Rollout::new("1.4.0", 0);
     let (old, fresh) = (server(1), server(2));
-    let ours = team(0);
+    let ours = team("team_0");
     let moved = rollout.moves([(&old, &ours, "1.3.0"), (&fresh, &ours, "1.4.0")]);
     assert_eq!(moved, vec![Moved { server: old.clone(), team: ours.clone() }]);
     assert_eq!(rollout.instruction((&fresh, &ours), "1.4.0", &moved, 0), None);
@@ -88,7 +89,7 @@ fn moves_the_servers_on_another_version_and_leaves_those_installed_on_it() {
 fn reaches_the_operators_own_servers_before_any_other_teams() {
     let rollout = Rollout::new("1.4.0", 0);
     let ids: Vec<ServerId> = (0..40).map(server).collect();
-    let (theirs, ours) = (team(1), TeamId::first());
+    let (theirs, ours) = (team("team_1"), TeamId::first());
     let of = |s: &ServerId| if *s == ids[7] || *s == ids[9] { &ours } else { &theirs };
     let moved = rollout.moves(ids.iter().map(|s| (s, of(s), "1.3.0")));
     let first: BTreeSet<&ServerId> = moved.iter().take(2).map(|m| &m.server).collect();
@@ -189,7 +190,7 @@ fn one_teams_server_never_sends_another_teams_servers_back() {
         }
     }
     assert_eq!(rollout.stage, Stage::All);
-    let theirs = Moved { server: server(900), team: team(3) };
+    let theirs = Moved { server: server(900), team: team("team_3") };
     assert_eq!(
         told(&rollout, &theirs, "0.0.1", &[], 100),
         Some(Instruction::Take),
@@ -209,6 +210,8 @@ fn one_teams_server_never_sends_another_teams_servers_back() {
 fn a_canary_that_fails_gives_its_place_to_another_teams_server_and_a_second_team_halts_it() {
     let mut rollout = Rollout::new("1.4.0", 0);
     let moved = fleet_of(&rollout, 20, 4);
+    let teams: BTreeSet<TeamId> = moved.iter().map(|m| m.team.clone()).collect();
+    assert_eq!(teams, ["team_0", "team_1", "team_2", "team_3"].map(team).into());
     let first = take_stage(&mut rollout, &moved);
     assert_eq!(first.len(), 1);
     fails(&mut rollout, &first[0], &moved);
@@ -254,12 +257,12 @@ fn a_server_that_fails_once_the_rollout_has_finished_fails_alone() {
             runs_it(&mut rollout, &m, &moved);
         }
     }
-    let late = Moved { server: server(900), team: team(0) };
+    let late = Moved { server: server(900), team: team("team_0") };
     let now = 100 + QUIET_SECONDS;
     assert_eq!(told(&rollout, &late, "1.2.0", &[], now), Some(Instruction::Take));
     // Recorded by a control plane whose clock is behind the one that finished it.
     rollout.took((&late.server, &late.team), "1.2.0", now);
-    rollout.took((&server(901), &team(0)), "1.2.0", now - 50);
+    rollout.took((&server(901), &team("team_0")), "1.2.0", now - 50);
     rollout.heard(&late.server, "1.2.0", Some(("1.4.0", "it did not start")));
     rollout.overdue(now + TAKE_WITHIN_SECONDS, 0);
     rollout.settle(&[], now + TAKE_WITHIN_SECONDS);
@@ -321,7 +324,7 @@ proptest! {
         let mut rollout = Rollout::new("bad", 0);
         let moved = fleet_of(&rollout, 40, teams);
         for (n, action, now) in steps {
-            let m = Moved { server: server(n), team: team(n % teams) };
+            let m = Moved { server: server(n), team: team(&format!("team_{}", n % teams)) };
             match action {
                 0 if told(&rollout, &m, "1.3.0", &moved, now) == Some(Instruction::Take) => {
                     rollout.took((&m.server, &m.team), "1.3.0", now);
@@ -343,7 +346,7 @@ proptest! {
     ) {
         let mut rollout = Rollout::new("1.4.0", 0);
         let moved = fleet_of(&rollout, 12, 3);
-        let hostile = team(0);
+        let hostile = team("team_0");
         let others: Vec<&Moved> = moved.iter().filter(|m| m.team != hostile).collect();
         // Every other server asks for work, runs the release once it took it, and says so.
         let others_ask = |rollout: &mut Rollout, now: u64| {

@@ -149,6 +149,7 @@ async fn service_passwords(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
     rows.into_iter()
         .map(|(service, team, sealed)| {
             let at = SealedAt::ServicePassword {
@@ -176,6 +177,7 @@ async fn backup_secrets(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
     rows.into_iter()
         .map(|(service, team, endpoint, region, bucket, prefix, access_key, sealed)| {
             let table = "marketplace_backup_config";
