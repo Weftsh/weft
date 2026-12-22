@@ -78,7 +78,13 @@ async fn claim_one<S: Stores>(
         state.projects().list(team).await?.into_iter().map(|p| (p.id.clone(), p)).collect();
     let ours =
         |job: &weft_domain::Job| projects.contains_key(job.kind.app().0) && (runs || !job.kind.is_run());
-    let claim = state.builds().claim_for(server, team, bucket, ours).await?;
+    let claim = match state.builds().claim_for(server, team, bucket, ours).await {
+        Ok(claim) => claim,
+        Err(failed) => {
+            held_back(state, team, &failed.refused).await;
+            return Err(failed.error.into());
+        }
+    };
     if claim.queued_ahead {
         state.changes.announce(Some(team)).await;
     }

@@ -1,12 +1,13 @@
 //! The free allowance, judged again after a deploy is accepted (decision 0087, `specs/tla/FreeGate.tla`). A team with no
 //! card has one app live at a time, and may have any number of deploys accepted before one is. So each is judged again as
 //! a server asks for work, before it is placed or built, and as it ends ready: there the team's deploys take turns, each
-//! judged and put live before the next is judged, so of two that end together one goes live. `Builds` holds its gate, so
-//! no deploy is handed out or goes live around one.
+//! judged and put live before the next is judged, so of two that end together one goes live. A turn is had before
+//! anything of the report is written: a server told that too many wait still holds its job, and reports it again.
+//! `Builds` holds its gate, so no deploy is handed out or goes live around one.
 
 use weft_domain::billing::may_go_on;
 use weft_domain::{
-    Activity, BranchApp, BuildEnd, Job, JobKind, NeedsPlan, Revision, RevisionStatus, ServerId, TeamId,
+    Activity, BranchApp, BuildEnd, Job, JobId, JobKind, NeedsPlan, Revision, RevisionStatus, ServerId, TeamId,
 };
 use weft_ports::{
     ActivityStore, BillingProvider, BillingStore, Clock, CloudStore, DeploymentStore, Ids, JobQueue,
@@ -14,7 +15,7 @@ use weft_ports::{
 };
 
 use crate::billing::{Billing, PlanError, unavailable};
-use crate::builds::{BuildError, Builds};
+use crate::builds::{BuildError, Builds, Claim, ClaimFailed};
 use crate::deployments::DeployError;
 
 /// Whether deploys accepted already go on.
@@ -22,7 +23,7 @@ use crate::deployments::DeployError;
 /// - `held` is why a deploy of `app` may not go on, if it may not: asked before its build starts, and in its turn before
 ///   it goes live.
 /// - `turn` waits for the turn of `app`'s team to put a deploy live, which is held until `over`.
-///   None where the plan holds its deploys to nothing.
+///   None where the plan holds its deploys to nothing, and `Busy` when as many wait for it as may.
 /// - `told` says in the team's activity log that a deploy of `app` was held back, for whoever waits for it.
 pub trait PlanGate: Send + Sync {
     type Turn: Send;
@@ -178,6 +179,27 @@ impl<
     G: PlanGate,
 > Builds<'_, Q, D, S, I, C, G>
 {
+    /// The next job for `server`, if there is one: the oldest build of an app placed on it, placing waiting apps it
+    /// is the best server for on the way, among the jobs `ours` says are its team's to take (decision 0041): another
+    /// team's builds are never placed on it or handed to it, and an agent from before runs is never handed one
+    /// (decision 0083). With `bucket`, the team's own, a server without `build` hands its builds over to an online
+    /// build server (decision 0094): its deploy's job waits while a prebuild is queued or running, and a build
+    /// server is handed the prebuild while the deploy's job waits. The deploys it ended on the way are said whatever
+    /// becomes of the rest of it: no later claim says them.
+    pub async fn claim_for(
+        &self,
+        server: &ServerId,
+        team: &TeamId,
+        bucket: bool,
+        ours: impl Fn(&Job) -> bool + Send + Sync,
+    ) -> Result<Claim, ClaimFailed> {
+        let mut claim = Claim::default();
+        match self.claim_into(&mut claim, server, team, bucket, ours).await {
+            Ok(()) => Ok(claim),
+            Err(error) => Err(ClaimFailed { refused: claim.refused, error }),
+        }
+    }
+
     /// Those of `waiting` that go on. A deploy the plan holds back ends here, before its app has a place on a server or
     /// anything of it is built, and is one of `refused`.
     pub(crate) async fn let_on(
@@ -208,7 +230,50 @@ impl<
         Ok(on)
     }
 
-    /// Ends the deployment of a deploy's own build. One that was built is judged and goes live in its team's turn.
+    /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
+    /// is applied again (idempotently); a report from an agent that lost the lease is refused. A deploy that was built
+    /// goes live in its team's turn. Told that it is `Busy`, the agent has a whole lease to report in again; if it never
+    /// does, that runs out and the deploy is handed out again (`specs/tla/JobLease.tla`).
+    pub async fn report(
+        &self,
+        id: &JobId,
+        server: &ServerId,
+        end: BuildEnd,
+        warnings: Vec<String>,
+        built: Option<String>,
+        commit_message: Option<String>,
+    ) -> Result<Revision, BuildError> {
+        let turn = match self.turn_for(id, &end).await {
+            Err(BuildError::Busy) => {
+                // Refused to one that no longer holds the job, which is told so as it reports again.
+                let _ = self.jobs.renew(id, server, self.clock.now(), self.policy.lease).await;
+                return Err(BuildError::Busy);
+            }
+            turn => turn?,
+        };
+        let taken = self.take_report(id, server, end, warnings, built, commit_message).await;
+        if let Some(turn) = turn {
+            self.gate.over(turn).await;
+        }
+        taken
+    }
+
+    /// The turn a report of the job `id` is taken in: that of a deploy's team, while the deploy that was built is still
+    /// building. One that has ended has nothing left to judge, and takes none however often it is reported.
+    async fn turn_for(&self, id: &JobId, end: &BuildEnd) -> Result<Option<G::Turn>, BuildError> {
+        if *end != BuildEnd::Ready {
+            return Ok(None);
+        }
+        let Some(job) = self.jobs.get(id).await? else { return Ok(None) };
+        let Some(app) = deploy_of(&job) else { return Ok(None) };
+        let found = self.deployments().get(&app.project, job.kind.revision()).await?;
+        if found.is_none_or(|revision| revision.status != RevisionStatus::Building) {
+            return Ok(None);
+        }
+        self.gate.turn(&app).await.map_err(gate_failed)
+    }
+
+    /// Ends the deployment of a deploy's own build. One that was built is judged first: `report` holds its team's turn.
     pub(crate) async fn end(
         &self,
         job: &Job,
@@ -222,12 +287,7 @@ impl<
                 (self.deployments(), job.kind.app().0, job.kind.revision());
             return Ok(deployments.finish(project, revision, end, warnings, built, commit_message).await?);
         };
-        let turn = self.gate.turn(&app).await.map_err(gate_failed)?;
-        let ended = self.goes_live(job, &app, warnings, built, commit_message).await;
-        if let Some(turn) = turn {
-            self.gate.over(turn).await;
-        }
-        ended
+        self.goes_live(job, &app, warnings, built, commit_message).await
     }
 
     /// Puts a deploy that was built live where the plan lets its app be, and otherwise ends it failed for want of one. A
@@ -257,6 +317,9 @@ impl<
 }
 
 /// A gate that cannot be asked lets nothing by: the server asks, or reports, again.
-fn gate_failed(error: impl std::fmt::Display) -> BuildError {
-    DeployError::Unavailable(error.to_string()).into()
+fn gate_failed(error: PlanError) -> BuildError {
+    match error {
+        PlanError::Busy => BuildError::Busy,
+        error => DeployError::Unavailable(error.to_string()).into(),
+    }
 }

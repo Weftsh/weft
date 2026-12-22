@@ -24,6 +24,7 @@ impl From<weft_ports::BillingStoreError> for ReferralError {
     fn from(error: weft_ports::BillingStoreError) -> Self {
         match error {
             weft_ports::BillingStoreError::Unavailable(detail) => Self::BillingStore(detail),
+            busy @ weft_ports::BillingStoreError::Busy => Self::BillingStore(busy.to_string()),
         }
     }
 }
@@ -100,6 +101,7 @@ impl<S: ReferralStore, T: Tokens + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> R
             code: owner.code,
             standing: ReferralStanding::Pending,
             amount_cents: reward_cents(),
+            award_customer: None,
             stripe_balance_tx: None,
             created_at: self.clock.now(),
             credited_at: None,
@@ -162,15 +164,16 @@ where
             return Ok(None);
         }
         let referrer_team = TeamId::own(&pending.referrer);
-        // Written before Stripe is asked: it takes one amount for the referral's key, whichever invoice a try is for.
+        let customer = self.customer(&referrer_team, None).await?;
+        // Written before Stripe is asked: it takes one amount and one customer for the referral's key, whichever invoice
+        // a try is for.
         let settled = self
             .referrals
-            .settle_award(&pending.id, credit_for(invoice.amount_paid), self.clock.now())
+            .settle_award(&pending.id, &customer, credit_for(invoice.amount_paid), self.clock.now())
             .await?;
         let Some(pending) = settled.filter(|referral| referral.standing == ReferralStanding::Pending) else {
             return Ok(None);
         };
-        let customer = self.customer(&referrer_team, None).await?;
         let tx = match self.credit(&customer, &pending).await {
             Err(BillingError::NoCustomer(_)) => {
                 let next = self.customer(&referrer_team, Some(&customer)).await?;
@@ -201,10 +204,14 @@ where
         Ok(self.billing.billing_for_customer(customer).await?.map(|billing| billing.team))
     }
 
-    /// Credits `customer` for `referral`, once however often it is asked: the key is the referral's and the customer's,
-    /// as Stripe takes one again only for the same customer.
+    /// Credits `customer` for `referral`, once however often it is asked. The key is the referral's id, as every
+    /// release has sent it, so a credit one of them made and did not mark is not made again. Stripe takes a key again
+    /// only for the customer it first came with: one made in its place has a key that names it as well.
     async fn credit(&self, customer: &str, referral: &Referral) -> Result<String, BillingError> {
-        let key = format!("{}-{customer}", referral.id);
+        let key = match &referral.award_customer {
+            Some(first) if first != customer => format!("{}-{customer}", referral.id),
+            _ => referral.id.clone(),
+        };
         let description = format!("Weft referral: {} signed up", referral.referred_login);
         self.stripe.credit_balance(customer, referral.amount_cents, &key, &description).await
     }

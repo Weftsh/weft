@@ -75,6 +75,7 @@ impl ReferralStore for MemoryReferrals {
     async fn settle_award(
         &self,
         id: &str,
+        customer: &str,
         cents: u64,
         _at: Timestamp,
     ) -> Result<Option<Referral>, ReferralStoreError> {
@@ -83,6 +84,7 @@ impl ReferralStore for MemoryReferrals {
         let Some(referral) = referrals.get_mut(id) else { return Ok(None) };
         if referral.standing == ReferralStanding::Pending && settled.insert(id.to_owned()) {
             referral.amount_cents = cents;
+            referral.award_customer = Some(customer.to_owned());
         }
         Ok(Some(referral.clone()))
     }

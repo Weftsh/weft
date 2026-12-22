@@ -48,6 +48,7 @@ mod servers;
 mod share_links;
 mod spreads;
 mod storage;
+mod turns;
 mod uploads;
 mod uptime;
 mod webhooks;
@@ -55,6 +56,8 @@ mod webhooks;
 pub use billing::PgBillingLock;
 pub use changes::PgChangeFeed;
 pub use edges::PgEdgeLock;
+use std::sync::Arc;
+
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use weft_domain::Timestamp;
@@ -63,6 +66,8 @@ use weft_domain::Timestamp;
 #[derive(Debug, Clone)]
 pub struct PgStores {
     pool: PgPool,
+    /// Whose turn it is with each team's billing lock, in this control plane.
+    billing_turns: Arc<turns::Turns>,
 }
 
 impl PgStores {
@@ -79,7 +84,7 @@ impl PgStores {
     pub async fn connect_with_max_connections(url: &str, max_connections: u32) -> Result<Self, sqlx::Error> {
         let pool = PgPoolOptions::new().max_connections(max_connections).connect(url).await?;
         migrate::migrate(&pool).await?;
-        Ok(Self { pool })
+        Ok(Self { pool, billing_turns: Arc::new(turns::Turns::of_a_pool(max_connections)) })
     }
 }
 

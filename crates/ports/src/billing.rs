@@ -146,7 +146,14 @@ pub trait BillingProvider: Send + Sync {
 pub enum BillingStoreError {
     #[error("billing is unavailable: {0}")]
     Unavailable(String),
+    /// The team's billing lock was not to be had: as many wait for it as may, or this one waited as long as it may.
+    #[error("this team's billing is busy: try again in a moment")]
+    Busy,
 }
+
+/// How many may wait for one team's billing lock in a control plane, beside the one that holds it. Two or three are
+/// what a team's own events and deploys come to at once; past these, whoever asks is told to ask again.
+pub const MOST_WAIT_FOR_BILLING: usize = 8;
 
 /// Each team's billing, by team (decision 0041: another team's is never read or written).
 ///
@@ -157,7 +164,8 @@ pub enum BillingStoreError {
 /// - `lock_billing` takes the team's billing lock, waiting while another holds it, until `unlock_billing` gives it
 ///   back: a webhook's read and store, a checkout, and a quantity set each happen under it
 ///   (`specs/tla/PlanStanding.tla`, `specs/tla/Checkout.tla`). A lock that is dropped is given back too, soon
-///   after; one whose holder is gone is not kept.
+///   after; one whose holder is gone is not kept. `MOST_WAIT_FOR_BILLING` may wait at once, and the next is told
+///   `Busy` at once, having changed nothing.
 pub trait BillingStore: Send + Sync {
     /// The team's billing lock while it is held.
     type BillingLock: Send + Sync;

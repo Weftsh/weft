@@ -83,7 +83,7 @@ pub use authorized_keys::{KEY_EDIT_COMMAND, KeyEdit};
 pub use background_jobs::{BackgroundJobError, BackgroundJobStore};
 pub use billing::{
     BillingError, BillingProvider, BillingStore, BillingStoreError, CheckoutSession, CheckoutState,
-    NewCheckout, Subscription,
+    MOST_WAIT_FOR_BILLING, NewCheckout, Subscription,
 };
 pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until};
 pub use build_cache::{BuildCache, BuildCacheError};

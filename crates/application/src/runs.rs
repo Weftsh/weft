@@ -41,6 +41,7 @@ impl From<BuildError> for RunError {
             BuildError::Queue(error) => Self::Queue(error),
             BuildError::Deploy(error) => Self::Deploy(error),
             BuildError::Servers(error) => Self::Servers(error),
+            busy @ BuildError::Busy => Self::Deploy(DeployError::Unavailable(busy.to_string())),
         }
     }
 }

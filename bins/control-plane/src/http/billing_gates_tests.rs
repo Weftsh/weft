@@ -1,21 +1,23 @@
 //! What waits for the plan (decision 0087): a new build once the team's first app is live, a push's build, and a
 //! third server. What the team already has keeps running.
 
+use std::future::poll_fn;
 use std::sync::Arc;
+use std::task::Poll;
 
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE, TestMessageAuth};
 use weft_application::{CloudError, ConnectError, PlanError};
 use weft_domain::{BuildEnd, NeedsPlan, RevisionId, TeamId};
-use weft_ports::MessageAuth;
+use weft_ports::{BillingStore, MOST_WAIT_FOR_BILLING, MessageAuth};
 
 use super::super::failure::Failure;
 use super::super::router;
-use super::super::tests::{State, TOKEN, agent, authed, call, state};
+use super::super::tests::{AGENT_TOKEN, State, TOKEN, agent, authed, call, state};
 use super::tests::{SECRET, billing, paid};
 
 const FIRST_APP_LIVE: &str =
@@ -127,6 +129,73 @@ async fn a_push_two_projects_build_puts_one_live_without_a_card() {
     let (_, activity) = authed(&app, Method::GET, "/v1/activity", None).await;
     let held = activity.as_array().unwrap().iter().find(|a| a["by"] == "weft").expect("it is logged");
     assert_eq!(held["why"], FIRST_APP_LIVE, "{held}");
+}
+
+/// Docs is deleted as a server asks for work: its deployment is gone and its job is not, so the claim fails. Blog's
+/// deploy ended before it did, and nothing says so later.
+#[tokio::test]
+async fn a_deploy_held_back_is_told_though_the_rest_of_the_claim_fails() {
+    let (state, app, _) = billed();
+    let hook = json!({"url": "https://hooks.example.com/weft", "events": ["deploy.failed"]});
+    let (status, hook) = authed(&app, Method::POST, "/v1/hooks", Some(hook)).await;
+    assert_eq!(status, StatusCode::CREATED, "{hook}");
+    for name in ["shop", "blog", "docs"] {
+        authed(&app, Method::POST, "/v1/projects", Some(json!({"name": name, "repo": "acme/shop"}))).await;
+        let deploys = format!("/v1/projects/{name}/deployments");
+        assert_eq!(authed(&app, Method::POST, &deploys, None).await.0, StatusCode::ACCEPTED);
+    }
+    assert!(builds_one(&app).await);
+    let docs = state.projects().get(&TeamId::first(), "docs").await.unwrap();
+    state.deployments.forget_project(&docs.id);
+    let (status, said) = agent(&app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{said}");
+    let (_, blog) = authed(&app, Method::GET, "/v1/projects/blog/deployments", None).await;
+    assert_eq!(blog[0]["error"], FIRST_APP_LIVE, "{blog}");
+    let sent = format!("/v1/hooks/{}/deliveries", hook["id"].as_str().unwrap());
+    let (_, sent) = authed(&app, Method::GET, &sent, None).await;
+    assert_eq!(sent.as_array().map(Vec::len), Some(1), "blog's deploy was not told: {sent}");
+}
+
+/// The status, `Retry-After` and code `app` answers a POST with.
+async fn asked(app: &axum::Router, path: &str, token: &str, body: Value) -> (StatusCode, String, Value) {
+    let request = Request::post(path)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let after = response.headers().get(header::RETRY_AFTER).map(|v| v.to_str().unwrap().to_owned());
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let said: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    (status, after.unwrap_or_default(), said["code"].clone())
+}
+
+/// A released agent waits as long as a 429 says and sends its call again (decision 0184), whatever the call was: a
+/// deploy whose end is told to wait is reported again by every agent there is.
+#[tokio::test]
+async fn a_deploys_end_and_a_checkout_are_told_when_to_ask_again_as_too_many_wait() {
+    let (state, app, _) = billed();
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let (_, claimed) = agent(&app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    let report = format!("/v1/agent/jobs/{}/report", claimed["job"]["id"].as_str().unwrap());
+    let done = json!({"server": "srv_1", "succeeded": true});
+    let team = TeamId::first();
+    let held = state.billing.lock_billing(&team).await.unwrap();
+    let mut waiting: Vec<_> =
+        (0..MOST_WAIT_FOR_BILLING).map(|_| Box::pin(state.billing.lock_billing(&team))).collect();
+    let all = poll_fn(|cx| Poll::Ready(waiting.iter_mut().all(|waits| waits.as_mut().poll(cx).is_pending())));
+    assert!(all.await, "as many as may wait");
+    let in_a_second = (StatusCode::TOO_MANY_REQUESTS, "1".to_owned(), json!("rate_limited"));
+    assert_eq!(asked(&app, &report, AGENT_TOKEN, done.clone()).await, in_a_second);
+    assert_eq!(asked(&app, "/v1/billing/checkout", TOKEN, json!({})).await, in_a_second);
+    drop(waiting);
+    state.billing.unlock_billing(held).await;
+    assert_eq!(asked(&app, &report, AGENT_TOKEN, done).await.0, StatusCode::OK);
+    let (_, list) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    assert_eq!(list[0]["status"], "ready", "{list}");
+    assert_eq!(asked(&app, "/v1/billing/checkout", TOKEN, json!({})).await.0, StatusCode::OK);
 }
 
 #[tokio::test]

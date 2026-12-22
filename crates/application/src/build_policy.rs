@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use weft_domain::{Job, Revision};
 
+use crate::builds::BuildError;
+
 /// A claim: the job handed out, if any; whether it queued a prebuild (decision 0094); and the deploys it ended with no
 /// work done, as the team has no plan for them (decision 0087).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -12,6 +14,13 @@ pub struct Claim {
     pub job: Option<Job>,
     pub queued_ahead: bool,
     pub refused: Vec<Revision>,
+}
+
+/// A claim that came to nothing: why, and the deploys it had ended by then, which nothing says again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimFailed {
+    pub refused: Vec<Revision>,
+    pub error: BuildError,
 }
 
 /// How builds are leased: how long a lease lasts, how often a build is tried, how long it may take.

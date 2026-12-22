@@ -3,6 +3,7 @@
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::http::StatusCode;
+use axum::http::header::{HeaderValue, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
 use weft_application::{
     AccountError, BuildError, BypassError, CloudError, ConnectError, DeployError, DomainsError, EnvVarError,
@@ -13,12 +14,19 @@ use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
 use weft_ports::{BackgroundJobError, JobQueueError, ProviderError, RemoteError};
 
+/// What went wrong, and in how many seconds to ask again where that is known.
 #[derive(Debug)]
-pub(crate) struct Failure(ApiError);
+pub(crate) struct Failure(ApiError, Option<u64>);
 
 impl Failure {
     pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self(ApiError::new(code, message))
+        Self(ApiError::new(code, message), None)
+    }
+
+    /// Too many at once: nothing of it ran, and it may be asked again in a second. A server's agent does so by itself
+    /// (decision 0184).
+    pub(crate) fn busy(message: impl Into<String>) -> Self {
+        Self(ApiError::new(ErrorCode::RateLimited, message), Some(1))
     }
 
     /// What it says, as a client reads it.
@@ -201,6 +209,7 @@ impl From<BuildError> for Failure {
         match error {
             BuildError::Deploy(error) => error.into(),
             BuildError::Servers(error) => Self::new(ErrorCode::Unavailable, error.to_string()),
+            BuildError::Busy => Self::busy(error.to_string()),
             BuildError::Queue(error) => {
                 let code = match &error {
                     JobQueueError::UnknownJob(_) => ErrorCode::NotFound,
@@ -339,6 +348,9 @@ impl IntoResponse for Failure {
         let refused =
             (self.0.code == ErrorCode::Forbidden).then(|| crate::audit::Refused(self.0.message.clone()));
         let mut response = (status, Json(self.0)).into_response();
+        if let Some(seconds) = self.1 {
+            response.headers_mut().insert(RETRY_AFTER, HeaderValue::from(seconds));
+        }
         if let Some(refused) = refused {
             response.extensions_mut().insert(refused);
         }
