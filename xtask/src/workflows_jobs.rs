@@ -4,6 +4,9 @@
 
 use super::{ends_yaml_block, indent, key_value, unquote};
 
+#[path = "workflows_ci_gates.rs"]
+mod ci_gates;
+
 #[path = "workflows_npm.rs"]
 mod npm;
 #[path = "workflows_steps.rs"]
@@ -14,18 +17,24 @@ mod supply;
 /// What two workflows say that must agree.
 pub(super) use steps::deploys_what_ci_passes;
 
+#[path = "workflows_release.rs"]
+mod release;
+
 /// Problems in one workflow file beyond the pnpm-outside-web rule.
 pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     if name == "ci.yml" || name == "ci.yaml" {
-        found.extend(ci_gates_problems(text));
+        found.extend(ci_gates::ci_gates_problems(text));
     }
+    found.extend(release::release_problems(name, text));
     found.extend(npm::npm_oidc_problems(text));
     found.extend(supply::problems(name, text));
     found
 }
 
-/// Re-export for fixture tests beside this module.
+/// Re-exports for fixture tests beside this module.
+#[cfg(test)]
+pub(super) use ci_gates::ci_gates_problems;
 #[cfg(test)]
 pub(super) use npm::npm_oidc_problems;
 
@@ -35,11 +44,13 @@ pub(super) struct Job {
     pub(super) name: String,
     pub(super) line: usize,
     if_condition: Option<String>,
-    needs: Vec<String>,
+    pub(super) needs: Vec<String>,
+    /// `runs-on` values (expressions kept as written).
+    pub(super) runs_on: Vec<String>,
     pub(super) id_token_write: bool,
     pub(super) env: Vec<(String, String)>,
     /// The whole job body (for `needs.<job>.result` searches).
-    body: String,
+    pub(super) body: String,
     pub(super) steps: Vec<JobStep>,
 }
 
@@ -181,6 +192,7 @@ fn apply_job_key(job: &mut Job, trimmed: &str, indent_cols: usize, body: &mut Bo
     match key {
         "if" => job.if_condition = Some(unquote(value)),
         "needs" => job.needs = parse_needs(value, &mut body.at, body.lines, indent_cols),
+        "runs-on" => job.runs_on.push(unquote(value)),
         "steps" => {
             body.in_steps = true;
             body.steps_indent = indent_cols;
@@ -310,52 +322,6 @@ fn parse_needs(value: &str, at: &mut usize, lines: &[&str], key_indent: usize) -
         return inner.split(',').map(|s| unquote(s.trim())).filter(|s| !s.is_empty()).collect();
     }
     vec![unquote(value)]
-}
-
-/// CI's required `gates` job must watch every other job (decision 0208).
-pub(super) fn ci_gates_problems(text: &str) -> Vec<(usize, String)> {
-    let jobs = jobs(text);
-    let Some(gates) = jobs.iter().find(|j| j.name == "gates") else {
-        return vec![(
-            1,
-            "ci.yml has no `gates` job: the required aggregator is missing (decision 0208)".into(),
-        )];
-    };
-    let mut found = Vec::new();
-    let if_ok =
-        gates.if_condition.as_deref().is_some_and(|c| c.contains("always()") && c.contains("!cancelled()"));
-    if !if_ok {
-        found.push((
-            gates.line,
-            "gates must set `if: always() && !cancelled()` so a skipped optional leg never skips the \
-             required aggregator (decision 0208)"
-                .into(),
-        ));
-    }
-    for job in jobs.iter().filter(|j| j.name != "gates") {
-        if !gates.needs.iter().any(|n| n == &job.name) {
-            found.push((
-                gates.line,
-                format!(
-                    "gates.needs is missing `{}`: every CI job must appear there so a new parallel leg \
-                     cannot bypass the required check (decision 0208)",
-                    job.name
-                ),
-            ));
-        }
-        let needle = format!("needs.{}.result", job.name);
-        if !gates.body.contains(&needle) {
-            found.push((
-                gates.line,
-                format!(
-                    "gates does not check `needs.{}.result`: every CI job's result must be judged so a \
-                     red parallel leg cannot stay green (decision 0208)",
-                    job.name
-                ),
-            ));
-        }
-    }
-    found
 }
 
 #[cfg(test)]

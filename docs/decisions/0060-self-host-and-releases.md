@@ -19,7 +19,8 @@ does the one command do?
     unchanged);
   - `weft-control-plane-<version>-<target>.tar.gz`: `weft-control-plane`, the `weft` CLI and the dashboard's static
     build in `dashboard/`, what a self-hosted control plane runs;
-  - `weft-cli-<version>-<target>.tar.gz`, for those two and for macOS on Intel and Apple processors: `weft` alone;
+  - `weft-cli-<version>-<target>.tar.gz`, for those two Linux targets and for Apple Silicon macOS
+    (`aarch64-apple-darwin` only; no Intel Mac build, decision 0216): `weft` alone;
   - `install.sh` and `self-host.sh` (below), `SHA256SUMS` over every file, and an SBOM of every dependency, Rust and
     JavaScript (`weft-<version>.spdx.json`).
 - **The version is set when the binaries are built** (`WEFT_VERSION`, read at compile time into
