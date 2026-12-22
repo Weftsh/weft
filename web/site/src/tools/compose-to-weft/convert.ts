@@ -59,7 +59,9 @@ function imageName(image: string): string {
 const isData = (service: Service) => !service.build && DATA.has(imageName(service.image ?? ""));
 /** Where the lines shown give a service neither, there is nothing to start, and a guess would start something else. */
 const isGiven = (service: Service) => Boolean(service.build || service.image);
-const WRITTEN_OUT = "Run `docker compose config`, which writes such parts out, and paste what it prints.";
+// Without the flag it writes each folder as a path on the visitor's machine, and the project loses its own.
+const WRITTEN_OUT =
+  "Run `docker compose config --no-path-resolution`, which writes such parts out, and paste what it prints.";
 
 /** A path as Weft takes one: inside the repository, with no `.` or `..` in it; empty for the folder itself. */
 function inside(path: string): string | undefined {
