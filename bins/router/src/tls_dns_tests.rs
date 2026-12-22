@@ -269,9 +269,9 @@ async fn cloudflare_anycast_alone_is_asked_for_without_firewall_or_existing_cert
 #[tokio::test]
 async fn unrelated_non_cloudflare_ips_still_park_in_waiting_dns() {
     let own = std::collections::BTreeSet::from([std::net::IpAddr::from([95, 217, 0, 50])]);
-    let passing = std::collections::BTreeSet::new();
+    let nobody = std::collections::BTreeSet::new();
     let led = |address: [u8; 4]| {
-        let reached = Reached { own: &own, passing: &passing, behind_cloudflare: true };
+        let reached = Reached { own: &own, passing: &nobody, forwarding: &nobody, behind_cloudflare: true };
         leads(&[std::net::IpAddr::from(address)], reached)
     };
     assert_eq!(led([93, 184, 216, 34]), Leads::Elsewhere);
