@@ -1188,7 +1188,7 @@ Revoke a bypass token; routers refuse it from their next refresh.
 
 - HTTP: `DELETE /v1/projects/{name}/bypass-tokens/{id}`
 - MCP tool: `revoke_bypass_token`
-- Token: one that reaches the project's production
+- Token: one that reaches the project; production's for a token that opens production
 
 | Input | | What it is |
 | --- | --- | --- |

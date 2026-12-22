@@ -590,7 +590,8 @@ bypass token (decision 0009): `weft bypass create hello` prints one, once; send 
 `x-weft-protection-bypass` header of requests to the preview, and nowhere else. For a browser, send it once with
 `x-weft-set-bypass-cookie: true` and open pages with the cookie that comes back (Playwright: one
 `context.request.get` with both headers); never set it in Playwright's `extraHTTPHeaders`, which send it to every
-host a page loads from. Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS.
+host a page loads from. A project has a hundred at most: a script that makes one for each run revokes it at its end
+(`weft bypass revoke`). Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS.
 
 Each project says who else may open its previews (decision 0019): `weft access allow shop org:acme` (or
 `team:acme/design`, `user:octocat`), `weft access deny shop team-members`, and `weft access protect-production

@@ -88,6 +88,9 @@ impl TokenScope {
     }
 }
 
+/// The most bypass tokens a project may have: each is in the routing table of every server of its team.
+pub const MAX_BYPASS_TOKENS: usize = 100;
+
 /// A bypass token as kept: never the token itself, only its digest (`weft_ports::Tokens`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BypassToken {
