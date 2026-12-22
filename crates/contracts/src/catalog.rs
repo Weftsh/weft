@@ -209,7 +209,7 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["promote"],
         mcp_tool: "promote_deployment",
         effect: Effect::OVERWRITES.outside().strangers(),
-        summary: "Point production at a ready deployment, without rebuilding",
+        summary: "Point production at a ready deployment, without rebuilding while its server has its build",
         inputs: &[PROJECT, Input { name: "id", summary: "The deployment's id", required: true, flag: false }],
     },
     Operation {
@@ -220,7 +220,7 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["rollback"],
         mcp_tool: "rollback",
         effect: Effect::OVERWRITES.every_time().outside().strangers(),
-        summary: "Move production back to the deployment it served before, without rebuilding; it stays there until a deployment is promoted",
+        summary: "Move production back to the deployment it served before, without rebuilding while its server has its build; it stays there until a deployment is promoted",
         inputs: &[PROJECT],
     },
     catalog_env::LIST,

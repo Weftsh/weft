@@ -14,8 +14,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - Promoting a preview that was built on another server no longer takes production down while production's server builds
   it: the deployment before goes on being served there until the new one answers, and no visitor is turned away. The
-  same holds for a rollback to a deployment whose build the server had removed. If the build fails, production stays on
-  the deployment before, and `weft deployments list`, the dashboard and the activity log say so and why (decision 0036).
+  same holds for a rollback to a deployment whose build the server has removed: visitors go on getting the deployment you
+  rolled back from until that build is made again. If the build fails, production stays on the deployment before, and
+  `weft deployments list`, the dashboard and the activity log say so and why (decision 0036).
 - A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
   (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
   `outputDirectory`, `.` for the project's own (decision 0206).
@@ -183,6 +184,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A promoted preview is built on the server production runs on, so production no longer answers 503 after a promotion.
   Promoting or going back in a project that never deployed production places it, so its background jobs are sent to it
   and its crons run (decision 0036).
+- `weft rollback` and `weft promote` say "now serves" only where the server says so. Otherwise they say that it moves over
+  at once if it still has that deployment's build, and builds it again first if not (decision 0036).
 - An app's release command runs once for each deployment. It had run again on every other server that built the
   deployment again, as after a rollback (decision 0036).
 - A server that holds an app with no deployment that worked, or one that was taken down, can be drained; and an app

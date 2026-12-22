@@ -64,6 +64,14 @@ whose build the disk floor had removed; and for good where the build failed.
   why the build failed, with what it says of its apps (decision 0097). `weft deployments list` and the dashboard say it
   on the deployment production points at, `weft promote` says where to look, and the activity log has a line for the
   first failure. It is built again as any missing build is, within ten minutes.
+- **An answer claims no more than production's server said.** `weft rollback` and `weft promote` answered "now serves"
+  the moment production pointed there, also where the server was about to build the deployment again, which the control
+  plane does not know: a server removes builds to keep room on its disk, and production may have moved since. It says
+  "now serves" only where the server's own word, three minutes old at most, is that it serves that deployment. Where the
+  server said nothing of it, the answer names the server (`switching`) and says that it moves over at once if it still
+  has the build, and builds it again first if not; the dashboard reads the list again three seconds later, as it does
+  after promoting a preview built on another server. Asking the server before answering would hold the answer until its
+  next call, for a build that is nearly always there.
 - **Both ways between releases.** An older agent does as it did, and an older control plane passes over what it does not
   know. A server moving an app away holds nothing new, one it is moving to serves nothing before it arrives, and a
   spread leaves its visitors to a server that runs the new deployment, as before (decision 0178); while none does, it

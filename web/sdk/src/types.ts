@@ -166,6 +166,9 @@ export interface Deployment {
   readonly runs_on?: readonly RunsOn[];
   /** While production's server has no build of it: what it goes on serving, and why its last build failed (decision 0036). */
   readonly moving_over?: { readonly server: string; readonly serves?: string; readonly failed?: string };
+  /** In the answer to a promote or a rollback: production's server, which has not said yet that it serves it: it builds
+   * it again first where its build is gone (decision 0036). */
+  readonly switching?: string;
   /** A live multi-step timeline of this deploy (decision 0194). */
   readonly timeline?: Timeline;
 }

@@ -3,7 +3,8 @@
 // A project's deployments, newest first: how each build went (its output a click away), whether each ready one's app
 // runs, idles (and when it freezes) or sleeps until the next visit (decision 0097), what it runs (and a
 // warning when its app keeps files on its server's disk, decision 0082), which one production serves, and the address
-// of each one an address serves; promote a ready one to production, or roll production back, without rebuilding.
+// of each one an address serves; promote a ready one to production, or roll production back, without rebuilding while
+// its server has its build.
 // Moving production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
 // branch" opens its form above the list (most deploys come from a push or `weft deploy`). The list is read again
 // every two seconds while a build is running, and every half minute while an app is idle or waking.
@@ -29,7 +30,7 @@ import { ago, at } from "./when.ts";
 const DiskWarning = later(() => import("./disk-warning.tsx").then((m) => m.DiskWarning), true);
 const ConfigWarnings = later(() => import("./config-warnings.tsx").then((m) => m.ConfigWarnings), true);
 
-const MOVES_PRODUCTION = "Moves production to this deployment, without rebuilding";
+const MOVES_PRODUCTION = "Moves production to this deployment, without rebuilding while its server has its build";
 const ROLLS_BACK = "Moves production back to the deployment it served before, and holds it there";
 
 // A build's output is read only once someone opens it: most visits never do. Its code, and the deploy form's
@@ -240,6 +241,10 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
     if (data && live !== shown) onProductionMoved();
   }, [data, live, shown, onProductionMoved]);
 
+  // Its server serves it at once, or builds it first and says in a moment what it serves meanwhile.
+  const pointed = (to: Deployment) => {
+    if (to.moving_over ?? to.switching) setTimeout(reload, 3000);
+  };
   const act = (work: () => Promise<unknown>) => async () => {
     setError(undefined);
     try {
@@ -255,15 +260,11 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
   const moveFrom = (deployment: Deployment): RowProps["move"] => {
     if (deployment.production) {
       if (!another) return undefined;
-      const back = act(() => call("projects.rollback", { name }));
+      const back = act(async () => pointed(await call("projects.rollback", { name })));
       return { label: "Roll back", names: "Roll back", confirm: ROLLS_BACK, act: back };
     }
     if (deployment.status !== "ready") return undefined;
-    const promote = async () => {
-      const live = await call("deployments.promote", { name, id: deployment.id });
-      // Production's server builds it first, and says what it serves meanwhile in a moment.
-      if (live.moving_over) setTimeout(reload, 3000);
-    };
+    const promote = async () => pointed(await call("deployments.promote", { name, id: deployment.id }));
     const which = [deployment.branch, deployment.commit?.slice(0, 7), deployment.id].filter(Boolean).join(" ");
     return { label: "Promote", names: `Promote ${which}`, confirm: MOVES_PRODUCTION, act: act(promote) };
   };

@@ -262,15 +262,15 @@ as every build is.
 ### Going back
 
 `weft deployments list shop` lists a project's deployments, production's marked. `weft rollback shop` puts production
-back on the deployment it served before, and `weft promote shop <id>` on any that is ready; the project's
-Deployments tab in the dashboard does both. Neither builds anything: production serves that deployment's build, with
-the variables it was built with. After a rollback, production stays put: builds of the production branch that finish
-wait, and none goes live until someone promotes a deployment, which lets the next ones go live by themselves again
-(decision 0040). A server that has no build of the deployment builds it again from the same commit (decision 0036), as
-production's server does with a preview that was built on another. Until that build is ready, production goes on being
-served by the deployment before, under the project's rules as they are now, and no visitor is turned away.
-`weft deployments list shop` says which deployment is served meanwhile, and why the build failed if it did; it is then
-tried again within ten minutes.
+back on the deployment it served before, and `weft promote shop <id>` on any that is ready; the project's Deployments
+tab in the dashboard does both. Neither builds anything while production's server still has that deployment's build:
+it serves it at once, with the variables it was built with. After a rollback, production stays put: builds of the
+production branch that finish wait, and none goes live until someone promotes a deployment, which lets the next ones
+go live by themselves again (decision 0040). A server that has no build of the deployment builds it again from the
+same commit (decision 0036), as production's server does with a preview that was built on another. Until that build is
+ready, production goes on being served by the deployment before, under the project's rules as they are now, and no
+visitor is turned away. `weft deployments list shop` says which deployment is served meanwhile, and why the build
+failed if it did; it is then tried again within ten minutes.
 Both need a token that reaches production. What to do when something else goes wrong, Weft itself included, is in
 [self-hosting](self-hosting.md#when-something-goes-wrong).
 

@@ -115,6 +115,7 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         app: None,
         runs_on: Vec::new(),
         moving_over: None,
+        switching: None,
         timeline: None,
     }
 }
