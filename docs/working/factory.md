@@ -1,0 +1,109 @@
+# The factory
+
+Agents take a PRD to production here, and this says who does what. Each one is a cloud routine named `Factory: <name>`, in
+the maintainer's list at <https://claude.ai/code/routines>. They do not talk to each other: **a label on an issue or a
+pull request says whose turn it is, and putting it on starts that agent.** The newest label is where the work is.
+
+PRDs and what only the maintainer may read are on a private board, another repository. This one is public: nothing from
+the board comes here, not even a link.
+
+## Find your place
+
+| You are | Your job | You are done when |
+| --- | --- | --- |
+| A session a person started, with a change to land | Build it, open the pull request, get CI green | It is out of draft and you added `needs-qa`. The factory has it from there |
+| A session on a pull request the factory has | Leave its branch alone. To take it back, make it a draft and take its label off first | It is ready again, with `needs-qa` |
+| An agent of the factory | The one row with your name below, and nothing from another row | You put on the next label, as the very last thing you do |
+| Somebody with a bug or a wish | Open an issue here, with what you saw and what you expected | It is open. A team member's goes to the issue checker within the hour, anyone else's waits for the maintainer |
+| The maintainer | Drop PRDs, pick designs, answer `needs-lundin` | See "What the maintainer does" |
+
+## The way through
+
+```
+PRD on the board: prd -> Planner -> an epic here, with child issues
+issue:            needs-check -> agent-ready -> building -> a pull request
+pull request:     needs-qa -> needs-review -> review-pass -> merged -> deployed -> watched
+                      any of them can say needs-fix, and it starts at needs-qa again
+```
+
+Every push starts at `needs-qa` again: QA's and the reviewer's verdicts each name one commit, and only the newest counts.
+One that only merges `main` gets a short check.
+
+## Labels: whose turn it is
+
+| Label | On | Whose turn |
+| --- | --- | --- |
+| `prd`, `plan-approved` | the board | Planner. Only the maintainer adds these |
+| `needs-design` | the board | Design explorer |
+| `needs-check` | issue | Issue checker |
+| `needs-plan` | issue | Planner: split it or write it again |
+| `agent-ready` | issue | Nobody yet: it waits for the coordinator to give it a slot |
+| `building` | issue | Builder |
+| `needs-qa` | pull request | QA tester |
+| `needs-review` | pull request | Reviewer |
+| `needs-fix` | pull request | Fixer |
+| `review-pass` | pull request | Merger. Only the reviewer adds it, the coordinator once both verdicts pass, and the deploy watcher on a revert |
+| `needs-lundin` | any | The maintainer. No agent goes on with it |
+| `lundin-ok` | pull request | The maintainer approved this commit. No agent ever adds it |
+| `stop-all` | any open issue | Nobody: all of the factory stands still until it is closed or the label is off |
+
+An issue or pull request has one of these at a time. `epic` marks the parent of a PRD's issues, `gardener` and
+`posthog-fix` say who opened a pull request, and `review-maxed` that it used up its three reviews.
+
+## The agents
+
+| Agent | Starts on | Does | Never |
+| --- | --- | --- | --- |
+| Planner | `prd`, `plan-approved`, `needs-plan` | Turns a PRD into an epic and small issues in the order they are built. Asks when the PRD leaves open what gets built | Writes code |
+| Design explorer | `needs-design` | Three different designs of a new screen, as pictures at 1280 and 375 pixels | Picks one |
+| Issue checker | `needs-check` | Sees that an issue is true, still needed, small, and has a "Done when" that can be tested | Builds it |
+| Coordinator | every hour, every merge | Runs a script that gives each issue and pull request its next label | Judges the work |
+| Builder | `building` | One issue, one small pull request, green, then `needs-qa` | Builds what the issue does not ask |
+| QA tester | `needs-qa` | Uses the change by hand on the real programs, with photos. Writes `TEST VERDICT: PASS` or `BLOCK` | Reviews code |
+| Reviewer | `needs-review` | Reads the diff by `REVIEW.md`. Writes `VERDICT: PASS` or `BLOCK` | Changes code |
+| Fixer | `needs-fix` | Conflicts, failed CI, findings: a test that fails first, then the fix, one push | Loosens a test or a check |
+| Merger | `review-pass` | Runs a script that looks again at everything, and merges that exact commit or says why not | Overrules the script |
+| Deploy watcher | every merge | Watches production for 15 minutes. If it got worse, opens the revert | Merges it |
+| Release watcher | every hour | Installs each new release as a user would, and reports what is broken | Releases |
+| PostHog fixes | every hour | The worst new production error: a test that repeats it, and a fix | Guesses at a cause |
+| Gardener | every hour | Turns a mistake that keeps coming back into a check | Opens more than one pull request a run |
+| Scoreboard | every morning | One message to the maintainer: what waits for them, what is stuck, what is off target | Changes anything |
+| Inbox watcher | off, until its mailbox label is there | Turns alert mails into issues on the board | Reads any other mail |
+
+## Limits
+
+- **Five pull requests.** While five or more are open and ready, nothing new is built: those are fixed and merged first.
+- One issue is built at a time for now, three pull requests are fixed, four are tested.
+- Three reviews that end in BLOCK: the issue goes back to the planner, and the pull request to the maintainer.
+- Two hours at one label (three at `building`) with nothing to show: it is started once more, and after that it is
+  `needs-lundin`.
+- An issue with `Blocked by #N` on a line of its own waits until that one is closed.
+- A pull request from outside the team, or from a fork, starts at `needs-lundin`: no agent runs a stranger's code before
+  the maintainer let it in. An issue from outside gets no label until the maintainer adds `needs-check`.
+- A draft is left alone, and so is a pull request with no label whose CI fails or that conflicts, for an hour after its
+  last push: whoever is on it is still working.
+
+## What always goes to the maintainer
+
+Changes to `.github/`, `CLAUDE.md`, `REVIEW.md` or a check that is already there; sign-in, permissions, secrets or
+billing; a revert of a change to the database; a choice that changes what gets built. A data migration does not: it needs
+QA's `Migration tested: yes`, from a run on a stack with data in it.
+
+## What holds it
+
+GitHub asks every pull request to `main` for `gates`, `signed` and `factory` (decision 0242). `factory` is green when
+`review-pass` is on and both verdicts pass the newest commit, or when the maintainer put on `lundin-ok` after the last
+push. The merger asks for more than that: green CI, no conflict, nothing from the list above.
+
+## What the maintainer does
+
+- **Start work**: an issue on the board with the PRD, or a link to it, and the label `prd`. Building starts by itself.
+- **Pick a design**: answer A, B or C and what to change, then `plan-approved`.
+- **Answer `needs-lundin`**: on an issue, answer and put back the label it had. On a pull request, either send it on with
+  `needs-qa` or `needs-fix`, or approve it: `lundin-ok` after the last push, wait for `factory` to be green, merge.
+- **Stop everything**: `stop-all` on any open issue.
+
+## Changing the factory
+
+What an agent is told is in its routine, not in this repository. Who changes a routine changes its row here in the same
+sitting. A new agent gets a label or a time of its own, a row here, and no job that another one has.
