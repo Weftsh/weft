@@ -9,21 +9,37 @@ pub const LARGE_TABLE: usize = 8 << 20;
 
 #[cfg(test)]
 mod tests {
-    use weft_domain::{Firewall, MAX_BYPASS_TOKENS, MAX_GRANTEES, MAX_IP_RULES, MAX_SHARE_LINKS};
+    use weft_domain::{
+        MAX_BYPASS_TOKENS, MAX_GRANTEES, MAX_IP_RULES, MAX_LIMIT_REQUESTS, MAX_LIMIT_SECONDS, MAX_SHARE_LINKS,
+    };
 
     use super::*;
-    use crate::{BypassDigest, HostRoute, ProjectAccess, ProjectFirewall, RouteEnvironment, RoutingTable};
+    use crate::{
+        BypassDigest, HostRoute, IpRuleView, ProjectAccess, ProjectFirewall, RateLimitView, RouteEnvironment,
+        RoutingTable,
+    };
 
-    /// What one project puts in the table at every cap, each entry at its longest. No field is left to a default: one
-    /// added to the table stops this from compiling until somebody says what bounds it.
+    /// How many routes one project has here: nothing caps them, and this many is a busy project's.
+    const ROUTES: usize = 100;
+
+    /// What one project puts in the table at every cap, each entry at its longest. No field is left to a default or made
+    /// by a function: one added to the table, or to what is in it, stops this from compiling until somebody says what
+    /// bounds it.
     fn at_every_cap() -> RoutingTable {
         let project = || format!("prj_{}", "0".repeat(16));
-        let mut firewall = Firewall::default();
-        for n in 0..MAX_IP_RULES {
-            let range =
-                weft_domain::IpNet::parse(&format!("2001:db8:{n:x}:1111:2222:3333:4444:5555")).unwrap();
-            firewall.set(range, weft_domain::IpAction::Block).unwrap();
-        }
+        let firewall = ProjectFirewall {
+            project: project(),
+            rules: vec![
+                IpRuleView {
+                    range: "2001:db8:1111:2222:3333:4444:5555:6666/128".to_owned(),
+                    action: "block".to_owned(),
+                };
+                MAX_IP_RULES
+            ],
+            rate_limit: Some(RateLimitView { requests: MAX_LIMIT_REQUESTS, per_seconds: MAX_LIMIT_SECONDS }),
+            // Its custom domains again, each of which is a route: no more than those.
+            cloudflare: vec!["h".repeat(253); ROUTES],
+        };
         let access = ProjectAccess {
             project: project(),
             allowed: vec![format!("team:{}/{}", "o".repeat(39), "t".repeat(100)); MAX_GRANTEES],
@@ -46,11 +62,11 @@ mod tests {
             servers: Vec::new(),
         };
         RoutingTable {
-            // One for each custom domain, and each branch that was ever built: as many as somebody builds.
-            routes: vec![route; 100],
+            // One for each custom domain, and each branch that was ever built: as many as somebody builds (`ROUTES`).
+            routes: vec![route; ROUTES],
             bypass: vec![token; MAX_BYPASS_TOKENS],
             access: vec![access],
-            firewalls: vec![ProjectFirewall::of(&project(), &firewall, &[])],
+            firewalls: vec![firewall],
             // The team's own, each once or once for each of its servers, members or projects.
             sign_in: None,
             key: None,
