@@ -176,9 +176,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
-- A promoted preview is built on the server production runs on, so production no longer answers 503 after a promotion.
-  Promoting or going back in a project that never deployed production places it, so its background jobs are sent to it
-  and its crons run (decision 0036).
+- A promoted preview of a commit is built on the server production runs on, so production no longer answers 503 after
+  promoting one. Promoting or going back in a project that never deployed production places it, so its background jobs
+  are sent to it and its crons run. A preview deployed from a folder has no commit to build again: production placed for
+  it goes on the server that built it, and where production already runs on another server, deploy the folder to
+  production in place of promoting it (decision 0036).
 - An app's release command runs once for each deployment. It had run again on every other server that built the
   deployment again, as after a rollback (decision 0036).
 - A server that holds an app with no deployment that worked, or one that was taken down, can be drained; and an app

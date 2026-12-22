@@ -9,7 +9,7 @@
 //! (`specs/tla/Promotion.tla`), with the variables it was made with (decision 0065).
 
 use weft_domain::{
-    EnvTarget, Job, JobId, JobKind, Lease, Project, Rebuild, RevisionId, RevisionStatus, ServerId,
+    EnvTarget, Job, JobId, JobKind, Lease, Project, Rebuild, Revision, RevisionId, RevisionStatus, ServerId,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
@@ -29,7 +29,7 @@ impl<
 {
     /// A build of `revision` again, for `server` alone, which lacks it in the data folder `folder`. None when
     /// it is not a ready revision of an app placed on `server`, moving to it with room held there or, for production,
-    /// spread to it, its commit is not known (a deploy from before
+    /// spread to it, its commit is not known (a deploy from a folder, or from before
     /// commits were kept: deploy again), or `folder` is not a plain name. Asking again from the same folder
     /// yields the same job while it is queued or running, and in the round it gave up in; a rebuild that gave
     /// up is queued again in the next round (decision 0039). `ours` are its team's projects: an agent asks every few
@@ -47,12 +47,10 @@ impl<
         }
         let found = self.deployments.revision(&project.id, revision).await.map_err(DeployError::from)?;
         let Some(found) = found.filter(|r| r.status == RevisionStatus::Ready) else { return Ok(None) };
-        let Some(commit) = found.commit.clone() else { return Ok(None) };
-        let environment = found.environment;
-        let apps = self.deployments().runs_as(&found).await?;
-        if !self.runs_there(ours, project, &apps, server).await? {
+        if !self.runs_there(ours, project, &found, server).await? {
             return Ok(None);
         }
+        let Some(commit) = found.commit else { return Ok(None) };
         let id =
             JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
         let kind = JobKind::Build {
@@ -60,7 +58,7 @@ impl<
             revision: found.id,
             repo: project.repo.clone(),
             branch: found.branch,
-            environment,
+            environment: found.environment,
             commit: Some(commit),
             root: project.root.clone(),
             pushed: false,
@@ -79,16 +77,17 @@ impl<
         ))
     }
 
-    /// Whether any of `apps`, those a revision of `project` runs as, is placed on `server`, moving to it with room
-    /// held there, or, production's, spread to it. Production placed nowhere (one promoted before promotes placed it)
-    /// is placed first: until it is, every server's table routes it.
+    /// Whether an app `revision` of `project` runs as is placed on `server`, moving to it with room held there, or,
+    /// production's, spread to it. Production placed nowhere (one promoted before promotes placed it) is placed first:
+    /// until it is, every server's table routes it.
     async fn runs_there(
         &self,
         ours: &[Project],
         project: &Project,
-        apps: &[EnvTarget],
+        revision: &Revision,
         server: &ServerId,
     ) -> Result<bool, BuildError> {
+        let apps = self.deployments().runs_as(revision).await?;
         let of = std::slice::from_ref(&project.id);
         let production = EnvTarget::Production;
         // A production spread to `server` runs its web processes there (decision 0178): that server builds it too.
@@ -96,7 +95,7 @@ impl<
             self.servers.spreads_of(of).await?.iter().any(|s| &s.server == server && s.phase.runs());
         let mut placed = self.servers.placements_of(of).await?;
         if apps.contains(&production) && !placed.iter().any(|p| p.environment == production) {
-            self.place_production(ours, project).await?;
+            self.place_production(ours, project, revision).await?;
             placed = self.servers.placements_of(of).await?;
         }
         let placed_here = placed.iter().any(|p| apps.contains(&p.environment) && &p.server == server);

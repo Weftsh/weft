@@ -34,6 +34,12 @@ production's server was refused the build for ever: production answered 503 unti
 preview in a project that never built production places production: with the previews, whose server has the build, if it
 fits there, else where a production deploy would go. `specs/tla/Promotion.tla` models both.
 
+Changed 22 December 2026: a preview deployed from a folder has no commit, so no server is asked to build it again, with
+a bucket or without one. Promoted where production is placed nowhere, it takes production to the previews' server, which
+has its build, whatever that server is labelled for and however full it is; it could be placed where a production deploy
+would go, which answered 503 until a rollback. Where production is placed on another server already, a promote moves no
+app, and that server still answers 503 for such a deployment: the guide says to deploy the folder to production.
+
 Changed 21 December 2026: a rebuild does not run the deployment's release command. It ran where the deployment was first
 built, and a deployment is built again only once that succeeded. It ran again on every server that lacked the build, for
 a move, a failover or a rollback: an older deployment's migrations ran against what a newer one had left, and one that

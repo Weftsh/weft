@@ -13,6 +13,7 @@ use weft_ports::{
 };
 
 use crate::builds::{BuildError, Builds};
+use crate::deployments::DeployError;
 use crate::placing::Placing;
 
 impl<
@@ -31,18 +32,20 @@ impl<
         project: &Project,
         revision: &RevisionId,
     ) -> Result<Revision, BuildError> {
-        if self.deployments().find(&project.id, revision).await?.status == RevisionStatus::Ready {
-            self.place_production(ours, project).await?;
+        let found = self.deployments().find(&project.id, revision).await?;
+        if found.status == RevisionStatus::Ready {
+            self.place_production(ours, project, &found).await?;
         }
         Ok(self.deployments().promote(&project.id, revision).await?)
     }
 
     /// Points `project`'s production back at the deployment it served before, and returns it, placed first as above.
-    /// A project that serves nothing has nothing to go back to, and is not placed for asking.
+    /// A project with nothing to go back to is not placed for asking.
     pub async fn rollback(&self, ours: &[Project], project: &Project) -> Result<Revision, BuildError> {
-        let standing = self.deployments().standing(from_ref(&project.id)).await?;
-        if standing.iter().any(|project| project.production.is_some()) {
-            self.place_production(ours, project).await?;
+        let alias = self.deployments.alias(&project.id).await.map_err(DeployError::from)?;
+        if let Some(target) = alias.rollback_target() {
+            let target = self.deployments().find(&project.id, target).await?;
+            self.place_production(ours, project, &target).await?;
         }
         Ok(self.deployments().rollback(&project.id).await?)
     }
@@ -51,18 +54,25 @@ impl<
         &self,
         ours: &[Project],
         project: &Project,
+        serves: &Revision,
     ) -> Result<(), BuildError> {
         let placing = Placing { servers: self.servers, clock: self.clock };
-        Ok(placing.place_production(ours, project).await?)
+        Ok(placing.place_production(ours, project, serves).await?)
     }
 }
 
 impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
     /// Places `project`'s production if it is placed nowhere, for a deployment made as a preview that production
     /// comes to serve: on the server of the previews, which has its build, if production fits there; else where a
-    /// production deploy would go; and where that is nowhere, with the previews all the same, whose server runs it
-    /// already.
-    async fn place_production(&self, ours: &[Project], project: &Project) -> Result<(), ServerStoreError> {
+    /// production deploy would go, whose server builds it again; and where that is nowhere, with the previews all the
+    /// same, whose server runs it already. One with no commit, deployed from a folder, is built again by no other
+    /// server (`Builds::rebuild`), so its production goes with the previews whatever their server takes.
+    async fn place_production(
+        &self,
+        ours: &[Project],
+        project: &Project,
+        serves: &Revision,
+    ) -> Result<(), ServerStoreError> {
         let environment = EnvTarget::Production;
         let its = self.servers.placements_of(from_ref(&project.id)).await?;
         if its.iter().any(|p| p.environment == environment) {
@@ -70,9 +80,13 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         }
         let previews = its.into_iter().next().map(|p| p.server);
         let need = Need::for_environment(environment);
-        let room = self.room_beside(ours, project).await?;
-        let there: Vec<_> = room.iter().filter(|c| Some(&c.id) == previews.as_ref()).cloned().collect();
-        let chosen = place(&need, &there).or_else(|_| place(&need, &room)).ok().or(previews);
+        let chosen = if previews.is_some() && serves.commit.is_none() {
+            previews
+        } else {
+            let room = self.room_beside(ours, project).await?;
+            let there: Vec<_> = room.iter().filter(|c| Some(&c.id) == previews.as_ref()).cloned().collect();
+            place(&need, &there).or_else(|_| place(&need, &room)).ok().or(previews)
+        };
         if let Some(server) = chosen {
             let (project, placed_at) = (project.id.clone(), self.clock.now());
             let memory_mb = need.memory_mb;

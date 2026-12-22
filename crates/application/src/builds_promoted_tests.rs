@@ -32,9 +32,17 @@ fn called_in(world: &World, id: &str, memory_mb: u64) {
 
 /// A ready preview of `feature`, built on `on`, where shop's previews are placed from then on.
 fn preview_on(world: &World, on: &str) -> RevisionId {
+    preview_of(world, on, Some("d".repeat(40)))
+}
+
+/// One deployed from a folder, which has no commit (decision 0096).
+fn folder_on(world: &World, on: &str) -> RevisionId {
+    preview_of(world, on, None)
+}
+
+fn preview_of(world: &World, on: &str, commit: Option<String>) -> RevisionId {
     let (preview, _) = block_on(world.builds().deploy(&project(), "feature", None)).unwrap();
     let job = block_on(world.builds().claim(&server(on), &TeamId::first(), |_| true)).unwrap().unwrap();
-    let commit = Some("d".repeat(40));
     block_on(world.builds().report(&job.id, &server(on), BuildEnd::Ready, Vec::new(), commit, None)).unwrap();
     preview.id
 }
@@ -52,6 +60,11 @@ fn promoted(world: &World) -> RevisionId {
     block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
     assert_eq!(placed(world, EnvTarget::Production), Some(server("s1")), "a promote moves no app");
     preview
+}
+
+fn takes_only_previews(world: &World, id: &str) {
+    let labels = ServerLabel::parse_set("preview").unwrap();
+    assert!(block_on(world.servers.label(&TeamId::first(), &server(id), labels)).unwrap());
 }
 
 fn placed(world: &World, environment: EnvTarget) -> Option<weft_domain::ServerId> {
@@ -153,11 +166,7 @@ fn places_a_promoted_preview_where_production_apps_go_when_its_own_server_takes_
     called_in(&world, "s1", 4096);
     let preview = preview_on(&world, "s1");
     called_in(&world, "s2", 2048);
-    let label = |id: &str, takes: &str| {
-        let labels = ServerLabel::parse_set(takes).unwrap();
-        assert!(block_on(world.servers.label(&TeamId::first(), &server(id), labels)).unwrap());
-    };
-    label("s1", "preview");
+    takes_only_previews(&world, "s1");
     block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s2")));
     assert_eq!(rebuilt(&world, &preview, "s2"), Some(EnvTarget::Preview), "which builds it again");
@@ -195,4 +204,41 @@ fn a_claim_reads_where_apps_are_placed_only_while_a_deploy_waits() {
     assert_eq!(claim("s2"), None, "s1 alone builds it again");
     assert!(claim("s1").is_some_and(|job| job.kind.revision() == &preview));
     assert_eq!(world.servers.whole_reads(), read, "every team's placements, moves and spreads");
+}
+
+/// s1, which takes only previews, with a preview deployed from a folder, and s2, where a production deploy would go.
+fn folder_beside_a_production_server() -> (World, RevisionId) {
+    let world = World::new();
+    called_in(&world, "s1", 4096);
+    let folder = folder_on(&world, "s1");
+    called_in(&world, "s2", 2048);
+    takes_only_previews(&world, "s1");
+    (world, folder)
+}
+
+#[test]
+fn places_a_promoted_folder_where_it_was_built_since_no_other_server_can_build_it() {
+    let (world, folder) = folder_beside_a_production_server();
+    block_on(world.builds().promote(&[project()], &project(), &folder)).unwrap();
+    assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")), "s2 would answer 503 for ever");
+}
+
+#[test]
+fn places_production_where_the_folder_it_goes_back_to_was_built() {
+    let (world, folder) = folder_beside_a_production_server();
+    let after = preview_on(&world, "s1");
+    // Promoted before promotes placed anything.
+    for revision in [&folder, &after] {
+        block_on(world.builds().deployments().promote(&project().id, revision)).unwrap();
+    }
+    assert_eq!(block_on(world.builds().rollback(&[project()], &project())).unwrap().id, folder);
+    assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")));
+}
+
+#[test]
+fn places_a_folder_promoted_before_promotes_placed_anything_once_a_server_lacks_it() {
+    let (world, folder) = folder_beside_a_production_server();
+    block_on(world.builds().deployments().promote(&project().id, &folder)).unwrap();
+    assert_eq!(rebuilt(&world, &folder, "s2"), None, "it has no commit to build again");
+    assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")));
 }
