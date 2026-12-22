@@ -29,14 +29,16 @@ pub struct EdgeRecord {
     pub holder: Option<ServerId>,
     /// The server that takes it next.
     pub standby: Option<ServerId>,
-    /// Moves on with each change of the holder or the standby: what the store's compare-and-set compares.
+    /// Moves on with each change of the holder or the standby, and as it is turned off: what the store's
+    /// compare-and-set compares.
     pub revision: u64,
     /// When edge mode was turned on.
     pub since: Timestamp,
     /// When it was turned off: names point at their servers again from the next pass over them, and the address is
     /// given back once resolvers have let it go (`given_back_at`).
     pub ending: Option<Timestamp>,
-    /// When, after that, a pass over the team's names first finished: none that Weft publishes is at the address since.
+    /// When a pass over the team's names first finished that read the edge as it stands (`revision`) and none of them
+    /// belonging at the address (`has_names`): none that Weft publishes is there since. Forgotten as the edge changes.
     pub names_left: Option<Timestamp>,
 }
 
@@ -52,20 +54,37 @@ impl EdgeRecord {
         self.ending.is_none()
     }
 
-    /// When the address may be given back: two of DNS's TTLs after the names left it, so a resolver that answered with
-    /// it just before has let it go, while the edge servers go on passing what still reaches it. `None` until they
-    /// have: the provider hands an address given back to its next customer, who would answer for them.
-    pub fn given_back_at(&self) -> Option<Timestamp> {
+    /// Whether the team's names belong at the address: while the edge is on and a server holds it.
+    pub const fn has_names(&self) -> bool {
+        self.on() && self.holder.is_some()
+    }
+
+    /// When nobody is led to the address any more: two of DNS's TTLs after the names left it, so a resolver that
+    /// answered with it just before has let it go. `None` until they have. Until then the servers that carried it go on
+    /// answering there (`specs/tla/EdgeGivenBack.tla`).
+    pub fn leads_nobody_at(&self) -> Option<Timestamp> {
         self.names_left.map(|at| at.plus(Duration::from_secs(u64::from(2 * RECORD_TTL_SECONDS))))
     }
 
-    /// When the address is given back, as a person is told, once edge mode was turned off.
-    pub fn given_back_when(&self) -> Option<String> {
-        self.ending?;
-        Some(self.given_back_at().map_or_else(
+    /// When that is, as a person is told.
+    pub fn leads_nobody_when(&self) -> String {
+        self.leads_nobody_at().map_or_else(
             || "two minutes after the last of Weft's names has left it".to_owned(),
             |at| format!("at {}", at.iso8601()),
-        ))
+        )
+    }
+
+    /// When the address of an edge turned off may be given back: not while anybody is led there, as the provider hands
+    /// it to its next customer, who would answer for them.
+    pub fn given_back_at(&self) -> Option<Timestamp> {
+        self.ending?;
+        self.leads_nobody_at()
+    }
+
+    /// When it is given back, as a person is told, once edge mode was turned off.
+    pub fn given_back_when(&self) -> Option<String> {
+        self.ending?;
+        Some(self.leads_nobody_when())
     }
 }
 

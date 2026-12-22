@@ -121,19 +121,60 @@ pub async fn ends_and_forgets_an_edge_only_at_its_revision(store: &(impl ServerS
     assert!(!store.forget_edge(&ours(), 2).await.unwrap(), "gone already");
 }
 
+/// That the names left the address is recorded of no edge that was read as one of `reads`.
+async fn stands_otherwise(store: &impl EdgeStore, at: Timestamp, reads: &[(&EdgeRecord, &str)]) {
+    for (read, why) in reads {
+        assert!(!store.edge_names_left(read, at).await.unwrap(), "{why}");
+    }
+}
+
 pub async fn records_once_that_the_names_left_an_address_turned_off(store: &(impl ServerStore + EdgeStore)) {
     called_in(store, "srv_1", &ours()).await;
     called_in(store, "srv_2", &ours()).await;
-    assert!(!store.edge_names_left(&ours(), "4711", at(20)).await.unwrap(), "no edge");
-    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
-    assert!(!store.edge_names_left(&ours(), "4711", at(30)).await.unwrap(), "every name points there");
+    let asked = edge(&ours(), "srv_1", "srv_2");
+    assert!(!store.edge_names_left(&asked, at(20)).await.unwrap(), "no edge");
+    let started = written(store.start_edge(&asked).await.unwrap());
+    assert!(!store.edge_names_left(&started, at(30)).await.unwrap(), "every name points there");
     let ended = written(store.end_edge(&ours(), 1, at(50)).await.unwrap());
     assert_eq!(ended.names_left, None);
-    assert!(!store.edge_names_left(&ours(), "4712", at(60)).await.unwrap(), "another address");
-    assert!(store.edge_names_left(&ours(), "4711", at(70)).await.unwrap());
-    assert!(!store.edge_names_left(&ours(), "4711", at(80)).await.unwrap(), "once");
+    let another = EdgeRecord { address_id: "4712".into(), ..ended.clone() };
+    let reads = [(&another, "another address"), (&started, "read before it was turned off")];
+    stands_otherwise(store, at(60), &reads).await;
+    assert!(store.edge_names_left(&ended, at(70)).await.unwrap());
+    assert!(!store.edge_names_left(&ended, at(80)).await.unwrap(), "once");
     assert_eq!(store.edge(&ours()).await.unwrap(), Some(EdgeRecord { names_left: Some(at(70)), ..ended }));
     assert!(store.forget_edge(&ours(), 2).await.unwrap(), "it is at the revision it ended at");
+}
+
+pub async fn records_that_the_names_left_an_address_no_server_holds_until_one_does(
+    store: &(impl ServerStore + EdgeStore),
+) {
+    called_in(store, "srv_1", &ours()).await;
+    called_in(store, "srv_2", &ours()).await;
+    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    let nobody = written(store.choose_edge(&ours(), 1, None, None).await.unwrap());
+    let one = server("srv_1");
+    let held = written(store.choose_edge(&ours(), 2, Some(&one), None).await.unwrap());
+    let again = written(store.choose_edge(&ours(), 3, None, None).await.unwrap());
+    let reads = [(&nobody, "names came back to it since that was read"), (&held, "it was read held")];
+    stands_otherwise(store, at(60), &reads).await;
+    assert!(store.edge_names_left(&again, at(70)).await.unwrap());
+    let left = EdgeRecord { names_left: Some(at(70)), ..again };
+    assert_eq!(store.edge(&ours()).await.unwrap(), Some(left));
+    let held = written(store.choose_edge(&ours(), 4, Some(&one), None).await.unwrap());
+    assert_eq!((held.names_left, held.revision), (None, 5), "every name is to point there again");
+}
+
+pub async fn asks_anew_whether_the_names_left_an_address_as_it_is_turned_off(
+    store: &(impl ServerStore + EdgeStore),
+) {
+    called_in(store, "srv_1", &ours()).await;
+    called_in(store, "srv_2", &ours()).await;
+    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    let nobody = written(store.choose_edge(&ours(), 1, None, None).await.unwrap());
+    assert!(store.edge_names_left(&nobody, at(80)).await.unwrap());
+    let ended = written(store.end_edge(&ours(), 2, at(90)).await.unwrap());
+    assert_eq!(ended.names_left, None, "the edge changed");
 }
 
 pub async fn lists_every_teams_edge(store: &(impl ServerStore + EdgeStore)) {
@@ -174,6 +215,8 @@ macro_rules! edge_store_contract {
                 chooses_no_server_as_it_stops_standing_active,
                 ends_and_forgets_an_edge_only_at_its_revision,
                 records_once_that_the_names_left_an_address_turned_off,
+                records_that_the_names_left_an_address_no_server_holds_until_one_does,
+                asks_anew_whether_the_names_left_an_address_as_it_is_turned_off,
                 lists_every_teams_edge,
                 gives_a_teams_lock_back_for_its_next_holder);
         }
