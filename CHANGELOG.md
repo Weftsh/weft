@@ -46,6 +46,31 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   with signed sums of its own, `SHA256SUMS.macos`, so no file a server fetches is ever replaced; until then
   `install.sh` on a Mac says that its build is on its way. Intel Mac CLI builds are not shipped.
 
+### Teams and sign-in
+
+- A member is their GitHub account, not the login they were added by. Whoever takes a login somebody gave up is no
+  longer let in as them, and a member who renames their account stays on their teams, listed under the new login, with
+  their tokens. `user:<login>` in a project's access policy is the first account that opens the project under it.
+- On a control plane open to sign-up, someone removed from a team they started no longer comes back onto it as they next
+  sign in: they start another. The last member of a team started that way cannot be removed.
+- The page that signs the CLI in, and every other that acts for a signed-in browser, takes only what this control plane's
+  own pages send.
+- Removing a member forgets the tokens they made, for good: adding the same login again brings none of them back.
+- Signing in, to the dashboard or to a preview, never leads on to another site, whatever a link holds as the page to go
+  back to.
+- What someone on no team does is no longer counted, nor their referral credited, as the operator's own team's.
+- On a control plane open to sign-up, adding someone to your team asks them first: they say yes, or start a team of their
+  own, on a page that says who asked and who is on the team, as they sign in or at `/v1/auth/join`. `weft members add`
+  prints where, `weft members list` says who has not answered, and `weft whoami` names the team you act for. Where only
+  members let people in, someone added is on the team at once, as before.
+- A preview is told only the organisations and teams its project's access policy names, no longer every one its visitor is
+  in. When a policy comes to name another, whoever it keeps out is sent through sign-in once more, which finds out.
+- A control plane on HTTPS signs nobody in to a preview served over plain HTTP, except on `localhost`. Set
+  `WEFT_ROUTER_SCHEME=https` on a router behind something that does TLS for it; until then its visitors are asked to go on
+  over HTTPS as they sign in.
+- The activity log says when someone joins a team that asked them, and when an installation of the GitHub App is
+  connected.
+
 ### Marketplace
 
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:

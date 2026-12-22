@@ -24,6 +24,9 @@ who read production's variables: the two things it most needs when a token or a 
   `servers.install_script`, which carries a server's install key (`SECRET_READS`, each held by a test to a read the
   contract offers). Other reads are not, as before: they would bury the changes, and they reveal nothing a member
   cannot see.
+- **What a person does on a page, too** (changed 21 December 2026): no operation of the contract does it, so the layer
+  that writes changes down never sees it. Joining a team that asked them, connecting an installation of the GitHub App
+  and taking a token for `weft login` or an MCP client are each written under their login (`audit::on_a_page`).
 - **Never a value**, as before: an entry names the operation and the path, and a refusal's why is the control plane's
   own message, never anything the request sent.
 

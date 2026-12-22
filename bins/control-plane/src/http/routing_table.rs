@@ -365,11 +365,18 @@ async fn openers<S: Stores>(
         })
         .collect();
     let sign_in = match state.github {
-        Some(_) => Some(PreviewSignIn {
-            url: state.public_url.clone(),
-            key: state.signer.public_key(),
-            members: state.accounts().members(team).await?.into_iter().map(|m| m.login.to_string()).collect(),
-        }),
+        Some(_) => {
+            let members = state.accounts().members(team).await?;
+            Some(PreviewSignIn {
+                url: state.public_url.clone(),
+                key: state.signer.public_key(),
+                member_ids: members
+                    .iter()
+                    .filter_map(|m| Some((m.login.to_string(), m.github_id?)))
+                    .collect(),
+                members: members.into_iter().map(|m| m.login.to_string()).collect(),
+            })
+        }
         None => None,
     };
     Ok((bypass, sign_in))

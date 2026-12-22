@@ -71,7 +71,7 @@ async fn caller_for<S: Stores>(
     match state.accounts().session_caller(session).await {
         Ok(SessionCaller::Member(team, caller)) => Ok((team, caller)),
         Ok(SessionCaller::SignedOut) => Err(StatusCode::UNAUTHORIZED.into_response()),
-        Ok(SessionCaller::OnNoTeam(_) | SessionCaller::TooNew(_)) => {
+        Ok(SessionCaller::OnNoTeam(_) | SessionCaller::TooNew(_) | SessionCaller::Invited(_)) => {
             Err(StatusCode::FORBIDDEN.into_response())
         }
         Err(_) => Err(StatusCode::SERVICE_UNAVAILABLE.into_response()),

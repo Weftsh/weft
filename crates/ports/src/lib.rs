@@ -42,6 +42,7 @@ pub mod image_builds;
 pub mod images;
 pub mod import;
 pub mod install_keys;
+pub mod invitations;
 pub mod jobs;
 pub mod keyed;
 pub mod logs;
@@ -112,6 +113,7 @@ pub use image_builds::{ImageBuild, ImageBuildError, ImageBuilder};
 pub use images::{FetchError, ImageError, ImageFetcher, ImageOptimizer};
 pub use import::{ImportError, ImportedProject, ImportedVariable, Importer};
 pub use install_keys::{InstallAdmission, InstallKeyStore, OwnAdmission};
+pub use invitations::InvitationStore;
 pub use jobs::{JobQueue, JobQueueError};
 pub use keyed::{InService, KeyedRevisions, KeyedServers, ServerOnKey};
 pub use logs::{

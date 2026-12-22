@@ -107,7 +107,8 @@ async fn only_the_operators_token_sees_or_halts_the_rollout() {
     let agent = made["token"].as_str().unwrap().to_owned();
     let team = TeamId::first();
     let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
-    let member = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let member =
+        state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token;
     let (_, env) = super::app_key_tests::claimed_env_in(state.clone(), "main").await;
     let app_key = super::app_key_tests::key_in(&env);
     for (who, token) in

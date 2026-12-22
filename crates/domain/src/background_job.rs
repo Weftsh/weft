@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use crate::ids::{ProjectId, ServerId, TeamId};
+use crate::local_path::LocalPath;
 use crate::time::Timestamp;
 
 /// The most a payload may weigh.
@@ -74,8 +75,7 @@ impl JobPath {
         if text.len() > MAX_PATH_BYTES {
             return Err(JobInputError::PathTooLong);
         }
-        let printable = text.bytes().all(|b| b.is_ascii_graphic() && b != b'#' && b != b'\\');
-        if !printable || text.starts_with("//") {
+        if LocalPath::parse(text).is_none() || text.contains('#') {
             return Err(JobInputError::PathCharacters);
         }
         Ok(Self(text.to_owned()))

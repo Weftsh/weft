@@ -131,15 +131,18 @@ key, hex) and their `SHA256SUMS` signed with its private half
 People sign in with GitHub (decision 0013). Create a GitHub OAuth app whose callback is
 `<WEFT_PUBLIC_URL>/v1/auth/github/callback`, give the control plane `WEFT_GITHUB_CLIENT_ID`,
 `WEFT_GITHUB_CLIENT_SECRET` and `WEFT_PUBLIC_URL`, and add the team's members by GitHub login with the
-operator's token: `cargo run -p weft-cli -- members add <login>`. On GitHub Enterprise Server, set
+operator's token: `cargo run -p weft-cli -- members add <login>`. The first GitHub account to sign in under that login
+is the member from then on, whatever its login becomes. On GitHub Enterprise Server, set
 `WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL` (`https://github.example.com` and `.../api/v3`) as well. A member
 then runs `weft login`, signs in in the browser, and the CLI keeps a token of their own (in
 `~/.config/weft/credentials.json`), which works for 90 days, then `weft login` makes a new one (decision 0066).
 Anyone can sign in with GitHub, but only members get a token, and removing a member stops their token on its next
 use. A control plane open to everyone, as the hosted one is, sets
 `WEFT_OPEN_SIGN_UP=1`: then someone who signs in and is on no team gets a team of their own, named for their login,
-as its first member, and connects their own servers to it (decision 0041). Without it, only people a member adds may
-act.
+as its first member, and connects their own servers to it (decision 0041). Whoever a member adds there is asked first: they
+sign in, see who asked and who is on the team, and join it or start their own, at `<WEFT_PUBLIC_URL>/v1/auth/join`. The
+operator's token still adds a member at once. Without `WEFT_OPEN_SIGN_UP`, only people a member adds may act, and they are
+members at once.
 
 Private repositories are read through Weft's GitHub App (decision 0045). Register a GitHub App with "Contents:
 read", "Metadata: read" and "Pull requests: Read and write" (decision 0092), the push, pull request and installation events sent to the same webhook URL with the
@@ -316,8 +319,8 @@ Stripe itself with a test mode key and Stripe's CLI.
 
 A hosted control plane holds back what free subdomains attract with three settings, each off when unset (decision
 0088). `WEFT_SIGN_UP_MIN_ACCOUNT_DAYS=30`, beside `WEFT_OPEN_SIGN_UP=1`, gives a team of their own only to someone
-whose GitHub account is at least that many days old; anyone younger is told how long to wait, and a team may still add
-them as a member at once. `WEFT_PROJECTS_PER_DAY` and `WEFT_SERVERS_PER_DAY` are how many projects and servers each team
+whose GitHub account is at least that many days old; anyone younger is told how long to wait, and may still join a team
+that asks them. `WEFT_PROJECTS_PER_DAY` and `WEFT_SERVERS_PER_DAY` are how many projects and servers each team
 may add in any 24 hours: what was added counts for those 24 hours whether or not it is still there, and the next is
 refused with exit code 9, saying when it can be added. Servers the autoscaler adds are not counted.
 

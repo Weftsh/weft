@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::agent_token::{AgentScope, Reach};
 use crate::app_key::AppKey;
 use crate::env::EnvTarget;
-use crate::github::{GitHubLogin, GitHubUser};
+use crate::github::{GitHubAccount, GitHubLogin, GitHubUser};
 use crate::ids::TeamId;
 use crate::session::SESSION_LENGTH;
 use crate::time::Timestamp;
@@ -18,11 +18,48 @@ pub fn personal_token_expires(made: Timestamp) -> Timestamp {
     made.plus(std::time::Duration::from_secs(PERSONAL_TOKEN_DAYS * 24 * 3600))
 }
 
-/// Someone on the team, by GitHub login: they may use the API, and open the team's previews.
+/// Someone on the team: they may use the API, and open the team's previews. A person is their GitHub account's id;
+/// the login is what they are shown and added by (decision 0219).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
     pub login: GitHubLogin,
+    /// GitHub's number for the account, once it has signed in: from then on nobody else is this member, whoever has
+    /// the login. `None` for a login added before its first sign-in.
+    pub github_id: Option<u64>,
     pub added_at: Timestamp,
+}
+
+impl Member {
+    pub fn is(&self, account: &GitHubAccount) -> bool {
+        account.is(self.github_id, &self.login)
+    }
+}
+
+/// A person's place on a team: which, and the login they are listed there by, which the tokens they make in it are
+/// kept under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Membership {
+    pub team: TeamId,
+    pub login: GitHubLogin,
+}
+
+/// Someone asked onto a team, where anyone may sign up: a member once they say yes, and nothing on the team, nor in what
+/// they sign in to, until then (decision 0219).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invitation {
+    pub team: TeamId,
+    pub login: GitHubLogin,
+    /// Whose it is, as a member's `github_id` says it.
+    pub github_id: Option<u64>,
+    /// Who asked them, as the activity log names them.
+    pub by: String,
+    pub at: Timestamp,
+}
+
+impl Invitation {
+    pub fn is_for(&self, account: &GitHubAccount) -> bool {
+        account.is(self.github_id, &self.login)
+    }
 }
 
 /// How long GitHub's word on someone's organisations and teams counts (decision 0072): a preview grant runs out

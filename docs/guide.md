@@ -601,11 +601,13 @@ bypass token (decision 0009): `weft bypass create hello` prints one, once; send 
 `x-weft-set-bypass-cookie: true` and open pages with the cookie that comes back (Playwright: one
 `context.request.get` with both headers); never set it in Playwright's `extraHTTPHeaders`, which send it to every
 host a page loads from. A project has a hundred at most: a script that makes one for each run revokes it at its end
-(`weft bypass revoke`). Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS.
+(`weft bypass revoke`). Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS: a control plane reached over HTTPS
+signs nobody in to a preview served over plain HTTP, except on `localhost` and names under it.
 
 Each project says who else may open its previews (decision 0019): `weft access allow shop org:acme` (or
 `team:acme/design`, `user:octocat`), `weft access deny shop team-members`, and `weft access protect-production
-shop on` to ask for sign-in on production and its custom domains too. `weft access show shop` shows the policy;
+shop on` to ask for sign-in on production and its custom domains too. `user:octocat` is the GitHub account that first
+signs in under that login, so nobody who takes the login later is let in. `weft access show shop` shows the policy;
 routers check it on every request. For a reviewer without GitHub, `weft access allow shop share-links` and then
 `weft share shop --branch feature/login --days 3` prints a link to that preview that stops working when it runs
 out; denying `share-links` stops every link at once (decision 0020). `weft share` names the new link's id;
@@ -877,7 +879,7 @@ is refused with 403), it is not given variables' values (`weft env pull` reads t
 dashboard's built files (`pnpm --dir web/dashboard build` makes `web/dashboard/out`) and the control plane serves
 them at every path the API does not answer: a member signs in with GitHub and sees and makes their team's
 projects, through the same operations as the CLI and MCP. Someone signed in but on no team is told who can add
-them.
+them, or, where sign-up is open and a team has asked them, asked whether to join it.
 
 A coding agent gets a token of its own, which reaches one project, its previews only unless you say production
 too, for 30 days unless you say otherwise (decision 0030): `weft tokens create --name claude --project shop`

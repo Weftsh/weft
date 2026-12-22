@@ -10,11 +10,12 @@ use serde::Deserialize;
 use weft_application::AppError;
 use weft_contracts::{ErrorCode, GitHubRepositories, GitHubRepository};
 use weft_domain::{GitHubUser, ProjectId, RepoRef, RepoToken, TeamId};
-use weft_ports::{GitHubError, NewLogLine};
+use weft_ports::{GitHubError, Linked, NewLogLine};
 
 use super::failure::Failure;
 use super::pages::{escape, page};
 use super::team::Team;
+use crate::audit;
 use crate::state::{AppState, Stores};
 
 /// Where GitHub sends a browser once someone installs the App: the App's "Setup URL".
@@ -97,14 +98,18 @@ pub(super) async fn installed<S: Stores>(
 /// may not be linked.
 pub(super) async fn link<S: Stores>(state: &AppState<S>, user: &GitHubUser, id: u64) -> Result<(), String> {
     let Some(app) = &state.weft_app else { return Err(NOT_SET_UP.to_owned()) };
-    let team = state.accounts().team_of(&user.login, user.created_at).await.map_err(|e| e.to_string())?;
-    let Some(team) = team else {
+    let on = state.accounts().team_of(user).await.map_err(|e| e.to_string())?;
+    let Some(on) = on else {
         return Err(format!(
             "{} is on no team here, so the App's installation was not connected: a member adds you first.",
             user.login.as_str()
         ));
     };
-    app.apps().link(user, &team, id).await.map(drop).map_err(|e| e.to_string())
+    if app.apps().link(user, &on.team, id).await.map_err(|e| e.to_string())? == Linked::Now {
+        let what = format!("connected installation {id} of Weft's GitHub App");
+        audit::on_a_page(state, &on.team, &on.login, what).await;
+    }
+    Ok(())
 }
 
 /// The team whose installation sent a delivery, when the delivery names one: `Ok(None)` for a repository's own

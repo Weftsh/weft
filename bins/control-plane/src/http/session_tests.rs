@@ -17,9 +17,10 @@ const HERE: &str = "http://cp.weft.test";
 
 /// A browser signed in with GitHub as `login`: its session cookie.
 pub(super) async fn signed_in(state: &AppState<InMemory>, login: &str) -> String {
+    let login = GitHubLogin::parse(login).unwrap();
     let user = GitHubUser {
-        id: 7,
-        login: GitHubLogin::parse(login).unwrap(),
+        id: weft_testkit::github_account(&login).id(),
+        login,
         name: None,
         orgs: std::collections::BTreeSet::new(),
         teams: std::collections::BTreeSet::new(),
@@ -121,6 +122,36 @@ async fn refuses_a_change_another_site_makes_with_a_signed_in_browser() {
     }
     let listed = send(&app, Method::GET, "/v1/projects", &[(header::COOKIE, &jar)], None).await;
     assert_eq!(listed.json(), json!([]), "nothing was made");
+}
+
+/// Every write there is, and one nobody has made yet: whatever the route, an app on a host beside the control plane's
+/// (no other site to a browser, so the session cookie comes) makes no change with a signed-in browser.
+#[tokio::test]
+async fn no_write_takes_a_browsers_session_from_a_page_of_another_origin() {
+    let state = state();
+    state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    let session = signed_in(&state, "octocat").await;
+    let app = router(state);
+    let jar = cookie(&session);
+    let operations = weft_contracts::OPERATIONS.iter().map(|op| (op.method, op.path));
+    let pages =
+        ["/v1/auth/cli?port=50123&state=abcdef0123456789abcd", "/v1/auth/sign-out", "/oauth/authorize"];
+    let pages = pages.into_iter().chain(["/v1/auth/join", "/report", "/v1/feedback", "/v1/not-made-yet"]);
+    let writes: Vec<(Method, String)> = operations
+        .filter(|(method, _)| *method != weft_contracts::Method::Get)
+        .map(|(method, path)| (method.as_str().parse().unwrap(), path.replace(['{', '}'], "")))
+        .chain(pages.map(|path| (Method::POST, path.to_owned())))
+        .collect();
+    assert!(writes.len() > 50, "the contract's writes: {}", writes.len());
+    for (method, path) in writes {
+        for origin in [Some("http://shop.weft.test"), None] {
+            let mut headers = vec![(header::COOKIE, jar.as_str())];
+            headers.extend(origin.map(|o| (header::ORIGIN, o)));
+            let refused = send(&app, method.clone(), &path, &headers, None).await;
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{method} {path} from {origin:?}");
+            assert_eq!(refused.header(header::LOCATION), "", "{method} {path}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -270,8 +301,8 @@ async fn a_browser_s_session_is_not_answered_a_project_s_variables() {
         assert_eq!(pulled.status, StatusCode::FORBIDDEN, "{}", pulled.json());
         assert!(pulled.json()["message"].as_str().unwrap().contains("run `weft env pull`"));
         assert!(!pulled.json().to_string().contains("super-secret"));
-        let token =
-            state.accounts().issue_token(&TeamId::first(), &GitHubLogin::parse("octocat").unwrap()).await;
+        let person = weft_testkit::github_account(&GitHubLogin::parse("octocat").unwrap());
+        let token = state.accounts().issue_token(&TeamId::first(), &person).await;
         let bearer = format!("Bearer {}", token.unwrap().token);
         let theirs = send(&app, Method::GET, &path, &[(header::AUTHORIZATION, &bearer)], None).await;
         assert_eq!(theirs.json()["values"]["API_KEY"], "super-secret", "the CLI's own token still pulls");

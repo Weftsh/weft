@@ -1,7 +1,7 @@
 //! A browser, as far as signing in needs one: it keeps each host's cookies, follows redirects itself, sends its
 //! forms with their page's `Origin`, and stands in for the person at GitHub (the scenario's fake GitHub hands out
-//! the code), on the CLI's confirm page (it presses the button) and on the page that lets an MCP client in (it
-//! allows it, or says no when told to).
+//! the code), on the page of a team that asked them onto it (it joins the first), on the CLI's confirm page (it presses
+//! the button) and on the page that lets an MCP client in (it allows it, or says no when told to).
 
 use std::collections::BTreeMap;
 
@@ -233,6 +233,14 @@ impl Browser {
                 form = Some(format!("port={}&state={}", field("port").unwrap(), field("state").unwrap()));
                 method = "POST";
                 url = format!("{}/v1/auth/cli", url.split_once("/v1/").unwrap().0);
+                continue;
+            }
+            if let Some((first, _)) = body.split_once("</form>").filter(|_| status == 200)
+                && first.contains("action=\"/v1/auth/join\"")
+            {
+                form = Some(hidden_fields(first));
+                method = "POST";
+                url = format!("{}/v1/auth/join", url.split_once("/v1/").unwrap().0);
                 continue;
             }
             if status == 200 && body.contains("action=\"/oauth/authorize\"") {

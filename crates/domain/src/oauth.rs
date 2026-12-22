@@ -2,10 +2,13 @@
 //! loopback redirect it listens on, what an authorization asks for, and what the code it is given must match when it
 //! is exchanged for a token. The control plane is the authorization server and the resource; nothing here does I/O.
 
-use serde::{Deserialize, Serialize};
-
 use crate::base64url;
 use crate::time::Timestamp;
+
+pub use self::code::IssuedCode;
+
+#[path = "oauth_code.rs"]
+mod code;
 
 /// How long a code may wait to be exchanged: a client exchanges it as soon as its redirect is answered.
 pub const CODE_SECONDS: u64 = 60;
@@ -283,40 +286,6 @@ pub fn authorize(ask: &AuthorizationAsk<'_>, resources: &[&str]) -> Result<Autho
         return Err(refuse("invalid_target", "this control plane serves only its own MCP endpoint"));
     }
     Ok(authorization)
-}
-
-/// What a code was issued for, sealed into the code itself; `nonce` makes it the code it is, used once.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IssuedCode {
-    pub client: String,
-    pub redirect: String,
-    pub challenge: String,
-    pub login: String,
-    pub team: String,
-    /// Milliseconds since the epoch.
-    pub expires_at: u64,
-    pub nonce: String,
-}
-
-impl IssuedCode {
-    #[must_use]
-    pub fn new(
-        authorization: &Authorization,
-        login: &str,
-        team: &str,
-        now: Timestamp,
-        nonce: String,
-    ) -> Self {
-        Self {
-            client: authorization.client.id(),
-            redirect: authorization.redirect.as_str().to_owned(),
-            challenge: authorization.challenge.clone(),
-            login: login.to_owned(),
-            team: team.to_owned(),
-            expires_at: now.as_millis().saturating_add(CODE_SECONDS * 1000),
-            nonce,
-        }
-    }
 }
 
 /// What a client sends `POST /oauth/token`, as it sent it.

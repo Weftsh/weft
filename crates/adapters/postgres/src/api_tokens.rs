@@ -40,12 +40,15 @@ fn broken(what: impl std::fmt::Display) -> AccountStoreError {
     unavailable(corrupt("api_tokens", what))
 }
 
-pub(crate) async fn add(pool: &PgPool, token: ApiToken) -> Result<(), AccountStoreError> {
+/// Keeps a token, a member's only while they are one: their row is held until the token is there, so removing them
+/// comes before it, and it is not kept, or after, and takes it too (`members::remove`).
+pub(crate) async fn add(pool: &PgPool, token: ApiToken) -> Result<bool, AccountStoreError> {
     let agent = token.agent.as_ref();
-    sqlx::query(concat!(
+    let kept = sqlx::query(concat!(
         "INSERT INTO api_tokens (",
         columns!(),
-        ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"
+        ") SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11 WHERE $3 IS NULL \
+          OR EXISTS (SELECT 1 FROM members WHERE team = $9 AND login = $3 FOR KEY SHARE)"
     ))
     .bind(&token.id)
     .bind(&token.digest)
@@ -61,7 +64,7 @@ pub(crate) async fn add(pool: &PgPool, token: ApiToken) -> Result<(), AccountSto
     .execute(pool)
     .await
     .map_err(unavailable)?;
-    Ok(())
+    Ok(kept.rows_affected() > 0)
 }
 
 pub(crate) async fn by_digest(pool: &PgPool, digest: &str) -> Result<Option<ApiToken>, AccountStoreError> {

@@ -44,6 +44,7 @@ mod hooks;
 mod hygiene;
 mod import;
 mod jobs;
+mod join;
 mod logs;
 mod marketplace;
 mod mcp_http;
@@ -142,6 +143,9 @@ mod sign_in_tests;
 
 #[cfg(test)]
 mod team_tests;
+
+#[cfg(test)]
+mod reused_login_tests;
 
 #[cfg(test)]
 mod referrals_tests;

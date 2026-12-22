@@ -87,6 +87,7 @@ fn without_its_own(mut answer: Response) -> Response {
 
 /// The path and query `to` names, when it is a path or a URL on `host`.
 fn on_this_site(to: &str, host: &str) -> Option<String> {
+    // nosemgrep: path-checked-by-hand -- the app's own word for one of its paths, never a browser's `Location`.
     if to.starts_with('/') && !to.starts_with("//") {
         return Some(to.to_owned());
     }

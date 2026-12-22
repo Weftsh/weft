@@ -1,18 +1,18 @@
 //! The page that signs the CLI in (`weft login`, decision 0013). The CLI listens on `127.0.0.1` and opens
 //! this page with its port and a `state` of its own; a signed-in member confirms, and the browser takes a
-//! personal token back to the CLI. Confirming is a POST from this page, which the session cookie
-//! (`SameSite=Lax`) reaches only from this control plane's own pages: another site cannot mint a token.
+//! personal token back to the CLI. Confirming is a POST from this page and from nowhere else
+//! (`auth::hold_sessions_to_own_pages`): another site cannot mint a token.
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use weft_application::AccountError;
-use weft_domain::{SignedIn, TeamId};
+use weft_domain::SignedIn;
 
 use super::cookies::{self, SESSION};
 use super::pages::{escape, form_field, page, query_value};
-use super::personal_tokens;
+use super::{join, personal_tokens};
 use crate::state::{AppState, Stores};
 
 #[derive(Deserialize)]
@@ -58,11 +58,14 @@ pub(super) async fn confirm<S: Stores>(
     let Some((port, cli_state)) = checked(cli.port.as_deref(), cli.state.as_deref()) else {
         return bad_request();
     };
+    let here = format!("/v1/auth/cli?port={port}&state={cli_state}");
     let Some(signed_in) = session(&state, &headers).await else {
-        let next = format!("/v1/auth/cli?port={port}&state={cli_state}");
-        let to = format!("/v1/auth/github?next={}", query_value(&next));
+        let to = format!("/v1/auth/github?next={}", query_value(&here));
         return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
     };
+    if let Some(first) = join::asked_first(&state, &signed_in.user, &here).await {
+        return first;
+    }
     let login = escape(signed_in.user.login.as_str());
     let body = format!(
         "<p>Sign the <code>weft</code> command line in as <strong>{login}</strong>? It gets a token of its own, \
@@ -91,20 +94,24 @@ pub(super) async fn grant<S: Stores>(
         )
             .into_response();
     };
-    let login = signed_in.user.login;
+    let login = &signed_in.user.login;
     // A person's token acts for the first team they joined (decision 0041), or a team of their own for an account old
-    // enough (decision 0088): one too new is told how long to wait, on the CLI.
-    let team = match state.accounts().team_of(&login, signed_in.user.created_at).await {
-        Err(AccountError::TooNew(too_new)) => {
-            let why = query_value(&too_new.to_string());
+    // enough (decision 0088): one too new is told how long to wait, on the CLI, and one a team has asked, to say.
+    let team = match state.accounts().team_of(&signed_in.user).await {
+        Err(no_team @ (AccountError::TooNew(_) | AccountError::Invited(_))) => {
+            let why = query_value(&no_team.to_string());
             return back_to_cli(
                 port,
                 &format!("state={cli_state}&login={login}&error=not_a_member&why={why}"),
             );
         }
-        found => found.ok().flatten().unwrap_or_else(TeamId::first),
+        Ok(None) => {
+            return back_to_cli(port, &format!("state={cli_state}&login={login}&error=not_a_member"));
+        }
+        Ok(Some(on)) => on.team,
+        Err(error) => return unavailable(&error),
     };
-    match personal_tokens::for_the_cli(&state, &team, &login).await {
+    match personal_tokens::for_the_cli(&state, &team, &signed_in.user.account()).await {
         // When it stops and for how many days goes too, for `weft login` to say (decision 0066) by this clock rather
         // than the laptop's; a CLI from before it ignores them.
         Ok(issued) => back_to_cli(
@@ -119,9 +126,12 @@ pub(super) async fn grant<S: Stores>(
         Err(AccountError::NotAMember(_)) => {
             back_to_cli(port, &format!("state={cli_state}&login={login}&error=not_a_member"))
         }
-        Err(error) => (StatusCode::SERVICE_UNAVAILABLE, page("Sign-in failed", &escape(&error.to_string())))
-            .into_response(),
+        Err(error) => unavailable(&error),
     }
+}
+
+fn unavailable(error: &AccountError) -> Response {
+    (StatusCode::SERVICE_UNAVAILABLE, page("Sign-in failed", &escape(&error.to_string()))).into_response()
 }
 
 #[cfg(test)]
