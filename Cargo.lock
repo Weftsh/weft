@@ -4527,7 +4527,12 @@ name = "weft-adapter-acme"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
  "instant-acme",
+ "rustls",
  "serde_json",
  "tokio",
  "weft-domain",

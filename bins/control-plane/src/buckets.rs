@@ -10,12 +10,19 @@ use weft_domain::{BucketPlace, ObjectKey, TeamId};
 use weft_ports::{BlobStore, Buckets, Clock, Listed, ObjectStore, Sealer, SignedFor, SignedUrl, StoreError};
 
 use crate::state::{AppState, Stores};
+use crate::team_turns::TeamTurns;
+
+/// The most calls to one team's bucket under way at once, and to every team's: half the threads tokio runs blocking work
+/// on (512), which sign-in, DNS lookups and every vendor's calls share with them.
+const EACH_TEAM: usize = 8;
+const ALL_TEAMS: usize = 256;
 
 /// How buckets are opened.
 #[derive(Debug, Clone)]
 pub enum Opener {
-    /// Over the S3 API; `private` also reaches addresses that are not on the public internet.
-    S3 { private: bool },
+    /// Over the S3 API; `private` also reaches addresses that are not on the public internet. Each team's calls take
+    /// turns: every one holds a thread of the process's for as long as the bucket keeps it waiting.
+    S3 { private: bool, turns: Arc<TeamTurns> },
     /// In memory, for tests.
     Fake(Arc<FakeBuckets>),
 }
@@ -27,12 +34,24 @@ pub enum Opened {
     Fake(Arc<MemoryStore>),
 }
 
+impl Opener {
+    pub(crate) fn s3(private: bool) -> Self {
+        Self::S3 { private, turns: Arc::new(TeamTurns::new(EACH_TEAM, ALL_TEAMS)) }
+    }
+}
+
 impl Buckets for Opener {
     type Store = Opened;
 
-    fn open(&self, place: &BucketPlace, access_key: &str, secret: &str) -> Result<Opened, String> {
+    fn open(
+        &self,
+        team: &TeamId,
+        place: &BucketPlace,
+        access_key: &str,
+        secret: &str,
+    ) -> Result<Opened, String> {
         match self {
-            Self::S3 { private } => {
+            Self::S3 { private, turns } => {
                 let location = S3Location {
                     endpoint: place.endpoint.clone(),
                     region: place.region.clone(),
@@ -41,9 +60,9 @@ impl Buckets for Opener {
                 let store =
                     S3Store::new(&location, access_key, secret, &place.prefix).map_err(|e| e.to_string())?;
                 let store = if *private { store } else { store.only_to(weft_domain::is_public) };
-                Ok(Opened::S3(Box::new(store)))
+                Ok(Opened::S3(Box::new(store.taking_turns(turns.of(team)))))
             }
-            Self::Fake(buckets) => buckets.open(place, access_key, secret).map(Opened::Fake),
+            Self::Fake(buckets) => buckets.open(team, place, access_key, secret).map(Opened::Fake),
         }
     }
 }
@@ -56,10 +75,10 @@ impl ObjectStore for Opened {
         }
     }
 
-    async fn get(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, StoreError> {
+    async fn get_at_most(&self, key: &ObjectKey, most: u64) -> Result<Option<Vec<u8>>, StoreError> {
         match self {
-            Self::S3(store) => store.get(key).await,
-            Self::Fake(store) => store.get(key).await,
+            Self::S3(store) => store.get_at_most(key, most).await,
+            Self::Fake(store) => store.get_at_most(key, most).await,
         }
     }
 

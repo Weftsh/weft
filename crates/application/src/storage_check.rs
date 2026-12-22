@@ -25,6 +25,9 @@ impl From<StoreError> for StorageCheckError {
     }
 }
 
+/// The most read back of the probe: room to see that something rewrote it, and no more.
+const MOST_READ_BACK: u64 = 4 * 1024;
+
 /// Writes a probe object, reads it back and deletes it. Leaves nothing behind on success.
 pub async fn check_storage(
     store: &impl ObjectStore,
@@ -34,7 +37,8 @@ pub async fn check_storage(
     let body = format!("weft storage check {}", clock.now().as_millis()).into_bytes();
     store.put(&probe, body.clone()).await?;
     // Delete even when the read fails, so a check that names a missing read permission leaves no probe.
-    let read = store.get(&probe).await;
+    // Whoever asked named the place, so what it sends back is read no further than a probe could need.
+    let read = store.get_at_most(&probe, MOST_READ_BACK).await;
     let deleted = store.delete(&probe).await;
     let read = read?;
     deleted?;

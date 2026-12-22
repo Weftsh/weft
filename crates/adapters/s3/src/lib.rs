@@ -9,14 +9,22 @@ use std::fmt;
 use std::future::Future;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use rusty_s3::actions::{ListObjectsV2, ListObjectsV2Response};
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
-use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
-use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
+use tokio::sync::Semaphore;
+use ureq::unversioned::transport::DefaultConnector;
 use weft_domain::ObjectKey;
-use weft_ports::{ObjectStore, StoreError, StoreOperation};
+use weft_ports::{
+    MOST_REFUSAL, ObjectStore, StoreError, StoreOperation, copy_at_most, read_at_most, text_at_most,
+};
+
+use crate::limits::{
+    ANSWERS_WITHIN, Deadline, LARGEST_FILE, LARGEST_PAGE, LONGEST, MOST_PAGES, Turns, endless, time_for,
+};
+use crate::only::Only;
 
 /// Where a bucket is: its S3 endpoint (`https://s3.eu-central-1.amazonaws.com`,
 /// `https://fra1.digitaloceanspaces.com`, `https://<account>.r2.cloudflarestorage.com`, ...), region and name.
@@ -41,14 +49,6 @@ pub enum S3Error {
 /// How long a signed request stays good: long enough for a large object to start moving.
 const SIGNED_FOR: Duration = Duration::from_secs(15 * 60);
 
-/// The most a single request may take, a large snapshot's upload included.
-const LONGEST: Duration = Duration::from_secs(30 * 60);
-
-/// How long a bucket may take to start answering a request it was sent. S3 and those like it answer in well under a
-/// second, so a bucket silent this long has stopped answering (out of reach mid-connection, or a kept connection the
-/// far end has forgotten), and the request is given up on rather than waiting out `LONGEST`.
-const ANSWERS_WITHIN: Duration = Duration::from_secs(30);
-
 #[derive(Clone)]
 pub struct S3Store {
     bucket: Bucket,
@@ -58,6 +58,7 @@ pub struct S3Store {
     http: ureq::Agent,
     /// `ANSWERS_WITHIN`, or less in a test.
     answers_within: Duration,
+    turns: Turns,
 }
 
 impl fmt::Debug for S3Store {
@@ -92,6 +93,7 @@ impl S3Store {
             prefix,
             http,
             answers_within: ANSWERS_WITHIN,
+            turns: Turns::default(),
         })
     }
 
@@ -102,6 +104,15 @@ impl S3Store {
     pub fn only_to(mut self, allowed: fn(IpAddr) -> bool) -> Self {
         let config = config(self.answers_within).proxy(None).build();
         self.http = ureq::Agent::with_parts(config, DefaultConnector::new(), Only { allowed });
+        self
+    }
+
+    /// The same store, each of its calls taking a turn of every one of `turns` for as long as it holds a thread:
+    /// what keeps a bucket that answers nothing, or answers slowly for ever, from taking every thread of a process
+    /// that opens buckets others named.
+    #[must_use]
+    pub fn taking_turns(mut self, turns: impl IntoIterator<Item = Arc<Semaphore>>) -> Self {
+        self.turns = turns.into_iter().collect();
         self
     }
 
@@ -120,20 +131,22 @@ impl S3Store {
     fn put_now(&self, key: &str, bytes: &[u8]) -> Result<(), StoreError> {
         let full = self.full(key);
         let url = self.bucket.put_object(Some(&self.credentials), &full).sign(SIGNED_FOR);
-        match answered(StoreOperation::Put, self.http.put(url.as_str()).send(bytes)) {
+        let put =
+            self.http.put(url.as_str()).config().timeout_global(Some(time_for(bytes.len() as u64))).build();
+        match answered(StoreOperation::Put, put.send(bytes)) {
             Ok(_) => Ok(()),
             Err(Missing) => Err(unavailable(StoreOperation::Put, "the bucket does not exist".into())),
             Err(Refused(error)) => Err(error),
         }
     }
 
-    fn get_now(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+    fn get_now(&self, key: &str, most: u64) -> Result<Option<Vec<u8>>, StoreError> {
         let full = self.full(key);
         let url = self.bucket.get_object(Some(&self.credentials), &full).sign(SIGNED_FOR);
-        let response = self.http.get(url.as_str()).call();
-        match answered(StoreOperation::Get, response) {
+        let get = self.http.get(url.as_str()).config().timeout_global(Some(time_for(most))).build();
+        match answered(StoreOperation::Get, get.call()) {
             Ok(mut response) => {
-                let bytes = response.body_mut().with_config().limit(u64::MAX).read_to_vec();
+                let bytes = read_at_most(response.body_mut().as_reader(), most);
                 bytes.map(Some).map_err(|e| unavailable(StoreOperation::Get, e.to_string()))
             }
             Err(Missing) => Ok(None),
@@ -163,8 +176,8 @@ impl S3Store {
         };
         let part = part_beside(to);
         let copied = std::fs::File::create(&part).and_then(|mut file| {
-            let mut body = response.body_mut().with_config().limit(u64::MAX).reader();
-            std::io::copy(&mut body, &mut file)?;
+            copy_at_most(response.body_mut().as_reader(), &mut file, LARGEST_FILE)
+                .map_err(std::io::Error::other)?;
             file.sync_all()
         });
         match copied.and_then(|()| std::fs::rename(&part, to)) {
@@ -179,19 +192,21 @@ impl S3Store {
     fn delete_now(&self, key: &str) -> Result<(), StoreError> {
         let full = self.full(key);
         let url = self.bucket.delete_object(Some(&self.credentials), &full).sign(SIGNED_FOR);
-        match answered(StoreOperation::Delete, self.http.delete(url.as_str()).call()) {
+        let delete = self.http.delete(url.as_str()).config().timeout_global(Some(time_for(0))).build();
+        match answered(StoreOperation::Delete, delete.call()) {
             Ok(_) | Err(Missing) => Ok(()),
             Err(Refused(error)) => Err(error),
         }
     }
 
     /// One page of ListObjectsV2 under the full key prefix `full`, continuing after `token`, of at most `most`
-    /// keys when given (S3's own most, a thousand, otherwise).
+    /// keys when given (S3's own most, a thousand, otherwise), within what is left of the whole listing's time.
     fn page(
         &self,
         full: &str,
         token: Option<&str>,
         most: Option<usize>,
+        deadline: Deadline,
     ) -> Result<ListObjectsV2Response, StoreError> {
         let mut action = self.bucket.list_objects_v2(Some(&self.credentials));
         action.with_prefix(full);
@@ -202,16 +217,15 @@ impl S3Store {
             action.with_max_keys(most);
         }
         let url = action.sign(SIGNED_FOR);
-        let mut response = match answered(StoreOperation::List, self.http.get(url.as_str()).call()) {
+        let list = self.http.get(url.as_str()).config().timeout_global(Some(deadline.left()?)).build();
+        let mut response = match answered(StoreOperation::List, list.call()) {
             Ok(response) => response,
             Err(Missing) => {
                 return Err(unavailable(StoreOperation::List, "the bucket does not exist".into()));
             }
             Err(Refused(error)) => return Err(error),
         };
-        let text = response
-            .body_mut()
-            .read_to_string()
+        let text = text_at_most(response.body_mut().as_reader(), LARGEST_PAGE)
             .map_err(|e| unavailable(StoreOperation::List, e.to_string()))?;
         ListObjectsV2::parse_response(&text).map_err(|e| {
             unavailable(StoreOperation::List, format!("the bucket's answer was not a listing: {e}"))
@@ -226,18 +240,19 @@ impl S3Store {
 
     fn list_now(&self, prefix: &str) -> Result<Vec<ObjectKey>, StoreError> {
         let full = self.full(prefix);
+        let deadline = Deadline::within(self.answers_within);
         let mut keys = Vec::new();
         let mut token: Option<String> = None;
-        loop {
-            let page = self.page(&full, token.as_deref(), None)?;
+        for _ in 0..MOST_PAGES {
+            let page = self.page(&full, token.as_deref(), None, deadline)?;
             keys.extend(page.contents.iter().filter_map(|c| self.ours(&c.key)));
-            match page.next_continuation_token {
-                Some(next) => token = Some(next),
-                None => break,
+            token = page.next_continuation_token;
+            if token.is_none() {
+                keys.sort();
+                return Ok(keys);
             }
         }
-        keys.sort();
-        Ok(keys)
+        Err(endless(&format!("in {MOST_PAGES} pages")))
     }
 }
 
@@ -255,40 +270,6 @@ fn config(answers_within: Duration) -> ureq::config::ConfigBuilder<ureq::typesta
         .timeout_global(Some(LONGEST))
         // The endpoint alone: a redirect is never followed (decision 0111).
         .max_redirects(0)
-}
-
-/// Resolves as the system does, then keeps only the addresses `allowed` accepts.
-struct Only {
-    allowed: fn(IpAddr) -> bool,
-}
-
-impl fmt::Debug for Only {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Only")
-    }
-}
-
-impl Resolver for Only {
-    fn resolve(
-        &self,
-        uri: &ureq::http::Uri,
-        config: &ureq::config::Config,
-        timeout: NextTimeout,
-    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
-        let mut kept = self.empty();
-        for address in DefaultResolver::default().resolve(uri, config, timeout)?.iter() {
-            if (self.allowed)(address.ip()) && kept.try_push(*address).is_err() {
-                break;
-            }
-        }
-        if kept.is_empty() {
-            return Err(ureq::Error::Io(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                "the endpoint is not at a public address",
-            )));
-        }
-        Ok(kept)
-    }
 }
 
 /// How a request that was answered went wrong.
@@ -313,7 +294,7 @@ fn answered(
     if (200..300).contains(&status) {
         return Ok(response);
     }
-    let body = response.body_mut().read_to_string().unwrap_or_default();
+    let body = text_at_most(response.body_mut().as_reader(), MOST_REFUSAL).unwrap_or_default();
     let tag = |name: &str| {
         let open = format!("<{name}>");
         body.split_once(&open)
@@ -336,50 +317,64 @@ fn answered(
     }
 }
 
-/// Runs `work` where blocking is allowed: on tokio's blocking pool inside a runtime, at once outside one.
+/// Runs `work` on `store` where blocking is allowed: on tokio's blocking pool inside a runtime, once the store's turns
+/// come, and at once outside one.
 async fn blocking<T: Send + 'static>(
+    store: S3Store,
     operation: StoreOperation,
-    work: impl FnOnce() -> Result<T, StoreError> + Send + 'static,
+    work: impl FnOnce(&S3Store) -> Result<T, StoreError> + Send + 'static,
 ) -> Result<T, StoreError> {
     if tokio::runtime::Handle::try_current().is_err() {
-        return work();
+        return work(&store);
     }
-    tokio::task::spawn_blocking(work).await.map_err(|e| unavailable(operation, e.to_string()))?
+    let turns = limits::take(&store.turns, operation, store.answers_within).await?;
+    let working = tokio::task::spawn_blocking(move || {
+        // Held by the thread itself: a caller that goes away leaves its call running, and still counted.
+        let _held = turns;
+        work(&store)
+    });
+    working.await.map_err(|e| unavailable(operation, e.to_string()))?
 }
 
 impl ObjectStore for S3Store {
     fn put(&self, key: &ObjectKey, bytes: Vec<u8>) -> impl Future<Output = Result<(), StoreError>> + Send {
-        let (store, key) = (self.clone(), key.to_string());
-        blocking(StoreOperation::Put, move || store.put_now(&key, &bytes))
+        let key = key.to_string();
+        blocking(self.clone(), StoreOperation::Put, move |store| store.put_now(&key, &bytes))
     }
 
-    fn get(&self, key: &ObjectKey) -> impl Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
-        let (store, key) = (self.clone(), key.to_string());
-        blocking(StoreOperation::Get, move || store.get_now(&key))
+    fn get_at_most(
+        &self,
+        key: &ObjectKey,
+        most: u64,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
+        let key = key.to_string();
+        blocking(self.clone(), StoreOperation::Get, move |store| store.get_now(&key, most))
     }
 
     fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send {
-        let (store, key) = (self.clone(), key.to_string());
-        blocking(StoreOperation::Delete, move || store.delete_now(&key))
+        let key = key.to_string();
+        blocking(self.clone(), StoreOperation::Delete, move |store| store.delete_now(&key))
     }
 
     fn list(&self, prefix: &str) -> impl Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send {
-        let (store, prefix) = (self.clone(), prefix.to_owned());
-        blocking(StoreOperation::List, move || store.list_now(&prefix))
+        let prefix = prefix.to_owned();
+        blocking(self.clone(), StoreOperation::List, move |store| store.list_now(&prefix))
     }
 
     fn put_file(&self, key: &ObjectKey, from: &Path) -> impl Future<Output = Result<(), StoreError>> + Send {
-        let (store, key, from) = (self.clone(), key.to_string(), from.to_owned());
-        blocking(StoreOperation::Put, move || store.put_file_now(&key, &from))
+        let (key, from) = (key.to_string(), from.to_owned());
+        blocking(self.clone(), StoreOperation::Put, move |store| store.put_file_now(&key, &from))
     }
 
     fn get_file(&self, key: &ObjectKey, to: &Path) -> impl Future<Output = Result<bool, StoreError>> + Send {
-        let (store, key, to) = (self.clone(), key.to_string(), to.to_owned());
-        blocking(StoreOperation::Get, move || store.get_file_now(&key, &to))
+        let (key, to) = (key.to_string(), to.to_owned());
+        blocking(self.clone(), StoreOperation::Get, move |store| store.get_file_now(&key, &to))
     }
 }
 
 mod blobs;
+mod limits;
+mod only;
 
 #[cfg(test)]
 #[cfg(feature = "bucket")]

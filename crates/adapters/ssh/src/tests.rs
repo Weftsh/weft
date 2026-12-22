@@ -21,6 +21,8 @@ const OTHER_HOST: &str = "040404040404040404040404040404040404040404040404040404
 const OWN: &str = "0505050505050505050505050505050505050505050505050505050505050505";
 const FRESH: &str = "0606060606060606060606060606060606060606060606060606060606060606";
 const PASSWORD: &str = "correct horse";
+/// A password the stand-in takes and never answers.
+const STALLS: &str = "wait for me";
 
 fn public(seed: &str) -> PublicKey {
     private_key(seed).unwrap().public_key().clone()
@@ -74,6 +76,9 @@ impl server::Handler for Stand {
     }
 
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
+        if password == STALLS {
+            std::future::pending::<()>().await;
+        }
         Ok(if user == "deploy" && password == PASSWORD { Auth::Accept } else { Auth::reject() })
     }
 
@@ -181,6 +186,20 @@ fn says_when_nothing_answers_at_the_address() {
         let remote = Remote { target: &target, credential: Credential::Key(OURS), host_key: None };
         let refused = SshShell::default().run(&remote, "echo hello", b"", Duration::from_secs(5)).await;
         assert!(matches!(refused, Err(RemoteError::Unreachable(_))), "{refused:?}");
+    });
+}
+
+#[test]
+fn gives_up_on_a_server_that_never_finishes_the_sign_in() {
+    run(async {
+        let (shell, server) = make().await;
+        let shell = SshShell { connect_limit: Duration::from_millis(400), ..shell };
+        let remote =
+            Remote { target: &server.target, credential: Credential::Password(STALLS), host_key: None };
+        let asked = shell.run(&remote, "echo hello", b"", Duration::from_secs(600));
+        let refused = tokio::time::timeout(Duration::from_secs(10), asked).await.expect("still signing in");
+        let Err(RemoteError::Unreachable(why)) = refused else { panic!("{refused:?}") };
+        assert!(why.contains("did not finish the sign-in"), "{why}");
     });
 }
 

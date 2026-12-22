@@ -3,23 +3,34 @@
 //! `Authorization` header for the repository's host alone: never on a command line, where any process could
 //! read it, and never in `.git/config`, which the build can.
 
+use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use weft_domain::{CommitNote, RepoRef, RepoToken};
-use weft_ports::{Fetched, Source, SourceError};
+use weft_ports::{Fetched, Source, SourceError, text_at_most};
+
+/// How long one git command may take, the clone of a large repository over a slow link included.
+const LIMIT: Duration = Duration::from_secs(20 * 60);
+
+/// The most kept of what git prints: a commit's message is as long as whoever wrote it liked.
+const MOST_PRINTED: u64 = 1024 * 1024;
 
 /// Clones `<base>/<owner>/<name>.git`. `base` is `https://github.com` in production.
 #[derive(Debug, Clone)]
 pub struct GitSource {
     base: String,
+    /// `LIMIT`, or less in a test.
+    limit: Duration,
 }
 
 impl GitSource {
     pub fn new(base: impl Into<String>) -> Self {
-        Self { base: base.into().trim_end_matches('/').to_owned() }
+        Self { base: base.into().trim_end_matches('/').to_owned(), limit: LIMIT }
     }
 
     pub fn github() -> Self {
@@ -42,7 +53,7 @@ impl Source for GitSource {
     ) -> Result<Fetched, SourceError> {
         let url = format!("{}/{}/{}.git", self.base, repo.owner(), repo.name());
         let env = token.map(|t| self.with_token(t)).unwrap_or_default();
-        let git = |args: &[&str]| git_output(args, &env).map(|_| ());
+        let git = |args: &[&str]| git_output(args, &env, self.limit).map(|_| ());
         // `--` before the repository and the commit: whatever they say, git never reads them as options.
         let into_text = into.to_string_lossy().into_owned();
         match commit {
@@ -71,16 +82,16 @@ impl Source for GitSource {
             }
             other => other,
         })?;
-        let head = git_output(&["-C", &into_text, "rev-parse", "HEAD"], &[])?;
-        Ok(Fetched { commit: head.trim().to_owned(), note: note(&into_text) })
+        let head = git_output(&["-C", &into_text, "rev-parse", "HEAD"], &[], self.limit)?;
+        Ok(Fetched { commit: head.trim().to_owned(), note: note(&into_text, self.limit) })
     }
 }
 
 /// What the commit checked out in `into` says of itself (decision 0141), read before anything runs there: its whole
 /// message and its author's name as the commit holds them, never as the repository's `.mailmap` would rename them,
 /// as GitHub gives them. None where git will not say.
-fn note(into: &str) -> Option<CommitNote> {
-    let read = |format: &str| git_output(&["-C", into, "log", "-1", "--no-mailmap", format], &[]).ok();
+fn note(into: &str, limit: Duration) -> Option<CommitNote> {
+    let read = |format: &str| git_output(&["-C", into, "log", "-1", "--no-mailmap", format], &[], limit).ok();
     Some(CommitNote::new(&read("--format=%B")?, &read("--format=%an")?))
 }
 
@@ -102,19 +113,54 @@ impl GitSource {
     }
 }
 
-/// Runs git with `env` added to its environment, and returns what it printed.
-fn git_output(args: &[&str], env: &[(String, String)]) -> Result<String, SourceError> {
-    // Never wait for a password prompt: a private repository without credentials fails at once.
-    let output = Command::new("git")
+/// Runs git with `env` added to its environment, and returns what it printed. A host that takes the connection and then
+/// says nothing, or sends without end, holds a build no longer than `limit`: git is stopped then, with what it started.
+fn git_output(args: &[&str], env: &[(String, String)], limit: Duration) -> Result<String, SourceError> {
+    let failed = |e: std::io::Error| SourceError::Failed(format!("git could not start: {e}"));
+    let mut child = Command::new("git")
         .args(args)
+        // Never wait for a password prompt: a private repository without credentials fails at once.
         .env("GIT_TERMINAL_PROMPT", "0")
+        // Nor on a transfer that has all but stopped: under ten bytes a second for five minutes. A host still putting a
+        // large repository together says little meanwhile, and is waited for.
+        .envs([("GIT_HTTP_LOW_SPEED_LIMIT", "10"), ("GIT_HTTP_LOW_SPEED_TIME", "300")])
         .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .output()
-        .map_err(|e| SourceError::Failed(format!("git could not start: {e}")))?;
-    if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        // A group of its own, so the helper git fetches with is stopped with it.
+        .process_group(0)
+        .spawn()
+        .map_err(failed)?;
+    let (group, stdout, stderr) = (child.id(), child.stdout.take(), child.stderr.take());
+    let (ended, watched) = channel::<()>();
+    let (status, printed, stderr, stopped) = std::thread::scope(|scope| {
+        let watchdog = scope.spawn(move || {
+            let late = matches!(watched.recv_timeout(limit), Err(RecvTimeoutError::Timeout));
+            if late {
+                stop(group);
+            }
+            late
+        });
+        let errors = scope.spawn(move || stderr.map(|pipe| text_at_most(pipe, MOST_PRINTED)));
+        let printed = stdout.map(|pipe| text_at_most(pipe, MOST_PRINTED));
+        let status = child.wait();
+        drop(ended);
+        (status, printed, errors.join().ok().flatten(), watchdog.join().unwrap_or(false))
+    });
+    if stopped {
+        let minutes = limit.as_secs().div_ceil(60);
+        return Err(SourceError::Failed(format!(
+            "git was still running after {minutes} minutes: it was stopped"
+        )));
     }
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let printed = printed
+        .unwrap_or_else(|| Ok(String::new()))
+        .map_err(|e| SourceError::Failed(format!("what git printed could not be read: {e}")))?;
+    if status.map_err(failed)?.success() {
+        return Ok(printed);
+    }
+    let stderr = stderr.and_then(Result::ok).unwrap_or_default().trim().to_owned();
     let missing = [
         "not found",
         "Could not find remote branch",
@@ -126,6 +172,11 @@ fn git_output(args: &[&str], env: &[(String, String)]) -> Result<String, SourceE
     } else {
         Err(SourceError::Failed(stderr))
     }
+}
+
+/// Kills the process group `group`, git and whatever it started.
+fn stop(group: u32) {
+    let _killed = Command::new("kill").args(["-KILL", "--", &format!("-{group}")]).status();
 }
 
 #[cfg(test)]
