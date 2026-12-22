@@ -56,6 +56,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A control plane on HTTPS signs nobody in to a preview served over plain HTTP, except on `localhost`. Set
   `WEFT_ROUTER_SCHEME=https` on a router behind something that does TLS for it; until then its visitors are asked to go on
   over HTTPS as they sign in.
+- The activity log says when someone joins a team that asked them, and when an installation of the GitHub App is
+  connected.
 
 ### Marketplace
 

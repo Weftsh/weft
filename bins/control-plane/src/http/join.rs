@@ -8,11 +8,11 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use weft_application::{AccountError, JOIN_PATH};
-use weft_domain::{Caller, GitHubUser, Invitation, LocalPath, Member, Membership, TeamId};
+use weft_domain::{GitHubUser, Invitation, LocalPath, Member, Membership, TeamId};
 
 use super::cli_login::session;
 use super::pages::{escape, form_field, page, query_value};
-use crate::audit::{self, Asked, Done};
+use crate::audit;
 use crate::state::{AppState, Stores};
 
 /// How many of a team's members the page names; the rest are counted.
@@ -181,10 +181,7 @@ async fn answer<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap,
 
 /// The team's activity says who came, and its servers hear who may open its previews now.
 async fn joined<S: Stores>(state: &AppState<S>, on: &Membership) {
-    let caller = Caller::Member(on.login.clone());
-    let asked =
-        Asked { team: &on.team, caller: &caller, through: None, operation: "members.join", path: JOIN_PATH };
-    audit::write(state, &asked, Done::Change { dry_run: false, also: String::new() }).await;
+    audit::on_a_page(state, &on.team, &on.login, "joined the team".to_owned()).await;
     state.changes.announce(Some(&on.team)).await;
 }
 

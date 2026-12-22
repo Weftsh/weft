@@ -142,6 +142,14 @@ async fn no_repositories(world: &mut Weft, login: String) {
     assert!(listed.contains("reads none"), "{listed}");
 }
 
+#[then(regex = r#"^(\S+)'s team's activity log says once that (\S+) "([^"]+)"$"#)]
+async fn activity_says_once(world: &mut Weft, login: String, by: String, what: String) {
+    let (_, token) = member(world, &login).await;
+    let outcome = weft(world, "weft activity", &token).await;
+    let said = outcome.stdout.lines().filter(|line| line.contains(&by) && line.contains(&what)).count();
+    assert_eq!(said, 1, "{}{}", outcome.stdout, outcome.stderr);
+}
+
 async fn a_project(world: &mut Weft, login: &str, name: &str, repo: &str) {
     let (team, token) = member(world, login).await;
     let outcome = weft(world, &format!("weft projects create {name} --repo {repo}"), &token).await;

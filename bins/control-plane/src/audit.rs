@@ -4,7 +4,7 @@
 //! a word that there were more, so a script that loops cannot bury the log. Never a body, so never a variable's value.
 //! A trail that cannot be written is logged: the request itself stands.
 
-use weft_domain::{Activity, Caller, RateLimit, TeamId, Through};
+use weft_domain::{Activity, Caller, GitHubLogin, RateLimit, TeamId, Through};
 use weft_ports::ActivityStore;
 
 use crate::state::{AppState, Stores};
@@ -80,7 +80,25 @@ pub(crate) async fn write<S: Stores>(state: &AppState<S>, asked: &Asked<'_>, don
         Some(through) => format!("{}, through {through}", caller.named()),
         None => caller.named(),
     };
-    let entry = Activity { team: (*team).clone(), at: state.clock.now(), by, what, why, done };
+    record(state, Activity { team: (*team).clone(), at: state.clock.now(), by, what, why, done }).await;
+}
+
+/// Writes down what `login` did on a page of this control plane's rather than by an operation of the contract, which no
+/// layer sees: a token made for them, a team joined, an installation of the GitHub App connected. `what` follows their
+/// name, as in "octocat joined the team", and holds no secret.
+pub(crate) async fn on_a_page<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    login: &GitHubLogin,
+    what: String,
+) {
+    let by = Caller::Member(login.clone()).named();
+    let entry =
+        Activity { team: team.clone(), at: state.clock.now(), by, what, why: String::new(), done: true };
+    record(state, entry).await;
+}
+
+async fn record<S: Stores>(state: &AppState<S>, entry: Activity) {
     if let Err(error) = state.activity.record(entry).await {
         eprintln!("audit trail: {error}");
     }

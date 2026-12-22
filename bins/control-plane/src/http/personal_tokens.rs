@@ -4,9 +4,9 @@
 
 use weft_application::{AccountError, Issued};
 use weft_domain::oauth::McpClient;
-use weft_domain::{Activity, GitHubAccount, PERSONAL_TOKEN_DAYS, TeamId};
-use weft_ports::ActivityStore;
+use weft_domain::{GitHubAccount, PERSONAL_TOKEN_DAYS, TeamId};
 
+use crate::audit;
 use crate::state::{AppState, Stores};
 
 /// The token `weft login` takes back.
@@ -40,7 +40,6 @@ pub(super) async fn for_a_client<S: Stores>(
     Ok(issued)
 }
 
-/// As the rest of the trail: one that cannot be written is logged, and the sign-in stands.
 async fn write<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -48,15 +47,6 @@ async fn write<S: Stores>(
     issued: &Issued,
     how: &str,
 ) {
-    let entry = Activity {
-        team: team.clone(),
-        at: state.clock.now(),
-        by: account.login().to_string(),
-        what: format!("{how}: token {} works for {PERSONAL_TOKEN_DAYS} days", issued.id),
-        why: String::new(),
-        done: true,
-    };
-    if let Err(error) = state.activity.record(entry).await {
-        eprintln!("audit trail: {error}");
-    }
+    let what = format!("{how}: token {} works for {PERSONAL_TOKEN_DAYS} days", issued.id);
+    audit::on_a_page(state, team, account.login(), what).await;
 }

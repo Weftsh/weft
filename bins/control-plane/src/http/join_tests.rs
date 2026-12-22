@@ -78,7 +78,7 @@ async fn someone_asked_onto_a_team_acts_for_none_until_they_press_its_button() {
     assert_eq!((status, location.as_deref()), (StatusCode::SEE_OTHER, Some("/servers")));
     assert_eq!(team_of(&state, &browser).await.as_deref(), Some("team_gh_alice"));
     let activity = state.activity.recent(&hers(), 5).await.unwrap();
-    assert_eq!((activity[0].by.as_str(), activity[0].what.as_str()), ("bob", "members.join /v1/auth/join"));
+    assert_eq!((activity[0].by.as_str(), activity[0].what.as_str()), ("bob", "joined the team"));
     let (status, _, _, body) =
         send(&state, form("/v1/auth/join", &browser, HERE, "team=team_gh_alice")).await;
     assert_eq!(status, StatusCode::GONE, "it was answered: {body}");
