@@ -10,19 +10,23 @@
 (* a request that finds the key in flight is told so at once; one that     *)
 (* finds an answer gets that answer back if its body is the same, and is   *)
 (* refused if not. A run that fails before changing anything (the API's    *)
-(* 5xx) gives the key back, so a retry runs. The control plane may crash  *)
-(* while a request is in flight: its key then stays in flight until the    *)
-(* record expires, and the request is cut off.                             *)
+(* 5xx) gives the key back, so a retry runs. One that fails after it began *)
+(* its write may have changed something (its answer could not be read back, *)
+(* or the store's reply was lost): its key stays in flight. The control    *)
+(* plane may crash while a request is in flight: its key then stays in     *)
+(* flight until the record expires, and the request is cut off.            *)
 (*                                                                         *)
 (* Variant "naive" checks for the key, then takes it in a second step.     *)
 (* Variant "expiring" gives a crashed request's key back after a while.    *)
+(* Variant "forgiving" gives the key back after every failure, as the code *)
+(* did until 21 December 2026: a rollback whose answer failed ran twice.   *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
     Requests,   \* requests sent with the one key
     Bodies,     \* what each may carry
-    Variant     \* "safe", "naive" or "expiring"
+    Variant     \* "safe", "naive", "expiring" or "forgiving"
 
 VARIABLES
     entry,      \* what the store holds under the key: [state, body, run]
@@ -89,7 +93,8 @@ Claim(r) ==
     /\ phase' = [phase EXCEPT ![r] = "begun"]
     /\ UNCHANGED <<body, got, answerOf, effects>>
 
-\* r's write runs: it changes something, or fails before changing anything and gives the key back.
+\* r's write runs: it changes something, or fails before changing anything and gives the key back, or changes
+\* something and fails all the same, and its key stays in flight.
 Run(r) ==
     /\ phase[r] = "begun"
     /\ \/ /\ effects' = effects \cup {r}
@@ -98,6 +103,9 @@ Run(r) ==
        \/ /\ entry' = Empty
           /\ Answer(r, "failed", None)
           /\ UNCHANGED effects
+       \/ /\ effects' = effects \cup {r}
+          /\ entry' = IF Variant = "forgiving" THEN Empty ELSE entry
+          /\ Answer(r, "failed", None)
     /\ UNCHANGED body
 
 \* r records its answer under the key, and answers.

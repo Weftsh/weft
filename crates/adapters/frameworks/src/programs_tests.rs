@@ -18,7 +18,7 @@ fn plan(files: &[(&str, &str)]) -> (String, Option<String>, String, String, Opti
         build.framework.unwrap_or_default(),
         build.install_command,
         build.build_command.unwrap_or_default(),
-        build.output_directory.unwrap_or_default(),
+        build.output_directory.map(String::from).unwrap_or_default(),
         build.toolchain_ask.and_then(|ask| ask.program),
     )
 }

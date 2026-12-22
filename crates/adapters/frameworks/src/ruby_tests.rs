@@ -16,7 +16,8 @@ fn build(files: &[(&str, &str)], named: Option<&str>) -> BuildSettings {
 
 /// The framework, install, build and output of a build, and the system it runs on.
 fn plan(build: BuildSettings) -> Plan {
-    (build.framework, build.install_command, build.build_command, build.output_directory, build.system)
+    let output = build.output_directory.map(String::from);
+    (build.framework, build.install_command, build.build_command, output, build.system)
 }
 
 fn some(text: &str) -> Option<String> {
@@ -93,7 +94,7 @@ fn serves_the_folder_jekylls_config_names_as_its_destination() {
     ];
     for (config, folder) in cases {
         let found = build(&[("_config.yml", config)], None);
-        assert_eq!(found.output_directory.as_deref(), Some(folder), "{config:?}");
+        assert_eq!(found.output_directory, Some(folder.into()), "{config:?}");
     }
 }
 

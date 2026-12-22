@@ -1,0 +1,32 @@
+id: repo-walk-unbounded
+language: Rust
+severity: error
+message: A walk over a checkout's folders of its own, past `weft_ports::walk_repo`, which holds one to a size and a depth
+note: |
+  What a checkout holds is the repository's word, or that of the build that ran in it: a link back to a folder above
+  makes a tree with no end, and the agent that walks it builds nothing else for its team. A function that reads
+  `RepoFiles` and lists folders in a loop, or calls itself, asks `walk_repo` for the files instead.
+files:
+  - bins/**/*.rs
+  - crates/**/*.rs
+ignores:
+  - '**/*_tests.rs'
+  - crates/ports/src/repo_walk.rs
+rule:
+  kind: function_item
+  all:
+    - has: { field: parameters, has: { stopBy: end, kind: type_identifier, regex: '^RepoFiles$' } }
+    - has: { field: name, pattern: $NAME }
+    - has:
+        field: body
+        any:
+          - has: { stopBy: end, kind: call_expression, has: { field: function, pattern: $NAME } }
+          - has:
+              stopBy: end
+              any: [{ kind: for_expression }, { kind: while_expression }, { kind: loop_expression }]
+              has:
+                field: body
+                has:
+                  stopBy: end
+                  kind: call_expression
+                  has: { field: function, kind: field_expression, has: { field: field, regex: '^list$' } }

@@ -25,6 +25,11 @@ function siteLine(site: Site): string {
   }
 }
 
+/** The same for a deployment that answers no visitors: it runs only workers or crons (decision 0206). */
+function noSiteLine(site: Site): string {
+  return site.kind === "image" ? `${siteLine(site)}, which answers no visitors` : "Nothing that answers visitors";
+}
+
 /** The package managers as a person writes them, as `weft deployments list` says them. */
 const MANAGERS = { pnpm: "pnpm", yarn: "Yarn", "yarn-berry": "Yarn", bun: "Bun" } as const;
 
@@ -45,7 +50,7 @@ export function jobsLine(paths: readonly string[]): string {
 /** Each thing it runs, one line each, commands and paths as code. */
 export function runningLines(running: Running): string[] {
   const functions = running.functions ?? [];
-  const lines = [siteLine(running.site)];
+  const lines = [running.no_site ? noSiteLine(running.site) : siteLine(running.site)];
   if (running.toolchain) lines.push(toolchainLine(running.toolchain));
   lines.push(...functions.slice(0, FUNCTIONS_NAMED).map((f) => `The function \`${f}\``));
   if (functions.length > FUNCTIONS_NAMED) lines.push(`${functions.length - FUNCTIONS_NAMED} more functions`);
