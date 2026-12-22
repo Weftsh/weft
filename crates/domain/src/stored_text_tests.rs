@@ -29,17 +29,27 @@ fn back<T: PartialEq + Debug>(
     true
 }
 
+/// What `kept` lists: a type, how it is read, how it is kept, and some of what it accepts.
+type Kept = BTreeMap<&'static str, (Holds, &'static [&'static str])>;
+
+macro_rules! kept {
+    ($($type:ident by $parse:expr, $text:expr, $seeds:expr;)+) => {
+        BTreeMap::from([$((
+            stringify!($type),
+            ((|typed: &str| back::<$type>($parse(typed), $text, $parse)) as Holds, $seeds as &[&str]),
+        )),+])
+    };
+}
+
 /// Every type read from text, with some of what it accepts; the words of one that is a list of them come from its source.
 /// One kept in several columns is read from them joined by `|`.
-fn kept() -> BTreeMap<&'static str, (Holds, &'static [&'static str])> {
-    macro_rules! kept {
-        ($($type:ident by $parse:expr, $text:expr, $seeds:expr;)+) => {
-            BTreeMap::from([$((
-                stringify!($type),
-                ((|typed: &str| back::<$type>($parse(typed), $text, $parse)) as Holds, $seeds as &[&str]),
-            )),+])
-        };
-    }
+fn kept() -> Kept {
+    let mut all = typed_by_people();
+    all.extend(lists_of_words_and_webhooks());
+    all
+}
+
+fn typed_by_people() -> Kept {
     kept! {
         TeamId by |t| TeamId::parse(t).ok(), |v| v.to_string(), &["team_a", "team_gh_mona-lisa"];
         RootDirectory by |t| RootDirectory::parse(t).ok().flatten(), |v| v.to_string(), &["web/site", "a/..b", "a b/c"];
@@ -83,6 +93,11 @@ fn kept() -> BTreeMap<&'static str, (Holds, &'static [&'static str])> {
         Range by |t| Range::parse(t).ok(), |v| v.to_string(), &[">=20 <23", " 1.2 - 2 || ^3.1", "22.x"];
         CloudKind by |t| CloudKind::parse(t).ok(), |v| v.as_str().to_owned(), &[];
         Reach by |t| Reach::parse(t).ok(), |v| v.to_string(), &[];
+    }
+}
+
+fn lists_of_words_and_webhooks() -> Kept {
+    kept! {
         TokenScope by TokenScope::parse, |v| v.as_str().to_owned(), &[];
         IpAction by IpAction::parse, |v| v.as_str().to_owned(), &[];
         Added by Added::parse, |v| v.as_str().to_owned(), &[];
