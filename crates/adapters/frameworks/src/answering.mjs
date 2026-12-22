@@ -73,7 +73,8 @@ function asked(req, signal) {
  * function writes afterwards goes nowhere. */
 export function answerFor(res, status, text) {
   if (!res.writableEnded && res.headersSent) {
-    res.destroy();
+    // Once what it wrote has left: closed with nothing sent, the connection reads as one that never took the request.
+    setImmediate(() => res.destroy());
   } else if (!res.writableEnded) {
     for (const name of res.getHeaderNames()) res.removeHeader(name);
     res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });

@@ -13,7 +13,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { answerFor, web } from './answering.mjs';
+import { answerFor, failed, web } from './answering.mjs';
 import { addHelpers, ApiError } from './node-helpers.mjs';
 import { typescriptHooks } from './typescript-hooks.mjs';
 
@@ -160,14 +160,13 @@ async function answer(req, res) {
       await handled(found.web, req, res);
     }
   } catch (error) {
-    if (error instanceof ApiError) {
+    if (error instanceof ApiError && !res.headersSent) {
       // As Vercel answers a body its helpers could not read: the status and its reason, nothing else.
-      if (!res.headersSent) [res.statusCode, res.statusMessage] = [error.statusCode, error.message];
+      [res.statusCode, res.statusMessage] = [error.statusCode, error.message];
       res.end();
       return;
     }
     console.error(`function ${name} failed:`, error);
-    if (!res.headersSent) res.statusCode = 500;
-    res.end('The function failed: its project\'s logs say why.\n');
+    failed(res);
   }
 }

@@ -82,6 +82,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   `request.signal` aborts, so a closed tab no longer leaves an AI's answer or an event stream running. **Work that must go
   on after the visitor leaves** (saving the whole answer, say) goes to `waitUntil`. From each project's next deploy
   (decision 0023).
+- A page whose function fails half way through is cut off, and never kept: before, it ended like a whole one, so the router
+  could answer every visitor with half a prerendered page. From each project's next deploy (decision 0148).
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)

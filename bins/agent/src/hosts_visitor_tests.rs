@@ -105,6 +105,54 @@ fn a_function_past_its_limit_is_told_nobody_waits_for_it() {
     }
 }
 
+/// An answer that fails once it has begun is cut off, so that nothing takes what came of it for the whole: the router
+/// kept half a page for every visitor, as it was ended like any other (decision 0148). One that fails before it has
+/// begun is answered 500.
+#[test]
+fn an_answer_that_fails_half_way_is_cut_off_and_never_ended_as_whole() {
+    let fails = "const handler = (request) => {
+          let left = request.url.endsWith('?begun') ? 1 : 0;
+          return new Response(new ReadableStream({
+            pull(stream) { left-- > 0 ? stream.enqueue(new TextEncoder().encode('half a page')) : stream.error(new Error('no database')); },
+          }));
+        };";
+    for (place, name, host) in everywhere(fails) {
+        let begun = host.get(name, "/api/it?begun");
+        assert!(begun.starts_with("HTTP/1.1 200") && begun.contains("half a page"), "{place}: {begun}");
+        assert!(
+            !begun.contains("0\r\n\r\n") && !begun.contains("failed"),
+            "{place} said it was whole: {begun}"
+        );
+        let none = host.get(name, "/api/it");
+        assert!(none.starts_with("HTTP/1.1 500"), "{place}: {none}");
+        assert!(host.said().contains("no database"), "{place}: {}", host.said());
+    }
+}
+
+/// The same of a function that writes its own answer; one it had ended before it failed is its visitor's, whole.
+#[test]
+fn a_function_that_fails_as_it_writes_cuts_its_answer_off_and_one_it_ended_stands() {
+    let writes = "export default (req, res) => {
+          res.setHeader('x-own', 'yes');
+          if (req.query.at === 'half') res.write('half a page');
+          if (req.query.at === 'end') res.end('a whole page');
+          if (req.query.at === 'body') return res.write('half a page'), res.end(req.body);
+          throw new Error('no database');
+        };";
+    for engine in engines() {
+        let host = Host::functions(engine, &[("writes", 0.0, writes)]);
+        let half = host.get("writes", "/api/writes?at=half");
+        assert!(!half.contains("0\r\n\r\n") && !half.contains("failed"), "{engine}: {half}");
+        assert!(host.get("writes", "/api/writes?at=end").ends_with("a whole page"), "{engine}");
+        let none = host.get("writes", "/api/writes");
+        assert!(none.starts_with("HTTP/1.1 500") && none.contains("its project's logs say why"), "{none}");
+        assert!(!none.contains("x-own"), "{engine}: nothing of the page it did not make: {none}");
+        let json = "Content-Type: application/json\r\nContent-Length: 3\r\n";
+        let unread = answer(host.send(&(head("POST", "/api/writes?at=body", "writes", json) + "{no")));
+        assert!(!unread.contains("0\r\n\r\n"), "{engine}: {unread}");
+    }
+}
+
 /// The honest answers beside those: one read to its end is whole, whatever its pieces, and its function is not told
 /// anybody left; and work a function hands to `waitUntil` goes on when its visitor does leave.
 #[test]

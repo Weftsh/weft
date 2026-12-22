@@ -98,3 +98,9 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
   (decisions 0022 and 0106).
 - Next.js's `x-prerender-revalidate-if-generated`, which revalidates only what was rendered before, is not read. Next.js
   runs as its own server on Weft (decision 0075), where its own cache does this.
+
+Changed 21 December 2026: the router keeps no answer that was cut off, but the function host never cut one off when a
+function failed half way. It added a line of its own and ended the answer as a whole one, so half a page was kept, for as
+long as its `expiration` says or until the next deploy. An answer that has begun is now cut off where it failed, in the
+function host and in the server host. One that had not begun is answered 500, and one the function had already ended is
+left as it is. A deployment gets this at its next build, and a page kept broken before that stays until it expires.

@@ -12,7 +12,7 @@ import net from 'node:net';
 import path from 'node:path';
 import * as modules from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { web } from './answering.mjs';
+import { answerFor, web } from './answering.mjs';
 import { beside } from './beside.mjs';
 import { typescriptHooks } from './typescript-hooks.mjs';
 
@@ -130,7 +130,6 @@ async function fetched(app, req, res) {
     await web((...given) => app.fetch(...given), req, res, env, context);
   } catch (error) {
     console.error(error);
-    if (!res.headersSent) res.writeHead(500);
-    res.end();
+    answerFor(res, 500, '');
   }
 }
