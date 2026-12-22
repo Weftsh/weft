@@ -39,9 +39,11 @@ pub const UNTOLD_AFTER: Duration = Duration::from_secs(60);
 /// ended the job may stop, or fail, before it has ended the deployment too. So the queue holds such a job as untold
 /// from the moment `finish` or `expire` ends it until `told` (`specs/tla/Deploys.tla`); any other job is told at once.
 /// - `is_told` says whether a job ended and told; `told` marks it so, once its deployment has ended with it.
-/// - `untold` hands out the builds that failed `UNTOLD_AFTER` ago or more and are not told, a hundred at most, each to
-///   one caller in any `UNTOLD_AFTER`. One that succeeded is not among them: only its server can say what it built, and
-///   it reports until it is answered.
+/// - `untold` hands out the builds that ended `UNTOLD_AFTER` ago or more and are not told, a hundred at most, each to
+///   one caller in any `UNTOLD_AFTER`. Their server's report, sent until it is answered, may never come: it may be
+///   gone.
+/// - `build_again` queues a build that succeeded again, for a deployment that never heard what it built, or fails it
+///   once it may be tried no more (`Lease::again`); it is held as untold only if it failed.
 pub trait JobQueue: Send + Sync {
     fn enqueue(&self, job: Job) -> impl Future<Output = Result<Job, JobQueueError>> + Send;
 
@@ -85,6 +87,12 @@ pub trait JobQueue: Send + Sync {
     fn is_told(&self, job: &JobId) -> impl Future<Output = Result<bool, JobQueueError>> + Send;
 
     fn told(&self, job: &JobId) -> impl Future<Output = Result<(), JobQueueError>> + Send;
+
+    fn build_again(
+        &self,
+        job: &JobId,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<Job, JobQueueError>> + Send;
 
     fn get(&self, job: &JobId) -> impl Future<Output = Result<Option<Job>, JobQueueError>> + Send;
 }

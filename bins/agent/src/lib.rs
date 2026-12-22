@@ -48,6 +48,7 @@ mod moves;
 mod moving;
 mod nofile_limit;
 mod one_off;
+mod owed;
 mod pinned;
 mod preload;
 mod release_check;
@@ -127,6 +128,8 @@ pub struct Agent {
     etag: Mutex<Option<String>>,
     /// Held while a job is worked on, so what the house-keeping does only on a server with nothing to do waits.
     working: Mutex<()>,
+    /// The job whose report the control plane has not answered, if one is (`owed`).
+    owed: Mutex<Option<owed::Owed>>,
     /// Held while log lines are collected and sent, so two threads never send the same lines.
     shipping: Mutex<()>,
     /// Opens the team's bucket from what the control plane hands over (`shelf`).
@@ -209,6 +212,7 @@ impl Agent {
             deliverer,
             etag,
             working,
+            owed: Mutex::default(),
             shipping,
             buckets,
             keeping,
@@ -248,11 +252,14 @@ impl Agent {
         })
     }
 
-    /// One turn: refresh the routes and the apps, call `before_claim`, claim (held for `hold` seconds when
-    /// given), and run the job.
+    /// One turn: refresh the routes and the apps, send again a report that got no answer, and only with none left to
+    /// send call `before_claim`, claim (held for `hold` seconds when given), and run the job.
     fn turn(&self, hold: Option<u64>, before_claim: &mut dyn FnMut()) -> Result<Turn, ApiError> {
         if let Err(error) = self.sync() {
             return self.ask_for_a_release(error);
+        }
+        if let Some(done) = self.tell_again()? {
+            return Ok(Turn::Worked(done));
         }
         let table = self.asked_routes();
         // A routed revision with no build here (a new data folder, or an app moving here) is built here, from the
@@ -286,7 +293,7 @@ impl Agent {
     /// restarted) all the same, as the router keeps serving it.
     fn sync(&self) -> Result<(), ApiError> {
         let fetched = self.refresh_routes(false);
-        for problem in self.apps.keep_routed(fetched.is_ok()) {
+        for problem in self.apps.keep_routed(fetched.is_ok() && !self.owes_what_no_table_routes()) {
             eprintln!("{problem}");
         }
         fetched?;

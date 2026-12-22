@@ -70,6 +70,11 @@ pub const STOPPED_RESPONDING: &str = "the server stopped responding on every att
 /// Why a job failed when its renewals were used up: the agent was still calling, the build just took too long.
 pub const RAN_TOO_LONG: &str = "the job ran longer than its time limit";
 
+/// Why a build fails that ended well with its server's report of it lost, once it may be tried no more
+/// (`Lease::again`).
+pub const REPORT_LOST: &str =
+    "the server's report of this build was lost, and it was tried as often as it may be: deploy it again";
+
 /// How long a rebuild that gave up waits before it is asked for again: a round of the clock.
 pub const REBUILD_ROUND: Duration = Duration::from_secs(600);
 
@@ -285,6 +290,20 @@ impl Lease {
         self.state = match outcome {
             Ok(()) => JobState::Succeeded,
             Err(reason) => JobState::Failed { reason: without_nul(reason) },
+        };
+        Ok(())
+    }
+
+    /// A job that succeeded waits for a server again, what it did having been lost on the way; or fails, once it may be
+    /// tried no more. Any other is refused.
+    pub fn again(&mut self) -> Result<(), LeaseError> {
+        if self.state != JobState::Succeeded {
+            return Err(LeaseError::NotClaimable);
+        }
+        self.state = if self.attempts < self.max_attempts {
+            JobState::Queued
+        } else {
+            JobState::Failed { reason: REPORT_LOST.to_owned() }
         };
         Ok(())
     }

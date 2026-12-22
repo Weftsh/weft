@@ -333,6 +333,10 @@ impl JobQueue for PgStores {
         self.job_told(id).await
     }
 
+    async fn build_again(&self, id: &JobId, now: Timestamp) -> Result<Job, JobQueueError> {
+        self.change(id, now, |job| Ok(job.lease.again()?)).await
+    }
+
     async fn get(&self, id: &JobId) -> Result<Option<Job>, JobQueueError> {
         let row = sqlx::query(concat!("SELECT ", columns!(), " FROM jobs WHERE id = $1"))
             .bind(id.as_str())

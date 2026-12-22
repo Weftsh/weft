@@ -205,7 +205,8 @@ impl<
     }
 
     /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
-    /// finishes what the first left undone, or changes nothing; one from an agent that lost the lease is refused. A
+    /// finishes what the first left undone, or changes nothing; one from an agent that lost the lease is refused. The
+    /// queue holds a deploy's build until its team is told, which is the caller's to do, and then `let_go`. A
     /// deploy that was built goes live in its team's turn. Told that it is `Busy`, the agent has a whole lease to report
     /// in again; if it never does, that runs out and the deploy is handed out again (`specs/tla/JobLease.tla`).
     pub async fn report(

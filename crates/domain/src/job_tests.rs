@@ -257,6 +257,28 @@ fn says_how_a_job_ended_in_a_word_and_nothing_before_it_ends() {
 }
 
 #[test]
+fn puts_a_job_back_only_when_it_succeeded_and_may_be_tried_again() {
+    let mut job = Lease::new(2, 10);
+    assert_eq!(job.again(), Err(LeaseError::NotClaimable), "waiting already");
+    job.claim(&server("s1"), at(0), LEASE).unwrap();
+    assert_eq!(job.again(), Err(LeaseError::NotClaimable), "running");
+    job.finish(&server("s1"), at(1), Ok(())).unwrap();
+    job.again().unwrap();
+    assert_eq!(job.state, JobState::Queued);
+    assert_eq!(
+        job.finish(&server("s1"), at(2), Ok(())),
+        Err(LeaseError::NotHolder),
+        "its report is too late"
+    );
+    job.claim(&server("s2"), at(3), LEASE).unwrap();
+    assert_eq!(job.attempts, 2);
+    job.finish(&server("s2"), at(4), Ok(())).unwrap();
+    job.again().unwrap();
+    assert_eq!(job.state, JobState::Failed { reason: REPORT_LOST.to_owned() });
+    assert_eq!(job.again(), Err(LeaseError::NotClaimable), "failed");
+}
+
+#[test]
 fn never_hands_a_run_whose_server_went_quiet_to_another() {
     let mut job = Lease::new(crate::RUN_ATTEMPTS, 10);
     job.claim(&server("s1"), at(0), LEASE).unwrap();

@@ -6,11 +6,12 @@
 
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use weft_contracts::{ApiError, AssignedJob, ErrorCode, Work};
 
-use crate::{Agent, Done, Turn, client, moves, work};
+use crate::owed::Owed;
+use crate::{Agent, Done, Turn, moves, work};
 
 /// How often the routing table is read while a job runs, or as often as the agent polls where that is sooner, but
 /// never without a pause.
@@ -33,77 +34,54 @@ impl Agent {
         let span = span(job);
         let _in = span.enter();
         tracing::info!(lease_seconds = job.lease_seconds, "taken");
-        self.work_and_report(job, &span)
+        self.work_and_report(job).map(Turn::Worked)
     }
 
-    fn work_and_report(&self, job: &AssignedJob, span: &tracing::Span) -> Result<Turn, ApiError> {
+    fn work_and_report(&self, job: &AssignedJob) -> Result<Done, ApiError> {
         let _working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
         if let Work::Build { project, revision, .. } = &job.work {
             self.apps.building(weft_contracts::Upstreams::key(project, revision));
         }
         let lost = AtomicBool::new(false);
-        let finished = AtomicBool::new(false);
-        let (outcome, worked) = std::thread::scope(|scope| {
-            let _finishes = Finishes(&finished);
-            scope.spawn(|| {
-                let _in = span.enter();
-                self.keep_renewing(job, &finished, &lost);
-            });
-            scope.spawn(|| {
-                let _in = span.enter();
-                self.follow_routes(job, &finished);
-            });
-            let mut worked = work::Worked::default();
-            let outcome = self.work(job, &mut worked);
-            (outcome, worked)
-        });
+        let mut worked = work::Worked::default();
+        let outcome = self.beside(job, &lost, || self.work(job, &mut worked));
         // The rest of the build's log goes before its outcome, so a failed build has all of its output in place.
         self.ship_logs();
         if lost.load(Ordering::SeqCst) {
-            return Ok(Turn::Worked(said(Done { job: job.id.clone(), outcome, reported: false })));
+            return Ok(said(Done { job: job.id.clone(), outcome, reported: false }));
         }
-        let fresh = outcome.is_ok() && worked.fresh && worked.skipped.is_none();
-        let running = worked.running.filter(|_| outcome.is_ok());
-        let ending = client::Ending {
-            warnings: worked.warnings,
-            commit: worked.built.commit.clone(),
-            commit_message: worked.built.note.as_ref().map(|note| note.message().to_owned()),
-            skipped: worked.skipped,
-            running,
-            exit_code: worked.exit_code,
-        };
-        let reported = match self.client.report(&job.id, &outcome, ending) {
-            Ok(()) => true,
-            Err(error) if error.code == ErrorCode::Conflict => false,
-            Err(error) => return Err(error),
-        };
-        let done = said(Done { job: job.id.clone(), outcome, reported });
-        if reported {
-            // A build made here is kept in the team's bucket, once it is live, for any server that lacks it; a
-            // prebuild was kept there before it was reported (decision 0094).
-            if fresh && !matches!(job.work, Work::Build { ahead: true, .. }) {
-                self.keep(job, worked.built);
-            }
-            // A ready build may have gone live: tell the router now rather than on the next turn, and
-            // stop what it replaced.
-            self.sync()?;
-            // What it keeps for the next build, packed now: the next build waits for that, not the upload.
-            if let (Work::Build { revision, .. }, Some(cache)) =
-                (&job.work, worked.cache.as_ref().filter(|_| fresh))
-            {
-                self.send_cache(cache, revision, &job.id);
-            }
-        }
-        Ok(Turn::Worked(done))
+        self.tell(Owed::new(job, outcome, worked))
+    }
+
+    /// `doing`, with the job's lease renewed and the routing table read beside it, each on a thread of its own, until
+    /// it is done. `lost` is set once the lease is not this server's any more, which is said unless it was set before.
+    pub(crate) fn beside<T>(&self, job: &AssignedJob, lost: &AtomicBool, doing: impl FnOnce() -> T) -> T {
+        let span = tracing::Span::current();
+        let finished = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let finishes = Finishes(&finished);
+            let renewing = scope.spawn(|| {
+                let _in = span.enter();
+                self.keep_renewing(job, &finished, lost);
+            });
+            let following = scope.spawn(|| {
+                let _in = span.enter();
+                self.follow_routes(job, &finished);
+            });
+            let done = doing();
+            drop(finishes);
+            // Woken, so that what is done waits for neither's next look.
+            renewing.thread().unpark();
+            following.thread().unpark();
+            done
+        })
     }
 
     /// Renews the lease every third of its length until the work is done. A Conflict marks the lease lost so
     /// the outcome is not reported, but renewing continues: each call still heartbeats the server before the
     /// control plane refuses, so a doomed long build cannot look offline while it finishes.
     fn keep_renewing(&self, job: &AssignedJob, finished: &AtomicBool, lost: &AtomicBool) {
-        let every =
-            Duration::from_millis(job.lease_seconds.saturating_mul(1000) / 3).max(Duration::from_millis(100));
-        until(finished, every, || {
+        until(finished, renewed_every(job), || {
             // A failed call is tried again next tick; only an explicit "not yours" marks the lease lost.
             if let Err(error) = self.client.renew(&job.id, Vec::new())
                 && error.code == ErrorCode::Conflict
@@ -137,22 +115,26 @@ impl Agent {
     }
 }
 
+/// How often the lease of `job` is renewed: every third of its length.
+pub(crate) fn renewed_every(job: &AssignedJob) -> Duration {
+    Duration::from_millis(job.lease_seconds.saturating_mul(1000) / 3).max(Duration::from_millis(100))
+}
+
 /// `work` each time `every` has passed, until `finished` is set, which is looked at more often.
 fn until(finished: &AtomicBool, every: Duration, mut work: impl FnMut()) {
     let tick = Duration::from_millis(50).min(every);
-    let mut waited = Duration::ZERO;
+    let mut worked = Instant::now();
     while !finished.load(Ordering::SeqCst) {
-        std::thread::sleep(tick);
-        waited += tick;
-        if waited >= every {
-            waited = Duration::ZERO;
+        std::thread::park_timeout(tick);
+        if worked.elapsed() >= every && !finished.load(Ordering::SeqCst) {
             work();
+            worked = Instant::now();
         }
     }
 }
 
 /// `job{id kind project revision}`, where `kind` is what the control plane's span calls it too.
-fn span(job: &AssignedJob) -> tracing::Span {
+pub(crate) fn span(job: &AssignedJob) -> tracing::Span {
     let unsaid = String::new();
     let (kind, project, revision) = match &job.work {
         Work::Build { again: true, project, revision, .. } => ("rebuild", project, revision),
@@ -165,7 +147,7 @@ fn span(job: &AssignedJob) -> tracing::Span {
 }
 
 /// Says how `done` ended, in the job's span, and hands it back.
-fn said(done: Done) -> Done {
+pub(crate) fn said(done: Done) -> Done {
     let unreported = if done.reported { "" } else { " (not reported: the lease was lost)" };
     match &done.outcome {
         Ok(()) => tracing::info!("succeeded{unreported}"),
@@ -180,4 +162,4 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "beside_a_job_tests.rs"]
-mod beside_a_job;
+pub(crate) mod beside_a_job;

@@ -215,7 +215,7 @@ impl<
                     .await
                 {
                     Ok(finished) => {
-                        self.end(&finished, None, Vec::new(), None, None).await?;
+                        self.apply(&finished, None, Vec::new(), None, None).await?;
                     }
                     Err(JobQueueError::Lease(LeaseError::Finished | LeaseError::NotHolder)) => {}
                     Err(error) => return Err(error.into()),
@@ -324,7 +324,7 @@ impl<
             BuildEnd::Skipped(reason) => Some(reason),
             BuildEnd::Ready | BuildEnd::Failed(_) => None,
         };
-        self.end(&job, skipped, warnings, built, commit_message).await
+        self.apply(&job, skipped, warnings, built, commit_message).await
     }
 
     /// Ends a job's revision as its job ended: ready, or `skipped` when its server said the project's rules

@@ -5,7 +5,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
 use std::time::Duration;
 
-use weft_application::{BuildError, MoveStep};
+use weft_application::{BuildError, Ended, MoveStep};
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, MoveReached, Report};
 use weft_domain::{
     BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId,
@@ -100,7 +100,7 @@ async fn claim_one<S: Stores>(
         state.projects().list(team).await?.into_iter().map(|p| (p.id.clone(), p)).collect();
     let ids: Vec<_> = projects.keys().cloned().collect();
     let claim = state.builds().claim_for(server, team, bucket, &ids, hello.runs).await?;
-    crate::hooks::deploys_ended(state, claim.ended).await;
+    crate::hooks::found_ended(state, claim.ended).await;
     if claim.queued_ahead {
         state.changes.announce(Some(team)).await;
     }
@@ -171,7 +171,7 @@ async fn refused<S: Stores>(
     let failed = BuildEnd::Failed(why.clone());
     let revision = state.builds().report(&job.id, server, failed, Vec::new(), None, None).await?;
     if job.kind.is_deploy() || job.kind.is_ahead() {
-        crate::hooks::deploy_ended(state, &revision).await;
+        crate::hooks::deploys_ended(state, Ended::of(job, revision.clone())).await;
     }
     move_failed(state, team, server, &job.id, &revision, &why).await?;
     Ok(None)
@@ -310,7 +310,7 @@ pub(super) async fn report<S: Stores>(
         return super::runs::report(&state, &job, &server, report).await;
     }
     // A prebuild that failed ends its deploy, whose own job may never be reported (decision 0094).
-    let deploy = found.is_some_and(|found| found.kind.is_deploy() || found.kind.is_ahead());
+    let deploy = found.filter(|found| found.kind.is_deploy() || found.kind.is_ahead());
     // What skipped it wins over `succeeded`, which an agent sets false beside it for older control planes.
     let end = match (report.skipped, report.succeeded) {
         (Some(why), _) => BuildEnd::Skipped(why.into()),
@@ -325,8 +325,9 @@ pub(super) async fn report<S: Stores>(
     };
     let (commit, message) = (report.commit.map(String::from), report.commit_message.map(String::from));
     let revision = state.builds().report(&job, &server, end, warnings, commit, message).await?;
-    if deploy {
-        crate::hooks::deploy_ended(&state, &revision).await;
+    match &deploy {
+        Some(deploy) => crate::hooks::deploys_ended(&state, Ended::of(deploy, revision.clone())).await,
+        None => deploy_over(&state, &agent.team, &revision).await,
     }
     // What a ready build runs, for a person to see (decision 0080): the report was its lease holder's, or refused.
     if let Some(running) = report.running {
@@ -335,7 +336,6 @@ pub(super) async fn report<S: Stores>(
     if let Some(why) = failed {
         move_failed(&state, &agent.team, &server, &job, &revision, &why).await?;
     }
-    deploy_over(&state, &agent.team, &revision).await;
     // A build that went live moves routing tables: the team's held claims look again (decision 0043).
     state.changes.announce(Some(&agent.team)).await;
     if revision.status == RevisionStatus::Ready && revision.environment == EnvTarget::Production {
