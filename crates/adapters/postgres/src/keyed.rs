@@ -6,7 +6,7 @@ use weft_ports::{
     DeploymentStoreError, InService, KeyId, KeyedRevisions, KeyedServers, ServerOnKey, ServerStoreError,
 };
 
-use crate::deployments::unavailable as revisions_away;
+use crate::deployments_row::unavailable as revisions_away;
 use crate::servers::unavailable as servers_away;
 use crate::{PgStores, corrupt};
 

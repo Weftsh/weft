@@ -1,19 +1,33 @@
 @browser
 Feature: The dashboard: marketplace catalog while Neon is Coming soon
-  A member browses the curated marketplace catalog. Everything in it is Coming soon until a server can run it, so the page
-  has no provision form and says that nothing can be provisioned yet (decision 0214).
+  A member finds the team's own services first, then the curated catalog. Everything in it is Coming soon until a server
+  can run it, so the page has no provision form, says that none of it can be installed yet, and shows nothing that works
+  only in a picture (decision 0214).
 
   Background:
     Given octocat is a member of the team
 
   Scenario: A member browses the marketplace catalog
     When I open the marketplace signed in as "octocat"
-    Then I see "Self-Hosted Neon"
-    And I see "Coming soon"
+    Then the team's services come before the catalog
+    And I see "To use a database you already have, set DATABASE_URL in a project's Variables."
+    And I see "None can be installed yet."
+    And the catalog says of "Self-Hosted Neon" "Postgres 16, backed up to your own bucket"
+    And the page offers no control for what it cannot do yet
     And the marketplace page fits desktop and phone widths
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 
-  Scenario: The list of projects leads to the marketplace
+  Scenario: The main nav and the list of projects lead to the marketplace
     When I open the dashboard signed in as "octocat"
-    Then the list of projects leads to the marketplace
+    Then the main nav leads to the marketplace
+    And the list of projects leads to the marketplace
+
+  Scenario: A backup asked for is read again until it can be restored
+    Given the team has the service "shop-db" with no backup yet
+    When I open the marketplace signed in as "octocat"
+    And I back up "shop-db"
+    Then the newest backup of "shop-db" is "pending"
+    When the backup of "shop-db" is done
+    And I refresh the backups of "shop-db"
+    Then "shop-db" can be restored from its newest backup

@@ -398,7 +398,7 @@ Show the team's plan: whether this control plane bills, where the plan stands, t
 
 ## `weft billing checkout`
 
-Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link.
+Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link; with a promotion code, a new one, and the link before closes.
 
 - HTTP: `POST /v1/billing/checkout`
 - MCP tool: `start_checkout`

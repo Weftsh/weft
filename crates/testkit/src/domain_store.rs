@@ -1,6 +1,6 @@
 //! The `DomainStore` contract: `weft_testkit::domain_store_contract!((store, guard))`.
 
-use weft_domain::{CustomDomain, ProjectId};
+use weft_domain::{CustomDomain, MOST_DOMAINS, ProjectId};
 use weft_ports::{DomainStore, DomainStoreError};
 
 fn project(id: &str) -> ProjectId {
@@ -89,6 +89,28 @@ pub async fn finds_the_project_that_holds_a_domain(store: &impl DomainStore) {
     assert_eq!(store.holder(&www).await.unwrap(), None);
 }
 
+pub async fn gives_a_project_no_more_than_its_most(store: &impl DomainStore) {
+    let shop = project("prj_shop");
+    for n in 1..MOST_DOMAINS {
+        store.add(&shop, &domain(&format!("d{n}.shop.example"))).await.unwrap();
+    }
+    store.add(&project("prj_blog"), &domain("blog.example")).await.unwrap();
+    // Two at once for the last place: one has it.
+    let (one, other) = (domain("one.shop.example"), domain("other.shop.example"));
+    let mut added = crate::all_at_once(vec![store.add(&shop, &one), store.add(&shop, &other)]).await;
+    added.sort_by_key(Result::is_err);
+    assert_eq!(added, [Ok(()), Err(DomainStoreError::TooMany)]);
+    // Nor by moving one here, which stays where it was; and one held already is told as that.
+    let moved = store.move_to(&domain("blog.example"), &project("prj_blog"), &shop).await;
+    assert_eq!(moved, Err(DomainStoreError::TooMany));
+    assert_eq!(store.list(&project("prj_blog")).await.unwrap(), [domain("blog.example")]);
+    assert!(matches!(store.add(&shop, &domain("blog.example")).await, Err(DomainStoreError::Taken { .. })));
+    assert_eq!(store.list(&shop).await.unwrap().len(), MOST_DOMAINS);
+    // One gone makes room for one.
+    assert!(store.remove(&shop, &domain("d1.shop.example")).await.unwrap());
+    store.add(&shop, &domain("last.shop.example")).await.unwrap();
+}
+
 #[macro_export]
 macro_rules! domain_store_contract {
     (async $make:expr, $run:path) => {
@@ -97,7 +119,8 @@ macro_rules! domain_store_contract {
             use super::*;
             $crate::__contract_cases!(domain_store; async $make, $run; lists_a_projects_domains_and_every_domain,
                 gives_a_domain_to_one_project_only, removes_only_the_projects_own_domain,
-                moves_a_domain_only_from_the_project_holding_it, finds_the_project_that_holds_a_domain);
+                moves_a_domain_only_from_the_project_holding_it, finds_the_project_that_holds_a_domain,
+                gives_a_project_no_more_than_its_most);
         }
     };
     ($make:expr) => {
@@ -106,7 +129,8 @@ macro_rules! domain_store_contract {
             use super::*;
             $crate::__contract_cases!(domain_store; sync $make; lists_a_projects_domains_and_every_domain,
                 gives_a_domain_to_one_project_only, removes_only_the_projects_own_domain,
-                moves_a_domain_only_from_the_project_holding_it, finds_the_project_that_holds_a_domain);
+                moves_a_domain_only_from_the_project_holding_it, finds_the_project_that_holds_a_domain,
+                gives_a_project_no_more_than_its_most);
         }
     };
 }

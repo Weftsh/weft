@@ -36,11 +36,22 @@ enum Stream {
 /// `Command::output` does. Not ended within `limit`, it is stopped with everything it started, and the error is of kind
 /// `TimedOut`. What the program started and left running is not waited for, whatever it still holds open.
 pub fn output_within(command: &mut Command, limit: Duration) -> Result<Output> {
+    output_at_most(command, limit, u64::MAX)
+}
+
+/// `output_within` of a program that prints as much as whoever wrote what it reads liked: of an output longer than
+/// `most` bytes, a little more than `most` is answered, which says that it was longer, and the rest is let go of.
+pub fn output_at_most(command: &mut Command, limit: Duration, most: u64) -> Result<Output> {
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let status = watched(command, limit, &mut |from, printed| match from {
-        Stream::Output => stdout.extend_from_slice(printed),
-        Stream::Errors => stderr.extend_from_slice(printed),
+    let status = watched(command, limit, &mut |from, printed| {
+        let held = match from {
+            Stream::Output => &mut stdout,
+            Stream::Errors => &mut stderr,
+        };
+        if held.len() as u64 <= most {
+            held.extend_from_slice(printed);
+        }
     })?;
     let status = status.ok_or_else(|| took_longer(command, limit))?;
     Ok(Output { status, stdout, stderr })

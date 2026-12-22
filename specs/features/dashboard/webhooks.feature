@@ -16,6 +16,6 @@ Feature: The dashboard: outbound webhooks
 
   Scenario: A long webhook URL wraps in the one-time secret and Confirm without sideways scroll
     When I open the team's webhooks signed in as "octocat"
-    And I add the webhook "https://hooks.example.com/weft/very/long/path/that/should/wrap/at/mobile/widths/without/overflowing-the-dialog-or-page" for "deploy.succeeded"
+    And I add the webhook "https://hooks.example.com/wh_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" for "deploy.succeeded"
     Then I see a signing secret shown once
     And the one-time secret and Remove confirm do not scroll sideways at 375px or 390px

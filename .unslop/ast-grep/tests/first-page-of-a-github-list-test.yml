@@ -1,0 +1,15 @@
+id: first-page-of-a-github-list
+valid:
+  # Every page of it.
+  - |
+    fn orgs(&self, token: &str) -> Result<Vec<Org>, GitHubError> { self.list(token, "/user/orgs") }
+  # One thing, on no page.
+  - |
+    fn user(&self, token: &str) -> Result<User, GitHubError> { self.get(token, "/user") }
+invalid:
+  # A person's organisations, as they were read: the first hundred.
+  - |
+    fn orgs(&self, token: &str) -> Result<Vec<Org>, GitHubError> { self.get(token, "/user/orgs?per_page=100") }
+  # A pull request's comments.
+  - |
+    fn comments(repo: &RepoRef, number: u64) -> String { format!("/repos/{repo}/issues/{number}/comments?per_page=100") }

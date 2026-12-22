@@ -196,7 +196,8 @@ fn keeps_the_record_of_a_folder_sent_to_the_teams_bucket_for_the_sweep() {
         let gone = stores.delete_project(&team(), &named("shop"), NOW).await.unwrap();
         assert!(matches!(gone, Deletion::Gone { .. }));
         stores.clear_left_behind(NOW).await.unwrap();
-        let left = stores.made_before(Timestamp::from_millis(2), 10).await.unwrap();
+        let undeployed_for_an_hour = Timestamp::from_millis(2);
+        let left = stores.due(undeployed_for_an_hour, Timestamp::from_millis(0), 10, 10).await.unwrap();
         assert_eq!(left.iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), ["upl_1"]);
         assert_eq!(left[0].deployed, None, "due an hour after it was made, not a day");
     });

@@ -5,6 +5,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 
 use weft_contracts::{ApiError, ErrorCode, LogView, RouterLinks};
+use weft_ports::at_most;
 
 use crate::ahead::read_ahead;
 use crate::client::segment;
@@ -149,13 +150,28 @@ fn time(line: Option<&str>) -> &str {
     line.and_then(|line| line.split(' ').next()).unwrap_or_default()
 }
 
+/// The most one server's answer may be: twice the whole log it keeps of a project (decision 0085), its largest. Past it
+/// the log has broken off, and says so: a log cut there in silence reads as one that ends there.
+const MOST_OF_A_SERVER: u64 = 512 * 1024 * 1024;
+
+/// How long one server's answer may take to read, someone paging through it among them.
+const READ_WITHIN: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+
 /// Reads a whole log's link: its body when the router answers 200, following no redirect. Through `via`
 /// (`WEFT_LINKS_VIA`, `http://203.0.113.9:8080`) when given, with the link's host as the `Host`, for a server whose
 /// names do not resolve to it yet. What went wrong never repeats the link, since its grant opens the log for five
 /// minutes.
 pub(crate) fn open(url: &str, via: Option<&str>) -> Result<Box<dyn Read + Send>, String> {
-    let agent: ureq::Agent =
-        ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into();
+    open_at_most(url, via, MOST_OF_A_SERVER)
+}
+
+fn open_at_most(url: &str, via: Option<&str>, most: u64) -> Result<Box<dyn Read + Send>, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .timeout_global(Some(READ_WITHIN))
+        .build()
+        .into();
     let request = match via.zip(url.strip_prefix("https://").and_then(|rest| rest.split_once('/'))) {
         Some((via, (host, path))) => {
             agent.get(format!("{}/{path}", via.trim_end_matches('/'))).header("host", host)
@@ -163,7 +179,9 @@ pub(crate) fn open(url: &str, via: Option<&str>) -> Result<Box<dyn Read + Send>,
         None => agent.get(url),
     };
     match request.call() {
-        Ok(response) if response.status() == 200 => Ok(Box::new(response.into_body().into_reader())),
+        Ok(response) if response.status() == 200 => {
+            Ok(Box::new(at_most(response.into_body().into_reader(), most)))
+        }
         Ok(response) => Err(format!("its router answered {}", response.status().as_u16())),
         Err(error) => {
             let said = error.to_string();

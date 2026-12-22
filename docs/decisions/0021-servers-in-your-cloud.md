@@ -23,7 +23,9 @@ comes first, and how?
   in, never a flag; the control plane checks it by listing the account's servers, then keeps it sealed. One
   account per provider; connecting again replaces it, with a token that sees the servers Weft made there (decision
   0171, changed 21 December 2026). `weft clouds list` and `weft clouds disconnect`
-  (refused while Weft still runs servers there) complete it.
+  (refused while Weft still runs servers there) complete it. Changed 22 December 2026: the store weighs the servers and
+  forgets the account in one step, under the lock a reservation takes. Read apart, a server the autoscaler reserved in
+  between was made, and billed, in an account whose token Weft had just forgotten (`specs/tla/CloudLimit.tla`).
 - **`weft servers create <provider>`** creates a server in that account, within its limit: Ubuntu 24.04, a
   size Weft picks (2 vCPUs and about 4 GB: `s-2vcpu-4gb`, `cx22`, `vc2-2c-4gb`), tagged `weft`, with the
   install script as its cloud-init. It installs Weft as it first boots and is listed as `provisioning` until

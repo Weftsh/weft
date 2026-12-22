@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use serde::Serialize;
 use weft_contracts::{ApiError, ErrorCode, FullMetrics, LONGEST_METRICS_MINUTES, RouterLink, RouterLinks};
 use weft_domain::{MinuteTotals, Timestamp};
+use weft_ports::{MOST_ANSWER, read_at_most};
 
 use crate::client::segment;
 use crate::metrics::{bytes, latency};
@@ -89,9 +90,8 @@ fn full(
     }
 }
 
-fn parse(mut body: Box<dyn Read + Send>) -> Result<FullMetrics, String> {
-    let mut text = Vec::new();
-    body.read_to_end(&mut text).map_err(|e| format!("its answer broke off: {e}"))?;
+fn parse(body: Box<dyn Read + Send>) -> Result<FullMetrics, String> {
+    let text = read_at_most(body, MOST_ANSWER).map_err(|e| format!("its answer was not read: {e}"))?;
     serde_json::from_slice(&text).map_err(|_| "its router answered something other than metrics".to_owned())
 }
 

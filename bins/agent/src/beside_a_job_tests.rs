@@ -17,7 +17,7 @@ use super::tests::{agent_of, agent_on, answering};
 use crate::Agent;
 
 /// Longer than anything here takes: a step that waits on another says so by this.
-const SOON: Duration = Duration::from_secs(5);
+pub(crate) const SOON: Duration = Duration::from_secs(5);
 
 /// A build command that has started, and ends when the test says.
 struct Held {
@@ -35,7 +35,7 @@ impl CommandRunner for Held {
 }
 
 /// Production routed to `revision`, with this server's `part` in a move of it, if any.
-fn routing(revision: &str, part: Option<Value>) -> Value {
+pub(crate) fn routing(revision: &str, part: Option<Value>) -> Value {
     let mut route = json!({"host": "shop.weft.test", "project": "prj_1", "revision": revision, "environment": "production"});
     if let Some(part) = part {
         route["moving"] = part;
@@ -44,7 +44,7 @@ fn routing(revision: &str, part: Option<Value>) -> Value {
 }
 
 /// Keeps a build of `revision` in `data` that runs one worker.
-fn build(data: &TempDir, revision: &str) {
+pub(crate) fn build(data: &TempDir, revision: &str) {
     build_running(data, revision, "node jobs.js");
 }
 
@@ -65,14 +65,14 @@ fn job(revision: &str) -> AssignedJob {
     serde_json::from_value(assigned(revision)).unwrap()
 }
 
-fn assigned(revision: &str) -> Value {
+pub(crate) fn assigned(revision: &str) -> Value {
     let work = json!({"kind": "build", "project": "prj_1", "revision": revision, "repo": "acme/shop",
         "branch": "main", "production": true});
     json!({"id": "job_7", "work": work, "lease_seconds": 30})
 }
 
 /// Waits until `seen`, or says it never was.
-fn soon(what: &str, seen: impl Fn() -> bool) {
+pub(crate) fn soon(what: &str, seen: impl Fn() -> bool) {
     let asked = Instant::now();
     while !seen() {
         assert!(asked.elapsed() < SOON, "{what}");
@@ -81,14 +81,14 @@ fn soon(what: &str, seen: impl Fn() -> bool) {
 }
 
 /// The workers that run, by revision.
-fn running(runtime: &impl Runtime) -> Vec<String> {
+pub(crate) fn running(runtime: &impl Runtime) -> Vec<String> {
     let processes =
         runtime.processes().unwrap().into_iter().filter(|(_, status)| *status == ProcessStatus::Running);
     processes.filter_map(|(id, _)| id.split('.').nth(1).map(str::to_owned)).collect()
 }
 
 /// Whether the router's table routes production to `revision`.
-fn routed(agent: &Agent, revision: &str) -> bool {
+pub(crate) fn routed(agent: &Agent, revision: &str) -> bool {
     agent.last_routes().is_some_and(|table| table.routes.iter().all(|route| route.revision == revision))
 }
 

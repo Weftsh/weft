@@ -110,5 +110,6 @@ where
 
 /// Whether a build of the app is queued or under way.
 fn building(revisions: &[Revision], app: EnvTarget) -> bool {
+    // ast-grep-ignore: app-by-what-a-deploy-was-made-as -- one still building is not promoted yet: it is that alone.
     revisions.iter().any(|r| r.status == RevisionStatus::Building && r.environment == app)
 }

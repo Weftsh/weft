@@ -73,3 +73,19 @@ async fn reads_no_build_log_through_a_project_it_is_not_of() {
         authed(&app, Method::GET, &format!("/v1/projects/shop/deployments/{}/logs", ids[0]), None).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+/// An agent sends again what is refused, so one line no store takes would hold back every line of its server for good.
+#[tokio::test]
+async fn one_line_of_a_batch_never_refuses_the_lines_beside_it() {
+    let (app, ids) = project_with_builds(&[("main", true)]).await;
+    let (shop, id) = (project_id(&app, "shop").await, ids[0].as_str());
+    let line = |project: &str, text: &str| json!({"project": project, "revision": id, "process": "build", "at": 1, "text": text});
+    let long = "x".repeat(100_000);
+    let lines =
+        json!([line(&shop, "a\0b"), line("no such id", "lost"), line(&shop, &long), line(&shop, "built")]);
+    let (status, kept) = agent(&app, "/v1/agent/logs", json!({"server": "srv_1", "lines": lines})).await;
+    assert_eq!((status, &kept["kept"]), (StatusCode::OK, &json!(3)), "{kept}");
+    let (_, view) =
+        authed(&app, Method::GET, &format!("/v1/projects/shop/deployments/{id}/logs"), None).await;
+    assert_eq!(texts(&view), ["ab", &long[..4_096], "built"]);
+}

@@ -11,7 +11,7 @@ use crate::abuse::{ReportReason, ReportState, Reporter, TakenDownBy};
 use crate::allowance::Added;
 use crate::marketplace::{MarketplaceName, ServiceStatus, Sha256Hex, TemplateId};
 use crate::network::NetworkName;
-use crate::oauth::LoopbackRedirect;
+use crate::oauth::{LoopbackRedirect, Redirect};
 use crate::*;
 
 /// Reads `typed` and, where it is accepted, holds what is kept of it to reading back equal; whether it was accepted.
@@ -66,6 +66,8 @@ fn typed_by_people() -> Kept {
             &["www.Example.com.", "a-1.shop.example"];
         LoopbackRedirect by |t| LoopbackRedirect::parse(t).ok(), |v| v.as_str().to_owned(),
             &["http://127.0.0.1:53682/callback"];
+        Redirect by Redirect::parse, |v| v.as_str().to_owned(),
+            &["http://localhost:3118/oauth/callback", "https://claude.ai/api/mcp/auth_callback"];
         BucketPlace by |t| {
             let [endpoint, region, bucket, prefix] = parts(t)?;
             BucketPlace::parse(endpoint, region, bucket, Some(prefix)).ok()

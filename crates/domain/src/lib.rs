@@ -9,6 +9,7 @@ pub mod account;
 pub mod activity;
 pub mod address;
 pub mod agent_token;
+pub mod alert_confirmations;
 pub mod alert_fatigue;
 pub mod alert_settings;
 pub mod alerts;
@@ -38,8 +39,10 @@ pub mod build_system;
 pub mod bun;
 pub mod call_key;
 pub mod canonical_domain;
+mod canonical_path;
 pub mod certificate_orders;
 pub mod cli_code;
+mod client_access;
 pub mod cloud;
 pub mod cloud_tag;
 pub mod cloudflare;
@@ -63,8 +66,10 @@ pub mod domain_record;
 pub mod domain_status;
 mod dotenv;
 pub mod edge;
+pub mod edge_asked;
 pub mod env;
 pub mod failover;
+mod filled;
 pub mod firewall;
 pub mod freeze;
 pub mod function_limits;
@@ -75,6 +80,8 @@ pub mod github_app;
 pub mod github_ids;
 pub mod glob;
 pub mod grantee;
+pub mod held;
+mod host_checks;
 pub mod host_tls;
 pub mod hostname;
 pub mod hygiene;
@@ -88,12 +95,14 @@ pub mod images;
 pub mod install_key;
 pub mod ip_net;
 pub mod job;
+pub mod kept;
 pub mod lifecycle;
 pub mod limits;
 mod local_env;
 pub mod local_path;
 mod lockdown;
 pub mod machine_id;
+pub mod markdown;
 pub mod marketplace;
 pub mod metric_route;
 pub mod metrics;
@@ -144,6 +153,7 @@ pub mod site_program;
 pub mod smoke;
 pub mod spreads;
 pub mod storage;
+pub mod text;
 pub mod time;
 mod told;
 pub mod toolchain;
@@ -160,6 +170,8 @@ pub mod webhook_sign;
 pub mod webhook_url;
 pub mod webhooks;
 
+#[cfg(test)]
+mod path_spelling_tests;
 #[cfg(test)]
 mod stored_text_tests;
 
@@ -198,7 +210,7 @@ pub use background_job::{
     BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,
     JobInputError, JobPath, JobRequest, LastAnswer, MAX_ATTEMPTS, MOST_WAITING, Outcome, backoff,
 };
-pub use billing::{NeedsPlan, PlanStanding, PriceTiers, TeamBilling, Tier};
+pub use billing::{BranchApp, NeedsPlan, PlanStanding, PriceTiers, ServerCap, TeamBilling, Tier};
 pub use blob::{
     BlobError, BlobPath, MOST_LISTED, MOST_PATH_BYTES, MOST_URL_LASTS, UPLOAD_LASTS, URL_LASTS, blob_prefix,
     url_lasts,
@@ -214,7 +226,9 @@ pub use build_output::{
 pub use build_system::BuildSystem;
 pub use bun::{BUN_MAJOR, bun_major};
 pub use canonical_domain::canonical_domain;
+pub use canonical_path::CanonicalPath;
 pub use cli_code::{CliCode, CliCodeRefused};
+pub use client_access::{ClientAccess, ClientGrant, FULL_SCOPE, MOST_CHOSEN, READ_SCOPE, Readable};
 pub use cloud::{
     CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, SizeError,
     asked_size, raised,
@@ -228,7 +242,7 @@ pub use connect::{
 };
 pub use cookie_site::{HOST_PREFIX, PreviewSite, own_cookie, public_suffix, site};
 pub use cron::{CronError, CronSchedule};
-pub use custom_domain::{CustomDomain, DomainError};
+pub use custom_domain::{CustomDomain, DomainError, MOST_DOMAINS};
 pub use default_routes::{DefaultRoutes, Fallback, PathHeaders};
 pub use deploy_spec::{
     BranchRules, BuildHook, BuildSettings, Conditions, ConfigKind, Cron, CronTask, DeploySpec, FunctionRule,
@@ -246,6 +260,7 @@ pub use domain_record::{DnsRecord, Production, RecordType, name_in_zone, points_
 pub use domain_status::{DomainStatus, Pointing, Resolved, can_have_public_certificate, pointing, to_ask};
 pub use dotenv::dotenv_line;
 pub use edge::{EdgeRecord, Unfit};
+pub use edge_asked::EdgeAsked;
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};
 pub use firewall::{
     Firewall, FirewallChange, FirewallError, IpAction, IpRule, MAX_IP_RULES, MAX_LIMIT_REQUESTS,
@@ -258,20 +273,12 @@ pub use github::{GitHubAccount, GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError, MAX_GRANTEES};
+pub use held::{Held, holder_of_address, holder_of_key};
+pub use host_checks::*;
 pub use host_tls::{HostTls, SaidTls, ServerTls, TlsTrouble, TlsWhy};
 pub use hostname::{
     AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host, routed_as,
 };
-pub use hygiene::{
-    CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneCheck, HygieneStanding, ServerHygiene,
-    TLS_ATTENTION_DAYS, UnattendedStanding,
-};
-pub use hygiene_apt::{apt_reads, apt_upgrades_itself};
-pub use hygiene_parse::{
-    HostFile, apt_check, cert_days_left, nft_has_table, reboot_required, ufw_active, unattended_standing,
-    updates_available,
-};
-pub use hygiene_sshd::sshd_takes_passwords;
 pub use idempotency::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{
     BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId,
@@ -279,14 +286,14 @@ pub use ids::{
 };
 pub use image_config::ImageConfig;
 pub use images::{
-    DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,
-    image_request,
+    DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource,
+    answers_in_webp, image_request,
 };
 pub use install_key::{InstallKey, InstallStamps};
 pub use ip_net::{IpNet, IpNetError, canonical, rate_key};
 pub use job::{
-    Job, JobKind, JobState, Lease, LeaseError, MOST_WAITING_JOBS, RAN_TOO_LONG, REBUILD_ROUND, Rebuild,
-    STOPPED_RESPONDING,
+    Job, JobKind, JobState, Lease, LeaseError, MOST_WAITING_JOBS, RAN_TOO_LONG, REBUILD_ROUND, REPORT_LOST,
+    Rebuild, STOPPED_RESPONDING,
 };
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
@@ -294,6 +301,7 @@ pub use local_env::LocalEnv;
 pub use local_path::LocalPath;
 pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
 pub use machine_id::{MachineId, MachineIdError};
+pub use markdown::{CommentMarker, KeptComment, Markdown};
 pub use metric_route::{OTHER_ROUTES, metric_route, shortened};
 pub use metrics::{Latencies, MinuteTotals};
 pub use moves::{
@@ -327,8 +335,8 @@ pub use project_build::{
 pub use rate_counts::RateCounts;
 pub use referral::{
     CODE_LEN, CODE_MAX, CODE_MIN, InvalidReferralCode, Referral, ReferralCode, ReferralStanding,
-    ReferralStats, is_referral_code, is_self_referral, mint_code, referral_code_of, reward_cents, share_link,
-    share_path,
+    ReferralStats, credit_for, is_referral_code, is_self_referral, mint_code, referral_code_of, reward_cents,
+    share_link, share_path,
 };
 pub use related_projects::{MOST_RELATED, Related, RelatedProject, related_projects};
 pub use remote_images::{RemotePattern, RemoteUrl};
@@ -338,7 +346,10 @@ pub use replicas::{
 };
 pub use request_host::RequestHost;
 pub use revision::{BuildEnd, Revision, StatusChangeRefused};
-pub use rollout::{Health, Instruction, Rollout, RolloutError, Stage, TAKE_WITHIN_SECONDS, Taken, cohort};
+pub use rollout::{
+    Health, Instruction, LISTENING_GAP_SECONDS, Listening, Moved, QUIET_SECONDS, Rollout, RolloutError,
+    Stage, TAKE_WITHIN_SECONDS, Taken, cohort,
+};
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
@@ -365,7 +376,8 @@ pub use site_program::{ProgramAsk, ProgramVersion, ProgramVersionError, SiteProg
 pub use smoke::{InvalidScreenshotToken, LONGEST_SMOKE_NOTE, SCREENSHOT_PATH, ScreenshotToken, SmokeTest};
 pub use spreads::{LEAVE_WINDOW, NoSpread, Spread, SpreadEvent, SpreadPhase};
 pub use storage::{BucketArea, KeyError, ObjectKey};
-pub use time::Timestamp;
+pub use text::{Text, kept, kept_chars, without_nul};
+pub use time::{CLOCK_AHEAD, Timestamp};
 pub use told::*;
 pub use toolchain::{
     DEFAULT_NODE_MAJOR, ManagerAsk, ManagerTool, ManagerVersion, NodeAsk, NodeRelease, NodeWanted, Toolchain,

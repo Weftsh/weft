@@ -42,6 +42,13 @@ fn reads_more_than_a_pipe_holds_on_both_of_its_outputs() {
 }
 
 #[test]
+fn holds_little_more_of_what_a_program_prints_than_its_most_and_lets_it_end() {
+    let said = output_at_most(&mut sh("yes | head -c 300000; echo end >&2"), LONG, 1000).unwrap();
+    assert!((1001..=10_000).contains(&said.stdout.len()), "{}", said.stdout.len());
+    assert_eq!((said.status.code(), said.stderr.as_slice()), (Some(0), &b"end\n"[..]));
+}
+
+#[test]
 fn stops_a_program_at_its_limit_with_everything_it_started() {
     let dir = TempDir::new("os-child-limit");
     let pid = dir.path().join("pid");

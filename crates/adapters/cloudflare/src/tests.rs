@@ -134,6 +134,19 @@ fn reads_every_page_of_a_long_list() {
 }
 
 #[test]
+fn gives_up_on_a_list_that_always_has_another_page() {
+    run(async {
+        let (dns, account) = make().await;
+        account.lock().unwrap().always_another_page = true;
+        let Err(DnsError::Unavailable(why)) = dns.published().await else {
+            panic!("a list without end is none")
+        };
+        assert_eq!(why, format!("Cloudflare listed more than {MOST_PAGES} pages of z-weft's records"));
+        assert_eq!(account.lock().unwrap().pages_asked, MOST_PAGES);
+    });
+}
+
+#[test]
 fn takes_a_change_another_control_plane_made_a_moment_before() {
     run(async {
         let (dns, account) = make().await;
@@ -277,5 +290,15 @@ fn says_how_long_to_wait_when_it_has_made_all_the_calls_it_may() {
             matches!(refused, Err(DnsError::Limited { wait: Some(wait), .. }) if wait == Duration::from_secs(300)),
             "{refused:?}"
         );
+    });
+}
+
+#[test]
+fn reads_no_more_of_an_answer_without_end_than_its_most() {
+    run(async {
+        let vendor = weft_testkit::endless::Endless::start();
+        let dns = Cloudflare::at(&vendor.url, TOKEN, &["weft.test"]);
+        assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
+        vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });
 }

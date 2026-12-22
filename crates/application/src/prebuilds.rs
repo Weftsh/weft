@@ -13,6 +13,7 @@ use weft_domain::{
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
+use crate::free_gate::PlanGate;
 
 /// Why a prebuild nobody needs any more is closed without being built.
 const NOT_NEEDED: &str = "its app's server took the deploy's job first: nothing was built ahead";
@@ -52,7 +53,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// The prebuilds of the deploys among `waiting` whose apps are on `server` (`mine`), each queued once if
     /// `server` hands its builds over (decision 0094); and the prebuilds no deploy waits for any more, closed.
@@ -124,24 +126,28 @@ impl<
         }
         if let Some(why) = ahead.failed.get(&job.id) {
             let failed = BuildEnd::Failed(why.clone());
-            ended.0.push(self.report(&job.id, server, failed, Vec::new(), None, None).await?);
+            let revision = self.report(&job.id, server, failed, Vec::new(), None, None).await?;
+            ended.add(&job, revision);
             return Ok(None);
         }
         let (project, revision) = (job.kind.app().0, job.kind.revision());
         if self.deployments().find(project, revision).await?.status != RevisionStatus::Building {
-            self.close(server, &job, Ok(())).await?;
+            // One kept ready meanwhile, its build queued again as its report seemed lost, may not be live yet.
+            if let Some(closed) = self.close(server, &job, Ok(())).await? {
+                self.carry_on(&closed, ended).await;
+            }
             return Ok(None);
         }
         Ok(Some(job))
     }
 
-    /// Ends a job `server` holds with no work done, changing no deployment.
+    /// Ends a job `server` holds with no work done, changing no deployment, and returns it as it ended.
     async fn close(
         &self,
         server: &ServerId,
         job: &Job,
         outcome: Result<(), String>,
-    ) -> Result<(), BuildError> {
+    ) -> Result<Option<Job>, BuildError> {
         let now = self.clock.now();
         let held = match &job.lease.state {
             JobState::Leased { server: holder, until } => holder == server && now < *until,
@@ -154,11 +160,10 @@ impl<
                 .await?
                 .is_none()
             {
-                return Ok(());
+                return Ok(None);
             }
         }
-        let closed = crate::traced_jobs::Traced(self.jobs).finish(&job.id, server, now, outcome).await?;
-        self.told(&closed).await
+        Ok(Some(crate::traced_jobs::Traced(self.jobs).finish(&job.id, server, now, outcome).await?))
     }
 
     /// Ends a prebuild's deployment as the prebuild ended, while the deploy's job still waits: failed or skipped

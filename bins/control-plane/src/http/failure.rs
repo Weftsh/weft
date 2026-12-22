@@ -3,24 +3,29 @@
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::http::StatusCode;
+use axum::http::header::{HeaderValue, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
 use weft_application::{
-    AccountError, BuildError, BypassError, CloudError, ConnectError, DeployError, DomainsError, EnvVarError,
-    InstallError, JobsError, LogsError, MarketplaceError, MetricsError, NetworksError, ProjectError,
-    StorageError,
+    AccountError, BuildError, BypassError, DeployError, DomainsError, EnvVarError, JobsError, LogsError,
+    MarketplaceError, MetricsError, NetworksError, ProjectError, StorageError,
 };
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
-use weft_ports::{
-    BackgroundJobError, BypassStoreError, JobQueueError, ProviderError, RemoteError, ShareLinkStoreError,
-};
+use weft_ports::{BackgroundJobError, BypassStoreError, JobQueueError, ShareLinkStoreError};
 
+/// What went wrong, and in how many seconds to ask again where that is known.
 #[derive(Debug)]
-pub(crate) struct Failure(ApiError);
+pub(crate) struct Failure(ApiError, Option<u64>);
 
 impl Failure {
     pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self(ApiError::new(code, message))
+        Self(ApiError::new(code, message), None)
+    }
+
+    /// Too many at once: nothing of it ran, and it may be asked again in a second. A server's agent does so by itself
+    /// (decision 0184).
+    pub(crate) fn busy(message: impl Into<String>) -> Self {
+        Self(ApiError::new(ErrorCode::RateLimited, message), Some(1))
     }
 
     /// What it says, as a client reads it.
@@ -38,102 +43,6 @@ impl From<QueryRejection> for Failure {
 impl From<JsonRejection> for Failure {
     fn from(rejection: JsonRejection) -> Self {
         Self::new(ErrorCode::InvalidInput, rejection.body_text())
-    }
-}
-
-impl From<ConnectError> for Failure {
-    fn from(error: ConnectError) -> Self {
-        let code = match &error {
-            ConnectError::InvalidTarget(_) => ErrorCode::InvalidInput,
-            ConnectError::NotFound(_) => ErrorCode::NotFound,
-            ConnectError::Unavailable(_) => ErrorCode::Unavailable,
-        };
-        Self::new(code, error.to_string())
-    }
-}
-
-impl From<weft_application::KeyError> for Failure {
-    fn from(error: weft_application::KeyError) -> Self {
-        use weft_application::KeyError;
-        let code = match &error {
-            KeyError::Connect(inner) => return inner.clone().into(),
-            // A person has to look: the server, or another change to the key, stood in the way.
-            KeyError::OldKeyRefused { .. }
-            | KeyError::NewKeyRefused { .. }
-            | KeyError::Changed(_)
-            | KeyError::Remote { why: RemoteError::HostKeyChanged { .. }, .. } => ErrorCode::Conflict,
-            KeyError::Remote { .. } | KeyError::KeyDoesNotOpen => ErrorCode::Unavailable,
-        };
-        Self::new(code, error.to_string())
-    }
-}
-
-impl From<weft_application::RemoveError> for Failure {
-    fn from(error: weft_application::RemoveError) -> Self {
-        use weft_application::RemoveError;
-        let code = match &error {
-            RemoveError::NotFound(_) => ErrorCode::NotFound,
-            RemoveError::AlreadyRemoved(_)
-            | RemoveError::MadeInCloud { .. }
-            | RemoveError::RunsApps { .. } => ErrorCode::Conflict,
-            RemoveError::Servers(_) => ErrorCode::Unavailable,
-        };
-        Self::new(code, error.to_string())
-    }
-}
-
-impl From<InstallError> for Failure {
-    fn from(error: InstallError) -> Self {
-        let code = match &error {
-            InstallError::Connect(inner) => return inner.clone().into(),
-            // The server is not ready for Weft: what to change on it is in the message.
-            InstallError::Unfit(_)
-            | InstallError::NoKey(_)
-            | InstallError::Remote(
-                RemoteError::KeyRefused(_)
-                | RemoteError::PasswordRefused(_)
-                | RemoteError::HostKeyChanged { .. },
-            ) => ErrorCode::Conflict,
-            InstallError::Remote(_)
-            | InstallError::ScriptFailed { .. }
-            | InstallError::TimedOut { .. }
-            | InstallError::Unsafe(_)
-            | InstallError::KeyDoesNotOpen => ErrorCode::Unavailable,
-        };
-        Self::new(code, error.to_string())
-    }
-}
-
-impl From<CloudError> for Failure {
-    fn from(error: CloudError) -> Self {
-        let code = match &error {
-            CloudError::InvalidRegion(_)
-            | CloudError::NoSuchRegion { .. }
-            | CloudError::TokenRefused { .. }
-            | CloudError::InvalidLimit(_)
-            | CloudError::InvalidSize(_)
-            | CloudError::NoSuchSize { .. }
-            | CloudError::Provider(ProviderError::Refused(_) | ProviderError::Rejected(_)) => {
-                ErrorCode::InvalidInput
-            }
-            CloudError::NotConnected(_)
-            | CloudError::NoSuchServer(_)
-            | CloudError::Provider(ProviderError::NotFound(_)) => ErrorCode::NotFound,
-            CloudError::AtLimit { .. }
-            | CloudError::AnotherAccount { .. }
-            | CloudError::BelowServers { .. }
-            | CloudError::HasServers(_)
-            | CloudError::InEdge { .. }
-            | CloudError::HoldsEdge { .. }
-            | CloudError::NotSaidYet { .. }
-            | CloudError::CallsInUnlisted { .. } => ErrorCode::Conflict,
-            CloudError::Provider(ProviderError::Unavailable(_))
-            | CloudError::Unsafe(_)
-            | CloudError::TokenDoesNotOpen
-            | CloudError::Unanswered { .. }
-            | CloudError::Unavailable(_) => ErrorCode::Unavailable,
-        };
-        Self::new(code, error.to_string())
     }
 }
 
@@ -207,6 +116,7 @@ impl From<BuildError> for Failure {
         match error {
             BuildError::Deploy(error) => error.into(),
             BuildError::Servers(error) => Self::new(ErrorCode::Unavailable, error.to_string()),
+            BuildError::Busy => Self::busy(error.to_string()),
             BuildError::Queue(error) => {
                 let code = match &error {
                     JobQueueError::UnknownJob(_) => ErrorCode::NotFound,
@@ -235,9 +145,10 @@ impl From<DomainsError> for Failure {
     fn from(error: DomainsError) -> Self {
         let code = match &error {
             DomainsError::Invalid(_) => ErrorCode::InvalidInput,
-            DomainsError::Taken { .. } | DomainsError::Unproven { .. } | DomainsError::Private(_) => {
-                ErrorCode::Conflict
-            }
+            DomainsError::Taken { .. }
+            | DomainsError::Unproven { .. }
+            | DomainsError::TooMany(_)
+            | DomainsError::Private(_) => ErrorCode::Conflict,
             DomainsError::ProofUnread { .. } | DomainsError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
@@ -363,36 +274,12 @@ impl IntoResponse for Failure {
         let refused =
             (self.0.code == ErrorCode::Forbidden).then(|| crate::audit::Refused(self.0.message.clone()));
         let mut response = (status, Json(self.0)).into_response();
+        if let Some(seconds) = self.1 {
+            response.headers_mut().insert(RETRY_AFTER, HeaderValue::from(seconds));
+        }
         if let Some(refused) = refused {
             response.extensions_mut().insert(refused);
         }
         response
-    }
-}
-
-impl From<weft_application::AutoscaleError> for Failure {
-    fn from(error: weft_application::AutoscaleError) -> Self {
-        use weft_application::AutoscaleError;
-        match error {
-            AutoscaleError::Clouds(error) => error.into(),
-            AutoscaleError::RunsApps { .. } => Self::new(ErrorCode::Conflict, error.to_string()),
-            AutoscaleError::Moving(error) => error.into(),
-            other => Self::new(ErrorCode::Unavailable, other.to_string()),
-        }
-    }
-}
-
-impl From<weft_application::MoveError> for Failure {
-    fn from(error: weft_application::MoveError) -> Self {
-        use weft_application::MoveError;
-        let code = match &error {
-            MoveError::NotFound(_) => ErrorCode::NotFound,
-            MoveError::Removed(_)
-            | MoveError::FitsNowhere { .. }
-            | MoveError::Arriving { .. }
-            | MoveError::Pinned { .. } => ErrorCode::Conflict,
-            MoveError::Unavailable(_) => ErrorCode::Unavailable,
-        };
-        Self::new(code, error.to_string())
     }
 }

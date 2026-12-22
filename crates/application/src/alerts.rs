@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use weft_domain::{
     ALERT_BURST_WINDOW, ALERT_LEASE, ALERTS_PER_BURST, ALERTS_PER_HOUR, Alert, AlertAddress, AlertEnd,
-    CONFIRM_WITHIN, EmailAddress, EmailAddressError, GIVE_UP_AFTER, MOST_ALERT_ADDRESSES, TeamAlertSettings,
-    TeamId, Timestamp, alert_mail, burst_digest_entry, burst_digest_key, clamp_downtime_delay,
-    confirmation_mail, incident_project, incident_server, is_burst_digest, is_connection_incident,
-    is_uptime_incident, server_incident_key, uptime_incident_key,
+    CONFIRM_WITHIN, CONFIRMATION_COOLDOWN, CONFIRMATIONS_BY_TEAM, ConfirmationWait, EmailAddress,
+    EmailAddressError, GIVE_UP_AFTER, MOST_ALERT_ADDRESSES, TeamAlertSettings, TeamId, Timestamp, alert_mail,
+    burst_digest_entry, burst_digest_key, clamp_downtime_delay, confirmation_mail, incident_project,
+    incident_server, is_burst_digest, is_connection_incident, is_uptime_incident, server_incident_key,
+    uptime_incident_key,
 };
 use weft_ports::{AddedAddress, AlertStore, AlertStoreError, Clock, Mailer, MailerError, Tokens};
 
@@ -33,11 +34,38 @@ pub enum AlertsError {
     #[error("a team names {MOST_ALERT_ADDRESSES} addresses at most: remove one first (`weft alerts remove`)")]
     TooMany,
     #[error(
-        "the confirmation mail to {0} was not sent ({1}): run `weft alerts add {0}` again to send another"
+        "Weft mails an address that has not agreed to it only so often, and {address} was mailed lately: name it \
+         again {wait}",
+        address = .0,
+        wait = in_words(.1)
+    )]
+    TooSoon(EmailAddress, Duration),
+    #[error(
+        "a team has {CONFIRMATIONS_BY_TEAM} confirmation mails sent a day at most, and yours has: name {address} {wait}",
+        address = .0,
+        wait = in_words(.1)
+    )]
+    TeamSpent(EmailAddress, Duration),
+    #[error(
+        "the confirmation mail to {address} was not sent ({why}): run `weft alerts add {address}` again {when} to send \
+         another",
+        address = .0,
+        why = .1,
+        // A mail the relay turned away was still sent to it, and counts; one that never left does not.
+        when = if matches!(.1, MailerError::Refused(_)) { in_words(&CONFIRMATION_COOLDOWN) } else { "now".to_owned() }
     )]
     NotMailed(EmailAddress, MailerError),
     #[error("{0}")]
     Store(#[from] AlertStoreError),
+}
+
+/// "in 7 minutes", "in 23 hours": rounded up, so naming it then is not too soon.
+fn in_words(wait: &Duration) -> String {
+    match wait.as_secs().div_ceil(60) {
+        0 | 1 => "in a minute".to_owned(),
+        minutes if minutes < 120 => format!("in {minutes} minutes"),
+        minutes => format!("in {} hours", minutes.div_ceil(60)),
+    }
 }
 
 /// What naming an address did.
@@ -85,7 +113,8 @@ where
     C: Clock + ?Sized,
 {
     /// Names `address` for `team`'s alerts and mails it a link to confirm, good for a day; naming an address that
-    /// waits mails it a new link, and the old one works no more.
+    /// waits mails it a new link, and the old one works no more. Only so often: this is the one mail a team can have
+    /// sent to someone who agreed to nothing.
     pub async fn add(&self, team: &TeamId, address: &str) -> Result<Named, AlertsError> {
         let address = EmailAddress::parse(address)?;
         let mailer = self.mailer.ok_or(AlertsError::NoMail)?;
@@ -95,12 +124,25 @@ where
         match self.store.add_address(team, &address, &digest, now, now.plus(CONFIRM_WITHIN)).await? {
             AddedAddress::AlreadyConfirmed => Ok(Named::AlreadyConfirmed),
             AddedAddress::TooMany => Err(AlertsError::TooMany),
+            AddedAddress::TooSoon(ConfirmationWait::Address(next)) => {
+                Err(AlertsError::TooSoon(address, next.since(now)))
+            }
+            AddedAddress::TooSoon(ConfirmationWait::Team(next)) => {
+                Err(AlertsError::TeamSpent(address, next.since(now)))
+            }
             AddedAddress::Waiting => {
                 // ast-grep-ignore: secret-in-an-address (mailed to the address it proves, which it is good for alone)
                 let link = format!("{}/alerts/confirm?token={token}", self.public_url.trim_end_matches('/'));
                 let mail = confirmation_mail(&address, team, &link);
-                mailer.send(&mail).await.map_err(|e| AlertsError::NotMailed(address, e))?;
-                Ok(Named::Mailed)
+                // Counted by `add_address` (`ConfirmationsSent`).
+                // ast-grep-ignore: mail-sent-uncounted
+                let Err(error) = mailer.send(&mail).await else { return Ok(Named::Mailed) };
+                // One the relay refused reached it: it counts, or a team could have the operator's relay turn away
+                // mail without end. One that never left is nobody's to wait for.
+                if matches!(error, MailerError::Unavailable(_)) {
+                    self.store.forget_confirmation(team, &address, now).await?;
+                }
+                Err(AlertsError::NotMailed(address, error))
             }
         }
     }
@@ -156,20 +198,34 @@ where
         for _ in 0..ALERTS_PER_PASS {
             let claimed_at = self.clock.now();
             let Some(alert) = self.store.claim_alerts(claimed_at, ALERT_LEASE, 1).await?.pop() else { break };
-            let end = self.mail(mailer, &alert, claimed_at, &mut delivered).await?;
-            let Some(end) = end else {
-                delivered.let_go += 1;
-                continue;
-            };
-            match end {
-                AlertEnd::Sent => delivered.sent += 1,
-                AlertEnd::Held => delivered.held += 1,
-                AlertEnd::GaveUp => delivered.gave_up += 1,
-                AlertEnd::Retry(_) => {}
+            // One team's alert that could not be seen through waits out its lease; the others are still theirs to have.
+            if let Err(error) = self.see_through(mailer, &alert, claimed_at, &mut delivered).await {
+                delivered.retrying.push(format!("{}: {error}", alert.entry.what));
             }
-            self.store.end_alert(&alert, end).await?;
         }
         Ok(delivered)
+    }
+
+    /// Mails one claimed alert and ends its claim.
+    async fn see_through(
+        &self,
+        mailer: &M,
+        alert: &Alert,
+        claimed_at: Timestamp,
+        delivered: &mut Delivered,
+    ) -> Result<(), AlertsError> {
+        let Some(end) = self.mail(mailer, alert, claimed_at, delivered).await? else {
+            delivered.let_go += 1;
+            return Ok(());
+        };
+        match end {
+            AlertEnd::Sent => delivered.sent += 1,
+            AlertEnd::Held => delivered.held += 1,
+            AlertEnd::GaveUp => delivered.gave_up += 1,
+            AlertEnd::Retry(_) => {}
+        }
+        self.store.end_alert(alert, end).await?;
+        Ok(())
     }
 
     /// Mails one claimed alert and says how its claim ends, or `None` when it is let go of (its lease ran short, or the
@@ -208,6 +264,8 @@ where
                 self.maybe_burst_digest(mailer, alert, now, delivered).await?;
                 return Ok(Some(AlertEnd::Held));
             }
+            // Counted by `mails_since` above, and `mailed` below.
+            // ast-grep-ignore: mail-sent-uncounted
             match mailer.send(&alert_mail(&alert.entry, &address, self.public_url)).await {
                 Ok(()) => {
                     delivered.mails += 1;
@@ -253,7 +311,8 @@ where
         Ok(())
     }
 
-    /// Once per burst window, mail a digest that further alerts were held (decision 0197).
+    /// Once per burst window, mail a digest that further alerts were held (decision 0197). Noted before it is sent, so
+    /// an address that refuses it is not tried again with each alert held, and those before it are not mailed again.
     async fn maybe_burst_digest(
         &self,
         mailer: &M,
@@ -275,15 +334,16 @@ where
             .filter(|named| named.confirmed())
             .map(|named| named.address)
             .collect();
-        for address in to {
-            mailer
-                .send(&alert_mail(&entry, &address, self.public_url))
-                .await
-                .map_err(|error| AlertsError::NotMailed(address.clone(), error))?;
-            delivered.mails += 1;
-        }
         // Digest mails skip `mailed()` so they do not inflate the burst counter; the incident key gates once.
         self.store.note_incident(team, burst_digest_key(), now).await?;
+        for address in to {
+            // Counted by `last_incident` above: once a burst's window, to those who agreed.
+            // ast-grep-ignore: mail-sent-uncounted
+            match mailer.send(&alert_mail(&entry, &address, self.public_url)).await {
+                Ok(()) => delivered.mails += 1,
+                Err(error) => delivered.retrying.push(format!("{}: {error}", entry.what)),
+            }
+        }
         Ok(())
     }
 }

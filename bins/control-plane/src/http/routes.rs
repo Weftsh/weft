@@ -7,13 +7,13 @@ use axum::middleware;
 use axum::routing::{delete, get, post, put};
 
 use super::{
-    LARGEST_CLIENT_ERROR, abuse, access, agent, agent_caller, agent_updates, alerts, app_states, auth,
-    billing, blobs, bypass, challenges, cli_login, cloud_sizes, clouds, dashboard, deliveries, deployments,
-    diagnose, disk, domains, drain, edge, env, feedback, firewall, github, github_app, hooks, hygiene,
-    import, jobs, join, logs, marketplace, mcp_http, members, metrics, networks, oauth, openapi, page_policy,
-    preview_sign_in, production_key, projects, referrals, report, router_links, routing_table, runs,
-    secret_key, server_list, servers, share_links, sign_in, smoke, ssh_keys, storage, tokens, tools, uploads,
-    uptime,
+    LARGEST_CLIENT_ERROR, abuse, access, agent, agent_caller, agent_report, agent_updates, alerts,
+    app_states, auth, billing, blobs, bypass, challenges, cli_login, cloud_sizes, clouds, dashboard,
+    deliveries, deployments, diagnose, disk, domains, drain, edge, env, feedback, firewall, github,
+    github_app, hooks, hygiene, import, jobs, join, logs, marketplace, mcp_http, members, metrics, networks,
+    oauth, openapi, page_policy, preview_sign_in, production_key, projects, referrals, report, router_links,
+    routing_table, runs, seals, secret_key, server_list, servers, share_links, sign_in, smoke, ssh_keys,
+    storage, tokens, tools, uploads, uptime,
 };
 use crate::state::{AppState, Stores};
 
@@ -37,7 +37,7 @@ fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
         .route("/v1/agent/routes", get(routing_table::routes::<S>))
         .route("/v1/agent/claim", post(agent::claim::<S>))
         .route("/v1/agent/jobs/{id}/renew", post(agent::renew::<S>))
-        .route("/v1/agent/jobs/{id}/report", post(agent::report::<S>))
+        .route("/v1/agent/jobs/{id}/report", post(agent_report::report::<S>))
         .merge(deliveries::routes::<S>())
         .route("/v1/agent/logs", post(logs::record::<S>))
         .route("/v1/agent/metrics", post(metrics::record::<S>))
@@ -46,6 +46,7 @@ fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
         .route(weft_contracts::APPS_ROUTE.1, post(app_states::record::<S>))
         .route("/v1/agent/smoke-tests", post(smoke::record::<S>))
         .route("/v1/agent/storage", get(storage::for_agent::<S>))
+        .route(weft_contracts::seals::SEAL_ROUTE.1, post(seals::seal::<S>))
         .route(weft_contracts::uploads::FETCH_ROUTE.1, get(uploads::fetch::<S>))
         .route(
             weft_contracts::challenges::KEEP_ROUTE.1,

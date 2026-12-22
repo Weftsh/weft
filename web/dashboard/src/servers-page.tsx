@@ -136,5 +136,5 @@ function Servers() {
 }
 
 export function ServersPage() {
-  return <Shell page="servers">{() => <Servers />}</Shell>;
+  return <Shell page="Servers">{() => <Servers />}</Shell>;
 }

@@ -25,7 +25,7 @@ provider's token be, and how does Weft catch a region the provider does not have
     is a Read & Write token of a project kept for Weft's servers alone.
   - **Vultr** keys belong to an organization user, each with an optional expiry date, and the user's policy says
     which actions it may take: `compute.instance.Create`, `.Read`, `.List` and `.Delete`, `account.plan.List`, and
-    for an edge address `network.reservedip.Create`, `.Read`, `.Update` and `.Delete`.
+    for an edge address `network.reservedip.Create`, `.Read`, `.List`, `.Update` and `.Delete`.
 
   The CLI's help, the dashboard's form and the guide say it where the token is asked for, and a token the provider
   refuses (a wrong one, one that ran out, or one missing a scope, which DigitalOcean answers with a 403) is told

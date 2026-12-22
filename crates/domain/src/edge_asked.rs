@@ -1,0 +1,178 @@
+//! An address a provider is asked to make for a team's edge (decision 0086, `specs/tla/EdgeAsked.tla`): kept from before
+//! it is asked until an edge holds the address or the provider no longer has it, since it is billed until then, whatever
+//! became of the answer, the control plane or whoever asked.
+
+use core::net::IpAddr;
+use std::fmt::Display;
+use std::time::Duration;
+
+use crate::cloud::CloudKind;
+use crate::edge::EdgeRecord;
+use crate::ids::TeamId;
+use crate::server_phase::RESERVATION_SETTLES;
+use crate::time::Timestamp;
+
+/// How long an edge may take to be recorded with its address once the provider was asked for it: two provider calls of
+/// half a minute each, and a write.
+const RECORDED_WITHIN: Duration = Duration::from_secs(2 * 60);
+
+/// One address asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EdgeAsked {
+    pub team: TeamId,
+    pub cloud: CloudKind,
+    /// What the provider was told to name it, this time alone.
+    pub label: String,
+    pub at: Timestamp,
+    /// The addresses the account held before, by the provider's ids for them, where the provider names none.
+    pub before: Vec<String>,
+    /// The provider's id for the address and the address, once it answered.
+    pub made: Option<(String, IpAddr)>,
+    /// The team was told that it is still there.
+    pub told: bool,
+}
+
+/// What an address the account holds is to what was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// The one that was made.
+    ThatOne,
+    /// Made since, by Weft or by a person: the provider names none, so nothing tells which.
+    Perhaps,
+    Another,
+}
+
+impl EdgeAsked {
+    /// Whether `edge` holds the address, which is then its own to give back. An id is one provider's alone.
+    pub fn held_by(&self, edge: Option<&EdgeRecord>) -> bool {
+        self.made.as_ref().zip(edge).is_some_and(|((id, _), e)| (self.cloud, id) == (e.cloud, &e.address_id))
+    }
+
+    /// How long until what became of it can be read: a call whose answer was lost may act for a while yet, and an edge
+    /// may still be being recorded with an address whose answer came.
+    pub fn settles_in(&self, now: Timestamp) -> Duration {
+        let wait = if self.made.is_some() { RECORDED_WITHIN } else { RESERVATION_SETTLES };
+        wait.saturating_sub(now.since(self.at))
+    }
+
+    /// Whether the team is told that it is still there: not of a provider that is only out of reach for a moment.
+    pub fn overdue(&self, now: Timestamp) -> bool {
+        now.since(self.at) >= RESERVATION_SETTLES
+    }
+
+    /// What the address `id`, which the provider names `label` and routes to a server or not (`routed`), is to this.
+    pub fn is(&self, id: &str, label: Option<&str>, routed: bool) -> Held {
+        match label {
+            Some(label) if label == self.label => Held::ThatOne,
+            None if !routed && !self.before.iter().any(|before| before == id) => Held::Perhaps,
+            _ => Held::Another,
+        }
+    }
+
+    /// What Weft does about an address whose answer was lost.
+    pub fn looked_for(&self) -> String {
+        if self.cloud.names_addresses() {
+            return format!("in ten minutes Weft looks for one named {}, and gives it back", self.label);
+        }
+        let cloud = self.cloud.as_str();
+        format!("{cloud} names none, so in ten minutes Weft tells your team which address may be it")
+    }
+
+    /// The activity log's words for `address` given back, asked for an edge that did not come on.
+    pub fn given_back(&self, address: IpAddr) -> (String, String) {
+        let cloud = self.cloud.as_str();
+        (
+            format!("gave {address} back to {cloud}"),
+            "it was made for an edge that did not come on, and was billed until now".to_owned(),
+        )
+    }
+
+    /// The words for an address the provider will not take back, or will not say whether it holds, answering `said`, and
+    /// which Weft goes on looking for (`looks_on`) or not, its account being disconnected.
+    pub fn still_there(&self, said: &dyn Display, looks_on: bool) -> (String, String) {
+        let cloud = self.cloud.as_str();
+        let what = self.made.as_ref().map_or_else(
+            || format!("{cloud} may hold an address Weft asked for and does not use, named {}", self.label),
+            |(_, address)| format!("{cloud} still holds {address}, made for an edge that did not come on"),
+        );
+        let next = if looks_on {
+            "Weft tries again every half minute; if it cannot, delete the address"
+        } else {
+            "Weft holds that account's token no more: if the address is there, delete it"
+        };
+        (
+            what,
+            format!("{cloud} bills it until it is given back, and says: {said}. {next} in {cloud}'s console"),
+        )
+    }
+
+    /// The words for `addresses` made in the account since Weft asked for one, any of which may be it.
+    pub fn perhaps(&self, addresses: &[IpAddr]) -> (String, String) {
+        let cloud = self.cloud.as_str();
+        let named: Vec<String> = addresses.iter().map(ToString::to_string).collect();
+        (
+            format!(
+                "{cloud} may have made an address for an edge that did not come on: {}",
+                named.join(" or ")
+            ),
+            format!(
+                "{cloud} did not answer when Weft asked for one, and names none, so Weft cannot tell. It bills an \
+                 address no server has: delete it in {cloud}'s console if it is not yours"
+            ),
+        )
+    }
+}
+
+impl CloudKind {
+    /// Whether the provider keeps the name an address is given: DigitalOcean names no Reserved IP.
+    pub const fn names_addresses(self) -> bool {
+        !matches!(self, Self::DigitalOcean)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asked() -> EdgeAsked {
+        EdgeAsked {
+            team: TeamId::first(),
+            cloud: CloudKind::DigitalOcean,
+            label: "weft-edge-a".to_owned(),
+            at: Timestamp::from_millis(1_000),
+            before: vec!["203.0.113.1".to_owned()],
+            made: None,
+            told: false,
+        }
+    }
+
+    /// A name says which address was made; without one, only an address that was not there before and that no server has
+    /// may be it, and may as well be a person's.
+    #[test]
+    fn knows_the_address_it_asked_for_by_its_name_alone() {
+        let asked = asked();
+        assert_eq!(asked.is("7", Some("weft-edge-a"), false), Held::ThatOne);
+        assert_eq!(
+            asked.is("7", Some("weft-edge-a"), true),
+            Held::ThatOne,
+            "routed before the edge was refused"
+        );
+        assert_eq!(asked.is("7", Some("weft-edge-b"), false), Held::Another, "asked for another time");
+        assert_eq!(asked.is("7", Some(""), false), Held::Another);
+        assert_eq!(asked.is("203.0.113.1", None, false), Held::Another, "it was there before");
+        assert_eq!(asked.is("203.0.113.2", None, true), Held::Another, "a person's server answers at it");
+        assert_eq!(asked.is("203.0.113.2", None, false), Held::Perhaps);
+    }
+
+    #[test]
+    fn waits_until_a_call_given_up_can_act_no_more() {
+        let asked = asked();
+        assert_eq!(asked.settles_in(asked.at), RESERVATION_SETTLES);
+        assert!(asked.settles_in(asked.at.plus(RESERVATION_SETTLES)).is_zero());
+        let made = EdgeAsked { made: Some(("7".to_owned(), "203.0.113.7".parse().unwrap())), ..asked };
+        assert_eq!(made.settles_in(made.at), RECORDED_WITHIN, "its edge may be being recorded");
+        assert!(
+            !made.overdue(made.at.plus(RECORDED_WITHIN)) && made.overdue(made.at.plus(RESERVATION_SETTLES))
+        );
+    }
+}

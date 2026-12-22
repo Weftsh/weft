@@ -69,7 +69,7 @@ pub(crate) fn reports(table: &RoutingTable, here: &dyn Here) -> Vec<MoveReport> 
             };
             keys.iter()
                 .all(|key| let_go(key) || has_reached(here, reached, key))
-                .then(|| MoveReport { id: id.to_owned(), reached })
+                .then(|| MoveReport { id: id.into(), reached })
         })
         .collect()
 }

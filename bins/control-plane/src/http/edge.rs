@@ -19,7 +19,9 @@ use crate::state::{AppState, Stores};
 
 impl From<EdgeError> for Failure {
     fn from(error: EdgeError) -> Self {
-        let code = match &error {
+        // An address not taken back is said beside why it was made for nothing, which is what the answer is about.
+        let why = if let EdgeError::NotGivenBack { why, .. } = &error { &**why } else { &error };
+        let code = match why {
             EdgeError::Clouds(cloud) => return Self::from(cloud.clone()),
             EdgeError::Off | EdgeError::Provider { error: ProviderError::NotFound(_), .. } => {
                 ErrorCode::NotFound
@@ -32,7 +34,10 @@ impl From<EdgeError> for Failure {
             EdgeError::Provider { error: ProviderError::Refused(_) | ProviderError::Rejected(_), .. } => {
                 ErrorCode::InvalidInput
             }
-            EdgeError::Provider { .. } | EdgeError::Unavailable(_) => ErrorCode::Unavailable,
+            EdgeError::Provider { .. }
+            | EdgeError::NoAnswer { .. }
+            | EdgeError::NotGivenBack { .. }
+            | EdgeError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
     }

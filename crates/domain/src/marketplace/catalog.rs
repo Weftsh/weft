@@ -111,7 +111,7 @@ fn build_catalog() -> Vec<ServiceTemplate> {
     let mut entries = vec![ServiceTemplate {
         id: TemplateId::for_catalog("neon"),
         name: "Self-Hosted Neon",
-        summary: "Postgres 16, backed up to your own bucket and restored in one click",
+        summary: "Postgres 16, backed up to your own bucket",
         category: Category::Database,
         status: TemplateStatus::ComingSoon,
         runtime: Some(NEON_RUNTIME),

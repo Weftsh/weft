@@ -1,4 +1,5 @@
-use weft_domain::{CustomDomain, ProjectId};
+use sqlx::{Postgres, Transaction};
+use weft_domain::{CustomDomain, MOST_DOMAINS, ProjectId};
 use weft_ports::{DomainStore, DomainStoreError};
 
 use crate::{PgStores, corrupt, is_unique_violation, readable};
@@ -20,16 +21,52 @@ fn owned((name, owner): (String, String)) -> Result<(CustomDomain, ProjectId), D
     Ok((domain(&name)?, project(&owner)?))
 }
 
+impl PgStores {
+    /// A transaction that alone gives `project` domains until it ends, so what it counts at its end is what there is.
+    async fn taking_a_domain(
+        &self,
+        project: &ProjectId,
+    ) -> Result<Transaction<'static, Postgres>, DomainStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('domains:' || $1, 0))")
+            .bind(project.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        Ok(tx)
+    }
+}
+
+/// Keeps what `tx` gave `project` where that leaves it with no more than the most a project has, and undoes it where
+/// it does not.
+async fn within_the_most(
+    mut tx: Transaction<'static, Postgres>,
+    project: &ProjectId,
+) -> Result<(), DomainStoreError> {
+    let (has,): (i64,) = sqlx::query_as("SELECT count(*) FROM domains WHERE project = $1")
+        .bind(project.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+    if usize::try_from(has).map_err(unavailable)? > MOST_DOMAINS {
+        tx.rollback().await.map_err(unavailable)?;
+        return Err(DomainStoreError::TooMany);
+    }
+    tx.commit().await.map_err(unavailable)
+}
+
 impl DomainStore for PgStores {
     async fn add(&self, project_id: &ProjectId, name: &CustomDomain) -> Result<(), DomainStoreError> {
+        let mut tx = self.taking_a_domain(project_id).await?;
         let inserted = sqlx::query("INSERT INTO domains (domain, project) VALUES ($1, $2)")
             .bind(name.as_str())
             .bind(project_id.as_str())
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await;
         match inserted {
-            Ok(_) => Ok(()),
+            Ok(_) => within_the_most(tx, project_id).await,
             Err(error) if is_unique_violation(&error) => {
+                tx.rollback().await.map_err(unavailable)?;
                 let (owner,): (String,) = sqlx::query_as("SELECT project FROM domains WHERE domain = $1")
                     .bind(name.as_str())
                     .fetch_one(&self.pool)
@@ -58,14 +95,19 @@ impl DomainStore for PgStores {
         to: &ProjectId,
     ) -> Result<bool, DomainStoreError> {
         // One statement: the row moves only while `from` holds it, so of two moves from one holder, one moves it.
+        let mut tx = self.taking_a_domain(to).await?;
         let done = sqlx::query("UPDATE domains SET project = $3 WHERE domain = $1 AND project = $2")
             .bind(name.as_str())
             .bind(from.as_str())
             .bind(to.as_str())
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
-        Ok(done.rows_affected() > 0)
+        if done.rows_affected() == 0 {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(false);
+        }
+        within_the_most(tx, to).await.map(|()| true)
     }
 
     async fn holder(&self, name: &CustomDomain) -> Result<Option<ProjectId>, DomainStoreError> {

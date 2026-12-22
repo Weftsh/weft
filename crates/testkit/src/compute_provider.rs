@@ -165,6 +165,8 @@ pub async fn refuses_a_wrong_token(account: &Account<impl ComputeProvider>) {
     assert!(matches!(priced, Err(ProviderError::Refused(_))), "{priced:?}");
     let address = provider.create_address(wrong, &account.region, &account.tag).await;
     assert!(matches!(address, Err(ProviderError::Refused(_))), "{address:?}");
+    let listed = provider.addresses(wrong).await;
+    assert!(matches!(listed, Err(ProviderError::Refused(_))), "{listed:?}");
     let regions = provider.regions(wrong, &account.size).await;
     assert!(matches!(regions, Err(ProviderError::Refused(_))), "{regions:?}");
 }
@@ -194,6 +196,27 @@ pub async fn makes_an_address_and_routes_it_to_one_server_then_another(
     provider.route_address(token, &made.id, two.id.as_str()).await.unwrap();
     let moved = provider.address(token, &made.id).await.unwrap();
     assert_eq!(moved.routed_to.as_deref(), Some(two.id.as_str()), "from the server it was routed to");
+    account.clean().await;
+}
+
+/// An address whose answer was lost is billed for nothing until it is found, on whichever page it is, by the name it was
+/// to have; a provider that names none says so, so nothing there is taken for Weft's.
+pub async fn finds_an_address_by_its_label(account: &Account<impl ComputeProvider>) {
+    let mut made = Vec::new();
+    for _ in 0..3 {
+        made.push(account.create_address().await.id);
+    }
+    let mut found = Vec::new();
+    for address in account.provider.addresses(&account.token).await.unwrap() {
+        if made.contains(&address.id) {
+            assert!(address.address.is_ipv4() && address.routed_to.is_none(), "{address:?}");
+            assert!(address.label.is_none_or(|label| label == account.tag), "as it was named, or not at all");
+            found.push(address.id);
+        }
+    }
+    found.sort();
+    made.sort();
+    assert_eq!(found, made, "every one, each once");
     account.clean().await;
 }
 
@@ -266,6 +289,7 @@ macro_rules! compute_provider_contract {
                 has_no_price_in_a_region_it_does_not_have,
                 names_the_regions_that_offer_its_size,
                 makes_an_address_and_routes_it_to_one_server_then_another,
+                finds_an_address_by_its_label,
                 gives_an_address_back_routed_or_not,
                 routes_no_address_to_a_server_it_does_not_have);
         }

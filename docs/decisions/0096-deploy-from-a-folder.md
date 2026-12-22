@@ -122,3 +122,16 @@ Three ways a folder from someone else could turn `weft deploy --folder` against 
 - **A failing git packed what `.gitignore` leaves out.** Where git could not read the checkout (an owner it does not
   trust, a broken `.git`, no git installed), the folder was packed as one outside git, secrets it ignores included. In a
   checkout, that is now refused with git's own words. A folder outside any checkout is packed as before.
+
+## Changed 21 December 2026: the sweep takes a turn for each team
+
+The sweep read every upload made in the last hour, of every team, and removed the stale ones one after another, so each
+team's waited for the bucket of the team before it.
+
+- **Only what is due is read** (`UploadStore::due`): 500 a pass, 50 of one team's at most, each team's oldest first,
+  a turn for each team.
+- **The control plane's own copies go first, then each team's bucket beside the others'**, 32 teams at once, with 20
+  seconds for all a pass asks of one bucket. What did not go is found again at the next pass.
+- The passes over each team's edge and autoscaler, which waited on one team's cloud before they came to the next, go
+  side by side the same way (`bins/control-plane/src/side_by_side.rs`; ast-grep's `teams-looked-after-in-turn` holds
+  it).

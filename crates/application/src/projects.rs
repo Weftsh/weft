@@ -4,7 +4,7 @@ use weft_domain::{
     DEFAULT_PRODUCTION_BRANCH, NameError, Project, ProjectId, ProjectSlug, RepoError, RepoRef, RootDirectory,
     RootDirectoryError, TeamId,
 };
-use weft_ports::{Clock, Ids, ProjectStore, ProjectStoreError};
+use weft_ports::{Clock, Ids, ProjectStore, ProjectStoreError, Settings};
 
 /// A production branch, as git's rules for a branch name allow it.
 fn branch_named(branch: &str) -> Result<String, ProjectError> {
@@ -201,14 +201,13 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
         name: &str,
         changes: &[(weft_domain::BuildSetting, &str)],
     ) -> Result<Project, ProjectError> {
-        let mut project = self.get(team, name).await?;
-        for (setting, value) in changes {
-            project.build.set(*setting, value)?;
-        }
-        if !self.store.set_build(&project.id, &project.build).await? {
-            return Err(ProjectError::NotFound(name.to_owned()));
-        }
-        Ok(project)
+        self.change(team, name, |settings| {
+            for (setting, value) in changes {
+                settings.build.set(*setting, value)?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     /// Changes who may open the project (decision 0019): `change` gets its policy, and what it leaves is kept. Nobody is
@@ -217,18 +216,35 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
         &self,
         team: &TeamId,
         name: &str,
-        change: impl FnOnce(&mut weft_domain::AccessPolicy),
+        change: impl FnOnce(&mut weft_domain::AccessPolicy) + Send,
     ) -> Result<Project, ProjectError> {
-        let mut project = self.get(team, name).await?;
-        let named = project.access.grantees().len();
-        change(&mut project.access);
-        if project.access.grantees().len() > named.max(weft_domain::MAX_GRANTEES) {
-            return Err(ProjectError::TooManyGrantees);
-        }
-        if !self.store.set_access(&project.id, &project.access).await? {
-            return Err(ProjectError::NotFound(name.to_owned()));
-        }
-        Ok(project)
+        self.change(team, name, |settings| {
+            let named = settings.access.grantees().len();
+            change(&mut settings.access);
+            if settings.access.grantees().len() > named.max(weft_domain::MAX_GRANTEES) {
+                return Err(ProjectError::TooManyGrantees);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Makes one change to what the store holds of the project's settings; one it refuses changes nothing.
+    async fn change(
+        &self,
+        team: &TeamId,
+        name: &str,
+        change: impl FnOnce(&mut Settings) -> Result<(), ProjectError> + Send,
+    ) -> Result<Project, ProjectError> {
+        let project = self.get(team, name).await?;
+        let (mut change, mut made) = (Some(change), Ok(()));
+        let mut once = |settings: &mut Settings| {
+            made = change.take().map_or(Ok(()), |change| change(settings));
+            made.is_ok()
+        };
+        let changed = self.store.change_settings(&project.id, &mut once).await?;
+        made?;
+        changed.ok_or_else(|| ProjectError::NotFound(name.to_owned()))
     }
 
     /// Changes when the project's previews and production freeze (decision 0051): each given as idle minutes,
@@ -242,13 +258,12 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
     ) -> Result<Project, ProjectError> {
         let previews = previews.map(weft_domain::FreezeAfter::parse).transpose()?;
         let production = production.map(weft_domain::FreezeAfter::parse).transpose()?;
-        let mut project = self.get(team, name).await?;
-        project.freeze.previews = previews.unwrap_or(project.freeze.previews);
-        project.freeze.production = production.unwrap_or(project.freeze.production);
-        if !self.store.set_freeze(&project.id, project.freeze).await? {
-            return Err(ProjectError::NotFound(name.to_owned()));
-        }
-        Ok(project)
+        self.change(team, name, |settings| {
+            settings.freeze.previews = previews.unwrap_or(settings.freeze.previews);
+            settings.freeze.production = production.unwrap_or(settings.freeze.production);
+            Ok(())
+        })
+        .await
     }
 
     /// Turns branch preview deployments on or off for pushes and pull requests to non-production branches.

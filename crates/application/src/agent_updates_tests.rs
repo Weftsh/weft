@@ -8,10 +8,16 @@ use weft_testkit::block_on;
 
 use super::*;
 
+#[path = "agent_updates_named_tests.rs"]
+mod named;
+
+const UNANSWERED: &str = "no claim was answered";
+
 struct World<R = MemoryRollouts> {
     rollouts: R,
     servers: MemoryServers,
     clock: ManualClock,
+    listening: Mutex<Listening>,
 }
 
 fn world() -> World {
@@ -19,7 +25,12 @@ fn world() -> World {
 }
 
 fn with_store<R>(rollouts: R) -> World<R> {
-    World { rollouts, servers: MemoryServers::default(), clock: ManualClock::at(1_000_000_000) }
+    World {
+        rollouts,
+        servers: MemoryServers::default(),
+        clock: ManualClock::at(1_000_000_000),
+        listening: Mutex::default(),
+    }
 }
 
 fn server(n: usize) -> ServerId {
@@ -33,6 +44,7 @@ impl<R: RolloutStore> World<R> {
             servers: &self.servers,
             clock: &self.clock,
             release: "1.4.0",
+            listening: &self.listening,
         }
     }
 
@@ -50,8 +62,17 @@ impl<R: RolloutStore> World<R> {
     ) -> Option<Instruction> {
         let report = AgentReport { updates_itself, ..AgentReport::new(runs, None) };
         block_on(self.servers.seen(server, &TeamId::first(), &report, self.clock.now())).unwrap();
-        let calling = Calling { server, runs, updates_itself, went_back };
-        block_on(self.updates().heard(calling)).unwrap()
+        let unanswered = went_back.is_some_and(|(_, why)| why == UNANSWERED);
+        let calling = Calling { server, team: &TeamId::first(), runs, updates_itself, went_back, unanswered };
+        block_on(self.updates().heard(calling)).unwrap().map(|told| told.instruction)
+    }
+
+    /// `seconds` go by with `server` asking for work each minute, as every server the control plane hears does.
+    fn passes(&self, seconds: u64, server: &ServerId, runs: &str) {
+        for _ in 0..seconds / 60 {
+            self.clock.advance(Duration::from_secs(60));
+            self.claim(server, runs, None);
+        }
     }
 
     /// Every one of `servers` has called in on `runs`, as each did on its last claim.
@@ -65,6 +86,11 @@ impl<R: RolloutStore> World<R> {
     /// Every one of `servers` claims on `runs`; the ones told to take the release.
     fn every_claim(&self, servers: &[ServerId], runs: &str) -> Vec<ServerId> {
         servers.iter().filter(|s| self.claim(s, runs, None) == Some(Instruction::Take)).cloned().collect()
+    }
+
+    /// Why no server takes the release any more, as the operator sees it.
+    fn stopped(&self) -> Option<String> {
+        block_on(self.updates().overview()).unwrap().stopped
     }
 
     fn rollout(&self) -> Rollout {
@@ -140,9 +166,7 @@ fn halts_when_a_server_goes_back_from_the_release_and_sends_back_those_that_took
     assert_eq!(canary.len(), 3);
     assert_eq!(world.claim(&canary[0], "1.4.0", None), None, "healthy");
     assert_eq!(world.claim(&canary[1], "1.3.0", Some(("1.4.0", "it did not start"))), None);
-    let rollout = world.rollout();
-    assert!(rollout.halted);
-    let why = rollout.halted_because.unwrap_or_default();
+    let why = world.stopped().unwrap_or_default();
     assert!(why.ends_with("did not run 1.4.0: it did not start"), "{why}");
     assert_eq!(world.claim(&canary[0], "1.4.0", None), Some(Instruction::GoBack));
     let never = servers.iter().find(|s| !canary.contains(s)).unwrap();
@@ -157,8 +181,7 @@ fn the_kill_switch_halts_the_rollout_and_sends_back_those_that_took_it() {
     world.called_in(&servers, "1.3.0");
     let canary = world.every_claim(&servers, "1.3.0");
     let overview = block_on(world.updates().halt()).unwrap();
-    let halted = overview.rollout.unwrap();
-    assert_eq!(halted.halted_because.as_deref(), Some("halted with `weft agents halt`"));
+    assert_eq!(overview.stopped.as_deref(), Some("halted with `weft agents halt`"));
     assert_eq!(world.claim(&canary[0], "1.4.0", None), Some(Instruction::GoBack));
     assert!(world.every_claim(&servers, "1.3.0").is_empty());
     assert_eq!(block_on(world.updates().halt()).unwrap().rollout.unwrap(), world.rollout(), "pressed once");
@@ -177,11 +200,65 @@ fn counts_a_server_that_took_the_release_and_went_quiet_for_ten_minutes_as_unhea
     let servers = fleet(20);
     world.called_in(&servers, "1.3.0");
     let canary = world.every_claim(&servers, "1.3.0");
-    world.clock.advance(Duration::from_secs(TAKE_WITHIN_SECONDS));
     let other = servers.iter().find(|s| !canary.contains(s)).unwrap();
-    assert_eq!(world.claim(other, "1.3.0", None), None);
-    let why = world.rollout().halted_because.unwrap_or_default();
+    world.passes(TAKE_WITHIN_SECONDS - 60, other, "1.3.0");
+    assert_eq!(world.stopped(), None);
+    world.passes(60, other, "1.3.0");
+    let why = world.stopped().unwrap_or_default();
     assert!(why.contains("has not called in on it within ten minutes"), "{why}");
+}
+
+/// Four servers took the release and the first runs it; then the control plane was away for so many minutes.
+fn away_for(minutes: u64) -> (World, Vec<ServerId>) {
+    let world = world();
+    let servers = fleet(4);
+    world.called_in(&servers, "1.3.0");
+    let canary = world.every_claim(&servers, "1.3.0");
+    assert_eq!(world.claim(&canary[0], "1.4.0", None), None);
+    let rest: Vec<ServerId> = servers.into_iter().filter(|s| !canary.contains(s)).collect();
+    assert_eq!(world.every_claim(&rest, "1.3.0"), rest, "the last stage reaches the rest");
+    world.clock.advance(Duration::from_secs(minutes * 60));
+    (world, [canary, rest].concat())
+}
+
+#[test]
+fn holds_its_own_absence_against_no_server() {
+    let (world, servers) = away_for(11);
+    assert_eq!(world.claim(&servers[0], "1.4.0", None), None, "it runs the release, and keeps it");
+    assert_eq!(world.stopped(), None, "the others had nobody to call");
+    assert_eq!(world.claim(&servers[1], "1.4.0", None), None);
+    let back = Some(("1.4.0", UNANSWERED));
+    assert_eq!(world.claim(&servers[2], "1.3.0", back), Some(Instruction::Take), "offered it again");
+    assert_eq!(world.claim(&servers[2], "1.4.0", None), None);
+    // One that never comes back is judged by the ten minutes there was a control plane to call.
+    world.passes(TAKE_WITHIN_SECONDS, &servers[0], "1.4.0");
+    let why = world.stopped().unwrap_or_default();
+    assert!(why.contains(servers[3].as_str()), "{why}");
+}
+
+#[test]
+fn a_release_that_cannot_call_in_halts_as_before_while_the_control_plane_is_there() {
+    let (world, servers) = away_for(0);
+    world.passes(360, &servers[0], "1.4.0");
+    assert_eq!(world.claim(&servers[2], "1.3.0", Some(("1.4.0", UNANSWERED))), None);
+    let why = world.stopped().unwrap_or_default();
+    assert!(why.ends_with("did not run 1.4.0: no claim was answered"), "{why}");
+}
+
+/// A stage waits for every server that called in while the rollout ran, not for the first few to call once the control
+/// plane is back.
+#[test]
+fn passes_no_stage_by_the_servers_that_call_first_after_it_was_away() {
+    let world = world();
+    let servers = fleet(40);
+    world.called_in(&servers, "1.3.0");
+    let canary = world.every_claim(&servers, "1.3.0");
+    assert_eq!(world.claim(&canary[0], "1.4.0", None), None);
+    assert_eq!(world.rollout().stage, Stage::Early, "4 of the 40, before the rest");
+    world.clock.advance(Duration::from_secs(TAKE_WITHIN_SECONDS + 60));
+    assert_eq!(world.claim(&canary[0], "1.4.0", None), None);
+    assert_eq!(world.rollout().stage, Stage::Early);
+    assert_eq!(world.every_claim(&servers, "1.3.0").len(), 3);
 }
 
 #[test]
@@ -198,6 +275,21 @@ fn reaches_every_server_at_the_last_stage_and_leaves_a_finished_rollout_alone() 
     assert_eq!(rollout.stage, Stage::All);
     assert_eq!(rollout.taken().len(), 4, "every server took it");
     assert!(world.every_claim(&servers, "1.4.0").is_empty());
+}
+
+/// A new release's first stage waits for a server that calls in and never asks for work, but from when the first server
+/// asked about it: a rollout nobody has taken yet is kept, so how long it has waited is.
+#[test]
+fn passes_over_a_server_that_never_asks_for_work_after_an_hour() {
+    let world = world();
+    let servers = fleet(4);
+    world.called_in(&servers, "1.3.0");
+    let order = block_on(world.updates().overview()).unwrap().moved;
+    let asks: Vec<ServerId> = order.iter().skip(1).map(|m| m.server.clone()).collect();
+    assert!(world.every_claim(&asks, "1.3.0").is_empty(), "the canary is {}", order[0].server);
+    world.clock.advance(Duration::from_secs(weft_domain::QUIET_SECONDS));
+    world.called_in(&servers, "1.3.0");
+    assert_eq!(world.every_claim(&asks, "1.3.0").len(), 1, "another takes its place");
 }
 
 /// A store in which another control plane presses the kill switch between this one's read and its first save.
@@ -240,8 +332,17 @@ fn a_server_gone_quiet_that_asks_for_a_release_alone_is_told_of_it() {
     let world = world();
     world.called_in(&[server(1)], "1.3.0");
     world.clock.advance(Duration::from_secs(TAKE_WITHIN_SECONDS + 1));
-    let calling = Calling { server: &server(1), runs: "1.3.0", updates_itself: true, went_back: None };
-    assert_eq!(block_on(world.updates().heard(calling)).unwrap(), Some(Instruction::Take));
+    let team = TeamId::first();
+    let calling = Calling {
+        server: &server(1),
+        team: &team,
+        runs: "1.3.0",
+        updates_itself: true,
+        went_back: None,
+        unanswered: false,
+    };
+    let told = block_on(world.updates().heard(calling)).unwrap().map(|told| told.instruction);
+    assert_eq!(told, Some(Instruction::Take));
     let other = Calling { server: &server(2), updates_itself: false, ..calling };
     assert_eq!(
         block_on(world.updates().heard(other)).unwrap(),

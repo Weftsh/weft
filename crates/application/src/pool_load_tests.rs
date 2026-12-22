@@ -64,6 +64,7 @@ fn record(id: &str, cpus: Option<u32>) -> ServerRecord {
         plain_processes: false,
         takes_spreads: false,
         router_key: None,
+        held: Default::default(),
         offline_since: None,
         bucket_away: None,
         router_version: None,
@@ -187,21 +188,45 @@ fn tells_a_projects_production_from_its_previews_by_each_revisions_environment()
     assert_eq!(both_placed(&placements), std::slice::from_ref(&shop));
     let mut pool = pool(&["srv_a", "srv_b"]);
     let whereabouts = Whereabouts { placements, ..Whereabouts::default() };
-    let environments = BTreeMap::from([
-        ("rev_1".to_owned(), EnvTarget::Production),
-        ("rev_2".to_owned(), EnvTarget::Preview),
+    let apps = BTreeMap::from([
+        ("rev_1".to_owned(), vec![EnvTarget::Production]),
+        ("rev_2".to_owned(), vec![EnvTarget::Preview]),
     ]);
     let rows = vec![
         (shop.clone(), row("rev_1", "srv_a", 14, 10, 1, Some(1))),
         (shop.clone(), row("rev_2", "srv_b", 14, 3, 1, Some(1))),
         (shop, row("rev_3", "srv_b", 14, 99, 1, Some(1))),
     ];
-    let minutes = Minutes { rows, environments, ..Minutes::default() };
+    let minutes = Minutes { rows, apps, ..Minutes::default() };
     let records = [record("srv_a", Some(2)), record("srv_b", Some(2))];
     add_loads(&mut pool, &records, &whereabouts, &minutes, &ScalingPolicy::default(), now());
     let [a, b] = loads(&pool).try_into().unwrap();
     assert_eq!(a.apps[0].requests.last(), Some(&10));
     assert_eq!(b.apps[0].requests.last(), Some(&3), "a revision whose environment is not known is left out");
+}
+
+/// A promoted preview is production's app on production's server, and on one its production spreads to or moved off, and
+/// the previews' on theirs. Read as a preview wherever it ran, it left production's server looking idle however busy.
+#[test]
+fn a_promoted_previews_minutes_are_productions_but_on_the_previews_own_server() {
+    let shop = project("prj_shop");
+    let placements = vec![
+        placed("prj_shop", EnvTarget::Production, "srv_a"),
+        placed("prj_shop", EnvTarget::Preview, "srv_b"),
+    ];
+    let apps = BTreeMap::from([("rev_1".to_owned(), vec![EnvTarget::Preview, EnvTarget::Production])]);
+    let ran = [("srv_a", 40, 900), ("srv_b", 3, 7), ("srv_left", 2, 5)];
+    let rows = ran.map(|(server, asked, cpu)| (shop.clone(), row("rev_1", server, 14, asked, 1, Some(cpu))));
+    let minutes = Minutes { rows: rows.to_vec(), apps, ..Minutes::default() };
+    let mut pool = pool(&["srv_a", "srv_b"]);
+    let whereabouts = Whereabouts { placements, ..Whereabouts::default() };
+    let records = [record("srv_a", Some(2)), record("srv_b", Some(2))];
+    add_loads(&mut pool, &records, &whereabouts, &minutes, &ScalingPolicy::default(), now());
+    let [a, b] = loads(&pool).try_into().unwrap();
+    assert_eq!((a.apps[0].environment, a.apps[0].cpu_ms), (EnvTarget::Production, 900));
+    assert_eq!(a.apps[0].requests.last(), Some(&42), "with those of the server it moved off");
+    assert_eq!((b.apps[0].environment, b.apps[0].cpu_ms), (EnvTarget::Preview, 7));
+    assert_eq!(b.apps[0].requests.last(), Some(&3));
 }
 
 #[test]

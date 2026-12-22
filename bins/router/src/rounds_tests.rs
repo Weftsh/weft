@@ -1,14 +1,16 @@
 //! What the router keeps of each revision, once it is no longer routed.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use weft_adapter_fakes::ManualClock;
 use weft_contracts::{AgentAnswer, AgentCommand};
+use weft_domain::CanonicalPath;
 use weft_testkit::TempDir;
 
 use super::*;
 use crate::lifecycle::{Admission, AgentLink};
+use crate::page_cache::Key;
 
 /// The agent beside the router, which freezes and wakes whatever it is asked to, and says so.
 struct Agent(Arc<Mutex<Vec<String>>>);
@@ -73,7 +75,8 @@ impl Server {
     }
 
     fn page(&self, revision: &str) -> PathBuf {
-        crate::page_cache::file(&self.dir.path().join("page-cache/prj_shop").join(revision), "/")
+        let page = Key { name: "blog".to_owned(), query: String::new(), path: CanonicalPath::of("/blog") };
+        page.file(&self.dir.path().join("page-cache/prj_shop").join(revision))
     }
 }
 
@@ -88,7 +91,9 @@ async fn keeps_nothing_of_a_revision_that_has_been_gone_a_while() {
         server.visit(&revision).await;
         std::fs::create_dir_all(server.page(&revision).parent().unwrap()).unwrap();
         std::fs::write(server.page(&revision), "kept").unwrap();
-        server.state.pages.mark(&server.page(&revision)).await;
+        let folder = server.page(&revision).parent().unwrap().to_owned();
+        server.state.pages.mark(&folder, ("blog", ""), Path::new("")).await;
+        assert!(server.state.pages.marked(&server.page(&revision)));
         server.clock.advance(Duration::from_secs(60));
     }
     assert!(server.known().len() <= 12, "{:?}", server.known());

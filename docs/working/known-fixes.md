@@ -573,3 +573,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   near it had changed: the scenarios' run had grown to 200 s on the runner and 7.8 GB, and starting a process costs what
   its parent holds. Every copy of the control plane's `AppState` copied all it held; it is one pointer now. The run fails
   if it ends holding 2 GB. To see what fills such a process, count the text in its heap (`/proc/<pid>/maps`, then `mem`).
+- Commits from a second clone or a worktree of it went in unformatted and CI's lint found it: the commit hook is turned on
+  once per clone, not by the repository. `git config --get core.hooksPath` says `.githooks` where it runs.
+- A dashboard scenario failed once in a full run at its first step, "hetzner refused the token: unable to authenticate", and
+  passed alone: its token was random hex, the stand-in refused any that starts with `bad`, and one in 4,096 does. The
+  stand-ins refuse `bad-`, which hex never holds. A word that means "refuse me" is one a made-up value cannot spell.

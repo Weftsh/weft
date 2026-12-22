@@ -57,40 +57,46 @@ impl<S: Stores> AppState<S> {
     }
 }
 
-/// One pass: each failed server and what became of its apps. A team that had an app started elsewhere, or a spread
-/// dropped, has its held claims and DNS woken at once, and each app is sent as an analytics event, as is a server it
-/// told offline (the offline loop's event); the apps left for want of a server are kept for the autoscaler, which
-/// counts them as waiting for one.
+/// One pass: each failed server and what became of its apps, each announced as it is seen to and not at the pass's end.
+/// The apps left for want of a server are kept for the autoscaler, which counts them as waiting for one.
 pub async fn fail_over_every_failed_server<S: Stores, U: UptimeProbe>(
     state: &AppState<S>,
     probe: &U,
     started: Timestamp,
 ) -> Result<Vec<FailedOver>, String> {
-    let passed = state.failing_over(probe, started).pass().await.map_err(|e| e.to_string())?;
+    let failing_over = state.failing_over(probe, started);
+    let passed = failing_over.pass(|failed| async move {
+        announce(state, &failed).await;
+        failed
+    });
+    let passed = passed.await.map_err(|e| e.to_string())?;
     state.stranded.keep(&passed);
     let told: Vec<_> = passed.iter().filter(|f| f.told.is_some()).map(|f| f.server.clone()).collect();
     if !told.is_empty() {
         crate::hooks::servers_offline(state, &told).await;
     }
-    for failed in &passed {
-        if failed.moved.is_empty() && failed.dropped.is_empty() {
-            continue;
-        }
-        state.changes.announce(Some(&failed.team)).await;
-        for (app, to) in &failed.moved {
-            let properties = BTreeMap::from([
-                ("server".to_owned(), failed.server.to_string()),
-                ("to".to_owned(), to.to_string()),
-                ("environment".to_owned(), app.environment.to_string()),
-            ]);
-            state.capture(&failed.team, APP_FAILED_OVER, properties);
-        }
-        if failed.told.is_some() {
-            let properties = BTreeMap::from([("server".to_owned(), failed.server.to_string())]);
-            state.capture(&failed.team, SERVER_OFFLINE, properties);
-        }
-    }
     Ok(passed)
+}
+
+/// A team that had an app started elsewhere, or a spread dropped, has its held claims and DNS woken at once, and each app
+/// is sent as an analytics event, as is a server it told offline (the offline loop's event).
+async fn announce<S: Stores>(state: &AppState<S>, failed: &FailedOver) {
+    if failed.moved.is_empty() && failed.dropped.is_empty() {
+        return;
+    }
+    state.changes.announce(Some(&failed.team)).await;
+    for (app, to) in &failed.moved {
+        let properties = BTreeMap::from([
+            ("server".to_owned(), failed.server.to_string()),
+            ("to".to_owned(), to.to_string()),
+            ("environment".to_owned(), app.environment.to_string()),
+        ]);
+        state.capture(&failed.team, APP_FAILED_OVER, properties);
+    }
+    if failed.told.is_some() {
+        let properties = BTreeMap::from([("server".to_owned(), failed.server.to_string())]);
+        state.capture(&failed.team, SERVER_OFFLINE, properties);
+    }
 }
 
 /// Looks for failed servers every `EVERY` until the process stops, asking routers through `probe` at their own
@@ -106,6 +112,12 @@ pub async fn run<S: Stores>(state: AppState<S>, probe: HttpProbe) {
                         eprintln!(
                             "failover: {}: {} failed: {}'s {} started again on {to}",
                             failed.team, failed.server, app.project, app.environment
+                        );
+                    }
+                    if let Some(why) = failed.unfinished {
+                        eprintln!(
+                            "failover: {}: {}: left to the next pass: {why}",
+                            failed.team, failed.server
                         );
                     }
                     if let Some(entry) = failed.told {

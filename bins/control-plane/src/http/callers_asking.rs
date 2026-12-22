@@ -12,7 +12,7 @@ use weft_domain::marketplace::WorkEnd;
 use super::super::session_tests::{cookie, send};
 use super::super::tests::{call, method};
 use super::table::{Line, Row, Who, rows};
-use super::world::{World, post};
+use super::world::World;
 
 /// Reads the first team is answered differently each time by itself alone: its activity log, which a secret read here is
 /// written in (decision 0190), and what is made anew for whoever asks, a signed address and an install script's token.
@@ -22,13 +22,7 @@ impl World {
     /// Something that happens between two rows of the table.
     pub(super) async fn meanwhile(&self, what: &str) {
         match what {
-            "the team pays at Stripe" => {
-                for session in self.stripe.sessions_for(&TeamId::first()) {
-                    self.stripe.pay(&session.id);
-                }
-                let on = post(&self.app, "/v1/billing/checkout", json!({})).await;
-                assert_eq!(on["on"], json!(true), "{on}");
-            }
+            "the team pays at Stripe" => self.pay_for_the_plan().await,
             "acme-db is backed up" => self.backed_up().await,
             "acme-db is restored" => self.work_ends(WorkEnd::Restored).await,
             other => panic!("the table says `{other}`, which nothing here does"),

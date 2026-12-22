@@ -1,10 +1,23 @@
 //! `domains.feature`: custom domains added with the CLI, answered by the router on the server.
 
-use cucumber::then;
+use cucumber::{given, then};
+use weft_domain::{CustomDomain, TeamId};
+use weft_ports::DomainStore;
 
 use super::builds::through_the_router;
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
+
+/// Written to the store: each is one `weft domains add`, and the scenario is about the one after them.
+#[given(regex = r"^(\S+) has (\d+) custom domains$")]
+async fn has_custom_domains(world: &mut Weft, project: String, count: usize) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = state.projects().get(&TeamId::first(), &project).await.unwrap().id;
+    for n in 0..count {
+        let domain = CustomDomain::parse(&format!("d{n}.shop.example"), &[]).unwrap();
+        state.custom_domains.add(&project, &domain).await.unwrap();
+    }
+}
 
 #[then(regex = r#"^`(weft [^`]+)` shows "([^"]+)"$"#)]
 async fn the_command_shows(world: &mut Weft, command: String, text: String) {
