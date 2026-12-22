@@ -34,7 +34,9 @@ function SecretOnce({ url, secret, rotated }: { url: string; secret: string; rot
   return (
     <Notice>
       {`${words} `}
-      <code className="break-all font-mono">{secret}</code>
+      <code data-agent-hidden className="break-all font-mono">
+        {secret}
+      </code>
     </Notice>
   );
 }
@@ -86,7 +88,13 @@ function AddEndpoint({ onCreated }: { onCreated: (made: WebhookCreated) => void 
         </div>
       </fieldset>
       <div>
-        <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={pending}
+          focusableWhenDisabled
+          data-agent-confirm="Weft POSTs the team's deploy and server events to this address, signed with a secret shown once."
+        >
           {pending ? "Adding…" : "Add endpoint"}
         </Button>
       </div>
@@ -190,10 +198,28 @@ function Row({
           <p className="break-all font-mono text-xs text-muted-foreground">{hook.events.join(", ")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          <Button size="sm" type="button" disabled={busy} onClick={toggle} aria-label={`${power} ${hook.url}`}>
+          <Button
+            size="sm"
+            type="button"
+            disabled={busy}
+            onClick={toggle}
+            aria-label={`${power} ${hook.url}`}
+            data-agent-confirm={
+              hook.enabled
+                ? `${hook.url} stops receiving the team's events until it is turned on again.`
+                : `${hook.url} receives the team's events again, signed with its secret.`
+            }
+          >
             {power}
           </Button>
-          <Button size="sm" type="button" disabled={busy} onClick={sendTest} aria-label={`Test ${hook.url}`}>
+          <Button
+            size="sm"
+            type="button"
+            disabled={busy}
+            onClick={sendTest}
+            aria-label={`Test ${hook.url}`}
+            data-agent-confirm={`Queues a signed test delivery to ${hook.url}.`}
+          >
             Test
           </Button>
           <Button
