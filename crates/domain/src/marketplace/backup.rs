@@ -5,7 +5,7 @@ use std::fmt;
 use super::name::MarketplaceName;
 use super::template::TemplateId;
 use crate::ids::{BackupId, ServiceId, TeamId};
-use crate::{BucketPlace, Timestamp};
+use crate::{BucketPlace, CronSchedule, Timestamp};
 
 /// The most dumps the control plane keeps record of for one service: past them it forgets the oldest, whose object stays in
 /// the team's bucket.
@@ -93,8 +93,8 @@ pub struct MarketplaceBackupConfig {
     pub place: BucketPlace,
     pub access_key: String,
     pub sealed_secret: Vec<u8>,
-    /// Optional cron (five fields); `None` means on-demand only.
-    pub schedule: Option<String>,
+    /// When it is backed up by itself; `None` means on demand only.
+    pub schedule: Option<CronSchedule>,
     pub connected_at: Timestamp,
 }
 

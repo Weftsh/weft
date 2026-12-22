@@ -4,7 +4,7 @@ use weft_domain::marketplace::{
     MAX_SERVICES, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus,
     TemplateId,
 };
-use weft_domain::{BucketPlace, ServerId, ServiceId, TeamId, Timestamp};
+use weft_domain::{BucketPlace, CronSchedule, ServerId, ServiceId, TeamId, Timestamp};
 use weft_ports::{MarketplaceStore, MarketplaceStoreError};
 
 pub(crate) fn team(id: &str) -> TeamId {
@@ -96,7 +96,7 @@ pub async fn keeps_a_services_id_and_bucket_to_its_team(store: &impl Marketplace
         place: BucketPlace::parse("https://s3.example.com", "eu-central-1", bucket, None).unwrap(),
         access_key: "AKIAEXAMPLE".to_owned(),
         sealed_secret: vec![1, 2, 3],
-        schedule: None,
+        schedule: Some(CronSchedule::parse("0 4 * * *").unwrap()),
         connected_at: Timestamp::from_millis(2),
     };
     store.set_backup_config(config("first")).await.unwrap();

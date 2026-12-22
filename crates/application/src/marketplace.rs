@@ -3,11 +3,15 @@
 use std::collections::BTreeMap;
 
 use weft_domain::marketplace::{
-    MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus, TemplateId,
-    TemplateStatus, catalog_entries, catalog_entry,
+    MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus,
+    ServiceTemplate, TemplateId, TemplateStatus, catalog_entries, catalog_entry,
 };
-use weft_domain::{BucketPlace, ProjectSlug, ServerId, ServiceId, TeamId, check_bucket_keys};
-use weft_ports::{Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, ProjectStore, Sealer};
+use weft_domain::{BucketPlace, CronSchedule, ProjectSlug, ServerId, ServiceId, TeamId, check_bucket_keys};
+use weft_ports::{
+    Buckets, Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, ProjectStore, Sealer, Tokens,
+};
+
+use crate::check_storage;
 
 #[path = "marketplace_backups.rs"]
 mod marketplace_backups;
@@ -23,19 +27,21 @@ pub use marketplace_wiring::Rewired;
 
 /// Ports the marketplace use cases need.
 #[derive(Debug)]
-pub struct Marketplace<'a, M, P, E, X: ?Sized, C: ?Sized, I: ?Sized> {
+pub struct Marketplace<'a, M, P, E, X: ?Sized, C: ?Sized, I: ?Sized, T: ?Sized> {
     pub services: &'a M,
     pub projects: &'a P,
     pub env: &'a E,
     pub sealer: &'a X,
     pub clock: &'a C,
     pub ids: &'a I,
+    /// Where a service's password comes from: an id is unique, and no secret.
+    pub tokens: &'a T,
 }
 
-/// Marketplace wired with the platform's sealer, clock and ids (control plane and tests).
-pub type TeamMarketplace<'a, M, P, E> = Marketplace<'a, M, P, E, dyn Sealer, dyn Clock, dyn Ids>;
+/// Marketplace wired with the platform's sealer, clock, ids and tokens (control plane and tests).
+pub type TeamMarketplace<'a, M, P, E> = Marketplace<'a, M, P, E, dyn Sealer, dyn Clock, dyn Ids, dyn Tokens>;
 
-impl<M, P, E, X, C, I> Marketplace<'_, M, P, E, X, C, I>
+impl<M, P, E, X, C, I, T> Marketplace<'_, M, P, E, X, C, I, T>
 where
     M: MarketplaceStore,
     P: ProjectStore,
@@ -43,6 +49,7 @@ where
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: Ids + ?Sized,
+    T: Tokens + ?Sized,
 {
     pub fn catalog(&self) -> Vec<CatalogItem> {
         catalog_entries().iter().map(CatalogItem::from).collect()
@@ -82,15 +89,26 @@ where
         if entry.status != TemplateStatus::Available {
             return Err(MarketplaceError::ComingSoon(template.to_owned()));
         }
-        let name = MarketplaceName::parse(name)?;
+        let service = self.begun(team, entry, MarketplaceName::parse(name)?, server)?;
+        self.services.create(service.clone()).await?;
+        self.shown(team, service).await
+    }
+
+    /// A service of `entry` that no server runs yet, its password made here.
+    fn begun(
+        &self,
+        team: &TeamId,
+        entry: &ServiceTemplate,
+        name: MarketplaceName,
+        server: Option<ServerId>,
+    ) -> Result<MarketplaceService, MarketplaceError> {
         let id = ServiceId::parse(&self.ids.next("svc")).map_err(unavailable)?;
-        let password = self.ids.next("pw").replace('_', "");
-        let sealed_password = self.sealer.seal(&password, &password_context(&id));
-        let service = MarketplaceService {
-            id: id.clone(),
+        let sealed_password = self.sealer.seal(&self.tokens.issue(), &password_context(&id));
+        Ok(MarketplaceService {
+            id,
             team: team.clone(),
             name,
-            template: template_id,
+            template: entry.id.clone(),
             status: ServiceStatus::Provisioning,
             server,
             port: entry.runtime.as_ref().map(|r| r.port),
@@ -99,13 +117,14 @@ where
             links: Default::default(),
             created_at: self.clock.now(),
             detail: None,
-        };
-        self.services.create(service.clone()).await?;
-        self.shown(team, service).await
+        })
     }
 
+    /// Checks the bucket with the key it was given, as a team's own is (decision 0046), and has the service's backups go
+    /// there. A check that fails keeps nothing, and says which permission the key lacks.
     pub async fn configure_backup(
         &self,
+        buckets: &impl Buckets,
         team: &TeamId,
         name: &str,
         input: ConfigureBackup,
@@ -119,9 +138,13 @@ where
         check_bucket_keys(&input.access_key, &input.secret)?;
         let place =
             BucketPlace::parse(&input.endpoint, &input.region, &input.bucket, input.prefix.as_deref())?;
-        let access_key = input.access_key.trim();
+        let schedule = input.schedule.as_deref().map(str::trim).filter(|schedule| !schedule.is_empty());
+        let schedule = schedule.map(CronSchedule::parse).transpose()?;
+        let (access_key, secret) = (input.access_key.trim(), input.secret.trim());
+        let bucket = buckets.open(&place, access_key, secret).map_err(MarketplaceError::Unaddressable)?;
+        check_storage(&bucket, self.clock).await?;
         let context = backup_secret_context(&service.id, team, &place, access_key);
-        let sealed_secret = self.sealer.seal(input.secret.trim(), &context);
+        let sealed_secret = self.sealer.seal(secret, &context);
         self.services
             .set_backup_config(MarketplaceBackupConfig {
                 service: service.id.clone(),
@@ -129,7 +152,7 @@ where
                 place,
                 access_key: access_key.to_owned(),
                 sealed_secret,
-                schedule: input.schedule,
+                schedule,
                 connected_at: self.clock.now(),
             })
             .await?;

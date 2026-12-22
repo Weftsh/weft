@@ -1,16 +1,19 @@
 use std::collections::BTreeMap;
 
 use weft_adapter_fakes::{
-    ManualClock, MemoryEnv, MemoryMarketplace, MemoryProjects, SequentialIds, TestSealer,
+    FakeBuckets, ManualClock, MemoryEnv, MemoryMarketplace, MemoryProjects, SequentialIds, TestSealer,
+    TestTokens,
 };
-use weft_domain::marketplace::{MarketplaceName, MarketplaceService, ServiceStatus, TemplateId};
+use weft_domain::marketplace::{
+    MarketplaceName, MarketplaceService, ServiceStatus, TemplateId, catalog_entry,
+};
 use weft_domain::{EnvTarget, ServiceId, TeamId};
 use weft_ports::{Clock, Ids, MarketplaceStore, Sealer};
 use weft_testkit::block_on;
 
 use crate::projects::{NewProject, Projects};
 
-use super::{Marketplace, password_context};
+use super::{ConfigureBackup, Marketplace, MarketplaceError, TeamMarketplace, password_context};
 
 #[path = "marketplace_backups_tests.rs"]
 mod backups;
@@ -28,6 +31,8 @@ struct World {
     sealer: TestSealer,
     clock: ManualClock,
     ids: SequentialIds,
+    tokens: TestTokens,
+    buckets: FakeBuckets,
 }
 
 impl World {
@@ -40,13 +45,12 @@ impl World {
             sealer: TestSealer::default(),
             clock: ManualClock::at(1_000),
             ids: SequentialIds::default(),
+            tokens: TestTokens::default(),
+            buckets: FakeBuckets::default(),
         }
     }
 
-    fn marketplace(
-        &self,
-    ) -> Marketplace<'_, MemoryMarketplace, MemoryProjects, MemoryEnv, TestSealer, ManualClock, SequentialIds>
-    {
+    fn marketplace(&self) -> TeamMarketplace<'_, MemoryMarketplace, MemoryProjects, MemoryEnv> {
         Marketplace {
             services: &self.services,
             projects: &self.projects,
@@ -54,6 +58,7 @@ impl World {
             sealer: &self.sealer,
             clock: &self.clock,
             ids: &self.ids,
+            tokens: &self.tokens,
         }
     }
 
@@ -117,6 +122,50 @@ fn refuses_coming_soon_templates_including_neon() {
         let err = block_on(m.provision(&team(), template, "hooks", BTreeMap::new(), None)).unwrap_err();
         assert!(err.to_string().contains("coming soon"), "{template}: {err}");
     }
+}
+
+/// An id is unique, and made from the clock where the system has no randomness to give; this opens a database to its superuser.
+#[test]
+fn a_services_password_is_a_token_and_no_id() {
+    let world = World::new();
+    let neon = catalog_entry(&TemplateId::parse("neon").unwrap()).unwrap();
+    let name = MarketplaceName::parse("shop-db").unwrap();
+    let begun = world.marketplace().begun(&team(), neon, name, None).unwrap();
+    let password = world.sealer.open(&begun.sealed_password, &password_context(&begun.id)).unwrap();
+    assert_eq!(password, "wbt_test_token_000000", "the first of the platform's tokens");
+}
+
+/// A bucket nobody had tried, and a schedule that was none, were kept and never told of.
+#[test]
+fn keeps_no_bucket_that_does_not_open_and_no_schedule_that_is_none() {
+    let world = World::new();
+    world.seed_neon_service("shop-db");
+    let m = world.marketplace();
+    let set = |secret: &str, schedule: &str| {
+        let input = ConfigureBackup {
+            endpoint: "https://s3.example.com".into(),
+            region: "auto".into(),
+            bucket: "backups".into(),
+            prefix: None,
+            access_key: "AKIAEXAMPLE".into(),
+            secret: secret.into(),
+            schedule: Some(schedule.into()),
+        };
+        block_on(m.configure_backup(&world.buckets, &team(), "shop-db", input))
+    };
+    let store = world.buckets.make("backups", "AKIAEXAMPLE", "secret-key-value");
+    let refused = set("another-secret-value", "").unwrap_err();
+    assert!(matches!(refused, MarketplaceError::Check(_)), "{refused}");
+    let refused = set("secret-key-value", "whenever").unwrap_err().to_string();
+    assert!(refused.contains("`whenever` is not a cron schedule"), "{refused}");
+    assert!(!block_on(m.show(&team(), "shop-db")).unwrap().has_backup_config);
+
+    store.deny(weft_ports::StoreOperation::Delete);
+    let refused = set("secret-key-value", "").unwrap_err().to_string();
+    assert!(refused.contains("cannot delete objects"), "{refused}");
+    store.allow(weft_ports::StoreOperation::Delete);
+    assert!(set("secret-key-value", " 0 4 * * * ").unwrap().has_backup_config);
+    assert!(set("secret-key-value", " ").unwrap().has_backup_config, "left empty, on demand alone");
 }
 
 #[test]

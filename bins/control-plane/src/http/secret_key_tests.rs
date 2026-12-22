@@ -82,7 +82,9 @@ async fn with_a_backed_up_service(state: &State) {
 
 #[tokio::test]
 async fn a_change_of_the_key_takes_marketplace_services_secrets_along() {
-    let old = state().with_secret_keys(keys(OLD, &[]));
+    let buckets = std::sync::Arc::new(weft_adapter_fakes::FakeBuckets::default());
+    buckets.make("backups", "AKIAEXAMPLE", "secret-key-value");
+    let old = state().with_buckets(buckets).with_secret_keys(keys(OLD, &[]));
     with_a_backed_up_service(&old).await;
     let ended_too_early = old.clone().with_secret_keys(keys(NEW, &[]));
     let held = ended_too_early.secret_keys.clone().unwrap();

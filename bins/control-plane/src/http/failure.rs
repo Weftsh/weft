@@ -254,6 +254,9 @@ impl From<MarketplaceError> for Failure {
             MarketplaceError::BadName(_)
             | MarketplaceError::BadTemplate(_)
             | MarketplaceError::Bucket(_)
+            | MarketplaceError::Unaddressable(_)
+            | MarketplaceError::Check(_)
+            | MarketplaceError::Schedule(_)
             | MarketplaceError::ComingSoon(_)
             | MarketplaceError::TooMany
             | MarketplaceError::BadTarget(_)

@@ -3,9 +3,10 @@
 use weft_domain::marketplace::{
     CannotRestore, MarketplaceName, MarketplaceNameError, ServiceStatus, TemplateIdError,
 };
-use weft_domain::{BucketError, EnvName, EnvTarget, ProjectSlug};
+use weft_domain::{BucketError, CronError, EnvName, EnvTarget, ProjectSlug};
 use weft_ports::MarketplaceStoreError;
 
+use crate::StorageCheckError;
 use crate::env_vars::EnvVarError;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -16,6 +17,12 @@ pub enum MarketplaceError {
     BadTemplate(#[from] TemplateIdError),
     #[error("{0}")]
     Bucket(#[from] BucketError),
+    #[error("the bucket cannot be addressed: {0}")]
+    Unaddressable(String),
+    #[error(transparent)]
+    Check(#[from] StorageCheckError),
+    #[error(transparent)]
+    Schedule(#[from] CronError),
     #[error("the catalog has no template `{0}`")]
     UnknownTemplate(String),
     #[error("`{0}` is listed as coming soon: it cannot be provisioned yet")]

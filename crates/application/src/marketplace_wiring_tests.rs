@@ -164,6 +164,7 @@ fn unlinks_and_deletes_a_service_whose_password_does_not_open() {
         sealer: &OpensNothing,
         clock: &world.clock,
         ids: &world.ids,
+        tokens: &world.tokens,
     };
     let unlinked = block_on(m.unlink(&team(), "shop-db", "shop", Some("preview"), false)).unwrap();
     assert_eq!(unlinked.changed, BTreeSet::from([Preview]));

@@ -207,6 +207,7 @@ async fn backup_config<S: Stores>(
         &state
             .marketplace()
             .configure_backup(
+                &state.buckets,
                 &team,
                 &service,
                 weft_application::ConfigureBackup {

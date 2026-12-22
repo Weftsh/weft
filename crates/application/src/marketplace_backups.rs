@@ -6,11 +6,11 @@ use weft_domain::marketplace::{
     ServiceTemplate, WorkEnd, catalog_entry,
 };
 use weft_domain::{BackupId, ServiceWorkId, TeamId};
-use weft_ports::{Clock, EnvStore, Ids, MarketplaceStore, ProjectStore, Sealer};
+use weft_ports::{Clock, EnvStore, Ids, MarketplaceStore, ProjectStore, Sealer, Tokens};
 
 use super::{Marketplace, MarketplaceError, ShownService, not_now, unavailable};
 
-impl<M, P, E, X, C, I> Marketplace<'_, M, P, E, X, C, I>
+impl<M, P, E, X, C, I, T> Marketplace<'_, M, P, E, X, C, I, T>
 where
     M: MarketplaceStore,
     P: ProjectStore,
@@ -18,6 +18,7 @@ where
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: Ids + ?Sized,
+    T: Tokens + ?Sized,
 {
     pub async fn backup(&self, team: &TeamId, name: &str) -> Result<BackupRecord, MarketplaceError> {
         let service = self.require(team, name).await?;

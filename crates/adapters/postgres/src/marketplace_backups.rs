@@ -7,7 +7,7 @@ use weft_domain::marketplace::{
     BackupRecord, BackupState, Dump, MAX_BACKUPS_KEPT, MAX_BACKUPS_OF_DELETED, MAX_FAILURES_KEPT,
     MarketplaceBackupConfig, MarketplaceName, RecordEnd, Sha256Hex, TemplateId, to_forget,
 };
-use weft_domain::{BackupId, BucketPlace, ServiceId, TeamId, Timestamp};
+use weft_domain::{BackupId, BucketPlace, CronSchedule, ServiceId, TeamId, Timestamp};
 use weft_ports::MarketplaceStoreError;
 
 use super::PgStores;
@@ -53,7 +53,7 @@ fn read_backup_config(row: BackupConfigRow) -> Result<MarketplaceBackupConfig, M
         place: BucketPlace::parse(&endpoint, &region, &bucket, Some(&prefix)).map_err(|e| bad(&e))?,
         access_key,
         sealed_secret,
-        schedule,
+        schedule: schedule.as_deref().map(CronSchedule::parse).transpose().map_err(|e| bad(&e))?,
         connected_at: from_millis(connected_at)?,
     })
 }
@@ -105,7 +105,7 @@ pub(super) async fn set_backup_config(
     .bind(&place.prefix)
     .bind(&config.access_key)
     .bind(&config.sealed_secret)
-    .bind(&config.schedule)
+    .bind(config.schedule.as_ref().map(ToString::to_string))
     .bind(millis(config.connected_at)?)
     .execute(&stores.pool)
     .await

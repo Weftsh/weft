@@ -9,6 +9,7 @@ use weft_domain::marketplace::{MarketplaceLink, MarketplaceService, catalog_entr
 use weft_domain::{EnvName, EnvTarget, Project, ProjectId, ProjectSlug, ServiceId, TeamId};
 use weft_ports::{
     Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, NewLink, ProjectStore, Sealer, StoredEnv,
+    Tokens,
 };
 
 use crate::env_edit::Opened;
@@ -26,7 +27,7 @@ pub struct Rewired {
     pub changed: BTreeSet<EnvTarget>,
 }
 
-impl<M, P, E, X, C, I> Marketplace<'_, M, P, E, X, C, I>
+impl<M, P, E, X, C, I, T> Marketplace<'_, M, P, E, X, C, I, T>
 where
     M: MarketplaceStore,
     P: ProjectStore,
@@ -34,6 +35,7 @@ where
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: Ids + ?Sized,
+    T: Tokens + ?Sized,
 {
     /// Links the service to the project in `environment`: production alone where none is named, as a preview, which
     /// any branch gets, reads and writes the very same database once it is given this. Refused where the project already

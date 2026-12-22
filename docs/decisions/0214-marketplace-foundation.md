@@ -78,3 +78,13 @@ records grew without end, and that deleting a service deleted the only way to it
   deleted. The objects stay in the team's bucket, which is theirs to clean.
 - **What this asks of the runtime**: a server stops a backup or a restore by the end it was told. The model's
   `Outlives` shows what happens otherwise: the next one runs beside it.
+
+## Changed 21 December 2026: nothing kept that was not checked
+
+- **A bucket for backups is tried before it is kept**, with the write, read and delete that connecting the team's own bucket
+  runs (decision 0046), and a schedule is parsed as a cron's is. Either refused keeps nothing and says why. A schedule is
+  kept as a `CronSchedule`, so text that never runs cannot be stored.
+- **A service's password is a token**, 256 bits of the system's randomness, not an id, which falls back to the clock where
+  the system has none to give.
+- **A team's limit is counted under one lock**, its key hashed by Postgres: a hash of the program's own may differ between
+  two releases of the control plane side by side.

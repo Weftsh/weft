@@ -26,7 +26,11 @@ fn bucket(name: &str) -> ConfigureBackup {
 fn world() -> World {
     let world = World::new();
     world.seed_neon_service("shop-db");
-    block_on(world.marketplace().configure_backup(&team(), "shop-db", bucket("backups"))).unwrap();
+    for name in ["backups", "elsewhere"] {
+        world.buckets.make(name, "AKIAEXAMPLE", "secret-key-value");
+    }
+    block_on(world.marketplace().configure_backup(&world.buckets, &team(), "shop-db", bucket("backups")))
+        .unwrap();
     world
 }
 
@@ -106,7 +110,7 @@ fn a_service_deleted_by_mistake_is_restored_into_another() {
     let kept = back_up(&world, "shop-db");
     let m = world.marketplace();
     world.seed_neon_service("shop-db-2");
-    block_on(m.configure_backup(&team(), "shop-db-2", bucket("backups"))).unwrap();
+    block_on(m.configure_backup(&world.buckets, &team(), "shop-db-2", bucket("backups"))).unwrap();
 
     let early = block_on(m.restore(&team(), "shop-db-2", kept.id.as_str())).unwrap_err().to_string();
     assert!(early.contains("is of shop-db, which the team still has"), "{early}");
@@ -116,11 +120,11 @@ fn a_service_deleted_by_mistake_is_restored_into_another() {
     let offered = block_on(m.list_backups(&team(), "shop-db-2")).unwrap();
     assert_eq!(offered.iter().map(|b| b.service_name.as_str()).collect::<Vec<_>>(), ["shop-db"]);
 
-    block_on(m.configure_backup(&team(), "shop-db-2", bucket("elsewhere"))).unwrap();
+    block_on(m.configure_backup(&world.buckets, &team(), "shop-db-2", bucket("elsewhere"))).unwrap();
     let missing = block_on(m.restore(&team(), "shop-db-2", kept.id.as_str())).unwrap_err().to_string();
     assert!(missing.contains("it is in the bucket backups at https://s3.example.com"), "{missing}");
 
-    block_on(m.configure_backup(&team(), "shop-db-2", bucket("backups"))).unwrap();
+    block_on(m.configure_backup(&world.buckets, &team(), "shop-db-2", bucket("backups"))).unwrap();
     block_on(m.restore(&team(), "shop-db-2", kept.id.as_str())).unwrap();
     assert_eq!(status(&world, "shop-db-2"), ServiceStatus::Restoring);
 }
