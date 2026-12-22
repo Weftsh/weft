@@ -178,6 +178,19 @@ pub async fn keeps_a_rollback_holding_until_something_is_promoted(store: &impl D
     assert_eq!(stored, alias, "the alias comes back whole");
 }
 
+pub async fn keeps_what_a_person_passed_over_until_they_promote_again(store: &impl DeploymentStore) {
+    let p = project("prj_1");
+    let mut alias = ProductionAlias::default();
+    alias.promote(&rev("rev_1"), RevisionStatus::Ready, 0).unwrap();
+    let alias = alias.passing_over([rev("rev_3"), rev("rev_2")]);
+    store.save_alias(&p, &alias, 0).await.unwrap();
+    let mut stored = store.alias(&p).await.unwrap();
+    assert_eq!(stored, alias, "the alias comes back whole");
+    stored.promote(&rev("rev_2"), RevisionStatus::Ready, 1).unwrap();
+    store.save_alias(&p, &stored, 1).await.unwrap();
+    assert!(store.alias(&p).await.unwrap().passed_over().is_empty());
+}
+
 pub async fn keeps_each_projects_alias_apart(store: &impl DeploymentStore) {
     let mut alias = ProductionAlias::default();
     alias.promote(&rev("rev_1"), RevisionStatus::Ready, 0).unwrap();
@@ -296,6 +309,7 @@ macro_rules! deployment_store_contract {
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,
+                keeps_what_a_person_passed_over_until_they_promote_again,
                 keeps_each_projects_alias_apart,
                 says_where_many_projects_stand_at_once,
                 routes_the_newest_ready_build_of_each_branch);
@@ -313,6 +327,7 @@ macro_rules! deployment_store_contract {
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,
+                keeps_what_a_person_passed_over_until_they_promote_again,
                 keeps_each_projects_alias_apart,
                 says_where_many_projects_stand_at_once,
                 routes_the_newest_ready_build_of_each_branch);

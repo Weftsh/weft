@@ -147,7 +147,8 @@ AcceptedOnce == accepted <= 1
 \* tried again when its server goes quiet, does not hold it: the quiet server may still be at work.
 NeverRunTwice == Cardinality(working) <= 1
 
-\* A finished job stays finished.
+\* A finished job stays finished, whatever the agents do. The control plane alone puts back one that succeeded, when what
+\* it built never reached it (Lease::again; Deploys.tla).
 FinishedStays == [][Settled => UNCHANGED state]_vars
 
 \* Every job ends: succeeded, or failed after its attempts ran out.

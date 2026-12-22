@@ -132,11 +132,11 @@ pub async fn send<S: Stores>(state: &AppState<S>) -> Result<DeliveryPass, Webhoo
     Ok(sent)
 }
 
-/// Fails the deploys whose server went quiet on every attempt, and tells their teams' webhooks: with one server in
-/// the pool, and that one quiet, no claim comes to find them.
+/// Fails the deploys whose server went quiet on every attempt, carries on those left half ended, and tells their teams'
+/// webhooks: with one server in the pool, and that one quiet, no claim comes to find them.
 pub(crate) async fn fail_quiet_deploys<S: Stores>(state: &AppState<S>) {
     match state.builds().expire().await {
-        Ok(ended) => deploys_ended(state, ended).await,
+        Ok(ended) => found_ended(state, ended).await,
         Err(error) => eprintln!("webhooks: {error}"),
     }
 }
@@ -249,14 +249,26 @@ pub(crate) async fn deploys_ended<S: Stores>(state: &AppState<S>, ended: Ended) 
     }
 }
 
-/// `deploy_ended` for the deploy whose build `job` was just ended at its time limit, a prebuild's included.
+/// `deploys_ended` for what a look at the queue ended, no report being there to follow: its team's servers read their
+/// routing tables again, for one that went live, and its pull request says how it went.
+pub(crate) async fn found_ended<S: Stores>(state: &AppState<S>, ended: Ended) {
+    for revision in &ended.0 {
+        if let Ok(Some(project)) = state.projects.by_id(&revision.project).await {
+            state.changes.announce(Some(&project.team)).await;
+        }
+        state.tell_pull_requests(&revision.project, &revision.branch);
+    }
+    deploys_ended(state, ended).await;
+}
+
+/// `deploys_ended` for the deploy whose build `job` was just ended at its time limit, a prebuild's included.
 pub(crate) async fn build_ended<S: Stores>(state: &AppState<S>, job: &JobId) {
     let Ok(Some(job)) = state.jobs.get(job).await else { return };
     if !job.kind.is_deploy() && !job.kind.is_ahead() {
         return;
     }
     if let Ok(Some(revision)) = state.deployments().get(job.kind.app().0, job.kind.revision()).await {
-        deploy_ended(state, &revision).await;
+        deploys_ended(state, Ended::of(&job, revision)).await;
     }
 }
 

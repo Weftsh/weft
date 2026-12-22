@@ -178,6 +178,9 @@ fn a_build_server_that_goes_quiet_is_tried_again_then_the_deploy_fails() {
     let told =
         asked.ended.0.iter().all(|ended| ended.id == revision && ended.status == RevisionStatus::Failed);
     assert!(told && !asked.ended.0.is_empty(), "whoever asked is told what failed: {:?}", asked.ended);
+    world.wait(60);
+    let again = block_on(world.builds().expire()).unwrap().0;
+    assert!(again.iter().any(|ended| ended.id == revision), "and held until its team is: {again:?}");
     let found = world.revision(&revision);
     assert_eq!(found.status, RevisionStatus::Failed);
     assert_eq!(found.failure.as_deref(), Some("the build server stopped responding on every attempt"));

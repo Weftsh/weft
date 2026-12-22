@@ -207,7 +207,7 @@ impl<
                     .await
                 {
                     Ok(finished) => {
-                        self.end(&finished, None, Vec::new(), None, None).await?;
+                        self.apply(&finished, None, Vec::new(), None, None).await?;
                     }
                     Err(JobQueueError::Lease(LeaseError::Finished | LeaseError::NotHolder)) => {}
                     Err(error) => return Err(error.into()),
@@ -274,7 +274,8 @@ impl<
     }
 
     /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
-    /// finishes what the first left undone, or changes nothing; one from an agent that lost the lease is refused.
+    /// finishes what the first left undone, or changes nothing; one from an agent that lost the lease is refused. The
+    /// queue holds a deploy's build until its team is told, which is the caller's to do, and then `let_go`.
     /// A skipped build's job succeeded: it did what it was asked (decision 0068). A prebuild that failed says which
     /// build server it failed on (decision 0094).
     pub async fn report(
@@ -317,7 +318,7 @@ impl<
             BuildEnd::Skipped(reason) => Some(reason),
             BuildEnd::Ready | BuildEnd::Failed(_) => None,
         };
-        self.end(&job, skipped, warnings, built, commit_message).await
+        self.apply(&job, skipped, warnings, built, commit_message).await
     }
 
     /// Ends a job's revision as its job ended: ready, or `skipped` when its server said the project's rules

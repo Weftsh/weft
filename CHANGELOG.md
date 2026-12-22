@@ -12,6 +12,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   nothing is closed. An upload that keeps moving works as before, however long it takes.
 ### Deploys and previews
 
+- A production build that finished as the control plane stopped goes live once it is back, even with its server gone
+  (decision 0040).
 - A server's first preview has its screenshot, however long Chrome's image takes to fetch.
 - A repository whose Dockerfile, `package.json` or other file Weft reads is a link out of it fails its deploy and names the
   file. It was taken for one that is not there, and a repository with such a Dockerfile served as a site (decision 0221).
