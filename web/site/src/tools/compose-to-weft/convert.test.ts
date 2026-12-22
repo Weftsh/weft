@@ -172,10 +172,11 @@ services:
     );
     for (const service of ["worker", "mail"]) {
       assert.equal(row(made, service)!.project, undefined);
-      assert.match(row(made, service)!.becomes, /`docker compose config`/);
+      assert.match(row(made, service)!.becomes, /`docker compose config --no-path-resolution`/);
     }
     assert.equal(made.projects, 2);
     assert.match(made.left.join("\n"), /^`extends` \(worker and api\)/m);
+    assert.doesNotMatch(JSON.stringify(made), /compose config`/, "alone it writes each folder as one on this machine");
     assert.match(made.asked.find((ask) => ask.name === "JOBS")!.why, /worker, which stays behind/);
   });
 
