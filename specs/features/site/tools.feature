@@ -1,7 +1,8 @@
 @browser
-Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, domain check, Dockerfile, badge, Wave 2 helpers
+Feature: weft.sh tools: what each works out, for a person on its page and for an agent over its API
   Micro-tools (WEF-62–64) live under /tools. API-backed calculators call keyless /api/tools/*
-  with source web-widget. Wave 2 helpers run client-side. Agents discover the APIs from /llms.txt.
+  with source web-widget. The bill, compose, .env and cron tools have no API: what a visitor types into them never
+  leaves the browser. Agents discover the APIs from /llms.txt.
   The badge is a static SVG.
 
   Scenario: The tools index lists every micro-tool and its API
@@ -9,7 +10,6 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, dom
     Then the page links to "/tools/vercel-calculator"
     And the page mentions "POST /api/tools/vercel-savings"
     And the page links to "/tools/paas-bill-calculator"
-    And the page mentions "client-side (no upload)"
     And the page links to "/tools/vercel-json-check"
     And the page mentions "POST /api/tools/vercel-json-check"
     And the page links to "/tools/compose-to-weft"
@@ -23,6 +23,7 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, dom
     And the page mentions "POST /api/tools/nextjs-dockerfile"
     And the page links to "/tools/badge"
     And the page mentions "GET /badge.svg"
+    And 4 tools have no API and say "In your browser alone"
 
   Scenario: The calculator API returns a deterministic savings breakdown
     When an agent posts to "/api/tools/vercel-savings" with:
@@ -163,15 +164,21 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, dom
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
 
-  Scenario: The PaaS bill calculator compares providers on desktop and phone
-    When a visitor opens the PaaS bill calculator on a desktop
-    Then the PaaS comparison shows Railway Render Heroku and Weft totals
+  Scenario: A month of the same apps is priced on four sides, a database on each of them
+    When a visitor prices 7 apps with "Postgres" and "Redis" on a desktop
+    Then every side of the bill pays for "Postgres" and "Redis"
+    And each side adds up to its total
+    And the page says when the prices were read and links to "Railway, Render, Heroku, DigitalOcean"
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
-    When they open the same PaaS bill calculator URL on a phone
-    Then the PaaS comparison shows Railway Render Heroku and Weft totals
+    When they open the same bill on a phone
+    Then every side of the bill pays for "Postgres" and "Redis"
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
+
+  Scenario: The bill says so where Weft is not the cheaper one
+    When a visitor prices one small app with no database
+    Then the bill says Weft costs more than "Heroku"
 
   Scenario: A compose file becomes projects, and what stays behind is said
     When a visitor pastes into the compose converter on a desktop:

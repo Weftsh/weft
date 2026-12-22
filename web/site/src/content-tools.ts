@@ -45,9 +45,9 @@ export const TOOL_PAGES = {
   },
   paasBillCalculator: {
     path: "/tools/paas-bill-calculator",
-    title: "PaaS bill → Weft calculator · Weft",
+    title: "Railway, Render and Heroku against your own server · Weft",
     description:
-      "Estimate Railway, Render and Heroku monthly spend against Weft hosted plus a DigitalOcean VPS at list price.",
+      "What your apps cost a month on Railway, Render and Heroku, at the prices they publish, beside Weft on a server of your own, databases included.",
   },
   composeToWeft: {
     path: "/tools/compose-to-weft",
@@ -79,10 +79,10 @@ export const TOOLS = [
   },
   {
     id: "paas-bill-calculator",
-    title: "Railway · Render · Heroku bill → Weft",
-    body: "Multi-service bill estimate vs Weft hosted plus a boring VPS. Web, workers, data, egress, seats.",
+    title: "Railway, Render or Heroku against your own server",
+    body: "A month of your apps on each, at the prices they publish, beside Weft on a server you rent, databases included.",
     href: "/tools/paas-bill-calculator",
-    api: "client-side",
+    api: null,
   },
   {
     id: "vercel-json-check",

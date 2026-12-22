@@ -24,7 +24,8 @@ function roundCents(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function platformUsd(servers: number): number {
+/** What Weft hosted costs a month for `servers`. */
+export function platformUsd(servers: number): number {
   return WEFT_BASE_USD + Math.max(0, servers - WEFT_INCLUDED_SERVERS) * WEFT_EXTRA_SERVER_USD;
 }
 
