@@ -21,7 +21,6 @@ use crate::lifecycle::{Admission, CheckAdmission};
 use crate::load::Matched;
 use crate::meter::ForApp;
 use crate::moving;
-use crate::output;
 use crate::preview;
 use crate::proxy::{self, plain as text};
 use crate::routed;
@@ -125,15 +124,12 @@ pub(crate) async fn for_route(
         return text(StatusCode::METHOD_NOT_ALLOWED, "static deployments answer GET and HEAD only");
     }
     let site = state.site(&route, &compiled.spec);
-    if let Some(settings) = compiled.spec.images.as_ref().filter(|_| uri.path() == images::IMAGE_PATH) {
-        return images::answer(state, &route, settings, site.as_ref(), &uri, request.headers()).await;
-    }
     let (route, matched, site) = (&route, &matched, site.as_ref());
     let target = Target { state, route, matched, site, app, api, nothing, host };
-    let (mut response, headers) = match &compiled.output {
-        Some(routes) => output::answer(&target, routes, request).await,
-        None => routed::answer(&target, &compiled, request).await,
-    };
+    if let Some(settings) = compiled.spec.images.as_ref().filter(|_| uri.path() == images::IMAGE_PATH) {
+        return images::answer(&target, &compiled, settings, request).await;
+    }
+    let (mut response, headers) = routed::answer(&target, &compiled, request).await;
     finish(&mut response, headers, passed.cookies);
     if method == Method::HEAD {
         *response.body_mut() = Body::empty();
@@ -237,6 +233,9 @@ impl<'a> Target<'a> {
 
     /// The app, with `path` and `query`.
     pub(crate) async fn to_app(&self, path: &str, query: Option<&str>, request: Admitted) -> Response {
+        if images::only_files(&request) {
+            return not_found(None).await;
+        }
         // An app stopped for filling the disk stays stopped, whoever asks (decision 0185).
         if self.state.filled_disk(self.route) {
             return waking::filled_disk();

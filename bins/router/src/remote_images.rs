@@ -14,8 +14,8 @@ use weft_ports::{FetchError, ImageFetcher, Tokens};
 use crate::proxy::plain as text;
 use crate::state::RouterState;
 
-/// The largest original fetched, as Vercel's optimiser takes.
-const LARGEST: usize = 20 * 1024 * 1024;
+/// The largest original made smaller, as Vercel's optimiser takes.
+pub(crate) const LARGEST: usize = 20 * 1024 * 1024;
 
 /// `ImageFetcher` with a boxed future, so the router can hold any fetcher.
 pub(crate) trait FetchImages: Send + Sync {

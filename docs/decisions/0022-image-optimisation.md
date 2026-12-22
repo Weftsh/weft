@@ -21,6 +21,12 @@ Weft answer, and where?
 - **Behind the `ImageOptimizer` port**, with an adapter over the image crate (PNG, JPEG, WebP; WebP written
   lossless, as the crate writes it). It refuses images over 100 megapixels, so a crafted file cannot take the
   server's memory. The rules (widths, quality, format) are pure, in `weft_domain::images`.
+- **An image is its build's to give.** (Changed 21 December 2026.) A deployment's own image is asked for of the
+  build's routes, as the visitor would ask for it at its own path, with their headers: its redirects, its statuses and
+  its middleware come first, and only a file they lead to is made smaller. The route read the file itself before. What the build
+  refuses is refused here with the same status (404 where it redirects); an image middleware let a visitor have is
+  answered `private`, for their browser alone to keep; the app is never asked for one; and a file that is no image (a
+  JSON file, a page) is a 400, where it went out as it was.
 - **Each result is kept** under `<data>/image-cache/<project>/<revision>/`, so it is made once per revision;
   a new deploy starts a new cache. Next.js apps keep using their own `/_next/image`, which their server runs.
 

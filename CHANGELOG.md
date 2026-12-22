@@ -144,6 +144,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A redirect, header rule or middleware in front of a path holds for every way of writing that path, and a redirect
   that tidies an address never leads off your site.
 - Files are sent as they are read, so many slow downloads of a large file no longer fill a server's memory.
+- `/_vercel/image` gives an image only to a visitor your redirects, routes and middleware would give it to, and
+  answers for nothing but images.
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control

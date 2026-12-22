@@ -1,21 +1,26 @@
-//! A build routed by its `vercel.json` (or `platform.json`): its redirects, then its files, then its rewrites, and
-//! its functions in `api/` where it has any (decision 0135), in the order Vercel tries them (`RouteTable`).
+//! A build's answer. By its build output's own routes where it left one (`output`); else by its `vercel.json` (or
+//! `platform.json`): its redirects, then its files, then its rewrites, and its functions in `api/` where it has any
+//! (decision 0135), in the order Vercel tries them (`RouteTable`).
 
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_domain::{RouteOutcome, RouteRequest, merge_query};
 
 use crate::admitted::Admitted;
+use crate::output;
 use crate::proxy::plain as text;
 use crate::serve::Target;
 use crate::state::Compiled;
 
-/// The response, and the headers the build's rules add to it.
+/// The response, and the headers the build's rules add to it: the one way a request reaches a build's files and app.
 pub(crate) async fn answer(
     target: &Target<'_>,
     compiled: &Compiled,
     request: Admitted,
 ) -> (Response, Vec<(String, String)>) {
+    if let Some(routes) = &compiled.output {
+        return output::answer(target, routes, request).await;
+    }
     let uri = request.uri().clone();
     let (request_headers, cookies) = (request.readable(), crate::cookies::readable(request.headers()));
     let query = parse_query(uri.query().unwrap_or(""));

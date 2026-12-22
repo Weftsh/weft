@@ -40,11 +40,6 @@ impl Site {
         resolve(&self.root, url_path, self.clean_urls, self.served)
     }
 
-    /// The bytes of `found`, a file `resolve` named, read only if the file opened is this build's own.
-    pub(crate) async fn read(&self, found: &Path) -> Option<Vec<u8>> {
-        self.root.read(found, usize::MAX).await
-    }
-
     /// The build's own `404.html`, sent as it is read.
     pub(crate) async fn missing_page(&self) -> Option<FileBody> {
         let root = self.root.clone();

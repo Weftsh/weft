@@ -200,7 +200,7 @@ async fn render(target: &Target<'_>, page: &Page, cause: Cause, turn: &Turn<'_>)
         return response;
     }
     let (parts, body) = response.into_parts();
-    let body = match page_body::read(parts.headers.get(header::CONTENT_LENGTH), body).await {
+    let body = match page_body::read(parts.headers.get(header::CONTENT_LENGTH), body, LARGEST).await {
         Read::Whole(body) => body,
         Read::Larger(body) => return Response::from_parts(parts, body),
         Read::CutOff => {

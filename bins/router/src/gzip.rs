@@ -34,6 +34,10 @@ struct Version {
     written: u128,
 }
 
+/// On an answer that is one of the build's own files as it is on disk, and nothing the app or the router made.
+#[derive(Clone, Copy)]
+pub(crate) struct FromFile;
+
 /// Gzipped copies of the files sent so far, newest last; `None` where gzip saved nothing.
 pub(crate) struct Gzipped {
     kept: Mutex<Kept>,
@@ -110,7 +114,9 @@ impl Gzipped {
         }
         // Said as well as known from the body, for `HEAD`, whose body is taken off.
         headers.insert(header::CONTENT_LENGTH, HeaderValue::from(version.len));
-        Some((headers, Body::new(FileBody::new(file, version.len))).into_response())
+        let mut response = (headers, Body::new(FileBody::new(file, version.len))).into_response();
+        response.extensions_mut().insert(FromFile);
+        Some(response)
     }
 
     /// The kept copy of `version`, made now if there is none: `Some(None)` when gzip saves nothing.

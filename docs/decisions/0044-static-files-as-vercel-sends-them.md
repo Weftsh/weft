@@ -26,6 +26,11 @@ a file the browser has with `304`. How should the router, which reads only what 
   running app can make any of them a link. It was judged by its own real place before, so an output directory that was a
   link to the agent's folder served the server's key. `BuildRoot` (`bins/router/src/build_root.rs`) is the only way to
   a build's file, and the Rust rule pack holds the router to it (`build-path-judged-apart`).
+- **Sent as it is read.** (Changed 21 December 2026.) A file that is not gzipped goes to its visitor a piece of 64 KB
+  at a time, as fast as they take it (`bins/router/src/file_body.rs`). It was read whole first, a
+  copy in the router's memory for each visitor until they had taken it. A file being gzipped is held whole while its
+  copy is made, one at a time for each processor, and every answer from a kept copy shares it. Whatever else the router
+  reads whole of a build says how much of it it takes (`BuildRoot::read`).
 - The dashboard's files at the control plane follow the same rules, with copies its build writes (decision
   0042).
 

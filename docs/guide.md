@@ -746,10 +746,10 @@ outside Weft with a person's or an agent's token.
 ## Images
 
 A `vercel.json` with `images` gets Vercel's image optimisation from the router (decision 0022):
-`/_vercel/image?url=/photo.png&w=640&q=75` answers the deployment's own image resized to one of its `sizes`, in
-WebP for browsers that take it, kept so each is made once. Images from the hosts its `remotePatterns` or
-`domains` allow are fetched once per deploy and optimised the same way, never from a private or local address
-whatever the patterns say (decision 0026).
+`/_vercel/image?url=/photo.png&w=640&q=75` answers the deployment's own image resized to one of its `sizes`, in WebP
+for browsers that take it, kept so each is made once. An image your redirects or middleware keep from a visitor is
+kept from them here too. Images from the hosts its `remotePatterns` or `domains` allow are fetched once per deploy
+and optimised the same way, never from a private or local address whatever the patterns say (decision 0026).
 
 ## Firewall and rate limits
 
