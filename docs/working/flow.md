@@ -34,10 +34,11 @@ in this order, every time. None is optional because a change feels small or urge
    scenario in `specs/features`, an operation in the contract's catalog) adds its line under `## Unreleased` in
    `CHANGELOG.md`, in the user's words; the gates refuse it otherwise (decision 0110).
 9. **Open a pull request.** Run the gates locally, push the work branch, and say in the pull request what a person will
-   notice, what now holds it, and what was run by hand. **A separate agent reviews it**, one that neither wrote it nor was
-   told what to think of it (`REVIEW.md`, "How a pull request is reviewed"), and its verdict, with the commit it read,
-   stands in the description. Work through every point until the review passes: fix it, or say why not. A change after
-   the pass is read again. The questions no gate can ask are `REVIEW.md`, "Security review":
+   notice, what now holds it, and what was run by hand. **Its review is the one on GitHub, and it is waited for**, however
+   long that takes, unless the maintainer directly says otherwise. An agent of your own, one that neither wrote it nor was
+   told what to think of it, may read it first and find faults sooner; its pass does not stand in for the other. Both read
+   by `REVIEW.md`, "How a pull request is reviewed". Work through every point until the review passes: fix it, or say why
+   not. A change after the pass is read again. The questions no gate can ask are `REVIEW.md`, "Security review":
    answer them of your own change before you put it up. **What a person sees passes a design review too**, beside the
    code's, before it merges: every new page or screen, and every change to how one looks or reads (`web/site`,
    `web/dashboard`, `web/ui`). It is judged on screenshots at 1280px and 375px next to the homepage, by the questions in
@@ -47,7 +48,7 @@ in this order, every time. None is optional because a change feels small or urge
     go, each way it can be refused, and what stood beside it before. A feature that cannot be walked yet does not go out.
     Run `cargo xtask check` on that tree again right before each merge, joined with `main` as it is then: a pull request's
     CI read `main` as it was when it ran, and a check one brings may refuse what the other did.
-11. **Merge**, with the review passed, CI green on the newest commit and `main` green: one pull request alone by squash, or
+11. **Merge**, with the review on GitHub passed, CI green on the newest commit and `main` green: one pull request alone by squash, or
     several together as they were walked. Together, a landing branch takes each reviewed one in as a merge commit of its
     own, goes up as a pull request that names them, passes CI, and merges by a merge commit, so GitHub marks each merged
     and any one can be reverted alone (`git revert -m 1`); how its conflicts were resolved is reviewed too. A merge to `main`
