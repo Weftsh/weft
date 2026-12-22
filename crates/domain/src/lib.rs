@@ -39,6 +39,7 @@ pub mod bun;
 pub mod call_key;
 pub mod canonical_domain;
 pub mod certificate_orders;
+pub mod cli_code;
 pub mod cloud;
 pub mod cloud_tag;
 pub mod cloudflare;
@@ -225,6 +226,7 @@ pub use build_output::{
 pub use build_system::BuildSystem;
 pub use bun::{BUN_MAJOR, bun_major};
 pub use canonical_domain::canonical_domain;
+pub use cli_code::{CliCode, CliCodeRefused};
 pub use cloud::{
     CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, SizeError,
     asked_size, raised,

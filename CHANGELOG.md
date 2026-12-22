@@ -70,6 +70,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   over HTTPS as they sign in.
 - The activity log says when someone joins a team that asked them, and when an installation of the GitHub App is
   connected.
+- The activity log says when `weft login` or an MCP client makes a token, by the token's id, when someone joins a team,
+  and when an installation of the GitHub App is connected.
+- `weft login` no longer leaves a working token in your browser's history. The browser takes back a code that works
+  once, for a minute, and only for the `weft login` that asked, and the token goes straight to the CLI. Update `weft`
+  to have it: an older one still signs in, the old way, for one more release (decision 0013).
 
 ### Marketplace
 
@@ -166,6 +171,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   programs on your machine (`NODE_OPTIONS`, `BASH_ENV`, `npm_config_*` and the like) are left out and named, and
   `--allow-env NAME` gives the app one. A dev command set on the project, not in the repository, is shown and runs once
   you say so with `--accept-command`; it is remembered until it changes.
+
+### CLI
+
+- `weft login` finishes when the browser comes back, though it, or another program on the machine, holds another
+  connection open to it.
 
 ### Platform
 

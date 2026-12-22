@@ -1,6 +1,7 @@
 //! `weft login` (decision 0013): listen on `127.0.0.1`, send the person to the control plane's sign-in
-//! page with that port and a random `state`, and wait for the browser to come back with a token. Only an
-//! answer carrying the same `state` is taken.
+//! page with that port, a random `state` and the challenge of a verifier kept here, and wait for the browser to come
+//! back with a code, which is exchanged with the verifier for a token (PKCE): the address the browser keeps in its
+//! history holds nothing that works a minute later. Only an answer carrying the same `state` is taken.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -8,8 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use weft_contracts::{ApiError, ErrorCode};
+use weft_contracts::{ApiError, CLI_TOKEN_PATH, CliCodeUse, CliSignedIn, ErrorCode};
 
+use crate::client::Client;
 use crate::done::LoggedIn;
 
 /// How long the browser has to come back.
@@ -21,23 +23,19 @@ const LARGEST_REQUEST: u64 = 256 * 1024;
 
 #[derive(PartialEq, Eq)]
 enum Answer {
-    Token {
-        login: String,
-        token: String,
-        expires_at: Option<u64>,
-        days: Option<u64>,
-    },
+    /// To be exchanged for a token.
+    Code { login: String, code: String },
+    /// From a control plane before December 2026, which knows no code.
+    Token { login: String, token: String, expires_at: Option<u64>, days: Option<u64> },
     /// On no team: `why`, when the control plane said (an account too new for a team of its own, decision 0088).
-    NotAMember {
-        login: String,
-        why: Option<String>,
-    },
+    NotAMember { login: String, why: Option<String> },
 }
 
-/// Everything but the token.
+/// Everything but the code and the token.
 impl std::fmt::Debug for Answer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Code { login, .. } => f.debug_struct("Code").field("login", login).finish_non_exhaustive(),
             Self::Token { login, expires_at, days, .. } => f
                 .debug_struct("Token")
                 .field("login", login)
@@ -51,8 +49,9 @@ impl std::fmt::Debug for Answer {
     }
 }
 
-fn random_state() -> Result<String, ApiError> {
-    let mut bytes = [0u8; 16];
+/// `N` random bytes in hex.
+fn random<const N: usize>() -> Result<String, ApiError> {
+    let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes)
         .map_err(|e| ApiError::new(ErrorCode::Internal, format!("no randomness: {e}")))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
@@ -84,14 +83,17 @@ pub(crate) fn login(api: &str, open_browser: bool, out: &mut dyn Write) -> Resul
         |e: std::io::Error| ApiError::new(ErrorCode::Internal, format!("cannot listen for the browser: {e}"));
     let listener = TcpListener::bind("127.0.0.1:0").map_err(failed)?;
     let port = listener.local_addr().map_err(failed)?.port();
-    let state = random_state()?;
-    let url = format!("{}/v1/auth/cli?port={port}&state={state}", api.trim_end_matches('/'));
+    let (state, verifier) = (random::<16>()?, random::<32>()?);
+    let challenge = weft_adapter_crypto::pkce_challenge(&verifier);
+    let page = api.trim_end_matches('/');
+    let url = format!("{page}/v1/auth/cli?port={port}&state={state}&challenge={challenge}");
     let _ = writeln!(out, "Sign in with GitHub at:\n  {url}");
     let _ = out.flush();
     if open_browser {
         open(&url);
     }
     match listen(listener, state).recv_timeout(WAIT) {
+        Ok(Answer::Code { code, .. }) => exchange(api, code, verifier),
         Ok(Answer::Token { login, token, expires_at, days }) => Ok(Signed { login, token, expires_at, days }),
         Ok(Answer::NotAMember { why: Some(why), .. }) => Err(ApiError::new(ErrorCode::Forbidden, why)),
         Ok(Answer::NotAMember { login, why: None }) => Err(ApiError::new(
@@ -105,6 +107,14 @@ pub(crate) fn login(api: &str, open_browser: bool, out: &mut dyn Write) -> Resul
             "the browser did not come back in time: run `weft login` again",
         )),
     }
+}
+
+/// The token for the code the browser brought back, asked of the control plane itself, with the verifier only this
+/// command has.
+fn exchange(api: &str, code: String, verifier: String) -> Result<Signed, ApiError> {
+    let CliSignedIn { login, token, expires_at, days } =
+        Client::new(api, "").post_signed_out(CLI_TOKEN_PATH, &CliCodeUse { code, verifier })?;
+    Ok(Signed { login, token, expires_at: Some(expires_at), days: Some(days) })
 }
 
 /// What the browser brings back to `listener`, once it carries `state`. Each connection is heard on a thread of its own:
@@ -148,10 +158,13 @@ fn answer(stream: TcpStream, state: &str) -> Option<Answer> {
         None => ("404 Not Found", "Nothing here.".to_owned(), None),
         Some(fields) => {
             let login = field(&fields, "login").unwrap_or_default().to_owned();
-            match field(&fields, "token") {
-                Some(token) => (
+            let signed_in =
+                format!("Signed in as {login}. You can close this tab and go back to the terminal.");
+            match (field(&fields, "code"), field(&fields, "token")) {
+                (Some(code), _) => ("200 OK", signed_in, Some(Answer::Code { login, code: code.to_owned() })),
+                (None, Some(token)) => (
                     "200 OK",
-                    format!("Signed in as {login}. You can close this tab and go back to the terminal."),
+                    signed_in,
                     Some(Answer::Token {
                         login,
                         token: token.to_owned(),
@@ -159,7 +172,7 @@ fn answer(stream: TcpStream, state: &str) -> Option<Answer> {
                         days: field(&fields, "days").and_then(|days| days.parse().ok()),
                     }),
                 ),
-                None => {
+                (None, None) => {
                     let why = field(&fields, "why").map(str::to_owned);
                     let page = why.clone().unwrap_or_else(|| format!(
                         "Signed in to GitHub as {login}, who is not a member of this team: a member can add them with weft members add {login}."
@@ -228,6 +241,10 @@ fn open(url: &str) {
     };
     drop(tried);
 }
+
+#[cfg(test)]
+#[path = "login_code_tests.rs"]
+mod code_tests;
 
 #[cfg(test)]
 mod tests {

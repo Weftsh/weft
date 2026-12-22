@@ -191,6 +191,7 @@ fn pages<S: Stores>() -> Router<AppState<S>> {
         .merge(join::routes::<S>())
         .route(github_app::INSTALLED, get(github_app::installed::<S>))
         .route("/v1/auth/cli", get(cli_login::confirm::<S>).post(cli_login::grant::<S>))
+        .route(weft_contracts::CLI_TOKEN_PATH, post(cli_login::exchange::<S>))
         .route(weft_contracts::SIGN_IN_PATH, get(preview_sign_in::sign_in::<S>))
         // Anyone's report of an app, with no account (decision 0089).
         .route("/report", get(report::form::<S>).post(report::send::<S>))

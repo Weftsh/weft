@@ -24,6 +24,7 @@ mod challenges;
 mod cli_login;
 mod cloud_sizes;
 mod clouds;
+mod codes;
 mod cookies;
 mod dashboard;
 mod deliveries;
