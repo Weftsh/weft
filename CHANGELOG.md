@@ -70,6 +70,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - A file written by `weft env pull`, or mailed by an encrypted export, is safe to `source`: a value with a backtick, a
   `$(...)` or an `&` in it is quoted, where the shell used to run it or cut it short. Dotenv libraries read it as before.
+- `weft deploy --folder` packs only what is in the folder: nothing behind a link that leads out of it, and nothing
+  `.gitignore` leaves out where git cannot read the checkout, which it now refuses with git's own words instead of
+  packing every file. `weft link`, `weft dev` and `weft deploy --folder` run no program a folder's git settings name.
 
 ### Platform
 

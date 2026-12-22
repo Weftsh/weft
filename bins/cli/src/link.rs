@@ -3,12 +3,12 @@
 //! folder, found from any folder below it, as git finds its repository.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 use weft_contracts::{ApiError, ErrorCode, ProjectView};
 
 use crate::client::{Client, segment};
+use crate::git::printed;
 
 const LINK: &str = ".weft/project.json";
 
@@ -67,14 +67,14 @@ fn from_remote(client: &Client, folder: &Path) -> Result<String, ApiError> {
     let refuse = |message: String| ApiError::new(ErrorCode::InvalidInput, message);
     // The URL as configured, not as a credential helper or `insteadOf` rewrite would fetch it: those put tokens
     // in the URL `git remote get-url` prints, which we never need for matching the project's repository.
-    let url = git(folder, &["config", "--get", "remote.origin.url"])
-        .or_else(|| git(folder, &["remote", "get-url", "origin"]))
+    let url = printed(folder, &["config", "--get", "remote.origin.url"])
+        .or_else(|| printed(folder, &["remote", "get-url", "origin"]))
         .ok_or_else(|| {
             refuse("this folder has no git remote `origin`: name the project, `weft link <project>`".into())
         })?;
     let repo = github_repo(&url)
         .ok_or_else(|| refuse(format!("`{url}` is not a GitHub repository: name the project")))?;
-    let top = git(folder, &["rev-parse", "--show-toplevel"]).map(PathBuf::from);
+    let top = printed(folder, &["rev-parse", "--show-toplevel"]).map(PathBuf::from);
     let within = top.and_then(|top| folder.strip_prefix(top).ok().map(|p| p.to_string_lossy().into_owned()));
     let projects: Vec<ProjectView> = client.get("/v1/projects")?;
     let of_repo: Vec<&ProjectView> = projects.iter().filter(|p| p.repo.eq_ignore_ascii_case(&repo)).collect();
@@ -107,13 +107,6 @@ fn github_repo(url: &str) -> Option<String> {
     };
     let path = path.trim_end_matches('/').trim_end_matches(".git");
     (path.split('/').count() == 2).then(|| path.to_owned())
-}
-
-/// What a git command prints in `folder`, when it succeeds.
-pub(crate) fn git(folder: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git").arg("-C").arg(folder).args(args).output().ok()?;
-    let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    (output.status.success() && !text.is_empty()).then_some(text)
 }
 
 #[cfg(test)]

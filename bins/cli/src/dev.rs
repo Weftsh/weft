@@ -19,7 +19,7 @@ use weft_domain::{BranchLabel, ProjectBuild};
 use weft_ports::ConfigSource;
 
 use crate::client::{Client, segment};
-use crate::link::git;
+use crate::git::printed;
 
 /// Runs the app until it stops; its exit code.
 pub(crate) fn dev(
@@ -32,7 +32,7 @@ pub(crate) fn dev(
     let (command, config_env) = dev_command(folder, &view.build)?;
     let values: EnvValues = client.get(&format!("/v1/projects/{}/env/values/preview", segment(project)))?;
     // `symbolic-ref` names the branch even before its first commit; a detached HEAD has none.
-    let branch = git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    let branch = printed(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
     let host = host(project, branch.as_deref(), &view.production_branch);
     let port = free_port()?;
     let url = if forward(80, port) { format!("http://{host}") } else { format!("http://{host}:{port}") };
@@ -79,7 +79,7 @@ fn dev_command(
     let sources: [&dyn ConfigSource; 3] = [&PlatformJson, &VercelJson, &Procfile];
     // The folder as part of its git checkout, as a build sees it: a monorepo's app takes its workspace's manager.
     let here = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
-    let top = git(&here, &["rev-parse", "--show-toplevel"]).map_or_else(|| here.clone(), PathBuf::from);
+    let top = printed(&here, &["rev-parse", "--show-toplevel"]).map_or_else(|| here.clone(), PathBuf::from);
     let spec = resolve_deploy(&sources, &PackageJson, &FsRepo::within(&top, &here), settings)
         .map_err(|e| ApiError::new(ErrorCode::InvalidInput, e.to_string()))?;
     spec.and_then(|spec| Some((spec.build.dev_command?, spec.env))).ok_or_else(|| {

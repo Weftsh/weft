@@ -31,6 +31,7 @@ mod edge;
 mod firewall;
 mod folder;
 mod full_metrics;
+mod git;
 mod import_words;
 mod jobs;
 mod link;

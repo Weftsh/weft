@@ -79,3 +79,18 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
   server that built it, and moving its app to another server needs the folder deployed again.
 - No incremental uploads: each deploy sends the whole archive, as `git push` of a new repository would. Uploading only
   what changed (Vercel hashes each file) is later.
+
+## Changed 21 December 2026: packing runs nothing the folder names, and packs nothing outside it
+
+Three ways a folder from someone else could turn `weft deploy --folder` against the person who runs it:
+
+- **Its git settings ran.** A clone brings no `.git/config`, but a repository can commit a bare repository of its own as
+  ordinary files, and git, asked about that folder, takes its settings, whose `core.fsmonitor` is a program to run.
+  The CLI starts git in one place (`bins/cli/src/git.rs`), told to take no bare repository it was not pointed at and to
+  run no monitor and no hook.
+- **A linked folder led outside.** Git lists the files it tracks in `assets/` though `assets` has since become a link to
+  `~/.ssh`, and each was packed through it. A path with a link on the way to it is not packed; a link itself is still
+  packed as a link.
+- **A failing git packed what `.gitignore` leaves out.** Where git could not read the checkout (an owner it does not
+  trust, a broken `.git`, no git installed), the folder was packed as one outside git, secrets it ignores included. In a
+  checkout, that is now refused with git's own words. A folder outside any checkout is packed as before.
