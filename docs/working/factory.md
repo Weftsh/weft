@@ -43,12 +43,11 @@ One that only merges `main` gets a short check.
 | `needs-review` | pull request | Reviewer |
 | `needs-fix` | pull request | Fixer |
 | `review-pass` | pull request | Merger. Only the reviewer adds it, the coordinator once both verdicts pass, and the deploy watcher on a revert |
-| `needs-lundin` | any | The maintainer. No agent goes on with it |
-| `lundin-ok` | pull request | The maintainer approved this commit. No agent ever adds it |
+| `needs-lundin` | issue, or a pull request from a stranger's fork | The maintainer. No agent goes on with it. Never on a pull request of ours |
 | `stop-all` | any open issue | Nobody: all of the factory stands still until it is closed or the label is off |
 
 An issue or pull request has one of these at a time. `epic` marks the parent of a PRD's issues, `gardener` and
-`posthog-fix` say who opened a pull request, and `review-maxed` that it used up its three reviews.
+`posthog-fix` say who opened a pull request, and `review-maxed` that three reviews ended in BLOCK.
 
 ## The agents
 
@@ -74,39 +73,43 @@ An issue or pull request has one of these at a time. `epic` marks the parent of 
 
 - **Five pull requests.** While five or more are open and ready, nothing new is built: those are fixed and merged first.
 - One issue is built at a time for now, three pull requests are fixed, four are tested.
-- Three reviews that end in BLOCK: the issue goes back to the planner, and the pull request to the maintainer.
-- Two hours at one label (three at `building`) with nothing to show: it is started once more, and after that it is
-  `needs-lundin`.
+- Three verdicts that end in BLOCK: the fixer stops mending one finding at a time and changes the approach. Six: the plan
+  was wrong. The issue goes back to the planner, and the pull request is closed as replaced by it.
+- Two hours at one label (three at `building`) with nothing to show: it is started once more. After that an issue is
+  `needs-lundin`, and a pull request gets a new fixer, which goes on from the last one's comment.
 - An issue with `Blocked by #N` on a line of its own waits until that one is closed.
 - A pull request from outside the team, or from a fork, starts at `needs-lundin`: no agent runs a stranger's code before
   the maintainer let it in. An issue from outside gets no label until the maintainer adds `needs-check`.
 - A draft is left alone, and so is a pull request with no label whose CI fails or that conflicts, for an hour after its
   last push: whoever is on it is still working.
 
-## What always goes to the maintainer
+## Nothing waits for a person
 
-Changes to `.github/`, `REVIEW.md` or the merge gate itself (`tools/factory-check.sh`, `xtask/src/factory_check*`);
-sign-in, permissions, secrets or billing; a revert of a change to the database; a choice that changes what gets built.
+No step before a merge names a person (the maintainer, 22 December 2026). What fails gets fixed. What nobody decided yet is
+settled by the agent that has the pull request: the choice that is easiest to undo, written in `docs/decisions/` when it is
+one. What cannot be proven before it is live goes in off, or refuses with a clear message. The one exception is a pull
+request from a stranger's fork, which the maintainer lets in before any agent runs its code.
 
-Two things do not, because an agent answers for them in its verdict:
+Two kinds of change ask more of a verdict:
 
 - A data migration needs QA's `Migration tested: yes`, from a run on a stack with data in it.
-- A change to `CLAUDE.md`, `architecture.json` or a check that is already there needs the reviewer's `Architecture: sound`:
-  what made it necessary, what it lets through that was refused before, whether it keeps the layers, and whether we
-  would still want it in two years. A choice of direction that the decisions do not settle goes to the maintainer.
+- A change to the rules, the checks or the pipeline needs the reviewer's `Architecture: sound`: what made it necessary, what
+  it lets through that was refused before, whether it keeps the layers, and whether we would still want it in two years.
+  `tools/factory-check.sh` holds the list: `CLAUDE.md`, `REVIEW.md`, `docs/working/`, `architecture.json`, `xtask/`, `.github/`, the
+  scripts in `tools/` and what configures a linter.
 
 ## What holds it
 
 GitHub asks every pull request to `main` for `gates`, `signed` and `factory` (decision 0242). `factory` is green when
-`review-pass` is on and both verdicts pass the newest commit, or when the maintainer put on `lundin-ok` after the last
-push. The merger asks for more than that: green CI, no conflict, nothing from the list above.
+`review-pass` is on and both verdicts pass the newest commit, with `Architecture: sound` where that is asked. The merger
+asks for more than that: green CI and no conflict.
 
 ## What the maintainer does
 
 - **Start work**: an issue on the board with the PRD, or a link to it, and the label `prd`. Building starts by itself.
 - **Pick a design**: answer A, B or C and what to change, then `plan-approved`.
-- **Answer `needs-lundin`**: on an issue, answer and put back the label it had. On a pull request, either send it on with
-  `needs-qa` or `needs-fix`, or approve it: `lundin-ok` after the last push, wait for `factory` to be green, merge.
+- **Answer `needs-lundin`**: on an issue, answer and put back the label it had. On a stranger's pull request, read it, and
+  let it in with `needs-qa` or close it.
 - **Stop everything**: `stop-all` on any open issue.
 
 ## Changing the factory

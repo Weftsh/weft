@@ -5,7 +5,6 @@ use std::process::Command;
 
 const NEW: &str = "1111111111111111111111111111111111111111";
 const OLD: &str = "2222222222222222222222222222222222222222";
-const PUSHED: &str = "2026-12-22T18:00:00Z";
 
 /// What GitHub says of one pull request, each part as its API writes it.
 struct Said<'a> {
@@ -13,9 +12,10 @@ struct Said<'a> {
     branch: &'a str,
     labels: &'a [&'a str],
     comments: Vec<String>,
-    events: Vec<String>,
-    /// The commit the branch's newest push moved it to.
-    moved_to: &'a str,
+    /// The files it changes, each as GitHub lists it.
+    files: Vec<String>,
+    /// How many of them there are, by the pull request itself.
+    changed: usize,
     revert: &'a str,
 }
 
@@ -26,8 +26,8 @@ impl Default for Said<'_> {
             branch: "claude/a-change",
             labels: &["review-pass"],
             comments: vec![comment("TEST VERDICT: PASS", NEW), comment("VERDICT: PASS", NEW)],
-            events: Vec::new(),
-            moved_to: NEW,
+            files: vec![file("crates/domain/src/lib.rs")],
+            changed: 1,
             revert: "null",
         }
     }
@@ -45,14 +45,13 @@ fn written(verdict: &str, commit: &str, login: &str, app: &str) -> String {
     )
 }
 
-fn approval(at: &str, app: &str) -> String {
-    approved_by("User", at, app)
+/// A verdict whose text goes on after the commit.
+fn saying(verdict: &str, more: &str) -> String {
+    comment(verdict, NEW).replacen("`\"}", &format!("`\\r\\n\\r\\n{more}\"}}"), 1)
 }
 
-fn approved_by(actor: &str, at: &str, app: &str) -> String {
-    format!(
-        r#"{{"event": "labeled", "actor": {{"type": "{actor}"}}, "label": {{"name": "lundin-ok"}}, "created_at": "{at}", "performed_via_github_app": {app}}}"#
-    )
+fn file(path: &str) -> String {
+    format!(r#"{{"filename": "{path}", "status": "modified"}}"#)
 }
 
 /// What the check prints, and whether the pull request may merge.
@@ -61,21 +60,17 @@ fn check(said: &Said<'_>) -> (String, bool) {
     std::fs::create_dir_all(&dir).unwrap();
     let labels: Vec<String> = said.labels.iter().map(|l| format!(r#"{{"name": "{l}"}}"#)).collect();
     let pull = format!(
-        r#"{{"head": {{"sha": "{NEW}", "ref": "{}"}}, "labels": [{}]}}"#,
+        r#"{{"head": {{"sha": "{NEW}", "ref": "{}"}}, "changed_files": {}, "labels": [{}]}}"#,
         said.branch,
+        said.changed,
         labels.join(",")
-    );
-    let pushes = format!(
-        r#"[{{"after": "{}", "timestamp": "{PUSHED}"}}, {{"after": "{NEW}", "timestamp": "2026-12-22T17:00:00Z"}}]"#,
-        said.moved_to
     );
     let people =
         r#"[{"login": "teammate", "permission": "write"}, {"login": "stranger", "permission": "read"}]"#;
     for (file, text) in [
         ("pull.json", pull),
         ("comments.json", format!("[[{}]]", said.comments.join(","))),
-        ("events.json", format!("[[], [{}]]", said.events.join(","))),
-        ("pushes.json", pushes),
+        ("files.json", format!("[[], [{}]]", said.files.join(","))),
         ("people.json", people.to_owned()),
         ("revert.json", said.revert.to_owned()),
     ] {
@@ -142,41 +137,81 @@ fn a_verdict_counts_only_from_an_agent_of_ours() {
 }
 
 #[test]
-fn what_waits_for_the_maintainer_merges_only_once_they_approved_the_newest_commit() {
-    let waits = &["needs-lundin", "review-pass"];
-    refused(&Said { name: "waits", labels: waits, ..Said::default() }, "waits for the maintainer");
-    let labels = &["needs-lundin", "lundin-ok"];
-    let events = vec![approval("2026-12-22T18:30:00Z", "null")];
-    let (printed, ok) =
-        check(&Said { name: "approved", labels, events, comments: Vec::new(), ..Said::default() });
+fn nothing_waits_for_a_person_and_no_label_stands_in_for_a_verdict() {
+    let labels = &["needs-lundin", "review-pass"];
+    let (printed, ok) = check(&Said { name: "no-wait", labels, ..Said::default() });
     assert!(ok, "{printed}");
-    let events = vec![approval("2026-12-22T17:30:00Z", "null")];
+    let labels = &["lundin-ok", "review-pass"];
     refused(
-        &Said { name: "before-the-push", labels, events, ..Said::default() },
-        "older than the newest commit",
+        &Said { name: "no-approval", labels, comments: Vec::new(), ..Said::default() },
+        "QA has not looked at it yet",
     );
-    let after = "2026-12-22T18:30:00Z";
-    for (name, event) in [
-        ("by-an-agent", approval(after, r#"{"slug": "claude"}"#)),
-        ("by-another-app", approval(after, r#"{"slug": "cursor"}"#)),
-        ("by-a-bot", approved_by("Bot", after, "null")),
+    refused(
+        &Said { name: "approval-alone", labels: &["lundin-ok"], ..Said::default() },
+        "no review-pass label yet",
+    );
+}
+
+const NOT_SOUND: &str = "the reviewer did not write `Architecture: sound`";
+
+#[test]
+fn a_change_to_the_rules_the_checks_or_the_pipeline_also_needs_the_reviewer_to_call_it_sound() {
+    let qa = || comment("TEST VERDICT: PASS", NEW);
+    for path in [
+        "CLAUDE.md",
+        "REVIEW.md",
+        "architecture.json",
+        "docs/working/rules.md",
+        ".claude/agents/review.md",
+        ".semgrep/secret-compared-with-eq.yml",
+        ".unslop/clippy.toml",
+        ".githooks/pre-push",
+        "xtask/src/gates.rs",
+        "web/eslint.config.mjs",
+        ".github/workflows/ci.yml",
+        "tools/factory-check.sh",
+        "tools/lib/main-runs.sh",
     ] {
-        refused(&Said { name, labels, events: vec![event], ..Said::default() }, "only the maintainer may");
+        let said = |name, reviewer| Said {
+            name,
+            comments: vec![qa(), reviewer],
+            files: vec![file("README.md"), file(path)],
+            changed: 2,
+            ..Said::default()
+        };
+        refused(&said("unsaid", comment("VERDICT: PASS", NEW)), NOT_SOUND);
+        refused(&said("unsound", saying("VERDICT: PASS", "Architecture: unsound")), NOT_SOUND);
+        let (printed, ok) = check(&said("sound", saying("VERDICT: PASS", "Architecture: sound\\r\\nWhy.")));
+        assert!(ok, "{path}: {printed}");
     }
 }
 
 #[test]
-fn an_approval_does_not_follow_the_branch_to_a_commit_that_was_somewhere_else_before() {
-    // The newest commit was first pushed at 17:00, to another branch, and this branch moved to it at 18:00.
-    let labels = &["lundin-ok"];
-    let events = vec![approval("2026-12-22T17:30:00Z", "null")];
-    refused(&Said { name: "moved", labels, events, ..Said::default() }, "older than the newest commit");
-    // What GitHub says of the pushes does not know the newest commit yet.
-    let events = vec![approval("2026-12-22T18:30:00Z", "null")];
-    refused(
-        &Said { name: "not-that-push", labels, events, moved_to: OLD, ..Said::default() },
-        "older than the newest commit",
-    );
+fn only_the_reviewers_newest_verdict_calls_a_change_sound() {
+    let files = || vec![file("CLAUDE.md")];
+    let sound = || saying("VERDICT: PASS", "Architecture: sound");
+    let by_qa = vec![saying("TEST VERDICT: PASS", "Architecture: sound"), comment("VERDICT: PASS", NEW)];
+    refused(&Said { name: "sound-by-qa", comments: by_qa, files: files(), ..Said::default() }, NOT_SOUND);
+    let before = vec![comment("TEST VERDICT: PASS", NEW), sound(), comment("VERDICT: PASS", NEW)];
+    refused(&Said { name: "sound-before", comments: before, files: files(), ..Said::default() }, NOT_SOUND);
+    let both = saying("VERDICT: PASS", "Architecture: sound\\r\\nArchitecture: unsound");
+    let both = vec![comment("TEST VERDICT: PASS", NEW), both];
+    refused(&Said { name: "sound-and-not", comments: both, files: files(), ..Said::default() }, NOT_SOUND);
+}
+
+#[test]
+fn a_rule_moved_away_or_a_list_that_is_cut_short_counts_as_a_changed_rule() {
+    let moved =
+        r#"{"filename": "docs/old.rs", "previous_filename": "xtask/src/gates.rs", "status": "renamed"}"#;
+    refused(&Said { name: "moved-away", files: vec![moved.to_owned()], ..Said::default() }, NOT_SOUND);
+    refused(&Said { name: "cut-short", changed: 3001, ..Said::default() }, NOT_SOUND);
+}
+
+#[test]
+fn what_a_pull_request_only_adds_a_line_to_is_no_rule() {
+    let files = vec![file("docs/working/known-fixes.md"), file(".github/cla-signatures.txt")];
+    let (printed, ok) = check(&Said { name: "no-rule", files, changed: 2, ..Said::default() });
+    assert!(ok, "{printed}");
 }
 
 #[test]
@@ -194,4 +229,19 @@ fn a_revert_merges_without_verdicts_only_when_it_undoes_the_newest_merge_exactly
     refused(&Said { name: "revert-more", revert: more, ..clean }, "undo the newest merge and nothing else");
     let named = Said { name: "revert-name", branch: "claude/revert-7", ..Said::default() };
     refused(&named, "undo the newest merge and nothing else");
+}
+
+#[test]
+fn a_revert_of_a_change_to_the_database_needs_both_verdicts() {
+    let said = |name, comments| Said {
+        name,
+        branch: "claude/revert-7",
+        comments,
+        files: vec![file("crates/adapters/postgres/migrations/0001_first.sql")],
+        revert: r#"{"head": "aa", "before": "aa"}"#,
+        ..Said::default()
+    };
+    refused(&said("revert-database", Vec::new()), "QA has not looked at it yet");
+    let (printed, ok) = check(&said("revert-database-read", Said::default().comments));
+    assert!(ok, "{printed}");
 }

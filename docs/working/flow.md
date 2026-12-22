@@ -38,10 +38,9 @@ in this order, every time. None is optional because a change feels small or urge
    however long that takes, unless the maintainer directly says otherwise. An agent of your own, one that neither wrote
    it nor was told what to think of it, may read it first and find faults sooner; its pass does not stand in for the
    other. Both read by `REVIEW.md`, "How a pull request is reviewed". Work through every point until the review passes:
-   fix it, or say why not. A change after the pass is read again. The reviewer gives three verdicts and then labels the
-   pull request `review-maxed`, and reads no more: do not wait then, but tell the maintainer what changed since and ask.
-   The questions no gate can ask are `REVIEW.md`, "Security review": answer them of your own change before you put it
-   up. **What a person sees passes a design review too**, beside the code's, before it merges: every new page or screen,
+   fix it, or say why not. A change after the pass is read again. After three that end in BLOCK
+   (`review-maxed`), stop mending one finding at a time: change the approach, and send it round again. The questions no
+   gate can ask are `REVIEW.md`, "Security review": answer them of your own change before you put it up. **What a person sees passes a design review too**, beside the code's, before it merges: every new page or screen,
    and every change to how one looks or reads (`web/site`, `web/dashboard`, `web/ui`). It is judged on screenshots at
    1280px and 375px next to the homepage, by the questions in `REVIEW.md`, "Design review". A page that would be as true
    under another company's name goes back.
