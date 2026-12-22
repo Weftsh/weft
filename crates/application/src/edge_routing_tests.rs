@@ -102,7 +102,11 @@ fn an_edge_from_before_the_region_was_kept_moves_only_within_its_holders() {
         ending: None,
         names_left: None,
     };
-    assert!(matches!(block_on(world.servers.start_edge(&record)), Ok(EdgeWritten::Done(_))));
+    let on = weft_testkit::tells_of_servers::word(1, "on");
+    assert!(matches!(
+        block_on(world.servers.start_edge(&world.activity, &record, &on)),
+        Ok(EdgeWritten::Done(_))
+    ));
     world.pass();
     assert_eq!(world.pair(), (Some(holder.clone()), Some(near)));
     assert_eq!(world.routed_to(), Some(holder));

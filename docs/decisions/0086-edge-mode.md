@@ -72,7 +72,13 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   its router is down (the router writes `load.json` every second; older than 15 s is down, and a router started with
   its agent, as at boot, has 15 s from the agent's start to write its first), or when it leaves the pool (below). The
   standby becomes the holder, and the next eligible server, if there is one, the standby; a standby that
-  fails is replaced the same way. The team's activity log says each change once. The record changes by compare-and-set
+  fails is replaced the same way. The team's activity log says each change once. Changed 22 December 2026: the edge
+  turned on, handed to another server and turned off are each written with their entry, both or neither
+  (`TellsOfEdges` in `crates/ports/src/tells.rs`). Written after, a store that failed between the two left every name of
+  the team's at an address, or off it, with nothing to say when or why, since the next look finds nothing to change. One
+  that cannot be told is not made: the next look makes it, or the person hears that it did not happen, and an address
+  made for it is given back. An address given back is still told after it: it happens at the provider, not in the
+  database. The record changes by compare-and-set
   on its revision, judged against the servers as they stand at that moment, so it never names a server that is not
   active. The provider is then brought to the record: where the address is routed is read, and moved to the holder
   when it differs. A provider call that failed, or that crossed another control plane's, is put right on the next pass.

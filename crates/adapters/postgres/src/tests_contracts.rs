@@ -28,7 +28,7 @@ weft_testkit::install_key_store_contract!(async fresh(), run);
 weft_testkit::keyed_revisions_contract!(async fresh(), run);
 weft_testkit::move_store_contract!(async fresh(), run);
 weft_testkit::spread_store_contract!(async fresh(), run);
-weft_testkit::edge_store_contract!(async fresh(), run);
+weft_testkit::edge_store_contract!(async fresh_twice(), run);
 weft_testkit::challenge_store_contract!(async fresh(), run);
 weft_testkit::billing_store_contract!(async fresh(), run);
 weft_testkit::allowance_store_contract!(async fresh(), run);

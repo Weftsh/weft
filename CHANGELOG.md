@@ -326,6 +326,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   answer was lost, when it did not take the address back at once, or when Weft stopped half-way. Such an address was
   billed for ever and shown nowhere. One the provider keeps is named in the answer and mailed to your team, and so is an
   address DigitalOcean, which names none, may have made. A Vultr key needs `network.reservedip.List` for this.
+- Edge mode turned on or off, and each server that takes the edge address over, is always in the activity log: the change
+  and its entry are written together or not at all (decision 0086).
 - Disconnecting a cloud account is refused while a server is being made in it, even at that very moment. Before, a server
   the autoscaler started just then was made, and billed, in an account whose token Weft had forgotten.
 - What a cloud account costs a month at most counts each server at its own price. After you picked a smaller size, Weft

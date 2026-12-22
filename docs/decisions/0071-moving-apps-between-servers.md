@@ -153,9 +153,10 @@ to say when or why. The autoscaler reads there when it last acted, so it also ac
 - A cancelled move and the end of the drain it was part of are one step, and so are a drain and its first booking.
 
 A step nobody is told of stays as it was: an agent's report, the names of a move seen to have moved, a spread that serves.
-Still written after the change: a server made or destroyed, which happens at its provider and not in the database; which
-servers hold a team's edge address (decision 0086); and a server removed, told by the API's own log (decision 0029), where
-a removal refused changes nothing there is to tell (decision 0063, changed the same day).
+Still written after the change: a server made or destroyed, which happens at its provider and not in the database; and a
+server removed, told by the API's own log (decision 0029), where a removal refused changes nothing there is to tell
+(decision 0063, changed the same day). Which servers hold a team's edge address is written with its entry too (decision
+0086).
 
 `weft_testkit::tells_of_the_pool_contract!` holds every store to it: each step, with a word that cannot be written, leaves
 the pool as it was. The rule `pool-changed-untold` refuses in `crates/application` each of these steps taken by the stores'

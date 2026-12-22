@@ -9,7 +9,7 @@ use weft_domain::{
     ALERT_LEASE, AgentReport, CloudKind, EdgeRecord, EmailAddress, OFFLINE_ALERT_AFTER, Rollout, ServerId,
     TeamId, Timestamp,
 };
-use weft_ports::{AlertStore, Clock, EdgeStore, EdgeWritten, RolloutStore, ServerStore};
+use weft_ports::{AlertStore, Clock, EdgeWritten, RolloutStore, ServerStore, TellsOfEdges};
 use weft_testkit::block_on;
 
 use crate::alerts::Alerts;
@@ -129,7 +129,11 @@ impl World {
             ending: None,
             names_left: None,
         };
-        assert!(matches!(block_on(self.servers.start_edge(&record)).unwrap(), EdgeWritten::Done(_)));
+        let on = weft_testkit::tells_of_servers::word(1, "on");
+        assert!(matches!(
+            block_on(self.servers.start_edge(&self.activity, &record, &on)).unwrap(),
+            EdgeWritten::Done(_)
+        ));
     }
 
     fn planned_upgrade(&self, at_secs: u64) {

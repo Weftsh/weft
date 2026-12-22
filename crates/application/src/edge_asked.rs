@@ -8,8 +8,8 @@ use core::net::IpAddr;
 use weft_domain::edge_asked::Held;
 use weft_domain::{Activity, CloudKind, EdgeAsked};
 use weft_ports::{
-    ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore, Ids,
-    ProviderError, Sealer, ServerStore,
+    ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, Ids, ProviderError,
+    Sealer, ServerStore, TellsOfEdges,
 };
 
 use crate::clouds::CloudError;
@@ -27,7 +27,7 @@ enum Found {
 
 impl<S, Cl, A, X, I, C> Edge<'_, S, Cl, A, X, I, C>
 where
-    S: ServerStore + EdgeStore,
+    S: ServerStore + TellsOfEdges<A>,
     Cl: CloudStore,
     A: ActivityStore + AlertStore,
     X: Sealer + ?Sized,
@@ -84,10 +84,7 @@ where
                 return Ok(Some(entry));
             }
             Found::Gone(None) => None,
-            Found::Gone(Some(address)) => {
-                let (what, why) = asked.given_back(address);
-                Some(self.log(what, why).await?)
-            }
+            Found::Gone(Some(address)) => Some(self.say_given_back(&asked, address).await?),
             Found::Perhaps(addresses) => Some(self.alert(asked.perhaps(&addresses)).await?),
         };
         self.servers.address_settled(&asked).await?;
@@ -156,8 +153,7 @@ where
             let settled = asked.settles_in(self.clock.now()).is_zero();
             match self.look_for(provider, token.clone(), &asked).await {
                 Found::Gone(Some(address)) => {
-                    let (what, why) = asked.given_back(address);
-                    self.log(what, why).await?;
+                    self.say_given_back(&asked, address).await?;
                 }
                 Found::Gone(None) if settled || asked.made.is_some() => {}
                 Found::Gone(None) => {
@@ -173,6 +169,14 @@ where
             self.servers.address_settled(&asked).await?;
         }
         Ok(())
+    }
+
+    /// That the provider took back the address `asked` for. It has, whether or not this can be written.
+    async fn say_given_back(&self, asked: &EdgeAsked, address: IpAddr) -> Result<Activity, EdgeError> {
+        let (what, why) = asked.given_back(address);
+        let entry = self.entry(what, why);
+        self.activity.record(entry.clone()).await?;
+        Ok(entry)
     }
 
     /// `words` in the activity log, and mailed to whoever has the team's alerts.

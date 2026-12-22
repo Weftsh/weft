@@ -1,9 +1,11 @@
 //! What a pass does first, and when the next has nothing to ask the provider for.
 
+use weft_adapter_fakes::MemoryActivity;
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_ports::{Allowance, DnsListing, StoredChallenge, TellsOfTakedowns};
+use weft_testkit::tells_of_servers::word;
 
-use super::edge::edge_on;
+use super::edge::{edge_on, held_by, turned_off};
 use super::*;
 
 /// A provider that removes names and takes no new ones, as one whose calls run out on the way through a long pass.
@@ -35,11 +37,8 @@ impl Dns for RemovesOnly<'_> {
 fn taken_down(world: &World, project: &ProjectId) {
     let (by, reason) = (TakenDownBy::Operator, "Phishing".to_owned());
     let takedown = Takedown { project: project.clone(), by, reason, at: NOW };
-    let (log, took) = (
-        weft_adapter_fakes::MemoryActivity::default(),
-        weft_testkit::tells_of_servers::word(1, "took it down"),
-    );
-    block_on(world.abuse.take_down(&log, &takedown, &took)).unwrap();
+    let took = word(1, "took it down");
+    block_on(world.abuse.take_down(&MemoryActivity::default(), &takedown, &took)).unwrap();
 }
 
 /// A takedown's names, `shop`'s, sort after the hundreds another team may be making at the same time.
@@ -141,11 +140,11 @@ fn a_pass_is_due_while_an_edge_turned_off_is_not_recorded_as_left_by_every_name(
     world.server("srv_b", "team_a", Some("95.217.0.2"), 0);
     world.place(&shop, EnvTarget::Production, "srv_b");
     let started = edge_on(&world.servers);
-    block_on(world.servers.choose_edge(&started.team, started.revision, None, None)).unwrap();
+    held_by(&world.servers, &started, None);
     let last = block_on(world.names(false).reconcile(NOW)).unwrap();
     assert!(block_on(world.names(false).settled(&last, NOW)).unwrap());
     let held = block_on(world.servers.edge(&started.team)).unwrap().unwrap();
-    block_on(world.servers.end_edge(&held.team, held.revision, NOW)).unwrap();
+    turned_off(&world.servers, &held);
     assert_eq!(block_on(world.names(false).wanted(NOW)).unwrap(), last.wanted, "no name moves");
     assert!(!block_on(world.names(false).settled(&last, NOW)).unwrap());
     let recorded = block_on(world.names(false).reconcile(NOW)).unwrap();

@@ -9,11 +9,11 @@ use weft_application::Autoscaling;
 use weft_ports::AppKeyStore;
 use weft_ports::{
     ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore, BypassStore,
-    ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore, EnvStore,
-    HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions,
-    KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore, ProjectStore,
-    ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
-    StorageStore, TellsOfServers, TellsOfTakedowns, TellsOfThePool, TellsOfUptime, UploadStore, WebhookStore,
+    ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EnvStore, HygieneStore,
+    IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions, KeyedServers,
+    LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore, ProjectStore, ReferralStore,
+    RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore, StorageStore, TellsOfEdges,
+    TellsOfServers, TellsOfTakedowns, TellsOfThePool, TellsOfUptime, UploadStore, WebhookStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
@@ -23,11 +23,11 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     type Servers: ServerStore
         + MoveStore
         + SpreadStore
-        + EdgeStore
         + ChallengeStore
         + SealedValues
         + KeyedServers
         + InstallKeyStore
+        + TellsOfEdges<Self::Activity>
         + TellsOfServers<Self::Activity>
         + TellsOfThePool<Self::Activity>
         + 'static;

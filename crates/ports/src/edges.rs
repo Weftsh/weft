@@ -20,19 +20,13 @@ pub enum EdgeWritten {
     NotActive(ServerId),
 }
 
-/// Each team's edge, by team.
+/// Each team's edge, by team. What a team is told of, its edge turned on, handed to another server and turned off, is
+/// written with the word that tells it (`TellsOfEdges`); what is here is told by nothing, or by what came before it.
 ///
 /// - `edge` reads a team's; `edges` every team's, by team.
-/// - `start_edge` records `record` at revision 1, only if its team has none and each server it names stands active
-///   as the team's.
-/// - `choose_edge` writes a new holder and standby, only if the team's edge is at `revision`, is not ending, and
-///   each server named stands active as the team's at that moment (the model's `Decide`, judged against the
-///   servers as they stand): a compare-and-set, moving the revision on. The holder and the standby are two
-///   servers, or none.
-/// - `end_edge` marks it turned off at `at`, only at `revision`, moving the revision on; `edge_names_left` records,
-///   once, and only of the address `address_id` once its edge was turned off, that no name Weft publishes is at it since
-///   `at` (`specs/tla/EdgeGivenBack.tla`), leaving the revision; `forget_edge` removes the edge, only at `revision`.
-///   Both say whether they did.
+/// - `edge_names_left` records, once, and only of the address `address_id` once its edge was turned off, that no name Weft
+///   publishes is at it since `at` (`specs/tla/EdgeGivenBack.tla`), leaving the revision; `forget_edge` removes the edge,
+///   only at `revision`. Both say whether they did.
 /// - `lock_edge` takes the team's edge lock, waiting while another holds it, until `unlock_edge` gives it back: a
 ///   provider call for the edge, and the destroy of a server, each read and act under it (the model's `Reconcile`
 ///   and `Destroy`). A lock that is dropped is given back too, soon after; one whose holder is gone is not kept.
@@ -48,26 +42,6 @@ pub trait EdgeStore: Send + Sync {
     ) -> impl Future<Output = Result<Option<EdgeRecord>, ServerStoreError>> + Send;
 
     fn edges(&self) -> impl Future<Output = Result<Vec<EdgeRecord>, ServerStoreError>> + Send;
-
-    fn start_edge(
-        &self,
-        record: &EdgeRecord,
-    ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
-
-    fn choose_edge(
-        &self,
-        team: &TeamId,
-        revision: u64,
-        holder: Option<&ServerId>,
-        standby: Option<&ServerId>,
-    ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
-
-    fn end_edge(
-        &self,
-        team: &TeamId,
-        revision: u64,
-        at: Timestamp,
-    ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
 
     fn edge_names_left(
         &self,

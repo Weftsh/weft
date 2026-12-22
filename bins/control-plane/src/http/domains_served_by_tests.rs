@@ -10,7 +10,7 @@ use weft_adapter_fakes::ManualClock;
 use weft_domain::{
     CloudKind, EdgeRecord, MoveEvent, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, failover,
 };
-use weft_ports::{Clock, EdgeStore, MoveStore, SpreadStore};
+use weft_ports::{Clock, MoveStore, SpreadStore, TellsOfEdges};
 
 use crate::http::tests::{State, agent, authed, state};
 
@@ -139,7 +139,12 @@ async fn a_server_that_only_passes_the_domain_on_as_the_edge_says_nothing_of_its
         ending: None,
         names_left: None,
     };
-    plane.state.servers.start_edge(&edge).await.unwrap();
+    plane
+        .state
+        .servers
+        .start_edge(&*plane.state.activity, &edge, &weft_testkit::tells_of_servers::word(1, "on"))
+        .await
+        .unwrap();
     plane.refused("srv_1", "refused at the edge").await;
     assert_eq!(plane.shown().await, NOTHING);
     plane.refused("srv_5", "refused where it runs").await;

@@ -7,15 +7,15 @@
 use weft_domain::edge::{choose, turned_on};
 use weft_domain::{CloudKind, EdgeAsked, EdgeRecord};
 use weft_ports::{
-    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore, EdgeWritten, Ids,
-    ProviderError, Sealer, ServerStore,
+    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, EdgeWritten, Ids, ProviderError, Sealer,
+    ServerStore, TellsOfEdges,
 };
 
 use crate::edge::{Edge, EdgeError, on_already};
 
 impl<S, Cl, A, X, I, C> Edge<'_, S, Cl, A, X, I, C>
 where
-    S: ServerStore + EdgeStore,
+    S: ServerStore + TellsOfEdges<A>,
     Cl: CloudStore,
     A: ActivityStore + AlertStore,
     X: Sealer + ?Sized,
@@ -92,7 +92,8 @@ where
             let row = sorted.made.iter().find(|m| m.id == holder);
             let machine = row.and_then(|m| m.machine.as_ref()).ok_or(EdgeError::Busy)?;
             provider.route_address(&token, &address.id, machine.as_str()).await.map_err(refused)?;
-            match self.servers.start_edge(&record).await? {
+            let word = self.word(turned_on(record.address, &holder, standby.as_ref()));
+            match self.servers.start_edge(self.activity, &record, &word).await? {
                 EdgeWritten::Done(started) => Ok(started),
                 EdgeWritten::NotActive(server) => Err(EdgeError::Changed { server }),
                 EdgeWritten::Stale => {
@@ -103,7 +104,8 @@ where
         .await;
         let started = match started {
             Ok(started) => started,
-            // The store may have recorded the edge and its answer been lost: the next pass reads whether it did.
+            // The store may have recorded the edge, with its entry, and its answer been lost: the next pass reads whether
+            // it did.
             Err(why @ EdgeError::Unavailable(_)) => return Err(why),
             // Not kept, so given back: the provider bills an address while it is held.
             Err(why) => match provider.delete_address(&token, &address.id).await {
@@ -118,8 +120,6 @@ where
             },
         };
         self.settled(&asked).await;
-        let (what, why) = turned_on(started.address, &holder, standby.as_ref());
-        self.log(what, why).await?;
         Ok(started)
     }
 

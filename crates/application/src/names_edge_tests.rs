@@ -1,6 +1,8 @@
 //! A team's names while its edge mode is on (decision 0086), as no server can hold the address, and once it is turned off.
 
-use weft_ports::{EdgeStore, EdgeWritten};
+use weft_adapter_fakes::MemoryActivity;
+use weft_ports::{EdgeStore, EdgeWritten, TellsOfEdges};
+use weft_testkit::tells_of_servers::word;
 
 use super::*;
 
@@ -19,10 +21,24 @@ pub(super) fn edge_on(servers: &MemoryServers) -> weft_domain::EdgeRecord {
         ending: None,
         names_left: None,
     };
-    let EdgeWritten::Done(started) = block_on(servers.start_edge(&record)).unwrap() else {
+    let EdgeWritten::Done(started) =
+        block_on(servers.start_edge(&MemoryActivity::default(), &record, &word(1, "on"))).unwrap()
+    else {
         panic!("not started")
     };
     started
+}
+
+/// `edge` as it was read, now held by `holder`, with none standing by.
+pub(super) fn held_by(servers: &MemoryServers, edge: &weft_domain::EdgeRecord, holder: Option<&ServerId>) {
+    let (log, chosen) = (MemoryActivity::default(), word(2, "handed over"));
+    block_on(servers.choose_edge(&log, &edge.team, edge.revision, holder, None, &chosen)).unwrap();
+}
+
+/// `edge` as it was read, turned off now.
+pub(super) fn turned_off(servers: &MemoryServers, edge: &weft_domain::EdgeRecord) {
+    let (log, off) = (MemoryActivity::default(), word(3, "turned off"));
+    block_on(servers.end_edge(&log, &edge.team, edge.revision, NOW, &off)).unwrap();
 }
 
 #[test]
@@ -48,7 +64,7 @@ fn points_every_name_of_a_team_with_edge_mode_on_at_its_edge_address_until_it_is
         ],
         "another team's names are its own"
     );
-    block_on(world.servers.end_edge(&started.team, started.revision, NOW)).unwrap();
+    turned_off(&world.servers, &started);
     let wanted = world.wanted(false);
     assert!(wanted.contains(&entry(&prod("prj_shop", "shop"), &["95.217.0.2"])), "{wanted:?}");
 }
@@ -61,13 +77,13 @@ fn points_names_back_at_their_servers_while_no_server_can_hold_the_edge_address(
     world.server("srv_b", "team_a", Some("95.217.0.2"), 0);
     world.place(&shop, EnvTarget::Production, "srv_b");
     let started = edge_on(&world.servers);
-    block_on(world.servers.choose_edge(&started.team, started.revision, None, None)).unwrap();
+    held_by(&world.servers, &started, None);
     let shop_host = prod("prj_shop", "shop");
     let wanted = world.wanted(false);
     assert!(wanted.contains(&entry(&shop_host, &["95.217.0.2"])), "routed nowhere: {wanted:?}");
     let back = block_on(world.servers.edge(&started.team)).unwrap().unwrap();
     let a = ServerId::parse("srv_a").unwrap();
-    block_on(world.servers.choose_edge(&back.team, back.revision, Some(&a), None)).unwrap();
+    held_by(&world.servers, &back, Some(&a));
     assert!(world.wanted(false).contains(&entry(&shop_host, &["95.217.0.50"])), "held again");
 }
 
@@ -86,7 +102,7 @@ fn records_that_the_names_left_an_edge_turned_off_once_a_pass_that_read_it_so_fi
         (done.is_ok(), left.map(|at| (at.as_millis() - NOW.as_millis()) / 1_000))
     };
     assert_eq!(pass(0), (true, None), "every name is at the address");
-    block_on(world.servers.end_edge(&started.team, started.revision, NOW)).unwrap();
+    turned_off(&world.servers, &started);
     world.dns.fail(true);
     assert_eq!(pass(30), (false, None), "and stays there while the publisher cannot be reached");
     world.dns.fail(false);

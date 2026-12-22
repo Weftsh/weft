@@ -8,8 +8,8 @@ use core::net::IpAddr;
 
 use weft_domain::{CloudAccount, CloudKind, CloudServer, machine_name};
 use weft_ports::{
-    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore, Ids, ProviderError, Sealer,
-    ServerStore,
+    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, Ids, ProviderError, Sealer, ServerStore,
+    TellsOfEdges,
 };
 
 use crate::cloud_errors::CloudError;
@@ -39,7 +39,7 @@ impl std::fmt::Debug for AccountAsked<'_> {
 
 impl<S, Cl, A, X, I, C> Edge<'_, S, Cl, A, X, I, C>
 where
-    S: ServerStore + EdgeStore,
+    S: ServerStore + TellsOfEdges<A>,
     Cl: CloudStore,
     A: ActivityStore + AlertStore,
     X: Sealer + ?Sized,

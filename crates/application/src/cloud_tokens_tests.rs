@@ -83,7 +83,8 @@ fn refuses_a_token_that_does_not_see_the_edge_address() {
         ending: None,
         names_left: None,
     };
-    block_on(world.servers.start_edge(&record)).unwrap();
+    let on = weft_testkit::tells_of_servers::word(1, "on");
+    block_on(world.servers.start_edge(&world.activity, &record, &on)).unwrap();
     let other = another();
     let refused = world.connect_again(&other, &asked("other-token"));
     assert_eq!(refused, unseen(&["the edge address 95.217.0.50"]), "it would be billed for ever");

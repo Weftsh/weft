@@ -7,7 +7,7 @@
 use core::net::IpAddr;
 
 use weft_domain::{CloudKind, EdgeAsked, EdgeRecord, ServerId, TeamId, Timestamp};
-use weft_ports::{EdgeStore, EdgeWritten, ServerStoreError};
+use weft_ports::{EdgeStore, EdgeWritten, ServerStoreError, TellsOfEdges, Word};
 
 use crate::locks::PgLock;
 use crate::pool::locked;
@@ -105,6 +105,16 @@ async fn refused(tx: Tx, why: EdgeWritten) -> Result<EdgeWritten, ServerStoreErr
     Ok(why)
 }
 
+/// `written`, kept with the word that tells of it, or not at all.
+async fn told(mut tx: Tx, written: EdgeRecord, word: &Word) -> Result<EdgeWritten, ServerStoreError> {
+    if let Err(error) = crate::tells::say(&mut tx, word).await {
+        tx.rollback().await.map_err(unavailable)?;
+        return Err(unavailable(error));
+    }
+    tx.commit().await.map_err(unavailable)?;
+    Ok(EdgeWritten::Done(written))
+}
+
 impl EdgeStore for PgStores {
     type EdgeLock = PgLock;
 
@@ -125,95 +135,6 @@ impl EdgeStore for PgStores {
                 .await
                 .map_err(unavailable)?;
         Ok(readable(rows, edge))
-    }
-
-    async fn start_edge(&self, record: &EdgeRecord) -> Result<EdgeWritten, ServerStoreError> {
-        let mut tx = locked(self).await?;
-        let there: Option<i64> = sqlx::query_scalar("SELECT revision FROM edges WHERE team = $1")
-            .bind(record.team.as_str())
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        if there.is_some() {
-            return refused(tx, EdgeWritten::Stale).await;
-        }
-        if let Some(id) =
-            not_active(&mut tx, &record.team, [record.holder.as_ref(), record.standby.as_ref()]).await?
-        {
-            return refused(tx, EdgeWritten::NotActive(id)).await;
-        }
-        let row: EdgeRow = sqlx::query_as(concat!(
-            "INSERT INTO edges (team, cloud, address_id, address, holder, standby, revision, since, ending, \
-             region) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, NULL, $8) RETURNING ",
-            edge_columns!()
-        ))
-        .bind(record.team.as_str())
-        .bind(record.cloud.as_str())
-        .bind(&record.address_id)
-        .bind(record.address.to_string())
-        .bind(record.holder.as_ref().map(ServerId::as_str))
-        .bind(record.standby.as_ref().map(ServerId::as_str))
-        .bind(millis(record.since))
-        .bind(record.region.as_deref())
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(EdgeWritten::Done(edge(row)?))
-    }
-
-    async fn choose_edge(
-        &self,
-        team: &TeamId,
-        at: u64,
-        holder: Option<&ServerId>,
-        standby: Option<&ServerId>,
-    ) -> Result<EdgeWritten, ServerStoreError> {
-        let mut tx = locked(self).await?;
-        let now: Option<(i64, Option<i64>)> =
-            sqlx::query_as("SELECT revision, ending FROM edges WHERE team = $1 FOR UPDATE")
-                .bind(team.as_str())
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(unavailable)?;
-        if now != Some((revision(at), None)) {
-            return refused(tx, EdgeWritten::Stale).await;
-        }
-        if let Some(id) = not_active(&mut tx, team, [holder, standby]).await? {
-            return refused(tx, EdgeWritten::NotActive(id)).await;
-        }
-        let standby = standby.filter(|s| Some(*s) != holder);
-        let row: EdgeRow = sqlx::query_as(concat!(
-            "UPDATE edges SET holder = $2, standby = $3, revision = revision + 1 WHERE team = $1 RETURNING ",
-            edge_columns!()
-        ))
-        .bind(team.as_str())
-        .bind(holder.map(ServerId::as_str))
-        .bind(standby.map(ServerId::as_str))
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(EdgeWritten::Done(edge(row)?))
-    }
-
-    async fn end_edge(
-        &self,
-        team: &TeamId,
-        at: u64,
-        when: Timestamp,
-    ) -> Result<EdgeWritten, ServerStoreError> {
-        let row: Option<EdgeRow> = sqlx::query_as(concat!(
-            "UPDATE edges SET ending = $3, revision = revision + 1 WHERE team = $1 AND revision = $2 RETURNING ",
-            edge_columns!()
-        ))
-        .bind(team.as_str())
-        .bind(revision(at))
-        .bind(millis(when))
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        row.map_or(Ok(EdgeWritten::Stale), |row| edge(row).map(EdgeWritten::Done))
     }
 
     async fn edge_names_left(
@@ -293,5 +214,107 @@ impl EdgeStore for PgStores {
 
     async fn unlock_edge(&self, held: PgLock) {
         held.give_back().await;
+    }
+}
+
+impl TellsOfEdges<PgStores> for PgStores {
+    async fn start_edge(
+        &self,
+        _activity: &Self,
+        record: &EdgeRecord,
+        word: &Word,
+    ) -> Result<EdgeWritten, ServerStoreError> {
+        let mut tx = locked(self).await?;
+        let there: Option<i64> = sqlx::query_scalar("SELECT revision FROM edges WHERE team = $1")
+            .bind(record.team.as_str())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        if there.is_some() {
+            return refused(tx, EdgeWritten::Stale).await;
+        }
+        if let Some(id) =
+            not_active(&mut tx, &record.team, [record.holder.as_ref(), record.standby.as_ref()]).await?
+        {
+            return refused(tx, EdgeWritten::NotActive(id)).await;
+        }
+        let row: EdgeRow = sqlx::query_as(concat!(
+            "INSERT INTO edges (team, cloud, address_id, address, holder, standby, revision, since, ending, \
+             region) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, NULL, $8) RETURNING ",
+            edge_columns!()
+        ))
+        .bind(record.team.as_str())
+        .bind(record.cloud.as_str())
+        .bind(&record.address_id)
+        .bind(record.address.to_string())
+        .bind(record.holder.as_ref().map(ServerId::as_str))
+        .bind(record.standby.as_ref().map(ServerId::as_str))
+        .bind(millis(record.since))
+        .bind(record.region.as_deref())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        told(tx, edge(row)?, word).await
+    }
+
+    async fn choose_edge(
+        &self,
+        _activity: &Self,
+        team: &TeamId,
+        at: u64,
+        holder: Option<&ServerId>,
+        standby: Option<&ServerId>,
+        word: &Word,
+    ) -> Result<EdgeWritten, ServerStoreError> {
+        let mut tx = locked(self).await?;
+        let now: Option<(i64, Option<i64>)> =
+            sqlx::query_as("SELECT revision, ending FROM edges WHERE team = $1 FOR UPDATE")
+                .bind(team.as_str())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        if now != Some((revision(at), None)) {
+            return refused(tx, EdgeWritten::Stale).await;
+        }
+        if let Some(id) = not_active(&mut tx, team, [holder, standby]).await? {
+            return refused(tx, EdgeWritten::NotActive(id)).await;
+        }
+        let standby = standby.filter(|s| Some(*s) != holder);
+        let row: EdgeRow = sqlx::query_as(concat!(
+            "UPDATE edges SET holder = $2, standby = $3, revision = revision + 1 WHERE team = $1 RETURNING ",
+            edge_columns!()
+        ))
+        .bind(team.as_str())
+        .bind(holder.map(ServerId::as_str))
+        .bind(standby.map(ServerId::as_str))
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        told(tx, edge(row)?, word).await
+    }
+
+    async fn end_edge(
+        &self,
+        _activity: &Self,
+        team: &TeamId,
+        at: u64,
+        when: Timestamp,
+        word: &Word,
+    ) -> Result<EdgeWritten, ServerStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let row: Option<EdgeRow> = sqlx::query_as(concat!(
+            "UPDATE edges SET ending = $3, revision = revision + 1 WHERE team = $1 AND revision = $2 RETURNING ",
+            edge_columns!()
+        ))
+        .bind(team.as_str())
+        .bind(revision(at))
+        .bind(millis(when))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        match row {
+            Some(row) => told(tx, edge(row)?, word).await,
+            None => refused(tx, EdgeWritten::Stale).await,
+        }
     }
 }

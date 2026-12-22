@@ -374,3 +374,6 @@ mod cloud_tokens;
 
 #[path = "edge_routing_tests.rs"]
 mod routing;
+
+#[path = "edge_told_tests.rs"]
+mod told;

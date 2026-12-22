@@ -7,9 +7,11 @@
 use std::future::Future;
 
 use weft_domain::abuse::Takedown;
-use weft_domain::{Activity, Check, ProjectId, ServerId, Timestamp, UptimeChange};
+use weft_domain::{Activity, Check, EdgeRecord, ProjectId, ServerId, TeamId, Timestamp, UptimeChange};
 
-use crate::{AbuseStore, AbuseStoreError, ServerStoreError, UptimeStore, UptimeStoreError};
+use crate::{
+    AbuseStore, AbuseStoreError, EdgeStore, EdgeWritten, ServerStoreError, UptimeStore, UptimeStoreError,
+};
 
 /// What a team is told: its entry in the activity log, and what becomes of its mail.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,4 +163,44 @@ pub trait TellsOfTakedowns<A: ?Sized>: AbuseStore {
         project: &ProjectId,
         word: &Word,
     ) -> impl Future<Output = Result<bool, AbuseStoreError>> + Send;
+}
+
+/// A team's edge turned on, handed to another server and turned off (decision 0086, `specs/tla/EdgeAddress.tla`), each
+/// with the word that tells its team, in one step, both or neither: every name of the team's leads to that address, and
+/// the next look finds the edge as it was left, with nothing to tell. `A` is the activity log, kept in the same store.
+/// Nothing is told of an edge that is not written.
+///
+/// - `start_edge` records `record` at revision 1, only if its team has none and each server it names stands active
+///   as the team's.
+/// - `choose_edge` writes a new holder and standby, only if the team's edge is at `revision`, is not ending, and
+///   each server named stands active as the team's at that moment (the model's `Decide`, judged against the
+///   servers as they stand): a compare-and-set, moving the revision on. The holder and the standby are two
+///   servers, or none.
+/// - `end_edge` marks it turned off at `at`, only at `revision`, moving the revision on.
+pub trait TellsOfEdges<A: ?Sized>: EdgeStore {
+    fn start_edge(
+        &self,
+        activity: &A,
+        record: &EdgeRecord,
+        word: &Word,
+    ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
+
+    fn choose_edge(
+        &self,
+        activity: &A,
+        team: &TeamId,
+        revision: u64,
+        holder: Option<&ServerId>,
+        standby: Option<&ServerId>,
+        word: &Word,
+    ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
+
+    fn end_edge(
+        &self,
+        activity: &A,
+        team: &TeamId,
+        revision: u64,
+        at: Timestamp,
+        word: &Word,
+    ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
 }

@@ -1,10 +1,12 @@
-//! The `EdgeStore` contract: `weft_testkit::edge_store_contract!(async make(), run)`, for a store that keeps servers
-//! too. That a second holder of a team's lock waits is each adapter's own test: it needs two at once.
+//! The `EdgeStore` and `TellsOfEdges` contract: `weft_testkit::edge_store_contract!(async make(), run)`, of a store that
+//! keeps servers too, and the activity log, which it keeps as well. That a second holder of a team's lock waits is each
+//! adapter's own test: it needs two at once.
 
-use weft_domain::{AgentReport, CloudKind, EdgeAsked, EdgeRecord, Standing, TeamId, Timestamp};
-use weft_ports::{EdgeStore, EdgeWritten, ServerStore};
+use weft_domain::{AgentReport, CloudKind, EdgeAsked, EdgeRecord, ServerId, Standing, TeamId, Timestamp};
+use weft_ports::{ActivityStore, AlertStore, EdgeWritten, ServerStore, TellsOfEdges};
 
 use crate::server_store::{ours, server, team};
+use crate::tells_of_servers::{confirmed, said, unwritable, word};
 
 fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
@@ -38,81 +40,123 @@ fn written(outcome: EdgeWritten) -> EdgeRecord {
     }
 }
 
-pub async fn starts_one_edge_per_team_at_revision_one(store: &(impl ServerStore + EdgeStore)) {
+/// Each is told in its own word, for a case to read back what was told of what was written.
+async fn start<A>(store: &impl TellsOfEdges<A>, log: &A, record: &EdgeRecord) -> EdgeWritten {
+    store.start_edge(log, record, &word(10, "turned on")).await.unwrap()
+}
+
+async fn choose<A>(
+    store: &impl TellsOfEdges<A>,
+    log: &A,
+    of: &TeamId,
+    revision: u64,
+    (holder, standby): (Option<&ServerId>, Option<&ServerId>),
+) -> EdgeWritten {
+    store.choose_edge(log, of, revision, holder, standby, &word(20, "handed over")).await.unwrap()
+}
+
+async fn end<A>(store: &impl TellsOfEdges<A>, log: &A, revision: u64) -> EdgeWritten {
+    store.end_edge(log, &ours(), revision, at(50), &word(50, "turned off")).await.unwrap()
+}
+
+pub async fn starts_one_edge_per_team_at_revision_one<S, A>((store, log): &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
     called_in(store, "srv_1", &ours()).await;
     called_in(store, "srv_2", &ours()).await;
     assert_eq!(store.edge(&ours()).await.unwrap(), None);
-    let started = written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    let started = written(start(store, log, &edge(&ours(), "srv_1", "srv_2")).await);
     assert_eq!(started, EdgeRecord { revision: 1, ..edge(&ours(), "srv_1", "srv_2") });
     assert_eq!(store.edge(&ours()).await.unwrap(), Some(started));
-    let again = store.start_edge(&edge(&ours(), "srv_2", "srv_1")).await.unwrap();
+    let again = start(store, log, &edge(&ours(), "srv_2", "srv_1")).await;
     assert_eq!(again, EdgeWritten::Stale, "a team has one edge");
     assert_eq!(store.edge(&team("team_other")).await.unwrap(), None);
+    assert_eq!(said(log).await, ["turned on"], "and nothing of the one refused");
 }
 
-pub async fn starts_no_edge_naming_a_server_that_is_not_an_active_one_of_the_team(
-    store: &(impl ServerStore + EdgeStore),
-) {
+pub async fn starts_no_edge_naming_a_server_that_is_not_an_active_one_of_the_team<S, A>((store, log): &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
     called_in(store, "srv_1", &ours()).await;
     called_in(store, "srv_2", &ours()).await;
     called_in(store, "srv_9", &team("team_other")).await;
-    let theirs = store.start_edge(&edge(&ours(), "srv_1", "srv_9")).await.unwrap();
+    let theirs = start(store, log, &edge(&ours(), "srv_1", "srv_9")).await;
     assert_eq!(theirs, EdgeWritten::NotActive(server("srv_9")));
-    let unknown = store.start_edge(&edge(&ours(), "srv_404", "srv_1")).await.unwrap();
+    let unknown = start(store, log, &edge(&ours(), "srv_404", "srv_1")).await;
     assert_eq!(unknown, EdgeWritten::NotActive(server("srv_404")));
     assert!(store.stand(&server("srv_2"), Standing::Active, Standing::Draining, false).await.unwrap());
-    let draining = store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap();
+    let draining = start(store, log, &edge(&ours(), "srv_1", "srv_2")).await;
     assert_eq!(draining, EdgeWritten::NotActive(server("srv_2")));
     assert_eq!(store.edge(&ours()).await.unwrap(), None);
+    assert!(said(log).await.is_empty(), "nothing was turned on");
 }
 
-pub async fn chooses_a_holder_and_standby_only_at_the_revision_it_read(
-    store: &(impl ServerStore + EdgeStore),
-) {
+pub async fn chooses_a_holder_and_standby_only_at_the_revision_it_read<S, A>((store, log): &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
     for id in ["srv_1", "srv_2", "srv_3"] {
         called_in(store, id, &ours()).await;
     }
-    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    written(start(store, log, &edge(&ours(), "srv_1", "srv_2")).await);
     let (two, three) = (server("srv_2"), server("srv_3"));
-    let chosen = written(store.choose_edge(&ours(), 1, Some(&two), Some(&three)).await.unwrap());
+    let chosen = written(choose(store, log, &ours(), 1, (Some(&two), Some(&three))).await);
     assert_eq!(
         (chosen.holder.as_ref(), chosen.standby.as_ref(), chosen.revision),
         (Some(&two), Some(&three), 2)
     );
     assert_eq!(store.edge(&ours()).await.unwrap(), Some(chosen));
-    let late = store.choose_edge(&ours(), 1, Some(&three), None).await.unwrap();
+    let late = choose(store, log, &ours(), 1, (Some(&three), None)).await;
     assert_eq!(late, EdgeWritten::Stale, "another control plane wrote first");
-    let nobody = written(store.choose_edge(&ours(), 2, None, None).await.unwrap());
+    let nobody = written(choose(store, log, &ours(), 2, (None, None)).await);
     assert_eq!((nobody.holder, nobody.standby, nobody.revision), (None, None, 3));
-    let none = store.choose_edge(&team("team_other"), 1, None, None).await.unwrap();
+    let none = choose(store, log, &team("team_other"), 1, (None, None)).await;
     assert_eq!(none, EdgeWritten::Stale, "a team with no edge");
+    assert_eq!(
+        said(log).await,
+        ["turned on", "handed over", "handed over"],
+        "each change written, and no other"
+    );
 }
 
-pub async fn chooses_no_server_as_it_stops_standing_active(store: &(impl ServerStore + EdgeStore)) {
+pub async fn chooses_no_server_as_it_stops_standing_active<S, A>((store, log): &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
     for id in ["srv_1", "srv_2", "srv_3"] {
         called_in(store, id, &ours()).await;
     }
-    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    written(start(store, log, &edge(&ours(), "srv_1", "srv_2")).await);
     assert!(store.stand(&server("srv_3"), Standing::Active, Standing::Draining, false).await.unwrap());
     let (one, three) = (server("srv_1"), server("srv_3"));
-    let draining = store.choose_edge(&ours(), 1, Some(&one), Some(&three)).await.unwrap();
+    let draining = choose(store, log, &ours(), 1, (Some(&one), Some(&three))).await;
     assert_eq!(draining, EdgeWritten::NotActive(three.clone()), "judged against the servers as they stand");
     assert_eq!(store.edge(&ours()).await.unwrap().map(|e| e.revision), Some(1));
     assert!(store.stand(&three, Standing::Draining, Standing::Active, false).await.unwrap());
-    written(store.choose_edge(&ours(), 1, Some(&one), Some(&three)).await.unwrap());
+    written(choose(store, log, &ours(), 1, (Some(&one), Some(&three))).await);
 }
 
-pub async fn ends_and_forgets_an_edge_only_at_its_revision(store: &(impl ServerStore + EdgeStore)) {
+pub async fn ends_and_forgets_an_edge_only_at_its_revision<S, A>((store, log): &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
     called_in(store, "srv_1", &ours()).await;
     called_in(store, "srv_2", &ours()).await;
-    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
-    assert_eq!(store.end_edge(&ours(), 7, at(50)).await.unwrap(), EdgeWritten::Stale);
-    let ended = written(store.end_edge(&ours(), 1, at(50)).await.unwrap());
+    written(start(store, log, &edge(&ours(), "srv_1", "srv_2")).await);
+    assert_eq!(end(store, log, 7).await, EdgeWritten::Stale);
+    let ended = written(end(store, log, 1).await);
     assert_eq!(
         (ended.ending, ended.revision, ended.holder.clone()),
         (Some(at(50)), 2, Some(server("srv_1")))
     );
-    let chosen = store.choose_edge(&ours(), 2, Some(&server("srv_2")), None).await.unwrap();
+    let chosen = choose(store, log, &ours(), 2, (Some(&server("srv_2")), None)).await;
     assert_eq!(chosen, EdgeWritten::Stale, "an edge turned off chooses no one");
     assert!(!store.forget_edge(&ours(), 1).await.unwrap(), "not at the revision it read");
     assert_eq!(store.edge(&ours()).await.unwrap(), Some(ended));
@@ -121,13 +165,60 @@ pub async fn ends_and_forgets_an_edge_only_at_its_revision(store: &(impl ServerS
     assert!(!store.forget_edge(&ours(), 2).await.unwrap(), "gone already");
 }
 
-pub async fn records_once_that_the_names_left_an_address_turned_off(store: &(impl ServerStore + EdgeStore)) {
+pub async fn tells_of_an_edge_turned_off_as_it_is_and_once<S, A>((store, log): &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
+    called_in(store, "srv_1", &ours()).await;
+    called_in(store, "srv_2", &ours()).await;
+    written(start(store, log, &edge(&ours(), "srv_1", "srv_2")).await);
+    assert_eq!(end(store, log, 7).await, EdgeWritten::Stale);
+    assert_eq!(said(log).await, ["turned on"], "it is on still");
+    written(end(store, log, 1).await);
+    let chosen = choose(store, log, &ours(), 2, (Some(&server("srv_2")), None)).await;
+    assert_eq!(chosen, EdgeWritten::Stale, "an edge turned off chooses no one");
+    assert!(store.forget_edge(&ours(), 2).await.unwrap());
+    assert_eq!(
+        said(log).await,
+        ["turned on", "turned off"],
+        "the pass that gives the address back says so itself"
+    );
+}
+
+/// Where the word cannot be written the edge stays as it was, at its revision, for whoever comes next to change and tell.
+pub async fn changes_no_edge_when_the_word_cannot_be_written<S, A>((store, log): &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
+    confirmed(log).await;
+    called_in(store, "srv_1", &ours()).await;
+    called_in(store, "srv_2", &ours()).await;
+    let (ours, two, lost) = (ours(), server("srv_2"), unwritable(5, "lost"));
+    let asked = edge(&ours, "srv_1", "srv_2");
+    store.start_edge(log, &asked, &lost).await.unwrap_err();
+    assert_eq!(store.edge(&ours).await.unwrap(), None, "not turned on");
+    let started = written(start(store, log, &asked).await);
+    store.choose_edge(log, &ours, 1, Some(&two), None, &lost).await.unwrap_err();
+    store.end_edge(log, &ours, 1, at(50), &lost).await.unwrap_err();
+    assert_eq!(store.edge(&ours).await.unwrap(), Some(started), "held as it was, and on");
+    written(choose(store, log, &ours, 1, (Some(&two), None)).await);
+    written(end(store, log, 2).await);
+    assert_eq!(said(log).await, ["turned on", "handed over", "turned off"]);
+}
+
+pub async fn records_once_that_the_names_left_an_address_turned_off<S, A>((store, log): &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
     called_in(store, "srv_1", &ours()).await;
     called_in(store, "srv_2", &ours()).await;
     assert!(!store.edge_names_left(&ours(), "4711", at(20)).await.unwrap(), "no edge");
-    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    written(start(store, log, &edge(&ours(), "srv_1", "srv_2")).await);
     assert!(!store.edge_names_left(&ours(), "4711", at(30)).await.unwrap(), "every name points there");
-    let ended = written(store.end_edge(&ours(), 1, at(50)).await.unwrap());
+    let ended = written(end(store, log, 1).await);
     assert_eq!(ended.names_left, None);
     assert!(!store.edge_names_left(&ours(), "4712", at(60)).await.unwrap(), "another address");
     assert!(store.edge_names_left(&ours(), "4711", at(70)).await.unwrap());
@@ -136,15 +227,19 @@ pub async fn records_once_that_the_names_left_an_address_turned_off(store: &(imp
     assert!(store.forget_edge(&ours(), 2).await.unwrap(), "it is at the revision it ended at");
 }
 
-pub async fn lists_every_teams_edge(store: &(impl ServerStore + EdgeStore)) {
+pub async fn lists_every_teams_edge<S, A>((store, log): &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
     for (id, of) in
         [("srv_1", ours()), ("srv_2", ours()), ("srv_8", team("team_b")), ("srv_9", team("team_b"))]
     {
         called_in(store, id, &of).await;
     }
     assert!(store.edges().await.unwrap().is_empty());
-    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
-    written(store.start_edge(&edge(&team("team_b"), "srv_9", "srv_8")).await.unwrap());
+    written(start(store, log, &edge(&ours(), "srv_1", "srv_2")).await);
+    written(start(store, log, &edge(&team("team_b"), "srv_9", "srv_8")).await);
     let mut teams: Vec<TeamId> = store.edges().await.unwrap().into_iter().map(|e| e.team).collect();
     teams.sort();
     let mut wanted = vec![ours(), team("team_b")];
@@ -152,7 +247,11 @@ pub async fn lists_every_teams_edge(store: &(impl ServerStore + EdgeStore)) {
     assert_eq!(teams, wanted);
 }
 
-pub async fn gives_a_teams_lock_back_for_its_next_holder(store: &(impl ServerStore + EdgeStore)) {
+pub async fn gives_a_teams_lock_back_for_its_next_holder<S, A>((store, _): &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
     let first = store.lock_edge(&ours()).await.unwrap();
     let theirs = store.lock_edge(&team("team_b")).await.unwrap();
     store.unlock_edge(first).await;
@@ -162,7 +261,11 @@ pub async fn gives_a_teams_lock_back_for_its_next_holder(store: &(impl ServerSto
 }
 
 /// An address asked for and in no edge is billed: what was asked is there until it is settled, whoever reads it.
-pub async fn keeps_what_a_provider_is_asked_until_it_is_settled(store: &(impl ServerStore + EdgeStore)) {
+pub async fn keeps_what_a_provider_is_asked_until_it_is_settled<S, A>((store, _): &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
     let asked = |of: &TeamId, label: &str| EdgeAsked {
         team: of.clone(),
         cloud: CloudKind::DigitalOcean,
@@ -199,6 +302,8 @@ macro_rules! edge_store_contract {
                 chooses_a_holder_and_standby_only_at_the_revision_it_read,
                 chooses_no_server_as_it_stops_standing_active,
                 ends_and_forgets_an_edge_only_at_its_revision,
+                tells_of_an_edge_turned_off_as_it_is_and_once,
+                changes_no_edge_when_the_word_cannot_be_written,
                 records_once_that_the_names_left_an_address_turned_off,
                 lists_every_teams_edge,
                 keeps_what_a_provider_is_asked_until_it_is_settled,

@@ -16,7 +16,7 @@ use weft_domain::edge::{changed, choose, not_routed, sort_out, turned_off};
 use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, TeamId, Unfit};
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore,
-    EdgeWritten, Ids, ProviderError, Sealer, ServerStore, ServerStoreError,
+    EdgeWritten, Ids, ProviderError, Sealer, ServerStore, ServerStoreError, TellsOfEdges, Word,
 };
 
 use crate::clouds::{CloudError, Clouds};
@@ -113,7 +113,7 @@ impl Sorted {
 
 impl<S, Cl, A, X, I, C> Edge<'_, S, Cl, A, X, I, C>
 where
-    S: ServerStore + EdgeStore,
+    S: ServerStore + TellsOfEdges<A>,
     Cl: CloudStore,
     A: ActivityStore + AlertStore,
     X: Sealer + ?Sized,
@@ -160,11 +160,10 @@ where
             if !edge.on() {
                 return self.left_if_unpublished(edge).await;
             }
-            if let EdgeWritten::Done(ended) =
-                self.servers.end_edge(self.team, edge.revision, self.clock.now()).await?
-            {
-                let (what, why) = turned_off(ended.address);
-                self.log(what, why).await?;
+            let word = self.word(turned_off(edge.address));
+            let (at, now) = (edge.revision, self.clock.now());
+            let ended = self.servers.end_edge(self.activity, self.team, at, now, &word).await?;
+            if let EdgeWritten::Done(ended) = ended {
                 return self.left_if_unpublished(ended).await;
             }
         }
@@ -216,18 +215,12 @@ where
         let Some(edge) = edge.filter(EdgeRecord::on) else { return Ok(Vec::new()) };
         let sorted = self.sorted(edge.cloud, edge.region.as_deref(), edge.holder.as_ref()).await?;
         let (holder, standby) = choose(edge.holder.as_ref(), edge.standby.as_ref(), &sorted.fit);
-        let mut told = Vec::new();
-        if (holder.as_ref(), standby.as_ref()) != (edge.holder.as_ref(), edge.standby.as_ref()) {
-            let written =
-                self.servers.choose_edge(self.team, edge.revision, holder.as_ref(), standby.as_ref()).await?;
-            let unfit = |server: &ServerId| sorted.unfit.get(server).copied();
-            if let (EdgeWritten::Done(_), Some((what, why))) =
-                (written, changed(&edge, holder.as_ref(), standby.as_ref(), &unfit))
-            {
-                told.push(self.log(what, why).await?);
-            }
-        }
-        Ok(told)
+        let (holder, standby) = (holder.as_ref(), standby.as_ref());
+        let unfit = |server: &ServerId| sorted.unfit.get(server).copied();
+        let Some(words) = changed(&edge, holder, standby, &unfit) else { return Ok(Vec::new()) };
+        let (at, word) = (edge.revision, self.word(words));
+        let written = self.servers.choose_edge(self.activity, self.team, at, holder, standby, &word).await?;
+        Ok(if matches!(written, EdgeWritten::Done(_)) { vec![word.entry] } else { Vec::new() })
     }
 
     /// The other half: the provider is brought to the record, and the address of an edge turned off is given back once
@@ -322,10 +315,9 @@ where
         Activity { team, at, by, what, why, done: true }
     }
 
-    pub(crate) async fn log(&self, what: String, why: String) -> Result<Activity, EdgeError> {
-        let entry = self.entry(what, why);
-        self.activity.record(entry.clone()).await?;
-        Ok(entry)
+    /// What the team is told of a change to its edge, for the store to write with it.
+    pub(crate) fn word(&self, (what, why): (String, String)) -> Word {
+        Word::said(self.entry(what, why))
     }
 }
 
