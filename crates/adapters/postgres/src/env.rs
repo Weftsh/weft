@@ -7,6 +7,10 @@ fn unavailable(error: impl std::fmt::Display) -> EnvStoreError {
     EnvStoreError::Unavailable(error.to_string())
 }
 
+/// A value as its row is read: its name, environment, sealed text, whether it is write-only, when it last changed and the
+/// service that wrote it.
+type Row = (String, String, Vec<u8>, bool, i64, Option<String>);
+
 impl EnvStore for PgStores {
     async fn set(&self, project: &ProjectId, value: StoredEnv) -> Result<(), EnvStoreError> {
         sqlx::query(
@@ -56,7 +60,7 @@ impl EnvStore for PgStores {
     }
 
     async fn list(&self, project: &ProjectId) -> Result<Vec<StoredEnv>, EnvStoreError> {
-        let rows: Vec<(String, String, Vec<u8>, bool, i64, Option<String>)> = sqlx::query_as(
+        let rows: Vec<Row> = sqlx::query_as(
             "SELECT name, target, sealed, write_only, updated_at, service FROM env_vars WHERE project = $1 \
              ORDER BY name, CASE target WHEN 'production' THEN 0 ELSE 1 END",
         )

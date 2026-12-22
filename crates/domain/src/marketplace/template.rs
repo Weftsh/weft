@@ -108,7 +108,7 @@ impl ServiceTemplate {
         match &self.runtime {
             None => lacks.push("an image to run"),
             Some(runtime) if !runtime.is_pinned() => {
-                lacks.push("its image pinned by digest (`name@sha256:...`)")
+                lacks.push("its image pinned by digest (`name@sha256:...`)");
             }
             Some(_) => {}
         }

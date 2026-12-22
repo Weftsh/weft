@@ -134,7 +134,7 @@ async fn remove<S: Stores>(
     };
     for (project, changed) in taken.unwrap_or_default() {
         if !query.no_redeploy {
-            let again = redeploy(&state, &team, &project, &changed, query.dry_run).await?;
+            let again = redeploy(&state, &team, &project, &changed, query.dry_run).await;
             answer.redeploys.extend(again.redeploys);
             answer.kept.extend(again.kept.into_iter().map(|why| format!("{}: {why}", project.name)));
         }
@@ -179,7 +179,7 @@ async fn rewired<S: Stores>(
     let again = if no_redeploy {
         Again::default()
     } else {
-        redeploy(state, team, &did.project, &did.changed, dry_run).await?
+        redeploy(state, team, &did.project, &did.changed, dry_run).await
     };
     let answer = MarketplaceRewired {
         service: view(&did.service),

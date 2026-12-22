@@ -60,7 +60,7 @@ async fn ids(store: &impl MarketplaceStore) -> Vec<String> {
 /// Backs `of` up at `ms`, and ends it as `end` says.
 async fn back_up(store: &impl MarketplaceStore, id: &str, of: (&str, &str), ms: u64, end: WorkEnd) {
     let (ours, db, id_of) = (team("team_a"), name(of.1), work(&format!("wrk_{id}")));
-    let make = NewWork::Backup(backup(id, of, ms));
+    let make = NewWork::Backup(Box::new(backup(id, of, ms)));
     store.begin(&ours, &db, id_of.clone(), make, at(ms)).await.unwrap().unwrap();
     store.finish(&ours, &db, &id_of, end, at(ms)).await.unwrap().unwrap();
 }
@@ -68,17 +68,17 @@ async fn back_up(store: &impl MarketplaceStore, id: &str, of: (&str, &str), ms: 
 pub async fn one_backup_or_restore_is_in_hand_at_a_time(store: &impl MarketplaceStore) {
     running(store).await;
     let (ours, db) = (team("team_a"), name(DB.1));
-    let first = NewWork::Backup(backup("bak_1", DB, 1));
+    let first = NewWork::Backup(Box::new(backup("bak_1", DB, 1)));
     let begun = store.begin(&ours, &db, work("wrk_1"), first, at(1)).await.unwrap().unwrap();
     assert_eq!(begun.status, ServiceStatus::BackingUp);
-    for second in [NewWork::Backup(backup("bak_2", DB, 2)), NewWork::Restore(bak("bak_1"))] {
+    for second in [NewWork::Backup(Box::new(backup("bak_2", DB, 2))), NewWork::Restore(bak("bak_1"))] {
         let refused = store.begin(&ours, &db, work("wrk_2"), second, at(2)).await;
         assert_eq!(refused, Err(MarketplaceStoreError::NotNow(ServiceStatus::BackingUp)));
     }
     assert_eq!(ids(store).await, ["bak_1"], "a refused backup leaves no record");
     assert_eq!(store.find(&ours, &db).await.unwrap(), Some(begun));
 
-    let theirs = NewWork::Backup(backup("bak_3", DB, 3));
+    let theirs = NewWork::Backup(Box::new(backup("bak_3", DB, 3)));
     assert_eq!(store.begin(&team("team_b"), &db, work("wrk_3"), theirs, at(3)).await, Ok(None));
     assert_eq!(store.finish(&team("team_b"), &db, &work("wrk_1"), dumped(), at(3)).await, Ok(None));
     assert_eq!(ids(store).await, ["bak_1"]);
@@ -109,10 +109,10 @@ pub async fn a_backups_record_ends_with_its_work_and_a_late_word_changes_nothing
 pub async fn work_past_its_end_is_over_when_the_next_begins(store: &impl MarketplaceStore) {
     running(store).await;
     let (ours, db) = (team("team_a"), name(DB.1));
-    let dead = NewWork::Backup(backup("bak_1", DB, 1));
+    let dead = NewWork::Backup(Box::new(backup("bak_1", DB, 1)));
     store.begin(&ours, &db, work("wrk_1"), dead, at(1)).await.unwrap().unwrap();
     let over = at(1).plus(WORK_LASTS);
-    let next = NewWork::Backup(BackupRecord { created_at: over, ..backup("bak_2", DB, 1) });
+    let next = NewWork::Backup(Box::new(BackupRecord { created_at: over, ..backup("bak_2", DB, 1) }));
     let early = over.minus(Duration::from_millis(1));
     assert!(store.begin(&ours, &db, work("wrk_2"), next.clone(), early).await.is_err());
     store.begin(&ours, &db, work("wrk_2"), next, over).await.unwrap().unwrap();
@@ -147,7 +147,7 @@ pub async fn a_deleted_services_dumps_stay_its_teams(store: &impl MarketplaceSto
     let (ours, db, neon) = (team("team_a"), name(DB.1), service("team_a", DB.1, DB.0).template);
     back_up(store, "bak_1", DB, 1, dumped()).await;
     back_up(store, "bak_no", DB, 2, WorkEnd::Failed("no bucket".into())).await;
-    let unfinished = NewWork::Backup(backup("bak_2", DB, 3));
+    let unfinished = NewWork::Backup(Box::new(backup("bak_2", DB, 3)));
     store.begin(&ours, &db, work("wrk_2"), unfinished, at(3)).await.unwrap().unwrap();
     assert_eq!(store.backups_of_deleted(&ours, &neon).await.unwrap(), [], "it is there still");
 

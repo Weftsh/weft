@@ -60,11 +60,6 @@ pub async fn a_link_writes_its_variables_and_an_unlink_takes_them_away(
     let wrote = |target| (target, b"url".to_vec(), Some("svc_a".to_owned()));
     assert_eq!(values(env).await, [wrote(EnvTarget::Production), wrote(EnvTarget::Preview)]);
 
-    // Made again, it changes nothing: what the project runs is what the service wrote.
-    let again = services.link(&team, &db, link("svc_a", both(), b"sealed again")).await.unwrap().unwrap();
-    assert_eq!(again.changed, BTreeSet::new());
-    assert_eq!(values(env).await, [wrote(EnvTarget::Production), wrote(EnvTarget::Preview)]);
-
     let preview = only(EnvTarget::Preview);
     let left = services.unlink(&team, &db, &prj("prj_shop"), &preview).await.unwrap().unwrap();
     assert_eq!(left.changed, preview);
@@ -75,6 +70,19 @@ pub async fn a_link_writes_its_variables_and_an_unlink_takes_them_away(
     assert_eq!(services.delete(&team, &db).await.unwrap(), Some(BTreeSet::from([production])));
     assert_eq!(values(env).await, []);
     assert_eq!(services.find(&team, &db).await.unwrap(), None);
+}
+
+/// What the project runs is what the service wrote first.
+pub async fn a_link_made_again_changes_nothing(
+    (services, env, projects): &(impl MarketplaceStore, impl EnvStore, impl ProjectStore),
+) {
+    begin(services, projects).await;
+    let (team, db) = (team("team_a"), name("shop-db"));
+    services.link(&team, &db, link("svc_a", both(), b"url")).await.unwrap().unwrap();
+    let wrote = values(env).await;
+    let again = services.link(&team, &db, link("svc_a", both(), b"sealed again")).await.unwrap().unwrap();
+    assert_eq!(again.changed, BTreeSet::new());
+    assert_eq!(values(env).await, wrote);
 }
 
 pub async fn a_link_never_takes_the_place_of_a_value_the_team_set(
@@ -92,7 +100,7 @@ pub async fn a_link_never_takes_the_place_of_a_value_the_team_set(
     assert_eq!(refused, Err(taken(None, EnvTarget::Preview)));
     // Nothing of the link was made, in the environment that was free either.
     let theirs = (EnvTarget::Preview, b"their own".to_vec(), None);
-    assert_eq!(values(env).await, [theirs.clone()]);
+    assert_eq!(values(env).await, std::slice::from_ref(&theirs));
     assert_eq!(services.find(&team, &db).await.unwrap().unwrap().links, BTreeSet::new());
 
     // The environment that is free takes it, and there another service's link is refused the same way.
@@ -151,6 +159,7 @@ macro_rules! marketplace_links_contract {
             use super::*;
             $crate::__contract_cases!(marketplace_links; async $make, $run;
                 a_link_writes_its_variables_and_an_unlink_takes_them_away,
+                a_link_made_again_changes_nothing,
                 a_link_never_takes_the_place_of_a_value_the_team_set,
                 a_value_set_by_hand_since_outlives_the_link_and_the_service,
                 links_only_the_teams_own_service_and_project);
@@ -162,6 +171,7 @@ macro_rules! marketplace_links_contract {
             use super::*;
             $crate::__contract_cases!(marketplace_links; sync $make;
                 a_link_writes_its_variables_and_an_unlink_takes_them_away,
+                a_link_made_again_changes_nothing,
                 a_link_never_takes_the_place_of_a_value_the_team_set,
                 a_value_set_by_hand_since_outlives_the_link_and_the_service,
                 links_only_the_teams_own_service_and_project);

@@ -108,11 +108,16 @@ pub async fn keeps_a_services_id_and_bucket_to_its_team(store: &impl Marketplace
     );
     assert_eq!(store.backup_configured_ids(&ours).await, Ok([id.clone()].into()));
 
-    assert_eq!(store.backup_config(&theirs, &id).await, Ok(None));
-    assert_eq!(store.backup_configured_ids(&theirs).await, Ok(Default::default()));
-    assert_eq!(store.clear_backup_config(&theirs, &id).await, Ok(false));
+    no_backup_config_for(store, &theirs, &id).await;
     assert_eq!(store.clear_backup_config(&ours, &id).await, Ok(true));
     assert_eq!(store.backup_config(&ours, &id).await, Ok(None));
+}
+
+/// What a team is told of the bucket of a service that is not its own: that there is none, to read or to take away.
+async fn no_backup_config_for(store: &impl MarketplaceStore, theirs: &TeamId, id: &ServiceId) {
+    assert_eq!(store.backup_config(theirs, id).await, Ok(None));
+    assert_eq!(store.backup_configured_ids(theirs).await, Ok(Default::default()));
+    assert_eq!(store.clear_backup_config(theirs, id).await, Ok(false));
 }
 
 pub async fn deletes_only_the_teams_own_service(store: &impl MarketplaceStore) {

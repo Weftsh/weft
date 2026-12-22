@@ -276,7 +276,7 @@ impl MarketplaceStore for MemoryMarketplace {
             self.end_backup(&service.id, ended);
         }
         if let NewWork::Backup(record) = work {
-            lock(&self.backups).push(record);
+            lock(&self.backups).push(*record);
         }
         *kept = service.clone();
         Ok(Some(service))

@@ -74,7 +74,7 @@ fn record(id: &str, state: BackupState) -> BackupRecord {
 }
 
 fn backup(id: &str) -> NewWork {
-    NewWork::Backup(record(id, BackupState::Pending))
+    NewWork::Backup(Box::new(record(id, BackupState::Pending)))
 }
 
 fn restore() -> NewWork {

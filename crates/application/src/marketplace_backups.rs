@@ -35,7 +35,7 @@ where
             state: BackupState::Pending,
             created_at: self.clock.now(),
         };
-        self.begin(team, &service.name, NewWork::Backup(record.clone())).await?;
+        self.begin(team, &service.name, NewWork::Backup(Box::new(record.clone()))).await?;
         Ok(record)
     }
 

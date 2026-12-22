@@ -265,8 +265,8 @@ impl SealedValues for PgStores {
     }
 
     async fn reseal(&self, value: &SealedValue, now: &[u8]) -> Result<bool, SealedStoreError> {
-        let (was, pool) = (&value.sealed, &self.pool);
-        let done = match &value.at {
+        let was = &value.sealed;
+        let change = match &value.at {
             SealedAt::Variable { project, name, target } => sqlx::query(
                 "UPDATE env_vars SET sealed = $5 WHERE project = $1 AND name = $2 AND target = $3 AND sealed = $4",
             )
@@ -274,16 +274,12 @@ impl SealedValues for PgStores {
             .bind(name.as_str())
             .bind(target.as_str())
             .bind(was)
-            .bind(now)
-            .execute(pool)
-            .await,
+            .bind(now),
             SealedAt::SshKey { server } => {
                 sqlx::query("UPDATE server_connections SET sealed_key = $3 WHERE id = $1 AND sealed_key = $2")
                     .bind(server.as_str())
                     .bind(was)
                     .bind(now)
-                    .execute(pool)
-                    .await
             }
             SealedAt::CloudToken { team, kind } => sqlx::query(
                 "UPDATE team_cloud_accounts SET sealed_token = $4 WHERE team = $1 AND provider = $2 AND sealed_token = $3",
@@ -291,16 +287,12 @@ impl SealedValues for PgStores {
             .bind(team.as_str())
             .bind(kind.as_str())
             .bind(was)
-            .bind(now)
-            .execute(pool)
-            .await,
+            .bind(now),
             SealedAt::BucketSecret { team, .. } => {
                 sqlx::query("UPDATE storage_connections SET sealed_secret = $3 WHERE team = $1 AND sealed_secret = $2")
                     .bind(team.as_str())
                     .bind(was)
                     .bind(now)
-                    .execute(pool)
-                    .await
             }
             SealedAt::ServicePassword { service, team } => sqlx::query(
                 "UPDATE marketplace_services SET sealed_password = $3 \
@@ -309,9 +301,7 @@ impl SealedValues for PgStores {
             .bind(service.as_str())
             .bind(was)
             .bind(now)
-            .bind(team.as_str())
-            .execute(pool)
-            .await,
+            .bind(team.as_str()),
             SealedAt::BackupSecret { service, team, .. } => sqlx::query(
                 "UPDATE marketplace_backup_config SET sealed_secret = $3 \
                  WHERE service = $1 AND sealed_secret = $2 AND team = $4",
@@ -319,17 +309,13 @@ impl SealedValues for PgStores {
             .bind(service.as_str())
             .bind(was)
             .bind(now)
-            .bind(team.as_str())
-            .execute(pool)
-            .await,
+            .bind(team.as_str()),
             SealedAt::Answer { scope, key } => {
                 sqlx::query("UPDATE idempotency_keys SET body = $4 WHERE scope = $1 AND key = $2 AND body = $3")
                     .bind(scope)
                     .bind(key)
                     .bind(was)
                     .bind(now)
-                    .execute(pool)
-                    .await
             }
             SealedAt::WebhookSecret { team, endpoint } => {
                 sqlx::query(
@@ -340,10 +326,9 @@ impl SealedValues for PgStores {
                 .bind(endpoint)
                 .bind(was)
                 .bind(now)
-                .execute(pool)
-                .await
             }
         };
+        let done = change.execute(&self.pool).await;
         Ok(done.map_err(unavailable)?.rows_affected() == 1)
     }
 }

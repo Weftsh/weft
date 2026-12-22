@@ -27,7 +27,7 @@ pub struct ServiceWork {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewWork {
     /// Make this backup, its record kept from the moment it begins.
-    Backup(BackupRecord),
+    Backup(Box<BackupRecord>),
     Restore(BackupId),
 }
 
