@@ -8,13 +8,13 @@ use weft_adapter_postgres::PgStores;
 use weft_application::Autoscaling;
 use weft_ports::AppKeyStore;
 use weft_ports::{
-    ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore, BypassStore,
+    ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BypassStore,
     ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, EnvStore, HygieneStore,
     IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions, KeyedServers,
     LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore, ProjectStore, ReferralStore,
     RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore, StorageStore,
-    TellsOfDomains, TellsOfEdges, TellsOfServers, TellsOfTakedowns, TellsOfThePool, TellsOfUptime,
-    UploadStore, WebhookStore,
+    TellsOfDomains, TellsOfEdges, TellsOfPlans, TellsOfServers, TellsOfTakedowns, TellsOfThePool,
+    TellsOfUptime, UploadStore, WebhookStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
@@ -53,7 +53,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     /// What each server's apps wrote to its disk (decision 0082).
     type DiskWrites: DiskWriteStore + 'static;
     /// Each team's hosted plan, and its billing lock (decision 0087).
-    type Billing: BillingStore + 'static;
+    type Billing: TellsOfPlans<Self::Activity> + 'static;
     /// Each team's daily allowance of projects and servers (decision 0088).
     type Allowances: AllowanceStore + 'static;
     /// Reports of abuse and the projects taken down (decision 0089).

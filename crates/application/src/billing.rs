@@ -13,8 +13,8 @@ use weft_domain::{
 };
 use weft_domain::{discounted, running};
 use weft_ports::{
-    ActivityStore, BillingError, BillingProvider, BillingStore, BillingStoreError, Clock, CloudStore,
-    DeploymentStore, ProjectStore, ServerStore,
+    ActivityStore, BillingError, BillingProvider, BillingStoreError, Clock, CloudStore, DeploymentStore,
+    ProjectStore, ServerStore, TellsOfPlans,
 };
 
 use crate::billing_stripe::Kept;
@@ -98,7 +98,7 @@ pub struct Billing<'a, B, P, S, Cl, Pr, D, A, C: ?Sized> {
 
 impl<B, P, S, Cl, Pr, D, A, C> Billing<'_, B, P, S, Cl, Pr, D, A, C>
 where
-    B: BillingStore,
+    B: TellsOfPlans<A>,
     P: BillingProvider,
     S: ServerStore,
     Cl: CloudStore,

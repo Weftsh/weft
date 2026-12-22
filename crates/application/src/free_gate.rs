@@ -9,8 +9,8 @@ use weft_domain::{
     Activity, BranchApp, BuildEnd, Job, JobKind, NeedsPlan, Revision, RevisionStatus, ServerId, TeamId,
 };
 use weft_ports::{
-    ActivityStore, BillingProvider, BillingStore, Clock, CloudStore, DeploymentStore, Ids, JobQueue,
-    MoveStore, ProjectStore, ServerStore, SpreadStore,
+    ActivityStore, BillingProvider, Clock, CloudStore, DeploymentStore, Ids, JobQueue, MoveStore,
+    ProjectStore, ServerStore, SpreadStore, TellsOfPlans,
 };
 
 use crate::billing::{Billing, PlanError, unavailable};
@@ -92,7 +92,7 @@ impl<G: PlanGate> PlanGate for Option<G> {
 
 impl<B, P, S, Cl, Pr, D, A, C> Billing<'_, B, P, S, Cl, Pr, D, A, C>
 where
-    B: BillingStore,
+    B: TellsOfPlans<A>,
     P: BillingProvider,
     S: ServerStore,
     Cl: CloudStore,
@@ -109,7 +109,7 @@ where
 
 impl<B, P, S, Cl, Pr, D, A, C> PlanGate for Billing<'_, B, P, S, Cl, Pr, D, A, C>
 where
-    B: BillingStore,
+    B: TellsOfPlans<A>,
     P: BillingProvider,
     S: ServerStore,
     Cl: CloudStore,

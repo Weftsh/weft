@@ -91,7 +91,11 @@ does not?
   team may deploy now and why not. All three operations are `Guard::Team`: a person's session or personal token, or
   the operator's; an agent token is refused (decision 0030's billing class: none of its classes reaches billing).
   Each standing a plan moves to is in the activity log, by Stripe, and is an analytics event (`plan_started`,
-  `plan_lapsed`).
+  `plan_lapsed`). Changed 22 December 2026: the standing and its entry are one write, both or neither (`TellsOfPlans` in
+  `crates/ports/src/tells.rs`). Written after, a failure between the two let a plan start, lapse or have a payment
+  declined with nothing said, since Stripe's next word finds it there already. Where the entry cannot be written the
+  plan stays as it was and the webhook answers an error, so Stripe sends its word again, and the half-minute pass reads
+  it in any case.
 - **The dashboard's Plan tab.** On a control plane that bills, `auth.whoami` says so (`bills`), and the Team page has
   a Plan tab: the line `weft billing` prints, the servers counted and when the plan renews or ends, and one button to
   Stripe: "Add a card" (Checkout) while the plan is off, "Manage at Stripe" (the portal) while it is on. A control

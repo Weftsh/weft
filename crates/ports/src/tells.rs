@@ -8,12 +8,13 @@ use std::future::Future;
 
 use weft_domain::abuse::Takedown;
 use weft_domain::{
-    Activity, Check, CustomDomain, EdgeRecord, ProjectId, ServerId, TeamId, Timestamp, UptimeChange,
+    Activity, Check, CustomDomain, EdgeRecord, ProjectId, ServerId, TeamBilling, TeamId, Timestamp,
+    UptimeChange,
 };
 
 use crate::{
-    AbuseStore, AbuseStoreError, DomainStore, DomainStoreError, EdgeStore, EdgeWritten, ServerStoreError,
-    UptimeStore, UptimeStoreError,
+    AbuseStore, AbuseStoreError, BillingStore, BillingStoreError, DomainStore, DomainStoreError, EdgeStore,
+    EdgeWritten, ServerStoreError, UptimeStore, UptimeStoreError,
 };
 
 /// What a team is told: its entry in the activity log, and what becomes of its mail.
@@ -224,4 +225,18 @@ pub trait TellsOfDomains<A: ?Sized>: DomainStore {
         to: &ProjectId,
         word: Option<&Word>,
     ) -> impl Future<Output = Result<bool, DomainStoreError>> + Send;
+}
+
+/// A team's plan moved to another standing (decision 0087, `specs/tla/PlanStanding.tla`), with the word that tells the
+/// team, in one step, both or neither: Stripe's next word finds the plan where it was left, with nothing to tell of a
+/// plan that lapsed. `A` is the activity log, kept in the same store. `move_plan` keeps what `BillingStore::save_billing`
+/// does, under the same lock and refusing another team's.
+pub trait TellsOfPlans<A: ?Sized>: BillingStore {
+    fn move_plan(
+        &self,
+        activity: &A,
+        lock: &Self::BillingLock,
+        billing: &TeamBilling,
+        word: &Word,
+    ) -> impl Future<Output = Result<(), BillingStoreError>> + Send;
 }

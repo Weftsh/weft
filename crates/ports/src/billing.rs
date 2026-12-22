@@ -155,7 +155,8 @@ pub enum BillingStoreError {
 /// - `billing` reads a team's, if it has any; `billings` every team's that has a subscription, for the pass that
 ///   keeps each quantity to its servers.
 /// - `save_billing` keeps a team's, replacing what it kept before, for a caller that holds the team's billing lock and
-///   read what it changes under it; another team's lock is refused.
+///   read what it changes under it; another team's lock is refused. It is for what nobody is told of; a plan that
+///   started, lapsed or was declined is kept with the word that says so, `TellsOfPlans`.
 /// - `lock_billing` takes the team's billing lock, waiting while another holds it, until `unlock_billing` gives it
 ///   back: a webhook's read and store, a checkout, and a quantity set each happen under it
 ///   (`specs/tla/PlanStanding.tla`, `specs/tla/Checkout.tla`). A lock that is dropped is given back too, soon

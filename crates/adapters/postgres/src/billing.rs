@@ -4,7 +4,7 @@
 //! connection.
 
 use weft_domain::{Discount, PlanStanding, TeamBilling, TeamId};
-use weft_ports::{BillingStore, BillingStoreError};
+use weft_ports::{BillingStore, BillingStoreError, TellsOfPlans, Word};
 
 use crate::locks::PgLock;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
@@ -67,6 +67,59 @@ fn lock_of(team: &TeamId) -> String {
     format!("billing:{team}")
 }
 
+/// Keeps `b` over what was kept of its team, for whoever holds its billing lock.
+async fn keep<'e>(
+    to: impl sqlx::PgExecutor<'e>,
+    held: &PgLock,
+    b: &TeamBilling,
+) -> Result<(), BillingStoreError> {
+    if !held.is(&lock_of(&b.team)) {
+        return Err(unavailable("another team's billing lock is held"));
+    }
+    sqlx::query(concat!(
+        "INSERT INTO billing (",
+        billing_columns!(),
+        ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (team) DO UPDATE SET \
+         customer = $2, subscription = $3, item = $4, standing = $5, quantity = $6, period_end = $7, \
+         ends_at_period_end = $8, checkout = $9, discounts = $10"
+    ))
+    .bind(b.team.as_str())
+    .bind(&b.customer)
+    .bind(&b.subscription)
+    .bind(&b.item)
+    .bind(b.standing.as_str())
+    .bind(i64::try_from(b.quantity).unwrap_or(i64::MAX))
+    .bind(b.period_end.map(millis))
+    .bind(b.ends_at_period_end)
+    .bind(&b.checkout)
+    .bind(serde_json::to_string(&b.discounts).map_err(unavailable)?)
+    .execute(to)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
+impl TellsOfPlans<PgStores> for PgStores {
+    async fn move_plan(
+        &self,
+        _activity: &Self,
+        held: &PgLock,
+        billing: &TeamBilling,
+        word: &Word,
+    ) -> Result<(), BillingStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let kept = match keep(&mut *tx, held, billing).await {
+            Ok(()) => crate::tells::say(&mut tx, word).await.map_err(unavailable),
+            refused => refused,
+        };
+        if let Err(error) = kept {
+            tx.rollback().await.map_err(unavailable)?;
+            return Err(error);
+        }
+        tx.commit().await.map_err(unavailable)
+    }
+}
+
 impl BillingStore for PgStores {
     type BillingLock = PgLock;
 
@@ -103,30 +156,7 @@ impl BillingStore for PgStores {
     }
 
     async fn save_billing(&self, held: &PgLock, b: &TeamBilling) -> Result<(), BillingStoreError> {
-        if !held.is(&lock_of(&b.team)) {
-            return Err(unavailable("another team's billing lock is held"));
-        }
-        sqlx::query(concat!(
-            "INSERT INTO billing (",
-            billing_columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (team) DO UPDATE SET \
-             customer = $2, subscription = $3, item = $4, standing = $5, quantity = $6, period_end = $7, \
-             ends_at_period_end = $8, checkout = $9, discounts = $10"
-        ))
-        .bind(b.team.as_str())
-        .bind(&b.customer)
-        .bind(&b.subscription)
-        .bind(&b.item)
-        .bind(b.standing.as_str())
-        .bind(i64::try_from(b.quantity).unwrap_or(i64::MAX))
-        .bind(b.period_end.map(millis))
-        .bind(b.ends_at_period_end)
-        .bind(&b.checkout)
-        .bind(serde_json::to_string(&b.discounts).map_err(unavailable)?)
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(())
+        keep(&self.pool, held, b).await
     }
 
     async fn lock_billing(&self, team: &TeamId) -> Result<PgLock, BillingStoreError> {

@@ -100,6 +100,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - What Stripe says of a plan is taken only when all of it is there. An answer that leaves out its price, its status or
   what is paid for changes nothing: the plan stays as it was, the control plane's log names what was missing, and
   Stripe is asked again. Before, some gaps read as a plan that had lapsed, or as a price that was the plan's.
+- A plan that starts, lapses or has a payment declined is always in the activity log: the plan and its entry are written
+  together, and Stripe is asked to say it again where they could not be (decision 0087).
 - Two servers are free without a card, however many are added at the same moment: before, servers connected or made in
   a cloud at once could each find room for one and all stay. A team that has more keeps every one.
 - A plan that ended or changed at Stripe is found out even when Stripe's word of it never arrives: as someone opens the

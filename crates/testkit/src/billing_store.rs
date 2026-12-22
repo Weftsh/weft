@@ -1,9 +1,11 @@
-//! The `BillingStore` contract: `weft_testkit::billing_store_contract!(make())`. Each team's billing is its own
-//! (decision 0041). That a second holder of a team's billing lock waits is each adapter's own test: it needs two
+//! The `BillingStore` and `TellsOfPlans` contract: `weft_testkit::billing_store_contract!(make())`, the billing and the
+//! activity log of one store. Each team's billing is its own (decision 0041). That a second holder of a team's billing lock waits is each adapter's own test: it needs two
 //! at once.
 
 use weft_domain::{PlanStanding, TeamBilling, TeamId, Timestamp};
-use weft_ports::BillingStore;
+use weft_ports::{ActivityStore, AlertStore, BillingStore, TellsOfPlans};
+
+use super::tells_of_servers::{confirmed, said, unwritable, word};
 
 fn team(id: &str) -> TeamId {
     TeamId::parse(id).unwrap()
@@ -32,14 +34,22 @@ pub async fn save(store: &impl BillingStore, billing: &TeamBilling) {
     store.unlock_billing(lock).await;
 }
 
-pub async fn keeps_a_teams_billing_as_it_was_given(store: &impl BillingStore) {
+pub async fn keeps_a_teams_billing_as_it_was_given<S, A>((store, _): &(S, A))
+where
+    S: TellsOfPlans<A>,
+    A: ActivityStore + AlertStore,
+{
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), None);
     let billing = on_a_plan("team_a", 3);
     save(store, &billing).await;
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(billing));
 }
 
-pub async fn keeps_the_discounts_a_subscription_has(store: &impl BillingStore) {
+pub async fn keeps_the_discounts_a_subscription_has<S, A>((store, _): &(S, A))
+where
+    S: TellsOfPlans<A>,
+    A: ActivityStore + AlertStore,
+{
     let discounted = TeamBilling {
         discounts: vec![weft_domain::Discount {
             name: Some("Early 25 (80% off forever)".to_owned()),
@@ -63,7 +73,11 @@ pub async fn keeps_the_discounts_a_subscription_has(store: &impl BillingStore) {
     );
 }
 
-pub async fn saving_again_replaces_what_it_kept(store: &impl BillingStore) {
+pub async fn saving_again_replaces_what_it_kept<S, A>((store, _): &(S, A))
+where
+    S: TellsOfPlans<A>,
+    A: ActivityStore + AlertStore,
+{
     save(store, &on_a_plan("team_a", 3)).await;
     let lapsed = TeamBilling {
         standing: PlanStanding::Lapsed,
@@ -76,20 +90,32 @@ pub async fn saving_again_replaces_what_it_kept(store: &impl BillingStore) {
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(lapsed));
 }
 
-pub async fn keeps_a_team_with_nothing_at_stripe_yet(store: &impl BillingStore) {
+pub async fn keeps_a_team_with_nothing_at_stripe_yet<S, A>((store, _): &(S, A))
+where
+    S: TellsOfPlans<A>,
+    A: ActivityStore + AlertStore,
+{
     let asked = TeamBilling { checkout: Some("cs_1".to_owned()), ..TeamBilling::new(team("team_a")) };
     save(store, &asked).await;
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(asked));
 }
 
-pub async fn never_reads_or_replaces_another_teams_billing(store: &impl BillingStore) {
+pub async fn never_reads_or_replaces_another_teams_billing<S, A>((store, _): &(S, A))
+where
+    S: TellsOfPlans<A>,
+    A: ActivityStore + AlertStore,
+{
     save(store, &on_a_plan("team_a", 3)).await;
     save(store, &on_a_plan("team_b", 1)).await;
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(on_a_plan("team_a", 3)));
     assert_eq!(store.billing(&team("team_b")).await.unwrap(), Some(on_a_plan("team_b", 1)));
 }
 
-pub async fn lists_every_team_with_a_subscription(store: &impl BillingStore) {
+pub async fn lists_every_team_with_a_subscription<S, A>((store, _): &(S, A))
+where
+    S: TellsOfPlans<A>,
+    A: ActivityStore + AlertStore,
+{
     save(store, &on_a_plan("team_a", 3)).await;
     save(store, &TeamBilling::new(team("team_b"))).await;
     save(store, &on_a_plan("team_c", 1)).await;
@@ -99,21 +125,55 @@ pub async fn lists_every_team_with_a_subscription(store: &impl BillingStore) {
     assert_eq!(listed, ["team_a", "team_c"]);
 }
 
-pub async fn finds_a_team_by_its_stripe_customer(store: &impl BillingStore) {
+pub async fn finds_a_team_by_its_stripe_customer<S, A>((store, _): &(S, A))
+where
+    S: TellsOfPlans<A>,
+    A: ActivityStore + AlertStore,
+{
     save(store, &on_a_plan("team_a", 2)).await;
     save(store, &on_a_plan("team_b", 1)).await;
     assert_eq!(store.billing_for_customer("cus_team_a").await.unwrap().map(|b| b.team), Some(team("team_a")));
     assert_eq!(store.billing_for_customer("cus_nobody").await.unwrap(), None);
 }
 
-pub async fn saves_nothing_under_another_teams_lock(store: &impl BillingStore) {
+pub async fn saves_nothing_under_another_teams_lock<S, A>((store, _): &(S, A))
+where
+    S: TellsOfPlans<A>,
+    A: ActivityStore + AlertStore,
+{
     let theirs = store.lock_billing(&team("team_b")).await.unwrap();
     assert!(store.save_billing(&theirs, &on_a_plan("team_a", 3)).await.is_err());
     store.unlock_billing(theirs).await;
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), None);
 }
 
-pub async fn gives_a_teams_lock_back_for_its_next_holder(store: &impl BillingStore) {
+/// A plan's new standing is kept with the word that tells of it, or not at all: Stripe is told that it did not take, and
+/// says it again.
+pub async fn moves_a_plan_with_its_word_or_not_at_all<S, A>((store, log): &(S, A))
+where
+    S: TellsOfPlans<A>,
+    A: ActivityStore + AlertStore,
+{
+    confirmed(log).await;
+    let before = on_a_plan("team_a", 3);
+    save(store, &before).await;
+    let lapsed = TeamBilling { standing: PlanStanding::Lapsed, ..before.clone() };
+    let lock = store.lock_billing(&lapsed.team).await.unwrap();
+    store.move_plan(log, &lock, &lapsed, &unwritable(10, "lost")).await.unwrap_err();
+    assert_eq!(store.billing(&lapsed.team).await.unwrap(), Some(before.clone()), "as it was");
+    store.move_plan(log, &lock, &on_a_plan("team_b", 1), &word(10, "not theirs")).await.unwrap_err();
+    assert_eq!(store.billing(&team("team_b")).await.unwrap(), None, "another team's lock moves nothing");
+    store.move_plan(log, &lock, &lapsed, &word(11, "the plan lapsed")).await.unwrap();
+    store.unlock_billing(lock).await;
+    assert_eq!(store.billing(&lapsed.team).await.unwrap(), Some(lapsed));
+    assert_eq!(said(log).await, ["the plan lapsed"]);
+}
+
+pub async fn gives_a_teams_lock_back_for_its_next_holder<S, A>((store, _): &(S, A))
+where
+    S: TellsOfPlans<A>,
+    A: ActivityStore + AlertStore,
+{
     let first = store.lock_billing(&team("team_a")).await.unwrap();
     let theirs = store.lock_billing(&team("team_b")).await.unwrap();
     store.unlock_billing(first).await;
@@ -132,7 +192,7 @@ macro_rules! billing_store_contract {
                 keeps_a_teams_billing_as_it_was_given, keeps_the_discounts_a_subscription_has, saving_again_replaces_what_it_kept,
                 keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
                 lists_every_team_with_a_subscription, finds_a_team_by_its_stripe_customer,
-                saves_nothing_under_another_teams_lock,
+                saves_nothing_under_another_teams_lock, moves_a_plan_with_its_word_or_not_at_all,
                 gives_a_teams_lock_back_for_its_next_holder);
         }
     };
@@ -144,7 +204,7 @@ macro_rules! billing_store_contract {
                 keeps_a_teams_billing_as_it_was_given, keeps_the_discounts_a_subscription_has, saving_again_replaces_what_it_kept,
                 keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
                 lists_every_team_with_a_subscription, finds_a_team_by_its_stripe_customer,
-                saves_nothing_under_another_teams_lock,
+                saves_nothing_under_another_teams_lock, moves_a_plan_with_its_word_or_not_at_all,
                 gives_a_teams_lock_back_for_its_next_holder);
         }
     };

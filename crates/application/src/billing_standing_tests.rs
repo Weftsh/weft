@@ -62,6 +62,37 @@ fn a_plan_that_ended_with_its_event_lost_reads_as_lapsed_when_a_person_looks() {
     assert_eq!(world.logged().iter().filter(|what| *what == LAPSED).count(), 1);
 }
 
+/// Kept first and told after, a store that failed between the two left a plan on, or over, that nothing said had moved:
+/// Stripe sends the event again, and by then there was nothing to tell.
+#[test]
+fn a_plan_moves_with_its_entry_or_not_at_all() {
+    let world = World::new();
+    world.checkout().unwrap();
+    world.stripe.pay(&world.session());
+    let paid = Prompt::Session(world.session());
+    world.activity.fail_next_word();
+    let failed = block_on(world.plan().prompt(&paid));
+    assert!(matches!(failed, Err(PlanError::Unavailable(_))), "{failed:?}");
+    assert_eq!(
+        world.standing(),
+        PlanStanding::None,
+        "Stripe is told that it did not take, and sends it again"
+    );
+    assert!(world.logged().is_empty());
+    let again = block_on(world.plan().prompt(&paid)).unwrap().unwrap();
+    assert_eq!((again.billing.standing, again.moved), (PlanStanding::Active, Some(PlanMoved::Started)));
+    assert_eq!(world.logged().len(), 1, "told once: {:?}", world.logged());
+
+    let ended = world.subscription();
+    world.stripe.set_status(&ended, "canceled");
+    world.activity.fail_next_word();
+    let shown = block_on(world.plan().show(&world.team));
+    assert!(matches!(shown, Err(PlanError::Unavailable(_))), "{shown:?}");
+    assert_eq!(world.standing(), PlanStanding::Active);
+    assert_eq!(world.stripe_moves("canceled").unwrap().moved, Some(PlanMoved::Lapsed));
+    assert_eq!(world.logged()[0], LAPSED);
+}
+
 #[test]
 fn a_declined_card_and_the_next_period_show_with_their_events_lost_too() {
     let world = moved_with_no_event("past_due");

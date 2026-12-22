@@ -9,8 +9,8 @@ use weft_domain::billing::{is_over, monthly, quantity};
 use weft_domain::discounted;
 use weft_domain::{Activity, PlanStanding, TeamBilling, TeamId};
 use weft_ports::{
-    ActivityStore, BillingError, BillingProvider, BillingStore, CheckoutSession, CheckoutState, Clock,
-    CloudStore, DeploymentStore, NewCheckout, ProjectStore, ServerStore, Subscription,
+    ActivityStore, BillingError, BillingProvider, CheckoutSession, CheckoutState, Clock, CloudStore,
+    DeploymentStore, NewCheckout, ProjectStore, ServerStore, Subscription, TellsOfPlans, Word,
 };
 
 use crate::billing::{Billing, PlanError, PlanMoved, STRIPE, unavailable};
@@ -77,7 +77,7 @@ pub struct Kept {
 
 impl<B, P, S, Cl, Pr, D, A, C> Billing<'_, B, P, S, Cl, Pr, D, A, C>
 where
-    B: BillingStore,
+    B: TellsOfPlans<A>,
     P: BillingProvider,
     S: ServerStore,
     Cl: CloudStore,
@@ -289,8 +289,8 @@ where
         self.keep(lock, billing, read).await
     }
 
-    /// Stores all that Stripe says of `read` as the team's plan, when it is not what is stored, and logs what it moved
-    /// to.
+    /// Stores all that Stripe says of `read` as the team's plan, when it is not what is stored, with what the team is
+    /// told where it moved.
     pub(crate) async fn keep(
         &self,
         lock: &B::BillingLock,
@@ -313,9 +313,6 @@ where
             checkout: before.checkout.clone(),
             discounts: read.discounts.clone(),
         };
-        if billing != before {
-            self.store.save_billing(lock, &billing).await?;
-        }
         let moved = PlanMoved::between(before.standing, standing);
         if let Some(moved) = moved {
             let what = match moved {
@@ -332,7 +329,9 @@ where
                 why,
                 done: true,
             };
-            self.activity.record(entry).await.map_err(unavailable)?;
+            self.store.move_plan(self.activity, lock, &billing, &Word::said(entry)).await?;
+        } else if billing != before {
+            self.store.save_billing(lock, &billing).await?;
         }
         Ok(Kept { billing, moved })
     }
