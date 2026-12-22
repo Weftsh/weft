@@ -20,7 +20,7 @@ stop() { # <tree>: everything the walk started, and nothing else
   pkill -f "$tree/tools/e2e/acme.mjs" 2>/dev/null
   # Agents and routers go before the apps they would start again; down.sh does the rest.
   "$tree/tools/e2e/down.sh"
-  runuser -u postgres -- "$(ls -d /usr/lib/postgresql/*/bin | tail -1)/pg_ctl" -D /tmp/weft-e2e-pg -m fast -w -s stop 2>/dev/null
+  runuser -u postgres -- "$(ls -d /usr/lib/postgresql/*/bin | tail -1)/pg_ctl" -D /tmp/weft-e2e-pg/data -m fast -w -s stop 2>/dev/null
   sleep 0.5
   # An app from an image, or one started as down.sh read the list, outlives its container's state.
   for id in $(pgrep -f "^runc .*$WEFT_E2E/" 2>/dev/null); do kill "$id" 2>/dev/null; done
