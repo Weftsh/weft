@@ -45,7 +45,11 @@ supervise() {
     as=(setpriv --reuid "$user" --regid "$user" --init-groups)
     [ -z "$caps" ] || as+=(--inh-caps "$caps" --ambient-caps "$caps")
   fi
+  # Its folder in /run, there before each start as systemd has it.
+  local run_dir
+  run_dir="$(field "$unit" RuntimeDirectory)"
   while :; do
+    [ -z "$run_dir" ] || install -d -o "${user:-root}" -m "$(field "$unit" RuntimeDirectoryMode | grep . || echo 0755)" "/run/$run_dir"
     # shellcheck disable=SC2086 # ExecStartPre and ExecStart are command lines
     if [ -z "$pre" ] || "${as[@]}" env -i "${vars[@]}" $pre; then
       echo "systemctl stand-in: starting $exec" >&2
