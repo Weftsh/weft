@@ -15,20 +15,6 @@ Feature: weft.sh Marketplace landing page
     When a visitor opens the marketplace catalog on a phone
     Then each app takes a few lines of the list and not a screen of it
 
-  Scenario: Search narrows the list by name, need or what an app is for, without sideways scroll
+  Scenario: The list fits without sideways scroll
     When a visitor opens the marketplace catalog on a desktop
-    And they search the marketplace for "neon"
-    Then only apps matching "neon" stay visible
-    When they search the marketplace for "Cache & Queues"
-    Then only Cache & Queues apps stay visible
-    When they search the marketplace for "a thing nobody makes"
-    Then no app stays visible, and the page says that nothing matches
-    When they search the marketplace for ""
-    Then every app is back
-    And the marketplace fits without scrolling sideways at 1280, 768, 414, 390 and 375
-
-  Scenario: Marketplace search works on a phone
-    When a visitor opens the marketplace catalog on a phone
-    And they search the marketplace for "svix"
-    Then only apps matching "svix" stay visible
-    And the marketplace fits without scrolling sideways
+    Then the marketplace fits without scrolling sideways at 1280, 768, 414, 390 and 375

@@ -11,20 +11,15 @@ export const MARKETPLACE_PAGE = {
 } as const satisfies Page;
 
 export const MARKETPLACE = {
-  headline: "Marketplace",
-  lead: "Your app needs a database, somewhere to sign people in, a queue. We are building these to run beside it, on the servers you already have.",
+  headline: "Services for the servers you own",
+  lead: "Your app needs a database, somewhere to sign people in, a queue. We are building these to run right beside it.",
   /** Said once, over the list, while nothing on it can be installed. */
   soon: "None can be installed yet. Postgres comes first.",
   drawing: {
     alt: "A server and a bucket drawn solid: your server, with your app on it, and your bucket. Dashed, as planned and not built: a Postgres 16 beside the app on the same server, joined to it by DATABASE_URL and to the bucket by its dumps.",
-    caption:
-      "Solid is yours already. Dashed is what we are building: Postgres on your server, its dumps in your bucket.",
+    caption: "Solid is yours already. Dashed is what we are building.",
   },
-  searchLabel: "Search apps",
-  searchPlaceholder: "Postgres, queues, Sentry",
-  empty: "Nothing on the list matches that.",
-  start: "Sign in to deploy",
-  ask: "Which of these would you run first?",
+  ask: "Want one of these sooner, or one that is not here?",
   askLink: "Tell us on GitHub",
   askHref: "https://github.com/weftsh/weft/issues/new?title=Marketplace%3A%20",
   finalTitle: "Deploy your app while we build these",

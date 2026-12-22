@@ -4,26 +4,12 @@ import FinalCta from "../components/FinalCta.astro";
 import MarketplaceNeon from "../components/MarketplaceNeon.astro";
 import { NO_CARD, SITE } from "../content";
 import { MARKETPLACE, MARKETPLACE_PAGE } from "../content-marketplace";
-import { SIGN_IN_URL } from "../config";
 import { catalog, categoriesOf } from "../data/marketplace";
 import "../styles/marketplace.css";
 
 const apps = catalog.apps;
 // What an app needs, and what there is for it: the list has one line for each need, so nothing on it has to say its own.
 const needs = categoriesOf(apps).map((need) => ({ ...need, apps: apps.filter((app) => app.category === need.id) }));
-const open = apps.some((app) => app.status === "available");
-const searchBlob = (app: (typeof apps)[number]) =>
-  [
-    app.name,
-    app.summary,
-    app.category_label,
-    app.status_label,
-    ...app.highlights,
-    ...app.exports.map((e) => `${e.name} ${e.summary}`),
-    ...app.config.map((c) => `${c.key} ${c.summary}`),
-  ]
-    .join(" ")
-    .toLowerCase();
 
 const jsonLd = {
   "@context": "https://schema.org",
@@ -53,66 +39,25 @@ const jsonLd = {
     <div class="mkt-lead">
       <h1 id="marketplace-title">{MARKETPLACE.headline}</h1>
       <p class="lead">{MARKETPLACE.lead}</p>
-      {!open && <p class="mkt-soon">{MARKETPLACE.soon}</p>}
+      <p class="mkt-soon">{MARKETPLACE.soon}</p>
     </div>
     <MarketplaceNeon />
   </section>
 
-  <section class="section-band" aria-label="Marketplace catalog" data-marketplace>
+  <div class="section-band">
     <div class="wrap mkt">
-      <div class="mkt-find">
-        <label for="marketplace-search">{MARKETPLACE.searchLabel}</label>
-        <input
-          id="marketplace-search"
-          type="search"
-          name="q"
-          autocomplete="off"
-          enterkeyhint="search"
-          placeholder={MARKETPLACE.searchPlaceholder}
-          data-marketplace-search
-        />
-        <p data-marketplace-count aria-live="polite">
-          {apps.length} apps
-        </p>
-      </div>
-
-      <p class="mkt-empty" data-marketplace-empty hidden>
-        {MARKETPLACE.empty}
-      </p>
-
       {needs.map((need) => (
-        <section class="mkt-need" data-marketplace-need aria-labelledby={`need-${need.id}`}>
-          <h2 id={`need-${need.id}`}>{need.label}</h2>
-          <ul>
+        <div class="mkt-need" data-marketplace-need>
+          <h2>{need.label}</h2>
+          <ul role="list">
             {need.apps.map((app) => (
-              <li
-                class="mkt-app"
-                id={app.id}
-                data-marketplace-app
-                data-category={app.category}
-                data-status={app.status}
-                data-search={searchBlob(app)}
-              >
+              <li class="mkt-app" id={app.id} data-marketplace-app>
                 <h3>{app.name}</h3>
                 <p>{app.summary}</p>
-                {app.status === "available" && (
-                  <div class="mkt-start">
-                    <a
-                      class="btn btn-secondary"
-                      href={SIGN_IN_URL}
-                      data-cta="marketplace-deploy"
-                      data-position={app.id}
-                      data-signup
-                    >
-                      {MARKETPLACE.start}
-                    </a>
-                    {app.provision && <code>{app.provision}</code>}
-                  </div>
-                )}
               </li>
             ))}
           </ul>
-        </section>
+        </div>
       ))}
 
       <p class="mkt-ask">
@@ -122,11 +67,7 @@ const jsonLd = {
         </a>
       </p>
     </div>
-  </section>
+  </div>
 
   <FinalCta title={MARKETPLACE.finalTitle} note={NO_CARD} />
-
-  <script>
-    import "../scripts/marketplace.ts";
-  </script>
 </Base>

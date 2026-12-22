@@ -11,7 +11,12 @@
 
 .mkt-lead {
   display: grid;
-  gap: 20px;
+  gap: 24px;
+}
+
+/* Beside the drawing, in half the width: the site's largest size would break it into a word a line. */
+.mkt-lead h1 {
+  font-size: clamp(44px, 5.4vw, 68px);
 }
 
 .mkt-soon {
@@ -23,35 +28,6 @@
   padding-top: clamp(40px, 5vw, 64px);
 }
 
-.mkt-find {
-  display: grid;
-  grid-template-columns: auto minmax(0, 20rem) 1fr;
-  align-items: center;
-  gap: 8px 16px;
-  padding-bottom: 20px;
-  font-size: 15px;
-}
-
-.mkt-find label {
-  color: var(--ink);
-  font-weight: 500;
-}
-
-.mkt-find input {
-  width: 100%;
-  padding: 9px 12px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--ink);
-  font: 400 16px/1.4 var(--sans);
-}
-
-.mkt-find p {
-  color: var(--muted);
-  text-align: right;
-}
-
 /* The need, then what there is for it: two columns the whole way down, so either can be read alone. */
 .mkt-need {
   display: grid;
@@ -60,13 +36,8 @@
   border-top: 1px solid var(--rule);
 }
 
-.mkt-find + .mkt-empty + .mkt-need {
-  border-top-color: var(--ink);
-}
-
-.mkt-need[hidden],
-.mkt-app[hidden] {
-  display: none;
+.mkt-need:first-child {
+  border-top: 0;
 }
 
 .mkt-need h2 {
@@ -84,7 +55,7 @@
 
 .mkt-app {
   display: grid;
-  grid-template-columns: 13rem minmax(0, 1fr) auto;
+  grid-template-columns: 13rem minmax(0, 1fr);
   align-items: baseline;
   gap: 4px 24px;
   padding: 8px 0;
@@ -93,22 +64,6 @@
 
 .mkt-app:target h3 {
   color: var(--clay-ink);
-}
-
-.mkt-start code {
-  color: var(--ink);
-  font: 400 14px/1.4 var(--mono);
-}
-
-.mkt-start {
-  display: grid;
-  justify-items: end;
-  gap: 8px;
-}
-
-.mkt-empty {
-  padding: 28px 0;
-  border-top: 1px solid var(--ink);
 }
 
 .mkt-ask {
@@ -129,20 +84,7 @@
 }
 
 @media (max-width: 560px) {
-  .mkt-find {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .mkt-find input {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
   .mkt-app {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .mkt-start {
-    justify-items: start;
   }
 }
