@@ -81,6 +81,7 @@ Screens are kept in `target/walk/shots`, at 1280 and 375 wide, to be looked at.
 | `domains`, `certificates`, `firewall`, `networks` | domains with certificates and their proof, when each is asked for and what stops one; who may ask an app, private projects | 5, 35, 47, 85, 90, 91, 142, 144, 183 |
 | `servers`, `failures`, `cutoff`, `meanwhile`, `places`, `ahead`, `promoted`, `drains`, `hygiene` | servers connected, drained, failed and removed, and the mail about it; a control plane that goes away or says what an agent cannot read; what goes on while a server builds; promotions and moves between servers, a visitor asking all the while; how well each is kept | 9, 19, 56, 69, 89, 167, 177, 197 |
 | `clouds`, `machines` | servers made in a cloud account, and removed at every moment of their lives, at three providers' stand-ins | 160, 181 |
+| `unread` | what a later release left in the database that this one cannot read: it costs the one project that has it, and keeps closed what it guarded; how much a project may hold. Walked last, by itself | 3, 35, 164 |
 | `trees`, `walls` | the folders a build and an app write, the disk's floor; what a Dockerfile's build reaches, keeps and leaves | 180, 186 |
 | `installs` | the install script, `self-host.sh` and `install.sh` on a server of its own, over the release before, and from releases whose signature is wrong; an agent moving to the next release | 163, 193 |
 | `storage` | a team's own bucket: files, builds kept and taken back | 24, 25, 37 |

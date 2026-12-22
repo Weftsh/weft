@@ -1,0 +1,110 @@
+// What a later release wrote that this one cannot read: each such word is put into the stack's own database, as after
+// going back a release, and costs the one project that has it. And how much of a thing one project may hold.
+import { address, api, area, built, check, deploy, done, equal, includes, lacks, quietly, repo, run, step, until, visit, weft, write } from "../lib.mjs";
+
+area("unread", "What this release cannot read, and how much a project may hold");
+const sql = (words) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:55432/postgres", "-c", words], { code: 0 })).then((ran) => ran.out.trim());
+const [ONE, WELL] = ["unone", "unwell"];
+const hosts = {};
+const answers = (name, status) => until(`${name} to be answered ${status}`, async () => (await visit(hosts[name], "/")).status === status, { timeout: 30_000 });
+const listed = async () => (await weft("projects list", { code: 0, short: (text) => text.split("\n").filter((l) => /^un/.test(l)).join("\n") })).out;
+
+await step("two projects, live beside each other", async () => {
+  for (const name of [ONE, WELL]) {
+    await repo(name, { "web/index.html": `<h1>${name}</h1>\n` });
+    await weft(`projects create ${name} --repo acme/${name} --root-directory web`, { code: 0 });
+    await deploy(name);
+    hosts[name] = await address(name);
+    await answers(name, 200);
+  }
+});
+const ALONE = "one word in a project's record that a release cannot read fails every list the project is in (#182)";
+await step("a firewall with a rule nobody can read refuses everyone and shows it, and the other project is served and listed", async () => {
+  await weft(`firewall block ${ONE} 198.51.100.7`, { code: 0 });
+  await sql(`UPDATE projects SET firewall_rules = firewall_rules || ' challenge=198.51.100.0/24' WHERE name = '${ONE}'`);
+  await answers(ONE, 403);
+  await answers(WELL, 200);
+  for (const name of [ONE, WELL]) includes(await listed(), name, "the list of projects");
+  const shown = (await weft(`firewall show ${ONE}`, { code: 0 })).out;
+  for (const range of ["0.0.0.0/0", "::/0", "198.51.100.7"]) includes(shown, range, "what its firewall is said to be");
+  for (const range of ["0.0.0.0/0", "::/0"]) await weft(`firewall remove ${ONE} ${range}`, { code: 0 });
+  await answers(ONE, 200);
+}, { known: ALONE });
+await step("a name in an access policy that nobody can read lets nobody in, is shown as it is, and is taken off in those words", async () => {
+  await weft(`access allow ${ONE} user:un-friend`, { code: 0 });
+  await sql(`UPDATE projects SET access_grantees = access_grantees || ' passkey:un-other' WHERE name = '${ONE}'`);
+  const shown = (await weft(`access show ${ONE}`, { code: 0 })).out;
+  for (const who of ["un-friend", "passkey:un-other"]) includes(shown, who, "who its previews are open to");
+  await answers(ONE, 200);
+  includes(await listed(), WELL, "the list of projects");
+  await weft(`access deny ${ONE} passkey:un-other`, { code: 0 });
+  const after = (await weft(`access show ${ONE}`, { code: 0 })).out;
+  lacks(after, "passkey:un-other", "once it is taken off, the policy");
+  includes(after, "un-friend", "and still");
+}, { known: ALONE });
+await step("a root directory nobody can read builds nothing until it is set again, and production goes on", async () => {
+  await sql(`UPDATE projects SET root_directory = '../elsewhere' WHERE name = '${ONE}'`);
+  const one = (await weft(["--json", "deploy", ONE])).out;
+  if (one.trim().startsWith("{") && !/"code"/.test(one)) {
+    const ended = await built(ONE, { status: "failed" });
+    includes(ended.error ?? "", "elsewhere", "why it failed");
+  } else includes(one, "elsewhere", "why it is refused");
+  await answers(ONE, 200);
+  await weft(["projects", "update", ONE, "--root-directory", "web /"], { code: 0 });
+  equal((await weft(`--json projects get ${ONE}`, { code: 0 })).json().root_directory, "web", "a root directory with a space and a slash at its end");
+  const out = await weft(["projects", "update", ONE, "--root-directory", ".. /"]);
+  check(out.code === 3, `a root directory outside the repository ended ${out.code}, not 3`);
+  await deploy(ONE);
+}, { known: ALONE });
+await step("a project whose record says nothing of where its code is, is left out of the list and named to the operator", async () => {
+  const was = await sql(`SELECT repo FROM projects WHERE name = '${ONE}'`);
+  await sql(`UPDATE projects SET repo = 'gitlab:group/sub/thing' WHERE name = '${ONE}'`);
+  try {
+    const list = await listed();
+    includes(list, WELL, "the list of projects");
+    lacks(list, ONE, "the list of projects");
+    await answers(WELL, 200);
+  } finally {
+    await sql(`UPDATE projects SET repo = '${was}' WHERE name = '${ONE}'`);
+  }
+  includes(await listed(), ONE, "and once it can be read again, the list");
+}, { known: ALONE });
+
+const HELD = "nothing holds how many bypass tokens, share links or names a project has, and each request to it reads them (#188)";
+/** Asks for `count` of something, eight at a time: how many of each answer. */
+const many = async (count, ask) => {
+  const said = {};
+  let next = 0;
+  await quietly(() => Promise.all(Array.from({ length: 8 }, async () => { while (next < count) { const { status } = await ask(next++); said[status] = (said[status] ?? 0) + 1; } })));
+  return said;
+};
+await step("a project holds a hundred bypass tokens; one more is refused, saying what to do, and one taken away makes room", async () => {
+  const make = () => api("POST", `/v1/projects/${WELL}/bypass-tokens`, { body: { scope: "previews" } });
+  const said = await many(110, make);
+  write(`of 110 asked for: ${JSON.stringify(said)}`);
+  const list = (await quietly(() => weft(`--json bypass list ${WELL}`, { code: 0, max: 1e6 }))).json();
+  const tokens = list.tokens ?? list;
+  equal(tokens.length, 100, "tokens it has");
+  const more = await weft(`bypass create ${WELL}`);
+  check(more.code !== 0, "a hundred and first was made");
+  // A script held to the project's previews clears up what it made.
+  const ci = (await weft(`--json tokens create --name un-ci --project ${WELL}`, { code: 0 })).json().token;
+  await weft(["bypass", "revoke", WELL, tokens[0].id], { code: 0, token: ci, as: "an agent's token for its previews" });
+  await weft(`bypass create ${WELL}`, { code: 0, short: () => "a token, shown once" });
+}, { timeout: 120_000, known: HELD });
+await step("its access policy holds two hundred names, and its share links seven hundred and fifty", async () => {
+  const names = await many(210, (n) => api("POST", `/v1/projects/${WELL}/access/allow`, { body: { who: `user:un-name-${n}` } }));
+  write(`of 210 names: ${JSON.stringify(names)}`);
+  check((names[200] ?? 0) <= 200, `${names[200]} names were let into one policy`);
+  await weft(`access allow ${WELL} share-links`);
+  const links = await many(760, () => api("POST", `/v1/projects/${WELL}/share`, { body: { branch: "main", days: "1" } }));
+  write(`of 760 links: ${JSON.stringify(links)}`);
+  const made = Object.entries(links).filter(([status]) => status.startsWith("2")).reduce((sum, [, count]) => sum + count, 0);
+  equal(made, 750, "links that opened something at one time");
+  equal(Object.keys(links).filter((status) => Number(status) >= 500).length, 0, "answers that are the control plane's own failure");
+  await answers(WELL, 200);
+}, { timeout: 200_000, known: HELD });
+// What nobody could read is put right, so that a release that cannot take it lists its projects again.
+await sql(`UPDATE projects SET firewall_rules = '', access_grantees = NULL, root_directory = 'web' WHERE name = '${ONE}'`);
+for (const name of [ONE, WELL]) await weft(`projects delete ${name}`, { code: 0 });
+done();
