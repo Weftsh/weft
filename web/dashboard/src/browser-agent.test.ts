@@ -1,8 +1,9 @@
 // What an AI agent in the browser may do on the dashboard (decision 0042). It reads what anyone can write on the page, a
 // commit's message or a line of an app's log, so giving access, choosing the code that runs, spending the team's money,
 // removing something and changing production are a person's: the button carries `data-agent-confirm`, and `allowStep` in
-// `@weft/ui` refuses the step. A button that sends an operation that changes something, or hands a secret out, is a
-// person's unless it is named here with why an agent may press it, so a new one is marked or decided as it is written.
+// `@weft/ui` refuses the step. What an operation does is the contract's to say (`does`, from `Operation::effect`): a
+// button that sends one that does more than read is a person's, unless it is named here with why an agent may press it,
+// so a new one is marked or decided as it is written.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -15,9 +16,7 @@ const AN_AGENTS_TOO: Record<string, string> = {
   "alerts.settings.update": "which alerts are mailed, to addresses a person let in",
   "auto-deploy.tsx projects.update": "whether pushes deploy, which one more press takes back; it names no code",
   "billing.checkout": "opens Stripe's page, where a person pays",
-  "billing.portal": "opens Stripe's page, where a person signs in",
   "branch-previews.tsx projects.update": "whether branches get previews, which one more press takes back",
-  "clouds.sizes_for_token": "reads a list",
   "env.set": "what an agent is for, production's too: it sets a value and is never told one (agents.feature)",
   "freeze.tsx projects.update": "when an idle app freezes; it wakes on its next request",
   "marketplace.backup": "one more backup, in the bucket a person chose",
@@ -48,9 +47,9 @@ const count = (text: string, what: RegExp) => text.match(what)?.length ?? 0;
 const sends = (text: string, id: string) =>
   text.includes(`"${id}"`) ? Math.max(1, count(text, new RegExp(`call\\("${id}"`, "g"))) : 0;
 
-/** The operations a member's browser may send that change something, or hand a secret out. */
+/** What a person is asked before: whatever does more than read, or make a link for the page itself to read by. */
 const changing = Object.values(OPERATIONS)
-  .filter(({ id, method }) => method !== "GET" || id === "servers.install_script")
+  .filter(({ does }) => does !== "reads" && does !== "links")
   .map(({ id }) => id);
 
 test("a button that changes something is left to a person, or named with why an agent may press it", () => {

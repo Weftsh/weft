@@ -117,7 +117,7 @@ fn a_token_given_to_an_mcp_client_acts_as_its_member_and_is_kept_with_the_client
     let held = block_on(world.accounts().holder_of(&given.token)).unwrap().unwrap();
     assert_eq!(held.caller, Caller::Member(login.clone()));
     let through = held.through.unwrap();
-    assert_eq!((through.client.as_str(), &through.token), ("Claude Code", &given.id));
+    assert_eq!((through.client.as_str(), &through.token_id), ("Claude Code", &given.id));
     let own = block_on(world.accounts().issue_token(&team(), &login)).unwrap();
     assert_eq!(block_on(world.accounts().holder_of(&own.token)).unwrap().unwrap().through, None);
     block_on(world.accounts().remove_member(&team(), "octocat")).unwrap();

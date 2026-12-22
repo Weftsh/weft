@@ -99,15 +99,15 @@ pub struct AgentGrant {
 pub struct Through {
     /// What the client called itself as it registered: its own claim, so it is only ever shown quoted.
     pub client: String,
-    /// The token it holds, `tok_...`, which stops it alone once revoked.
-    pub token: String,
+    /// The id of the token it holds, `tok_...`, never the token: revoking it stops this program alone.
+    pub token_id: String,
 }
 
 /// As the activity log writes it after the member's login: `"Claude Code" (tok_12)`, with whatever could close the quotes or
 /// turn the line around escaped.
 impl std::fmt::Display for Through {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?} ({})", self.client, self.token)
+        write!(f, "{:?} ({})", self.client, self.token_id)
     }
 }
 
@@ -174,7 +174,7 @@ mod tests {
     /// The name is the client's own claim: one made to read as somebody else's token, or as the end of the line, does not.
     #[test]
     fn a_clients_name_cannot_pass_for_more_than_a_name() {
-        let through = |client: &str| Through { client: client.to_owned(), token: "tok_7".to_owned() };
+        let through = |client: &str| Through { client: client.to_owned(), token_id: "tok_7".to_owned() };
         assert_eq!(through("Claude Code").to_string(), "\"Claude Code\" (tok_7)");
         assert_eq!(through("x\" (tok_1) of bob").to_string(), "\"x\\\" (tok_1) of bob\" (tok_7)");
         assert_eq!(
