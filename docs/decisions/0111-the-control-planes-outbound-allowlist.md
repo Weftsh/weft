@@ -75,10 +75,17 @@ or never sends, is not for the control plane, or another team, to pay for.
 - **Every call has a deadline**, set where its client is made. The S3 client gives each call its own: 30 s, and longer
   by the size of what it moves, and 30 s for a whole listing. SSH's sign-in is inside its connect limit, and git and
   all it started are killed as one group 20 minutes in.
-- **Every listing has a last page**: 100 for a bucket, 1,000 for a vendor's records.
+- **Every listing has a last page**: 100 for a bucket, 1,000 for a DNS provider's records, 50 for a cloud's.
 - **A team holds at most 8 of the control plane's threads with its bucket, and all teams 256 of tokio's 512**
   (`bins/control-plane/src/team_turns.rs`). A deadline alone was not enough: requests that each wait 30 s add up faster
   than they end.
 - **Held by rules**: Semgrep's `body-read-without-a-most`, and ast-grep's `http-client-without-a-deadline` and
-  `listing-with-no-last-page`. The tests are each adapter's against `weft_testkit::endless::Endless`, a vendor whose
-  answer never ends.
+  `listing-with-no-last-page`.
+- **And by tests.** `weft_testkit::endless::Endless` is a vendor whose answer never ends: the bucket's client, the
+  certificate authority's, the one the three clouds share, Cloudflare's, DigitalOcean's domains', Route 53's,
+  GitHub's, Stripe's, Vercel's and Web Risk's each meet it and take no more than their most. The bucket's, the clouds'
+  and the three DNS providers' listings each meet one that always names another page. Git meets a host that never
+  answers and a commit message of megabytes, and SSH a server that never finishes the sign-in and a command that
+  prints for ever. PostHog's answers are read no further than their status and the mail relay's by its client alone,
+  and no test sends either one without end; nor does one try the 512 MB a toolchain may be, which `read_at_most` holds
+  like the rest.
