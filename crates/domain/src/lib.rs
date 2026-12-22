@@ -286,8 +286,8 @@ pub use ids::{
 };
 pub use image_config::ImageConfig;
 pub use images::{
-    DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,
-    image_request,
+    DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource,
+    answers_in_webp, image_request,
 };
 pub use install_key::{InstallKey, InstallStamps};
 pub use ip_net::{IpNet, IpNetError, canonical, rate_key};

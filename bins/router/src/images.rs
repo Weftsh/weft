@@ -1,33 +1,34 @@
 //! `/_vercel/image` (decision 0022): a deployment's own images, and those its remote patterns allow (decision
 //! 0026), resized to one of its widths and sent in WebP to browsers that take it, as Vercel's image
 //! optimisation does for a deployment whose `vercel.json` has `images`. Each result is kept beside the
-//! builds, per revision, so it is made once.
+//! builds, per revision (`kept_images`), so it is made once, and made in its turn (`image_work`).
 //!
 //! An image of the deployment's own is asked for as its visitor would ask for it, of the build's own routes: one its
 //! redirects, its statuses or its middleware keep from a visitor is kept from them here too.
-
-use std::path::PathBuf;
-use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use weft_adapter_crypto::RandomTokens;
-use weft_domain::{CanonicalPath, ImageFormat, ImageSettings, ImageSource, answer_format, image_request};
+use weft_domain::{
+    CanonicalPath, ImageFormat, ImageSettings, ImageSource, RemoteUrl, answers_in_webp, image_request,
+};
 use weft_ports::{ImageError, Tokens};
 
 use crate::admitted::{Admitted, Head};
 use crate::gzip::FromFile;
+use crate::image_work::{Place, To};
+use crate::kept_images::kept;
 use crate::origin_form::OriginForm;
 use crate::output::Judged;
 use crate::page_body::{self, Read};
 use crate::percent::{self, Malformed};
 use crate::proxy::plain as text;
 use crate::remote_images::{self, LARGEST};
+use crate::routed;
 use crate::serve::Target;
-use crate::state::Compiled;
-use crate::{routed, whole};
+use crate::state::{Compiled, RouterState};
 
 /// Where browsers ask for an optimised image.
 pub(crate) const IMAGE_PATH: &str = "/_vercel/image";
@@ -50,17 +51,32 @@ pub(crate) fn only_files(request: &Request) -> bool {
     request.extensions().get::<OnlyFiles>().is_some()
 }
 
-/// An image to make smaller.
-struct Source {
-    bytes: Vec<u8>,
-    /// What the build says it is; nothing for another host's, whose word is not taken.
+/// An image of the deployment's own, its file open and not yet read.
+struct Own {
+    file: FromFile,
+    /// What the build says it is.
     kind: Option<HeaderValue>,
+    body: Body,
     /// Whether the build's middleware let this visitor have it, who may be one of few.
     judged: bool,
 }
 
+impl Own {
+    /// Whether it is one Weft makes no smaller: an SVG, a GIF, one too large to hold.
+    fn stays(&self) -> bool {
+        let kind = self.kind.as_ref().map_or(&[][..], HeaderValue::as_bytes);
+        let read = [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Webp];
+        let read = read.iter().any(|format| kind.starts_with(format.content_type().as_bytes()));
+        usize::try_from(self.file.len).map_or(true, |len| len > LARGEST) || (is_image(kind) && !read)
+    }
+}
+
+fn is_image(kind: &[u8]) -> bool {
+    kind.starts_with(b"image/")
+}
+
 /// The deployment's own image at `path`, as its build answers whoever asked with `head` when they ask for it there.
-async fn own(target: &Target<'_>, compiled: &Compiled, path: &str, head: &Head) -> Result<Source, Response> {
+async fn own(target: &Target<'_>, compiled: &Compiled, path: &str, head: &Head) -> Result<Own, Response> {
     let missing = |status| text(status, "No such image in this deployment.");
     let Some(path) = OriginForm::new(CanonicalPath::of(path).as_str()) else {
         return Err(missing(StatusCode::NOT_FOUND));
@@ -68,46 +84,66 @@ async fn own(target: &Target<'_>, compiled: &Compiled, path: &str, head: &Head) 
     // The image itself, never `304` or a compressed copy.
     let whole = |name: &str| header::ACCEPT_ENCODING != name && header::IF_NONE_MATCH != name;
     let asked = head.clone().passing(whole).request(Method::GET, path.alone()).marked(OnlyFiles);
-    let answered = routed::answer(target, compiled, asked).await.0;
-    if answered.status() != StatusCode::OK || answered.extensions().get::<FromFile>().is_none() {
+    let mut answered = routed::answer(target, compiled, asked).await.0;
+    let file = answered.extensions_mut().remove::<FromFile>().filter(|_| answered.status() == StatusCode::OK);
+    let Some(file) = file else {
         return Err(match answered.status() {
             // The app its middleware runs in is waking, or down.
             status if status.is_server_error() => answered,
             status if status.is_client_error() => missing(status),
             _ => missing(StatusCode::NOT_FOUND),
         });
-    }
+    };
     let judged = answered.extensions().get::<Judged>().is_some();
     let (parts, body) = answered.into_parts();
-    let kind = parts.headers.get(header::CONTENT_TYPE).cloned();
-    match page_body::read(parts.headers.get(header::CONTENT_LENGTH), body, LARGEST).await {
-        Read::Whole(bytes) => Ok(Source { bytes, kind, judged }),
-        // Too large to make smaller: as it is.
-        Read::Larger(body) => Err(as_it_is(kind, body)),
-        Read::CutOff => Err(missing(StatusCode::NOT_FOUND)),
-    }
+    Ok(Own { file, kind: parts.headers.get(header::CONTENT_TYPE).cloned(), body, judged })
 }
 
-/// An image Weft makes no smaller (an SVG, a GIF, one too large) as the deployment has it; nothing else, for nothing
-/// but images is this route's to serve.
+/// An image Weft makes no smaller, or cannot now, as the deployment has it; nothing else, for nothing but images is
+/// this route's to serve.
 fn as_it_is(kind: Option<HeaderValue>, body: Body) -> Response {
-    match kind.filter(|kind| kind.as_bytes().starts_with(b"image/")) {
+    match kind.filter(|kind| is_image(kind.as_bytes())) {
         Some(kind) => ([(header::CONTENT_TYPE, kind)], body).into_response(),
         None => text(StatusCode::BAD_REQUEST, "url names no image in this deployment."),
     }
 }
 
-/// How an image is sent: in which format, and kept by whom for how long.
+/// The answer when other images take every turn for too long: the deployment's own image as large as it is, which its
+/// visitor may have at its own path anyway, and another host's in a while.
+fn busy(source: Source) -> Response {
+    match source {
+        Source::Own(own) if own.kind.as_ref().is_some_and(|kind| is_image(kind.as_bytes())) => {
+            as_it_is(own.kind, own.body)
+        }
+        _ => remote_images::in_a_while(),
+    }
+}
+
+/// What an image is made from.
+enum Source {
+    Own(Own),
+    Remote(RemoteUrl),
+}
+
+/// An image a visitor may have: what to make it into, where it is kept, and how it is sent.
+struct Wanted {
+    width: u32,
+    quality: u8,
+    webp: bool,
+    place: Place,
+    how: Kept,
+}
+
+/// How long an image is kept, and by whom.
 #[derive(Clone, Copy)]
-struct Sent {
-    format: ImageFormat,
+struct Kept {
     ttl: u64,
-    /// Kept by its visitor's own browser alone, never by a cache others share.
+    /// By its visitor's own browser alone, never by a cache others share.
     private: bool,
 }
 
-fn image(bytes: Vec<u8>, Sent { format, ttl, private }: Sent) -> Response {
-    let mut response = ([(header::CONTENT_TYPE, format.content_type())], bytes).into_response();
+fn image(format: ImageFormat, body: Body, Kept { ttl, private }: Kept) -> Response {
+    let mut response = ([(header::CONTENT_TYPE, format.content_type())], body).into_response();
     let headers = response.headers_mut();
     let whose = if private { "private" } else { "public" };
     if let Ok(value) = HeaderValue::try_from(format!("{whose}, max-age={ttl}, must-revalidate")) {
@@ -123,7 +159,7 @@ pub(crate) async fn answer(
     settings: &ImageSettings,
     request: Admitted,
 ) -> Response {
-    let (state, route, uri, head) = (target.state, target.route, request.uri(), request.head());
+    let (state, uri, head) = (target.state, request.uri(), request.head());
     let asked = image_request(
         settings,
         parameter(uri, "url").as_deref(),
@@ -134,64 +170,89 @@ pub(crate) async fn answer(
         Ok(asked) => asked,
         Err(reason) => return text(StatusCode::BAD_REQUEST, &reason.to_string()),
     };
-    let source = match &asked.source {
-        ImageSource::Local(path) => {
-            own(target, compiled, path, &head).await.map(|source| (source, path.clone()))
+    // Named by what it is, never by how it was asked for: one image has one name however its path is written.
+    let (source, name) = match asked.source {
+        ImageSource::Local(path) => match own(target, compiled, &path, &head).await {
+            Ok(own) if own.stays() => return as_it_is(own.kind, own.body),
+            Ok(own) => {
+                let name = format!("{}\n{}", own.file.name.display(), own.file.len);
+                (Source::Own(own), name)
+            }
+            Err(refused) => return refused,
+        },
+        ImageSource::Remote(url) => {
+            let name = url.to_url();
+            (Source::Remote(url), name)
         }
-        ImageSource::Remote(url) => remote_images::original(state, route, url)
-            .await
-            .map(|bytes| (Source { bytes, kind: None, judged: false }, url.to_url())),
     };
-    let (source, named) = match source {
-        Ok(source) => source,
-        Err(answered) => return answered,
+    let accept = request.headers().get(header::ACCEPT).and_then(|a| a.to_str().ok()).unwrap_or_default();
+    let webp = answers_in_webp(settings, accept);
+    // WebP is written lossless, whatever quality was asked for.
+    let look = if webp { "webp".to_owned() } else { format!("q{}", asked.quality) };
+    let digest = RandomTokens.digest(&format!("{name}\n{}\n{look}", asked.width)).replace(':', "-");
+    let folder = state.data_dir().join("image-cache");
+    let revision = folder.join(&target.route.project).join(&target.route.revision);
+    let place =
+        Place { file: revision.join(format!("{digest}.{}", if webp { "webp" } else { "own" })), folder };
+    let ttl = settings.minimum_cache_ttl.map_or(DEFAULT_TTL_SECONDS, |ttl| ttl.as_secs());
+    let how = Kept { ttl, private: matches!(&source, Source::Own(own) if own.judged) };
+    if let Some((format, body)) = kept(&place.file).await {
+        return image(format, Body::new(body), how);
+    }
+    // One request makes an image: whoever else asks for it meanwhile is given what it kept.
+    let one = tokio::time::timeout(state.images.wait, state.pages.wait_turn(&place.file)).await;
+    let Ok(_one) = one else { return busy(source) };
+    if let Some((format, body)) = kept(&place.file).await {
+        return image(format, Body::new(body), how);
+    }
+    made(state, Wanted { width: asked.width, quality: asked.quality, webp, place, how }, source).await
+}
+
+/// The image `wanted`, made from `source` once there is a turn to make it, and kept.
+async fn made(state: &RouterState, wanted: Wanted, source: Source) -> Response {
+    let Wanted { width, quality, webp, place, how } = wanted;
+    let url = if let Source::Remote(url) = &source { Some(url.clone()) } else { None };
+    let original = match &url {
+        Some(url) => match remote_images::original(state, &place, url).await {
+            Ok(original) => Some(original),
+            Err(refused) => return refused,
+        },
+        None => None,
     };
-    let Some(own) = ImageFormat::sniff(&source.bytes) else {
-        return match source.kind {
-            // The deployment's own SVG, GIF and the rest go out as they are.
-            Some(kind) => as_it_is(Some(kind), Body::from(source.bytes)),
-            // Another host's never do: whatever it is would be served from this deployment's own address.
+    let Some(turn) = state.images.turn().await else { return busy(source) };
+    let (bytes, own) = match (source, original) {
+        (Source::Own(own), _) => match page_body::read(None, own.body, LARGEST).await {
+            Read::Whole(bytes) => (Some(bytes), Some(own.kind)),
+            Read::Larger(body) => return as_it_is(own.kind, body),
+            Read::CutOff => (None, None),
+        },
+        (Source::Remote(_), Some(original)) => (original.read().await, None),
+        (Source::Remote(_), None) => (None, None),
+    };
+    let Some(bytes) = bytes else {
+        return text(StatusCode::NOT_FOUND, "This image was taken away as it was read. Try again.");
+    };
+    let Some(format) = ImageFormat::sniff(&bytes) else {
+        return match own {
+            // The deployment's own goes out as it is.
+            Some(kind) => as_it_is(kind, Body::from(bytes)),
+            // Another host's never does: whatever it is would be served from this deployment's own address.
             None => {
                 text(StatusCode::BAD_REQUEST, "Only PNG, JPEG and WebP images are taken from other hosts.")
             }
         };
     };
-    let accept = request.headers().get(header::ACCEPT).and_then(|a| a.to_str().ok()).unwrap_or_default();
-    let format = answer_format(settings, accept, own);
-    let ttl = settings.minimum_cache_ttl.map_or(DEFAULT_TTL_SECONDS, |ttl| ttl.as_secs());
-    let sent = Sent { format, ttl, private: source.judged };
-    let key = RandomTokens.digest(&format!(
-        "{}?w={}&q={}&{}",
-        named,
-        asked.width,
-        asked.quality,
-        format.extension()
-    ));
-    let cached: PathBuf = state
-        .data_dir()
-        .join("image-cache")
-        .join(&route.project)
-        .join(&route.revision)
-        .join(format!("{}.{}", key.replace(':', "-"), format.extension()));
-    if let Ok(bytes) = tokio::fs::read(&cached).await {
-        return image(bytes, sent);
-    }
-    let optimizer = Arc::clone(&state.images);
-    let (source, width, quality) = (source.bytes, asked.width, asked.quality);
-    let made = tokio::task::spawn_blocking(move || optimizer.optimize(&source, width, quality, format)).await;
-    match made {
-        Ok(Ok(bytes)) => {
-            // A cache that cannot be written only means the next request makes it again.
-            if !whole::keep(cached.clone(), &bytes).await {
-                eprintln!("cannot keep the optimised image in {}", cached.display());
-            }
-            image(bytes, sent)
-        }
-        Ok(Err(ImageError::NotAnImage(reason))) => {
+    let to = To { width, quality, format: if webp { ImageFormat::Webp } else { format } };
+    match state.images.make(turn, bytes, to, place.clone()).await {
+        Ok(Some(bytes)) => image(to.format, Body::from(bytes), how),
+        Ok(None) => match kept(&place.file).await {
+            Some((format, body)) => image(format, Body::new(body), how),
+            None => text(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be optimised."),
+        },
+        Err(ImageError::NotAnImage(reason)) => {
             text(StatusCode::BAD_REQUEST, &format!("This is not an image Weft can optimise: {reason}"))
         }
-        Ok(Err(error)) => text(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
-        Err(_) => text(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be optimised."),
+        Err(error) => text(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
     }
 }
 

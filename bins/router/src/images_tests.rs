@@ -1,8 +1,9 @@
 //! An optimised image is one its visitor may have: `/_vercel/image` asks the build for it as they would, so what its
 //! redirects or its middleware keep from them at its own path is kept from them here, however the path is written.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::time::Duration;
 
 use axum::http::HeaderMap;
 use axum::routing::any;
@@ -10,10 +11,12 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_domain::RouteEntry;
+use weft_ports::ImageOptimizer;
 use weft_testkit::TempDir;
 use weft_testkit::image_optimizer::TINY_PNG;
 
 use super::*;
+use crate::image_work::ImageWork;
 use crate::{RouterState, router};
 
 /// The app: middleware that lets nobody but a member under `/private`, and functions, counted.
@@ -95,13 +98,16 @@ fn with_middleware(spec: &mut Value) {
 
 /// What `/_vercel/image` answers for `url`, 4 wide, to a visitor with `headers`.
 async fn optimised(dir: &TempDir, url: &str, headers: &[(&str, &str)]) -> (StatusCode, HeaderMap, Vec<u8>) {
+    ask(&router(Arc::new(RouterState::new(dir.path()))), url, headers).await
+}
+
+async fn ask(app: &axum::Router, url: &str, headers: &[(&str, &str)]) -> (StatusCode, HeaderMap, Vec<u8>) {
     let uri = format!("/_vercel/image?url={url}&w=4");
     let mut request = Request::builder().uri(uri).header("host", "shop.weft.test");
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    let app = router(Arc::new(RouterState::new(dir.path())));
-    let response = app.oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+    let response = app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
     let (status, headers) = (response.status(), response.headers().clone());
     (status, headers, response.into_body().collect().await.unwrap().to_bytes().to_vec())
 }
@@ -163,4 +169,101 @@ async fn serves_images_and_nothing_else_of_a_build() {
     let (status, headers, body) = optimised(&dir, "/logo.svg", &[TAKES_WEBP]).await;
     assert_eq!((status, headers["content-type"].to_str().unwrap()), (StatusCode::OK, "image/svg+xml"));
     assert_eq!(body, b"<svg/>");
+}
+
+/// Counts the images it makes, and the most it was making at once: each waits a moment for more to join it.
+#[derive(Default)]
+struct Counted {
+    now: Mutex<usize>,
+    joined: Condvar,
+    most: AtomicUsize,
+    made: AtomicUsize,
+}
+
+struct Counting(Arc<Counted>);
+
+impl ImageOptimizer for Counting {
+    fn optimize(&self, source: &[u8], _: u32, _: u8, _: ImageFormat) -> Result<Vec<u8>, ImageError> {
+        let Self(counted) = self;
+        let mut now = counted.now.lock().unwrap();
+        *now += 1;
+        counted.most.fetch_max(*now, Ordering::SeqCst);
+        counted.joined.notify_all();
+        let (mut now, _) =
+            counted.joined.wait_timeout_while(now, Duration::from_millis(5), |now| *now <= 4).unwrap();
+        *now -= 1;
+        counted.made.fetch_add(1, Ordering::SeqCst);
+        Ok(source.to_vec())
+    }
+}
+
+#[tokio::test]
+async fn makes_a_few_images_at_once_however_many_are_asked_for() {
+    let (dir, counted) = (build("127.0.0.1:1", |_| ()), Arc::new(Counted::default()));
+    let app = router(Arc::new(RouterState::new(dir.path()).with_images(Counting(Arc::clone(&counted)))));
+    // One photo at sixteen qualities is sixteen images, to a browser that takes no WebP.
+    let asked = (1..=16).map(|q| {
+        let (app, url) = (app.clone(), format!("/photo.png&q={q}"));
+        tokio::spawn(async move { ask(&app, &url, &[]).await.0 })
+    });
+    let asked: Vec<_> = asked.collect();
+    for answer in asked {
+        assert_eq!(answer.await.unwrap(), StatusCode::OK, "each is made in its turn");
+    }
+    assert_eq!(counted.made.load(Ordering::SeqCst), 16);
+    assert!(counted.most.load(Ordering::SeqCst) <= 4, "{} at once", counted.most.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn makes_an_image_once_however_its_path_and_a_quality_it_has_no_use_for_are_written() {
+    let (dir, counted) = (build("127.0.0.1:1", |_| ()), Arc::new(Counted::default()));
+    let app = router(Arc::new(RouterState::new(dir.path()).with_images(Counting(Arc::clone(&counted)))));
+    let asked = ["/photo.png", "/photo.png?v=2", "/./photo.png", "/x/../photo.png", "/%2570hoto.png"];
+    let asked = asked.into_iter().map(str::to_owned).chain((1..=5).map(|q| format!("/photo.png&q={q}")));
+    let asked = asked.map(|url| {
+        let app = app.clone();
+        tokio::spawn(async move { ask(&app, &url, &[TAKES_WEBP]).await })
+    });
+    let asked: Vec<_> = asked.collect();
+    for answer in asked {
+        assert_eq!(answer.await.unwrap().0, StatusCode::OK);
+    }
+    assert_eq!(counted.made.load(Ordering::SeqCst), 1);
+}
+
+/// Says when it starts an image, and finishes it when told.
+struct Held {
+    started: Mutex<mpsc::Sender<()>>,
+    finish: Mutex<mpsc::Receiver<()>>,
+}
+
+impl ImageOptimizer for Held {
+    fn optimize(&self, source: &[u8], _: u32, _: u8, _: ImageFormat) -> Result<Vec<u8>, ImageError> {
+        self.started.lock().unwrap().send(()).unwrap();
+        self.finish.lock().unwrap().recv().unwrap();
+        Ok(source.to_vec())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sends_an_image_as_it_is_while_others_take_every_turn_even_ones_nobody_waits_for_any_more() {
+    let dir = build("127.0.0.1:1", |_| ());
+    let ((started, starts), (finish, finished)) = (mpsc::channel(), mpsc::channel());
+    let held = Held { started: Mutex::new(started), finish: Mutex::new(finished) };
+    let mut state = RouterState::new(dir.path());
+    state.images = ImageWork::at_once(held, 1);
+    state.images.wait = Duration::ZERO;
+    let app = router(Arc::new(state));
+    let first = app.clone();
+    let first = tokio::spawn(async move { ask(&first, "/photo.png", &[TAKES_WEBP]).await });
+    tokio::task::spawn_blocking(move || starts.recv().unwrap()).await.unwrap();
+    // Its visitor leaves. The image is still being made, and no other is made beside it.
+    first.abort();
+    assert!(first.await.unwrap_err().is_cancelled());
+    let (status, headers, body) = ask(&app, "/private/photo.png", &[TAKES_WEBP]).await;
+    assert_eq!((status, headers["content-type"].to_str().unwrap()), (StatusCode::OK, "image/png"));
+    assert_eq!(body, TINY_PNG, "as large as it is");
+    let (status, headers, _) = ask(&app, "/0a1b2c", &[TAKES_WEBP]).await;
+    assert_eq!((status, headers["retry-after"].to_str().unwrap()), (StatusCode::SERVICE_UNAVAILABLE, "5"));
+    finish.send(()).unwrap();
 }

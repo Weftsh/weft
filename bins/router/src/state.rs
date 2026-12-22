@@ -65,7 +65,7 @@ pub struct RouterState {
     /// HTTPS: the certificates it serves and issues; without them, plain HTTP only.
     pub(crate) certificates: Option<Arc<Certificates>>,
     /// Resizes images for `/_vercel/image`.
-    pub(crate) images: Arc<dyn ImageOptimizer>,
+    pub(crate) images: crate::image_work::ImageWork,
     /// Fetches remote images for `/_vercel/image`.
     pub(crate) fetcher: Option<Arc<dyn crate::remote_images::FetchImages>>,
     /// Requests in flight at each app's replicas, and how busy each app was (decision 0035).
@@ -114,7 +114,7 @@ impl RouterState {
             lifecycle: None,
             wake_waits: (crate::waking::PAGE_AFTER, crate::waking::HARD_LIMIT),
             certificates: None,
-            images: Arc::new(weft_adapter_images::RasterImages),
+            images: crate::image_work::ImageWork::over(weft_adapter_images::RasterImages),
             fetcher: None,
             load: Arc::default(),
             gzipped: crate::gzip::Gzipped::default(),
@@ -174,7 +174,7 @@ impl RouterState {
     /// Resizes images with `images` instead of the image crate.
     #[must_use]
     pub fn with_images(mut self, images: impl ImageOptimizer + 'static) -> Self {
-        self.images = Arc::new(images);
+        self.images = crate::image_work::ImageWork::over(images);
         self
     }
 

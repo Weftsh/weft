@@ -34,9 +34,14 @@ struct Version {
     written: u128,
 }
 
-/// On an answer that is one of the build's own files as it is on disk, and nothing the app or the router made.
-#[derive(Clone, Copy)]
-pub(crate) struct FromFile;
+/// On an answer that is one of the build's own files as it is on disk, and nothing the app or the router made: which,
+/// however it was asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FromFile {
+    /// Its path in the folder the build is served from.
+    pub(crate) name: PathBuf,
+    pub(crate) len: u64,
+}
 
 /// Gzipped copies of the files sent so far, newest last; `None` where gzip saved nothing.
 pub(crate) struct Gzipped {
@@ -115,7 +120,8 @@ impl Gzipped {
         // Said as well as known from the body, for `HEAD`, whose body is taken off.
         headers.insert(header::CONTENT_LENGTH, HeaderValue::from(version.len));
         let mut response = (headers, Body::new(FileBody::new(file, version.len))).into_response();
-        response.extensions_mut().insert(FromFile);
+        let name = found.strip_prefix(root.path()).unwrap_or(found).to_owned();
+        response.extensions_mut().insert(FromFile { name, len: version.len });
         Some(response)
     }
 

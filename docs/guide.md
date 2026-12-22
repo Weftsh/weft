@@ -750,6 +750,9 @@ A `vercel.json` with `images` gets Vercel's image optimisation from the router (
 for browsers that take it, kept so each is made once. An image your redirects or middleware keep from a visitor is
 kept from them here too. Images from the hosts its `remotePatterns` or `domains` allow are fetched once per deploy
 and optimised the same way, never from a private or local address whatever the patterns say (decision 0026).
+A server makes a few images at a time, so a rush of them never takes its apps' processors or memory: past ten
+seconds' wait, your own image is sent as large as it is, and one from another host is answered `503` for the browser
+to ask again. It keeps a gigabyte of them, the oldest let go first.
 
 ## Firewall and rate limits
 
