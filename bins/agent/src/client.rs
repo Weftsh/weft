@@ -127,7 +127,7 @@ impl Client {
     fn hello(&self) -> AgentHello {
         AgentHello {
             server: self.server.clone(),
-            version: Some(weft_contracts::VERSION.to_owned()),
+            version: Some(weft_contracts::VERSION.into()),
             memory_mb: self.memory_mb,
             cpus: self.cpus,
             address: self.address,
@@ -147,7 +147,7 @@ impl Client {
             spreads: true,
             plain_processes: self.plain_processes,
             router_key: self.router_key.clone(),
-            bucket_away: self.bucket.away(),
+            bucket_away: self.bucket.away().map(Into::into),
         }
     }
 

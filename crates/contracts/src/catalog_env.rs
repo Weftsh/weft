@@ -41,7 +41,7 @@ pub(crate) const LIST: Operation = Operation {
 
 pub(crate) const SET: Operation = Operation {
     id: "env.set",
-    guard: Guard::Environments,
+    guard: Guard::Environments("environments"),
     method: Method::Put,
     path: "/v1/projects/{name}/env/{key}",
     cli: &["env", "set"],
@@ -52,7 +52,7 @@ pub(crate) const SET: Operation = Operation {
         ENV_KEY,
         Input {
             name: "value",
-            summary: "The value, kept encrypted; empty keeps the sealed value when editing scopes",
+            summary: "The value, kept encrypted; empty, each environment named keeps the one it has",
             required: true,
             flag: false,
         },
@@ -61,6 +61,12 @@ pub(crate) const SET: Operation = Operation {
             summary: "production, preview, or both comma-separated (default: both)",
             required: false,
             flag: false,
+        },
+        Input {
+            name: "only",
+            summary: "Take the value away from every environment not named",
+            required: false,
+            flag: true,
         },
         DRY_RUN,
         NO_REDEPLOY,
@@ -80,7 +86,7 @@ pub(crate) const UNSET: Operation = Operation {
 
 pub(crate) const PULL: Operation = Operation {
     id: "env.pull",
-    guard: Guard::Environment,
+    guard: Guard::Environment("environment"),
     method: Method::Get,
     path: "/v1/projects/{name}/env/values/{environment}",
     cli: &["env", "pull"],
@@ -91,7 +97,7 @@ pub(crate) const PULL: Operation = Operation {
 
 pub(crate) const COPY_FROM: Operation = Operation {
     id: "env.copy_from",
-    guard: Guard::Environments,
+    guard: Guard::Environment("environment"),
     method: Method::Post,
     path: "/v1/projects/{name}/env/copy-from",
     cli: &["env", "copy-from"],
@@ -130,7 +136,7 @@ pub(crate) const COPY_FROM: Operation = Operation {
 
 pub(crate) const EXPORT: Operation = Operation {
     id: "env.export",
-    guard: Guard::Environment,
+    guard: Guard::Environment("environment"),
     method: Method::Post,
     path: "/v1/projects/{name}/env/export",
     cli: &["env", "export"],

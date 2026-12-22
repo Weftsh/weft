@@ -221,13 +221,15 @@ fn takes_a_turn(state: &RouterState, host: &str) -> bool {
 
 /// Where to send `request` on to, for `host`: the server its app runs on (or whose turn it is), when this router passes
 /// `host` on and the request was not itself passed here, on a connection an edge server passed or from one. A request
-/// over TLS for an app this server serves too is answered here: its connection took its turn as it was opened.
+/// over TLS for an app this server serves too is answered here: its connection took its turn as it was opened. So is this
+/// server's own (a cron, a job, a smoke test), which comes with its key: a turn elsewhere would take the key there, and
+/// be taken there for a visitor's.
 pub(crate) fn to_pass(state: &RouterState, host: &str, request: &Request) -> Option<IpAddr> {
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
     let passed =
         request.extensions().get::<Passed>().is_some() || peer.is_some_and(|p| from_edge_server(state, p));
     let turned = request.extensions().get::<Secure>().is_some() && takes_a_turn(state, host);
-    if passed || turned {
+    if passed || turned || firewall::from_ourselves(state, host, request) {
         return None;
     }
     passed_to(state, host)

@@ -1,6 +1,6 @@
 use super::{
-    banned_hostnames, ipv4::ipv4_allowed, ipv4::public_ipv4_literals, scan_file, scan_from_line,
-    sha256_domain, shape,
+    BANNED_DOMAIN_HASHES, banned, banned_hostnames, ipv4::ipv4_allowed, ipv4::public_ipv4_literals,
+    ipv6::public_ipv6_literals, scan_file, scan_from_line, sha256_domain, shape,
 };
 use std::path::PathBuf;
 
@@ -65,6 +65,52 @@ fn trailing_dot_on_ipv4_still_matches() {
     let bad = dotted(203, 0, 114, 1);
     assert_eq!(public_ipv4_literals(&format!("points at {bad}.")), [bad.as_str()], "sentence-ending period");
     assert_eq!(public_ipv4_literals(&format!("FQDN {bad}. next")), [bad.as_str()], "FQDN trailing dot");
+}
+
+#[test]
+fn finds_an_address_however_it_is_written() {
+    let (bad, dashes) = (dotted(203, 0, 114, 1), "203-0-114-1");
+    let octets = "203, 0, 114, 1";
+    for line in [
+        format!("open http://{bad}.sslip.io/"),
+        format!("open http://{dashes}.sslip.io/"),
+        format!("open http://shop-{dashes}.sslip.io/"),
+        format!("the host ip-{dashes} answered"),
+        format!("IpAddr::from([{octets}])"),
+        format!("Ipv4Addr::from([{octets}])"),
+        format!("Ipv4Addr::new({octets})"),
+        format!("::ffff:{bad}"),
+    ] {
+        assert_eq!(public_ipv4_literals(&line), [bad.as_str()], "{line}");
+    }
+    for line in ["2026-12-21-3 notes", "[203, 0, 114, 1]", "v10-1-2-3-4", "IpAddr::from([203, 0, 113, 1])"] {
+        assert!(public_ipv4_literals(line).is_empty(), "{line}");
+    }
+}
+
+#[test]
+fn finds_a_public_ipv6_address_and_nothing_that_only_looks_like_one() {
+    // Hetzner's block, past what the older tests use; put together here so the source holds none.
+    let bad = format!("2a01:4f8:{}::1", "c0de");
+    for line in [format!("AAAA {bad}"), format!("ssh root@{bad}"), format!("http://[{bad}]:4700/")] {
+        assert_eq!(public_ipv6_literals(&line), [bad.as_str()], "{line}");
+    }
+    for line in
+        ["2001:db8::1", "::1", "fd00::1", "fe80::1", "at 12:34:56", "std::fs::read", "2606:4700::1", "a::b"]
+    {
+        assert!(public_ipv6_literals(line).is_empty(), "{line}");
+    }
+}
+
+/// A digest of a domain is as good as its name to whoever hashes the registered ones, so none is added.
+#[test]
+fn a_name_to_hide_goes_in_the_file_git_ignores_and_never_in_the_table() {
+    assert_eq!(BANNED_DOMAIN_HASHES.len(), 6, "a new name goes in .weft-private-names, never here");
+    let ignored = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../.gitignore")).unwrap();
+    assert!(ignored.lines().any(|line| line == "/.weft-private-names"), "git would commit the list");
+    let list = banned("# customers\nTenant-Example.test\n\n");
+    assert_eq!(list.len(), 7);
+    assert_eq!(scan_file("docs/x.md", "see app.tenant-example.test", &list).len(), 1);
 }
 
 #[test]
@@ -186,6 +232,11 @@ fn expanded_paths_are_full_file_scans() {
     assert_eq!(scan_from_line("crates/adapters/cloud/src/leftovers.rs", "fn a() {}\n"), 0);
     assert_eq!(scan_from_line("web/sdk/src/client.test.ts", "x\n"), 0);
     assert_eq!(scan_from_line("web/app-sdk/test/client.test.mjs", "x\n"), 0);
+    for file in
+        ["README.md", "CLAUDE.md", ".github/workflows/ci.yml", "install/agent.sh", "web/site/src/a.astro"]
+    {
+        assert_eq!(scan_from_line(file, "x\n"), 0, "{file}");
+    }
     // Production bins/crates still start at cfg(test).
     assert_eq!(scan_from_line("bins/router/src/tls.rs", "fn a() {}\n#[cfg(test)]\n"), 1);
 }

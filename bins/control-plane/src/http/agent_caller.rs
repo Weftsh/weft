@@ -14,7 +14,7 @@ use super::failure::Failure;
 use super::same;
 use super::server_key;
 use crate::state::{AppState, Stores};
-use weft_ports::{InstallAdmission, InstallKeyStore, OwnAdmission};
+use weft_ports::{InstallAdmission, InstallKeyStore, OwnAdmission, ServerStore};
 
 /// The agent behind a request: its team, and its server when its key names one.
 #[derive(Debug, Clone)]
@@ -36,6 +36,25 @@ impl AgentCaller {
             )),
             _ => Ok(named),
         }
+    }
+
+    /// `as_server`, for a word kept of that server and shown to its team. The operator's token, which may name any
+    /// server, does not speak for another team's: a wrong id in an `agent.env` copied by hand would otherwise put
+    /// that team's server among the first team's, or keep its own agent's words out.
+    pub(super) async fn speaking_for<S: Stores>(
+        &self,
+        state: &AppState<S>,
+        named: &str,
+    ) -> Result<ServerId, Failure> {
+        let named = self.as_server(named)?;
+        if self.server.is_none() {
+            let owner = state.servers.team_of(&named).await.map_err(unavailable)?;
+            if owner.is_some_and(|team| team != self.team) {
+                let why = format!("{named} is another team's server: this agent cannot act for it");
+                return Err(Failure::new(ErrorCode::Forbidden, why));
+            }
+        }
+        Ok(named)
     }
 
     /// The server a request asks for, when it names one; a server's key always asks as itself.

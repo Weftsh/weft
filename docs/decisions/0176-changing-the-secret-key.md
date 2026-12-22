@@ -102,3 +102,11 @@ change the key without losing a value, refusing a server, or taking an app down?
 - A table of the control planes on a database and the keys each holds, so a control plane could refuse to switch
   while another has not accepted the new key. Today the operator's order and the start check stand in for it.
 - Keeping the values in an outside key store (KMS, Vault) that seals them under its own key.
+
+## Changed 21 December 2026: idempotency keys' fingerprints
+
+What a request under an idempotency key asked is kept as an HMAC under a key derived from the secret key (decision 0031).
+It is checked under both keys while the key changes, as grants are, and is not made again under the new one: the request
+it was made of is not kept. Once `WEFT_SECRET_KEY_BEFORE` is gone, a request sent again under a key taken before the
+switch is refused (`400`, use a new key) until that key's day is out. It is not counted by the status: nothing is lost,
+and nothing runs twice.

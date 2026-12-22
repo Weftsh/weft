@@ -87,6 +87,10 @@ impl ServerStore for MemoryServers {
         Ok(lock(&self.0).get(server).is_some_and(|s| s.standing == Standing::Retired))
     }
 
+    async fn team_of(&self, server: &ServerId) -> Result<Option<TeamId>, ServerStoreError> {
+        Ok(lock(&self.0).get(server).map(|s| s.team.clone()))
+    }
+
     async fn went_offline(
         &self,
         server: &ServerId,

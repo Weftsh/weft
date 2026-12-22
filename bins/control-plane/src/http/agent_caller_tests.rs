@@ -5,11 +5,11 @@ use serde_json::{Value, json};
 use weft_adapter_crypto::Ed25519Signer;
 use weft_application::ServerKeys;
 use weft_domain::{ServerId, TeamId};
-use weft_ports::ServerStore;
+use weft_ports::{HygieneStore, ServerStore};
 
 use super::super::router;
 use super::super::secret_key_tests::claimed_as;
-use super::super::tests::{TOKEN, call, state};
+use super::super::tests::{AGENT_TOKEN, TOKEN, call, state};
 
 fn key_for(state: &crate::state::AppState<crate::state::InMemory>, team: &str, server: &str) -> String {
     let keys = ServerKeys { auth: state.server_keys.as_ref() };
@@ -285,4 +285,36 @@ async fn a_removed_servers_install_key_reaches_nothing() {
     let (status, answer, handed) = claimed_as(&app, &install_key_for(&state, "srv_1", 9), Some(&agent)).await;
     assert_eq!((status, handed), (StatusCode::FORBIDDEN, None), "{answer}");
     assert!(answer["message"].as_str().unwrap().contains("srv_1 was removed"), "{answer}");
+}
+
+/// The operator's agent token may name any server, but what it says is kept for the first team: naming another team's
+/// server, as an `agent.env` copied by hand can, takes nothing of it, whether or not it has spoken yet.
+#[tokio::test]
+async fn the_operators_token_says_nothing_of_another_teams_server() {
+    let state = state();
+    let app = router(state.clone());
+    let theirs = key_for(&state, "team_other", "srv_9");
+    let hello = json!({"server": "srv_9", "version": "0.1.0", "memory_mb": 2048});
+    assert_eq!(as_agent(&app, &theirs, "/v1/agent/claim", hello).await.0, StatusCode::OK);
+    let hygiene = |version: &str| {
+        json!({"server": "srv_9", "hygiene": {"reboot_required": false, "unattended_upgrades": "active",
+               "agent_version": version}})
+    };
+    let apps = json!({"server": "srv_9", "apps": [], "tls": []});
+    for (path, word) in [("/v1/agent/hygiene", hygiene("9.9.9")), ("/v1/agent/apps", apps.clone())] {
+        let (status, answer) = as_agent(&app, AGENT_TOKEN, path, word).await;
+        assert_eq!((status, answer["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{path}");
+        assert!(answer["message"].as_str().unwrap().contains("another team's server"), "{answer}");
+    }
+    let since = weft_domain::Timestamp::from_millis(0);
+    assert_eq!(state.hygiene.read(&TeamId::first(), since).await.unwrap(), []);
+    for (path, word) in [("/v1/agent/hygiene", hygiene("0.1.9")), ("/v1/agent/apps", apps)] {
+        assert_eq!(
+            as_agent(&app, &theirs, path, word).await.0,
+            StatusCode::OK,
+            "{path}: its own agent's word"
+        );
+    }
+    let kept = state.hygiene.read(&TeamId::parse("team_other").unwrap(), since).await.unwrap();
+    assert_eq!(kept.len(), 1);
 }

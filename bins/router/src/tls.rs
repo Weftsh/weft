@@ -30,6 +30,8 @@ use weft_ports::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertifica
 mod tls_dns;
 #[path = "tls_keep.rs"]
 mod tls_keep;
+#[path = "tls_run_out.rs"]
+mod tls_run_out;
 #[path = "tls_status.rs"]
 mod tls_status;
 
@@ -252,6 +254,7 @@ impl Certificates {
         let mut problems = Vec::new();
         let wildcard = previews.map(|(domain, _)| format!("*.{domain}"));
         self.forget_hosts_gone(hosts, wildcard.as_deref());
+        problems.extend(self.forget_run_out(hosts, wildcard.as_deref(), now));
         if let Some((domain, dns01)) = previews {
             let wildcard = format!("*.{domain}");
             if self.wants(&wildcard, now) {

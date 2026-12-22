@@ -165,7 +165,7 @@ async fn the_server_claims(world: &mut Weft, name: String) {
     let (server, key) = app(world).server.clone().expect("no server is connected");
     let hello = AgentHello {
         server,
-        version: Some("0.1.0".to_owned()),
+        version: Some("0.1.0".into()),
         memory_mb: None,
         cpus: None,
         address: None,

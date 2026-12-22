@@ -3,13 +3,11 @@
 //! time (`specs/tla/PrerenderCache.tla`). The bypass token's cookie skips the cache; its header renders an answer
 //! again now. Every answer says how it was found in `x-vercel-cache`, as Vercel's do.
 
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::extract::Request;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::Response;
 use weft_adapter_crypto::RandomTokens;
 use weft_contracts::Upstreams;
@@ -18,13 +16,11 @@ use weft_domain::{
 };
 use weft_ports::Tokens;
 
-use crate::firewall::Visitor;
+use crate::admitted::{Admitted, Head};
+use crate::names::CACHE_HEADER;
 use crate::page_body::{self, Read};
 use crate::page_cache::{self, Answer, PageCache, Turn};
 use crate::serve::Target;
-
-/// The header that says how an answer was found.
-pub(crate) const CACHE_HEADER: &str = "x-vercel-cache";
 
 /// Marks a render that runs behind a stale answer, which no visitor's browser waits on.
 #[derive(Debug, Clone, Copy)]
@@ -53,8 +49,7 @@ struct Page {
     /// What of the visitor's request a render is given.
     path: String,
     query: Option<String>,
-    headers: HeaderMap,
-    visitor: Option<IpAddr>,
+    head: Head,
     /// Rendered behind a stale answer: no visitor waits on it.
     behind: bool,
 }
@@ -65,17 +60,9 @@ impl Page {
     }
 
     /// The render's request: a `GET`, whatever the visitor asked with, so a `HEAD` keeps a whole answer.
-    fn request(&self) -> Request {
-        let mut request = Request::new(Body::empty());
-        *request.method_mut() = Method::GET;
-        request.headers_mut().clone_from(&self.headers);
-        if let Some(visitor) = self.visitor {
-            request.extensions_mut().insert(Visitor(visitor));
-        }
-        if self.behind {
-            request.extensions_mut().insert(Behind);
-        }
-        request
+    fn request(&self) -> Admitted {
+        let request = self.head.request(Method::GET, Uri::default());
+        if self.behind { request.marked(Behind) } else { request }
     }
 }
 
@@ -85,7 +72,7 @@ pub(crate) async fn answer(
     routes: &OutputRoutes,
     (name, prerender): (&str, &Prerender),
     (path, query): (&str, Option<&str>),
-    request: Request,
+    request: Admitted,
 ) -> Response {
     if !matches!(*request.method(), Method::GET | Method::HEAD) {
         return target.function(name, path, query, request).await;
@@ -131,20 +118,17 @@ fn page(
     routes: &OutputRoutes,
     (name, prerender): (&str, &Prerender),
     (path, query): (&str, Option<&str>),
-    request: &Request,
+    request: &Admitted,
 ) -> Page {
     let route = target.route;
     let dir = target.state.data_dir().join("page-cache").join(&route.project).join(&route.revision);
     let query_key = prerender.query_key(query);
     let file = page_cache::file(&dir, &format!("{name}?{query_key}"));
     let group = prerender.group.map(|group| routes.grouped_with(name, group).map(str::to_owned).collect());
-    let mut headers = HeaderMap::new();
-    for (header, value) in request.headers() {
-        // Only a revalidation that opens the cache is told it is one.
-        if prerender.header_passed(header.as_str()) && header != REVALIDATE_HEADER {
-            headers.append(header, value.clone());
-        }
-    }
+    // Only a revalidation that opens the cache is told it is one.
+    let passed = |name: &str| prerender.header_passed(name) && name != REVALIDATE_HEADER;
+    // Who signed in only where the build asks for it by name: what is rendered for them is kept for everyone.
+    let asked = |name: &str| prerender.allow_header.is_some() && prerender.header_passed(name);
     Page {
         name: name.to_owned(),
         prerender: prerender.clone(),
@@ -154,8 +138,7 @@ fn page(
         group: group.unwrap_or_default(),
         path: path.to_owned(),
         query: prerender.query_passed(query),
-        headers,
-        visitor: request.extensions().get::<Visitor>().map(|visitor| visitor.0),
+        head: request.head().passing(passed).naming(request, asked),
         behind: false,
     }
 }
@@ -197,11 +180,11 @@ async fn wait(target: &Target<'_>, page: &Page, cause: Cause) -> Response {
 fn behind(target: &Target<'_>, mut page: Page, cause: Cause) {
     page.behind = true;
     let (state, route) = (Arc::clone(target.state), target.route.clone());
-    let (host, secure, app) = (target.host.to_owned(), target.secure, target.app);
+    let (host, app) = (target.host.to_owned(), target.app);
     tokio::spawn(async move {
         let Some(turn) = state.pages.try_turn(&page.file) else { return };
         let matched = state.load.matching(&Upstreams::key(&route.project, &route.revision));
-        let target = Target::behind(&state, &route, &matched, (&host, secure), app);
+        let target = Target::behind(&state, &route, &matched, &host, app);
         drop(render(&target, &page, cause, &turn).await);
     });
 }

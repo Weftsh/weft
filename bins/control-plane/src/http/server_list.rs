@@ -122,7 +122,7 @@ pub(super) async fn views<S: Stores>(state: &AppState<S>, team: &TeamId) -> Resu
             let mut view =
                 of_record(record, *connection, ssh(&record.id), held.remove(&record.id).unwrap_or_default());
             view.states = states.remove(&view.id);
-            view.hygiene = hygiene.remove(&record.id);
+            view.hygiene = hygiene.remove(&record.id).filter(|_| record.standing != Standing::Retired);
             view
         })
         .collect();

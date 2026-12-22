@@ -8,6 +8,8 @@ const GOOD_CI: &str = r#"
 jobs:
   plan:
     runs-on: ubuntu-latest
+    outputs:
+      site: ${{ steps.want.outputs.site }}
     steps:
       - run: true
   rust:
@@ -29,10 +31,11 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           RUST: ${{ needs.rust.result }}
           SITE: ${{ needs.site.result }}
+          WANT_SITE: ${{ needs.plan.outputs.site }}
         run: |
           [ "$PLAN" = success ]
           [ "$RUST" = success ]
-          [ "$SITE" = success ] || [ "$SITE" = skipped ]
+          case "$WANT_SITE:$SITE" in true:success | false:skipped) ;; *) exit 1 ;; esac
 "#;
 
 const GOOD_NPM: &str = r#"
@@ -377,7 +380,8 @@ jobs:
 #[test]
 fn job_problems_only_applies_ci_gates_to_ci_yml() {
     // A non-ci workflow may have a differently shaped gates job; only ci.yml is held to the aggregator rule.
+    // (release.yml has its own graph checks in workflows_release.rs — use heavy.yml here, with 0215's shell default.)
     let other = "permissions:\n  contents: read\ndefaults:\n  run:\n    shell: bash\njobs:\n  gates:\n    steps:\n      - run: true\n";
-    assert_eq!(job_problems("release.yml", other), Vec::new());
+    assert_eq!(job_problems("heavy.yml", other), Vec::new());
     assert!(!job_problems("ci.yml", other).is_empty());
 }
