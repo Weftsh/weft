@@ -72,6 +72,18 @@ fn warns_when_related_projects_names_more_than_three() {
     assert_eq!(report.grade, CompatibilityGrade::B);
 }
 
+/// A deploy lists only its first warnings, and `functions` comes before `relatedProjects`.
+#[test]
+fn warns_of_related_projects_past_three_however_many_warnings_come_before() {
+    let named = |i: usize| (format!("api/{i}.js"), json!({ "memory": 1024 }));
+    let functions: serde_json::Map<String, Value> = (0..weft_domain::MOST_WARNINGS).map(named).collect();
+    let alone = analyze(&json!({ "functions": functions }));
+    assert_eq!((alone.grade, alone.counts.warnings), (CompatibilityGrade::A, 0));
+    let report = analyze(&json!({ "functions": functions, "relatedProjects": ["a", "b", "c", "d"] }));
+    assert_eq!((report.grade, report.counts.warnings), (CompatibilityGrade::B, 1));
+    assert!(report.warnings[0].message.contains(": d not told"), "{}", report.warnings[0].message);
+}
+
 /// One long name with thousands of settings under it: 64 KB that was once answered with 149 MB.
 #[test]
 fn answers_a_file_that_repeats_one_long_name_with_less_than_twice_its_size() {

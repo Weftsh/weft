@@ -1,5 +1,5 @@
-//! Classifies a `vercel.json` the same way a deploy would: runs `apply()` for every key, then
-//! reports supported / mapped / warned / unsupported paths (never values) for the weft.sh tool.
+//! Classifies a `vercel.json` the same way a deploy would, by the catalog the tests hold equal to `apply()`: reports
+//! supported / mapped / warned / unsupported paths (never values) for the weft.sh tool.
 
 #[path = "compatibility_catalog.rs"]
 mod compatibility_catalog;
@@ -94,8 +94,7 @@ fn summary_of(
 }
 
 /// Classify a vercel.json object. Paths and messages only — never values from `env`, `build.env`,
-/// domains, URLs, or other potentially sensitive fields. Uses the real `apply()` path so a key the
-/// deploy would refuse or warn about is reported the same way.
+/// domains, URLs, or other potentially sensitive fields.
 pub fn analyze(document: &Value) -> CompatibilityReport {
     let catalog = catalog();
     let mut supported = Notes::default();
@@ -108,25 +107,12 @@ pub fn analyze(document: &Value) -> CompatibilityReport {
         return finish(supported, mapped, warnings, unsupported, fatal);
     };
 
-    // Drive the real parser once so malformed values and nested warnings match a deploy.
-    let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     for (key, value) in keys {
         if catalog.silent.contains(key) {
             continue;
         }
         if let Some(message) = catalog.fatal.get(key) {
             fatal = Some(note(&[key], message, None));
-            continue;
-        }
-        // `apply` returns Err on malformation; keep going so the rest of the document is still graded.
-        let _ = apply(&mut spec, key, value);
-    }
-
-    for (key, value) in keys {
-        if catalog.silent.contains(key) {
-            continue;
-        }
-        if catalog.fatal.contains_key(key) {
             continue;
         }
         if let Some(m) = catalog.mapped.get(key) {
@@ -159,8 +145,12 @@ pub fn analyze(document: &Value) -> CompatibilityReport {
             }
             "relatedProjects" => {
                 supported.add(&[key], "applied as Vercel documents it", None);
-                if let Some(w) = spec.warnings.iter().find(|w| w.key == *key) {
-                    warnings.add(&[key], &w.message, None);
+                // Read as a deploy reads it, but alone: a deploy says only its first warnings, and this key's may come
+                // after them. One that is malformed is still graded, with the rest of the document.
+                let mut alone = DeploySpec::empty(ConfigKind::Vercel);
+                let _ = apply(&mut alone, key, value);
+                for warning in &alone.warnings {
+                    warnings.add(&[key], &warning.message, None);
                 }
             }
             _ => {
