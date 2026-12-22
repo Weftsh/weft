@@ -6,6 +6,7 @@ use serde_json::json;
 use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
+use crate::pages::{Lists, NextPage};
 use crate::{Api, blocking, hetzner_ips, named, price, read};
 
 /// The image every server starts from.
@@ -64,6 +65,12 @@ pub(crate) fn message(body: &serde_json::Value) -> Option<String> {
     body.pointer("/error/message").and_then(serde_json::Value::as_str).map(str::to_owned)
 }
 
+/// `meta.pagination.next_page`: a page's number, or null after the last.
+fn next(body: &serde_json::Value) -> Result<Option<NextPage>, ProviderError> {
+    let next = body.pointer("/meta/pagination/next_page").filter(|page| !page.is_null());
+    Ok(next.map(|page| ("page", page.to_string())))
+}
+
 /// A server type's price in one location: per month, before tax (`net`) and with it (`gross`).
 #[derive(Deserialize)]
 struct LocationPrice {
@@ -98,7 +105,7 @@ fn pricing(api: &Api, token: &str) -> Result<Pricing, ProviderError> {
 impl Hetzner {
     /// Hetzner's API at another address: a stand-in in tests.
     pub fn at(base: &str) -> Self {
-        Self { api: Api::at(base, "Hetzner") }
+        Self { api: Api::at(base, "Hetzner", Lists { per_page: 50, next, message }) }
     }
 }
 
@@ -118,10 +125,9 @@ impl ComputeProvider for Hetzner {
 
     async fn list(&self, token: &str, tag: &str) -> Result<Vec<Machine>, ProviderError> {
         let (api, token, path) =
-            (self.api.clone(), token.to_owned(), format!("/v1/servers?label_selector={tag}&per_page=50"));
+            (self.api.clone(), token.to_owned(), format!("/v1/servers?label_selector={tag}"));
         blocking(move || {
-            let body = api.ok(api.call("GET", &token, &path, None)?, "servers", message)?;
-            let servers: Vec<Server> = read(body.get("servers").cloned().unwrap_or_default(), api.name)?;
+            let servers: Vec<Server> = api.list(&token, &path, "servers")?;
             Ok(servers.into_iter().map(Machine::from).collect())
         })
         .await
