@@ -33,8 +33,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
   finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
-  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI attaches afterward
-  with the same `SHA256SUMS` re-signed and every Linux digest unchanged; Intel Mac CLI builds are not shipped.
+  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI is added afterward
+  with signed sums of its own, `SHA256SUMS.macos`, so no file a server fetches is ever replaced; until then
+  `install.sh` on a Mac says that its build is on its way. Intel Mac CLI builds are not shipped.
 
 ### Marketplace
 
@@ -191,6 +192,16 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
   what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
   added or its secret is rotated, and the list afterwards has no secret (decision 0209).
+- Installing Weft on a server does nothing as root in the folder the agent's own user keeps its releases in: that user
+  lays each release out itself. A link there that leads out of the folder stops an install with "Permission denied"
+  (decision 0069).
+- On a server that runs both a control plane and an agent, the control plane's settings and keys in `/etc/weft` stay
+  with the control plane's own group. Uninstalling the agent there leaves those files as they are (decision 0205).
+- `self-host.sh` and `install.sh` check that Weft signed the release they download, and install nothing when it did
+  not. Where no `openssl` can check it, as on macOS without Homebrew's `openssl@3`, `install.sh` says so and goes by
+  the release's sums. For builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key (decision 0189).
+- A control plane built without Weft's release key says so as it starts, and warns with each server it installs that
+  the release's signature was not checked (decision 0189).
 
 ## 0.1.9 (2026-12-21)
 

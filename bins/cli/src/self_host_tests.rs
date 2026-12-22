@@ -50,7 +50,10 @@ fn writes_the_secret_keys_for_root_alone_and_never_on_a_command_line() {
     let writing = &writing[..in_self_host(writing, "\n}\n")];
     assert!(in_self_host(writing, "umask 077") < in_self_host(writing, "echo \"WEFT_SECRET_KEY=$key\""));
     assert!(writing.contains("mv \"$env_file.new\" \"$env_file\""), "put in place whole");
-    for line in script.lines().filter(|l| ["$key", "$new", "$before", "$next"].iter().any(|v| l.contains(v)))
+    // From here on `$key` is a secret one; before, it is Weft's public release key (`release_key`).
+    let secret = from(&script, "write_secret_keys() {");
+    assert!(secret.contains("rotate_secret_key() {") && !secret.contains("release_key"));
+    for line in secret.lines().filter(|l| ["$key", "$new", "$before", "$next"].iter().any(|v| l.contains(v)))
     {
         let line = line.trim();
         let kept = line.starts_with("echo \"WEFT_SECRET_KEY=$key\"")
