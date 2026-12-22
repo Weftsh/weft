@@ -64,6 +64,10 @@ where
             Some(record) if unsettled(made, now) && record.connection(now) == Connection::Offline => {
                 self.retire(&record).await
             }
+            Some(_) if unsettled(made, now) => {
+                let (kind, server) = (made.kind.as_str(), made.id.to_string());
+                Err(CloudError::CallsInUnlisted { kind, server }.into())
+            }
             _ => Err(self.cloud().not_said_yet(made).into()),
         }
     }

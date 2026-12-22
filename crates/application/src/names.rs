@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use core::net::IpAddr;
 
 use weft_domain::{
-    Connection, EnvTarget, MoveId, MovePhase, OurDomains, Placement, ProjectId, ServerId, ServerRecord,
-    Spread, SpreadPhase, Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, failover, spreads,
-    wanted_zone, zone_changes,
+    Connection, EdgeRecord, EnvTarget, MoveId, MovePhase, OurDomains, Placement, ProjectId, ServerId,
+    ServerRecord, Spread, SpreadPhase, Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, failover,
+    spreads, wanted_zone, zone_changes,
 };
 use weft_ports::{
     AbuseStore, AbuseStoreError, ChallengeStore, DeploymentStore, DeploymentStoreError, Dns, DnsError,
@@ -95,7 +95,9 @@ where
     ///
     /// It records the same for each spread that was leaving before it read where apps run (decision 0178): its
     /// server is out of the names from `now`, and the spread may go once a leaving window has run from then. And for each
-    /// edge turned off before that, whose address is given back only once no name leads there.
+    /// edge at whose address no name belonged before that, as it was turned off or held by no server, and which has not
+    /// changed since: the address is given back, and the last server that carried it destroyed, only once no name leads
+    /// there.
     ///
     /// The values of DNS-01 challenges go first, since a router waits on them: what is published is read, then
     /// what servers keep, and each value brought in or taken out on its own (`crate::challenges`).
@@ -120,7 +122,7 @@ where
             .map(|s| (s.project, s.server))
             .collect();
         let edges = self.servers.edges().await?.into_iter();
-        let edges: Vec<_> = edges.filter(|edge| !edge.on() && edge.names_left.is_none()).collect();
+        let edges: Vec<_> = edges.filter(|edge| !edge.has_names() && edge.names_left.is_none()).collect();
         let wanted = self.wanted(now).await?;
         let mut pass = Pass { challenges, ..Pass::default() };
         for change in zone_changes(&published, &wanted, self.domains) {
@@ -139,7 +141,7 @@ where
             self.servers.names_left(project, server, now).await?;
         }
         for edge in &edges {
-            self.servers.edge_names_left(&edge.team, &edge.address_id, now).await?;
+            self.servers.edge_names_left(edge, now).await?;
         }
         Ok(pass)
     }
@@ -166,7 +168,7 @@ where
         let mut edges: BTreeMap<TeamId, IpAddr> = BTreeMap::new();
         for team in projects.iter().map(|p| &p.team).collect::<BTreeSet<_>>() {
             servers.insert(team.clone(), self.servers.list(team).await?);
-            if let Some(edge) = self.servers.edge(team).await?.filter(|e| e.on() && e.holder.is_some()) {
+            if let Some(edge) = self.servers.edge(team).await?.filter(EdgeRecord::has_names) {
                 edges.insert(team.clone(), edge.address);
             }
         }

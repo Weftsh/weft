@@ -116,7 +116,8 @@ fn frees_a_place_whose_machine_was_never_made_when_it_is_removed() {
 fn never_forgets_a_server_that_calls_in_and_frees_one_that_is_gone() {
     let world = World::new(4096, "2", ScalingMode::Off);
     let row = called_in_and_unlisted(&world);
-    assert!(remove(&world, &row).unwrap_err().to_string().contains("try again in 1 min"));
+    let refused = remove(&world, &row).unwrap_err().to_string();
+    assert!(refused.contains("still calls in, and hetzner shows no such server"), "{refused}");
     assert_eq!(kept(&world), std::slice::from_ref(&row));
     world.clock.advance(weft_domain::OFFLINE_AFTER);
     remove(&world, &row).unwrap();

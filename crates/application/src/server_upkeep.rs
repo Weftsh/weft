@@ -37,6 +37,8 @@ struct Unfinished<'a> {
     server: &'a ServerId,
     /// What stands, the same at each look, so that it is written once.
     what: String,
+    /// The other words it may have been written in, where the provider's answer has changed since.
+    other: Option<String>,
     /// What more there is to say of it now: the provider's own words, which may differ at each look.
     detail: String,
     why: String,
@@ -108,10 +110,13 @@ where
             return Ok(Some(self.enter(destroyed(server), retired, true, false).await?));
         };
         let mail = waits_for_a_person(&error);
-        let not_yet = if mail { "refuses to destroy" } else { "has not destroyed yet" };
+        let refuses = format!("retired {id}, which {kind} refuses to destroy");
+        let not_yet = format!("retired {id}, which {kind} has not destroyed yet");
+        let (what, other) = if mail { (refuses, not_yet) } else { (not_yet, refuses) };
         let unfinished = Unfinished {
             server: id,
-            what: format!("retired {id}, which {kind} {not_yet}"),
+            what,
+            other: Some(other),
             detail: format!(": {error}"),
             why: format!("{retired}, and is billed until it is gone: Weft asks again at every look"),
             mail,
@@ -146,18 +151,25 @@ where
         };
         let why =
             format!("{never}, and it is billed until it is gone: remove it with `weft servers destroy {id}`");
-        self.stands(recent, Unfinished { server: id, what, detail: String::new(), why, mail: true }).await
+        let detail = String::new();
+        self.stands(recent, Unfinished { server: id, what, other: None, detail, why, mail: true }).await
     }
 
-    /// Writes `unfinished`, unless it is the last word on its server already.
+    /// Writes `unfinished`, unless it is the last word on its server already, in either of its words: a provider that
+    /// refuses at one look and does not answer at the next is one trouble. Only what a person has not been mailed of is
+    /// written again, once it waits for one.
     async fn stands(
         &self,
         recent: &mut Vec<Activity>,
         unfinished: Unfinished<'_>,
     ) -> Result<Option<Activity>, AutoscaleError> {
-        let Unfinished { server, what, detail, why, mail } = unfinished;
-        let says_it = |entry: &Activity| !entry.done && entry.what.starts_with(&what);
-        let said = recent.iter().find(|entry| names(&entry.what, server)).is_some_and(says_it);
+        let Unfinished { server, what, other, detail, why, mail } = unfinished;
+        let in_other_words =
+            |entry: &Activity| other.as_ref().is_some_and(|other| entry.what.starts_with(other));
+        let says_it =
+            |entry: &Activity| !entry.done && (entry.what.starts_with(&what) || in_other_words(entry));
+        let last = recent.iter().find(|entry| names(&entry.what, server));
+        let said = last.is_some_and(|entry| says_it(entry) && !(mail && in_other_words(entry)));
         recent.retain(|entry| !(names(&entry.what, server) && says_it(entry)));
         if said {
             return Ok(None);

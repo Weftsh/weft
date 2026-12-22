@@ -13,12 +13,13 @@ use std::collections::BTreeMap;
 use std::future::Future;
 
 use weft_domain::edge::{changed, choose, not_routed, sort_out, turned_off};
-use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, TeamId, Unfit};
+use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, TeamId, Timestamp, Unfit};
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore,
     EdgeWritten, Ids, ProviderError, Sealer, ServerStore, ServerStoreError,
 };
 
+use crate::cloud_errors::lets_go;
 use crate::clouds::{CloudError, Clouds};
 
 /// Who an edge's entries in the activity log are from.
@@ -129,7 +130,7 @@ where
         Ok(self.servers.edge(self.team).await?)
     }
 
-    /// For an address made in `region`; where that is not known, in its holder's, which it was routed to.
+    /// For an address made in `region`; where that is not known (`made_in`), in its holder's.
     pub(crate) async fn sorted(
         &self,
         kind: CloudKind,
@@ -171,13 +172,13 @@ where
         Err(EdgeError::Busy)
     }
 
-    /// Where Weft publishes no names, none leads to the address of an edge turned off, and no pass over them will say so.
+    /// Where Weft publishes no names, none leads to an address where none belongs, and no pass over them will say so.
     async fn left_if_unpublished(&self, edge: EdgeRecord) -> Result<EdgeRecord, EdgeError> {
-        if self.published || edge.names_left.is_some() {
+        if self.published || edge.has_names() || edge.names_left.is_some() {
             return Ok(edge);
         }
         let now = self.clock.now();
-        self.servers.edge_names_left(self.team, &edge.address_id, now).await?;
+        self.servers.edge_names_left(&edge, now).await?;
         Ok(EdgeRecord { names_left: Some(now), ..edge })
     }
 
@@ -214,14 +215,15 @@ where
     pub async fn pass(&self, provider: &impl ComputeProvider) -> Result<Vec<Activity>, EdgeError> {
         let Some(edge) = self.servers.edge(self.team).await? else { return Ok(Vec::new()) };
         let (_, token) = self.cloud().account(edge.cloud).await?;
+        let edge = self.left_if_unpublished(edge).await?;
         if !edge.on() {
-            let edge = self.left_if_unpublished(edge).await?;
             if edge.given_back_at().is_some_and(|at| self.clock.now() >= at) {
                 self.give_back(provider, &token, &edge).await?;
             }
             return Ok(Vec::new());
         }
-        let sorted = self.sorted(edge.cloud, edge.region.as_deref(), edge.holder.as_ref()).await?;
+        let region = self.made_in(provider, &token, &edge).await?;
+        let sorted = self.sorted(edge.cloud, region.as_deref(), edge.holder.as_ref()).await?;
         let (holder, standby) = choose(edge.holder.as_ref(), edge.standby.as_ref(), &sorted.fit);
         let mut told = Vec::new();
         if (holder.as_ref(), standby.as_ref()) != (edge.holder.as_ref(), edge.standby.as_ref()) {
@@ -330,15 +332,17 @@ pub(crate) fn on_already(edge: &EdgeRecord) -> EdgeError {
     }
 }
 
-/// Whether `server`, about to be destroyed, may go: not while the team's edge names it, nor while its address is
-/// routed to it and another server is to take it. With no holder there is none to wait for: the names point at the
-/// servers themselves, the provider takes the address off a machine it deletes, and the next holder is given it by the
-/// next pass. Read and acted on under the team's edge lock, with `destroy`, as the model's `Destroy`.
+/// Whether `server`, about to be destroyed at `now`, may go: not while the team's edge names it, nor while its address
+/// is routed to it and another server is to take it, or anybody is led there. With no holder there is none to wait for:
+/// the names point at the servers themselves, and once resolvers know it the provider takes the address off the machine
+/// it deletes, and the next holder is given it by the next pass. Read and acted on under the team's edge lock, with
+/// `destroy`, as the models' `Destroy` (`specs/tla/EdgeAddress.tla`, `specs/tla/EdgeGivenBack.tla`).
 pub(crate) async fn guarded<S, P, T>(
     servers: &S,
     provider: &P,
     token: &str,
     server: &CloudServer,
+    now: Timestamp,
     destroy: impl Future<Output = Result<T, CloudError>>,
 ) -> Result<T, CloudError>
 where
@@ -356,13 +360,10 @@ where
                 Err(ProviderError::NotFound(_)) => false,
                 Err(error) => return Err(error.into()),
             };
-            if edge.names(&server.id) || (routed_here && edge.holder.is_some()) {
-                let until = edge.given_back_when();
-                return Err(CloudError::InEdge {
-                    server: server.id.to_string(),
-                    address: edge.address,
-                    until,
-                });
+            let led_here = edge.holder.is_some() || edge.leads_nobody_at().is_none_or(|at| now < at);
+            if edge.names(&server.id) || (routed_here && led_here) {
+                let (server, address) = (server.id.to_string(), edge.address);
+                return Err(CloudError::InEdge { server, address, when: lets_go(&edge) });
             }
         }
         destroy.await

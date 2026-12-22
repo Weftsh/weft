@@ -103,17 +103,20 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   making was cut short is settled, and one retired is destroyed, whichever account it is in and whether or not that
   account's autoscaler is on.
 - A provider that will not destroy a server no longer stops the autoscaler: it goes on adding servers and looking after
-  the others, says once why that one still stands, and mails it to the team's alert addresses.
-- A cloud account set to `dry-run` (`weft clouds scaling <provider> dry-run`) has nothing destroyed in it. Weft says
-  which server it would have destroyed, and that the server is billed until you do.
+  the others, says once why that one still stands, and mails it to the team's alert addresses, once however its answers
+  change.
+- The autoscaler gives up on no server in a cloud account set to `dry-run` (`weft clouds scaling <provider> dry-run`).
+  It says which one it would have given up on and destroyed, and that the server is billed until you destroy it. A
+  server you removed is still destroyed there.
 - `weft edge enable` turns edge mode on only once the provider has routed the address to a server. When it will not, the
   command says why, the address is given back, and your apps stay where they were; before, every name went to an address
   that led nowhere. A server in a region the address cannot be routed to neither holds it nor stands by.
 - An edge address that is turned off is given back to the provider only once Weft's names have left it, even where the
   DNS provider cannot be reached for a while. `weft edge disable` and the dashboard list each custom domain whose A
   record may still be that address, with the record to make in its place.
-- The last server carrying the edge address can be removed: it is destroyed once no other server can take the address, and
-  the next server you add is given it. It was retired, billed and never destroyed until edge mode was turned off.
+- The last server carrying the edge address can be removed: it is destroyed once no other server can take the address
+  and two minutes have passed since Weft's names left it, and the next server you add is given it. It was retired,
+  billed and never destroyed until edge mode was turned off.
 - An address a cloud provider made for an edge that never came on is given back, and billed no more: when the provider's
   answer was lost, when it did not take the address back at once, or when Weft stopped half-way. Such an address was
   billed for ever and shown nowhere. One the provider keeps is named in the answer and mailed to your team, and so is an
@@ -170,8 +173,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   removed server, and what earlier removals left is deleted (decision 0212).
 - `weft servers destroy` never loses a server you pay for: where your cloud has not said yet whether it made the server,
   it says so and to try again in up to ten minutes, and then finds the server and removes it; one still booting goes at
-  once, and no app is placed on it as it does; and one your cloud no longer has is refused while an app is still placed
-  on it, as any other is (decision 0038).
+  once, and no app is placed on it as it does; one your cloud does not show while its agent still
+  calls in is refused, with what to do; and one your cloud no longer has is refused while an app is still placed on it,
+  as any other is (decision 0038).
 - CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run

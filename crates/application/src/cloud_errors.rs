@@ -1,6 +1,6 @@
 //! Why a cloud account or a server Weft makes in one was refused, in the words a person reads.
 
-use weft_domain::{LARGEST_LIMIT, raised};
+use weft_domain::{EdgeRecord, LARGEST_LIMIT, raised};
 use weft_ports::{CloudStoreError, ProviderError};
 
 use crate::install::UnsafeSetting;
@@ -44,9 +44,9 @@ pub enum CloudError {
     HasServers(&'static str),
     #[error("no server {0} that Weft created in a cloud")]
     NoSuchServer(String),
-    /// `until`: when the address is given back, where edge mode was turned off.
-    #[error("{server} carries the edge address {address}: {}, and {server} can be destroyed then", handed(.until.as_deref()))]
-    InEdge { server: String, address: core::net::IpAddr, until: Option<String> },
+    /// `when`: what comes first (`lets_go`).
+    #[error("{server} carries the edge address {address}: {when}, and {server} can be destroyed then")]
+    InEdge { server: String, address: core::net::IpAddr, when: String },
     #[error("{kind} holds the edge address {address}, which only its token gives back: {}", holding(.until.as_deref()))]
     HoldsEdge { kind: &'static str, address: core::net::IpAddr, until: Option<String> },
     #[error(transparent)]
@@ -67,6 +67,11 @@ pub enum CloudError {
          Weft asks {kind} what it holds"
     )]
     NotSaidYet { kind: &'static str, server: String, minutes: u64 },
+    #[error(
+        "{server} still calls in, and {kind} shows no such server in this account, so Weft cannot remove it: delete it \
+         in {kind}'s console, then run this again once it has been quiet for a minute"
+    )]
+    CallsInUnlisted { kind: &'static str, server: String },
 }
 
 impl From<CloudStoreError> for CloudError {
@@ -104,11 +109,17 @@ fn sizes_there(sizes: &[String]) -> String {
     }
 }
 
-/// When a server that carries the edge address lets it go.
-fn handed(until: Option<&str>) -> String {
-    match until {
+/// When a server that carries `edge`'s address lets it go.
+pub(crate) fn lets_go(edge: &EdgeRecord) -> String {
+    match edge.given_back_when() {
         Some(when) => format!("edge mode is off and it is given back {when}"),
-        None => "the next look at the edge, within a minute, takes it off this server".to_owned(),
+        None if edge.holder.is_some() => {
+            "the next look at the edge, within a minute, takes it off this server".to_owned()
+        }
+        None => {
+            let when = edge.leads_nobody_when();
+            format!("no other server can take it, so this one waits until resolvers have let it go, {when}")
+        }
     }
 }
 

@@ -108,7 +108,8 @@ Gone(s) ==
     /\ provider' = IF provider = s THEN None ELSE provider
     /\ lostWith' = (lostWith \/ (provider = s /\ holder # None))
 
-\* The address is routed to it no more, or no server is left to take it over from s.
+\* The address is routed to it no more, or no server is left to take it over from s, which then waits until no name
+\* leads there: EdgeGivenBack.tla.
 Free(s) == ~Named(s) /\ (provider # s \/ (holder = None /\ Mode # "stuck"))
 
 \* Under the edge lock: read where the address is routed, and delete the machine when it may go.

@@ -81,6 +81,7 @@ impl EdgeStore for MemoryServers {
         }
         record.holder = holder.cloned();
         record.standby = standby.filter(|s| Some(*s) != holder).cloned();
+        record.names_left = None;
         record.revision += 1;
         Ok(EdgeWritten::Done(record.clone()))
     }
@@ -96,21 +97,24 @@ impl EdgeStore for MemoryServers {
             return Ok(EdgeWritten::Stale);
         };
         record.ending = Some(at);
+        record.names_left = None;
         record.revision += 1;
         Ok(EdgeWritten::Done(record.clone()))
     }
 
-    async fn edge_names_left(
-        &self,
-        team: &TeamId,
-        address_id: &str,
-        at: Timestamp,
-    ) -> Result<bool, ServerStoreError> {
+    async fn edge_names_left(&self, edge: &EdgeRecord, at: Timestamp) -> Result<bool, ServerStoreError> {
         let mut records = lock(&self.4.records);
-        let ending =
-            |r: &&mut EdgeRecord| r.address_id == address_id && r.ending.is_some() && r.names_left.is_none();
-        let record = records.get_mut(team).filter(ending);
+        let read = |r: &&mut EdgeRecord| r.address_id == edge.address_id && r.revision == edge.revision;
+        let record = records.get_mut(&edge.team).filter(read);
+        let record = record.filter(|r| !r.has_names() && r.names_left.is_none());
         Ok(record.map(|record| record.names_left = Some(at)).is_some())
+    }
+
+    async fn edge_made_in(&self, edge: &EdgeRecord, region: &str) -> Result<bool, ServerStoreError> {
+        let mut records = lock(&self.4.records);
+        let unsaid = |r: &&mut EdgeRecord| r.address_id == edge.address_id && r.region.is_none();
+        let record = records.get_mut(&edge.team).filter(unsaid);
+        Ok(record.map(|record| record.region = Some(region.to_owned())).is_some())
     }
 
     async fn forget_edge(&self, team: &TeamId, revision: u64) -> Result<bool, ServerStoreError> {
