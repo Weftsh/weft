@@ -261,19 +261,21 @@ pub async fn holds_a_project_to_the_most_it_may_have_waiting(queue: &impl JobQue
     );
     let again = queue.enqueue(build_job("job_again", "rev_1", 2)).await.unwrap();
     assert_eq!(again.id.as_str(), "job_1", "work already queued is no more work");
-    let rebuild = queue.enqueue(rebuild_job("job_rebuild", "f1", 1)).await.unwrap();
-    assert_eq!(rebuild.id.as_str(), "job_rebuild", "Weft's own work for the project is not counted");
-    let other = theirs(build_job("job_other", "rev_other", 2));
-    assert_eq!(
-        queue.enqueue(other).await.unwrap().id.as_str(),
-        "job_other",
-        "another project's room is its own"
-    );
     let of_run = |job: &Job| job.id == run.id;
     queue.claim(&server("s2"), &mine(), at(0), LEASE, &of_run).await.unwrap().unwrap();
     assert_eq!(queue.enqueue(build_job("job_over", "rev_over", 2)).await, full, "one running still counts");
     queue.finish(&run.id, &server("s2"), at(1), Ok(())).await.unwrap();
     assert_eq!(queue.enqueue(build_job("job_over", "rev_over", 2)).await.unwrap().id.as_str(), "job_over");
+}
+
+pub async fn counts_against_a_project_only_the_work_asked_for_in_it(queue: &impl JobQueue) {
+    for n in 0..MOST_WAITING_JOBS {
+        queue.enqueue(build_job(&format!("job_{n}"), &format!("rev_{n}"), 1)).await.unwrap();
+    }
+    let rebuild = queue.enqueue(rebuild_job("job_rebuild", "f1", 1)).await.unwrap();
+    assert_eq!(rebuild.id.as_str(), "job_rebuild", "Weft's own work for the project is not counted");
+    let other = queue.enqueue(theirs(build_job("job_other", "rev_other", 2))).await.unwrap();
+    assert_eq!(other.id.as_str(), "job_other", "another project's room is its own");
 }
 
 #[macro_export]
@@ -294,7 +296,8 @@ macro_rules! job_queue_contract {
                 keeps_each_run_and_never_hands_one_out_twice,
                 hands_out_only_what_the_caller_accepts_and_lists_what_waits,
                 reads_and_hands_out_only_the_jobs_of_the_projects_asked_about,
-                holds_a_project_to_the_most_it_may_have_waiting);
+                holds_a_project_to_the_most_it_may_have_waiting,
+                counts_against_a_project_only_the_work_asked_for_in_it);
         }
     };
     ($make:expr) => {
@@ -313,7 +316,8 @@ macro_rules! job_queue_contract {
                 keeps_each_run_and_never_hands_one_out_twice,
                 hands_out_only_what_the_caller_accepts_and_lists_what_waits,
                 reads_and_hands_out_only_the_jobs_of_the_projects_asked_about,
-                holds_a_project_to_the_most_it_may_have_waiting);
+                holds_a_project_to_the_most_it_may_have_waiting,
+                counts_against_a_project_only_the_work_asked_for_in_it);
         }
     };
 }
