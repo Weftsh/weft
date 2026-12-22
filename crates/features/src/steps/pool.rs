@@ -115,7 +115,7 @@ pub(super) fn server<'a>(world: &'a Weft, id: &str) -> &'a Server {
 /// whose visitors come from 127.0.0.2. A port found free may be another scenario's app's before it is listened on, as
 /// the agents choose theirs from the same range: the first server takes another then. Shared, so a scenario that fails
 /// the server holds its port as its router stops (`failover.rs`).
-fn listen(address: IpAddr, pools: Option<u16>) -> std::io::Result<std::net::TcpListener> {
+fn listen(address: IpAddr, pools: Option<u16>) -> std::io::Result<tokio::net::TcpListener> {
     let at = |port| super::down::shared_listener(std::net::SocketAddr::new(address, port));
     if let Some(port) = pools {
         return at(port);
@@ -144,6 +144,7 @@ pub(super) async fn join_at(
 ) {
     let listener = listen(address, world.pool.as_ref().and_then(|p| p.port))
         .unwrap_or_else(|e| panic!("{id}'s router cannot listen at {address}: {e}"));
+    let port = listener.local_addr().unwrap().port();
     let (fetched, reach) = (Fetches::default(), Arc::new(AtomicBool::new(true)));
     let source: Box<dyn Source + Send + Sync> = match world.repositories.clone() {
         Some(repositories) => Box::new(repositories),
