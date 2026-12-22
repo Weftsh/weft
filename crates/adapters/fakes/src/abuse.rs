@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::abuse::{NewReport, Report, ReportState, Takedown};
+use weft_domain::abuse::{NewReport, Report, ReportState, Said, Takedown};
 use weft_domain::reputation::Threat;
 use weft_domain::{ProjectId, Timestamp};
 use weft_ports::{AbuseStore, AbuseStoreError, ReputationError, UrlReputation};
@@ -46,6 +46,8 @@ impl AbuseStore for MemoryAbuse {
         if let Some(open) = open {
             open.times = open.times.saturating_add(1);
             open.last_at = at;
+            let NewReport { address, details, contact, .. } = report;
+            open.keep(Said { url: address.url, details, contact, at });
             return Ok(open.clone());
         }
         let NewReport { address, project, team, reason, details, contact, by } = report;
@@ -62,6 +64,8 @@ impl AbuseStore for MemoryAbuse {
             first_at: at,
             last_at: at,
             state: ReportState::Open,
+            latest: Vec::new(),
+            deleted_as: None,
         };
         held.reports.push(kept.clone());
         Ok(kept)

@@ -99,6 +99,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (92, "token_clients", include_str!("../migrations/0092_token_clients.sql")),
     (93, "jobs_by_project", include_str!("../migrations/0093_jobs_by_project.sql")),
     (94, "projects_by_scope", include_str!("../migrations/0094_projects_by_scope.sql")),
+    (95, "what_outlives_a_project", include_str!("../migrations/0095_what_outlives_a_project.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.

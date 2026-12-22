@@ -116,3 +116,36 @@ fn reads_back_every_state_and_who_by_as_stored() {
         assert_eq!(Reporter::parse(by.as_str()), Some(by));
     }
 }
+
+#[test]
+fn keeps_what_the_latest_reports_said_once_each() {
+    let at = Timestamp::from_millis;
+    let said = |details: &str, seconds: u64| Said {
+        url: "https://shop.weft.test/login".to_owned(),
+        details: details.to_owned(),
+        contact: None,
+        at: at(seconds),
+    };
+    let mut report = Report {
+        id: "abr_1".to_owned(),
+        address: reported_address("https://shop.weft.test/login").unwrap(),
+        project: ProjectId::parse("prj_shop").unwrap(),
+        team: TeamId::parse("team_a").unwrap(),
+        reason: ReportReason::Phishing,
+        details: "testing the form".to_owned(),
+        contact: None,
+        by: Reporter::Someone,
+        times: 1,
+        first_at: at(0),
+        last_at: at(0),
+        state: ReportState::Open,
+        latest: Vec::new(),
+        deleted_as: None,
+    };
+    for (n, words) in ["testing the form", "a", "b", "a", "c", "d", "e", "f"].into_iter().enumerate() {
+        report.keep(said(words, n as u64));
+    }
+    let kept: Vec<&str> = report.latest.iter().map(|said| said.details.as_str()).collect();
+    assert_eq!(kept, ["a", "c", "d", "e", "f"], "the first's own words are its own, and each is kept once");
+    assert_eq!(report.latest[0].at, at(3), "as it was last said");
+}

@@ -23,7 +23,7 @@ takedown does and how fast, and what a reputation check looks at?
   plane's names on its own domains (a production or preview name) or a custom domain a project has, which says which
   project it is about; any other address is refused, "That address is not served here", so a flood of reports can only
   be about real apps. Reports of one project for one reason while it is open are one report counted again, with when it
-  was last made, so a thousand reports of one page are one line for the operator.
+  was last made and what the latest five said, so a thousand reports of one page are one entry for the operator.
 - **Takedown is the operator's, with the control plane's own token.** `weft abuse` (`abuse.list`, MCP `list_abuse`)
   shows the open reports, newest first, with the project and team each is about, and the projects taken down.
   `weft abuse takedown <address> --reason "..."` (`abuse.takedown`) takes a project down, closing its open reports;

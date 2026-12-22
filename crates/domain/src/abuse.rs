@@ -183,8 +183,22 @@ impl ReportState {
     }
 }
 
+/// What one report said, besides its reason: where, in what words, and where to answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    pub url: String,
+    pub details: String,
+    pub contact: Option<String>,
+    pub at: Timestamp,
+}
+
+/// How many of the latest reports counted on an open one keep what they said.
+pub const LATEST_KEPT: usize = 5;
+
 /// A report, counted again each time the same project is reported for the same reason while it is open: the address
-/// and what was said are the first report's.
+/// and what was said are the first report's, and `latest` holds what the latest ones after it said, newest last. An
+/// app's owner may well be the first to report it, in words that say nothing, so what a victim writes later is what
+/// the operator needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
     pub id: String,
@@ -199,6 +213,25 @@ pub struct Report {
     pub first_at: Timestamp,
     pub last_at: Timestamp,
     pub state: ReportState,
+    pub latest: Vec<Said>,
+    /// The name its project had, once its team deleted it: a report is the operator's record, and outlives the app.
+    pub deleted_as: Option<ProjectSlug>,
+}
+
+impl Report {
+    /// Keeps what a report counted on this one said, unless the first said the same: once however often it is said,
+    /// and the latest [`LATEST_KEPT`] alone.
+    pub fn keep(&mut self, said: Said) {
+        let same = |url: &str, details: &str, contact: Option<&str>| {
+            url == said.url && details == said.details && contact == said.contact.as_deref()
+        };
+        if same(&self.address.url, &self.details, self.contact.as_deref()) {
+            return;
+        }
+        self.latest.retain(|kept| !same(&kept.url, &kept.details, kept.contact.as_deref()));
+        self.latest.push(said);
+        self.latest.drain(..self.latest.len().saturating_sub(LATEST_KEPT));
+    }
 }
 
 /// Who took a project down: the operator, or the reputation check on a listing.

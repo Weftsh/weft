@@ -34,6 +34,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A preview's sign-in page and the report form answer as fast however many projects there are.
 - `weft abuse takedown` and `weft abuse restore` take an app's address, or its team and name (`team_acme/shop`), or its
   id. A name alone is refused, with whose they are, once two teams have it (decision 0089).
+- `weft abuse` shows what the five latest to report an app wrote and where to answer them, not the first alone.
 
 ### Dashboard
 ### Releases
