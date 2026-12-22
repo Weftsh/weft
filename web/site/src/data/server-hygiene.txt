@@ -1,0 +1,17 @@
+# The report servers-list.txt says in one line, as a script or an agent gets it, from the same two servers at the same
+# time (22 December 2026). Captured, never edited: run it again to change it.
+$ weft --json servers list | jq '.[].hygiene | select(.standing == "attention") | del(.cve_summary)'
+{
+  "checked_at": 1797948398471,
+  "standing": "attention",
+  "summary": "2 security updates, reboot required",
+  "security_updates_pending": 2,
+  "updates_pending": 5,
+  "reboot_required": true,
+  "unattended_upgrades": "active",
+  "ssh_password_auth": false,
+  "firewall_active": true,
+  "agent_version": "0.0.0",
+  "target_version": "0.0.0",
+  "version_drift": false
+}

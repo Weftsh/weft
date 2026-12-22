@@ -146,6 +146,21 @@ fn reads_from_the_catalog_whether_anything_is_open() {
     ));
 }
 
+/// Each was in the markup of a page's terminal, over lines the command does not print: seven ticked field names under
+/// `weft servers list`, ports and footprints under a command that answers "coming soon", an answer without its total.
+#[test]
+fn refuses_a_terminal_written_into_a_page() {
+    let page = "web/site/src/components/HygieneProbe.astro";
+    let why = "a terminal written by hand";
+    refuses(page, "      $ weft servers list", why);
+    refuses(page, "      <span>$ {provision}</span>", why);
+    refuses(page, "            <span>$ curl -s https://weft.sh/api/tools/vps-size \\</span>", why);
+    refuses(page, "      <Transcript title={title} captured={`$ ${app.provision}`} />", why);
+    allows(page, "<p>From $5 a month, {price} $ in all, and `${name}` $ 24</p>");
+    allows(page, "      <Transcript title={HYGIENE.terminalTitle} captured={servers} />");
+    allows(STARTER, "  code: `$ weft login\n$ weft deploy web`,");
+}
+
 #[test]
 fn refuses_a_tag_run_into_the_line_before() {
     let lead = "    <p class=\"lead\">\n      Generate a multi-stage Dockerfile that listens on Weft's\n      <code>PORT</code>.";

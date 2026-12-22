@@ -1,0 +1,10 @@
+# What `weft servers list` answered for a team with two servers (22 December 2026): a control plane, and an agent on each,
+# started with the script `weft servers install-script` printed for it and reading an Ubuntu server's own files. One
+# server has updates and a restart waiting. The addresses are from the range kept for examples. Captured, never edited:
+# run it again to change it.
+$ weft servers list
+ID                    AGENT  STATUS  LAST SEEN  ADDRESS       MEMORY     HOST
+srv_6cp95rcmhb368tk2  0.0.0  online  17s ago    203.0.113.20  0/3500 MB  root@203.0.113.20
+    room for 6 more productions or 13 more projects' previews; hygiene ok: 0 security updates
+srv_hymth4tt1cszrn5h  0.0.0  online  15s ago    203.0.113.7   0/3500 MB  root@203.0.113.7
+    room for 6 more productions or 13 more projects' previews; hygiene attention: 2 security updates, reboot required

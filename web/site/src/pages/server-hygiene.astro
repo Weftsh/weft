@@ -3,10 +3,14 @@ import Base from "../layouts/Base.astro";
 import Cta from "../components/Cta.astro";
 import Faq from "../components/Faq.astro";
 import FinalCta from "../components/FinalCta.astro";
-import HygieneProbe from "../components/HygieneProbe.astro";
+import Transcript from "../components/Transcript.astro";
 import { HYGIENE } from "../content-hygiene";
 import { NO_CARD, PAGES } from "../content";
+import report from "../data/server-hygiene.txt?raw";
+import servers from "../data/servers-list.txt?raw";
 import "../styles/home.css";
+
+const { columns } = HYGIENE;
 ---
 
 <Base page={PAGES.hygiene}>
@@ -21,119 +25,69 @@ import "../styles/home.css";
         <div class="cta-row">
           <Cta position="hero" variant="large" icon />
           <a class="secondary" href="#boundary" data-cta="hygiene-boundary" data-position="hero">
-            See the security boundary →
+            {HYGIENE.boundaryLink}
           </a>
         </div>
         <p class="price-line">{NO_CARD}</p>
       </div>
-      <HygieneProbe />
+      <Transcript title={HYGIENE.terminalTitle} captured={servers} without="LAST SEEN" marked={/hygiene .+/} />
     </div>
   </section>
 
-  <section id="probes" class="section-band" aria-labelledby="probes-title">
-    <div class="wrap section split hygiene-split reveal">
-      <div class="split-copy">
-        <div class="hygiene-intro">
-          <h2 id="probes-title">{HYGIENE.probesTitle}</h2>
-          <p class="lead">{HYGIENE.probesLead}</p>
-        </div>
-        <ol class="steps steps-down">
-          {HYGIENE.probes.map((probe, i) => (
-            <li>
-              <span class="num" aria-hidden="true">
-                {i + 1}
-              </span>
-              <h3>{probe.title}</h3>
-              <p>{probe.body}</p>
-            </li>
-          ))}
-        </ol>
+  <section class="section-band" aria-labelledby="checks-title">
+    <div class="wrap section reveal">
+      <div class="intro">
+        <h2 id="checks-title">{HYGIENE.checksTitle}</h2>
+        <p class="lead">{HYGIENE.checksLead}</p>
       </div>
-      <figure class="hygiene-report">
-        <figcaption>Sample HygieneView · as servers.list sees it</figcaption>
-        <pre tabindex="0"><code>{`{
-  "checked_at": 1734825600000,
-  "standing": "attention",
-  "security_updates_pending": 2,
-  "updates_pending": 5,
-  "reboot_required": true,
-  "unattended_upgrades": "active",
-  "ssh_password_auth": false,
-  "firewall_active": true,
-  "tls_cert_expires_in_days": 47,
-  "agent_version": "0.2.0",
-  "runtime_version": "0.2.0",
-  "target_version": "0.2.0",
-  "version_drift": false
-}`}</code></pre>
-      </figure>
+      <table class="checks">
+        <thead>
+          <tr>
+            <th scope="col">{columns.check}</th>
+            <th scope="col">{columns.reads}</th>
+            <th scope="col">{columns.says}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {HYGIENE.checks.map((row) => (
+            <tr>
+              <th scope="row">{row.check}</th>
+              <td>
+                {row.file && <code>{row.file}</code>}
+                <span>{row.more}</span>
+              </td>
+              <td class="says">{row.says}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   </section>
 
-  <section class="wrap section reveal" aria-labelledby="surfaces-title">
-    <div class="hygiene-intro">
-      <h2 id="surfaces-title">{HYGIENE.surfacesTitle}</h2>
-      <p class="lead">{HYGIENE.surfacesLead}</p>
+  <section class="wrap section split reveal" aria-labelledby="seen-title">
+    <div class="split-copy">
+      <h2 id="seen-title">{HYGIENE.seenTitle}</h2>
+      <p>
+        Beside each server in the dashboard, under each one in <code>{HYGIENE.seenBy.command}</code>, and in what{" "}
+        <code>{HYGIENE.seenBy.tool}</code> answers over MCP, so a coding agent can read it too.
+      </p>
+      <p>{HYGIENE.seenFresh}</p>
     </div>
-    <div class="hygiene-surfaces">
-      {HYGIENE.surfaces.map((surface) => (
-        <div>
-          <h3>{surface.title}</h3>
-          <p>{surface.body}</p>
-        </div>
-      ))}
-    </div>
+    <Transcript title={HYGIENE.jsonTitle} captured={report} marked={/"summary".+/} />
   </section>
 
   <section id="boundary" class="section-band" aria-labelledby="boundary-title">
-    <div class="wrap section reveal">
-      <div class="hygiene-intro">
+    <div class="wrap section split reveal">
+      <div class="split-copy">
         <h2 id="boundary-title">{HYGIENE.boundaryTitle}</h2>
-        <p class="lead">{HYGIENE.boundaryLead}</p>
+        <p>{HYGIENE.boundaryLead}</p>
       </div>
-      <div class="hygiene-boundary">
-        <div>
-          <h3>What Weft checks</h3>
-          <ul>
-            {HYGIENE.checks.map((item) => (
-              <li>{item}</li>
-            ))}
-          </ul>
-        </div>
-        <div>
-          <h3>What Weft does not claim</h3>
-          <ul class="does-not">
-            {HYGIENE.doesNot.map((item) => (
-              <li>{item}</li>
-            ))}
-          </ul>
-        </div>
-      </div>
+      <ul class="does-not">
+        {HYGIENE.doesNot.map((item) => (
+          <li>{item}</li>
+        ))}
+      </ul>
     </div>
-  </section>
-
-  <section class="wrap section reveal" aria-labelledby="how-title">
-    <h2 id="how-title">{HYGIENE.howTitle}</h2>
-    <ol class="steps steps-down">
-      {HYGIENE.how.map((step, i) => (
-        <li>
-          <span class="num" aria-hidden="true">
-            {i + 1}
-          </span>
-          <h3>{step.title}</h3>
-          <p>{step.body}</p>
-        </li>
-      ))}
-    </ol>
-    <p class="hygiene-related">
-      <a class="link" href={PAGES.docs.path}>
-        {HYGIENE.related.docs}
-      </a>
-      {" · "}
-      <a class="link" href={PAGES.move.path}>
-        {HYGIENE.related.move}
-      </a>
-    </p>
   </section>
 
   <Faq title={HYGIENE.faqTitle} items={[...HYGIENE.faq]} />
@@ -142,120 +96,112 @@ import "../styles/home.css";
 </Base>
 
 <style>
-  .hygiene-intro {
+  .intro {
     display: flex;
     flex-direction: column;
     gap: 18px;
-    max-width: 40em;
   }
 
-  .hygiene-report {
-    margin: 0;
-    padding: 24px 28px 26px;
-    border: 1px solid var(--rule);
-    border-radius: 14px;
-    background: var(--card);
-    box-shadow: var(--shadow-card);
-  }
-
-  .hygiene-report figcaption {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 14px;
-    color: var(--muted);
-    font: italic 400 17px var(--serif);
-  }
-
-  .hygiene-report figcaption::before {
-    content: "";
-    width: 22px;
-    height: 2px;
-    border-radius: 1px;
-    background: var(--clay);
-  }
-
-  .hygiene-report pre {
-    margin: 0;
-    max-width: 100%;
-    overflow-x: auto;
+  .split-copy code {
     color: var(--ink);
-    font: 13.5px/1.7 var(--mono);
-    white-space: pre-wrap;
-    word-break: break-word;
+    font: 400 0.9em/1.4 var(--mono);
   }
 
-  .hygiene-split {
-    align-items: start;
+  .checks {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
   }
 
-  .hygiene-surfaces {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: clamp(28px, 4vw, 48px);
-    border-top: 1px solid var(--ink);
-    padding-top: 8px;
+  .checks thead th {
+    padding: 0 28px 14px 0;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
   }
 
-  .hygiene-surfaces > div {
-    padding-top: 28px;
+  .checks tbody th,
+  .checks td {
+    padding: 22px 28px 22px 0;
+    border-top: 1px solid var(--rule);
+    vertical-align: top;
   }
 
-  .hygiene-surfaces p {
-    margin-top: 10px;
-    color: var(--ink-soft);
+  .checks tbody tr:last-child > * {
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .checks tbody th {
+    width: 24%;
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .checks code {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--ink);
+    font: 400 14px/1.5 var(--mono);
+    overflow-wrap: anywhere;
+  }
+
+  .checks span {
+    display: block;
+    max-width: 34em;
     font-size: 16px;
   }
 
-  .hygiene-boundary {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: clamp(32px, 5vw, 64px);
+  .checks .says {
+    width: 27%;
+    padding-right: 0;
+    color: var(--clay-ink);
+    font: 400 14px/1.6 var(--mono);
   }
 
-  .hygiene-boundary h3 {
-    margin-bottom: 16px;
-  }
-
-  .hygiene-boundary ul {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+  .does-not {
     margin: 0;
     padding: 0;
+    border-top: 1px solid var(--ink);
     list-style: none;
   }
 
-  .hygiene-boundary li {
-    display: flex;
-    gap: 12px;
-    font-size: 16px;
+  .does-not li {
+    padding: 16px 0;
+    border-bottom: 1px solid var(--rule);
+    color: var(--ink);
   }
 
-  .hygiene-boundary li::before {
-    content: "";
-    flex: none;
-    width: 14px;
-    height: 2px;
-    margin-top: 0.8em;
-    border-radius: 1px;
-    background: var(--clay);
-  }
+  @media (max-width: 720px) {
+    .checks,
+    .checks tbody,
+    .checks tr,
+    .checks tbody th,
+    .checks td {
+      display: block;
+      width: 100%;
+    }
 
-  .hygiene-boundary .does-not li::before {
-    background: var(--muted);
-  }
+    .checks thead {
+      position: absolute;
+      left: -9999px;
+    }
 
-  .hygiene-related {
-    margin-top: 8px;
-    color: var(--muted);
-    font-size: 16px;
-  }
+    .checks tr {
+      padding: 20px 0;
+      border-top: 1px solid var(--rule);
+    }
 
-  @media (max-width: 860px) {
-    .hygiene-surfaces,
-    .hygiene-boundary {
-      grid-template-columns: 1fr;
+    .checks tbody tr > th,
+    .checks tbody tr > td,
+    .checks tbody tr:last-child > * {
+      padding: 0 0 8px;
+      border: 0;
+    }
+
+    .checks .says {
+      width: 100%;
     }
   }
 </style>

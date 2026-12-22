@@ -1,112 +1,91 @@
 // /server-hygiene copy. Kept beside content.ts so that file stays under the line limit.
 // Paths are literals (not imported from content.ts) so this module does not form an import cycle.
+// What each check reads is `bins/agent/src/hygiene_collect.rs`, and what is said of it `crates/domain/src/hygiene.rs`.
 
 export const HYGIENE = {
   eyebrow: "Server hygiene",
   headline: "Is your server patched? Weft reads its files and tells you.",
-  lead: "weft-agent runs seven read-only, file-only probes during idle house-keeping. Nothing shells out to apt, systemctl, sshd or ufw. Nothing blocks a deploy. The report shows up in the dashboard, the CLI and MCP.",
-  probesTitle: "Seven read-only host probes",
-  probesLead:
-    "Each check reads files on the host. One whose file is missing, stale or closed to the agent is said to be unknown, by name. The checks run only while the agent is idle, never during a deploy.",
-  probes: [
+  lead: "While it is idle, weft-agent reads a few files on your server and says what it found. It changes nothing, it starts no program there, and no deploy waits for it.",
+  terminalTitle: "Two servers, as Weft lists them",
+  boundaryLink: "What Weft does not claim →",
+  checksTitle: "Seven checks, and the file behind each",
+  checksLead:
+    "Where the files behind updates, SSH passwords or the firewall cannot be read, Weft says so by name. It never takes silence for good news.",
+  columns: { check: "Check", reads: "What it reads", says: "What Weft says" },
+  checks: [
     {
-      title: "Pending OS & security updates",
-      body: "Reads the counts Ubuntu's update-notifier keeps at /var/lib/update-notifier/updates-available, while apt's package lists are at most three days old. Debian keeps no such file, so patch status is unknown there.",
+      check: "Security updates",
+      file: "/var/lib/update-notifier/updates-available",
+      more: "Ubuntu keeps it. It counts only while apt's package lists are at most three days old. Debian has no such file, so there it is not known.",
+      says: "2 security updates",
     },
     {
-      title: "Automatic security patching config",
-      body: "Reads apt's configuration, and whether unattended-upgrades and its timer are in place, for whether updates install by themselves.",
+      check: "Updates that install themselves",
+      file: "/etc/apt/apt.conf.d",
+      more: "And whether unattended-upgrades and its timer are in place.",
+      says: "unattended-upgrades inactive",
     },
     {
-      title: "Reboot-required status",
-      body: "Checks whether /var/run/reboot-required is present after a kernel or library update.",
+      check: "A restart waiting",
+      file: "/var/run/reboot-required",
+      more: "A new kernel or library leaves it there until the server restarts.",
+      says: "reboot required",
     },
     {
-      title: "SSH passwords",
-      body: "Reads sshd_config and the files it includes, in the order sshd does, for whether anyone can sign in with a password.",
+      check: "SSH passwords",
+      file: "/etc/ssh/sshd_config",
+      more: "And the files it includes, in the order sshd reads them: whether anyone can sign in with a password.",
+      says: "SSH passwords on",
     },
     {
-      title: "Firewall",
-      body: "Reads whether ufw is enabled, or Weft's own firewall table is configured. It reads the files, not the rules the kernel has loaded.",
+      check: "Firewall",
+      file: "/etc/ufw/ufw.conf",
+      more: "Or Weft's own table, in /etc/weft/firewall.nft. The files, not the rules the kernel has loaded.",
+      says: "no firewall configured",
     },
     {
-      title: "TLS certificate expiry",
-      body: "Checks remaining days on the host TLS certificates the router serves.",
+      check: "HTTPS certificates",
+      file: "",
+      more: "The certificates the server's own router serves, once one has under 14 days left.",
+      says: "a TLS certificate expires in 9 days",
     },
     {
-      title: "Agent & runtime version drift",
-      body: "Compares the installed release symlink against the target Weft release version.",
+      check: "Weft itself",
+      file: "",
+      more: "The release installed, against the one the control plane names.",
+      says: "version drift",
     },
   ],
-  surfacesTitle: "Where you see it",
-  surfacesLead:
-    "The agent sends its report to the control plane. While the report is under two hours old, it shows wherever your servers are listed.",
-  surfaces: [
-    {
-      title: "Dashboard",
-      body: "Each server row carries a Server Hygiene & Patch Status card: its standing, what needs attention, and what could not be read.",
-    },
-    {
-      title: "CLI",
-      body: "weft servers list (and diagnose) include hygiene when a fresh report exists.",
-    },
-    {
-      title: "MCP",
-      body: "servers.list returns the same report, so a coding agent can read it too.",
-    },
-  ],
-  boundaryTitle: "What Weft checks vs. what Weft does not claim",
+  seenTitle: "Where you see it",
+  /** What a person types and what an agent calls, for the sentence server-hygiene.astro says with them. */
+  seenBy: { command: "weft servers list", tool: "list_servers" },
+  seenFresh: "A report more than two hours old is left out, never shown as if it were still true.",
+  jsonTitle: "The same report, as a script reads it",
+  boundaryTitle: "What Weft does not claim",
   boundaryLead:
     "You keep root. You own your server's security. Weft reads a few files and says what it found, nothing more.",
-  checks: [
-    "Pending OS and security updates from update-notifier",
-    "Whether unattended-upgrades is on",
-    "Whether a reboot is required",
-    "Whether SSH takes passwords and a firewall is configured, from their files",
-    "TLS certificate days remaining",
-    "Weft agent and runtime version drift",
-  ],
   doesNot: [
     "0-day protection or exploit defence",
-    "EDR or endpoint detection and response",
+    "Endpoint detection and response (EDR)",
     "Intrusion detection or vulnerability scanning",
     "Automatic OS patching on your behalf",
     "Managed-security or compliance guarantees",
-  ],
-  howTitle: "How the report moves",
-  how: [
-    {
-      title: "Idle house-keeping only",
-      body: "Probes run when no job is in progress. They start no program on the server: they only read files.",
-    },
-    {
-      title: "One report to the control plane",
-      body: "The agent sends what it found on a call of its own, apart from the ones that bring your deploys.",
-    },
-    {
-      title: "Two-hour freshness",
-      body: "A report older than two hours is left out of the list, never shown as if it were still true.",
-    },
   ],
   faqTitle: "Hygiene questions",
   faq: [
     {
       q: "Does this slow down deploys?",
-      a: "No. Collection runs from idle house-keeping only, never from sync, claim or post-build, and never blocks a deploy.",
+      a: "No. It runs only while the agent has no job in hand, and the report goes to the control plane on a call of its own.",
     },
     {
       q: "Does Weft install updates for me?",
       a: "Not on a server you bring: Weft reads whether unattended-upgrades is on and whether updates are pending, and you decide what to install. A server Weft makes in your cloud account starts with unattended-upgrades on.",
     },
     {
-      q: "What if a probe file is missing?",
-      a: "That check is reported as unknown, by name, and the rest of the report still lands. A server reads ok only once patch status, unattended-upgrades, SSH passwords and firewall are all known and good.",
+      q: "When does a server read ok?",
+      a: "Once security updates, automatic updates, SSH passwords and the firewall have all been read and are all good, and no other check found something.",
     },
   ],
   final: "Find out what your server is missing",
   finalNote: "Open code under FSL-1.1-ALv2 · you keep root",
-  related: {
-    docs: "Read the Weft guide →",
-    move: "Moving from Vercel? →",
-  },
 } as const;

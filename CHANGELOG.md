@@ -129,16 +129,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
-- Redesigned **weft.sh/marketplace**, **/starter**, **/server-hygiene**, and **/tools** to match the homepage
-  craft (hero storytelling, live product visuals, stronger hierarchy); footer keeps Marketplace and Starter
-  links; desktop header nav stays on one line at 1280px.
+- weft.sh's Marketplace, starter, server hygiene and tools pages look like the home page, and each terminal on them shows
+  what Weft really printed: two servers listed with their updates waiting, and a sizing call answered with its whole price.
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
-- New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on
-  nginx ports 80/8080, Hono API, BullMQ `worker_only`), seven bounded packages, architecture gates, Marketplace
-  env vars, a `weft login` / `projects create` / `deploy` quick start, and the pre-wired GitHub Actions → Weft
-  deploy workflow. Linked from the nav, footer, docs, move-from-vercel and `llms.txt`. The starter is
-  MIT-licensed; Weft Deploy remains open-code / source-available under FSL-1.1-ALv2.
+- weft.sh/starter shows how a Vite and React site, a Hono API and a BullMQ worker in one repository deploy as three
+  projects, command by command. The starter's own repository is not public yet, and the page says so.
 - VPS sizing calculator at `/tools/vps-size`: framework, productions, previews, bandwidth and managed DB →
   recommended DigitalOcean droplet, Weft hosted cost, and a downloadable stack card. Keyless
   `POST /api/tools/vps-size` (decision 0211).

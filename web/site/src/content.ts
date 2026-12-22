@@ -82,7 +82,7 @@ export const PAGES = {
     path: "/server-hygiene",
     title: "Server hygiene & patch status · Weft",
     description:
-      "Seven read-only file probes on your Linux host: OS updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, and Weft version drift.",
+      "Seven checks read from the files on your own server: updates, automatic updates, a pending restart, SSH passwords, firewall, certificates and Weft itself.",
   },
   starter: STARTER_PAGE,
   marketplace: MARKETPLACE_PAGE,
