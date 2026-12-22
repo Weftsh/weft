@@ -119,7 +119,9 @@ pub use challenges::{CHALLENGE_LEASE, ChallengeError, ChallengeRequests, Challen
 pub use cloud_sizes::SizesOffered;
 pub use clouds::{CLOUD_TAG, CloudError, Clouds};
 pub use connect::{Connect, ConnectError, ssh_key_context};
-pub use crons::{DueCron, LONGEST_LOOK_BACK, Production, due_crons, minute_of, window};
+pub use crons::{
+    CLOCK_SLIP, DueCron, LONGEST_LOOK_BACK, Production, clock_was_ahead, due_crons, minute_of, window,
+};
 pub use deploy_config::{resolve_config, resolve_deploy};
 pub use deployments::{DeployError, DeploymentList, Deployments};
 pub use domain_checks::DomainChecks;

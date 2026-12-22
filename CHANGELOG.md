@@ -19,6 +19,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A cron schedule with a very large step (`5/4294967295`) runs at the one minute it names, and at no other.
 - A preview of a branch with a two-character name (`qa`, `v2`) gets HTTPS where each preview has a certificate of its
   own: its address is now `qa-<six characters>--<project>-<scope>`, and the one it had still answers (decision 0195).
+- Crons run again as soon as a server's clock that was ahead is set right, and the project's logs say how far ahead it
+  was; before, none ran until the time had passed the wrong one (decision 0012).
 
 ### Marketplace
 
