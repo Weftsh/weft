@@ -92,6 +92,7 @@ impl<
         commit_message: Option<String>,
     ) -> Result<(Revision, Job), BuildError> {
         let id = self.deployments().next_id()?;
+        self.room_for(project).await?;
         self.start_as(project, branch, commit, pushed, id, github, commit_message).await
     }
 

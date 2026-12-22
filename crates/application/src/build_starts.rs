@@ -19,14 +19,13 @@ impl<
     /// Refuses a deploy of a project whose queue is full, before anything of it is made. Two asked for at once may
     /// both find the last place free: the queue gives it to one, and the other's revision fails with why.
     pub(crate) async fn room_for(&self, project: &Project) -> Result<(), BuildError> {
-        let waiting = self.jobs.waiting(std::slice::from_ref(&project.id), self.clock.now()).await?;
-        if waiting.iter().filter(|job| job.kind.is_asked_for()).count() < MOST_WAITING_JOBS {
+        if self.jobs.open(&project.id).await? < MOST_WAITING_JOBS {
             return Ok(());
         }
         Err(JobQueueError::Full(MOST_WAITING_JOBS).into())
     }
 
-    /// A deploy as the revision `id`, made beforehand.
+    /// A deploy as the revision `id`, made beforehand, of a project just found to have room for it (`room_for`).
     #[allow(clippy::too_many_arguments)] // pushed, github and commit_message stay named beside the revision id
     pub(crate) async fn start_as(
         &self,
@@ -38,7 +37,6 @@ impl<
         github: Option<GitHubIds>,
         commit_message: Option<String>,
     ) -> Result<(Revision, Job), BuildError> {
-        self.room_for(project).await?;
         let revision =
             self.deployments().start_as(project, branch, commit.clone(), id, github, commit_message).await?;
         let id =

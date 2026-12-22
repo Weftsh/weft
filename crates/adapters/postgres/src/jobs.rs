@@ -202,7 +202,10 @@ impl JobQueue for PgStores {
                 Self::queueing(&mut tx, project).await?;
             }
             let added = Self::insert_job(&mut tx, &job, &key, pending.as_deref()).await?;
-            if added && job.kind.is_asked_for() && Self::overfull(&mut tx, project).await? {
+            if added
+                && job.kind.is_asked_for()
+                && Self::asked_for(&mut *tx, project).await? > MOST_WAITING_JOBS
+            {
                 tx.rollback().await.map_err(unavailable)?;
                 return Err(JobQueueError::Full(MOST_WAITING_JOBS));
             }
@@ -257,6 +260,10 @@ impl JobQueue for PgStores {
             tx.commit().await.map_err(unavailable)?;
         }
         Ok(None)
+    }
+
+    async fn open(&self, project: &ProjectId) -> Result<usize, JobQueueError> {
+        Self::asked_for(&self.pool, project).await
     }
 
     async fn waiting(&self, projects: &[ProjectId], now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
