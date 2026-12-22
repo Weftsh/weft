@@ -486,7 +486,7 @@ and given to builds and apps (decision 0006):
 weft env set hello DATABASE_URL postgres://...     # or pipe the value in, out of shell history
 weft env set hello DATABASE_URL x --dry-run        # what it would replace and deploy again; nothing changes
 weft env list hello                                # names and environments, never values
-weft env pull hello --environment preview > .env
+weft env pull hello --environment preview > .env   # a dotenv library or a shell reads it
 ```
 
 A deploy keeps the values it was built with, so `env set` and `env unset` deploy again what each environment they

@@ -246,7 +246,7 @@ fn writes_a_dotenv_file_quoting_only_what_needs_it() {
         "# weft env pull shop --environment production\n\
          DATABASE_URL=postgres://u:p@db:5432/shop?sslmode=require\n\
          GREETING=\"hello world\"\n\
-         TRICKY=\"say \\\"hi\\\"\\nthen \\$HOME\\\\\""
+         TRICKY=\"say \\\"hi\\\"\nthen \\$HOME\\\\\""
     );
 }
 

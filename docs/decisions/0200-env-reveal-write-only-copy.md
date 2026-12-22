@@ -36,3 +36,11 @@ variables on the same team, and take a local `.env` without putting plaintext on
 
 - A personal verified email on the member, apart from team alert addresses.
 - Attachments on `Mail` instead of a delimited base64 block in the plain-text body.
+
+## Changed 21 December 2026: a `.env` file a shell can read
+
+The mailed file and `weft env pull` each wrote values with a formatter of their own, whose quotes suited dotenv
+libraries and not a shell: `source .env` ran a value's backticks and `$(...)`, and split one at `&`. Both now use
+`weft_domain::dotenv_line`: a value of plain characters as it is, one with nothing special in it in double quotes, any
+other in single quotes, and one with a single quote of its own in double quotes with what a shell reads escaped. A line
+break stays a line break inside its quotes. A test hands generated values to `sh` and reads back the same.

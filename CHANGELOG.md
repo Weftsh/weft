@@ -66,6 +66,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `/llms.txt` documents every keyless tool API; PostHog events tag `source: agent-api | web-widget` and
   `user_agent`.
 
+### CLI
+
+- A file written by `weft env pull`, or mailed by an encrypted export, is safe to `source`: a value with a backtick, a
+  `$(...)` or an `&` in it is quoted, where the shell used to run it or cut it short. Dotenv libraries read it as before.
+
 ### Platform
 
 - A cloud account with more servers than one page of its provider's list holds is read whole. A server on a

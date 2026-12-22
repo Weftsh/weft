@@ -10,7 +10,7 @@ use weft_adapter_crypto::{
     decrypt_command, encode_blob_base64, encrypt_aes256_cbc_pbkdf2, one_time_passphrase,
 };
 use weft_contracts::{EnvExported, ErrorCode, ExportEnv};
-use weft_domain::{EnvTarget, Mail, Timestamp};
+use weft_domain::{EnvTarget, Mail, Timestamp, dotenv_line};
 use weft_ports::Mailer;
 
 use super::Team;
@@ -118,30 +118,10 @@ pub(super) async fn export<S: Stores>(
 fn format_dotenv(project: &str, target: EnvTarget, values: &BTreeMap<String, String>) -> String {
     let mut lines = vec![format!("# weft env export {project} --environment {target}")];
     for (name, value) in values {
-        lines.push(format!("{name}={}", dotenv_value(value)));
+        lines.push(dotenv_line(name, value));
     }
     lines.push(String::new());
     lines.join("\n")
-}
-
-fn dotenv_value(value: &str) -> String {
-    let plain = value.chars().all(|c| c.is_ascii_alphanumeric() || "_-./:@%+,=?&".contains(c));
-    if plain {
-        return value.to_owned();
-    }
-    let mut quoted = String::from("\"");
-    for c in value.chars() {
-        match c {
-            '"' => quoted.push_str("\\\""),
-            '\\' => quoted.push_str("\\\\"),
-            '\n' => quoted.push_str("\\n"),
-            '\r' => quoted.push_str("\\r"),
-            '$' => quoted.push_str("\\$"),
-            other => quoted.push(other),
-        }
-    }
-    quoted.push('"');
-    quoted
 }
 
 fn mask_email(address: &str) -> String {
@@ -163,8 +143,9 @@ mod tests {
 
     #[test]
     fn dotenv_quotes_spaces() {
-        assert_eq!(dotenv_value("a b"), "\"a b\"");
-        assert_eq!(dotenv_value("plain"), "plain");
+        let values = [("A", "a b"), ("B", "plain")].map(|(name, value)| (name.to_owned(), value.to_owned()));
+        let dotenv = format_dotenv("shop", EnvTarget::Preview, &values.into());
+        assert_eq!(dotenv, "# weft env export shop --environment preview\nA=\"a b\"\nB=plain\n");
     }
 
     #[test]
