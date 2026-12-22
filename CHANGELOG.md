@@ -59,8 +59,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   over HTTPS as they sign in.
 - The activity log says when someone joins a team that asked them, and when an installation of the GitHub App is
   connected.
-- The activity log says when `weft login` or an MCP client makes a token, by the token's id, when someone joins a team,
-  and when an installation of the GitHub App is connected.
 - `weft login` no longer leaves a working token in your browser's history. The browser takes back a code that works
   once, for a minute, and only for the `weft login` that asked, and the token goes straight to the CLI. Update `weft`
   to have it: an older one still signs in, the old way, for one more release (decision 0013).
