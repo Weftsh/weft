@@ -5,6 +5,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Dashboard
+
+- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
+  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
+
 ### Marketplace
 
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
@@ -95,11 +100,20 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A repository that commits a link where Weft reads or writes a build's files reaches nothing outside its
   own build: the router serves a folder only from inside the build it belongs to, and an image is exported
   to a folder of the agent's own first.
+- A Build Output API build that keeps prerender fallbacks under `functions/` but leaves no `static/`
+  directory on disk still answers those fallbacks on the first visit. The link fix had looked for
+  `functions/` through `static/`, which every such deploy names but a build may omit on disk.
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
   plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
   open-code / source-available under FSL-1.1-ALv2.
+- A team can name HTTPS endpoints that receive Standard Webhooks when a deploy starts, succeeds or fails,
+  or when a server goes offline: `weft webhooks create --url https://… --event deploy.succeeded`. The
+  signing secret is shown once, at create and when it is rotated (`weft webhooks rotate`). A private or
+  local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
+  what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
+  added or its secret is rotated, and the list afterwards has no secret (decision 0209).
 
 ## 0.1.9 (2026-12-21)
 

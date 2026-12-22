@@ -1,4 +1,4 @@
-//! The control plane's loops beside its API: the autoscaler, the moves, each server's standing, alerts, uptime and
+//! The control plane's loops beside its API: the autoscaler, the moves, each server's standing, alerts, webhooks, uptime and
 //! the rest. Each runs for the life of the process, so one that ends has failed, by a panic most likely, and the
 //! control plane then stops, for what runs it (systemd, a container's restart policy) to start it again. Before, each
 //! was a `tokio::spawn` nobody held: one that panicked ended alone, and the API served on with, say, no server ever
@@ -40,6 +40,7 @@ impl Loops {
         if state.mails() {
             loops.start("alerts", crate::alerts::run(state.clone()));
         }
+        loops.start("webhooks", crate::hooks::run(state.clone()));
         loops.start("failover", crate::failover::run(state.clone(), probe.direct()));
         loops.start("uptime", crate::uptime::run(state.clone(), probe));
         if state.reputation.is_some() {

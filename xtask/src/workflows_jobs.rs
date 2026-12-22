@@ -2,10 +2,17 @@
 //! watch every parallel leg (decision 0208), and any job that publishes with npm Trusted Publishing
 //! (OIDC) must not set the footguns that break it (decision 0105; see `workflows_npm`).
 
-use super::{indent, key_value, unquote};
+use super::{ends_yaml_block, indent, key_value, unquote};
 
 #[path = "workflows_npm.rs"]
 mod npm;
+#[path = "workflows_steps.rs"]
+mod steps;
+#[path = "workflows_supply.rs"]
+mod supply;
+
+/// What two workflows say that must agree.
+pub(super) use steps::deploys_what_ci_passes;
 
 /// Problems in one workflow file beyond the pnpm-outside-web rule.
 pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
@@ -14,6 +21,7 @@ pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
         found.extend(ci_gates_problems(text));
     }
     found.extend(npm::npm_oidc_problems(text));
+    found.extend(supply::problems(name, text));
     found
 }
 
@@ -59,7 +67,8 @@ pub(super) fn jobs(text: &str) -> Vec<Job> {
         let job_indent = jobs_indent + 2;
         while let Some(next) = lines.get(at) {
             let trimmed = next.trim();
-            if !trimmed.is_empty() && indent(next) <= jobs_indent {
+            // A column-0 `#` comment inside `jobs:` is still in the block (valid YAML).
+            if ends_yaml_block(next, jobs_indent) {
                 break;
             }
             if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -75,7 +84,7 @@ pub(super) fn jobs(text: &str) -> Vec<Job> {
             at += 1;
             let start = at;
             while let Some(body_line) = lines.get(at) {
-                if !body_line.trim().is_empty() && indent(body_line) <= job_indent {
+                if ends_yaml_block(body_line, job_indent) {
                     break;
                 }
                 at += 1;
@@ -190,10 +199,13 @@ fn apply_job_key(job: &mut Job, trimmed: &str, indent_cols: usize, body: &mut Bo
 fn read_id_token_write(job: &mut Job, block_indent: usize, body: &mut Body<'_>) {
     while let Some(perm) = body.lines.get(body.at) {
         let pt = perm.trim();
-        if !pt.is_empty() && indent(perm) <= block_indent {
+        if ends_yaml_block(perm, block_indent) {
             break;
         }
         body.at += 1;
+        if pt.is_empty() || pt.starts_with('#') {
+            continue;
+        }
         if let Some(("id-token", v)) = key_value(pt)
             && unquote(v) == "write"
         {
@@ -281,10 +293,13 @@ fn parse_needs(value: &str, at: &mut usize, lines: &[&str], key_indent: usize) -
         let mut names = Vec::new();
         while let Some(line) = lines.get(*at) {
             let t = line.trim();
-            if !t.is_empty() && indent(line) <= key_indent {
+            if ends_yaml_block(line, key_indent) {
                 break;
             }
             *at += 1;
+            if t.is_empty() || t.starts_with('#') {
+                continue;
+            }
             if let Some(name) = t.strip_prefix("- ") {
                 names.push(unquote(name.trim()));
             }
@@ -344,48 +359,5 @@ pub(super) fn ci_gates_problems(text: &str) -> Vec<(usize, String)> {
 }
 
 #[cfg(test)]
-mod unit {
-    use super::*;
-
-    #[test]
-    fn parse_needs_inline_list() {
-        let lines: &[&str] = &[];
-        let mut at = 0;
-        assert_eq!(parse_needs("[plan, rust, site]", &mut at, lines, 4), vec!["plan", "rust", "site"]);
-    }
-
-    #[test]
-    fn jobs_reads_gates_and_oidc() {
-        let text = r#"
-jobs:
-  plan:
-    runs-on: ubuntu-latest
-    steps:
-      - run: true
-  gates:
-    if: always() && !cancelled()
-    needs: [plan]
-    steps:
-      - env:
-          PLAN: ${{ needs.plan.result }}
-        run: "[ \"$PLAN\" = success ]"
-  npm:
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-      - run: npm publish --access public
-"#;
-        let parsed = jobs(text);
-        assert_eq!(parsed.iter().map(|j| j.name.as_str()).collect::<Vec<_>>(), ["plan", "gates", "npm"]);
-        let gates = parsed.iter().find(|j| j.name == "gates").unwrap();
-        assert_eq!(gates.needs, ["plan"]);
-        assert!(gates.if_condition.as_deref().unwrap().contains("always()"));
-        assert!(gates.body.contains("needs.plan.result"));
-        let npm = parsed.iter().find(|j| j.name == "npm").unwrap();
-        assert!(npm.id_token_write);
-        assert!(npm.steps.iter().any(|s| s.run.as_deref().is_some_and(|r| r.contains("npm publish"))));
-    }
-}
+#[path = "workflows_jobs_tests.rs"]
+mod unit;

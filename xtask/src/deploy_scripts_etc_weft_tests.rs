@@ -120,11 +120,14 @@ fn deploy_yml_and_etc_weft_sh_hold_the_fail_loud_smoke_check() {
     let problems = super::shape(&repo_root());
     assert_eq!(problems, Vec::<String>::new(), "{problems:?}");
     let yml = std::fs::read_to_string(repo_root().join(".github/workflows/deploy.yml")).expect("yml");
-    assert!(yml.contains("bash /tmp/weft-etc-weft.sh verify"), "deploy.yml must fail loud on verify");
+    assert!(
+        yml.contains("bash /var/lib/weft-deploy/etc-weft.sh verify"),
+        "deploy.yml must fail loud on verify"
+    );
     assert!(yml.contains("Verify /etc/weft ownership and mode"), "named verify step");
     assert!(
         !yml.contains("chown root:weft /etc/weft 2>/dev/null || true")
-            || yml.contains("bash /tmp/weft-etc-weft.sh heal"),
+            || yml.contains("bash /var/lib/weft-deploy/etc-weft.sh heal"),
         "must not rely only on silent top-level chown"
     );
 }
@@ -171,4 +174,19 @@ fn install_heals_etc_weft_ownership_before_restarting_the_control_plane() {
         std::fs::metadata(box_env.etc_weft.join("github-app.pem")).expect("pem meta").permissions().mode()
             & 0o777;
     assert_eq!(pem_mode & 0o007, 0, "pem must not be world-accessible, got {pem_mode:o}");
+}
+
+/// deploy.yml's own lines as they were: a folder named by the run's number, which anyone can read, and a script run
+/// as root from a name that never changed.
+#[test]
+fn refuses_a_deploy_that_runs_as_root_what_anyone_could_have_put_in_tmp() {
+    for line in [
+        "          dir=\"/tmp/weft-deploy-$GITHUB_RUN_ID\"",
+        "          ssh \"${opts[@]}\" \"root@$DEPLOY_HOST\" \"bash /tmp/weft-etc-weft.sh verify\"",
+    ] {
+        assert_eq!(super::staged_in_tmp("deploy.yml", line).len(), 1, "{line}");
+    }
+    let root_only =
+        "          dir=\"/var/lib/weft-deploy/incoming/$GITHUB_RUN_ID\"\n          # never in /tmp/ again";
+    assert_eq!(super::staged_in_tmp("deploy.yml", root_only), Vec::<String>::new());
 }

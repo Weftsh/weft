@@ -1,0 +1,180 @@
+use weft_adapter_crypto::StandardWebhooks;
+use weft_adapter_fakes::{
+    ManualClock, MemoryWebhookPoster, MemoryWebhooks, RecordedPost, SequentialIds, TestSealer,
+};
+use weft_domain::{TeamId, WebhookEndpointId, WebhookEventType};
+use weft_ports::Sealer;
+use weft_testkit::block_on;
+
+use super::{ShownSecret, Webhooks, WebhooksError, secret_context};
+
+const WHEN: u64 = 1_614_265_330_000;
+
+struct World {
+    store: MemoryWebhooks,
+    poster: MemoryWebhookPoster,
+    signer: StandardWebhooks,
+    seal: TestSealer,
+    ids: SequentialIds,
+    clock: ManualClock,
+}
+
+impl World {
+    fn at(millis: u64) -> Self {
+        Self {
+            store: MemoryWebhooks::default(),
+            poster: MemoryWebhookPoster::succeeding(),
+            signer: StandardWebhooks,
+            seal: TestSealer::default(),
+            ids: SequentialIds::default(),
+            clock: ManualClock::at(millis),
+        }
+    }
+
+    fn webhooks(
+        &self,
+    ) -> Webhooks<
+        '_,
+        MemoryWebhooks,
+        MemoryWebhookPoster,
+        StandardWebhooks,
+        TestSealer,
+        SequentialIds,
+        ManualClock,
+    > {
+        Webhooks {
+            store: &self.store,
+            poster: &self.poster,
+            signer: &self.signer,
+            seal: &self.seal,
+            ids: &self.ids,
+            clock: &self.clock,
+        }
+    }
+}
+
+fn team(name: &str) -> TeamId {
+    TeamId::parse(name).unwrap()
+}
+
+fn create(world: &World, url: &str) -> ShownSecret {
+    block_on(world.webhooks().create(
+        &team("team_a"),
+        url,
+        &[WebhookEventType::DeploySucceeded, WebhookEventType::DeploySucceeded],
+        true,
+    ))
+    .unwrap()
+}
+
+fn header<'a>(post: &'a RecordedPost, name: &str) -> &'a str {
+    post.headers.iter().find(|(got, _)| got == name).map(|(_, value)| value.as_str()).unwrap()
+}
+
+#[test]
+fn create_seals_the_secret_and_shows_it_once() {
+    let world = World::at(WHEN);
+    let shown = create(&world, "https://hooks.example.com/weft");
+    assert!(shown.secret.starts_with("whsec_"));
+    let listed = block_on(world.webhooks().list(&team("team_a"))).unwrap();
+    let endpoint = listed.first().unwrap();
+    assert_eq!(endpoint.id, shown.endpoint.id);
+    assert_eq!(endpoint.events, vec![WebhookEventType::DeploySucceeded]);
+    let opened =
+        world.seal.open(&endpoint.sealed_secret, &secret_context(&team("team_a"), &endpoint.id)).unwrap();
+    assert_eq!(opened, shown.secret);
+    assert!(!format!("{endpoint:?}").contains(&shown.secret));
+    assert!(block_on(world.webhooks().list(&team("team_b"))).unwrap().is_empty());
+}
+
+#[test]
+fn refuses_a_private_or_non_https_url() {
+    let world = World::at(WHEN);
+    for url in ["http://hooks.example.com/weft", "https://127.0.0.1/hook", "https://10.0.0.1/hook"] {
+        assert!(matches!(
+            block_on(world.webhooks().create(&team("team_a"), url, &[WebhookEventType::DeployFailed], true)),
+            Err(WebhooksError::Url(_))
+        ));
+    }
+    assert!(block_on(world.webhooks().list(&team("team_a"))).unwrap().is_empty());
+}
+
+#[test]
+fn a_team_holds_at_most_twenty_webhooks() {
+    let world = World::at(WHEN);
+    for n in 0..20 {
+        create(&world, &format!("https://hooks.example.com/{n}"));
+    }
+    let error = block_on(world.webhooks().create(
+        &team("team_a"),
+        "https://hooks.example.com/extra",
+        &[WebhookEventType::DeploySucceeded],
+        true,
+    ))
+    .unwrap_err();
+    assert_eq!(error, WebhooksError::TooMany);
+    assert_eq!(block_on(world.webhooks().list(&team("team_a"))).unwrap().len(), 20);
+    block_on(world.webhooks().create(
+        &team("team_b"),
+        "https://hooks.example.com/b",
+        &[WebhookEventType::DeploySucceeded],
+        true,
+    ))
+    .unwrap();
+}
+
+#[test]
+fn update_changes_the_url_events_and_enabled_flag() {
+    let world = World::at(WHEN);
+    let shown = create(&world, "https://hooks.example.com/weft");
+    let id = &shown.endpoint.id;
+    let updated = block_on(world.webhooks().update(
+        &team("team_a"),
+        id,
+        Some("https://hooks.example.com/next"),
+        Some(&[WebhookEventType::DeployFailed]),
+        Some(false),
+    ))
+    .unwrap();
+    assert_eq!(updated.url.to_url(), "https://hooks.example.com/next");
+    assert_eq!(updated.events, vec![WebhookEventType::DeployFailed]);
+    assert!(!updated.enabled);
+    assert!(matches!(
+        block_on(world.webhooks().update(&team("team_a"), id, Some("https://192.168.1.1/hook"), None, None,)),
+        Err(WebhooksError::Url(_))
+    ));
+    assert_eq!(
+        block_on(world.webhooks().get(&team("team_a"), id)).unwrap().unwrap().url.to_url(),
+        "https://hooks.example.com/next"
+    );
+    let missing = WebhookEndpointId::parse("whook_missing").unwrap();
+    assert_eq!(
+        block_on(world.webhooks().update(&team("team_a"), &missing, None, None, None)).unwrap_err(),
+        WebhooksError::Missing(missing)
+    );
+}
+
+#[test]
+fn rotate_secret_replaces_the_sealed_secret() {
+    let world = World::at(WHEN);
+    let shown = create(&world, "https://hooks.example.com/weft");
+    let id = shown.endpoint.id.clone();
+    let rotated = block_on(world.webhooks().rotate_secret(&team("team_a"), &id)).unwrap();
+    assert_ne!(rotated.secret, shown.secret);
+    let endpoint = block_on(world.webhooks().get(&team("team_a"), &id)).unwrap().unwrap();
+    let opened = world.seal.open(&endpoint.sealed_secret, &secret_context(&team("team_a"), &id)).unwrap();
+    assert_eq!(opened, rotated.secret);
+    assert_ne!(endpoint.sealed_secret, shown.endpoint.sealed_secret);
+    let previous =
+        world.seal.open(&shown.endpoint.sealed_secret, &secret_context(&team("team_a"), &id)).unwrap();
+    assert_eq!(previous, shown.secret);
+    assert!(block_on(world.webhooks().delete(&team("team_a"), &id)).unwrap());
+    assert!(!block_on(world.webhooks().delete(&team("team_a"), &id)).unwrap());
+    assert_eq!(
+        block_on(world.webhooks().rotate_secret(&team("team_a"), &id)).unwrap_err(),
+        WebhooksError::Missing(id)
+    );
+}
+
+#[path = "webhooks_deliver_tests.rs"]
+mod deliver;

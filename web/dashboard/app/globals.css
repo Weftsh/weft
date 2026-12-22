@@ -101,20 +101,17 @@
   }
 }
 
-/* Button UA reset (WEF-84): strip ButtonFace gray and outset borders before Tailwind / @weft/ui paint. */
-button {
-  appearance: none;
-  -webkit-appearance: none;
-  margin: 0;
-  background: transparent;
-  border: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
+/* An element's rule goes in a layer, always: outside one it beats every utility, which Tailwind keeps in a layer of its
+   own, so a reset here once took each button's background, border and size away. Tailwind's own reset (preflight) already
+   strips the browser's button; a pointer over one is what it leaves out. */
+@layer base {
+  button {
+    cursor: pointer;
+  }
 
-button:disabled {
-  cursor: not-allowed;
+  button:disabled {
+    cursor: not-allowed;
+  }
 }
 
 body {
