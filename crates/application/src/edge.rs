@@ -48,6 +48,21 @@ pub enum EdgeError {
     Busy,
     #[error("{kind} refused the edge address: {error}")]
     Provider { kind: &'static str, error: ProviderError },
+    #[error(
+        "{kind} did not answer when it was asked for an edge address, and bills it if it made one: {next}. Edge mode can \
+         be turned on again now: {error}"
+    )]
+    NoAnswer {
+        kind: &'static str,
+        /// What Weft does about the address (`EdgeAsked::looked_for`).
+        next: String,
+        error: ProviderError,
+    },
+    #[error(
+        "{why}. And {kind} did not take back {address}, the address made for it, which it bills until it does: {error}. \
+         Weft tries again every half minute; if it cannot, delete the address in {kind}'s console"
+    )]
+    NotGivenBack { why: Box<EdgeError>, kind: &'static str, address: IpAddr, error: ProviderError },
     #[error("the edge cannot be read right now: {0}")]
     Unavailable(String),
 }
@@ -168,8 +183,13 @@ where
 
     /// Disconnects `kind`'s account, unless the team's edge address is there, on or not yet given back: only the
     /// account's token gives it back, and an address never given back is billed for ever and keeps edge mode from
-    /// being turned on again. Read and acted on under the team's edge lock, as a destroy is (`guarded`).
-    pub async fn disconnect(&self, kind: CloudKind) -> Result<(), CloudError> {
+    /// being turned on again. An address asked for that no edge holds is given back with the token as it goes. Read and
+    /// acted on under the team's edge lock, as a destroy is (`guarded`).
+    pub async fn disconnect(
+        &self,
+        provider: &impl ComputeProvider,
+        kind: CloudKind,
+    ) -> Result<(), CloudError> {
         let unavailable = |error: ServerStoreError| CloudError::Unavailable(error.to_string());
         let held = self.servers.lock_edge(self.team).await.map_err(unavailable)?;
         let outcome = async {
@@ -178,7 +198,10 @@ where
                 let until = edge.given_back_when();
                 return Err(CloudError::HoldsEdge { kind: kind.as_str(), address: edge.address, until });
             }
-            self.cloud().disconnect(kind).await
+            let asked = self.asked_of(kind).await.map_err(|e| unread(&e))?;
+            let token = self.token_of(kind).await;
+            self.cloud().disconnect(kind).await?;
+            self.let_go(provider, token, asked).await.map_err(|e| unread(&e))
         }
         .await;
         self.servers.unlock_edge(held).await;
@@ -282,7 +305,7 @@ where
         given
     }
 
-    fn entry(&self, what: String, why: String) -> Activity {
+    pub(crate) fn entry(&self, what: String, why: String) -> Activity {
         let (team, at, by) = (self.team.clone(), self.clock.now(), EDGE.to_owned());
         Activity { team, at, by, what, why, done: true }
     }
@@ -292,6 +315,11 @@ where
         self.activity.record(entry.clone()).await?;
         Ok(entry)
     }
+}
+
+/// What was asked of a provider could not be read or written, as the answer to someone at the account it was asked of.
+pub(crate) fn unread(error: &EdgeError) -> CloudError {
+    CloudError::Unavailable(error.to_string())
 }
 
 /// Why a team with an edge cannot turn another on.

@@ -37,8 +37,8 @@ impl<S: Stores> AppState<S> {
     }
 }
 
-/// One look at every team's edge: what each wrote in its activity log, or why it could not look. One team's failure
-/// never keeps the others from their look. A team whose holder or standby changed is announced: its servers' routing
+/// One look at every team's edge, and at every address asked of a provider that no edge holds (`Edge::settle`): what each
+/// wrote in its team's activity log, or why it could not look. One failure never keeps the others from their look. A team whose holder or standby changed is announced: its servers' routing
 /// tables say who passes its requests, and its names point back at its servers while no server holds the address.
 pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<Vec<Activity>, String>)> {
     let edges = match state.servers.edges().await {
@@ -55,6 +55,19 @@ pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Res
             state.changes.announce(Some(&edge.team)).await;
         }
         done.push((edge.team, outcome));
+    }
+    match state.servers.addresses_asked().await {
+        Ok(asked) => {
+            for asked in asked {
+                let outcome = match state.provider(asked.cloud) {
+                    Some(provider) => state.edge(&asked.team).settle(provider, &asked).await,
+                    None => Ok(None),
+                };
+                let outcome = outcome.map(|told| told.into_iter().collect()).map_err(|e| e.to_string());
+                done.push((asked.team, outcome));
+            }
+        }
+        Err(error) => done.push((TeamId::first(), Err(error.to_string()))),
     }
     done
 }

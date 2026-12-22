@@ -146,8 +146,8 @@ and a refused region is answered with the regions it does have. Give Weft the na
   project, so a project of its own keeps Weft out of everything else.
 - **Vultr**: an API key of an organization user kept for Weft, whose policy allows `compute.instance.Create`,
   `compute.instance.Read`, `compute.instance.List`, `compute.instance.Delete` and `account.plan.List`, and for an
-  edge address `network.reservedip.Create`, `Read`, `Update` and `Delete`. Give it an expiration date, and connect
-  again with a new key before it runs out.
+  edge address `network.reservedip.Create`, `Read`, `List`, `Update` and `Delete`. Give it an expiration date, and
+  connect again with a new key before it runs out.
 
 ### Scaling
 

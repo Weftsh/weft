@@ -17,6 +17,12 @@ pub(super) struct Faults {
     kept: BTreeMap<String, ProviderError>,
     /// What it says when it is asked to route an address.
     routing: Option<ProviderError>,
+    /// The next address is made, and the answer saying so lost.
+    lose_address: bool,
+    /// What it says when it is asked to take an address back.
+    keeping: Option<ProviderError>,
+    /// It keeps no name an address is given, as DigitalOcean does not.
+    unnamed: bool,
 }
 
 impl FakeCloud {
@@ -59,6 +65,34 @@ impl FakeCloud {
 
     pub(super) fn routes(&self) -> Result<(), ProviderError> {
         lock(&self.faults).routing.clone().map_or(Ok(()), Err)
+    }
+
+    /// The next address is made, but the answer saying so is lost, as when the call times out after the provider has acted.
+    pub fn lose_next_address(&self) {
+        lock(&self.faults).lose_address = true;
+    }
+
+    pub(super) fn answers_for_an_address(&self) -> Result<(), ProviderError> {
+        let lost = std::mem::take(&mut lock(&self.faults).lose_address);
+        if lost { Err(ProviderError::Unavailable("the request timed out".to_owned())) } else { Ok(()) }
+    }
+
+    /// It says `error` whenever it is asked to take an address back, and goes on billing it; `None`, and it takes them.
+    pub fn keep_addresses(&self, error: Option<ProviderError>) {
+        lock(&self.faults).keeping = error;
+    }
+
+    pub(super) fn takes_back_addresses(&self) -> Result<(), ProviderError> {
+        lock(&self.faults).keeping.clone().map_or(Ok(()), Err)
+    }
+
+    /// It keeps no name an address is given from now on.
+    pub fn name_no_addresses(&self) {
+        lock(&self.faults).unnamed = true;
+    }
+
+    pub(super) fn names_addresses(&self) -> bool {
+        !lock(&self.faults).unnamed
     }
 
     /// The next `lists` lists leave out the server named `name`, as one read a page at a time can when another server

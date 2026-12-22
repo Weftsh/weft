@@ -73,8 +73,8 @@ impl CloudKind {
             Self::Vultr => {
                 "An API key of an organization user kept for Weft, whose policy allows compute.instance.Create, \
                  compute.instance.Read, compute.instance.List, compute.instance.Delete and account.plan.List, and \
-                 for an edge address network.reservedip.Create, Read, Update and Delete. Give it an expiration \
-                 date, and connect again with a new key before it runs out."
+                 for an edge address network.reservedip.Create, Read, List, Update and Delete. Give it an \
+                 expiration date, and connect again with a new key before it runs out."
             }
         }
     }

@@ -114,6 +114,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   record may still be that address, with the record to make in its place.
 - The last server carrying the edge address can be removed: it is destroyed once no other server can take the address, and
   the next server you add is given it. It was retired, billed and never destroyed until edge mode was turned off.
+- An address a cloud provider made for an edge that never came on is given back, and billed no more: when the provider's
+  answer was lost, when it did not take the address back at once, or when Weft stopped half-way. Such an address was
+  billed for ever and shown nowhere. One the provider keeps is named in the answer and mailed to your team, and so is an
+  address DigitalOcean, which names none, may have made. A Vultr key needs `network.reservedip.List` for this.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)

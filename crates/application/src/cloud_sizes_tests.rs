@@ -62,7 +62,7 @@ impl World {
     fn connect(&self, region: &str, size: Option<&str>) -> Result<weft_domain::CloudAccount, CloudError> {
         let token = "provider-token";
         let asked = AccountAsked { region, max_servers: "3", token, size, leave_servers: false };
-        block_on(self.clouds().connect_as(&self.cloud, CloudKind::Hetzner, &asked, None))
+        block_on(self.clouds().connect_as(&self.cloud, CloudKind::Hetzner, &asked, &[]))
     }
 
     fn stored_size(&self) -> Option<String> {

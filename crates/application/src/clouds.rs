@@ -3,14 +3,14 @@
 //! SSH-installed one does. The account's token is checked when it is connected and kept sealed.
 
 use weft_domain::{
-    CloudAccount, CloudKind, CloudServer, EdgeRecord, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerId,
-    ServerRecord, TeamId, kept_unlisted, machine_name, settles_in, team_do_tag, unsettled,
+    CloudAccount, CloudKind, CloudServer, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerId, ServerRecord,
+    TeamId, kept_unlisted, machine_name, settles_in, team_do_tag, unsettled,
 };
 use weft_ports::{
     Clock, CloudStore, ComputeProvider, Ids, LimitSet, Machine, NewMachine, ProviderError, Sealer,
 };
 
-use crate::cloud_tokens::AccountAsked;
+use crate::cloud_tokens::{AccountAsked, EdgeAddress};
 use crate::server_install::Release;
 
 pub use crate::cloud_errors::CloudError;
@@ -49,17 +49,17 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         token: &str,
     ) -> Result<CloudAccount, CloudError> {
         let asked = AccountAsked { region, max_servers, token, size: None, leave_servers: false };
-        self.connect_as(provider, kind, &asked, None).await
+        self.connect_as(provider, kind, &asked, &[]).await
     }
 
     /// Connects `kind` as `asked`, its token checked with the provider, and against the servers Weft made there and the
-    /// `edge` address held there, before it is kept sealed. `Edge::connect` reads the edge and calls this under its lock.
+    /// edge's `addresses` held there, before it is kept sealed. `Edge::connect` reads them and calls this under its lock.
     pub(crate) async fn connect_as(
         &self,
         provider: &impl ComputeProvider,
         kind: CloudKind,
         asked: &AccountAsked<'_>,
-        edge: Option<&EdgeRecord>,
+        addresses: &[EdgeAddress],
     ) -> Result<CloudAccount, CloudError> {
         let token = asked.token.trim();
         let region = asked.region.trim().to_ascii_lowercase();
@@ -74,7 +74,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         // Connecting again (a new token, a new limit) keeps how the account is scaled, and its size unless
         // another is asked.
         let before = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
-        self.check_token(provider, asked, kind, before.as_ref(), edge).await?;
+        self.check_token(provider, asked, kind, before.as_ref(), addresses).await?;
         let scaling = before.as_ref().map(|a| a.scaling);
         let kept = before.as_ref().and_then(|a| a.size.clone());
         let size = match (picked.flatten(), kept) {
