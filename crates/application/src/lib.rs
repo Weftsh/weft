@@ -22,6 +22,7 @@ mod build_env;
 mod build_hook;
 mod build_place;
 mod build_policy;
+mod build_starts;
 pub mod build_system;
 pub mod builds;
 mod builds_kept;

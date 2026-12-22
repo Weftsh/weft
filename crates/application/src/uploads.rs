@@ -251,6 +251,8 @@ impl<
         if upload.place == UploadPlace::Bucket && !whole_in(&upload, bucket).await? {
             return Err(UploadRefused::NotArrived(id.to_string()).into());
         }
+        // Before the upload is marked: refused here, it can still be deployed once there is room.
+        self.room_for(project).await?;
         let revision = self.deployments().next_id()?;
         let marked =
             uploads.deploy(&project.team, id, &project.id, &revision, Upload::made_since(now)).await?;

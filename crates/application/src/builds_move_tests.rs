@@ -8,7 +8,7 @@ use weft_domain::{
 use weft_ports::{MoveStore, ServerStore};
 use weft_testkit::block_on;
 
-use super::{World, live_on_s1, project, server};
+use super::{World, live_on_s1, project, server, shop};
 
 fn called_in(world: &World, id: &str) {
     let report = AgentReport::new("0.1.0", Some(4096));
@@ -63,7 +63,7 @@ fn failed_on_s1(world: &World) {
     called_in(world, "s1");
     called_in(world, "s2");
     block_on(world.builds().deploy(&project(), "main", None)).unwrap();
-    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
+    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap();
     let failed = BuildEnd::Failed("node: error while loading shared libraries: libatomic.so.1".to_owned());
     block_on(world.builds().report(&job.id, &server("s1"), failed, Vec::new(), None, None)).unwrap();
 }
@@ -74,7 +74,7 @@ fn drains_s1_onto_s2(world: &World) {
 }
 
 fn claimed_by(world: &World, id: &str) -> Option<JobId> {
-    block_on(world.builds().claim(&server(id), &TeamId::first(), |_| true)).unwrap().map(|job| job.id)
+    block_on(world.builds().claim(&server(id), &TeamId::first(), &shop())).unwrap().map(|job| job.id)
 }
 
 #[test]

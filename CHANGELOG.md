@@ -36,6 +36,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   may hold a secret.
 - weft.sh's keyless tools hold each visitor to their own rate, thirty calls a minute of each tool, by where they are and
   not by what a header says. Behind a proxy of your own, name it in `WEFT_TRUSTED_PROXIES` (decision 0211).
+- What one team is waiting for, a cloud or Stripe, no longer holds up every other team. A request that cannot be served
+  within ten seconds says that Weft is unavailable rather than hanging.
+- A project has at most a hundred deploys and commands waiting or running. One more is refused and says so, and a push
+  past it is skipped with an entry in the activity log (decision 0184).
+- A server that asks for work many times at once costs the control plane no more than one that asks once.
 
 ### Dashboard
 ### Releases

@@ -1,6 +1,6 @@
-//! A build that uses its renewals fails as a time limit, not as a silent server.
+//! A build that uses its renewals fails as a time limit, not as a silent server; and a project queues only so many.
 
-use weft_domain::{JobState, RAN_TOO_LONG, RevisionStatus, TeamId};
+use weft_domain::{JobState, MOST_WAITING_JOBS, RAN_TOO_LONG, RevisionStatus, TeamId};
 use weft_ports::{DeploymentStore, JobQueue};
 use weft_testkit::block_on;
 
@@ -10,7 +10,7 @@ use super::*;
 fn fails_a_build_that_uses_its_renewals_as_a_time_limit_not_as_silence() {
     let world = World::new();
     let (revision, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
-    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
+    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap();
     for _ in 0..POLICY.max_renewals {
         world.wait(10);
         block_on(world.builds().renew(&job.id, &server("s1"))).unwrap();
@@ -29,4 +29,35 @@ fn fails_a_build_that_uses_its_renewals_as_a_time_limit_not_as_silence() {
     let failed = block_on(world.deployments.revision(&project().id, &revision.id)).unwrap().unwrap();
     assert_eq!(failed.failure.as_deref(), Some(RAN_TOO_LONG));
     assert_eq!(world.production(), None);
+}
+
+#[test]
+fn refuses_a_deploy_over_the_most_a_project_may_have_waiting_before_anything_of_it_is_made() {
+    let world = World::new();
+    let deploy = || block_on(world.builds().deploy(&project(), "main", None));
+    for _ in 0..MOST_WAITING_JOBS {
+        deploy().unwrap();
+    }
+    let full = Err(BuildError::Queue(JobQueueError::Full(MOST_WAITING_JOBS)));
+    assert_eq!(deploy(), full);
+    let made = block_on(world.deployments.revisions(&project().id)).unwrap();
+    assert_eq!(made.len(), MOST_WAITING_JOBS, "refused, it is no deployment");
+}
+
+/// Every place taken by builds running rather than waiting, as when two deploys at once both find the last one free:
+/// the queue refuses the deploy once its revision is made, which ends with why.
+#[test]
+fn fails_the_revision_of_a_deploy_the_queue_turns_away() {
+    let world = World::new();
+    for _ in 0..MOST_WAITING_JOBS {
+        block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+        block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap();
+    }
+    let full = JobQueueError::Full(MOST_WAITING_JOBS);
+    let refused = block_on(world.builds().deploy(&project(), "main", None));
+    assert_eq!(refused, Err(BuildError::Queue(full.clone())));
+    let made = block_on(world.deployments.revisions(&project().id)).unwrap();
+    let failed: Vec<_> = made.iter().filter(|r| r.status == RevisionStatus::Failed).collect();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].failure, Some(full.to_string()));
 }

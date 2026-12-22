@@ -6,6 +6,7 @@
 use weft_domain::{Discount, PlanStanding, TeamBilling, TeamId};
 use weft_ports::{BillingStore, BillingStoreError};
 
+use crate::locks::PgLock;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns billing is read from, in `BillingRow`'s order.
@@ -27,8 +28,6 @@ type BillingRow = (
     Option<String>,
     String,
 );
-
-type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
 fn unavailable(e: impl std::fmt::Display) -> BillingStoreError {
     BillingStoreError::Unavailable(e.to_string())
@@ -63,17 +62,8 @@ fn billing(
     })
 }
 
-/// The team's billing lock, held: the transaction that holds it.
-pub struct PgBillingLock(Tx);
-
-impl std::fmt::Debug for PgBillingLock {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PgBillingLock").finish_non_exhaustive()
-    }
-}
-
 impl BillingStore for PgStores {
-    type BillingLock = PgBillingLock;
+    type BillingLock = PgLock;
 
     async fn billing(&self, team: &TeamId) -> Result<Option<TeamBilling>, BillingStoreError> {
         let row: Option<BillingRow> =
@@ -131,19 +121,11 @@ impl BillingStore for PgStores {
         Ok(())
     }
 
-    async fn lock_billing(&self, team: &TeamId) -> Result<PgBillingLock, BillingStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('billing:' || $1, 0))")
-            .bind(team.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        Ok(PgBillingLock(tx))
+    async fn lock_billing(&self, team: &TeamId) -> Result<PgLock, BillingStoreError> {
+        self.locks.take(&format!("billing:{team}")).await.map_err(unavailable)
     }
 
-    /// A rollback that cannot be sent leaves the connection to be closed, which lets go of the lock as well: there
-    /// is nothing to tell.
-    async fn unlock_billing(&self, held: PgBillingLock) {
-        let _ = held.0.rollback().await;
+    async fn unlock_billing(&self, held: PgLock) {
+        held.give_back().await;
     }
 }

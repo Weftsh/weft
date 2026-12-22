@@ -74,3 +74,11 @@ the control plane to hold the claim open; how should it, with control planes sha
   held, that can be up to twenty seconds after the lease ran out (it was up to five). Leases are thirty seconds.
 - A server counts as offline after sixty seconds without a claim (`OFFLINE_AFTER`); a held claim arrives at
   least every twenty.
+
+Changed 21 December 2026: a server's agent has one claim for work and one for deliveries that look again at a change of
+its team (`Hold`, `bins/control-plane/src/changes.rs`); a newer one takes the older's place. Each look makes the team's
+whole routing table, some ten reads of Postgres, and nothing counted the claims held: with one server's key a tenant
+could hold thousands and have each made again by every change it made itself, which every other team then waited behind.
+A claim whose place was taken is answered with nothing as its hold runs out, not at once: two agents with one server's
+key (a server copied whole) would otherwise take the place from each other as fast as they could ask. To the model that
+is a hold that ran out, which it lets happen at any moment, so `HeldClaim.tla` stands as it is.

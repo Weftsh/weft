@@ -9,6 +9,7 @@ use core::net::IpAddr;
 use weft_domain::{CloudKind, EdgeRecord, ServerId, TeamId, Timestamp};
 use weft_ports::{EdgeStore, EdgeWritten, ServerStoreError};
 
+use crate::locks::PgLock;
 use crate::pool::locked;
 use crate::servers::unavailable;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
@@ -46,15 +47,6 @@ fn revision(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-/// The team's edge lock, held: the transaction that holds it.
-pub struct PgEdgeLock(Tx);
-
-impl std::fmt::Debug for PgEdgeLock {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PgEdgeLock").finish_non_exhaustive()
-    }
-}
-
 /// The first of `named` that does not stand active as `team`'s, read in `tx`.
 async fn not_active(
     tx: &mut Tx,
@@ -79,7 +71,7 @@ async fn refused(tx: Tx, why: EdgeWritten) -> Result<EdgeWritten, ServerStoreErr
 }
 
 impl EdgeStore for PgStores {
-    type EdgeLock = PgEdgeLock;
+    type EdgeLock = PgLock;
 
     async fn edge(&self, team: &TeamId) -> Result<Option<EdgeRecord>, ServerStoreError> {
         let row: Option<EdgeRow> =
@@ -198,19 +190,11 @@ impl EdgeStore for PgStores {
         Ok(gone.rows_affected() > 0)
     }
 
-    async fn lock_edge(&self, team: &TeamId) -> Result<PgEdgeLock, ServerStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('edge:' || $1, 0))")
-            .bind(team.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        Ok(PgEdgeLock(tx))
+    async fn lock_edge(&self, team: &TeamId) -> Result<PgLock, ServerStoreError> {
+        self.locks.take(&format!("edge:{team}")).await.map_err(unavailable)
     }
 
-    /// A rollback that cannot be sent leaves the connection to be closed, which lets go of the lock as well: there
-    /// is nothing to tell.
-    async fn unlock_edge(&self, held: PgEdgeLock) {
-        let _ = held.0.rollback().await;
+    async fn unlock_edge(&self, held: PgLock) {
+        held.give_back().await;
     }
 }

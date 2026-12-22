@@ -33,7 +33,7 @@ fn called_in(world: &World, id: &str, memory_mb: u64) {
 /// A ready preview of `feature`, built on `on`, where shop's previews are placed from then on.
 fn preview_on(world: &World, on: &str) -> RevisionId {
     let (preview, _) = block_on(world.builds().deploy(&project(), "feature", None)).unwrap();
-    let job = block_on(world.builds().claim(&server(on), &TeamId::first(), |_| true)).unwrap().unwrap();
+    let job = block_on(world.builds().claim(&server(on), &TeamId::first(), &shop())).unwrap().unwrap();
     let commit = Some("d".repeat(40));
     block_on(world.builds().report(&job.id, &server(on), BuildEnd::Ready, Vec::new(), commit, None)).unwrap();
     preview.id

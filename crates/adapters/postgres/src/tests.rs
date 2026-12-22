@@ -53,7 +53,7 @@ pub(super) fn run<F: Future>(future: F) -> F::Output {
 }
 
 /// Drives a test on a runtime of one thread, so a task it spawns runs only when the test waits on it.
-fn on_one_thread<F: Future>(future: F) -> F::Output {
+pub(super) fn on_one_thread<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(future)
 }
 
@@ -185,8 +185,8 @@ fn hands_each_job_to_one_of_many_servers_claiming_at_once() {
             let stores = stores.clone();
             tokio::spawn(async move {
                 let server = ServerId::parse(&format!("srv_{s}")).unwrap();
-                let any = |_: &weft_domain::Job| true;
-                stores.claim(&server, Timestamp::from_millis(0), Duration::from_secs(30), &any).await.unwrap()
+                let (mine, now) = (weft_testkit::job_queue::mine(), Timestamp::from_millis(0));
+                stores.claim(&server, &mine, now, Duration::from_secs(30), &|_| true).await.unwrap()
             })
         });
         let claims: Vec<_> = claims.collect();
