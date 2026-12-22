@@ -43,9 +43,11 @@ pub(crate) struct Account {
     /// How many more records can be made or removed before the API is down; no end with none.
     pub(crate) writes_left: Option<usize>,
     /// How many pages of records it was asked for.
-    pub(crate) pages_asked: usize,
+    pub(crate) pages_asked: u64,
     /// The `Retry-After` it refuses every call with, having taken all the calls it takes for now.
     pub(crate) limited: Option<&'static str>,
+    /// Every list says there is another page, whatever it holds.
+    pub(crate) always_another_page: bool,
 }
 
 pub(crate) type Shared = Arc<Mutex<Account>>;
@@ -146,6 +148,7 @@ async fn list(
         q.get("per_page").and_then(|p| p.parse().ok()).unwrap_or(100).min(account.page_size).max(1);
     let page: usize = q.get("page").and_then(|p| p.parse().ok()).unwrap_or(1);
     let pages = all.len().div_ceil(per_page).max(1);
+    let pages = if account.always_another_page { page + 1 } else { pages };
     let shown: Vec<Value> = all.iter().skip((page - 1) * per_page).take(per_page).cloned().collect();
     let info = json!({"page": page, "per_page": per_page, "count": shown.len(), "total_count": all.len(),
                       "total_pages": pages});

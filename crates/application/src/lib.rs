@@ -108,6 +108,7 @@ pub mod ssh_key;
 pub mod ssh_sessions;
 pub mod storage;
 pub mod storage_check;
+mod together;
 mod traced_jobs;
 mod uninstall;
 pub mod unrouted_moves;
@@ -121,7 +122,7 @@ pub use abuse::{Abuse, AbuseError, AbuseOverview, RawReport, ReportOf, TakedownO
 pub use abuse_check::{REPUTATION_CHECK, ReputationCheck, ReputationPass};
 pub use accounts::{AccountError, Accounts, Issued, JOIN_PATH, SessionCaller};
 pub use agent_tokens::{Holder, NewAgentToken};
-pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview, waiting_on};
+pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview, UpdateAnswer};
 pub use allowances::{AllowanceError, Allowances, Slot};
 pub use app_keys::{AppKeys, app_key};
 pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
@@ -164,11 +165,11 @@ pub use moving::{Drained, MoveError, MoveStep, Moving};
 pub use moving_undrain::Undrained;
 pub use names::{Names, NamesError, Pass};
 pub use networks::{Networks, NetworksError};
-pub use offline::{Offline, OfflineError, Told, WATCHER};
+pub use offline::{Looked, Offline, OfflineError, Told, WATCHER};
 pub use pinned::{Pinned, pinned_among, pinned_productions};
 pub use placing::{Placing, app_of};
 pub use pool::pool_of;
-pub use preview_comments::{PreviewComments, PreviewNote, comment_body, marker};
+pub use preview_comments::{PreviewComments, PreviewNote};
 pub use processes::{
     ProcessPlan, STABLE_AFTER, WantedProcess, plan_processes, process_id, replica_id, restart_delay,
     wanted_processes,
@@ -182,7 +183,7 @@ pub use server_build::{BuildOutcome, BuildRequest, BuildTools, Deployment, run_b
 pub use server_install::{FACTS_COMMAND, Install, InstallError, Installed, Release, read_facts};
 pub use server_keys::ServerKeys;
 pub use server_removal::{Removal, RemoveError, TakenOff, UNINSTALL_BY_HAND};
-pub use server_upkeep::Looked;
+pub use server_upkeep::LookedAfter;
 pub use servers::{LabelServerError, Servers};
 pub use share_links::{LinkRevoked, ShareLinks};
 pub use spreads_served::{ServedError, SpreadsServed};

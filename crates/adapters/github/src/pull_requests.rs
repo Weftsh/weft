@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
-use weft_domain::{RepoRef, RepoToken};
+use weft_domain::{KeptComment, RepoRef, RepoToken};
 use weft_ports::{PullRequestError, PullRequests};
 
 /// What one call to GitHub may take.
@@ -91,22 +91,21 @@ impl GitHubPullRequests {
         &self,
         repo: &RepoRef,
         number: u64,
-        marker: &str,
-        body: &str,
+        kept: &KeptComment,
     ) -> Result<(), PullRequestError> {
         let comments: Vec<Comment> =
             self.get(&format!("/repos/{repo}/issues/{number}/comments?per_page=100"))?;
         // Another's comment may quote the marker: GitHub will not let this token edit it, so the next is tried.
-        for comment in comments.iter().filter(|c| c.body.contains(marker)) {
+        for comment in comments.iter().filter(|c| kept.is_in(&c.body)) {
             let path = format!("/repos/{repo}/issues/comments/{}", comment.id);
-            match self.send("PATCH", &path, body)? {
+            match self.send("PATCH", &path, kept.body())? {
                 200 => return Ok(()),
                 403 | 404 => {}
                 status => return Err(unavailable(status, &path)),
             }
         }
         let path = format!("/repos/{repo}/issues/{number}/comments");
-        match self.send("POST", &path, body)? {
+        match self.send("POST", &path, kept.body())? {
             201 => Ok(()),
             401 | 403 | 404 => {
                 Err(PullRequestError::Refused(format!("GitHub would not take a comment on {repo}#{number}")))
@@ -121,7 +120,7 @@ impl GitHubPullRequests {
             .call()
             .map_err(|e| PullRequestError::Unavailable(format!("{path}: {e}")))?;
         match response.status().as_u16() {
-            200 => response.body_mut().read_json().map_err(|e| PullRequestError::Unavailable(e.to_string())),
+            200 => crate::json(response.body_mut()).map_err(PullRequestError::Unavailable),
             401 | 403 | 404 => {
                 Err(PullRequestError::Refused(format!("GitHub answered {} to {path}", response.status())))
             }
@@ -157,11 +156,10 @@ impl PullRequests for GitHubPullRequests {
         &self,
         repo: &RepoRef,
         number: u64,
-        marker: &str,
-        body: &str,
+        comment: &KeptComment,
     ) -> Result<(), PullRequestError> {
-        let (github, repo, marker, body) = (self.clone(), repo.clone(), marker.to_owned(), body.to_owned());
-        tokio::task::spawn_blocking(move || github.upsert_blocking(&repo, number, &marker, &body))
+        let (github, repo, comment) = (self.clone(), repo.clone(), comment.clone());
+        tokio::task::spawn_blocking(move || github.upsert_blocking(&repo, number, &comment))
             .await
             .map_err(|e| PullRequestError::Unavailable(e.to_string()))?
     }

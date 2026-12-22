@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use weft_domain::{GitHubLogin, GitHubUser, Timestamp};
-use weft_ports::{GitHubError, GitHubSignIn};
+use weft_ports::{GitHubError, GitHubSignIn, MOST_ANSWER, read_at_most};
 
 /// What GitHub calls are allowed to take before the sign-in is given up on.
 const CALL_LIMIT: Duration = Duration::from_secs(15);
@@ -105,8 +105,7 @@ impl GitHubOAuth {
             .header("accept", "application/json")
             .send_form(form)
             .map_err(|e| GitHubError::Unavailable(e.to_string()))?;
-        let answer: TokenAnswer =
-            response.body_mut().read_json().map_err(|e| GitHubError::Unavailable(e.to_string()))?;
+        let answer: TokenAnswer = json(response.body_mut()).map_err(GitHubError::Unavailable)?;
         match (answer.access_token, answer.error) {
             (Some(token), None) => Ok(token),
             (_, error) => Err(GitHubError::Refused(error.unwrap_or_else(|| "no access token".to_owned()))),
@@ -123,13 +122,19 @@ impl GitHubOAuth {
             .call()
             .map_err(|e| GitHubError::Unavailable(e.to_string()))?;
         match response.status().as_u16() {
-            200 => response.body_mut().read_json().map_err(|e| GitHubError::Unavailable(e.to_string())),
+            200 => json(response.body_mut()).map_err(GitHubError::Unavailable),
             401 | 403 => {
                 Err(GitHubError::Refused(format!("GitHub answered {} to {path}", response.status())))
             }
             status => Err(GitHubError::Unavailable(format!("GitHub answered {status} to {path}"))),
         }
     }
+}
+
+/// GitHub's answer read as JSON, up to the most an answer may be, or why it could not be.
+fn json<T: DeserializeOwned>(body: &mut ureq::Body) -> Result<T, String> {
+    let read = read_at_most(body.as_reader(), MOST_ANSWER).map_err(|e| e.to_string())?;
+    serde_json::from_slice(&read).map_err(|e| e.to_string())
 }
 
 #[derive(Deserialize)]

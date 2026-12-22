@@ -26,7 +26,7 @@ use crate::moving::{MoveError, Moving};
 use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
 use crate::server_install::Release;
-use crate::server_upkeep::{Looked, destroyed};
+use crate::server_upkeep::{LookedAfter, destroyed};
 
 /// Who the autoscaler is in the activity log.
 pub const AUTOSCALER: &str = "autoscaler";
@@ -125,11 +125,11 @@ where
         &self,
         provider_for: impl Fn(CloudKind) -> Option<&'p P>,
         release: &Release<'_>,
-    ) -> Result<Looked, AutoscaleError> {
+    ) -> Result<LookedAfter, AutoscaleError> {
         let accounts = self.clouds.accounts(self.team).await.map_err(CloudError::from)?;
         if accounts.is_empty() {
             let wrote = self.tick_spreading().await?.into_iter().collect();
-            return Ok(Looked { wrote, failed: Vec::new() });
+            return Ok(LookedAfter { wrote, failed: Vec::new() });
         }
         let made = self.clouds.servers(self.team).await.map_err(CloudError::from)?;
         let records = self.servers.list(self.team).await?;

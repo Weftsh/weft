@@ -181,7 +181,11 @@ async fn an_outage_marked_told_with_its_event_not_queued_is_queued_by_the_next_l
     claimed(&app, "srv_1").await;
     clock.advance(Duration::from_secs(61));
     let probe = CannedProbe::default();
-    assert_eq!(state.offline(&probe).look().await.unwrap().len(), 1, "told, and nothing more");
+    assert_eq!(
+        state.offline(&probe).look(|told| async { told }).await.unwrap().told.len(),
+        1,
+        "told, and nothing more"
+    );
     assert_eq!(told(&app).await, [""; 0]);
     for _ in 0..2 {
         crate::offline::look_at_every_server(&state, &probe).await.unwrap();

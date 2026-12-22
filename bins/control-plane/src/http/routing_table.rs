@@ -2,6 +2,8 @@
 //! digest of the bytes it sent: a held claim carries it back, and is answered at once when the table has moved
 //! since (decision 0043).
 
+use std::collections::BTreeSet;
+
 use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
@@ -20,7 +22,7 @@ use super::failure::Failure;
 use super::routing_calls::calls;
 use super::routing_edge::EdgeParts;
 use super::routing_moves::Parts;
-use super::routing_routers::routers;
+use super::routing_routers::{forwarding, routers};
 use super::routing_spreads::{SpreadParts, team_spreads};
 use crate::state::{AppState, Stores};
 
@@ -104,7 +106,7 @@ pub(super) async fn table_for<S: Stores>(
     // The team's servers are read only for a team with a network, which alone carries calls between them.
     let servers =
         if networks.is_empty() { Vec::new() } else { state.servers.list(team).await.map_err(unavailable)? };
-    let calls = calls(&projects, &routed, &placements, &networks, &servers, ours);
+    let calls = calls(&projects, &routed, &placements, &networks, (&servers, state.clock.now()), ours);
     let (bypass, sign_in) = openers(state, team, &ids).await?;
     let key = Some(state.signer.public_key());
     // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
@@ -119,6 +121,9 @@ pub(super) async fn table_for<S: Stores>(
     let (edge, forwarders) = edge.role(&routes, &elsewhere, &placements, parts.forwarders);
     let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
     let addresses = reachable(state, team, asking, &records, &servers, team_edge).await?;
+    let now = state.clock.now();
+    let forwarding = forwarding(&forwarders, &records, now);
+    let forwarders: BTreeSet<_> = forwarding.iter().filter_map(|server| server.address).collect();
     let mut table = RoutingTable {
         routes,
         bypass,
@@ -127,7 +132,8 @@ pub(super) async fn table_for<S: Stores>(
         firewalls,
         key,
         keys: keys.unwrap_or_default(),
-        forwarders,
+        forwarders: forwarders.into_iter().collect(),
+        forwarding,
         edge,
         wildcard,
         addresses,
@@ -135,7 +141,7 @@ pub(super) async fn table_for<S: Stores>(
         calls,
         routers: Vec::new(),
     };
-    table.routers = routers(&table, &records);
+    table.routers = routers(&table, &records, now);
     Ok(table)
 }
 

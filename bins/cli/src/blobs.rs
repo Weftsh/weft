@@ -9,6 +9,7 @@ use std::path::Path;
 use serde::Serialize;
 use weft_contracts::{ApiError, BlobList, BlobRemoved, ErrorCode, SignedBlob, UploadBlob};
 use weft_domain::PROJECT_VARIABLE;
+use weft_ports::{MOST_REFUSAL, copy_at_most, text_at_most};
 
 use crate::Done;
 use crate::args::BlobsCommand;
@@ -85,9 +86,19 @@ pub(crate) fn execute(
     Ok(Done::Blobs(done, crate::now_millis()))
 }
 
+/// The largest file a bucket takes in one piece, as `weft blobs put` sends it: S3's own limit.
+const LARGEST: u64 = 5 * 1024 * 1024 * 1024;
+
+/// How long one file may take: the largest, at a slow link's pace.
+const MOVED_WITHIN: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
+
 /// A client for the bucket alone: it carries no token, as the signed URL is all the bucket needs.
 pub(crate) fn bucket() -> ureq::Agent {
-    ureq::Agent::config_builder().http_status_as_error(false).build().into()
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(MOVED_WITHIN))
+        .build()
+        .into()
 }
 
 /// The scheme and host of a URL, never its path or signature: what an error may name.
@@ -119,7 +130,7 @@ fn put(project: &str, signed: &SignedBlob, from: &Path) -> Result<Moved, ApiErro
         bucket().put(&signed.url).send(file).map_err(|error| unreachable(&signed.url, &error))?;
     let status = answer.status().as_u16();
     if !(200..300).contains(&status) {
-        let body = answer.body_mut().read_to_string().unwrap_or_default();
+        let body = text_at_most(answer.body_mut().as_reader(), MOST_REFUSAL).unwrap_or_default();
         let why = format!("the bucket refused {} ({})", signed.path, refused(status, &body));
         return Err(ApiError::new(ErrorCode::Unavailable, why));
     }
@@ -133,13 +144,14 @@ fn get(project: &str, signed: &SignedBlob, out: &Path) -> Result<Moved, ApiError
         return Err(ApiError::new(ErrorCode::NotFound, format!("there is no blob at {}", signed.path)));
     }
     if !(200..300).contains(&status) {
-        let body = answer.body_mut().read_to_string().unwrap_or_default();
+        let body = text_at_most(answer.body_mut().as_reader(), MOST_REFUSAL).unwrap_or_default();
         let why = format!("the bucket would not hand over {} ({})", signed.path, refused(status, &body));
         return Err(ApiError::new(ErrorCode::Unavailable, why));
     }
     // Written beside the file first, so a download cut off half-way never replaces it.
-    let written =
-        whole::write_with(out, whole::SHARED, |file| std::io::copy(&mut answer.body_mut().as_reader(), file));
+    let written = whole::write_with(out, whole::SHARED, |file| {
+        copy_at_most(answer.body_mut().as_reader(), file, LARGEST).map_err(std::io::Error::other)
+    });
     let size = written.map_err(|error| {
         ApiError::new(ErrorCode::Internal, format!("cannot write {}: {error}", out.display()))
     })?;

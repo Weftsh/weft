@@ -1,0 +1,21 @@
+id: mail-failure-ends-the-pass
+language: Rust
+severity: error
+message: One address that refuses its mail ends the pass, and every mail after it goes unsent
+note: |
+  Whoever a mail goes to decides whether it is taken. Keep the failure beside the mail (`Delivered::retrying`) and go on
+  to the next, rather than leave with `?` from inside the loop (decision 0100).
+files:
+  - crates/application/src/**/*.rs
+  - bins/control-plane/src/**/*.rs
+rule:
+  kind: try_expression
+  has:
+    stopBy: end
+    any:
+      - pattern: mailer.send($MAIL)
+      - pattern: self.mailer.send($MAIL)
+      - pattern: Mailer::send($WITH, $MAIL)
+  inside:
+    stopBy: end
+    kind: for_expression

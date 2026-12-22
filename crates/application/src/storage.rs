@@ -61,7 +61,8 @@ impl<S: StorageStore + ?Sized, X: Sealer + ?Sized, C: Clock + ?Sized> Storage<'_
     ) -> Result<StorageConnection, StorageError> {
         check_bucket_keys(access_key, secret)?;
         let (access_key, secret) = (access_key.trim(), secret.trim());
-        let bucket = buckets.open(&place, access_key, secret).map_err(StorageError::Unaddressable)?;
+        let bucket =
+            buckets.open(self.team, &place, access_key, secret).map_err(StorageError::Unaddressable)?;
         check_storage(&bucket, self.clock).await?;
         let sealed_secret = self.sealer.seal(secret, &secret_context(self.team, &place, access_key));
         let connection = StorageConnection {
@@ -102,7 +103,7 @@ impl<S: StorageStore + ?Sized, X: Sealer + ?Sized, C: Clock + ?Sized> Storage<'_
         let Some(access) = self.access().await? else {
             return Ok(None);
         };
-        let opened = buckets.open(&access.place, &access.access_key, &access.secret);
+        let opened = buckets.open(self.team, &access.place, &access.access_key, &access.secret);
         opened.map(Some).map_err(StorageError::Unaddressable)
     }
 }

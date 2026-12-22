@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::header::{self, HeaderMap, HeaderValue};
-use axum::http::{StatusCode, Uri, Version};
+use axum::http::{StatusCode, Version};
 use axum::response::{IntoResponse, Response};
 use http_body_util::BodyExt;
 use hyper::upgrade::OnUpgrade;
@@ -20,6 +20,7 @@ use crate::entry::{self, WebSocket, off_the_connection};
 use crate::forward::Sender;
 use crate::names::{FORWARDED_FOR, FORWARDED_HOST, FORWARDED_PROTO};
 use crate::opening::Paced;
+use crate::origin_form::OriginForm;
 use crate::preview::let_in::LetIn;
 
 /// One connection pool for every app on the server.
@@ -133,11 +134,11 @@ async fn forward<H: Held>(
             "The server this app runs on did not take the call: try again.",
         ),
     };
-    let uri = match &via {
-        Via::App(_, upstream) => format!("http://{upstream}{path_and_query}").parse::<Uri>(),
-        Via::Router(_) | Via::Crossing(_) => path_and_query.parse::<Uri>(),
-    };
-    let (Ok(uri), Ok(host_header)) = (uri, HeaderValue::from_str(host)) else {
+    let uri = OriginForm::new(path_and_query).and_then(|asked| match &via {
+        Via::App(_, upstream) => asked.at(upstream),
+        Via::Router(_) | Via::Crossing(_) => Some(asked.alone()),
+    });
+    let (Some(uri), Ok(host_header)) = (uri, HeaderValue::from_str(host)) else {
         return plain(StatusCode::BAD_REQUEST, "That path cannot be passed on.");
     };
     let (mut parts, body) = request.into_parts();

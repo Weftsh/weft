@@ -126,7 +126,7 @@ pub struct Parts<S: Stores> {
     pub signer: Arc<dyn Signer>,
     /// Comments each pull request's preview link with the operator's token (decision 0032); `None` comments
     /// nothing but what the GitHub App does.
-    pub(crate) pull_requests: Option<Arc<dyn crate::pull_requests::CommentOnPullRequests>>,
+    pub(crate) pull_requests: Option<crate::pull_requests::OperatorsToken>,
     /// The code host the GitHub App's installations comment on, each with a token of its own (decision 0092).
     pub(crate) app_pull_requests: Option<Arc<dyn crate::pull_requests::CommentOnPullRequests>>,
     /// Reads projects from Vercel to move them here (decision 0015); `None` turns importing off.
@@ -240,7 +240,7 @@ impl<S: Stores> AppState<S> {
             quotas: Arc::default(),
             refusals_written: Arc::default(),
             stripe: None,
-            buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
+            buckets: crate::buckets::Opener::s3(config.private_buckets),
             providers: crate::cloud::providers(&config.cloud_apis),
             tokens: Arc::new(RandomTokens),
             sealer: Arc::new(sealer),

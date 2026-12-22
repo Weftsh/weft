@@ -132,3 +132,13 @@ fn never_follows_a_redirect_off_github_and_so_never_hands_the_apps_secret_there(
         vendor.assert_nothing_followed();
     });
 }
+
+#[test]
+fn reads_no_more_of_an_answer_without_end_than_its_most() {
+    run(async {
+        let vendor = weft_testkit::endless::Endless::start();
+        let github = GitHubOAuth::at("the-client", "the-apps-secret", &vendor.url, &vendor.url);
+        assert!(github.identify("a-code", "https://weft.test/back").await.is_err());
+        vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
+    });
+}

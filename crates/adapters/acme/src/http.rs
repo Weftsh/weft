@@ -1,0 +1,123 @@
+//! How the authority is reached: HTTPS, each call held to a time and its answer to a most. instant-acme's own client has
+//! neither, so an authority that stopped answering mid-call held every certificate a server waits for, for good.
+
+use std::future::Future;
+use std::path::Path;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use http_body_util::{BodyExt, Limited};
+use hyper::body::{Bytes, Incoming};
+use hyper::{Request, Response};
+use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
+use hyper_util::client::legacy::connect::{Connect, HttpConnector};
+use hyper_util::client::legacy::{Client, Error as ClientError};
+use hyper_util::rt::TokioExecutor;
+use instant_acme::{BodyWrapper, BytesResponse, Error, HttpClient};
+use rustls::pki_types::CertificateDer;
+use rustls::pki_types::pem::PemObject;
+
+/// How long one call may take, its answer read to the end: Let's Encrypt's take a second or two.
+const CALL_LIMIT: Duration = Duration::from_secs(30);
+
+/// The most one answer may be: a certificate's chain, the longest of them, is a few kilobytes.
+const MOST_ANSWER: usize = 1024 * 1024;
+
+/// A client that gives up on a call after `within`, and on an answer longer than `MOST_ANSWER`.
+pub(crate) struct Bounded<C> {
+    client: Client<C, BodyWrapper<Bytes>>,
+    within: Duration,
+}
+
+fn other(error: impl std::error::Error + Send + Sync + 'static) -> Error {
+    Error::Other(Box::new(error))
+}
+
+/// Reaches an authority over HTTPS, trusting the system's roots, or the one in `root` alone (a test authority's).
+pub(crate) fn https(root: Option<&Path>) -> Result<Bounded<HttpsConnector<HttpConnector>>, Error> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let connector = match root {
+        None => HttpsConnectorBuilder::new().with_provider_and_native_roots(provider).map_err(other)?,
+        Some(path) => {
+            let mut roots = rustls::RootCertStore::empty();
+            roots.add(CertificateDer::from_pem_file(path).map_err(other)?).map_err(other)?;
+            let config = rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .map_err(other)?
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            HttpsConnectorBuilder::new().with_tls_config(config)
+        }
+    };
+    Ok(bounded(connector.https_only().enable_http1().build(), CALL_LIMIT))
+}
+
+pub(crate) fn bounded<C: Connect + Clone>(connector: C, within: Duration) -> Bounded<C> {
+    Bounded { client: Client::builder(TokioExecutor::new()).build(connector), within }
+}
+
+/// The whole answer, read to its end up to the most one may be.
+async fn read(
+    answering: impl Future<Output = Result<Response<Incoming>, ClientError>>,
+) -> Result<BytesResponse, Error> {
+    let (parts, body) = answering.await.map_err(other)?.into_parts();
+    let body = Limited::new(body, MOST_ANSWER).collect().await.map_err(Error::Other)?;
+    Ok(BytesResponse { parts, body: Box::new(body.to_bytes()) })
+}
+
+impl<C: Connect + Clone + Send + Sync + 'static> HttpClient for Bounded<C> {
+    fn request(
+        &self,
+        request: Request<BodyWrapper<Bytes>>,
+    ) -> Pin<Box<dyn Future<Output = Result<BytesResponse, Error>> + Send>> {
+        let (answering, within) = (self.client.request(request), self.within);
+        Box::pin(async move {
+            tokio::time::timeout(within, read(answering)).await.unwrap_or_else(|_| {
+                let late =
+                    format!("the authority did not finish an answer within {} seconds", within.as_secs());
+                Err(other(std::io::Error::new(std::io::ErrorKind::TimedOut, late)))
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use weft_testkit::endless::Endless;
+
+    use super::*;
+
+    async fn ask(url: &str, within: Duration) -> String {
+        let client = bounded(HttpConnector::new(), within);
+        let request = Request::get(url).body(BodyWrapper::default()).unwrap();
+        match client.request(request).await {
+            Ok(_) => panic!("it answered"),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn gives_up_on_an_authority_that_never_answers() {
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/directory", silent.local_addr().unwrap());
+        let asked = tokio::time::timeout(Duration::from_secs(10), ask(&url, Duration::from_millis(200)));
+        assert!(asked.await.expect("still asking").contains("did not finish an answer"));
+    }
+
+    #[tokio::test]
+    async fn reads_no_more_of_an_answer_than_its_most() {
+        let authority = Endless::start();
+        let refused = ask(&authority.url, CALL_LIMIT).await;
+        assert!(refused.contains("length limit exceeded"), "{refused}");
+        // Off this thread, which hyper needs to close the connection it gave up on.
+        let cut_off = tokio::task::spawn_blocking(move || authority.assert_cut_off_at(MOST_ANSWER as u64));
+        cut_off.await.unwrap();
+    }
+
+    #[test]
+    fn makes_a_client_that_trusts_the_systems_roots() {
+        assert!(https(None).is_ok());
+        assert!(https(Some(Path::new("/nowhere/root.pem"))).is_err());
+    }
+}

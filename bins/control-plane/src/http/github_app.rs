@@ -146,14 +146,11 @@ pub(super) async fn token_for_build<S: Stores>(
                  only while it is public",
                 crate::github_app::why_no_token(&error)
             );
-            let line = NewLogLine {
-                revision: revision.to_owned(),
-                process: "build".to_owned(),
-                at: state.clock.now(),
-                text,
-            };
+            let now = state.clock.now();
+            let (revision, process) = (revision.to_owned(), "build".to_owned());
+            let line = NewLogLine { revision, process, at: now, text };
             // The note is for a person reading the log; the build goes on whether or not it was kept.
-            let _ = state.logs().record(project, vec![line]).await;
+            let _ = state.logs().record(project, vec![line], now).await;
             None
         }
     }

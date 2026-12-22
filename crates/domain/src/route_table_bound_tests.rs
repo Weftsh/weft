@@ -110,7 +110,7 @@ fn what_a_visitors_value_brings_in_is_never_filled_again_and_a_query_value_comes
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     spec.redirects = vec![Redirect {
         env: Vec::new(),
-        source: "/go/:path*".into(),
+        source: "/go/:path(.*)".into(),
         destination: "/to/:path*?next=:next&user=:user".into(),
         status: 302,
         when: when(vec![has("query", Some("next"), None), has("header", Some("user"), None)]),
@@ -137,4 +137,55 @@ fn a_later_conditions_value_of_a_name_replaces_an_earlier_ones() {
     let none: Pairs = &[];
     let resolution = sent(&table, "/", "shop.weft.test", (&[("x-tag", "first")], &[("tag", "second")], none));
     assert_eq!(resolution.outcome, rewrite("/tags/second"));
+}
+
+/// Where `/go/:path(.*)` with `destination` sends `path`, with the variable `ORIGIN` listed as `origin`.
+fn rewritten_to(destination: &str, path: &str, origin: &str) -> String {
+    let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+    spec.rewrites = vec![Rewrite {
+        source: "/go/:path(.*)".into(),
+        destination: destination.into(),
+        when: Conditions::default(),
+        env: vec!["ORIGIN".into()],
+    }];
+    let env = [("ORIGIN".to_owned(), origin.to_owned())].into();
+    let request = RouteRequest { path, host: "shop.weft.test", headers: &[], cookies: &[], query: &[] };
+    match RouteTable::compile_with(&spec, &env).unwrap().resolve(&request, |_| false).outcome {
+        RouteOutcome::Rewrite { destination } => destination,
+        other => panic!("{destination} for {path}: {other:?}"),
+    }
+}
+
+#[test]
+fn a_destination_is_a_path_from_the_root_unless_the_deploy_itself_names_a_url() {
+    for (destination, path, expected) in [
+        ("/docs/:path*", "/go/intro", "/docs/intro"),
+        ("docs/:path*", "/go/intro", "/docs/intro"),
+        ("@192.0.2.7/:path*", "/go/v1/users", "/@192.0.2.7/v1/users"),
+        (":path*", "/go/@192.0.2.7/latest", "/@192.0.2.7/latest"),
+        (":path*", "/go/http://192.0.2.7/latest", "/http://192.0.2.7/latest"),
+        ("https://api.example.com/:path*", "/go/v1", "https://api.example.com/v1"),
+        ("HTTPS://api.example.com/:path*", "/go/v1", "HTTPS://api.example.com/v1"),
+        ("$ORIGIN/:path*", "/go/v1", "https://api.example.com/v1"),
+        ("$OTHER/:path*", "/go/v1", "/$OTHER/v1"),
+    ] {
+        assert_eq!(
+            rewritten_to(destination, path, "https://api.example.com"),
+            expected,
+            "{destination} for {path}"
+        );
+    }
+    assert_eq!(rewritten_to("$ORIGIN/:path*", "/go/v1", "@192.0.2.7"), "/@192.0.2.7/v1");
+}
+
+proptest::proptest! {
+    #[test]
+    fn a_visitor_never_picks_the_host_a_rewrite_names(
+        destination in "[a-z@:/.$?#]{0,12}(:path\\*|\\$1)?[a-z@:/.]{0,6}",
+        rest in "[a-zA-Z0-9@:/.%\\\\-]{0,24}",
+    ) {
+        let sent = rewritten_to(&destination, &format!("/go/{rest}"), "https://api.example.com");
+        let names_a_url = ["http://", "https://"].iter().any(|scheme| destination.starts_with(scheme));
+        proptest::prop_assert!(names_a_url || sent.starts_with('/'), "{} sent {} to {}", destination, rest, sent);
+    }
 }

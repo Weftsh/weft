@@ -4,14 +4,16 @@
 use serde::{Deserialize, Serialize};
 use weft_domain::{ScreenshotToken, SmokeTest};
 
+use crate::bounded::Name;
 use crate::preview::{hex, unhex};
 
 /// The body of `POST /v1/agent/smoke-tests`: how one preview deployment answered `GET /` on the server sending it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SmokeReport {
-    pub server: String,
-    pub project: String,
-    pub revision: String,
+    pub server: Name,
+    pub project: Name,
+    pub revision: Name,
+    #[serde(deserialize_with = "crate::bounded::smoke")]
     pub smoke: SmokeTest,
 }
 

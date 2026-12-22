@@ -34,12 +34,14 @@ pub(crate) struct Account {
     pub(crate) page_size: usize,
     pub(crate) batches: usize,
     pub(crate) throttled: bool,
+    /// Every list says there is another page, whatever it holds.
+    pub(crate) always_another_page: bool,
     /// Another control plane's set, landing just before the next batch arrives, in place of any at its name.
     pub(crate) elsewhere: Option<Stored>,
     /// How many more batches are taken before the API is down; no end with none.
     pub(crate) writes_left: Option<usize>,
     /// How many pages of record sets it was asked for.
-    pub(crate) pages_asked: usize,
+    pub(crate) pages_asked: u64,
 }
 
 pub(crate) type Shared = Arc<Mutex<Account>>;
@@ -143,7 +145,7 @@ async fn list(
         account.sets.iter().filter(|s| s.zone == zone && order(&s.name, &s.kind) >= from).collect();
     sets.sort_by_key(|s| order(&s.name, &s.kind));
     let page = q.get("maxitems").and_then(|m| m.parse().ok()).unwrap_or(300).min(account.page_size);
-    let next = match sets.get(page) {
+    let next = match sets.get(page).or(sets.last().filter(|_| account.always_another_page)) {
         Some(n) => format!(
             "<IsTruncated>true</IsTruncated><NextRecordName>{}</NextRecordName><NextRecordType>{}</NextRecordType>",
             n.name, n.kind

@@ -123,11 +123,11 @@ pub fn image_request(
     Ok(ImageRequest { source, width, quality })
 }
 
-/// The format to answer in: WebP when the deployment allows it and the browser takes it, the image's own
-/// format otherwise.
-pub fn answer_format(settings: &ImageSettings, accept: &str, source: ImageFormat) -> ImageFormat {
+/// Whether to answer in WebP, as when the deployment allows it and the browser takes it; else in the image's own
+/// format.
+pub fn answers_in_webp(settings: &ImageSettings, accept: &str) -> bool {
     let allows_webp = settings.formats.is_empty() || settings.formats.iter().any(|f| f == "image/webp");
-    if allows_webp && accept.contains("image/webp") { ImageFormat::Webp } else { source }
+    allows_webp && accept.contains("image/webp")
 }
 
 #[cfg(test)]
@@ -200,10 +200,9 @@ mod tests {
     #[test]
     fn answers_in_webp_only_to_a_browser_that_takes_it() {
         let both = settings(&[], &["image/webp"]);
-        assert_eq!(answer_format(&both, "image/avif,image/webp,*/*", ImageFormat::Jpeg), ImageFormat::Webp);
-        assert_eq!(answer_format(&both, "image/png,*/*", ImageFormat::Jpeg), ImageFormat::Jpeg);
-        let none = settings(&[], &["image/avif"]);
-        assert_eq!(answer_format(&none, "image/webp", ImageFormat::Png), ImageFormat::Png);
+        assert!(answers_in_webp(&both, "image/avif,image/webp,*/*"));
+        assert!(!answers_in_webp(&both, "image/png,*/*"));
+        assert!(!answers_in_webp(&settings(&[], &["image/avif"]), "image/webp"));
     }
 
     #[test]

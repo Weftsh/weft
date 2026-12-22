@@ -10,6 +10,7 @@ use weft_domain::{OutputOutcome, OutputResolution, OutputRoutes, OutputStep, See
 
 use crate::admitted::Admitted;
 use crate::files;
+use crate::images;
 use crate::middleware::{self, Said};
 use crate::proxy::plain as text;
 use crate::serve::{Target, not_found, put_headers};
@@ -30,6 +31,7 @@ pub(crate) async fn answer(
         request.uri().path_and_query().map_or_else(|| request.uri().path().to_owned(), ToString::to_string);
     let seen = Seen { host: target.host.to_ascii_lowercase(), headers: request.readable() };
     let (mut step, mut added) = (routes.begin_seen(&method, &asked, seen, exists), Vec::new());
+    let mut judged = false;
     let resolution = loop {
         let (function, mut walk) = match step {
             OutputStep::Done(resolution) => break resolution,
@@ -42,6 +44,7 @@ pub(crate) async fn answer(
         match middleware::call(target, &function, &mut request).await {
             Said::Answered(response) => return finished(response, added, &walk.response_transforms()),
             Said::GoOn { rewrite, headers } => {
+                judged = true;
                 added.extend(headers);
                 walk.seen_again(request.readable());
                 step = routes.resume(walk, &method, rewrite.as_deref(), exists);
@@ -54,12 +57,13 @@ pub(crate) async fn answer(
     let path = path.unwrap_or_else(|| request.uri().path().to_owned());
     added.append(&mut headers);
     transforms::request(request.headers_mut(), &transforms);
-    let response = match outcome {
+    let mut response = match outcome {
         OutputOutcome::Redirect { location, status } => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
             (status, [(header::LOCATION, location)]).into_response()
         }
         OutputOutcome::Static(file) => file_at(target, routes, &file, request.headers()).await,
+        OutputOutcome::Function(_) if images::only_files(&request) => not_found(None).await,
         // A prerendered function's answers are kept (decision 0148).
         OutputOutcome::Function(name) => match routes.prerender(&name) {
             Some(prerender) => {
@@ -81,8 +85,15 @@ pub(crate) async fn answer(
             text(status, status.canonical_reason().unwrap_or("This build answers with this status."))
         }
     };
+    if judged {
+        response.extensions_mut().insert(Judged);
+    }
     finished(response, added, &transforms)
 }
+
+/// On an answer the build's middleware let through: for this visitor, and perhaps not the next.
+#[derive(Clone, Copy)]
+pub(crate) struct Judged;
 
 /// `response` with the routes' headers on it, then their transforms of it.
 fn finished(

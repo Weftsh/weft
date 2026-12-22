@@ -3,12 +3,14 @@
 use serde::{Deserialize, Serialize};
 use weft_domain::DiskWrites;
 
+use crate::bounded::{Batch, Name};
+
 /// One deployment's files on the server sending it, as last measured: an empty one says it wrote nothing (or no
 /// longer does), in place of what was sent for it before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppDiskWrites {
-    pub project: String,
-    pub revision: String,
+    pub project: Name,
+    pub revision: Name,
     pub writes: DiskWrites,
 }
 
@@ -16,6 +18,6 @@ pub struct AppDiskWrites {
 /// minutes all it has, so the control plane's stay fresh.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiskReport {
-    pub server: String,
-    pub apps: Vec<AppDiskWrites>,
+    pub server: Name,
+    pub apps: Batch<AppDiskWrites>,
 }

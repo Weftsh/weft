@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use weft_contracts::FolderArchive;
 use weft_domain::{RepoRef, RepoToken, RootDirectory};
-use weft_ports::{Fetched, Source, SourceError};
+use weft_ports::{Fetched, Source, SourceError, Unread};
 
 use crate::archive_open::Archive;
 use crate::client::Client;
@@ -75,20 +75,20 @@ impl Source for FolderSource<'_> {
     }
 }
 
+/// What a person reads where the archive that arrived is not the one packed.
+const NOT_IT: &str =
+    "the folder's archive is not what was uploaded (its size or SHA-256 differs): deploy the folder again";
+
 /// Writes `archive` to `path` once it is exactly what was packed.
 fn keep(archive: &[u8], packed: &FolderArchive, path: &Path) -> Result<(), String> {
     let length = u64::try_from(archive.len()).unwrap_or(u64::MAX);
     if length != packed.bytes || weft_adapter_crypto::sha256_hex(archive) != packed.sha256 {
-        return Err(
-            "the folder's archive is not what was uploaded (its size or SHA-256 differs): deploy the \
-                    folder again"
-                .to_owned(),
-        );
+        return Err(NOT_IT.to_owned());
     }
     std::fs::write(path, archive).map_err(|e| format!("could not keep the folder's archive: {e}"))
 }
 
-/// The archive from the team's bucket, by its signed URL alone, at most `bytes` and one more.
+/// The archive from the team's bucket, by its signed URL alone, at most `bytes`.
 fn from_bucket(url: &str, bytes: u64) -> Result<Vec<u8>, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -115,12 +115,10 @@ fn from_bucket(url: &str, bytes: u64) -> Result<Vec<u8>, String> {
 
 /// What `reader` holds, refusing more than `bytes`: an archive is exactly its size.
 pub(crate) fn read_at_most(reader: impl Read, bytes: u64) -> Result<Vec<u8>, String> {
-    let mut held = Vec::new();
-    reader
-        .take(bytes.saturating_add(1))
-        .read_to_end(&mut held)
-        .map_err(|e| format!("the folder's archive was cut off: {e}"))?;
-    Ok(held)
+    weft_ports::read_at_most(reader, bytes).map_err(|unread| match unread {
+        Unread::TooLong(_) => NOT_IT.to_owned(),
+        Unread::BrokenOff(e) => format!("the folder's archive was cut off: {e}"),
+    })
 }
 
 /// Unpacks `archive` into `into` once it is within the limits, and says how many files and links it held.
