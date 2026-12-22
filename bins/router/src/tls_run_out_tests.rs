@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use weft_adapter_fakes::TestCa;
+use weft_adapter_fakes::{ManualClock, TestCa};
 use weft_domain::Timestamp;
 use weft_testkit::TempDir;
 
@@ -12,6 +12,10 @@ use crate::Certificates;
 
 const NOW: Timestamp = Timestamp::from_millis(1_797_811_200_000);
 const DAY: Duration = Duration::from_secs(24 * 3600);
+
+fn at(time: Timestamp) -> ManualClock {
+    ManualClock::at(time.as_millis())
+}
 
 fn names(hosts: &[&str]) -> Vec<String> {
     hosts.iter().map(|host| (*host).to_owned()).collect()
@@ -33,15 +37,15 @@ async fn a_certificate_that_ran_out_goes_once_its_name_is_no_longer_served() {
     authority.valid_until(NOW.plus(DAY));
     let served = names(&["gone.example.com", "shop.example.com"]);
     let certificates = Certificates::load(dir.path(), Arc::clone(&authority)).asking_for_any_name();
-    assert!(certificates.issue_for(&served, None, NOW).await.is_empty());
+    assert!(certificates.issue_for(&served, None, &at(NOW)).await.is_empty());
     // A custom domain removed, with its certificate in force: it may be back tomorrow.
     let left = names(&["shop.example.com"]);
     authority.valid_until(NOW.plus(DAY * 90));
-    certificates.issue_for(&left, None, NOW).await;
+    certificates.issue_for(&left, None, &at(NOW)).await;
     assert_eq!(files(dir.path()), ["gone.example.com.json", "shop.example.com.json"]);
     assert!(certificates.has("gone.example.com"));
 
-    assert!(certificates.issue_for(&left, None, NOW.plus(DAY)).await.is_empty());
+    assert!(certificates.issue_for(&left, None, &at(NOW.plus(DAY))).await.is_empty());
     assert_eq!(files(dir.path()), ["shop.example.com.json"], "its key is gone with it");
     assert!(!certificates.has("gone.example.com"));
     assert!(certificates.has("shop.example.com"));
@@ -54,7 +58,7 @@ async fn one_that_ran_out_stays_while_its_name_is_served_and_nothing_better_is_h
     authority.valid_until(NOW.plus(DAY));
     let served = names(&["shop.example.com"]);
     let first = Certificates::load(dir.path(), Arc::clone(&authority)).asking_for_any_name();
-    first.issue_for(&served, None, NOW).await;
+    first.issue_for(&served, None, &at(NOW)).await;
     // After a restart long after: read back from disk, though it ran out, and kept as the name is served.
     let again = Certificates::load(dir.path(), Arc::clone(&authority));
     assert!(again.forget_run_out(&served, None, NOW.plus(DAY * 30)).is_empty());

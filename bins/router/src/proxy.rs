@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::header::{self, HeaderMap, HeaderValue};
-use axum::http::{StatusCode, Uri, Version};
+use axum::http::{StatusCode, Version};
 use axum::response::{IntoResponse, Response};
 use http_body_util::BodyExt;
 use hyper::upgrade::OnUpgrade;
@@ -20,6 +20,8 @@ use crate::entry::{self, WebSocket, off_the_connection};
 use crate::forward::Sender;
 use crate::names::{FORWARDED_FOR, FORWARDED_HOST, FORWARDED_PROTO};
 use crate::opening::Paced;
+use crate::origin_form::OriginForm;
+use crate::preview::let_in::LetIn;
 
 /// One connection pool for every app on the server.
 pub(crate) type AppClient = Client<Paced, Body>;
@@ -132,11 +134,11 @@ async fn forward<H: Held>(
             "The server this app runs on did not take the call: try again.",
         ),
     };
-    let uri = match &via {
-        Via::App(_, upstream) => format!("http://{upstream}{path_and_query}").parse::<Uri>(),
-        Via::Router(_) | Via::Crossing(_) => path_and_query.parse::<Uri>(),
-    };
-    let (Ok(uri), Ok(host_header)) = (uri, HeaderValue::from_str(host)) else {
+    let uri = OriginForm::new(path_and_query).and_then(|asked| match &via {
+        Via::App(_, upstream) => asked.at(upstream),
+        Via::Router(_) | Via::Crossing(_) => Some(asked.alone()),
+    });
+    let (Some(uri), Ok(host_header)) = (uri, HeaderValue::from_str(host)) else {
         return plain(StatusCode::BAD_REQUEST, "That path cannot be passed on.");
     };
     let (mut parts, body) = request.into_parts();
@@ -155,6 +157,7 @@ async fn forward<H: Held>(
         switch_to_a_websocket(&mut parts.headers);
     }
     let request = Request::from_parts(parts, body);
+    let let_in = request.extensions().get::<LetIn>().cloned();
     let answered = match via {
         Via::App(client, _) => crate::again::send(client, request).await.map_err(|error| why(&error)),
         Via::Router(mut sender) | Via::Crossing(mut sender) => {
@@ -172,7 +175,7 @@ async fn forward<H: Held>(
             return not_answering(host, whom, said, "it switched to a protocol it was not asked for");
         };
         let app_side = hyper::upgrade::on(&mut answer);
-        tokio::spawn(join(visitor_side, app_side, held));
+        tokio::spawn(join(visitor_side, app_side, held, let_in));
         let (mut parts, _) = answer.into_parts();
         parts.version = visitor_version;
         off_the_connection(&mut parts.headers, |_| false);
@@ -215,12 +218,16 @@ fn not_answering(host: &str, whom: &str, said: &str, error: &str) -> Response {
     plain(StatusCode::BAD_GATEWAY, said)
 }
 
-/// Joins the visitor's connection to the app's once both have switched, copying each way until either closes.
-async fn join<H>(visitor: OnUpgrade, app: OnUpgrade, held: H) {
+/// Joins the visitor's connection to the app's once both have switched, copying each way until either closes, or
+/// until the visitor would no longer be let in.
+async fn join<H>(visitor: OnUpgrade, app: OnUpgrade, held: H, let_in: Option<LetIn>) {
     let (Ok(visitor), Ok(app)) = tokio::join!(visitor, app) else { return };
     let (mut visitor, mut app) = (TokioIo::new(visitor), TokioIo::new(app));
     // Either end going away is how a socket ends; there is nobody to tell.
-    let _closed = tokio::io::copy_bidirectional(&mut visitor, &mut app).await;
+    tokio::select! {
+        _closed = tokio::io::copy_bidirectional(&mut visitor, &mut app) => {}
+        () = LetIn::taken_back(let_in) => {}
+    }
     drop(held);
 }
 

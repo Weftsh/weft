@@ -167,6 +167,17 @@ pub async fn drops_done_and_dead_jobs_once_kept_long_enough(store: &impl Backgro
     assert_eq!(ids(&store.list(&shop[0], 10).await.unwrap()), ["bgj_waiting"]);
 }
 
+pub async fn takes_text_whatever_a_program_put_in_it(store: &impl BackgroundJobStore) {
+    store.enqueue(job("bgj_1", "prj_shop", 0, 0, 3), 10).await.unwrap();
+    store.claim(&[project("prj_shop")], &server("srv_1"), at(1), 1).await.unwrap();
+    let id = BackgroundJobId::parse("bgj_1").unwrap();
+    let said = Outcome::Unanswered(crate::HOSTILE.to_owned());
+    store.report(&id, &server("srv_1"), 1, said, at(2)).await.unwrap();
+    let kept = store.list(&project("prj_shop"), 1).await.unwrap().remove(0).delivery.last;
+    let outcome = Outcome::Unanswered(crate::HOSTILE_KEPT.to_owned());
+    assert_eq!(kept, Some(LastAnswer { at: at(2), attempt: 1, outcome }));
+}
+
 #[macro_export]
 macro_rules! background_job_store_contract {
     (async $make:expr, $run:path) => {
@@ -175,7 +186,7 @@ macro_rules! background_job_store_contract {
             use super::*;
             $crate::__contract_cases!(background_jobs; async $make, $run;
                 keeps_everything_a_job_asks_for, hands_out_only_what_is_due_earliest_first_and_each_job_once,
-                hands_out_only_the_projects_asked_for,
+                takes_text_whatever_a_program_put_in_it, hands_out_only_the_projects_asked_for,
                 refuses_a_report_from_anyone_but_the_delivery_it_holds, settles_a_job_by_its_holders_report,
                 hands_out_again_a_delivery_whose_lease_ran_out,
                 refuses_a_job_past_the_most_a_project_may_have_waiting, lists_a_projects_newest_jobs_first,
@@ -188,7 +199,7 @@ macro_rules! background_job_store_contract {
             use super::*;
             $crate::__contract_cases!(background_jobs; sync $make;
                 keeps_everything_a_job_asks_for, hands_out_only_what_is_due_earliest_first_and_each_job_once,
-                hands_out_only_the_projects_asked_for,
+                takes_text_whatever_a_program_put_in_it, hands_out_only_the_projects_asked_for,
                 refuses_a_report_from_anyone_but_the_delivery_it_holds, settles_a_job_by_its_holders_report,
                 hands_out_again_a_delivery_whose_lease_ran_out,
                 refuses_a_job_past_the_most_a_project_may_have_waiting, lists_a_projects_newest_jobs_first,

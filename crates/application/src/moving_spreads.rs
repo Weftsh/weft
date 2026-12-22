@@ -1,10 +1,13 @@
 //! Leaving spreads taken a step on by the moves loop (decision 0178, `specs/tla/Spreads.tla`): where Weft publishes
 //! no names, the first look at a leaving spread records that its names have left it, as a move's `names_at` is; and
 //! a spread whose names left it a leaving window ago, every other server running the app having called in since, is
-//! gone, so its server's next routing table drops the app and its agent stops it.
+//! gone, so its server's next routing table drops the app and its agent stops it. The spreads of a project that
+//! spreads no more, private or taken down, are ended first.
 
-use weft_domain::{EnvTarget, ServerRecord, SpreadEvent, SpreadPhase, Timestamp};
-use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
+use weft_domain::{EnvTarget, ProjectId, ServerRecord, SpreadEvent, SpreadPhase, Timestamp};
+use weft_ports::{
+    AbuseStore, ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore,
+};
 
 use crate::moving::{MoveError, Moving};
 
@@ -17,6 +20,31 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
+    /// Ends the team's spreads, starting or serving, of projects whose productions spread no more: a private one runs on
+    /// its home alone (decision 0167), and nothing of one taken down runs (decision 0089). No routing table names such a
+    /// spread, so its app is stopped there already, while the row held the server's memory and passed for a copy that
+    /// serves. Whether it ended any.
+    pub async fn end_unrouted_spreads(&self, abuse: &(impl AbuseStore + ?Sized)) -> Result<bool, MoveError> {
+        let mut spreads = self.servers.spreads().await?;
+        spreads.retain(|s| {
+            &s.team == self.team && matches!(s.phase, SpreadPhase::Starting | SpreadPhase::Serving)
+        });
+        if spreads.is_empty() {
+            return Ok(false);
+        }
+        let mut open = self.projects.list(self.team).await?;
+        open.retain(|project| !project.access.private);
+        let ids: Vec<ProjectId> = open.into_iter().map(|project| project.id).collect();
+        let down = abuse.taken_down_of(&ids).await?;
+        let may_spread =
+            |id: &ProjectId| ids.contains(id) && !down.iter().any(|takedown| &takedown.project == id);
+        let mut ended = false;
+        for spread in spreads.iter().filter(|s| !may_spread(&s.project)) {
+            ended |= self.servers.advance_spread(&spread.project, &spread.server, SpreadEvent::End).await?;
+        }
+        Ok(ended)
+    }
+
     /// One turn over the team's leaving spreads, judged against `records` (the team's servers) at `now`. Whether
     /// one went: that changes its server's routing table.
     pub(crate) async fn step_spreads(

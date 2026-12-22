@@ -23,7 +23,7 @@ fn world(facts: &'static str, script: (u32, &'static str)) -> World {
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(5));
     let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
     let connection =
-        block_on(connect.connect(&TeamId::first(), "203.0.113.10", Some("deploy"), None)).unwrap();
+        block_on(connect.connect(&TeamId::first(), None, "203.0.113.10", Some("deploy"), None)).unwrap();
     let servers = FakeServers::default();
     servers.add("203.0.113.10", move |command, _stdin| {
         if command == FACTS_COMMAND {
@@ -97,6 +97,17 @@ fn a_server_weft_makes_checks_its_release_against_weft_s_key_too() {
     let checked =
         format!("fetch_release \"$release\" \"$archive\" \"$tmp\" \"{}\"\n", release.release_key.unwrap());
     assert!(script.contains(&checked));
+}
+
+/// The script's log says it too, which nobody reads of an install that worked.
+#[test]
+fn warns_whoever_installs_a_server_when_the_control_plane_could_not_check_wefts_signature() {
+    let world = world(UBUNTU, (0, "Weft is installed"));
+    assert!(install(&world).unwrap().check.warnings.is_empty(), "nothing to warn of with the key");
+    let install = Install { store: &world.store, sealer: &world.sealer, shell: &world.servers };
+    let keyless = Release { release_key: None, ..test_release() };
+    let installed = block_on(install.install(world.connection.id.as_str(), &keyless, None)).unwrap();
+    assert_eq!(installed.check.warnings, [UNSIGNED]);
 }
 
 #[test]

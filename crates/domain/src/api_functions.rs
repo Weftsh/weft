@@ -10,7 +10,7 @@
 //! project has functions, its `api/` folder and the files only the platform reads (`package.json`, the lockfiles,
 //! `middleware.js`, `README.md`) are never served as files.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -90,6 +90,12 @@ pub struct ApiFunctions {
     /// Each function's time limit in seconds, where vercel.json's `functions` gives it one.
     #[serde(default)]
     pub time_limits: BTreeMap<String, u64>,
+    /// The functions that stop as soon as their visitor leaves, where vercel.json's `functions` says so.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub cancels: BTreeSet<String>,
+    /// The bytes a request to a function may carry, for each whose project says so (decision 0233).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub body_limits: BTreeMap<String, u64>,
     /// Whether a path under `/api` that no function takes goes to the app, not 404: beside Next.js, whose own API
     /// routes answer there, as Vercel leaves them (decision 0137).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

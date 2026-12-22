@@ -87,6 +87,8 @@ pub enum RuntimeError {
     Stop { id: String, reason: String },
     #[error("could not change the limits of `{id}`: {reason}")]
     Limit { id: String, reason: String },
+    #[error("could not tell what runs here: {reason}")]
+    List { reason: String },
     #[error("could not snapshot `{id}`: {reason}")]
     Snapshot { id: String, reason: String },
     #[error("could not restore `{id}`: {reason}")]
@@ -104,8 +106,9 @@ pub trait Runtime {
     /// production's. A runtime that holds nothing, or an id it does not run, has nothing to do.
     fn limit(&self, id: &str, limits: AppLimits) -> Result<(), RuntimeError>;
 
-    /// Every process it has started and not stopped, running or exited, sorted by id.
-    fn processes(&self) -> Vec<(String, ProcessStatus)>;
+    /// Every process it has started and not stopped, running or exited, sorted by id. An error when it cannot tell:
+    /// then every process may still be running, and a caller that took it for none would start them all again.
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError>;
 
     /// The end of a process's output so far, running or exited; empty for an unknown id.
     fn output_tail(&self, id: &str) -> String;
@@ -113,7 +116,16 @@ pub trait Runtime {
     /// What a process has printed since byte `from` of its output, and where the next read starts. A
     /// process that was started again begins a new output: a `from` beyond its end reads from the start.
     /// An unknown id has printed nothing.
+    ///
+    /// The caller is done with everything before `from`, which the runtime may let go of, all but the output's end:
+    /// a server's disk never fills with what was sent already. More waiting than the runtime keeps loses its oldest,
+    /// and a line in their place says so.
     fn read_output(&self, id: &str, from: u64) -> (String, u64);
+
+    /// What the output it keeps of process `id` takes of the server's disk now, in bytes, for the disk's floor to
+    /// count as its app's (decision 0185). `None` once the process is stopped, when its output has gone with it,
+    /// and for one it does not know.
+    fn output_bytes(&self, id: &str) -> Option<u64>;
 
     /// Leaves every process running when this runtime goes, for the next one on this server to take over: what
     /// an agent stopping for an upgrade does, so its apps keep serving. A runtime whose processes outlive it
@@ -193,7 +205,7 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
         (**self).limit(id, limits)
     }
 
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
         (**self).processes()
     }
 
@@ -203,6 +215,10 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn read_output(&self, id: &str, from: u64) -> (String, u64) {
         (**self).read_output(id, from)
+    }
+
+    fn output_bytes(&self, id: &str) -> Option<u64> {
+        (**self).output_bytes(id)
     }
 
     fn hand_over(&self) {

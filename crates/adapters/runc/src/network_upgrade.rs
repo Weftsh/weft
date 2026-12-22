@@ -5,12 +5,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
-use weft_os::PrivateDir;
+use weft_os::{PrivateDir, output_within};
 
 use super::version::{SINCE, date_in, version_line};
 use super::{PASTA, PASTAS, PATH};
 use crate::procs::Proc;
+
+/// How long each step of the upgrade may take: the package's download, its check and its install.
+const STEP: Duration = Duration::from_secs(600);
 
 /// Ubuntu 26.04's passt: new enough for keep-alives, depends only on libc6 (>= 2.38) as 24.04's.
 pub(crate) const PACKAGE: &str = "0.0~git20260120.386b5f5-1";
@@ -123,13 +127,10 @@ fn os_id_codename(path: &std::path::Path) -> Option<String> {
 fn install_deb(path: &str, url: &str, sum: &str, name: &str) -> Result<(), String> {
     let dir = PrivateDir::new("weft-pasta").map_err(|e| format!("cannot make a folder for {name}: {e}"))?;
     let file = dir.join(name);
-    let curl = Command::new("curl")
-        .env_clear()
-        .env("PATH", path)
-        .args(["-fsSL", "-o"])
-        .arg(&file)
-        .arg(url)
-        .output()
+    let run = |program: &str, args: &[&std::ffi::OsStr]| {
+        output_within(Command::new(program).env_clear().env("PATH", path).args(args), STEP)
+    };
+    let curl = run("curl", &["-fsSL".as_ref(), "-o".as_ref(), file.as_ref(), url.as_ref()])
         .map_err(|e| format!("cannot run curl: {e}"))?;
     if !curl.status.success() {
         let err = String::from_utf8_lossy(&curl.stderr);
@@ -138,24 +139,12 @@ fn install_deb(path: &str, url: &str, sum: &str, name: &str) -> Result<(), Strin
     let sum_file = dir.join("SHA256SUMS");
     fs::write(&sum_file, format!("{sum}  {}\n", file.display()))
         .map_err(|e| format!("cannot write {name}'s sum: {e}"))?;
-    let check = Command::new("sha256sum")
-        .env_clear()
-        .env("PATH", path)
-        .arg("-c")
-        .arg(&sum_file)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .output()
+    let check = run("sha256sum", &["-c".as_ref(), sum_file.as_ref()])
         .map_err(|e| format!("cannot check {name}: {e}"))?;
     if !check.status.success() {
         return Err(format!("{name} did not match its sum ({sum}): refusing to install it"));
     }
-    let dpkg = Command::new("dpkg")
-        .env_clear()
-        .env("PATH", path)
-        .args(["-i", "--force-confnew"])
-        .arg(&file)
-        .output()
+    let dpkg = run("dpkg", &["-i".as_ref(), "--force-confnew".as_ref(), file.as_ref()])
         .map_err(|e| format!("cannot run dpkg: {e}"))?;
     if !dpkg.status.success() {
         let err = String::from_utf8_lossy(&dpkg.stderr);

@@ -35,6 +35,9 @@ wait sixty seconds for a port that will never open?
   nothing but files, or whose configuration names the project's own folder (`"outputDirectory": "."`), which is how a
   site is kept beside a worker. The router decides on each request, so a deployment already made is held to it once its
   server has this release.
+  Changed 22 December 2026: a cron that runs a command (decision 0095) runs a program of the repository's own, as a
+  worker does, so a repository with one and no process is not nothing but files: it serves nothing unless it names its
+  folder. A cron that asks for a path runs nothing itself, and a site with one is served as before.
 - **Surfaces.** Settings, CLI (`--worker-only on|off`), and `projects.update` / `ProjectView` use the same
   `on`/`off` shape as auto-deploy and branch previews. `weft projects get`, deployments' "what runs", and the
   dashboard Settings row say when a project is worker-only.

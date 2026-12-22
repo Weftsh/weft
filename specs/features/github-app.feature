@@ -17,6 +17,7 @@ requests alone, so a team's pull requests get the comment with no token of the o
     When octocat finishes installing the App on "acme" in the browser
     Then the browser lands on the dashboard
     And `weft github repos` lists "acme/shop" and "acme/secret"
+    And octocat's team's activity log says once that octocat "connected installation"
 
   Scenario: A member of the organisation who is not an admin cannot link it
     Given hubot is a member of the GitHub organisation "acme", not an admin

@@ -1,10 +1,10 @@
 //! A server's part in its team's edge, in its routing table (decision 0086). An edge server, holder or standby, is
 //! given the edge address, for its agent to add to the server, and each of the team's hosts whose app runs on another
 //! server, with that server's address, for its router to pass on. Every server of the team is given the edge
-//! servers' addresses as forwarders, so its router believes the visitor's address they pass on. A production spread
+//! servers as forwarders, so its router believes the visitor's address they pass on. A production spread
 //! across the team's servers is passed to each of them in turn (decision 0178, `routing_edge_spreads`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
 use weft_contracts::{EdgePass, EdgeRole, HostRoute, RouteEnvironment};
@@ -27,7 +27,7 @@ pub(super) struct EdgeParts {
     /// The team's servers, for the address of each that runs an app passed on.
     pub(super) records: Vec<ServerRecord>,
     /// The edge servers other than the asking one.
-    forwarders: Vec<IpAddr>,
+    forwarders: BTreeSet<ServerId>,
     /// The asking server, while the edge names it.
     asking: Option<ServerId>,
     /// The servers serving each of the team's spread productions, for an edge server to pass on in turn.
@@ -48,13 +48,8 @@ impl EdgeParts {
             return Ok(Self::default());
         };
         let records = state.servers.list(team).await.map_err(unavailable)?;
-        let address = |server: &ServerId| records.iter().find(|r| &r.id == server).and_then(|r| r.address);
-        let forwarders = [&edge.holder, &edge.standby]
-            .into_iter()
-            .flatten()
-            .filter(|s| *s != asking)
-            .filter_map(address)
-            .collect();
+        let forwarders =
+            [&edge.holder, &edge.standby].into_iter().flatten().filter(|s| *s != asking).cloned().collect();
         let team_address = Some(edge.address);
         let address = edge.names(asking).then_some(edge.address);
         let serving = match address {
@@ -79,11 +74,9 @@ impl EdgeParts {
         routes: &[HostRoute],
         elsewhere: &[(String, ProjectId, EnvTarget)],
         placements: &[Placement],
-        mut forwarders: Vec<IpAddr>,
-    ) -> (Option<EdgeRole>, Vec<IpAddr>) {
-        forwarders.extend(self.forwarders.iter().copied());
-        forwarders.sort();
-        forwarders.dedup();
+        mut forwarders: BTreeSet<ServerId>,
+    ) -> (Option<EdgeRole>, BTreeSet<ServerId>) {
+        forwarders.extend(self.forwarders.iter().cloned());
         let (Some(address), Some(asking)) = (self.address, self.asking.as_ref()) else {
             return (None, forwarders);
         };

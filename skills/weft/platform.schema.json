@@ -79,7 +79,9 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "maxDuration": { "description": "Seconds a call may take.", "type": "integer", "minimum": 1 }
+          "maxDuration": { "description": "Seconds a call may take.", "type": "integer", "minimum": 1 },
+          "supportsCancellation": { "description": "true stops a call as soon as its visitor leaves: its request.signal aborts and its answer's stream is cancelled. Without it, a call goes on to its end.", "type": "boolean" },
+          "maxBodySize": { "description": "MB a request to the function may carry in its body; a larger one is answered 413. Without it, a function that reads its body whole takes what fits in a part of its memory, a little under a quarter, and one that takes it as a stream takes any.", "type": "integer", "minimum": 1 }
         }
       }
     },

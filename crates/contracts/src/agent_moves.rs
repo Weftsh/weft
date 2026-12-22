@@ -19,16 +19,22 @@ pub enum RouteMove {
     /// there, until the move is over; on a production's custom domain that reaches it by this server's address,
     /// for as long as this server is the team's, keeping its own certificate for that domain.
     Forwarding { id: String, to: core::net::IpAddr },
+    /// A part this release does not know, from a newer control plane: the app may run on another server by now, so
+    /// this one neither runs nor serves it, and holds its requests. So send a part added here only to an agent
+    /// that said it knows it.
+    #[serde(other)]
+    Unknown,
 }
 
 impl RouteMove {
-    /// The move this part is of.
+    /// The move this part is of; none's, for a part this release does not know.
     pub fn id(&self) -> &str {
         match self {
             Self::Arriving { id }
             | Self::Leaving { id }
             | Self::Arrived { id }
             | Self::Forwarding { id, .. } => id,
+            Self::Unknown => "",
         }
     }
 
@@ -63,6 +69,6 @@ pub enum MoveReached {
 /// What an agent says of one move, with every claim until its routing table shows the move has gone past it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveReport {
-    pub id: String,
+    pub id: crate::bounded::Name,
     pub reached: MoveReached,
 }

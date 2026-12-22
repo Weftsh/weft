@@ -105,8 +105,8 @@ weft deploy shop --branch feature/login       # a preview of a branch
 
 Weft is a Rust workspace with the dashboard and website in TypeScript. `cargo xtask gates` runs every check CI runs.
 [CONTRIBUTING.md](CONTRIBUTING.md) is how to make a change and sign the [contributor licence agreement](CLA.md);
-[CLAUDE.md](CLAUDE.md) is the whole working guide for people and agents: the architecture, how a change goes from
-idea to `main`, the testing standards and the gates. What changed in each release is in [CHANGELOG.md](CHANGELOG.md),
+[CLAUDE.md](CLAUDE.md) is the working guide for people and agents in one page, and [docs/working/](docs/working/) the rest
+of it: the architecture, how a change goes from idea to `main`, the testing standards and the gates. What changed in each release is in [CHANGELOG.md](CHANGELOG.md),
 and what is built and left to do in [ROADMAP.md](ROADMAP.md).
 
 ## License

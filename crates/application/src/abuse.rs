@@ -8,10 +8,10 @@ use weft_domain::abuse::{
     NewReport, Report, ReportError, ReportReason, Reporter, Takedown, TakedownError, TakenDownBy,
     project_scoped_by, report_contact, report_details, reported_address, takedown_reason,
 };
-use weft_domain::{Activity, OurDomains, Project, ProjectId, ProjectSlug, TeamId};
+use weft_domain::{Activity, CustomDomain, OurDomains, Project, ProjectId, ProjectSlug, TeamId};
 use weft_ports::{
     AbuseStore, AbuseStoreError, ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore,
-    DomainStoreError, Ids, ProjectStore, ProjectStoreError, ReputationError,
+    DomainStoreError, Ids, ProjectStore, ProjectStoreError, ReputationError, TellsOfTakedowns, Word,
 };
 
 /// Who the activity log names for a takedown or a restore the operator made.
@@ -23,8 +23,13 @@ pub enum AbuseError {
     Report(#[from] ReportError),
     #[error("{0}")]
     Takedown(#[from] TakedownError),
-    #[error("no project called {0}")]
+    #[error(
+        "no project is {0}: name it by its address, by its team and name (`team_acme/shop`), or by its id"
+    )]
     NoProject(String),
+    /// Two teams may both have a `shop` (decision 0195): the operator says whose they mean.
+    #[error("{} teams have a {name}: say whose, as {}", .teams.len(), whose(.name, .teams))]
+    Ambiguous { name: ProjectSlug, teams: Vec<TeamId> },
     #[error("no open report {0}: it was dealt with already, or never made")]
     NoReport(String),
     #[error("{0} is not taken down")]
@@ -33,6 +38,12 @@ pub enum AbuseError {
     Reputation(#[from] ReputationError),
     #[error("reports and takedowns are unavailable right now: {0}")]
     Unavailable(String),
+}
+
+/// `team_a/shop or team_b/shop`: each project of a name, as the operator may name it.
+fn whose(name: &ProjectSlug, teams: &[TeamId]) -> String {
+    let each: Vec<String> = teams.iter().map(|team| format!("{team}/{name}")).collect();
+    each.join(" or ")
 }
 
 macro_rules! unavailable_from {
@@ -55,7 +66,7 @@ pub struct RawReport<'r> {
     pub contact: Option<&'r str>,
 }
 
-/// An open report, with the name of the project it is about.
+/// An open report, with the name of the project it is about: the one it had, when its team has deleted it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportOf {
     pub report: Report,
@@ -90,7 +101,7 @@ pub struct Abuse<'a, A, P, D, V, C: ?Sized, I: ?Sized> {
 
 impl<A, P, D, V, C, I> Abuse<'_, A, P, D, V, C, I>
 where
-    A: AbuseStore,
+    A: TellsOfTakedowns<V>,
     P: ProjectStore,
     D: DomainStore,
     V: ActivityStore + AlertStore,
@@ -129,19 +140,19 @@ where
             };
             return Ok((project.name == slug).then_some(project));
         }
-        let domains = self.domains.all().await?;
-        let Some((_, id)) = domains.into_iter().find(|(domain, _)| domain.as_str() == host) else {
-            return Ok(None);
-        };
+        let Ok(domain) = CustomDomain::parse(host, &[]) else { return Ok(None) };
+        let Some(id) = self.domains.holder(&domain).await? else { return Ok(None) };
         Ok(self.projects.by_id(&id).await?)
     }
 
-    /// The open reports and the projects taken down, each with its project's name.
+    /// The open reports and the projects taken down, each with its project's name. A report of a project its team has
+    /// deleted since stays until the operator closes it, so an app made again under a new id is not a first offence.
     pub async fn overview(&self) -> Result<AbuseOverview, AbuseError> {
         let projects: BTreeMap<ProjectId, Project> =
             self.projects.all().await?.into_iter().map(|p| (p.id.clone(), p)).collect();
         let reports = self.store.open_reports().await?.into_iter().filter_map(|report| {
-            let project = projects.get(&report.project)?.name.clone();
+            let live = projects.get(&report.project).map(|project| project.name.clone());
+            let project = live.or_else(|| report.deleted_as.clone())?;
             Some(ReportOf { report, project })
         });
         let taken_down = self.store.taken_down().await?.into_iter().filter_map(|takedown| {
@@ -153,25 +164,26 @@ where
 
     /// The operator takes a project down: its names leave DNS and its routes every routing table from the next pass,
     /// its open reports close, and its team sees why in its activity. The takedown, with the project's name and team.
-    pub async fn take_down(&self, name: &str, reason: &str) -> Result<TakedownOf, AbuseError> {
+    /// `said` is how the operator names it: see [`Self::meant`].
+    pub async fn take_down(&self, said: &str, reason: &str) -> Result<TakedownOf, AbuseError> {
         let reason = takedown_reason(reason)?;
-        let project = self.project_named(name).await?;
+        let project = self.meant(said).await?;
         let takedown =
             Takedown { project: project.id.clone(), by: TakenDownBy::Operator, reason, at: self.clock.now() };
         self.store.take_down(&takedown).await?;
-        let what = format!("took {} down", project.name);
-        self.log(&project, what, takedown.said()).await?;
+        let entry = self.entry(&project, format!("took {} down", project.name), takedown.said());
+        self.activity.record_alert(entry).await.map_err(ActivityStoreError::from)?;
         Ok(TakedownOf { takedown, project: project.name, team: project.team })
     }
 
     /// The operator puts a project back; from then the reputation check leaves it alone. The project put back.
-    pub async fn restore(&self, name: &str) -> Result<Project, AbuseError> {
-        let project = self.project_named(name).await?;
-        if !self.store.restore(&project.id).await? {
+    pub async fn restore(&self, said: &str) -> Result<Project, AbuseError> {
+        let project = self.meant(said).await?;
+        let what = format!("put {} back", project.name);
+        let entry = self.entry(&project, what, "this control plane's operator restored it".to_owned());
+        if !self.store.restore(self.activity, &project.id, &Word::mailed(entry)).await? {
             return Err(AbuseError::NotDown(project.name.to_string()));
         }
-        let what = format!("put {} back", project.name);
-        self.log(&project, what, "this control plane's operator restored it".to_owned()).await?;
         Ok(project)
     }
 
@@ -183,22 +195,37 @@ where
         }
     }
 
-    async fn project_named(&self, name: &str) -> Result<Project, AbuseError> {
-        let missing = || AbuseError::NoProject(name.to_owned());
-        let slug = ProjectSlug::parse(name.trim()).map_err(|_| missing())?;
-        self.projects.named(&slug).await?.ok_or_else(missing)
+    /// The project the operator means by `said`: an address it is served at, as a report names it; its team and name,
+    /// `team_acme/shop`; its id; or its name alone, while only one team has a project of that name. Taking the first
+    /// project of a name would take an honest team's app down and leave the one reported up.
+    async fn meant(&self, said: &str) -> Result<Project, AbuseError> {
+        let said = said.trim();
+        let missing = || AbuseError::NoProject(said.to_owned());
+        if let Some((team, name)) = said.split_once('/')
+            && let (Ok(team), Ok(name)) = (TeamId::parse(team), ProjectSlug::parse(name))
+        {
+            return self.projects.find(&team, &name).await?.ok_or_else(missing);
+        }
+        if let Ok(address) = reported_address(said) {
+            return self.served_at(&address.host).await?.ok_or_else(missing);
+        }
+        if said.starts_with("prj_") {
+            let id = ProjectId::parse(said).map_err(|_| missing())?;
+            return self.projects.by_id(&id).await?.ok_or_else(missing);
+        }
+        let name = ProjectSlug::parse(said).map_err(|_| missing())?;
+        let mut of_name = self.projects.all().await?;
+        of_name.retain(|project| project.name == name);
+        if of_name.len() > 1 {
+            let teams = of_name.into_iter().map(|project| project.team).collect();
+            return Err(AbuseError::Ambiguous { name, teams });
+        }
+        of_name.pop().ok_or_else(missing)
     }
 
-    async fn log(&self, project: &Project, what: String, why: String) -> Result<(), AbuseError> {
-        let entry = Activity {
-            team: project.team.clone(),
-            at: self.clock.now(),
-            by: OPERATOR.to_owned(),
-            what,
-            why,
-            done: true,
-        };
-        Ok(self.activity.record_alert(entry).await.map_err(ActivityStoreError::from)?)
+    fn entry(&self, project: &Project, what: String, why: String) -> Activity {
+        let (team, at) = (project.team.clone(), self.clock.now());
+        Activity { team, at, by: OPERATOR.to_owned(), what, why, done: true }
     }
 }
 

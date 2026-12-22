@@ -14,8 +14,8 @@ fn key_for(state: &crate::state::AppState<crate::state::InMemory>, team: &str, s
     keys.issue(&TeamId::parse(team).unwrap(), &ServerId::parse(server).unwrap())
 }
 
-/// 14:00 on 3 December 2026, in milliseconds.
-const TWO: u64 = 29_413_440 * 60_000;
+/// The minute the test control plane's clock is in: it reads one second past the epoch.
+const NOW: u64 = 0;
 
 async fn project_id(app: &axum::Router, name: &str) -> String {
     let (_, project) = authed(app, Method::GET, &format!("/v1/projects/{name}"), None).await;
@@ -36,7 +36,6 @@ fn requests(view: &Value) -> Vec<(u64, u64)> {
 
 #[tokio::test]
 async fn reads_an_agents_minutes_by_minute_and_one_deployment_alone() {
-    // The test control plane's clock reads one second past the epoch: the minute in progress begins at 0.
     let (app, ids) = project_with_builds(&[("main", true), ("main", true)]).await;
     let shop = project_id(&app, "shop").await;
     let (first, second) = (ids[0].as_str(), ids[1].as_str());
@@ -74,11 +73,27 @@ async fn reads_no_metrics_through_a_project_the_deployment_is_not_of() {
 async fn keeps_no_minutes_for_a_revision_that_is_not_one_of_the_projects_deployments() {
     let (app, ids) = project_with_builds(&[("main", true)]).await;
     let shop = project_id(&app, "shop").await;
-    let made_up = (0..5).map(|n| minute(&shop, &format!("rev_madeup{n}"), TWO, 1));
+    let made_up = (0..5).map(|n| minute(&shop, &format!("rev_madeup{n}"), NOW, 1));
     let minutes: Vec<Value> =
-        made_up.chain([minute(&shop, "not an id", TWO, 1), minute(&shop, &ids[0], TWO, 7)]).collect();
+        made_up.chain([minute(&shop, "not an id", NOW, 1), minute(&shop, &ids[0], NOW, 7)]).collect();
     let (_, kept) = agent(&app, "/v1/agent/metrics", json!({"server": "srv_1", "minutes": minutes})).await;
     assert_eq!(kept["kept"].as_u64(), Some(1));
+}
+
+/// A server's clock decides nothing of what is kept: only this control plane's does.
+#[tokio::test]
+async fn a_minute_dated_ahead_is_not_kept_and_wipes_none_that_is() {
+    let (app, ids) = project_with_builds(&[("main", true)]).await;
+    let shop = project_id(&app, "shop").await;
+    let send = |at| json!({"server": "srv_1", "minutes": [minute(&shop, &ids[0], at, 7)]});
+    agent(&app, "/v1/agent/metrics", send(NOW)).await;
+    let year = 366 * 24 * 60 * 60_000;
+    for ahead in [year, u64::MAX] {
+        let (status, kept) = agent(&app, "/v1/agent/metrics", send(ahead)).await;
+        assert_eq!((status, &kept["kept"]), (StatusCode::OK, &json!(0)));
+    }
+    let (_, view) = authed(&app, Method::GET, "/v1/projects/shop/metrics", None).await;
+    assert_eq!(requests(&view), [(NOW, 7)]);
 }
 
 #[tokio::test]
@@ -89,7 +104,7 @@ async fn another_teams_server_adds_no_minutes_to_this_teams_project() {
     let (_, started) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
     let shop = project_id(&app, "shop").await;
     let outsider = key_for(&state, "team_other", "srv_9");
-    let minutes = [minute(&shop, started["id"].as_str().unwrap(), TWO, 1_000)];
+    let minutes = [minute(&shop, started["id"].as_str().unwrap(), NOW, 1_000)];
     let body = json!({"server": "srv_9", "minutes": minutes});
     let (status, kept) = call(&app, Method::POST, "/v1/agent/metrics", Some(body), Some(&outsider)).await;
     assert_eq!((status, kept["kept"].as_u64()), (StatusCode::OK, Some(0)));

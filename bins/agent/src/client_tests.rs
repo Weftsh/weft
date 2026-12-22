@@ -1,3 +1,4 @@
+use weft_contracts::{AgentMinute, SentLine};
 use weft_ports::SignatureCheck as _;
 
 use super::*;
@@ -29,7 +30,7 @@ fn signs_every_call_with_its_method_path_body_and_key() {
     let base = format!("http://{}", listener.local_addr().unwrap());
     let caught = std::thread::spawn(move || one_request(&listener));
     let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
-    client.renew("job_1").unwrap();
+    client.renew("job_1", Vec::new()).unwrap();
     let (line, headers, body) = caught.join().unwrap();
     assert_eq!(line, "POST /v1/agent/jobs/job_1/renew HTTP/1.1");
     let signature = weft_domain::call_key::CallSignature::read(&headers["x-weft-call-signature"]).unwrap();
@@ -69,6 +70,48 @@ fn one_request(
     (line.trim_end().to_owned(), headers, body)
 }
 
+/// What `client` sends as its minute and its line of `ours`, this server's time, when it was last told it was `theirs`.
+fn sent(ours: u64, theirs: u64) -> (u64, u64) {
+    let dir = weft_testkit::TempDir::new("agent-dated");
+    let listener = std::net::TcpListener::bind(("127.0.0.1", weft_testkit::free_port())).unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let caught = std::thread::spawn(move || [one_request(&listener).2, one_request(&listener).2]);
+    let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
+    client.signing.heard_at(theirs, ours);
+    let (project, revision) = ("prj_1".into(), "rev_1".into());
+    let minute =
+        AgentMinute { project, revision, minute: ours, totals: weft_domain::MinuteTotals::default() };
+    client.metrics(&[minute]).unwrap();
+    let line = weft_contracts::AgentLogLine {
+        project: "prj_1".to_owned(),
+        revision: "rev_1".to_owned(),
+        process: "access".to_owned(),
+        at: ours,
+        text: "12 requests".to_owned(),
+    };
+    client.logs(std::iter::once(SentLine::from(&line))).unwrap();
+    let [minutes, lines] =
+        caught.join().unwrap().map(|b| serde_json::from_slice::<serde_json::Value>(&b).unwrap());
+    (minutes["minutes"][0]["minute"].as_u64().unwrap(), lines["lines"][0]["at"].as_u64().unwrap())
+}
+
+/// Ten minutes ahead, every minute it sent was one the control plane had yet to reach, which it does not keep.
+#[test]
+fn says_when_a_minute_was_by_the_control_planes_clock() {
+    let ours = 1_800_000_000_000;
+    for (theirs, kept_as) in [
+        (ours - 10 * 60_000 + 7_000, ours - 10 * 60_000),
+        (ours + 24 * 3_600_000, ours + 24 * 3_600_000),
+        (ours - 20_000, ours),
+    ] {
+        let (minute, line) = sent(ours, theirs);
+        assert_eq!((minute, line), (kept_as, kept_as), "this server says it is {ours}, and it is {theirs}");
+        assert!(
+            weft_ports::kept_metric_minutes(weft_domain::Timestamp::from_millis(theirs)).contains(&minute)
+        );
+    }
+}
+
 #[test]
 fn sends_a_call_the_control_plane_held_back_again_once_its_wait_is_over() {
     let dir = weft_testkit::TempDir::new("agent-held-back");
@@ -82,6 +125,19 @@ fn sends_a_call_the_control_plane_held_back_again_once_its_wait_is_over() {
     assert_eq!(lines, vec!["POST /v1/agent/deliveries/bgj_1/report HTTP/1.1"; 3], "sent until it was taken");
 }
 
+/// So many of a team's deploys end at once that this one is told to wait its turn (decision 0087): the build is made,
+/// and its report is sent until it is taken.
+#[test]
+fn reports_a_build_again_that_the_control_plane_told_to_wait_its_turn() {
+    let dir = weft_testkit::TempDir::new("agent-turn");
+    let listener = std::net::TcpListener::bind(("127.0.0.1", weft_testkit::free_port())).unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let caught = std::thread::spawn(move || answering(&listener, &[held_back(0), ANSWERED.to_owned()]));
+    let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
+    client.report("job_1", &Ok(()), Ending::default()).unwrap();
+    assert_eq!(caught.join().unwrap(), vec!["POST /v1/agent/jobs/job_1/report HTTP/1.1"; 2]);
+}
+
 #[test]
 fn gives_up_on_a_call_whose_wait_is_longer_than_it_waits() {
     let dir = weft_testkit::TempDir::new("agent-held-back-long");
@@ -91,7 +147,7 @@ fn gives_up_on_a_call_whose_wait_is_longer_than_it_waits() {
     let caught = std::thread::spawn(move || answering(&listener, &[held_back(longer)]));
     let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
     let started = std::time::Instant::now();
-    let error = client.renew("job_1").unwrap_err();
+    let error = client.renew("job_1", Vec::new()).unwrap_err();
     assert_eq!(error.code, ErrorCode::RateLimited, "{}", error.message);
     assert!(started.elapsed() < std::time::Duration::from_secs(10), "it did not wait");
     assert_eq!(caught.join().unwrap().len(), 1);

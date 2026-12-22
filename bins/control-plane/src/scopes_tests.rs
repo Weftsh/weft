@@ -18,14 +18,14 @@ fn said(says: &Value) -> Inputs {
 
 /// What a request on shop, whose production branch is main, needs when it says `says`.
 fn asks(guard: Guard, says: &Value) -> Needs {
-    let found = Found { production_branch: Some("main"), deployment: None };
+    let found = Found { production_branch: Some("main"), ..Found::default() };
     needs(guard, Some("shop".to_owned()), &said(says), found)
 }
 
 #[test]
 fn a_deploy_of_the_projects_own_production_branch_needs_production_whatever_it_is_called() {
     let deploy = |production_branch, says: &Value| {
-        let found = Found { production_branch, deployment: None };
+        let found = Found { production_branch, ..Found::default() };
         needs(BRANCH, Some("shop".to_owned()), &said(says), found)
     };
     assert_eq!(deploy(Some("release"), &json!({"branch": "release"})), on_shop(Reach::Production));
@@ -118,7 +118,7 @@ fn reads_production_changes_the_team_and_who_am_i_need_what_they_say() {
 #[test]
 fn a_run_against_production_or_a_deployment_not_known_to_be_a_preview_is_production_s() {
     let run = |deployment| {
-        let found = Found { production_branch: Some("main"), deployment };
+        let found = Found { production_branch: Some("main"), deployment, ..Found::default() };
         needs(RUN, Some("shop".to_owned()), &said(&json!({"command": "ls"})), found)
     };
     assert_eq!(run(Some(EnvTarget::Preview)), on_shop(Reach::Previews));
@@ -128,4 +128,15 @@ fn a_run_against_production_or_a_deployment_not_known_to_be_a_preview_is_product
         on_shop(Reach::Production),
         "none named runs production's; one not found may be it"
     );
+}
+
+#[test]
+fn taking_back_a_bypass_token_not_known_to_open_previews_alone_is_production_s() {
+    let revoke = |bypass| {
+        let found = Found { bypass, ..Found::default() };
+        needs(Guard::BypassToken("id"), Some("shop".to_owned()), &said(&json!({"id": "byp_1"})), found)
+    };
+    assert_eq!(revoke(Some(TokenScope::Previews)), on_shop(Reach::Previews));
+    assert_eq!(revoke(Some(TokenScope::PreviewsAndProduction)), on_shop(Reach::Production));
+    assert_eq!(revoke(None), on_shop(Reach::Production), "none of the project's, or one that cannot be read");
 }

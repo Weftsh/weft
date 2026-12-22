@@ -58,12 +58,14 @@ async fn main() -> anyhow::Result<()> {
                 "projects, deployments, jobs and variables are kept in memory: set WEFT_DATABASE_URL and \
                  WEFT_SECRET_KEY to keep them"
             );
+            let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
+            let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env);
             let stores = (
-                MemoryProjects::default(),
+                projects,
                 MemoryDeployments::default(),
                 MemoryJobs::default(),
                 MemoryServers::default(),
-                MemoryEnv::default(),
+                env,
                 MemoryLogs::default(),
                 MemoryDomains::default(),
                 MemoryBypass::default(),
@@ -83,7 +85,7 @@ async fn main() -> anyhow::Result<()> {
                 weft_adapter_fakes::MemoryUploads::default(),
                 weft_adapter_fakes::MemoryAppStates::default(),
                 weft_adapter_fakes::MemoryNetworks::default(),
-                weft_adapter_fakes::MemoryMarketplace::default(),
+                marketplace,
                 weft_adapter_fakes::MemoryShareLinks::default(),
                 weft_adapter_fakes::MemoryAppKeys::default(),
                 weft_adapter_fakes::MemoryReferrals::default(),
@@ -218,7 +220,8 @@ async fn bill<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<
         eprintln!("billing is off: nothing is charged, asked for or refused (set WEFT_STRIPE_* to bill)");
         return Ok(state);
     };
-    let client = std::sync::Arc::new(weft_adapter_stripe::Stripe::at(&stripe.api, &stripe.secret_key));
+    let client = weft_adapter_stripe::Stripe::at(&stripe.api, &stripe.secret_key, &stripe.price);
+    let client = std::sync::Arc::new(client);
     let state = state.with_stripe(client, &stripe.webhook_secret, &stripe.price);
     let checked = match state.plan() {
         Some(plan) => plan.price_is_the_plan().await,
@@ -227,12 +230,14 @@ async fn bill<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<
     match checked {
         Ok(true) => eprintln!(
             "teams are billed through Stripe at {}: $5.00 a month with 2 servers, $3.00 for each after; Stripe's \
-             webhook is {}/v1/webhooks/stripe",
-            stripe.price, config.public_url
+             webhook is {}/v1/webhooks/stripe, and sends {}",
+            stripe.price,
+            config.public_url,
+            weft_control_plane::billing::STRIPE_EVENTS.join(", ")
         ),
         Ok(false) => anyhow::bail!(
-            "WEFT_STRIPE_PRICE {} is not the plan: make it monthly and graduated, the first 2 units for a flat $5.00 \
-             and each after for $3.00 (decision 0087)",
+            "WEFT_STRIPE_PRICE {} is not the plan: make it a licensed price charged every month, graduated, the first 2 \
+             units for a flat $5.00 and each after for $3.00 (decision 0087)",
             stripe.price
         ),
         Err(weft_application::PlanError::Unreachable(why)) => {
@@ -298,6 +303,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
     let env = |key: &str| std::env::var(key).ok();
     eprintln!("{}", weft_control_plane::egress::said(config, relay.as_deref(), &env));
     eprintln!("{}", weft_control_plane::cookie_reach::said(config));
+    eprintln!("{}", weft_control_plane::release_key::said());
     if let Some(said) = config.abuse.said() {
         eprintln!("{said}");
     }
@@ -309,6 +315,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
             .map_err(|e| anyhow::anyhow!("reading the sealed values to check the secret key: {e}"))?;
         eprintln!("{}", weft_control_plane::rekeying::said(keys, &standing).map_err(anyhow::Error::msg)?);
     }
+    let asked_to_stop = signalled();
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     eprintln!("weft control plane on http://{}", listener.local_addr()?);
     if config.agent_token.is_none() {
@@ -318,19 +325,24 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
         .map_err(anyhow::Error::msg)?;
     let mut loops = Loops::of(&state, probe);
     weft_control_plane::telemetry::start(&state, telemetry, &mut loops);
-    // Answers until the control plane stops.
-    let _names = publish_names(&state, config, &mut loops).await?;
+    let mut name_server = publish_names(&state, config, &mut loops).await?;
     let changes = state.changes.clone();
-    let (failed, failure) = tokio::sync::oneshot::channel();
+    let (stopped, how) = tokio::sync::oneshot::channel();
     let stopping = async move {
-        tokio::select! {
-            () = signalled() => eprintln!("weft control plane stopping: answering what is in flight"),
-            ended = loops.first_ended() => drop(failed.send(ended)),
+        let ended = tokio::select! {
+            () = asked_to_stop => None,
+            ended = loops.first_ended() => Some(ended),
+            ended = name_server.first_ended() => Some(ended),
+        };
+        if ended.is_none() {
+            eprintln!("weft control plane stopping: answering what is in flight");
         }
         changes.close();
+        // Names are answered for as long as anything is.
+        drop(stopped.send((ended, name_server)));
     };
     weft_control_plane::serving::serve(listener, router(state), stopping).await;
-    if let Ok(ended) = failure.await {
+    if let Ok((Some(ended), _)) = how.await {
         // What runs the control plane starts it again once it ends: one that served on without the loop never was.
         anyhow::bail!("{ended}, so the control plane stops, to be started again");
     }

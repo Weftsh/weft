@@ -1,0 +1,59 @@
+id: shared-map-only-grows
+valid:
+  - |
+    pub(crate) struct CompiledBuilds(Mutex<HashMap<String, Arc<Compiled>>>);
+    impl CompiledBuilds { fn of(&self, named: &HashSet<String>) { self.0.lock().unwrap().retain(|app, _| named.contains(app)); } }
+  - |
+    pub(crate) struct Pending(Mutex<HashMap<String, Waits>>);
+    impl Pending { fn forget(&self, host: &str) { self.with(|hosts| hosts.remove(host)); } }
+  - 'fn f() { let started: Mutex<HashMap<String, u32>> = Mutex::default(); }'
+  - |
+    pub(crate) struct PageCache { tallies: Mutex<HashMap<PathBuf, Tally>> }
+    impl PageCache { fn keep_only(&self) { self.tallies.lock().unwrap_or_else(PoisonError::into_inner).retain(|dir, _| kept(dir)); } }
+  - |
+    pub(crate) struct Openings { addresses: Mutex<HashMap<String, Vec<(u64, Instant)>>> }
+    impl Openings { fn heard_back(&self) { let mut addresses = self.lock(); addresses.remove(address); } }
+  - |
+    pub(crate) struct Images { made: Mutex<HashMap<String, Made>> }
+    impl Images { fn end(&self) { let mut kept = self.made.lock().unwrap_or_else(PoisonError::into_inner); if old { kept.remove(name); } } }
+  - |
+    pub(crate) struct AccessLog { minutes: Mutex<BTreeMap<(u64, String), Minute>> }
+    impl AccessLog { fn every(&self) -> Vec<Line> { Self::logged(std::mem::take(&mut *self.minutes())) } }
+  - |
+    pub struct Certificates { asked: Mutex<Option<HashSet<String>>>, reachable: RwLock<BTreeSet<IpAddr>> }
+    impl Certificates { fn set(&self) {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        *asked = Some(now);
+        *self.reachable.write().unwrap_or_else(PoisonError::into_inner) = addresses;
+    } }
+invalid:
+  - |
+    pub struct RouterState { compiled: Mutex<HashMap<String, Arc<Compiled>>> }
+    impl RouterState { fn compiled(&self) { self.compiled.lock().unwrap().insert(key, Arc::clone(&compiled)); } }
+  - |
+    pub(crate) struct CompiledBuilds(Mutex<HashMap<String, Arc<Compiled>>>);
+    impl CompiledBuilds { fn of(&self) { self.0.lock().unwrap().insert(key, compiled); } }
+  # What takes entries out of another field's map, or out of what one entry holds.
+  - |
+    pub(crate) struct PageCache {
+        marked: Mutex<HashSet<PathBuf>>,
+        tallies: Mutex<HashMap<PathBuf, Tally>>,
+    }
+    impl PageCache {
+        async fn keep(&self, turn: &Turn<'_>) -> bool {
+            self.marked.lock().unwrap_or_else(PoisonError::into_inner).remove(file);
+        }
+        fn give_back(&self, dir: &Path, name: &str, old: Option<u64>, new: u64) {
+            let mut tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
+            let tally = tallies.entry(dir.to_owned()).or_default();
+            if old.is_none() {
+                tally.answers.remove(name);
+            }
+        }
+    }
+  - |
+    pub(crate) struct Kept { minutes: Mutex<BTreeMap<u64, Minute>> }
+    impl Kept { fn said(&self) { self.minutes.lock().unwrap_or_else(PoisonError::into_inner).entry(at).or_default().lines.clear(); } }
+  - |
+    pub(crate) struct Turns(Mutex<HashMap<String, usize>>);
+    impl Other { fn end(&self) { self.held.remove(host); } }

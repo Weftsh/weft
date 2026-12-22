@@ -29,8 +29,17 @@ control plane?
   sign-in or a wake. Anything else is 404, the same answer as a project with no log on that server, so nothing about
   the server shows. The answer is never stored (`no-store`), never sniffed as anything but text, sandboxed if a
   browser renders it, and sends no referrer: the grant is in its address.
+- **Eight may read one project's at a time on a server, and one who takes nothing for ten minutes is let go** (added
+  21 December 2026). Each reader held a thread of the router's until it had taken the whole log; a piece is read on one
+  now and waits for its reader without it. The ninth is asked to come back in a minute (503, `Retry-After`), and a
+  reader let go before the end finds the answer cut off, never one that looks whole.
 - **The CLI reads every link** and prints the lines of all the servers merged by time, so `weft logs shop --whole |
-  grep` works as on one machine; `--json` prints the links. The dashboard opens each in a new tab. Where a server's
+  grep` works as on one machine; `--json` prints the links. It takes every server's part from the start, as fast as it
+  comes (added 22 December 2026), and what is not printed yet waits in a file with no name in the machine's temporary
+  folder (`TMPDIR`), gone with the command: after an app moved, all of one server's lines come after the other's, and
+  printing those, or reading them in a pager, may take longer than a router waits. A link opened only when its turn came
+  would have run out, and nothing says when that is before its first line is read. Where the disk has no room, a
+  server's part is taken as it is printed. The dashboard opens each in a new tab. Where a server's
   names do not resolve to it yet (a test stack, a server being set up), `WEFT_LINKS_VIA=<http://address:port>` has
   the CLI read each link through that address with the link's host as its `Host`, as `WEFT_UPTIME_VIA` does for the
   control plane's checks.
@@ -44,8 +53,9 @@ the control plane took keeps one rule for both places: the same lines, redacted 
 
 ## Consequences
 
-- A line reaches the whole log once the control plane takes it. While it cannot be reached, lines wait in both places,
-  and none are lost (decision 0008).
+- A line reaches the whole log once the control plane takes it. While it cannot be reached, or an app prints faster than
+  it is sent, lines wait in the process's own output, as much of them as this log keeps of a project, by the same
+  constant (`weft_os::output::WAITING`): none is lost that this log would have kept (decisions 0008 and 0217).
 - A server with no app routed on it has no host to be reached by, so it has no link: what it kept stays on it until an
   app is routed there again, for 14 days at most.
 - The stream's 5,000 lines and each build's 2,000 stay in the control plane, for `weft logs --follow`, the dashboard

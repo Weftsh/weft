@@ -20,6 +20,9 @@ const KEPT_MINUTES: usize = 1_440;
 
 const MINUTE_MS: u64 = 60_000;
 
+/// How long a minute the server's disk will not take is held in memory for it: past that the oldest are let go.
+const HELD_FOR: u64 = 15 * MINUTE_MS;
+
 /// What the gate decided about one request, and on whose word.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Seen {
@@ -91,6 +94,49 @@ struct Minute {
 pub(crate) struct AccessLog {
     /// By minute (its start, in milliseconds since the epoch), then project.
     minutes: Mutex<BTreeMap<(u64, String), Minute>>,
+    unwritten: Mutex<Unwritten>,
+}
+
+/// The minutes that ended and could not be written, by their start, and the minute in which that was last tried: they
+/// are tried again in the one after.
+#[derive(Debug, Default)]
+struct Unwritten {
+    minutes: BTreeMap<u64, Vec<AgentLogLine>>,
+    tried_in: Option<u64>,
+}
+
+impl Unwritten {
+    /// Writes `closed` and what an earlier turn could not, each minute whatever became of the others, and holds on to
+    /// those the disk did not take; what the agent's folder has no room for is let go, as `write` says.
+    fn write(
+        &mut self,
+        data_dir: &Path,
+        closed: Vec<(u64, Vec<AgentLogLine>)>,
+        now_ms: u64,
+    ) -> std::io::Result<()> {
+        for (minute, lines) in closed {
+            self.minutes.entry(minute).or_default().extend(lines);
+        }
+        let mut failed = None;
+        for (minute, lines) in std::mem::take(&mut self.minutes) {
+            let Err(error) = write(data_dir, minute, &lines) else { continue };
+            let no_room = error.get_ref().is_some_and(|why| why.is::<NoRoom>());
+            if !no_room && minute.saturating_add(HELD_FOR) > now_ms {
+                self.minutes.insert(minute, lines);
+            }
+            failed.get_or_insert(error);
+        }
+        self.tried_in = (!self.minutes.is_empty()).then_some(now_ms / MINUTE_MS);
+        failed.map_or(Ok(()), Err)
+    }
+}
+
+/// A minute left out on purpose: a day of them waits for the agent already.
+#[derive(Debug, thiserror::Error)]
+#[error("{folder} holds a day of access lines the agent has not taken: the minute at {minute} is dropped")]
+struct NoRoom {
+    folder: String,
+    minute: u64,
 }
 
 impl AccessLog {
@@ -114,6 +160,21 @@ impl AccessLog {
         }
     }
 
+    /// Writes every minute that ended by `now_ms` beside the agent, with those the disk did not take before.
+    pub(crate) fn write_closed(&self, data_dir: &Path, now_ms: u64) -> std::io::Result<()> {
+        let mut unwritten = self.unwritten.lock().unwrap_or_else(PoisonError::into_inner);
+        if unwritten.tried_in == Some(now_ms / MINUTE_MS) {
+            return Ok(());
+        }
+        unwritten.write(data_dir, self.closed(now_ms), now_ms)
+    }
+
+    /// Writes every minute there is, the one in progress too: the router is stopping.
+    pub(crate) fn write_every(&self, data_dir: &Path, now_ms: u64) -> std::io::Result<()> {
+        let mut unwritten = self.unwritten.lock().unwrap_or_else(PoisonError::into_inner);
+        unwritten.write(data_dir, self.every(), now_ms)
+    }
+
     /// Takes every minute that ended by `now_ms`, each as the lines it is logged as.
     pub(crate) fn closed(&self, now_ms: u64) -> Vec<(u64, Vec<AgentLogLine>)> {
         let current = now_ms - now_ms % MINUTE_MS;
@@ -124,7 +185,7 @@ impl AccessLog {
 
     /// Takes every minute, the one in progress too: for a router that stops, whose part of that minute the router
     /// after it adds to.
-    pub(crate) fn every(&self) -> Vec<(u64, Vec<AgentLogLine>)> {
+    fn every(&self) -> Vec<(u64, Vec<AgentLogLine>)> {
         Self::logged(std::mem::take(&mut *self.minutes()))
     }
 
@@ -169,7 +230,7 @@ fn lines(start: u64, project: &str, minute: Minute) -> Vec<AgentLogLine> {
 /// Writes a minute's lines beside the agent, written beside and renamed into place, joining any already there
 /// for that minute. A day of minutes the agent has not taken is as many as are kept: past that, the minute is
 /// refused.
-pub(crate) fn write(data_dir: &Path, minute: u64, lines: &[AgentLogLine]) -> std::io::Result<()> {
+fn write(data_dir: &Path, minute: u64, lines: &[AgentLogLine]) -> std::io::Result<()> {
     let dir = data_dir.join(ACCESS_DIR);
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{minute}.json"));
@@ -178,19 +239,14 @@ pub(crate) fn write(data_dir: &Path, minute: u64, lines: &[AgentLogLine]) -> std
         Err(error) if error.kind() == ErrorKind::NotFound => {
             let waiting = std::fs::read_dir(&dir)?.count();
             if waiting >= KEPT_MINUTES {
-                return Err(std::io::Error::other(format!(
-                    "{} holds a day of access lines the agent has not taken: the minute at {minute} is dropped",
-                    dir.display()
-                )));
+                return Err(std::io::Error::other(NoRoom { folder: dir.display().to_string(), minute }));
             }
             Vec::new()
         }
         Err(error) => return Err(error),
     };
     kept.extend_from_slice(lines);
-    let temp = dir.join(format!(".{minute}.json.tmp"));
-    std::fs::write(&temp, serde_json::to_vec(&kept).map_err(std::io::Error::other)?)?;
-    std::fs::rename(&temp, &path)
+    crate::whole::write(&path, &serde_json::to_vec(&kept).map_err(std::io::Error::other)?)
 }
 
 #[cfg(test)]

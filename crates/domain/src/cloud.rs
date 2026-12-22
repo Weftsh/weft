@@ -1,6 +1,7 @@
 //! Cloud accounts a team connects so Weft can create servers in them (PRD, "Autoscaling"; decision 0021).
 
 use crate::ids::{ServerId, TeamId};
+use crate::machine_id::MachineId;
 use crate::price::MonthlyPrice;
 use crate::time::Timestamp;
 
@@ -72,8 +73,8 @@ impl CloudKind {
             Self::Vultr => {
                 "An API key of an organization user kept for Weft, whose policy allows compute.instance.Create, \
                  compute.instance.Read, compute.instance.List, compute.instance.Delete and account.plan.List, and \
-                 for an edge address network.reservedip.Create, Read, Update and Delete. Give it an expiration \
-                 date, and connect again with a new key before it runs out."
+                 for an edge address network.reservedip.Create, Read, List, Update and Delete. Give it an \
+                 expiration date, and connect again with a new key before it runs out."
             }
         }
     }
@@ -131,9 +132,27 @@ impl CloudAccount {
         self.size.as_deref().filter(|s| !s.is_empty()).unwrap_or_else(|| self.kind.size())
     }
 
-    /// What the account costs a month at most: every server its limit allows, at the provider's price.
-    pub fn most_a_month(&self) -> Option<MonthlyPrice> {
-        self.price.as_ref().map(|price| price.times(self.max_servers))
+    /// What the account costs a month at most with `limit` servers allowed: the servers `kept` there at what each costs,
+    /// which a size picked since does not change, and the rest at what one costs now. `None` where that is not known.
+    pub fn most_a_month(&self, kept: &[CloudServer], limit: u32) -> Option<MonthlyPrice> {
+        let each = self.price.as_ref()?;
+        let more = limit.saturating_sub(u32::try_from(kept.len()).unwrap_or(u32::MAX));
+        kept.iter().try_fold(each.times(more), |most, server| most.plus(&self.costs(server, each)?))
+    }
+
+    /// What `server` costs a month, a server made there now costing `now`: what the provider said as it was made, and
+    /// where it is of the size and in the region the account makes them in still, no less than `now`, as a provider that
+    /// raises a price may raise it for the servers that run. `None` for another whose price was never said.
+    fn costs(&self, server: &CloudServer, now: &MonthlyPrice) -> Option<MonthlyPrice> {
+        let as_now =
+            server.size.as_deref().is_none_or(|size| size == self.size()) && server.region == self.region;
+        match &server.price {
+            Some(then) if as_now && then.currency == now.currency && then.cents < now.cents => {
+                Some(now.clone())
+            }
+            Some(then) => Some(then.clone()),
+            None => as_now.then(|| now.clone()),
+        }
     }
 
     /// What one click raises its limit to (decision 0073): two more, within the largest; `None` at the largest.
@@ -254,11 +273,19 @@ pub struct CloudServer {
     /// The team in whose account it was made.
     pub team: TeamId,
     pub kind: CloudKind,
-    /// The provider's own id for it.
-    pub machine: String,
+    /// The provider's own id for it; none while it is a reservation, whose answer has not come or never will.
+    pub machine: Option<MachineId>,
     pub region: String,
     pub created_at: Timestamp,
+    /// The size it was made of, as the provider names it; `None` when nothing was kept of it.
+    pub size: Option<String>,
+    /// What one of that size cost a month as it was made, as the provider said; `None` when it did not say.
+    pub price: Option<MonthlyPrice>,
 }
+
+#[cfg(test)]
+#[path = "cloud_cost_tests.rs"]
+mod cost_tests;
 
 #[cfg(test)]
 mod tests {

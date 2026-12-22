@@ -4,7 +4,8 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use cucumber::{given, then};
-use weft_adapter_nameserver::{Answered, Authority, NameServer, Serving, ask};
+use weft_adapter_nameserver::{Answered, Authority, NameServer, ask};
+use weft_control_plane::loops::Loops;
 
 use super::builds::a_server_is_connected;
 use crate::world::Weft;
@@ -13,20 +14,14 @@ use crate::world::Weft;
 #[derive(Debug)]
 pub(crate) struct Answering {
     server: NameServer,
-    serving: Serving,
-    publishing: tokio::task::JoinHandle<()>,
+    address: std::net::SocketAddr,
+    _loops: Loops,
 }
 
 impl Answering {
     /// Where the name server answers.
     pub(crate) fn address(&self) -> std::net::SocketAddr {
-        self.serving.address
-    }
-}
-
-impl Drop for Answering {
-    fn drop(&mut self) {
-        self.publishing.abort();
+        self.address
     }
 }
 
@@ -37,9 +32,10 @@ async fn the_control_plane_answers_dns(world: &mut Weft) {
         Authority::new(&[&state.domains.platform, &state.domains.previews], &["ns1.example.net"]).unwrap();
     let server = NameServer::new(authority);
     let serving = server.serve(([127, 0, 0, 1], 0).into()).await.unwrap();
-    let publishing =
-        tokio::spawn(weft_control_plane::names::run(state, server.clone(), false, std::time::Duration::ZERO));
-    world.dns = Some(Answering { server, serving, publishing });
+    let address = serving.address;
+    let mut loops = weft_control_plane::names_publish::answering(serving);
+    loops.start("names", weft_control_plane::names::run(state, server.clone(), false, Duration::ZERO));
+    world.dns = Some(Answering { server, address, _loops: loops });
 }
 
 #[given(expr = "a server at {word} is connected")]
@@ -52,7 +48,7 @@ async fn a_server_at_is_connected(world: &mut Weft, address: String) {
 /// names are published by a loop that hears of each change, not by the request that made it.
 async fn answer(world: &Weft, name: &str, expected: &Answered) -> Answered {
     let name = super::hosts::scoped_host(world, name).await;
-    let at = world.dns.as_ref().expect("the control plane answers no DNS").serving.address;
+    let at = world.dns.as_ref().expect("the control plane answers no DNS").address;
     let mut answered = ask(at, &name).await.unwrap();
     for _ in 0..100 {
         if &answered == expected {
@@ -80,7 +76,7 @@ async fn does_not_exist(world: &mut Weft, name: String) {
     let dns = world.dns.as_ref().expect("the control plane answers no DNS");
     weft_control_plane::names::publish_once(state, &dns.server, false).await.unwrap();
     let name = super::hosts::scoped_host(world, &name).await;
-    assert_eq!(ask(dns.serving.address, &name).await.unwrap(), Answered::NoSuchName, "{name}");
+    assert_eq!(ask(dns.address, &name).await.unwrap(), Answered::NoSuchName, "{name}");
 }
 
 #[then(expr = "a question about {string} is refused")]

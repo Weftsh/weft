@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use weft_domain::{Health, Rollout, ServerId, Stage, Taken};
+use weft_domain::{Health, Rollout, ServerId, Stage, Taken, TeamId};
 use weft_ports::{RolloutStore, RolloutStoreError};
 
-use crate::{PgStores, corrupt};
+use crate::{PgStores, corrupt, readable};
 
 fn unavailable(error: impl std::fmt::Display) -> RolloutStoreError {
     RolloutStoreError::Unavailable(error.to_string())
@@ -25,13 +25,14 @@ fn unsigned(n: i64) -> Result<u64, RolloutStoreError> {
     u64::try_from(n).map_err(|_| bad(format!("time {n}")))
 }
 
-type HeadRow = (i64, String, String, bool, Option<String>, i64);
-type ServerRow = (String, String, i64, Option<String>, Option<String>);
+type HeadRow = (i64, String, String, bool, Option<String>, i64, Option<i64>);
+type ServerRow = (String, Option<String>, String, i64, Option<String>, Option<String>);
 
 /// Each column of the servers that took the release, for one `UNNEST`.
 #[derive(Default)]
 struct Columns<'a> {
     servers: Vec<&'a str>,
+    teams: Vec<&'a str>,
     previous: Vec<&'a str>,
     at: Vec<i64>,
     health: Vec<Option<&'static str>>,
@@ -43,6 +44,7 @@ impl<'a> Columns<'a> {
         let mut columns = Self::default();
         for (server, t) in taken {
             columns.servers.push(server.as_str());
+            columns.teams.push(t.team.as_str());
             columns.previous.push(&t.previous);
             columns.at.push(signed(t.at)?);
             columns.health.push(t.health.map(Health::as_str));
@@ -56,48 +58,60 @@ impl RolloutStore for PgStores {
     async fn current(&self) -> Result<Option<(Rollout, u64)>, RolloutStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let head: Option<HeadRow> = sqlx::query_as(
-            "SELECT revision, version, stage, halted, halted_because, started_at FROM agent_rollouts WHERE id = 1",
+            "SELECT revision, version, stage, halted, halted_because, started_at, finished_at \
+             FROM agent_rollouts WHERE id = 1",
         )
         .fetch_optional(&mut *tx)
         .await
         .map_err(unavailable)?;
-        let Some((revision, version, stage, halted, halted_because, started_at)) = head else {
+        let Some((revision, version, stage, halted, halted_because, started_at, finished_at)) = head else {
             return Ok(None);
         };
         let rows: Vec<ServerRow> = sqlx::query_as(
-            "SELECT server, previous, taken_at, health, detail FROM agent_rollout_servers ORDER BY server",
+            "SELECT r.server, COALESCE(r.team, s.team), r.previous, r.taken_at, r.health, r.detail \
+             FROM agent_rollout_servers r LEFT JOIN servers s ON s.id = r.server ORDER BY r.server",
         )
         .fetch_all(&mut *tx)
         .await
         .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
-        let mut taken = BTreeMap::new();
-        for (server, previous, at, health, detail) in rows {
-            let health = match health {
-                None => None,
-                Some(h) => Some(Health::parse(&h).ok_or_else(|| bad(format!("health {h}")))?),
-            };
-            let server = ServerId::parse(&server).map_err(bad)?;
-            taken.insert(server, Taken { previous, at: unsigned(at)?, health, detail });
-        }
+        // Written by the release before this one, of a server the registry no longer knows: it calls in no more.
+        let known = rows.into_iter().filter_map(|(server, team, previous, at, health, detail)| {
+            Some((server, team?, previous, at, health, detail))
+        });
+        // A server whose health does not read is one the rollout still waits to hear from.
+        let taken: BTreeMap<_, _> = readable(known, |(server, team, previous, at, health, detail)| {
+            let health: Option<String> = health;
+            let health = health.as_deref().and_then(Health::parse);
+            let (server, team) = (ServerId::parse(&server).map_err(bad)?, TeamId::parse(&team).map_err(bad)?);
+            Ok::<_, RolloutStoreError>((server, Taken { team, previous, at: unsigned(at)?, health, detail }))
+        })
+        .into_iter()
+        .collect();
         let stage = Stage::parse(&stage).ok_or_else(|| bad(format!("stage {stage}")))?;
+        let started_at = unsigned(started_at)?;
+        // The release before this one starts a rollout over the last and leaves this column: an end before it began
+        // is the last one's.
+        let finished_at = finished_at.map(unsigned).transpose()?.filter(|finished| *finished >= started_at);
         let rollout =
-            Rollout::from_parts(version, stage, halted, halted_because, unsigned(started_at)?, taken);
+            Rollout::from_parts(version, stage, halted, halted_because, started_at, finished_at, taken);
         Ok(Some((rollout, unsigned(revision)?)))
     }
 
     async fn save(&self, rollout: &Rollout, revision: Option<u64>) -> Result<Option<u64>, RolloutStoreError> {
-        let Columns { servers, previous, at, health, detail } = Columns::of(rollout.taken())?;
+        let Columns { servers, teams, previous, at, health, detail } = Columns::of(rollout.taken())?;
         let started_at = signed(rollout.started_at)?;
+        let finished_at = rollout.finished_at.map(signed).transpose()?;
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let saved: Option<i64> = match revision {
             None => sqlx::query_scalar(
-                "INSERT INTO agent_rollouts (id, revision, version, stage, halted, halted_because, started_at) \
-                 VALUES (1, 1, $1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING RETURNING revision",
+                "INSERT INTO agent_rollouts (id, revision, version, stage, halted, halted_because, started_at, \
+                 finished_at) VALUES (1, 1, $1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING RETURNING revision",
             ),
             Some(_) => sqlx::query_scalar(
                 "UPDATE agent_rollouts SET revision = revision + 1, version = $1, stage = $2, halted = $3, \
-                 halted_because = $4, started_at = $5 WHERE id = 1 AND revision = $6 RETURNING revision",
+                 halted_because = $4, started_at = $5, finished_at = $6 \
+                 WHERE id = 1 AND revision = $7 RETURNING revision",
             ),
         }
         .bind(&rollout.version)
@@ -105,6 +119,7 @@ impl RolloutStore for PgStores {
         .bind(rollout.halted)
         .bind(rollout.halted_because.as_deref())
         .bind(started_at)
+        .bind(finished_at)
         .bind(revision.map(signed).transpose()?)
         .fetch_optional(&mut *tx)
         .await
@@ -120,15 +135,16 @@ impl RolloutStore for PgStores {
             .await
             .map_err(unavailable)?;
         sqlx::query(
-            "INSERT INTO agent_rollout_servers (server, previous, taken_at, health, detail) \
-             SELECT * FROM UNNEST($1::text[], $2::text[], $3::bigint[], $4::text[], $5::text[]) \
-             ON CONFLICT (server) DO UPDATE SET previous = EXCLUDED.previous, taken_at = EXCLUDED.taken_at, \
-             health = EXCLUDED.health, detail = EXCLUDED.detail \
-             WHERE (agent_rollout_servers.previous, agent_rollout_servers.taken_at, agent_rollout_servers.health, \
-             agent_rollout_servers.detail) IS DISTINCT FROM \
-             (EXCLUDED.previous, EXCLUDED.taken_at, EXCLUDED.health, EXCLUDED.detail)",
+            "INSERT INTO agent_rollout_servers (server, team, previous, taken_at, health, detail) \
+             SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::bigint[], $5::text[], $6::text[]) \
+             ON CONFLICT (server) DO UPDATE SET team = EXCLUDED.team, previous = EXCLUDED.previous, \
+             taken_at = EXCLUDED.taken_at, health = EXCLUDED.health, detail = EXCLUDED.detail \
+             WHERE (agent_rollout_servers.team, agent_rollout_servers.previous, agent_rollout_servers.taken_at, \
+             agent_rollout_servers.health, agent_rollout_servers.detail) IS DISTINCT FROM \
+             (EXCLUDED.team, EXCLUDED.previous, EXCLUDED.taken_at, EXCLUDED.health, EXCLUDED.detail)",
         )
         .bind(&servers)
+        .bind(&teams)
         .bind(&previous)
         .bind(&at)
         .bind(&health)
@@ -140,3 +156,7 @@ impl RolloutStore for PgStores {
         Ok(Some(unsigned(saved)?))
     }
 }
+
+#[cfg(test)]
+#[path = "rollouts_tests.rs"]
+mod tests;

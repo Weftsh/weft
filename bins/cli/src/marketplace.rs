@@ -4,11 +4,12 @@ use std::io::BufRead;
 
 use weft_contracts::{
     ApiError, LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView,
-    MarketplaceCatalogItem, MarketplaceServiceDeleted, MarketplaceServiceView, ProvisionMarketplaceService,
-    RestoreMarketplaceService,
+    MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
+    MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService,
 };
 
 use crate::args::MarketplaceCommand;
+use crate::changes;
 use crate::client::{Client, segment};
 use crate::done::Done;
 
@@ -22,8 +23,8 @@ pub(crate) enum MarketplaceDone {
     Shown(MarketplaceServiceView),
     Provisioned(MarketplaceServiceView),
     Deleted(MarketplaceServiceDeleted),
-    Linked(MarketplaceServiceView),
-    Unlinked(MarketplaceServiceView),
+    Linked(MarketplaceRewired),
+    Unlinked(MarketplaceRewired),
     BackupConfigured(MarketplaceServiceView),
     BackupStarted(MarketplaceBackupView),
     Backups(Vec<MarketplaceBackupView>),
@@ -44,17 +45,21 @@ pub(crate) fn execute(
         MarketplaceCommand::Provision { template, name } => MarketplaceDone::Provisioned(
             client.post("/v1/marketplace/services", &ProvisionMarketplaceService { template, name })?,
         ),
-        MarketplaceCommand::Delete { service } => {
-            MarketplaceDone::Deleted(client.delete(&path(&service, ""))?)
+        MarketplaceCommand::Delete { service, dry_run, no_redeploy } => {
+            let query = format!("?dry_run={dry_run}&no_redeploy={no_redeploy}");
+            MarketplaceDone::Deleted(client.delete(&path(&service, &query))?)
         }
-        MarketplaceCommand::Link { service, project, environment } => MarketplaceDone::Linked(
-            client.post(&path(&service, "/links"), &LinkMarketplaceService { project, environment })?,
-        ),
-        MarketplaceCommand::Unlink { service, project, environment } => {
-            let mut url = path(&service, &format!("/links/{}", segment(&project)));
-            if let Some(environment) = environment {
-                url.push_str(&format!("?environment={}", segment(&environment)));
-            }
+        MarketplaceCommand::Link { service, project, environment, dry_run, no_redeploy } => {
+            let link = LinkMarketplaceService { environment, dry_run, no_redeploy };
+            MarketplaceDone::Linked(
+                client.put(&path(&service, &format!("/links/{}", segment(&project))), &link)?,
+            )
+        }
+        MarketplaceCommand::Unlink { service, project, environment, dry_run, no_redeploy } => {
+            let environment =
+                environment.map(|of| format!("&environment={}", segment(&of))).unwrap_or_default();
+            let query = format!("?dry_run={dry_run}&no_redeploy={no_redeploy}{environment}");
+            let url = path(&service, &format!("/links/{}{query}", segment(&project)));
             MarketplaceDone::Unlinked(client.delete(&url)?)
         }
         MarketplaceCommand::BackupConfig(args) => {
@@ -101,9 +106,8 @@ pub(crate) fn json(done: &MarketplaceDone) -> serde_json::Result<String> {
         MarketplaceDone::Listed(list) => serde_json::to_string_pretty(list),
         MarketplaceDone::Shown(view)
         | MarketplaceDone::Provisioned(view)
-        | MarketplaceDone::Linked(view)
-        | MarketplaceDone::Unlinked(view)
         | MarketplaceDone::BackupConfigured(view) => serde_json::to_string_pretty(view),
+        MarketplaceDone::Linked(did) | MarketplaceDone::Unlinked(did) => serde_json::to_string_pretty(did),
         MarketplaceDone::Deleted(gone) => serde_json::to_string_pretty(gone),
         MarketplaceDone::BackupStarted(view) | MarketplaceDone::Restoring(view) => {
             serde_json::to_string_pretty(view)
@@ -124,8 +128,7 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         MarketplaceDone::Listed(list) if list.is_empty() => {
-            "No marketplace services. Browse the catalog with `weft marketplace catalog` \
-             (Self-Hosted Neon is Coming soon until Phase 2)."
+            "No marketplace services. None can be provisioned yet: `weft marketplace catalog` lists what is coming."
                 .to_owned()
         }
         MarketplaceDone::Listed(list) => list
@@ -133,22 +136,30 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
             .map(|s| format!("{} ({}) — {} · {}", s.name, s.template, s.status, projects_of(s)))
             .collect::<Vec<_>>()
             .join("\n"),
-        MarketplaceDone::Shown(view) | MarketplaceDone::Linked(view) | MarketplaceDone::Unlinked(view) => {
-            format!(
-                "{} ({}) is {}. Projects: {}. BYO-S3 backup: {}.",
-                view.name,
-                view.template,
-                view.status,
-                projects_of(view),
-                if view.has_backup_config { "configured" } else { "not configured" }
-            )
-        }
+        MarketplaceDone::Shown(view) => format!(
+            "{} ({}) is {}. Projects: {}. BYO-S3 backup: {}.",
+            view.name,
+            view.template,
+            view.status,
+            projects_of(view),
+            if view.has_backup_config { "configured" } else { "not configured" }
+        ),
+        MarketplaceDone::Linked(did) => rewired(did, ["Linked", "Would link"], "set in"),
+        MarketplaceDone::Unlinked(did) => rewired(did, ["Unlinked", "Would unlink"], "taken out of"),
         MarketplaceDone::Provisioned(view) => format!(
             "Provisioned {} from {}. Status: {}. Link a project with `weft marketplace link {} <project>`.",
             view.name, view.template, view.status, view.name
         ),
         MarketplaceDone::Deleted(gone) if gone.deleted => {
-            format!("Deleted marketplace service {}.", gone.service)
+            let did = if gone.dry_run { "Would delete" } else { "Deleted" };
+            let mut lines = vec![format!("{did} marketplace service {}.", gone.service)];
+            let taken = |left: &MarketplaceLetGo| {
+                format!("{}: its variables taken out of {}.", left.project, left.environments.join(" and "))
+            };
+            lines.extend(gone.projects.iter().map(taken));
+            lines.extend(changes::deploying_again(&gone.redeploys, gone.dry_run));
+            lines.extend(gone.kept.iter().cloned());
+            said(lines, gone.dry_run)
         }
         MarketplaceDone::Deleted(gone) => {
             format!("The team has no marketplace service named {}.", gone.service)
@@ -162,13 +173,42 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
         MarketplaceDone::Backups(list) if list.is_empty() => "No backups yet.".to_owned(),
         MarketplaceDone::Backups(list) => list
             .iter()
-            .map(|b| format!("{} — {} · {}", b.id, b.status, b.object_key))
+            .map(|b| {
+                let why = b.detail.as_deref().map(|why| format!(": {why}")).unwrap_or_default();
+                format!(
+                    "{} — {} · of {} · {}/{}{why}",
+                    b.id, b.status, b.service_name, b.bucket, b.object_key
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n"),
         MarketplaceDone::Restoring(view) => {
             format!("Restoring from backup {} (service now restoring).", view.id)
         }
     }
+}
+
+/// `Linked shop-db and shop: its variables set in production.`, then what is deployed again to take them.
+fn rewired(did: &MarketplaceRewired, [done, would]: [&str; 2], where_to: &str) -> String {
+    let verb = if did.dry_run { would } else { done };
+    let variables = match did.environments.join(" and ").as_str() {
+        "" => "no variable changed".to_owned(),
+        environments => format!("its variables {where_to} {environments}"),
+    };
+    let mut lines = vec![format!("{verb} {} and {}: {variables}.", did.service.name, did.project)];
+    lines.extend(changes::deploying_again(&did.redeploys, did.dry_run));
+    lines.extend(did.kept.iter().cloned());
+    if !did.dry_run && !did.environments.is_empty() && lines.len() == 1 {
+        lines.push("It applies from the next deploy.".to_owned());
+    }
+    said(lines, did.dry_run)
+}
+
+fn said(mut lines: Vec<String>, dry_run: bool) -> String {
+    if dry_run {
+        lines.push("Nothing was changed.".to_owned());
+    }
+    lines.join("\n")
 }
 
 fn projects_of(view: &MarketplaceServiceView) -> String {

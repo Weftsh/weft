@@ -113,10 +113,22 @@
         "proptest"
       ]
     },
-    "support": {
-      "description": "What the adapters and bins share of the operating system, behind no port because nothing pure asks for it: a private folder made exclusively",
+    "folders": {
+      "description": "Folders a repository, a build or an app wrote, touched by descriptors and never through a link: the one way the agent's adapters and the agent do it, so none writes its own",
       "mayUse": [],
-      "external": [],
+      "external": [
+        "rustix"
+      ],
+      "devMayUse": [
+        "testkit"
+      ]
+    },
+    "support": {
+      "description": "What the adapters and bins share of the operating system, behind no port because nothing pure asks for it: waiting for another program within a limit, a process's output file held to a size (decision 0217), and a private folder made exclusively (decision 0220)",
+      "mayUse": [],
+      "external": [
+        "rustix"
+      ],
       "devMayUse": [
         "testkit"
       ]
@@ -126,6 +138,7 @@
       "mayUse": [
         "domain",
         "ports",
+        "folders",
         "support"
       ],
       "external": "*",
@@ -171,6 +184,7 @@
         "application",
         "contracts",
         "adapter",
+        "folders",
         "fake",
         "support",
         "telemetry"
@@ -255,6 +269,7 @@
     "weft-ports": "ports",
     "weft-application": "application",
     "weft-contracts": "contracts",
+    "weft-folders": "folders",
     "weft-adapter-config-dockerfile": {
       "layer": "adapter",
       "importableBy": [

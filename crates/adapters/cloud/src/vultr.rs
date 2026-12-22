@@ -3,11 +3,11 @@
 
 use serde::Deserialize;
 use serde_json::json;
-use weft_domain::MonthlyPrice;
+use weft_domain::{MachineId, MonthlyPrice};
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
 use crate::pages::{Lists, NextPage};
-use crate::{Api, blocking, named, price, read, vultr_ips};
+use crate::{Api, blocking, machine_id, named, price, read, vultr_ips};
 
 /// Ubuntu 24.04 LTS x64, as Vultr numbers its images.
 const OS_ID: u32 = 2284;
@@ -34,11 +34,11 @@ struct Instance {
     main_ip: Option<String>,
 }
 
-impl From<Instance> for Machine {
-    fn from(instance: Instance) -> Self {
+impl Instance {
+    fn machine(self, name: &str) -> Result<Machine, ProviderError> {
         // Vultr says 0.0.0.0 until the address is assigned.
-        let ipv4 = instance.main_ip.filter(|ip| ip != "0.0.0.0" && !ip.is_empty());
-        Self { id: instance.id, name: instance.label, region: instance.region, ipv4 }
+        let ipv4 = self.main_ip.filter(|ip| ip != "0.0.0.0" && !ip.is_empty());
+        Ok(Machine { id: machine_id(&self.id, name)?, name: self.label, region: self.region, ipv4 })
     }
 }
 
@@ -106,7 +106,7 @@ impl ComputeProvider for Vultr {
         blocking(move || {
             let body =
                 api.ok(api.call("POST", &token, "/v2/instances", Some(&body))?, "instance", message)?;
-            Ok(read::<Instance>(body.get("instance").cloned().unwrap_or_default(), api.name)?.into())
+            read::<Instance>(body.get("instance").cloned().unwrap_or_default(), api.name)?.machine(api.name)
         })
         .await
     }
@@ -115,14 +115,14 @@ impl ComputeProvider for Vultr {
         let (api, token, path) = (self.api.clone(), token.to_owned(), format!("/v2/instances?tag={tag}"));
         blocking(move || {
             let instances: Vec<Instance> = api.list(&token, &path, "instances")?;
-            Ok(instances.into_iter().map(Machine::from).collect())
+            instances.into_iter().map(|made| made.machine(api.name)).collect()
         })
         .await
     }
 
-    async fn destroy(&self, token: &str, id: &str) -> Result<(), ProviderError> {
+    async fn destroy(&self, token: &str, id: &MachineId) -> Result<(), ProviderError> {
         let (api, token, path, id) =
-            (self.api.clone(), token.to_owned(), format!("/v2/instances/{id}"), id.to_owned());
+            (self.api.clone(), token.to_owned(), format!("/v2/instances/{id}"), id.to_string());
         blocking(move || api.ok(api.call("DELETE", &token, &path, None)?, &id, message).map(|_| ())).await
     }
 

@@ -1,0 +1,14 @@
+id: every-row-for-a-request
+language: Rust
+severity: error
+message: A handler reads every team's rows to answer one request
+note: |
+  What a request costs is not to grow with how many teams there are: two pages anyone may open once read every project to
+  find one. Look up what the request names by a key (`by_scope`, `holder`, `by_id`), or read what is one team's. What
+  works on every team's (a pass, the operator's list) is a use case in the application, not a handler.
+files:
+  - bins/control-plane/src/http/**/*.rs
+ignores:
+  - bins/control-plane/src/http/**/*tests.rs
+rule:
+  pattern: $STORE.all()

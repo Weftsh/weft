@@ -1,7 +1,9 @@
 //! The autoscaler reading the team's minutes (decision 0093): a busy server's app moves to a quiet one.
 
-use weft_domain::{MinuteTotals, MovePhase, ProjectSlug, RepoRef};
-use weft_ports::{MINUTE_MS, MetricRow, MetricStore, MoveStore};
+use weft_domain::{
+    MinuteTotals, MovePhase, ProductionAlias, ProjectSlug, RepoRef, Revision, RevisionId, RevisionStatus,
+};
+use weft_ports::{DeploymentStore, MINUTE_MS, MetricRow, MetricStore, MoveStore};
 
 use super::*;
 
@@ -42,6 +44,38 @@ impl World {
         project
     }
 
+    /// `project`'s production is rev_1, a preview that was promoted; its previews are placed on `server`.
+    fn promoted(&self, project: &ProjectId, server: &str) {
+        let revision = RevisionId::parse("rev_1").unwrap();
+        block_on(self.deployments.add_revision(Revision {
+            id: revision.clone(),
+            project: project.clone(),
+            branch: "feature".to_owned(),
+            environment: EnvTarget::Preview,
+            commit: None,
+            commit_message: None,
+            status: RevisionStatus::Ready,
+            failure: None,
+            warnings: Vec::new(),
+            running: None,
+            smoke: None,
+            github: None,
+            created_at: self.clock.now(),
+        }))
+        .unwrap();
+        let mut alias = ProductionAlias::default();
+        alias.promote(&revision, RevisionStatus::Ready, 0).unwrap();
+        block_on(self.deployments.save_alias(project, &alias, 0)).unwrap();
+        let previews = Placement {
+            project: project.clone(),
+            environment: EnvTarget::Preview,
+            server: id(server),
+            memory_mb: 256,
+            placed_at: self.clock.now(),
+        };
+        block_on(self.servers.place(previews)).unwrap();
+    }
+
     /// The team's server `server`, calling in with 4096 MB and `cpus` processors.
     fn calls_in(&self, server: &str, cpus: u32) {
         let report = AgentReport { cpus: Some(cpus), ..AgentReport::new("0.1.0", Some(4096)) };
@@ -66,7 +100,7 @@ impl World {
                 },
             })
             .collect();
-        block_on(self.metrics.record(project, rows)).unwrap();
+        block_on(self.metrics.record(project, rows, self.clock.now())).unwrap();
     }
 }
 
@@ -98,6 +132,22 @@ fn moves_the_busiest_app_off_a_server_whose_apps_use_most_of_its_processors_and_
     );
     assert_eq!((booked.phase, booked.cause), (MovePhase::Booked, MoveCause::Autoscaler));
     assert_eq!(world.tick(), None, "it cools down, and the app is moving");
+}
+
+/// Production of shop is a preview that was promoted: on the server it keeps busy, it is the app that moves.
+#[test]
+fn moves_a_busy_production_that_serves_a_promoted_preview() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    world.clock.advance(Duration::from_secs(45));
+    world.calls_in("srv_own", 2);
+    world.calls_in("srv_two", 2);
+    let shop = world.running("shop", "srv_own");
+    let blog = world.running("blog", "srv_own");
+    world.promoted(&shop, "srv_two");
+    world.used(&shop, "srv_own", 60);
+    world.used(&blog, "srv_own", 30);
+    let entry = world.tick().expect("it acts");
+    assert_eq!((entry.what.as_str(), entry.done), ("moving shop's production from srv_own to srv_two", true));
 }
 
 #[test]

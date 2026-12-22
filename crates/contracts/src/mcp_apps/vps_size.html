@@ -1,0 +1,18 @@
+<h1>How big a server</h1>
+<p>An estimate: the DigitalOcean server that holds your apps, and what it costs with Weft.</p>
+<form>
+<label for="framework">What the apps are built with</label>
+<select id="framework" name="framework">
+<option value="next">Next.js</option>
+<option value="node">Node</option>
+<option value="static">Static files</option>
+<option value="dockerfile">A Dockerfile</option>
+<option value="other">Something else</option>
+</select>
+<label for="productions">Apps in production</label>
+<input id="productions" name="productions" type="number" min="1" max="100" value="1" required>
+<label for="previews">Previews</label>
+<input id="previews" name="previews" type="number" min="0" max="500" value="3" required>
+<button type="button">Size it</button>
+</form>
+<div id="out" class="said" aria-live="polite">Nothing is sized yet.</div>

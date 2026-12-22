@@ -11,8 +11,9 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use weft_domain::container_network::{addressing, refusing};
-use weft_os::PrivateDir;
+use weft_os::{PrivateDir, output_within};
 
+use crate::cli::QUICK;
 use crate::isolation::Forwards;
 use crate::procs::{Proc, child_named};
 
@@ -67,7 +68,8 @@ pub(crate) fn refuse_again(bundle: &Path, root: bool) -> Result<(), String> {
     let kept =
         std::fs::read_to_string(bundle.join(HOLDER)).map_err(|e| format!("its network is not kept: {e}"))?;
     let holder = Proc::read(&kept).filter(|holder| holder.runs_as(&HOLDS)).ok_or("its network is gone")?;
-    let said = refusing_again(holder.pid, root).output().map_err(|e| format!("cannot run nsenter: {e}"))?;
+    let said = output_within(&mut refusing_again(holder.pid, root), QUICK)
+        .map_err(|e| format!("cannot run nsenter: {e}"))?;
     if said.status.success() {
         Ok(())
     } else {
@@ -104,15 +106,9 @@ fn to_its_loopback() -> &'static [&'static str] {
 /// it ends, never by what it prints: Debian 13's pasta leaves with `_exit` and its output unflushed, so what reaches a
 /// pipe is cut short, and its `--help` loses this option.
 fn takes_its_loopback_option(path: &str) -> bool {
-    let asked = Command::new("pasta")
-        .env_clear()
-        .env("PATH", path)
-        .args([TO_ITS_LOOPBACK, "--version"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    asked.is_ok_and(|ended| ended.success())
+    let mut asked = Command::new("pasta");
+    asked.env_clear().env("PATH", path).args([TO_ITS_LOOPBACK, "--version"]);
+    output_within(&mut asked, QUICK).is_ok_and(|ended| ended.status.success())
 }
 
 /// Makes the namespaces a container joins, owned by `user` on the server, joined to the server's network: pasta
@@ -164,8 +160,8 @@ pub(crate) fn connect(
     let (kept, holder) = match made {
         Ok(made) => made,
         Err(error) => {
-            drop(pasta.kill());
-            drop(pasta.wait());
+            // Nothing is left to wait for, and it is reaped here.
+            drop(weft_os::wait_within(&mut pasta, Duration::ZERO));
             return Err(error);
         }
     };
@@ -173,7 +169,8 @@ pub(crate) fn connect(
         .into_iter()
         .chain(forwards.inward.map(|(_, inside)| (INSIDE, inside.to_string())))
         .try_for_each(|(file, text)| std::fs::write(bundle.join(file), text));
-    // Reaped when it ends, with the holder: nothing else waits for it.
+    // Reaped when it ends, with the holder: nothing else waits for it, and it runs as long as its container does.
+    // ast-grep-ignore: child-waited-on-without-a-limit
     std::thread::spawn(move || drop(pasta.wait()));
     if let Err(error) = written {
         disconnect(bundle);

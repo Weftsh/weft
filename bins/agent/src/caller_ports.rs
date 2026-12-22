@@ -206,9 +206,7 @@ fn write_in_place(path: &Path, said: &str) -> Result<(), String> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let shown = path.display();
     if std::fs::symlink_metadata(path).is_ok_and(|found| !found.is_file()) {
-        std::fs::remove_file(path)
-            .or_else(|_| std::fs::remove_dir_all(path))
-            .map_err(|e| format!("{shown}: {e}"))?;
+        weft_folders::remove(path).map_err(|e| format!("{shown}: {e}"))?;
     }
     let written = std::fs::OpenOptions::new()
         .write(true)

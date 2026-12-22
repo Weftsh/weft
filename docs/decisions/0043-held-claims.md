@@ -31,16 +31,30 @@ the control plane to hold the claim open; how should it, with control planes sha
 - **Other control planes hear through the store.** With Postgres, an announcement is also `NOTIFY weft_changes`
   with the team as payload, and each control plane `LISTEN`s. When its listening connection drops and comes back
   (what it missed is unknown), it wakes every held claim. In memory there is one control plane and nothing to tell.
-  This is the `ChangeFeed` port, with an in-memory fake, the Postgres adapter, and one contract.
+  This is the `ChangeFeed` port, with an in-memory fake, the Postgres adapter, and one contract. Changed 21 December
+  2026: the listener was a task the Postgres adapter started and nobody held, so one that ended left a control plane
+  that heard of nothing made on another. The port now hands it back as a future, which is one of the control plane's
+  loops: the process stops, to be started again, when it ends.
 - **The agent's loop.** It reads the routing table, runs what it says, and claims with a hold, again and again;
   an answer at once with nothing changed comes from a control plane that does not hold claims, and the agent
-  waits its poll interval before asking again. Its apps are reconciled and its log lines sent every second on a
-  thread of their own, so a held claim delays neither; reconciling skips a second while a job is being worked on,
-  because a build starts its new processes before any routing table names them. Whatever wakes it, the agent
-  reads the table at once; only the claim after it is spaced out, four at once and then one every quarter second
-  (`bins/agent/src/held.rs`), so a control plane that keeps answering at once is not asked in a loop. Every call
-  to the control plane gives up after fifty seconds (the longest hold and thirty more), so one that stops
-  answering mid-call cannot stall the agent.
+  waits its poll interval before asking again. Its log lines are sent and its apps reconciled every second on a thread
+  of their own, so neither a held claim nor a job delays them. The lines go first, and the thread waits for no other's
+  turn with the apps: while a deploy's launch has it, until its app listens, the apps are left for the next second and
+  the lines go on. Whatever wakes it, the agent reads the table at once; only the claim after it is spaced out, four at
+  once and then one every quarter second (`bins/agent/src/held.rs`), so a control plane that keeps answering at once is
+  not asked in a loop. Every call to the control plane gives up after fifty seconds (the longest hold and thirty more),
+  so one that stops answering mid-call cannot stall the agent.
+- **While a job runs** (Changed 21 December 2026) no claim is made, since a server does one job at a time, and a build
+  may take an hour. Until then the agent also read no table and reconciled nothing meanwhile: a member removed, a
+  share link revoked, a firewall rule or a rollback reached the router only once the build ended, and an app that
+  crashed stayed down as long. Now a thread beside the job reads the routing table every two seconds
+  (`bins/agent/src/claimed.rs`) and says how far the server has got with its moves as it renews the job's lease
+  (decision 0071), and the apps are reconciled every second as ever, but for the revision being built
+  (`bins/agent/src/building.rs`): its processes start before any table names them, so it is left as it is until a table
+  read after the job's report says whether it is routed. An app routed to a revision whose build is not here goes on
+  as it was until it is, since the job that builds it waits for this one (decision 0036). `specs/tla/HeldClaim.tla` and `specs/tla/AppsWhileBuilding.tla`
+  hold both, each with the way it was as a `must-fail` config. The two seconds are a poll, not a held call: it asks
+  nothing new of a control plane, and only of a server with a job running.
 
 ## Why
 
@@ -74,3 +88,11 @@ the control plane to hold the claim open; how should it, with control planes sha
   held, that can be up to twenty seconds after the lease ran out (it was up to five). Leases are thirty seconds.
 - A server counts as offline after sixty seconds without a claim (`OFFLINE_AFTER`); a held claim arrives at
   least every twenty.
+
+Changed 21 December 2026: a server's agent has one claim for work and one for deliveries that look again at a change of
+its team (`Hold`, `bins/control-plane/src/changes.rs`); a newer one takes the older's place. Each look makes the team's
+whole routing table, some ten reads of Postgres, and nothing counted the claims held: with one server's key a tenant
+could hold thousands and have each made again by every change it made itself, which every other team then waited behind.
+A claim whose place was taken is answered with nothing as its hold runs out, not at once: two agents with one server's
+key (a server copied whole) would otherwise take the place from each other as fast as they could ask. To the model that
+is a hold that ran out, which it lets happen at any moment, so `HeldClaim.tla` stands as it is.

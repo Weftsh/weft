@@ -1,11 +1,12 @@
 "use client";
 
-// The person's referral link and how many free months it has earned (decision 0198).
+// The person's referral link and the credit it has earned (decision 0198).
 
 import { call, type ReferralView } from "@weft/sdk";
 import { Button, Card, Notice } from "@weft/ui";
 import { useState } from "react";
 
+import { money } from "./cloud-words.ts";
 import { useOperation, type Read } from "./use-operation.ts";
 
 function LinkCard({ view }: { view: ReferralView }) {
@@ -31,7 +32,8 @@ function LinkCard({ view }: { view: ReferralView }) {
             Your referral link
           </h2>
           <p className="text-sm text-muted-foreground">
-            Share this link. When someone signs up and pays for their first month, you get one free month on your plan.
+            Share this link. When someone signs up and pays for their first month, you get what they paid as credit on
+            your plan, up to one free month.
           </p>
         </div>
         <p className="break-all rounded-md border border-border bg-muted/40 px-3 py-2 font-mono text-sm">{view.link}</p>
@@ -52,7 +54,7 @@ function Counts({ view }: { view: ReferralView }) {
       {[
         { label: "Signed up", value: view.signed_up },
         { label: "Paid", value: view.converted },
-        { label: "Free months earned", value: view.free_months },
+        { label: "Credit earned", value: money(view.earned_cents, "USD") },
       ].map((row) => (
         <li key={row.label} className="grid gap-1 rounded-md border border-border px-3 py-3">
           <span className="text-sm text-muted-foreground">{row.label}</span>

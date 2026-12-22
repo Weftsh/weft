@@ -16,6 +16,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 use weft_domain::ImageConfig;
+use weft_folders::{Folder, folder_in_root};
 use weft_ports::{ImageProcess, ProcessSpec};
 
 use crate::config::{self, Common, Launch, MARK};
@@ -119,10 +120,13 @@ fn env(image: &ImageConfig, given: &[(String, String)], id: &str) -> Vec<String>
 pub(crate) fn prepare(rootfs: &Path, user: (u32, u32), root: bool) -> std::io::Result<()> {
     if root {
         reachable(rootfs, user)?;
-        hand_over(rootfs, user)?;
+        // Handed over before (a restart of the same revision), its top is the app's user's, and nothing is done.
+        Folder::open(rootfs)?.give(user)?;
     }
-    let etc = rootfs.join("etc");
-    std::fs::create_dir_all(&etc)?;
+    // The image's own `etc` may be a link: found as the app would find it, and never out of the image.
+    let etc = folder_in_root(rootfs, "etc").map_err(|error| {
+        std::io::Error::new(error.kind(), format!("the image's /etc is not a folder in the image: {error}"))
+    })?;
     let files = [
         ("hosts", "127.0.0.1\tlocalhost weft\n::1\tlocalhost ip6-localhost ip6-loopback\n".to_owned()),
         ("hostname", "weft\n".to_owned()),
@@ -131,12 +135,7 @@ pub(crate) fn prepare(rootfs: &Path, user: (u32, u32), root: bool) -> std::io::R
     for (name, text) in files {
         // Written beside it and renamed over it: a link the image made (`resolv.conf` to a resolver it does not
         // run) is replaced, not followed, and replicas starting at once never see it missing.
-        let fresh = etc.join(format!(".{name}.weft-{}-{}", std::process::id(), unique()));
-        std::fs::write(&fresh, text)?;
-        if root {
-            std::os::unix::fs::lchown(&fresh, Some(user.0), Some(user.1))?;
-        }
-        std::fs::rename(&fresh, etc.join(name))?;
+        etc.write_for(name, text.as_bytes(), root.then_some(user))?;
     }
     Ok(())
 }
@@ -164,32 +163,6 @@ fn reachable(rootfs: &Path, user: (u32, u32)) -> std::io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// A number no other call in this process has had.
-fn unique() -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
-
-/// Every file under `path` owned by `user`, unless its top already is: the image is the app's own.
-fn hand_over(path: &Path, user: (u32, u32)) -> std::io::Result<()> {
-    let meta = path.symlink_metadata()?;
-    if (meta.uid(), meta.gid()) == user {
-        // Handed over before (a restart of the same revision): the top is the last thing `walk` changes.
-        return Ok(());
-    }
-    walk(path, user)
-}
-
-fn walk(path: &Path, user: (u32, u32)) -> std::io::Result<()> {
-    let meta = path.symlink_metadata()?;
-    if meta.is_dir() {
-        for entry in std::fs::read_dir(path)? {
-            walk(&entry?.path(), user)?;
-        }
-    }
-    std::os::unix::fs::lchown(path, Some(user.0), Some(user.1))
 }
 
 #[cfg(test)]

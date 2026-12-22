@@ -8,7 +8,7 @@ use std::time::Duration;
 use sqlx::PgPool;
 use sqlx::postgres::PgListener;
 use weft_domain::TeamId;
-use weft_ports::{ChangeFeed, ChangeFeedError, Heard};
+use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
 
 use crate::PgStores;
 
@@ -56,12 +56,12 @@ impl ChangeFeed for PgChangeFeed {
         Ok(())
     }
 
-    /// Listens on a task of its own for the life of the process. A dropped connection is made again on the
-    /// next receive; what was said while it was down is unknown, so the listener hears `Everyone` then.
-    async fn listen(&self, deliver: Arc<dyn Fn(Heard) + Send + Sync>) -> Result<(), ChangeFeedError> {
+    /// Holds one connection of the pool from when it answers. A dropped connection is made again on the next
+    /// receive; what was said while it was down is unknown, so the listener hears `Everyone` then.
+    async fn listen(&self, deliver: Arc<dyn Fn(Heard) + Send + Sync>) -> Result<Listening, ChangeFeedError> {
         let mut listener = PgListener::connect_with(&self.pool).await.map_err(|e| unavailable(&e))?;
         listener.listen(CHANNEL).await.map_err(|e| unavailable(&e))?;
-        tokio::spawn(async move {
+        Ok(Box::pin(async move {
             loop {
                 match listener.try_recv().await {
                     Ok(Some(notification)) => deliver(heard(notification.payload())),
@@ -73,8 +73,7 @@ impl ChangeFeed for PgChangeFeed {
                     }
                 }
             }
-        });
-        Ok(())
+        }))
     }
 }
 

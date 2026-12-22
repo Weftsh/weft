@@ -2,10 +2,11 @@
 //! (`domain` / `domains` / `domain_record` / `domain_records`, `meta`, `links`). Calls block (`ureq`), so
 //! they run on tokio's blocking pool.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
-use weft_ports::DnsError;
+use weft_ports::{DnsError, MOST_ANSWER, text_at_most};
 
 const CALL_LIMIT: Duration = Duration::from_secs(30);
 
@@ -17,6 +18,8 @@ pub(crate) struct Api {
     base: String,
     token: String,
     http: ureq::Agent,
+    /// How many calls it has made, by which a listing says what it cost.
+    made: AtomicU32,
 }
 
 impl std::fmt::Debug for Api {
@@ -49,12 +52,22 @@ impl Api {
             .user_agent("weft-control-plane")
             .build()
             .into();
-        Self { base: base.trim_end_matches('/').to_owned(), token: token.to_owned(), http }
+        Self {
+            base: base.trim_end_matches('/').to_owned(),
+            token: token.to_owned(),
+            http,
+            made: AtomicU32::new(0),
+        }
+    }
+
+    pub(crate) fn calls(&self) -> u32 {
+        self.made.load(Ordering::Relaxed)
     }
 
     /// The call's body when DigitalOcean says it succeeded; otherwise the error it gave. `allow` lists status
     /// codes that count as success (a record already gone, say).
     pub(crate) fn call(&self, call: Call<'_>, path: &str, allow: &[u16]) -> Result<Answer, DnsError> {
+        self.made.fetch_add(1, Ordering::Relaxed);
         let url = format!("{}{path}", self.base);
         let auth = format!("Bearer {}", self.token);
         let sent = match call {
@@ -71,7 +84,8 @@ impl Api {
         };
         let mut response = sent.map_err(|e| DnsError::Unavailable(format!("DigitalOcean: {e}")))?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER)
+            .map_err(|e| DnsError::Unavailable(format!("DigitalOcean: {e}")))?;
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         if (200..300).contains(&status) || allow.contains(&status) {
             let next_page = body.pointer("/links/pages/next").and_then(Value::as_str).is_some();
@@ -84,12 +98,19 @@ impl Api {
             .unwrap_or("no message");
         Err(match status {
             401 | 403 => DnsError::Refused(format!(
-                "DigitalOcean refused the token ({said}). It needs domain:read and domain:create on the domains that hold Weft's names"
+                "DigitalOcean refused the token ({said}). It needs {} on the domains that hold Weft's names",
+                crate::SCOPES
             )),
-            429 | 500..=599 => DnsError::Unavailable(format!("DigitalOcean: {said}")),
+            429 => DnsError::limited(format!("DigitalOcean: {said}"), retry_after(&response)),
+            500..=599 => DnsError::Unavailable(format!("DigitalOcean: {said}")),
             _ => DnsError::Refused(format!("DigitalOcean: {said}")),
         })
     }
+}
+
+/// How long the answer says to wait before another call, as it says it.
+fn retry_after(response: &ureq::http::Response<ureq::Body>) -> Option<&str> {
+    response.headers().get("retry-after")?.to_str().ok()
 }
 
 /// Runs a blocking call off the async executor.

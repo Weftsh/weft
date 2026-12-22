@@ -1,7 +1,7 @@
 //! How a change to a project reads: its settings changed, an environment variable set or removed, and what a dry
 //! run of a deploy or of either would do.
 
-use weft_contracts::{DeployPlan, EnvChanged, EnvCopied, EnvExported, ProjectView};
+use weft_contracts::{DeployPlan, EnvChanged, EnvCopied, EnvExported, ProjectView, RedeployView};
 
 use crate::done::Changed;
 
@@ -36,21 +36,26 @@ pub(crate) fn env_changed(project: &str, changed: &EnvChanged) -> String {
         if !changed.dry_run && changed.kept.is_empty() && !kept_all {
             lines.push("It applies from the next deploy.".to_owned());
         }
-    } else {
-        lines.push(
-            if changed.dry_run { "Would deploy again:" } else { "Deploying again so it takes effect:" }
-                .to_owned(),
-        );
-        lines.extend(changed.redeploys.iter().map(|again| {
-            let commit = again.commit.get(..12).unwrap_or(&again.commit);
-            format!("  {}: {} at {commit}, {}", again.environment, again.branch, again.url)
-        }));
     }
+    lines.extend(deploying_again(&changed.redeploys, changed.dry_run));
     lines.extend(changed.kept.iter().cloned());
     if changed.dry_run {
         lines.push("Nothing was changed.".to_owned());
     }
     lines.join("\n")
+}
+
+/// What a change to variables deploys again, or in a dry run would; nothing where it deploys nothing.
+pub(crate) fn deploying_again(redeploys: &[RedeployView], dry_run: bool) -> Vec<String> {
+    if redeploys.is_empty() {
+        return Vec::new();
+    }
+    let what = if dry_run { "Would deploy again:" } else { "Deploying again so it takes effect:" };
+    let each = redeploys.iter().map(|again| {
+        let commit = again.commit.get(..12).unwrap_or(&again.commit);
+        format!("  {}: {} at {commit}, {}", again.environment, again.branch, again.url)
+    });
+    std::iter::once(what.to_owned()).chain(each).collect()
 }
 
 /// ` Removed from preview.`, where a change was for the other environment only.

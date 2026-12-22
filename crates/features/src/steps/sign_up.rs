@@ -36,7 +36,7 @@ async fn signs_in_twice_at_once(world: &mut Weft, login: String) {
 #[then(regex = r"^(\S+) is on (\d+) teams?$")]
 async fn is_on_teams(world: &mut Weft, login: String, count: usize) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    let login = weft_domain::GitHubLogin::parse(&login).unwrap();
-    let teams = state.accounts().teams_of(&login).await.unwrap();
+    let person = weft_testkit::github_account(&weft_domain::GitHubLogin::parse(&login).unwrap());
+    let teams = state.accounts().memberships(&person).await.unwrap();
     assert_eq!(teams.len(), count, "{teams:?}");
 }

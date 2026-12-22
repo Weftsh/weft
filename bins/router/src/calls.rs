@@ -250,7 +250,7 @@ fn side_of(app: &InternalApp) -> Option<Side> {
     match (&app.environment, &app.branch) {
         (RouteEnvironment::Production, _) => Some(Side::Production),
         (RouteEnvironment::Preview, Some(branch)) => Some(Side::Preview(branch.clone())),
-        (RouteEnvironment::Preview, None) => None,
+        (RouteEnvironment::Preview, None) | (RouteEnvironment::Unknown, _) => None,
     }
 }
 

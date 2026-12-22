@@ -1,6 +1,6 @@
 //! A project's bypass tokens: made, shown once, kept as digests, revoked.
 
-use weft_domain::{BypassToken, ProjectId, TokenScope};
+use weft_domain::{BypassToken, MAX_BYPASS_TOKENS, ProjectId, TokenScope};
 use weft_ports::{BypassStore, BypassStoreError, Clock, Ids, Tokens};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -21,7 +21,8 @@ pub struct Bypass<'a, S, T: ?Sized, I: ?Sized, C: ?Sized> {
 }
 
 impl<S: BypassStore, T: Tokens + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Bypass<'_, S, T, I, C> {
-    /// A new token for `project`: the token itself, which is never kept, and what is kept.
+    /// A new token for `project`, which has at most `MAX_BYPASS_TOKENS`: the token itself, which is never kept, and what
+    /// is kept.
     pub async fn create(
         &self,
         project: &ProjectId,
@@ -35,7 +36,7 @@ impl<S: BypassStore, T: Tokens + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Byp
             scope,
             created_at: self.clock.now(),
         };
-        self.store.add(project, kept.clone()).await?;
+        self.store.add(project, kept.clone(), MAX_BYPASS_TOKENS).await?;
         Ok((token, kept))
     }
 

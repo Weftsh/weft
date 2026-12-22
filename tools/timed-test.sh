@@ -53,13 +53,15 @@ now() { date +%s.%N; }
 since() { python3 -c "import sys; print(f'{float(sys.argv[2]) - float(sys.argv[1]):.1f}')" "$1" "$(now)"; }
 within() { python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) < float(sys.argv[2]) else 1)" "$1" "$2"; }
 
+# The key's public half, raw and in hexadecimal, as the Release workflow builds it into the agent and self-host.sh.
+release_key() { openssl pkey -in "$U/release.pem" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n'; }
+
 if [ "$PART" = build ]; then
   [ -f "$ROOT/web/dashboard/out/index.html" ] ||
     fail "the dashboard is not built: pnpm --dir web install && pnpm --dir web/dashboard build"
   mkdir -p "$U" && chmod 0755 "$U"
   [ -f "$U/release.pem" ] || (umask 077 && openssl genpkey -algorithm ed25519 -out "$U/release.pem" 2> /dev/null)
-  # The key's public half, raw and in hexadecimal, as the Release workflow builds it into the agent.
-  PUB=$(openssl pkey -in "$U/release.pem" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+  PUB=$(release_key)
   B=$CARGO_TARGET_DIR/debug pack=$U/pack
   rm -rf "$U/www"
   publish() { # <version>: this tree built as that release and published beside the others
@@ -245,8 +247,12 @@ fi
 
 holds "Given a fresh Ubuntu server with this release published"
 start=$(now)
-WEFT_VERSION=$VERSION WEFT_RELEASES_URL=http://127.0.0.1:$WWW bash "$ROOT/install/self-host.sh" 2>&1 |
-  stamped > "$LOG/self-host.log"
+PUB=$(release_key)
+self_host() { # <version>: the script as a release publishes it, which knows the key its release is signed with
+  WEFT_VERSION=$1 WEFT_RELEASES_URL=http://127.0.0.1:$WWW WEFT_RELEASE_PUBLIC_KEY=$PUB \
+    bash "$ROOT/install/self-host.sh" 2>&1
+}
+self_host "$VERSION" | stamped > "$LOG/self-host.log"
 say "self-hosted ($(since "$start") s)"
 holds "When Weft is self-hosted on it in one command"
 setting() { sed -n "s/^$1=//p" "$2" | tail -n 1; }
@@ -309,8 +315,7 @@ holds "Given a self-hosted Weft serving a site, with visitors on it"
 visitors visitors
 token=$(cat /etc/weft/token)
 self_host_again() { # <version>: the script run again, naming it
-  WEFT_VERSION=$1 WEFT_RELEASES_URL=http://127.0.0.1:$WWW bash "$ROOT/install/self-host.sh" 2>&1 |
-    stamped > "$LOG/self-host-$1.log"
+  self_host "$1" | stamped > "$LOG/self-host-$1.log"
 }
 runs() { # <version>: the control plane names it, this server's agent runs it and calls in, and its router is its
   local named pid

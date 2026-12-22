@@ -77,14 +77,12 @@ fn spec() -> DeploySpec {
             OutputRoute::Route(rest),
         ],
         functions: vec!["fn".to_owned(), "_middleware".to_owned()],
-        time_limits: std::collections::BTreeMap::new(),
-        prerenders: std::collections::BTreeMap::new(),
-        bun: Vec::new(),
         overrides: vec![FileOverride {
             file: "about.html".to_owned(),
             path: Some("about".to_owned()),
             content_type: None,
         }],
+        ..BuildOutput::default()
     });
     spec
 }
@@ -137,4 +135,11 @@ async fn a_visitor_cannot_skip_or_impersonate_the_middleware() {
     assert_eq!(body, "/blog from fn greeting hello from middleware", "the middleware ran all the same");
     let (_, headers, _) = send(&dir, "GET", "/old", Some("_middleware")).await;
     assert_eq!(headers["location"], "/about");
+}
+
+#[tokio::test]
+async fn the_middleware_judges_every_spelling_of_a_path_as_the_path_it_is() {
+    for path in ["/%62locked", "//blocked", "/./blocked", "/x/../blocked"] {
+        assert_eq!(ask(path).await.0, StatusCode::FORBIDDEN, "{path}");
+    }
 }

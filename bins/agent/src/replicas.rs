@@ -74,12 +74,13 @@ impl Apps {
             .map_or(1, |route| self.replicas_of(&route.project, &route.revision))
     }
 
-    /// Sets each routed app's replicas from the load the router saw; apps no longer routed are forgotten.
+    /// Sets each routed app's replicas from the load the router saw; apps no longer routed are forgotten, but for the
+    /// revision being built, which keeps those it was launched with.
     pub(crate) fn scale(&self, table: &RoutingTable, web_apps: &BTreeSet<String>, load: Option<&RouterLoad>) {
         let now = self.clock.now();
         let available = available_memory_mb();
         let mut states = self.replica_states();
-        states.retain(|key, _| web_apps.contains(key));
+        states.retain(|key, _| web_apps.contains(key) || self.builds(key));
         let Some(load) = load else { return };
         for key in web_apps {
             let state =
@@ -157,9 +158,7 @@ impl Apps {
             .collect();
         for id in done {
             self.retiring_now().remove(&id);
-            if let Err(error) = self.runtime.stop(&id) {
-                eprintln!("{error}");
-            }
+            self.stop(&id);
         }
     }
 

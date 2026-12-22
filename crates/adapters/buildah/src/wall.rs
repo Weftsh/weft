@@ -124,7 +124,8 @@ impl Behind<'_> {
     /// The mounts of the program's root that it only reads, as `wall.sh` reads them.
     fn mounts_read(&self, program: &Path) -> Vec<u8> {
         let folder = |path: &&Path| path.symlink_metadata().is_ok_and(|found| found.is_dir());
-        let certificates = std::env::var_os("SSL_CERT_DIR").map(PathBuf::from);
+        let certificates =
+            super::environment().find(|(name, _)| *name == "SSL_CERT_DIR").map(|(_, dir)| PathBuf::from(dir));
         // A program named by its path is found there, with what it brings.
         let beside = program.parent().filter(|dir| dir.is_absolute());
         let mut lines = Vec::new();

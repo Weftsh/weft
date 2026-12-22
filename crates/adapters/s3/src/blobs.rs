@@ -10,6 +10,7 @@ use weft_ports::{
     BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, StoreError, StoreOperation, signed_until,
 };
 
+use crate::limits::{Deadline, MOST_PAGES, endless};
 use crate::{S3Store, blocking};
 
 /// S3's own limit on how long a signed URL lasts.
@@ -21,11 +22,16 @@ const PAGE: usize = 1000;
 impl S3Store {
     fn list_sized_now(&self, prefix: &str, most: usize) -> Result<Listed, StoreError> {
         let full = self.full(prefix);
+        let deadline = Deadline::within(self.answers_within);
         let mut blobs = Vec::new();
         let mut token: Option<String> = None;
-        // One more than shown, to know whether there is more.
-        while blobs.len() <= most {
-            let page = self.page(&full, token.as_deref(), Some((most + 1 - blobs.len()).min(PAGE)))?;
+        for page in 0..=MOST_PAGES {
+            if page == MOST_PAGES {
+                return Err(endless(&format!("in {MOST_PAGES} pages")));
+            }
+            // One more than shown, to know whether there is more.
+            let ask = (most + 1).saturating_sub(blobs.len()).min(PAGE);
+            let page = self.page(&full, token.as_deref(), Some(ask), deadline)?;
             blobs.extend(page.contents.iter().filter_map(|c| {
                 let key = self.ours(&c.key)?;
                 Some(BlobInfo {
@@ -34,9 +40,9 @@ impl S3Store {
                     modified: c.last_modified.as_deref().and_then(written),
                 })
             }));
-            match page.next_continuation_token {
-                Some(next) => token = Some(next),
-                None => break,
+            token = page.next_continuation_token;
+            if token.is_none() || blobs.len() > most {
+                break;
             }
         }
         // S3 lists in key order; a page that left keys out is put back in order all the same.
@@ -83,8 +89,8 @@ impl BlobStore for S3Store {
         prefix: &str,
         most: usize,
     ) -> impl Future<Output = Result<Listed, StoreError>> + Send {
-        let (store, prefix) = (self.clone(), prefix.to_owned());
-        blocking(StoreOperation::List, move || store.list_sized_now(&prefix, most))
+        let prefix = prefix.to_owned();
+        blocking(self.clone(), StoreOperation::List, move |store| store.list_sized_now(&prefix, most))
     }
 }
 

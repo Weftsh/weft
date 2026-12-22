@@ -5,22 +5,23 @@
 //! that directory (someone deploying `apps/web` from inside it). The build then goes on as from a clone, with no
 //! commit.
 
-use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
-use flate2::read::GzDecoder;
 use weft_contracts::FolderArchive;
 use weft_domain::{RepoRef, RepoToken, RootDirectory};
-use weft_ports::{Fetched, Source, SourceError};
+use weft_ports::{Fetched, Source, SourceError, Unread};
 
+use crate::archive_open::Archive;
 use crate::client::Client;
 
 /// The most a folder's archive unpacks to.
 const MOST_UNPACKED: u64 = 1 << 30;
 /// The most entries it may hold.
 const MOST_ENTRIES: usize = 100_000;
+/// What the archive itself takes for one entry, at most, on average: its header, a long name's records and padding.
+const ENTRY_TAKES: u64 = 4 << 10;
 /// How long its fetch may take: 100 MB at a slow link's pace.
 pub(crate) const FETCH_WITHIN: Duration = Duration::from_secs(600);
 
@@ -74,20 +75,20 @@ impl Source for FolderSource<'_> {
     }
 }
 
+/// What a person reads where the archive that arrived is not the one packed.
+const NOT_IT: &str =
+    "the folder's archive is not what was uploaded (its size or SHA-256 differs): deploy the folder again";
+
 /// Writes `archive` to `path` once it is exactly what was packed.
 fn keep(archive: &[u8], packed: &FolderArchive, path: &Path) -> Result<(), String> {
     let length = u64::try_from(archive.len()).unwrap_or(u64::MAX);
     if length != packed.bytes || weft_adapter_crypto::sha256_hex(archive) != packed.sha256 {
-        return Err(
-            "the folder's archive is not what was uploaded (its size or SHA-256 differs): deploy the \
-                    folder again"
-                .to_owned(),
-        );
+        return Err(NOT_IT.to_owned());
     }
     std::fs::write(path, archive).map_err(|e| format!("could not keep the folder's archive: {e}"))
 }
 
-/// The archive from the team's bucket, by its signed URL alone, at most `bytes` and one more.
+/// The archive from the team's bucket, by its signed URL alone, at most `bytes`.
 fn from_bucket(url: &str, bytes: u64) -> Result<Vec<u8>, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -114,12 +115,10 @@ fn from_bucket(url: &str, bytes: u64) -> Result<Vec<u8>, String> {
 
 /// What `reader` holds, refusing more than `bytes`: an archive is exactly its size.
 pub(crate) fn read_at_most(reader: impl Read, bytes: u64) -> Result<Vec<u8>, String> {
-    let mut held = Vec::new();
-    reader
-        .take(bytes.saturating_add(1))
-        .read_to_end(&mut held)
-        .map_err(|e| format!("the folder's archive was cut off: {e}"))?;
-    Ok(held)
+    weft_ports::read_at_most(reader, bytes).map_err(|unread| match unread {
+        Unread::TooLong(_) => NOT_IT.to_owned(),
+        Unread::BrokenOff(e) => format!("the folder's archive was cut off: {e}"),
+    })
 }
 
 /// Unpacks `archive` into `into` once it is within the limits, and says how many files and links it held.
@@ -136,8 +135,8 @@ fn nest<'r>(into: &Path, root: &'r RootDirectory) -> Result<Option<&'r RootDirec
         return Ok(None);
     }
     let staging = crate::archive::beside(into, "nesting");
-    let _ = crate::tree::remove(&staging);
-    let moved = std::fs::rename(into, &staging)
+    let moved = weft_folders::remove(&staging)
+        .and_then(|()| std::fs::rename(into, &staging))
         .and_then(|()| at.parent().map_or(Ok(()), std::fs::create_dir_all))
         .and_then(|()| std::fs::rename(&staging, &at));
     moved.map_err(|e| format!("could not put the folder in the project's root directory, {root}: {e}"))?;
@@ -152,19 +151,22 @@ fn within_limits(archive: &Path) -> Result<usize, String> {
 }
 
 fn within(archive: &Path, most_entries: usize, most_bytes: u64) -> Result<usize, String> {
-    let open = File::open(archive).map_err(|e| e.to_string())?;
-    let mut tar = tar::Archive::new(GzDecoder::new(BufReader::new(open)));
-    let (mut entries, mut bytes, mut files) = (0usize, 0u64, 0usize);
     let unreadable = |e: std::io::Error| format!("the folder's archive cannot be read: {e}");
-    for entry in tar.entries().map_err(unreadable)? {
-        let entry = entry.map_err(unreadable)?;
+    let mut archive = Archive::open(archive).map_err(|e| e.to_string())?;
+    let mut archived = archive.entries().map_err(unreadable)?;
+    let (mut entries, mut bytes, mut files) = (0usize, 0u64, 0usize);
+    // What it unpacks to with the names and records in it, which no file's size counts.
+    let whole = u64::try_from(most_entries).unwrap_or(u64::MAX).saturating_mul(ENTRY_TAKES);
+    let whole = whole.saturating_add(most_bytes);
+    while let Some(entry) = archived.next() {
+        let mut entry = entry.map_err(unreadable)?;
         entries += 1;
         let kind = entry.header().entry_type();
         if kind.is_gnu_sparse() {
             return Err("the folder's archive holds a sparse file, which Weft does not unpack".to_owned());
         }
         bytes = bytes.saturating_add(entry.size());
-        if entries > most_entries || bytes > most_bytes {
+        if entries > most_entries || bytes > most_bytes || archived.read() > whole {
             return Err(
                 "the folder unpacks to more than 1 GB or 100,000 files, more than a deploy from a folder may"
                     .to_owned(),
@@ -173,6 +175,7 @@ fn within(archive: &Path, most_entries: usize, most_bytes: u64) -> Result<usize,
         if kind.is_file() || kind.is_symlink() {
             files += 1;
         }
+        std::io::copy(&mut entry, &mut std::io::sink()).map_err(unreadable)?;
     }
     Ok(files)
 }

@@ -9,6 +9,8 @@
 use std::time::Duration;
 
 use crate::ids::{ProjectId, ServerId, TeamId};
+use crate::local_path::LocalPath;
+use crate::text::without_nul;
 use crate::time::Timestamp;
 
 /// The most a payload may weigh.
@@ -74,8 +76,7 @@ impl JobPath {
         if text.len() > MAX_PATH_BYTES {
             return Err(JobInputError::PathTooLong);
         }
-        let printable = text.bytes().all(|b| b.is_ascii_graphic() && b != b'#' && b != b'\\');
-        if !printable || text.starts_with("//") {
+        if LocalPath::parse(text).is_none() || text.contains('#') {
             return Err(JobInputError::PathCharacters);
         }
         Ok(Self(text.to_owned()))
@@ -243,6 +244,10 @@ impl Delivery {
             DeliveryState::Waiting { due: failed_at.plus(backoff(self.attempts)) }
         } else {
             DeliveryState::Dead { at: now }
+        };
+        let outcome = match outcome {
+            Outcome::Unanswered(why) => Outcome::Unanswered(without_nul(why)),
+            answered @ Outcome::Answered(_) => answered,
         };
         self.last = Some(LastAnswer { at: now, attempt: self.attempts, outcome });
     }

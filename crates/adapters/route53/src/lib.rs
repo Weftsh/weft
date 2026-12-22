@@ -14,9 +14,10 @@ mod xml;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
-use weft_domain::{Challenges, RECORD_TTL_SECONDS, Zone};
-use weft_ports::{Dns, DnsError};
+use weft_domain::RECORD_TTL_SECONDS;
+use weft_ports::{Allowance, Dns, DnsError, DnsListing, MOST_PAGES};
 
 use api::{Api, NEEDS, blocking};
 use xml::{Element, escape};
@@ -74,19 +75,17 @@ impl Route53 {
 }
 
 impl Dns for Route53 {
-    async fn published(&self) -> Result<Zone, DnsError> {
+    /// For a whole AWS account, whose other tools' calls count too.
+    const ALLOWANCE: Option<Allowance> = Some(Allowance { calls: 5, within: Duration::from_secs(1) });
+
+    async fn listed(&self) -> Result<DnsListing, DnsError> {
         let inner = Arc::clone(&self.inner);
-        blocking(move || inner.forgetting_zones_on_error(|inner| inner.published())).await
+        blocking(move || inner.forgetting_zones_on_error(|inner| inner.listed())).await
     }
 
     async fn publish(&self, name: &str, addresses: &BTreeSet<IpAddr>) -> Result<(), DnsError> {
         let (inner, name, addresses) = (Arc::clone(&self.inner), lowercase(name), addresses.clone());
         blocking(move || inner.forgetting_zones_on_error(|inner| inner.publish(&name, &addresses))).await
-    }
-
-    async fn challenges(&self) -> Result<Challenges, DnsError> {
-        let inner = Arc::clone(&self.inner);
-        blocking(move || inner.forgetting_zones_on_error(|inner| inner.challenges())).await
     }
 
     async fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
@@ -113,22 +112,27 @@ impl Inner {
         done
     }
 
-    fn published(&self) -> Result<Zone, DnsError> {
-        let mut zone = Zone::new();
+    fn listed(&self) -> Result<DnsListing, DnsError> {
+        let (mut found, before) = (DnsListing::default(), self.api.calls());
         let mut listed = BTreeSet::new();
         for domain in &self.domains {
             let id = self.zone(domain)?;
             if !listed.insert(id.clone()) {
                 continue; // Another of Weft's domains is in the same zone, and its records are listed already.
             }
-            for (name, sets) in self.every_name(&id)? {
+            for (name, sets) in self.every_name(&id)?.into_iter().filter(|(n, _)| self.domain_of(n).is_some())
+            {
+                if let Some(values) = challenges::at(&name, &sets) {
+                    found.challenges.insert(name.clone(), values);
+                }
                 let addresses = addresses(&sets);
-                if is_ours(&sets) && self.domain_of(&name).is_some() && !addresses.is_empty() {
-                    zone.insert(name, addresses);
+                if is_ours(&sets) && !addresses.is_empty() {
+                    found.names.insert(name, addresses);
                 }
             }
         }
-        Ok(zone)
+        found.calls = self.api.calls().wrapping_sub(before);
+        Ok(found)
     }
 
     /// Brings the name's A and AAAA records to `addresses`, and its mark with them, in one change batch.
@@ -245,7 +249,7 @@ impl Inner {
         let path = format!("/2013-04-01/hostedzone/{zone}/rrset");
         let mut names: BTreeMap<String, Sets> = BTreeMap::new();
         let mut next: Option<(String, String)> = None;
-        loop {
+        for _ in 0..MOST_PAGES {
             let mut query = vec![("maxitems", "300")];
             if let Some((name, kind)) = &next {
                 query.extend([("name", name.as_str()), ("type", kind.as_str())]);
@@ -260,6 +264,9 @@ impl Inner {
                 _ => return Ok(names),
             }
         }
+        Err(DnsError::Unavailable(format!(
+            "Route 53 listed more than {MOST_PAGES} pages of {zone}'s records"
+        )))
     }
 }
 

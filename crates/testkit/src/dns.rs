@@ -2,10 +2,14 @@
 //! one of Weft's domains it publishes under that holds nothing of Weft's yet. A stand-in's is `Domain::stand_in(dns)`,
 //! `weft.test`; a real zone's is one of the run's own under it (decision 0125). Every case removes what it published
 //! before it ends.
+//!
+//! And [`a_pass_finishes_what_a_change_cut_off_left`], which every adapter over a provider's API runs with a stand-in
+//! told to go down part way: no real provider can be.
 
 use std::collections::BTreeSet;
 use std::net::IpAddr;
 
+use weft_domain::{OurDomains, Zone, zone_changes};
 use weft_ports::{Dns, DnsError};
 
 /// A publisher, and the domain of Weft's its cases put names under.
@@ -159,6 +163,50 @@ pub async fn takes_the_same_change_twice_and_a_removal_of_nothing(domain: &Domai
     dns.publish(&domain.under("never--shop"), &BTreeSet::new()).await.unwrap();
     assert_eq!(names(domain).await, [(shop, at(&["198.51.100.7"]))]);
     cleaned(domain).await;
+}
+
+/// What every pass of the names loop does with one publisher: what is published read, then what differs changed.
+async fn pass(domain: &Domain<impl Dns>, wanted: &Zone) {
+    let ours = OurDomains { platform: &domain.name, previews: &domain.name };
+    let published = domain.dns.published().await.unwrap();
+    for change in zone_changes(&published, wanted, ours) {
+        domain.dns.publish(&change.name, &change.addresses).await.unwrap();
+    }
+}
+
+/// Whichever write of a change is the last to reach the provider, the next pass makes the name what is wanted by then,
+/// and a name wanted no more leaves nothing behind (`specs/tla/NamesMC.must-fail-address-first.cfg`). `writes_left`
+/// takes the provider down after that many more writes, or brings it back with none; `held` counts the records at the
+/// name `shop` under the domain, Weft's marks with them.
+pub async fn a_pass_finishes_what_a_change_cut_off_left(
+    domain: &Domain<impl Dns>,
+    writes_left: impl Fn(Option<usize>),
+    held: impl Fn() -> usize,
+) {
+    let (nowhere, here, there) =
+        (BTreeSet::new(), at(&["198.51.100.7", "2001:db8::7"]), at(&["198.51.100.8", "2001:db8::7"]));
+    let shop = domain.under("shop");
+    let zone = |at: &BTreeSet<IpAddr>| -> Zone {
+        [(shop.clone(), at.clone())].into_iter().filter(|(_, at)| !at.is_empty()).collect()
+    };
+    for (from, to) in [(&nowhere, &here), (&here, &there), (&here, &nowhere)] {
+        for wanted_by_then in [to, &nowhere, &there] {
+            for writes in 0.. {
+                pass(domain, &zone(from)).await;
+                writes_left(Some(writes));
+                let done = domain.dns.publish(&shop, to).await;
+                writes_left(None);
+                let said = format!("{from:?} to {to:?} cut off after {writes} writes ({done:?})");
+                pass(domain, &zone(wanted_by_then)).await;
+                assert_eq!(names(domain).await, Vec::from_iter(zone(wanted_by_then)), "{said}");
+                pass(domain, &Zone::new()).await;
+                assert_eq!(held(), 0, "{said}, then wanted at {wanted_by_then:?} and then nowhere");
+                if done.is_ok() {
+                    break;
+                }
+            }
+        }
+    }
 }
 
 /// A challenge's value: 43 characters of base64url, a digest's length.

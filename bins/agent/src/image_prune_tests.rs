@@ -58,7 +58,7 @@ fn under_the_floor_the_image_store_is_pruned_before_any_build_kept_here_is_remov
     agent.look_at_disk();
     assert_eq!(images.pruned.load(Ordering::SeqCst), 1, "pruned under the floor");
     assert!(kept(data.path(), "prj_1", "rev_0"), "the store freed enough, so the old build stayed");
-    assert_eq!(agent.apps.running_apps().len(), 2, "and no app was stopped");
+    assert_eq!(agent.apps.running_apps().unwrap().len(), 2, "and no app was stopped");
 }
 
 #[test]
@@ -110,5 +110,5 @@ fn a_server_that_builds_no_images_prunes_nothing_and_keeps_its_floor() {
     assert!(!agent.prune_images());
     agent.prune_images_if_due();
     agent.look_at_disk();
-    assert_eq!(agent.apps.running_apps().len(), 2);
+    assert_eq!(agent.apps.running_apps().unwrap().len(), 2);
 }

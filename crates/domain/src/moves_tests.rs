@@ -167,6 +167,21 @@ fn a_move_that_never_switches_is_overdue_after_the_deadline() {
     );
 }
 
+#[test]
+fn every_move_under_way_goes_on_with_no_word_from_an_agent() {
+    let later = Timestamp::from_millis(24 * 3_600_000);
+    for phase in MovePhase::ALL.into_iter().filter(|phase| phase.in_flight()) {
+        let moving = Move { names_at: Some(Timestamp::from_millis(0)), ..a_move(phase) };
+        assert!(
+            moving.overdue(later) || moving.start_overdue(later) || moving.window_over(later),
+            "{phase:?}"
+        );
+    }
+    let switched = a_move(MovePhase::Switched);
+    assert!(!switched.start_overdue(Timestamp::from_millis(15 * 60_000 - 1)));
+    assert!(switched.start_overdue(Timestamp::from_millis(15 * 60_000)));
+}
+
 /// The app runs on one server at a time: the one it leaves until it stops (it holds once staged), the target from
 /// the switch; the one it left forwards from the switch to the end.
 #[test]

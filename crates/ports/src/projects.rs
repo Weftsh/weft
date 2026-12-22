@@ -3,8 +3,8 @@
 use std::future::Future;
 
 use weft_domain::{
-    AccessPolicy, Firewall, FirewallChange, FirewallError, FreezePolicy, Project, ProjectId, ProjectSlug,
-    RepoRef, RootDirectory, TeamId,
+    AccessPolicy, Firewall, FirewallChange, FirewallError, FreezePolicy, Project, ProjectBuild, ProjectId,
+    ProjectSlug, RepoRef, RootDirectory, TeamId,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -26,25 +26,46 @@ pub enum FirewallChanged {
     Made { firewall: Firewall, changed: bool },
 }
 
+/// What a project's people set and change a part at a time: each change is made to what stands, never written over it
+/// from an earlier look. Two people removed at once were once both told so, and one kept their access.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// Who may open its previews, and its production when protected.
+    pub access: AccessPolicy,
+    /// When its previews and its production freeze once idle.
+    pub freeze: FreezePolicy,
+    /// Its own build settings (decision 0098).
+    pub build: ProjectBuild,
+}
+
+impl Settings {
+    pub fn of(project: &Project) -> Self {
+        Self { access: project.access.clone(), freeze: project.freeze, build: project.build.clone() }
+    }
+
+    /// Puts them in place of `project`'s.
+    pub fn set(self, project: &mut Project) {
+        (project.access, project.freeze, project.build) = (self.access, self.freeze, self.build);
+    }
+}
+
 /// Projects, unique by name inside a team. Free hosts are `<project>-<scope>.<platform>` (decision 0195), so
 /// two teams may both have `shop`.
 ///
 /// - `create` refuses a project with a name the same team already has, atomically: two creates racing for one
 ///   name in one team leave exactly one project.
 /// - `find` finds a team's project by name; another team's is never found.
-/// - `named` finds one project by name whatever its team (arbitrary if two teams share the name); prefer
-///   `by_scope` for a host's project.
-/// - `by_scope` finds the project whose free-host scope is `scope`, whatever its team.
+/// - `by_scope` finds the project whose free-host scope is `scope`, whatever its team, without reading the others: a
+///   page anyone may open asks by it. No name alone finds a project: two teams may both have it.
 /// - `by_id` finds a project by id whatever its team, for what knows only its id (a custom domain, a build).
 /// - `with_repo` lists every team's projects that deploy a repository, by name.
 /// - `list` returns a team's projects sorted by name; `all` every team's, by name, for what serves them all
 ///   (Weft's names in DNS).
 /// - `set_root` changes a project's root directory (`None`: the repository's root), and says whether the
 ///   project exists.
-/// - `set_access` changes who may open the project's previews (its team members, GitHub organisations,
-///   teams and users) and whether production is protected too, and says whether the project exists.
-/// - `set_freeze` changes when the project's previews and production freeze, and says whether the project
-///   exists.
+/// - `change_settings` hands `change` the settings as they stand, keeps what it makes of them when it says so (`true`), and
+///   answers with the project as it is then, in one step: of two changes at once, the second is made to what the first
+///   left. Nothing for a project it does not have, and `change` is not called.
 /// - `set_imported_from` keeps the id of the Vercel project it was imported from, which a `vercel.json` in its
 ///   repository may name it by (decision 0167), in place of any it had, and says whether the project exists.
 /// - `change_firewall` makes one change to the firewall the store holds for the project, in one step: two
@@ -55,11 +76,6 @@ pub trait ProjectStore: Send + Sync {
     fn find(
         &self,
         team: &TeamId,
-        name: &ProjectSlug,
-    ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
-
-    fn named(
-        &self,
         name: &ProjectSlug,
     ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
 
@@ -145,25 +161,11 @@ pub trait ProjectStore: Send + Sync {
         pause: Option<bool>,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 
-    fn set_access(
+    fn change_settings(
         &self,
         project: &ProjectId,
-        access: &AccessPolicy,
-    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
-
-    fn set_freeze(
-        &self,
-        project: &ProjectId,
-        freeze: FreezePolicy,
-    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
-
-    /// Keeps the project's own build settings (decision 0098), in place of what it had; false for a project it does not
-    /// have.
-    fn set_build(
-        &self,
-        project: &ProjectId,
-        build: &weft_domain::ProjectBuild,
-    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+        change: &mut (dyn FnMut(&mut Settings) -> bool + Send),
+    ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
 
     fn set_imported_from(
         &self,

@@ -70,6 +70,21 @@ pub async fn round_trips_empty_and_large_objects(store: &impl ObjectStore) {
     assert_eq!(store.get(&large).await.unwrap(), Some(bytes));
 }
 
+pub async fn refuses_to_hold_an_object_larger_than_the_most_it_was_given(store: &impl ObjectStore) {
+    let k = key(BucketArea::Cache, "probe");
+    store.put(&k, b"exactly".to_vec()).await.unwrap();
+    assert_eq!(store.get_at_most(&k, 7).await.unwrap(), Some(b"exactly".to_vec()));
+    let refused = store.get_at_most(&k, 6).await;
+    assert!(
+        matches!(
+            &refused,
+            Err(weft_ports::StoreError::Unavailable { operation: weft_ports::StoreOperation::Get, .. })
+        ),
+        "{refused:?}"
+    );
+    assert!(refused.unwrap_err().is_too_long(6), "the store answered: what it holds is not what may be held");
+}
+
 /// A file of `len` bytes that are not all the same, in `dir`.
 fn file_of(dir: &std::path::Path, name: &str, len: u32) -> (std::path::PathBuf, Vec<u8>) {
     let bytes: Vec<u8> = (0..len).map(|i| (i % 253) as u8).collect();
@@ -135,6 +150,7 @@ macro_rules! object_store_contract {
                 lists_keys_under_a_prefix_in_order,
                 keeps_a_key_and_keys_beneath_it_apart,
                 round_trips_empty_and_large_objects,
+                refuses_to_hold_an_object_larger_than_the_most_it_was_given,
                 streams_a_file_in_and_out,
                 fetches_nothing_into_a_file_for_a_missing_key,
                 replaces_what_was_put_with_a_file_and_a_file_with_bytes,
@@ -152,6 +168,7 @@ macro_rules! object_store_contract {
                 lists_keys_under_a_prefix_in_order,
                 keeps_a_key_and_keys_beneath_it_apart,
                 round_trips_empty_and_large_objects,
+                refuses_to_hold_an_object_larger_than_the_most_it_was_given,
                 streams_a_file_in_and_out,
                 fetches_nothing_into_a_file_for_a_missing_key,
                 replaces_what_was_put_with_a_file_and_a_file_with_bytes,

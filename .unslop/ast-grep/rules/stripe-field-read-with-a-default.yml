@@ -1,0 +1,21 @@
+id: stripe-field-read-with-a-default
+language: Rust
+severity: error
+message: A field Stripe did not send is read as a default, which then decides money
+note: |
+  A status read as lapsed stops a team that pays, a quantity read as 0 is set again every half minute, a body cut short
+  read as null is a price that is not the plan. Ask for the field with `required`, which refuses the answer by the
+  field's name, so what was stored before stands (crates/adapters/stripe/src/read.rs; decision 0087). A field that is
+  only shown, or whose absence is itself what Stripe says, takes `// ast-grep-ignore: stripe-field-read-with-a-default`
+  on the line before, with why.
+files:
+  - crates/adapters/stripe/src/api.rs
+  - crates/adapters/stripe/src/read.rs
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: field_expression
+    has:
+      field: field
+      regex: ^unwrap_or(_default|_else)?$

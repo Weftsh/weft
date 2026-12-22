@@ -11,7 +11,7 @@ use weft_adapter_config_vercel::{BuildOutputApi, PlatformJson, VercelJson};
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
 use weft_application::build_system::PrepareSystem;
-use weft_application::{BuildOutcome, BuildRequest, BuildTools, redact, run_build, secrets};
+use weft_application::{BuildOutcome, BuildRequest, BuildTools, ReleaseCommand, redact, run_build, secrets};
 use weft_contracts::{AssignedJob, Work};
 use weft_domain::{BuildHook, ConfigKind, DeploySpec, RepoRef, RootDirectory};
 use weft_ports::{ConfigSource, RepoFiles, Source};
@@ -96,7 +96,7 @@ impl Agent {
                 worked.fresh = true;
                 let Some(spec) = self.build_here(job, &workdir, log, worked)? else {
                     // Skipped: its checkout is not kept, and nothing of it runs.
-                    let _ = crate::tree::remove(&workdir);
+                    let _ = weft_folders::remove(&workdir);
                     return Ok(());
                 };
                 spec
@@ -112,13 +112,13 @@ impl Agent {
         worked.running = Some(weft_domain::Running::of(&spec));
         self.apps.save_env(project, revision, env)?;
         crate::vercel_vars::keep(&self.config.data_dir, project, revision, &vercel)?;
-        let table = self.last_routes();
+        let table = self.asked_routes();
         // An app moving here is built, not run, until it has arrived (decision 0071).
         let key = weft_contracts::Upstreams::key(project, revision);
         if table.as_ref().is_some_and(|table| crate::moves::held_back(table).contains(&key)) {
             return Ok(());
         }
-        let replicas = self.apps.replicas_of_live(table.as_ref(), project, *production);
+        let replicas = self.apps.replicas_of_live(self.last_routes().as_ref(), project, *production);
         let spread = crate::apps::is_spread(table.as_ref(), project, revision);
         self.apps.launch((project, revision), &spec, replicas, *production, spread, Some(log))?;
         say(log, "weft:progress step=cutover done");
@@ -155,6 +155,8 @@ impl Agent {
             upload,
             build,
             worker_only,
+            again,
+            built_ahead,
             ..
         } = &job.work
         else {
@@ -190,8 +192,8 @@ impl Agent {
             systems: systems.as_ref().map(|prepare| prepare as &PrepareSystem<'_>),
             say: &said,
         };
-        // A production built again as a spread leaves its release command to its home (decision 0178).
-        let release = !crate::apps::is_spread(self.last_routes().as_ref(), project, revision);
+        let spread = crate::apps::is_spread(self.asked_routes().as_ref(), project, revision);
+        let release = ReleaseCommand::of(*again, *built_ahead, spread);
         let image = format!("localhost/weft-{}", project.to_ascii_lowercase());
         let request = BuildRequest {
             repo: &repo,
@@ -242,9 +244,10 @@ fn take_build(
 
 /// An empty directory at `path`, whatever was there before.
 pub(crate) fn fresh(path: &Path) -> std::io::Result<()> {
-    match crate::tree::remove(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
+    weft_folders::remove(path)?;
     std::fs::create_dir_all(path)
 }
+
+#[cfg(test)]
+#[path = "work_tests.rs"]
+mod tests;
