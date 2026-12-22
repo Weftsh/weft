@@ -91,16 +91,14 @@ fn builds_a_promoted_preview_again_on_the_server_production_is_placed_on() {
     assert_eq!(rebuilt(&world, &preview, "s3"), None, "nothing of shop runs on s3");
 }
 
-#[test]
-fn builds_a_promoted_preview_again_on_the_server_production_moves_to() {
-    let world = World::new();
-    let preview = promoted(&world);
+/// Books production's move from `from` to s3.
+fn moves_to_s3(world: &World, from: &str) {
     let booking = Move {
         id: MoveId::parse("mov_1").unwrap(),
         team: TeamId::first(),
         project: project().id,
         environment: EnvTarget::Production,
-        from: server("s1"),
+        from: server(from),
         to: server("s3"),
         memory_mb: 512,
         phase: MovePhase::Booked,
@@ -111,7 +109,31 @@ fn builds_a_promoted_preview_again_on_the_server_production_moves_to() {
         why: None,
     };
     assert!(block_on(world.servers.book(booking)).unwrap());
+}
+
+#[test]
+fn builds_a_promoted_preview_again_on_the_server_production_moves_to() {
+    let world = World::new();
+    let preview = promoted(&world);
+    moves_to_s3(&world, "s1");
     assert_eq!(rebuilt(&world, &preview, "s3"), Some(EnvTarget::Preview));
+}
+
+#[test]
+fn keeps_a_promoted_preview_where_it_is_while_its_previews_stay_on_the_server_it_would_leave() {
+    let world = World::new();
+    called_in(&world, "s1", 8192);
+    let preview = preview_on(&world, "s1");
+    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
+    assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")), "both run on s1");
+    called_in(&world, "s3", 4096);
+    moves_to_s3(&world, "s1");
+    assert_eq!(
+        rebuilt(&world, &preview, "s3"),
+        None,
+        "s1 would hold production's visitors, and stop neither"
+    );
+    assert_eq!(rebuilt(&world, &preview, "s1"), Some(EnvTarget::Preview), "s1 serves both meanwhile");
 }
 
 #[test]
