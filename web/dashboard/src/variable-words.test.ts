@@ -60,3 +60,14 @@ test("setting a variable with nothing to deploy again says when it applies, or w
     "Set KEY for production. Nothing was deployed again: the plan is needed.",
   );
 });
+
+test("an edit says where it removed the value, or that nothing changed", () => {
+  assert.equal(
+    afterSet({ name: "KEY", environments: ["production"], unchanged: ["production"], removed_from: ["preview"] }),
+    "Set KEY for production and removed it from previews. It applies from the next deploy.",
+  );
+  assert.equal(
+    afterSet({ name: "KEY", environments: ["production", "preview"], unchanged: ["production", "preview"] }),
+    "KEY is as it was: it keeps its value for production and previews.",
+  );
+});

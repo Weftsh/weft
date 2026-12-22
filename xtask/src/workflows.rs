@@ -12,6 +12,8 @@ use std::path::Path;
 
 #[path = "workflows_jobs.rs"]
 mod jobs;
+#[path = "workflows_sh.rs"]
+mod sh_scripts;
 
 /// Where the workflows are.
 pub(crate) const DIR: &str = ".github/workflows";
@@ -54,6 +56,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
             problems(text)
                 .into_iter()
                 .chain(jobs::problems(name, text))
+                .chain(sh_scripts::problems(root, text))
                 .map(|(line, problem)| format!("{DIR}/{name}:{line}: {problem}")),
         );
         if name == CI_YML {

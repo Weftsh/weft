@@ -67,6 +67,13 @@ impl IdempotencyStore for MemoryIdempotency {
         }
         Ok(())
     }
+
+    async fn forget_before(&self, at: Timestamp) -> Result<u64, IdempotencyStoreError> {
+        let mut records = lock(&self.0);
+        let before = records.len();
+        records.retain(|_, record| record.taken_at >= at);
+        Ok(u64::try_from(before - records.len()).unwrap_or(u64::MAX))
+    }
 }
 
 #[cfg(test)]

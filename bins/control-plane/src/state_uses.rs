@@ -220,8 +220,13 @@ impl<S: Stores> AppState<S> {
         Removal { store: &self.servers, sealer: &*self.sealer, shell: ssh }
     }
 
-    pub fn idempotency(&self) -> Idempotency<'_, S::Idempotency, dyn Sealer, dyn Clock> {
-        Idempotency { store: &self.idempotency, sealer: &*self.sealer, clock: &*self.clock }
+    pub fn idempotency(&self) -> Idempotency<'_, S::Idempotency, dyn Sealer, dyn Clock, dyn MessageAuth> {
+        Idempotency {
+            store: &self.idempotency,
+            sealer: &*self.sealer,
+            clock: &*self.clock,
+            fingerprints: &*self.fingerprints,
+        }
     }
 
     pub fn servers(&self) -> Servers<'_, S::Servers, dyn Clock> {

@@ -14,6 +14,7 @@ pub const SEND_ROUTE: (Method, &str) = (Method::Put, "/v1/projects/{name}/upload
 pub const FETCH_ROUTE: (Method, &str) = (Method::Get, "/v1/agent/uploads/{id}");
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateUpload {
     /// The archive's size in bytes: a number, or its digits as text, as the CLI and MCP send every input.
     #[serde(deserialize_with = "size")]

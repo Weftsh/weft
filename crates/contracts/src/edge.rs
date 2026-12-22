@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// `edge.enable`'s input: the connected account whose servers hold the address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EnableEdge {
     pub cloud: String,
 }

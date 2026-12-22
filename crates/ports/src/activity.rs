@@ -16,10 +16,18 @@ pub enum ActivityStoreError {
 /// - `recent` returns a team's newest `limit` entries, newest first (entries recorded at the same time, in the
 ///   reverse of the order they were recorded); `recent_by` the same of one author's (`by`) alone. Another
 ///   team's entries are never among them.
+/// - `recent_done_and_not` returns the newest `limit` of what was done and the newest `limit` of what was not (a dry
+///   run, a request refused), together newest first: however many of one there are, the other's are among them.
 pub trait ActivityStore: Send + Sync {
     fn record(&self, entry: Activity) -> impl Future<Output = Result<(), ActivityStoreError>> + Send;
 
     fn recent(
+        &self,
+        team: &TeamId,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Activity>, ActivityStoreError>> + Send;
+
+    fn recent_done_and_not(
         &self,
         team: &TeamId,
         limit: usize,
