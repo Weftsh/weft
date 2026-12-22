@@ -167,7 +167,7 @@ async fn an_outage_marked_told_with_its_event_not_queued_is_queued_by_the_next_l
 async fn one_look_sends_all_that_is_due() {
     let (app, mut state, _) = shop().await;
     let poster = Arc::new(MemoryWebhookPoster::succeeding());
-    state.webhook_poster = poster.clone();
+    state.webhook_sending.poster = poster.clone();
     for _ in 0..45 {
         let (status, _) = authed(&app, Method::POST, "/v1/hooks/whook_1/test", Some(json!({}))).await;
         assert_eq!(status, StatusCode::OK);

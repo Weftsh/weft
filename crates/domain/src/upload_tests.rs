@@ -87,3 +87,32 @@ fn is_deployed_within_fifty_minutes_well_before_the_sweep_takes_it() {
     assert!(made.created_at < since, "a deploy's compare-and-set refuses it at 50 minutes too");
     assert_eq!(Upload::made_since(at(49)), Timestamp::from_millis(1), "and takes it a minute before");
 }
+
+#[test]
+fn the_control_plane_keeps_twenty_folders_of_one_team_and_500_mb_of_them() {
+    let held = |bytes: u64, arrived: bool, at: u64| Upload {
+        bytes,
+        arrived,
+        created_at: Timestamp::from_millis(at),
+        ..upload(UploadPlace::ControlPlane)
+    };
+    let now = u64::try_from(SEND_WITHIN.as_millis()).unwrap();
+    let new = |bytes: u64| held(bytes, false, now);
+    let small = vec![held(1, true, 0); 19];
+    assert!(new(1).fits_beside(&small), "the twentieth");
+    let twenty = vec![held(1, true, 0); 20];
+    assert!(!new(1).fits_beside(&twenty), "however small, twenty are as many as it keeps");
+    let large = vec![held(MOST_PACKED, false, now); 4];
+    assert!(new(MOST_PACKED).fits_beside(&large), "500 MB of them");
+    assert!(!new(MOST_PACKED).fits_beside(large.iter().chain(&small[..1])), "and not a byte more");
+    let never_sent = vec![held(MOST_PACKED, false, 0); 30];
+    assert!(new(1).fits_beside(&never_sent), "one that can no longer be sent takes nothing");
+    let in_the_bucket = Upload { created_at: Timestamp::from_millis(now), ..upload(UploadPlace::Bucket) };
+    assert!(
+        new(1).fits_beside(&vec![in_the_bucket.clone(); 30]),
+        "one in the team's bucket takes nothing here"
+    );
+    assert!(in_the_bucket.fits_beside(&twenty), "and is never refused for those here");
+    assert!(UploadRefused::TooManyHeld.to_string().contains("20 folders of a team at once, and 500 MB"));
+    assert_eq!(MOST_HELD_BYTES / (1024 * 1024), 500);
+}

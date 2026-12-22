@@ -68,8 +68,8 @@ impl<S: Stores> AppState<S> {
     pub fn hooks(&self) -> HooksOf<'_, S> {
         Webhooks {
             store: &*self.webhooks,
-            poster: &*self.webhook_poster,
-            signer: &*self.webhook_signer,
+            poster: &*self.webhook_sending.poster,
+            signer: &*self.webhook_sending.signer,
             seal: &*self.sealer,
             ids: &*self.ids,
             clock: &*self.clock,
@@ -77,8 +77,23 @@ impl<S: Stores> AppState<S> {
     }
 }
 
+/// What a delivery is sent with.
+#[derive(Clone)]
+pub(crate) struct Sending {
+    /// POSTs signed deliveries to public addresses only.
+    pub(crate) poster: Arc<dyn PostWebhook>,
+    /// Signs them (`whsec_` secrets).
+    signer: Arc<dyn WebhookSigner>,
+}
+
+impl Sending {
+    pub(crate) fn new() -> Self {
+        Self { poster: poster(), signer: Arc::new(StandardWebhooks) }
+    }
+}
+
 /// A poster that connects only to public addresses, or one that fails every delivery when it cannot start.
-pub(crate) fn poster() -> Arc<dyn PostWebhook> {
+fn poster() -> Arc<dyn PostWebhook> {
     match HttpWebhooks::new() {
         Ok(poster) => Arc::new(poster),
         Err(error) => {
@@ -86,11 +101,6 @@ pub(crate) fn poster() -> Arc<dyn PostWebhook> {
             Arc::new(PosterDown)
         }
     }
-}
-
-/// The signer for `whsec_` secrets.
-pub(crate) fn signer() -> Arc<dyn WebhookSigner> {
-    Arc::new(StandardWebhooks)
 }
 
 #[derive(Debug)]
