@@ -14,6 +14,12 @@ pub(crate) const FILE: &str = "call-key";
 /// How far this server's clock may be from the control plane's before a call is signed at the control plane's time.
 const OWN_CLOCK_WITHIN_MS: i64 = 60_000;
 
+const MINUTE_MS: i64 = 60_000;
+
+/// How far the whole minutes added to a date may be from the gap between the clocks before they are counted again: over
+/// half a minute, so a gap that sits between two of them does not move what is dated back and forth.
+const MINUTES_HELD_WITHIN_MS: i64 = 45_000;
+
 const MONTHS: [&str; 12] =
     ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -21,6 +27,8 @@ pub(crate) struct CallSigning {
     key: Option<weft_adapter_crypto::CallKey>,
     /// What to add to this server's clock for the control plane's, in milliseconds: 0 while the two are within a minute.
     offset_ms: AtomicI64,
+    /// The same, in whole minutes, for what is dated by it (`dated`).
+    minutes_ms: AtomicI64,
 }
 
 impl std::fmt::Debug for CallSigning {
@@ -38,7 +46,7 @@ impl CallSigning {
         if let Err(error) = &key {
             eprintln!("agent: no call key can be kept in {}: {error}; its calls go unsigned", path.display());
         }
-        Self { key: key.ok(), offset_ms: AtomicI64::new(0) }
+        Self { key: key.ok(), offset_ms: AtomicI64::new(0), minutes_ms: AtomicI64::new(0) }
     }
 
     /// The headers that sign a call to `path` (with its query) with `body`, carrying `authorization`: the key's, then
@@ -74,6 +82,12 @@ impl CallSigning {
         let gap = theirs.saturating_sub(i64::try_from(ours).unwrap_or(i64::MAX));
         let offset = if gap.abs() > OWN_CLOCK_WITHIN_MS { gap } else { 0 };
         self.offset_ms.store(offset, Ordering::Relaxed);
+        if gap.saturating_sub(self.minutes_ms.load(Ordering::Relaxed)).saturating_abs()
+            > MINUTES_HELD_WITHIN_MS
+        {
+            let minutes = gap.saturating_add(MINUTE_MS / 2).div_euclid(MINUTE_MS);
+            self.minutes_ms.store(minutes.saturating_mul(MINUTE_MS), Ordering::Relaxed);
+        }
     }
 
     /// The time to sign at when this server's clock reads `ours`.
@@ -81,9 +95,10 @@ impl CallSigning {
         ours.saturating_add_signed(self.offset_ms.load(Ordering::Relaxed))
     }
 
-    /// A moment of this server's clock, `ours`, by the control plane's.
+    /// A moment of this server's clock, `ours`, by the control plane's, to the minute: a minute of an app's stays one, and
+    /// two that follow each other still do.
     pub(crate) fn dated(&self, ours: u64) -> u64 {
-        ours
+        ours.saturating_add_signed(self.minutes_ms.load(Ordering::Relaxed))
     }
 }
 

@@ -74,14 +74,14 @@ impl ServerStore for PgStores {
              bucket_away_why = EXCLUDED.bucket_away_why, \
              address_since = CASE \
              WHEN EXCLUDED.address IS NULL OR EXCLUDED.address = servers.address_held THEN servers.address_since \
-             WHEN servers.address_held IS NULL AND EXCLUDED.address = servers.address THEN servers.first_seen \
+             WHEN servers.address_held IS NULL AND EXCLUDED.address = servers.address THEN servers.last_seen \
              ELSE EXCLUDED.last_seen END, \
              address_held = COALESCE(EXCLUDED.address, servers.address_held), \
              router_key_since = CASE \
              WHEN EXCLUDED.router_key IS NULL OR EXCLUDED.router_key = servers.router_key_held \
              THEN servers.router_key_since \
              WHEN servers.router_key_held IS NULL AND EXCLUDED.router_key = servers.router_key \
-             THEN servers.first_seen \
+             THEN servers.last_seen \
              ELSE EXCLUDED.last_seen END, \
              router_key_held = COALESCE(EXCLUDED.router_key, servers.router_key_held) \
              WHERE servers.team = EXCLUDED.team",

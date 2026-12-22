@@ -30,27 +30,27 @@ impl Held {
         router_key: Option<&String>,
         now: Timestamp,
     ) -> Self {
-        let (held, first) = (&record.held, record.first_seen);
+        let (held, before) = (&record.held, record.last_seen);
         Self {
-            address: kept(held.address.as_ref(), record.address.as_ref(), address.as_ref(), first, now),
-            router_key: kept(held.router_key.as_ref(), record.router_key.as_ref(), router_key, first, now),
+            address: kept(held.address.as_ref(), record.address.as_ref(), address.as_ref(), before, now),
+            router_key: kept(held.router_key.as_ref(), record.router_key.as_ref(), router_key, before, now),
         }
     }
 }
 
-/// `held` once a call at `now` says `said`. A record an older release wrote holds nothing: what it `before` said is
-/// taken as said since its agent's `first` call.
+/// `held` once a call at `now` says `said`. A record that says something and holds nothing was written by an older release
+/// beside this one (the migration gave every other what it holds): what it `before` said is as new as that `last` call.
 fn kept<T: Clone + PartialEq>(
     held: Option<&(T, Timestamp)>,
     before: Option<&T>,
     said: Option<&T>,
-    first: Timestamp,
+    last: Timestamp,
     now: Timestamp,
 ) -> Option<(T, Timestamp)> {
     let Some(said) = said else { return held.cloned() };
     match held {
         Some((is, since)) if is == said => Some((said.clone(), *since)),
-        None if before == Some(said) => Some((said.clone(), first)),
+        None if before == Some(said) => Some((said.clone(), last)),
         _ => Some((said.clone(), now)),
     }
 }
@@ -59,7 +59,7 @@ fn kept<T: Clone + PartialEq>(
 /// held: that is as new as its last call.
 fn since<T: PartialEq>(record: &ServerRecord, held: Option<&(T, Timestamp)>, says: Option<&T>) -> Timestamp {
     match held {
-        None => record.first_seen,
+        None => record.last_seen,
         Some((is, since)) if Some(is) == says => *since,
         Some(_) => record.last_seen,
     }

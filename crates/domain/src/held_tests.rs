@@ -83,7 +83,7 @@ fn a_call_that_does_not_say_where_a_server_is_gives_its_place_to_nobody() {
     assert_eq!(at_edge(&[liar, edge], at(30)), "srv_edge", "it said so before the other did");
 }
 
-/// Rows an older release wrote: before this one, which hold nothing, and beside it, which hold what was said before.
+/// Rows an older release wrote beside this one: it changes what a server says and not what is held.
 #[test]
 fn judges_a_record_an_older_release_wrote_by_the_calls_it_does_know_of() {
     let mut before = server("srv_edge", EDGE, "key_edge", at(0));
@@ -95,9 +95,16 @@ fn judges_a_record_an_older_release_wrote_by_the_calls_it_does_know_of() {
     assert_eq!(
         before.held.address,
         Some((EDGE.parse().unwrap(), at(0))),
-        "since its first call, as far as is known"
+        "since the last call it heard, as far as is known"
     );
     calls(&mut moved, Some(EDGE), Some("key_liar"), at(50));
     assert_eq!(moved.held.address.as_ref().map(|(_, since)| *since), Some(at(50)));
-    assert_eq!(at(50).since(at(0)), Duration::from_secs(50));
+    // A server connected long ago, taken over, says the edge's address to the older one: as new as that call.
+    let mut edge = server("srv_edge", EDGE, "key_edge", at(20));
+    let mut liar = server("srv_a_liar", EDGE, "key_liar", at(0));
+    (liar.held, liar.last_seen) = (Held::default(), at(40));
+    assert_eq!(at_edge(&[liar.clone(), edge.clone()], at(41)), "srv_edge");
+    calls(&mut edge, Some(EDGE), Some("key_edge"), at(45));
+    calls(&mut liar, Some(EDGE), Some("key_liar"), at(45));
+    assert_eq!(at_edge(&[liar, edge], at(46)), "srv_edge", "nor once it calls this one");
 }
