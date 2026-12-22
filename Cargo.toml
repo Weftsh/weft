@@ -7,6 +7,7 @@ members = [
   "crates/features",
   "crates/fuzz",
   "crates/load",
+  "crates/os",
   "crates/ports",
   "crates/adapters/config-dockerfile",
   "crates/adapters/config-procfile",
@@ -93,6 +94,7 @@ weft-adapter-system = { path = "crates/adapters/system" }
 weft-adapter-toolchains = { path = "crates/adapters/toolchains" }
 weft-adapter-vercel = { path = "crates/adapters/vercel" }
 weft-domain = { path = "crates/domain" }
+weft-os = { path = "crates/os" }
 weft-ports = { path = "crates/ports" }
 weft-testkit = { path = "crates/testkit" }
 

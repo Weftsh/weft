@@ -4697,6 +4697,7 @@ version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "weft-domain",
+ "weft-os",
  "weft-ports",
  "weft-testkit",
 ]
@@ -5118,6 +5119,14 @@ dependencies = [
  "hyper-util",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "weft-os"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+ "weft-testkit",
 ]
 
 [[package]]
