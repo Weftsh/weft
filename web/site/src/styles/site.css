@@ -16,7 +16,9 @@
   --clay: #c96442;
   --clay-ink: #a1462a;
   --olive: #6f7548;
+  --olive-ink: #4f5534;
   --night-muted: #b9b3a6;
+  --shadow-card: 0 30px 60px -40px rgb(31 30 27 / 0.45);
   --serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --sans: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -491,7 +493,8 @@ a {
   font-style: italic;
 }
 
-@media (max-width: 860px) {
+/* Header needs ~930px for logo + nav + CTA; wrap before that so 861–930 never overflow. */
+@media (max-width: 980px) {
   .site-header {
     flex-wrap: wrap;
   }
@@ -512,7 +515,9 @@ a {
     border-top: 1px solid var(--rule);
     font-size: 14.5px;
   }
+}
 
+@media (max-width: 860px) {
   .plans {
     grid-template-columns: 1fr;
   }

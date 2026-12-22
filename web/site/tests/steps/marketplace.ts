@@ -116,8 +116,8 @@ Then("the marketplace detail page names {string}", async ({ page }, name: string
 });
 
 Then("the marketplace detail page says why it fits a boring VPS", async ({ page }) => {
-  await expect(page.getByRole("heading", { name: "Why it fits a boring VPS" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "When to pick this vs managed" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Why run it on your VPS" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Self-hosted vs. managed" })).toBeVisible();
 });
 
 Then("the marketplace detail page covers technical detail and getting started", async ({ page }) => {

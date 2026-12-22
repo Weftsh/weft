@@ -90,7 +90,7 @@ export const PAGES = {
 export const NAV = [
   { label: "Pricing", href: PAGES.pricing.path },
   { label: "Marketplace", href: PAGES.marketplace.path },
-  { label: "Move", href: PAGES.move.path },
+  { label: "Move", href: PAGES.move.path, title: "Move from Vercel" },
   { label: "Starter", href: PAGES.starter.path },
   { label: "Hygiene", href: PAGES.hygiene.path },
   { label: "Tools", href: PAGES.tools.path },

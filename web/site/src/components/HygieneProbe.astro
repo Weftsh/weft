@@ -15,7 +15,7 @@ const lines = [
   <figcaption>Idle house-keeping · seven file probes</figcaption>
   <div class="log" role="img" aria-label="Example hygiene probe output">
     <p class="prompt" style="--i:0">
-      $ weft servers list —hygiene
+      $ weft servers list
     </p>
     {lines.map((line, i) => (
       <p style={`--i:${i + 1}`}>
@@ -40,7 +40,7 @@ const lines = [
     border: 1px solid var(--rule);
     border-radius: 14px;
     background: var(--card);
-    box-shadow: 0 30px 60px -40px rgb(31 30 27 / 0.45);
+    box-shadow: var(--shadow-card);
   }
 
   .hygiene-term figcaption {

@@ -20,7 +20,7 @@ export const STARTER_DOCS = {
 
 export const STARTER = {
   eyebrow: "Nx monorepo starter",
-  headline: "Ship a web app, API and worker on Weft from day one.",
+  headline: "Web, API, and worker. Ready to deploy.",
   lead: "An MIT-licensed Nx workspace wired for Weft Deploy: Vite + React UI, a Hono API, and a BullMQ worker, with architecture gates and Marketplace env vars already named.",
   cloneLabel: "Clone on GitHub",
   licenceNote:

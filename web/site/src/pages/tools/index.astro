@@ -4,6 +4,8 @@ import Cta from "../../components/Cta.astro";
 import FinalCta from "../../components/FinalCta.astro";
 import { NO_CARD, PAGES, TOOLS } from "../../content";
 import "../../styles/home.css";
+
+const curlBody = ` -H 'content-type: application/json' -d '{"apps":2,"db":true}'`;
 ---
 
 <Base page={PAGES.tools}>
@@ -41,7 +43,7 @@ import "../../styles/home.css";
             <span>$ curl -s https://weft.sh/api/tools/vps-size \</span>
           </p>
           <p class="prompt" style="--i:1">
-            <span> -H 'content-type: application/json' -d '…'</span>
+            <span>{curlBody}</span>
           </p>
           <p style="--i:2">
             <span class="tick" aria-hidden="true">
@@ -88,7 +90,7 @@ import "../../styles/home.css";
     </div>
   </section>
 
-  <FinalCta title="Ready to move off Vercel?" note={NO_CARD} />
+  <FinalCta title="Ready to run it on your own box?" note={NO_CARD} />
 </Base>
 
 <style>
@@ -103,7 +105,7 @@ import "../../styles/home.css";
     border: 1px solid var(--rule);
     border-radius: 14px;
     background: var(--card);
-    box-shadow: 0 30px 60px -40px rgb(31 30 27 / 0.45);
+    box-shadow: var(--shadow-card);
   }
 
   .tools-preview figcaption {

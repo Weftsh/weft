@@ -4,7 +4,7 @@ import { MARKETPLACE } from "../content-marketplace";
 ---
 
 <figure class="neon-arch">
-  <svg viewBox="0 0 560 320" role="img" aria-labelledby="neon-arch-title">
+  <svg viewBox="0 0 560 340" role="img" aria-labelledby="neon-arch-title">
     <title id="neon-arch-title">{MARKETPLACE.visualCaption}</title>
     <defs>
       <linearGradient id="neon-sea" x1="0" y1="0" x2="0" y2="1">
@@ -12,9 +12,9 @@ import { MARKETPLACE } from "../content-marketplace";
         <stop offset="100%" stop-color="var(--paper)"></stop>
       </linearGradient>
     </defs>
-    <rect width="560" height="320" fill="url(#neon-sea)" rx="16"></rect>
+    <rect width="560" height="340" fill="url(#neon-sea)" rx="16"></rect>
     <!-- droplet -->
-    <g class="droplet" transform="translate(70 48)">
+    <g class="droplet" transform="translate(70 36)">
       <rect class="box" x="0" y="36" width="160" height="200" rx="14"></rect>
       <text class="label" x="80" y="28">
         your VPS
@@ -34,30 +34,30 @@ import { MARKETPLACE } from "../content-marketplace";
         local disk
       </text>
     </g>
-    <!-- thread to bucket -->
-    <path class="thread" pathLength="1" d="M230 160 C300 160 320 120 390 120" fill="none"></path>
-    <circle class="knot" cx="390" cy="120" r="5"></circle>
-    <!-- S3 bucket -->
-    <g class="bucket" transform="translate(360 70)">
-      <path class="box" d="M20 40 h140 l16 28 v120 h-172 v-120 z"></path>
-      <path class="lid" d="M12 68 h188 l-16-28 h-156 z"></path>
-      <text class="label" x="90" y="28">
+    <!-- thread to bucket (ends on the left wall) -->
+    <path class="thread" pathLength="1" d="M230 148 C300 148 320 118 360 118" fill="none"></path>
+    <!-- S3 bucket: lid matches body; drawn before knot so the knot sits on the seam -->
+    <g class="bucket" transform="translate(360 66)">
+      <path class="box" d="M16 68 l14-28 h132 l14 28 v120 h-160 z"></path>
+      <path class="lid" d="M16 68 h160 l-14-28 h-132 z"></path>
+      <text class="label" x="96" y="28">
         your S3
       </text>
-      <text class="mono" x="90" y="118">
+      <text class="mono" x="96" y="118">
         pg_dump
       </text>
-      <text class="mono muted" x="90" y="138">
+      <text class="mono muted" x="96" y="138">
         scheduled
       </text>
-      <text class="mono" x="90" y="168">
+      <text class="mono" x="96" y="168">
         restore ←
       </text>
     </g>
-    <!-- app link -->
-    <g class="app" transform="translate(70 268)">
-      <text class="mono">DATABASE_URL → linked project</text>
-    </g>
+    <circle class="knot" cx="360" cy="118" r="5"></circle>
+    <!-- app link: centered under the droplet (droplet center x=150), not middle-anchored at x=70 -->
+    <text class="mono app-link" x="150" y="302" text-anchor="middle">
+      DATABASE_URL → linked project
+    </text>
   </svg>
   <figcaption>{MARKETPLACE.visualCaption}</figcaption>
 </figure>
@@ -73,7 +73,7 @@ import { MARKETPLACE } from "../content-marketplace";
   .neon-arch svg {
     width: 100%;
     height: auto;
-    overflow: visible;
+    overflow: hidden;
   }
 
   .neon-arch .box,
@@ -104,6 +104,10 @@ import { MARKETPLACE } from "../content-marketplace";
   .neon-arch .mono.muted {
     fill: var(--muted);
     font-weight: 400;
+  }
+
+  .neon-arch .mono.app-link {
+    text-anchor: middle;
   }
 
   .neon-arch .thread {

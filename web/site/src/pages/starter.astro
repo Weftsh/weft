@@ -18,10 +18,10 @@ import "../styles/home.css";
       <div class="hero-copy">
         <p class="lead">{STARTER.lead}</p>
         <div class="cta-row">
-          <a class="btn btn-primary cta-large" href={STARTER_REPO} data-cta="clone-starter" data-position="hero">
+          <Cta position="hero" variant="large" icon />
+          <a class="btn btn-secondary cta-large" href={STARTER_REPO} data-cta="clone-starter" data-position="hero">
             {STARTER.cloneLabel}
           </a>
-          <Cta position="hero" variant="large" icon />
         </div>
         <p class="price-line">
           {NO_CARD}. {STARTER.licenceNote}
@@ -115,22 +115,12 @@ import "../styles/home.css";
           </p>
         ))}
       </div>
-    </figure>
-  </section>
-
-  <section class="section-band" aria-labelledby="quick-title">
-    <div class="wrap section reveal">
-      <div class="section-intro">
-        <h2 id="quick-title">{STARTER.quickTitle}</h2>
-        <p class="lead">{STARTER.quickLead}</p>
-      </div>
-      <pre class="quick" tabindex="0"><code>{STARTER.commands.join("\n")}</code></pre>
       <p class="clone-again">
-        <a class="btn btn-secondary" href={STARTER_REPO} data-cta="clone-starter" data-position="quickstart">
-          {STARTER.cloneLabel}
+        <a class="secondary" href={STARTER_REPO} data-cta="clone-starter" data-position="quickstart">
+          View on GitHub →
         </a>
       </p>
-    </div>
+    </figure>
   </section>
 
   <Faq title={STARTER.faqTitle} items={[...STARTER.faq]} />
@@ -221,19 +211,6 @@ import "../styles/home.css";
     color: var(--ink);
   }
 
-  .quick {
-    margin: 0;
-    max-width: 100%;
-    padding: 22px 24px;
-    overflow-x: auto;
-    border: 1px solid var(--rule);
-    border-radius: 12px;
-    background: var(--card);
-    color: var(--ink);
-    font: 400 14px/1.65 var(--mono);
-    -webkit-overflow-scrolling: touch;
-  }
-
   .deploy-ci {
     margin: 8px 0 0;
     max-width: 46em;
@@ -247,7 +224,13 @@ import "../styles/home.css";
   }
 
   .clone-again {
-    margin: 8px 0 0;
+    margin: 14px 0 0;
+    padding-top: 12px;
+    border-top: 1px dashed var(--rule);
+  }
+
+  .cta-row .btn {
+    min-width: min(100%, 14rem);
   }
 
   .related {

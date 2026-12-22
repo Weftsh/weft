@@ -88,6 +88,21 @@
   gap: 0;
 }
 
+@media (min-width: 860px) {
+  .mkt-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: clamp(28px, 4vw, 48px);
+  }
+
+  .mkt-card {
+    border-top: 1px solid var(--rule);
+  }
+
+  .mkt-card:nth-last-child(-n + 2):not([hidden]) {
+    border-bottom: 1px solid var(--rule);
+  }
+}
+
 .mkt-card {
   border-top: 1px solid var(--rule);
 }
@@ -147,8 +162,8 @@
 }
 
 .mkt-badge.status-available {
-  border-color: #4f5534;
-  color: #4f5534;
+  border-color: var(--olive-ink);
+  color: var(--olive-ink);
 }
 
 .mkt-badge.status-coming_soon {
@@ -221,41 +236,14 @@
 
 .mkt-note {
   max-width: 42em;
-  margin: 0 auto 48px;
+  margin: 0 auto;
+  padding: 28px 0 48px;
   color: var(--muted);
   font-size: 15px;
 }
 
-.mkt-detail-card {
-  margin: 0;
-  padding: 28px 30px;
-  border: 1px solid var(--rule);
-  border-radius: 14px;
-  background: var(--card);
-  box-shadow: 0 30px 60px -40px rgb(31 30 27 / 0.45);
-}
-
-.mkt-detail-card figcaption {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
-  color: var(--muted);
-  font: italic 400 17px var(--serif);
-}
-
-.mkt-detail-card figcaption::before {
-  content: "";
-  width: 22px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--clay);
-}
-
-.mkt-detail-card p {
-  color: var(--ink-soft);
-  font-size: 17px;
-  line-height: 1.55;
+.mkt-split {
+  align-items: start;
 }
 
 .mkt-tech {
