@@ -1102,7 +1102,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TimelineView",
-                "description": "A live multi-step timeline of this deploy (decision 0194): coarse from status and waits; fine events later."
+                "description": "A live multi-step timeline of this deploy (decision 0224): coarse from status and waits; fine events later."
               },
               {
                 "type": "null"
@@ -3849,7 +3849,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TimelineView",
-                "description": "A live multi-step timeline while the server is being made or installed (decision 0194)."
+                "description": "A live multi-step timeline while the server is being made or installed (decision 0224)."
               },
               {
                 "type": "null"
