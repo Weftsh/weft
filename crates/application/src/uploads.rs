@@ -4,7 +4,7 @@
 //! fetches it as its checkout; once the build has ended, or the sweep finds it stale, it goes, the archive first and
 //! then the record. `specs/tla/FolderUpload.tla` holds what may happen to one at once.
 
-use weft_domain::upload::{FETCH_WITHIN, SEND_WITHIN, UNDEPLOYED_FOR};
+use weft_domain::upload::{DEPLOYED_FOR, FETCH_WITHIN, SEND_WITHIN, UNDEPLOYED_FOR};
 use weft_domain::{
     Job, Project, ProjectId, Revision, RevisionId, TeamId, Upload, UploadId, UploadPlace, UploadRefused,
 };
@@ -18,6 +18,8 @@ use crate::deployments::{DeployError, check};
 
 /// The most uploads one pass of the sweep looks at.
 pub const MOST_SWEPT: usize = 500;
+/// Of those, the most of one team's.
+pub const MOST_SWEPT_OF_A_TEAM: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UploadsError {
@@ -183,14 +185,15 @@ impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U,
         }
     }
 
-    /// The uploads due to go now whatever their builds are doing, oldest first: an hour after they were made if
-    /// nobody deployed them, a day if a deploy did and its build never said it ended.
+    /// The uploads due to go now whatever their builds are doing: an hour after they were made if nobody deployed
+    /// them, a day if a deploy did and its build never said it ended. Each team's oldest first, so one team's many,
+    /// or a bucket that lets go of nothing, never keep another's from being found.
     pub async fn stale(&self) -> Result<Vec<Upload>, UploadsError> {
         let now = self.clock.now();
-        let made = self
-            .store
-            .made_before(now.minus(UNDEPLOYED_FOR).plus(std::time::Duration::from_millis(1)), MOST_SWEPT);
-        Ok(made.await?.into_iter().filter(|u| u.stale(now)).collect())
+        let made_before = |kept| now.minus(kept).plus(std::time::Duration::from_millis(1));
+        let (undeployed, deployed) = (made_before(UNDEPLOYED_FOR), made_before(DEPLOYED_FOR));
+        let due = self.store.due(undeployed, deployed, MOST_SWEPT_OF_A_TEAM, MOST_SWEPT).await?;
+        Ok(due.into_iter().filter(|upload| upload.stale(now)).collect())
     }
 
     /// Removes `upload`: its object in the team's `bucket` first, then its record, with any archive the control plane

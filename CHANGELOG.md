@@ -194,6 +194,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - When many servers go quiet at once, each team's failover and offline alerts come within a pass rather than after
   every other silent server's turn, and an error about one server no longer ends the pass for the rest (decisions 0074
   and 0177).
+- One team's bucket or cloud account that does not answer no longer keeps other teams' stale uploads, edge addresses
+  and autoscaling waiting (decision 0096).
 
 ## 0.1.9 (2026-12-21)
 

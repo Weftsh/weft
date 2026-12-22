@@ -85,12 +85,30 @@ impl UploadStore for MemoryUploads {
         Ok(())
     }
 
-    async fn made_before(&self, before: Timestamp, most: usize) -> Result<Vec<Upload>, UploadStoreError> {
-        let mut found: Vec<Upload> =
-            lock(&self.uploads).values().map(|(u, _)| u.clone()).filter(|u| u.created_at < before).collect();
+    async fn due(
+        &self,
+        undeployed: Timestamp,
+        deployed: Timestamp,
+        each: usize,
+        most: usize,
+    ) -> Result<Vec<Upload>, UploadStoreError> {
+        let before = |u: &Upload| if u.deployed.is_some() { deployed } else { undeployed };
+        let mut found: Vec<Upload> = lock(&self.uploads)
+            .values()
+            .map(|(u, _)| u.clone())
+            .filter(|u| u.created_at < before(u))
+            .collect();
         found.sort_by_key(|u| (u.created_at, u.id.clone()));
-        found.truncate(most);
-        Ok(found)
+        let mut of_team: BTreeMap<TeamId, usize> = BTreeMap::new();
+        let mut turns: Vec<(usize, Upload)> = Vec::with_capacity(found.len());
+        for upload in found {
+            let turn = of_team.entry(upload.team.clone()).or_default();
+            turns.push((*turn, upload));
+            *turn += 1;
+        }
+        turns.retain(|(turn, _)| *turn < each);
+        turns.sort_by_key(|(turn, _)| *turn);
+        Ok(turns.into_iter().map(|(_, upload)| upload).take(most).collect())
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<Upload>, UploadStoreError> {

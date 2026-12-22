@@ -3,11 +3,14 @@
 //! brought to the record under the team's edge lock, so two control planes looking at once agree
 //! (`specs/tla/EdgeAddress.tla`).
 
+use std::collections::BTreeMap;
+
 use weft_application::Edge;
-use weft_domain::{Activity, TeamId};
+use weft_domain::{Activity, CloudKind, TeamId};
 use weft_ports::{Clock, EdgeStore, Ids, Sealer};
 
 use crate::autoscaler::EVERY;
+use crate::side_by_side::each_team;
 use crate::state::{AppState, Stores};
 
 /// A team's edge over this control plane's stores.
@@ -37,25 +40,30 @@ impl<S: Stores> AppState<S> {
 }
 
 /// One look at every team's edge: what each wrote in its activity log, or why it could not look. One team's failure
-/// never keeps the others from their look. A team whose holder or standby changed is announced: its servers' routing
-/// tables say who passes its requests, and its names point back at its servers while no server holds the address.
+/// never keeps the others from their look, and neither does a cloud slow to answer for it: they are taken side by
+/// side. A team whose holder or standby changed is announced: its servers' routing tables say who passes its
+/// requests, and its names point back at its servers while no server holds the address.
 pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<Vec<Activity>, String>)> {
     let edges = match state.servers.edges().await {
         Ok(edges) => edges,
         Err(error) => return vec![(TeamId::first(), Err(error.to_string()))],
     };
-    let mut done = Vec::with_capacity(edges.len());
-    for edge in edges {
-        let outcome = match state.provider(edge.cloud) {
-            Some(provider) => state.edge(&edge.team).pass(provider).await.map_err(|e| e.to_string()),
-            None => Err(format!("this control plane reaches no {} account", edge.cloud.as_str())),
-        };
-        if outcome.as_ref().is_ok_and(|told| !told.is_empty()) {
-            state.changes.announce(Some(&edge.team)).await;
+    let clouds: BTreeMap<TeamId, CloudKind> = edges.into_iter().map(|edge| (edge.team, edge.cloud)).collect();
+    each_team(clouds.keys().cloned().collect(), |team| {
+        let (state, cloud) = (state.clone(), clouds.get(&team).copied());
+        async move {
+            let cloud = cloud.ok_or("it has no edge")?;
+            let told = match state.provider(cloud) {
+                Some(provider) => state.edge(&team).pass(provider).await.map_err(|e| e.to_string())?,
+                None => return Err(format!("this control plane reaches no {} account", cloud.as_str())),
+            };
+            if !told.is_empty() {
+                state.changes.announce(Some(&team)).await;
+            }
+            Ok(told)
         }
-        done.push((edge.team, outcome));
-    }
-    done
+    })
+    .await
 }
 
 /// Looks at every team's edge every `EVERY` until the process stops, saying in its log what changed.
