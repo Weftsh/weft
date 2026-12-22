@@ -4,6 +4,7 @@ pnpm-lock.yaml
 **/test-results/
 **/playwright-report/
 site/dist/
+site/live/
 site/.astro/
 dashboard/out/
 dashboard/.next/

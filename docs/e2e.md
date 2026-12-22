@@ -42,6 +42,22 @@ flow makes with `POST :4708/_stand-in/records`, and HTTPS on :8443, where srv_a'
 (`$WEFT_E2E/ca`, which the control plane trusts in place of the system's roots) and starts the router again to serve
 it, as its ACME client would have.
 
+## What is deployed
+
+The stack is this machine's; what a deploy put live is looked at where it is served:
+
+```sh
+pnpm --dir web/site run live              # https://weft.sh and https://app.weft.sh, read only, nobody signed in
+pnpm --dir web/site run live <site> [<dashboard>] --out <folder>   # the same look at a build served on this machine
+```
+
+It opens every page of the sitemap, an address with no page and the dashboard's first page, on a desktop and on a phone,
+and writes a picture of each and a sheet of all of them per width. It exits 1 naming each page that answers with another
+status than it should, says an error, misses something of its own, scrolls sideways, shows a button in the browser's own
+look or a stretched one, runs words together, or has its header on two lines. `.github/workflows/live.yml` runs it after
+every deploy and keeps the pictures 14 days (the run's `live-pictures`); look at them before calling a change to the site
+or the dashboard done.
+
 ## The flows
 
 | # | Flow | Last run | Result |

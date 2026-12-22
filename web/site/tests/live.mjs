@@ -1,0 +1,225 @@
+// Opens what is deployed as a first visitor does, photographs it, and says what is broken: every page of the live
+// sitemap, an address with no page, and the dashboard's first page, on a desktop (1280) and on a phone (375).
+//
+//   pnpm run live                                             # https://weft.sh and https://app.weft.sh
+//   pnpm run live http://127.0.0.1:4410                       # a build served here (`pnpm run serve`), no dashboard
+//   pnpm run live http://127.0.0.1:4410 http://127.0.0.1:4790 --out /tmp/pictures
+//
+// It writes a picture of each page and one sheet of them per width to `--out` (`live/`), and exits 1 naming each page
+// that is not as it should be. It clicks nothing: no form is sent, nobody signs in, and nothing reaches the analytics.
+// .github/workflows/live.yml runs it after every deploy.
+
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+
+import {
+  headerLines,
+  inStandIns,
+  runTogether,
+  sidewaysScroll,
+  stretchedButtons,
+  uaStyledButtons,
+} from "@weft/guardrails";
+import { chromium } from "@playwright/test";
+
+const { values, positionals } = parseArgs({
+  options: { out: { type: "string", default: "live" } },
+  allowPositionals: true,
+});
+const SITE = new URL(positionals[0] ?? "https://weft.sh").origin;
+const APP = positionals[1] ?? (positionals[0] ? undefined : "https://app.weft.sh");
+const OUT = resolve(values.out);
+
+const DESKTOP = 1280;
+const WIDTHS = { [DESKTOP]: { height: 800, scale: 1 }, 375: { height: 812, scale: 2 } };
+
+/** An address no page will ever have. */
+const NOWHERE = "/no-such-page-of-weft";
+
+/**
+ * Nobody's visit is counted for our looking. The name does not resolve in the browser started below, so not even what
+ * a page sends as it closes gets out, which a route of Playwright's lets by; nor does it go to a proxy.
+ */
+const ANALYTICS_HOSTS = "*.posthog.com";
+const ANALYTICS = /^https:\/\/([\w-]+\.)*posthog\.com\//;
+
+/** What the dashboard asks before it knows who is there: 401 is the right answer to somebody signed out. */
+const SIGNED_OUT = ["/v1/me", "/v1/projects"];
+
+/** The tallest picture, in the picture's own pixels: past this Chrome repeats what it drew. The guide is far taller. */
+const TALLEST = 16_000;
+
+/** How many pages are open at once: a visitor's worth of requests, not a load. */
+const TABS = 4;
+
+/** The page a picture is of, in a file's name: `pricing-1280.png`. */
+const named = (look) => `${look.name}-${look.width}.png`;
+
+/** Everything to look at: `status` is what the address should answer. */
+async function looks(context) {
+  const locations = async (path) => {
+    const answer = await context.request.get(SITE + path);
+    if (!answer.ok()) throw new Error(`${SITE}${path} answered ${answer.status()}: no list of pages to look at`);
+    // Read by path: a build served here lists its pages at https://weft.sh.
+    return [...(await answer.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, at]) => new URL(at).pathname);
+  };
+  const pages = (await Promise.all((await locations("/sitemap-index.xml")).map(locations))).flat();
+  if (pages.length === 0) throw new Error(`${SITE}'s sitemap lists no page`);
+  const site = [...pages.map((path) => ({ path, status: 200 })), { path: NOWHERE, status: 404 }].map((page) => ({
+    ...page,
+    url: SITE + page.path,
+    name: page.path.replace(/^\/|\/$/g, "").replaceAll("/", "-") || "home",
+    own: SITE,
+  }));
+  const app = APP
+    ? [{ url: new URL("/", APP).href, name: "app", own: new URL(APP).origin, status: 200, app: true }]
+    : [];
+  return Object.keys(WIDTHS).flatMap((width) => [...site, ...app].map((page) => ({ ...page, width: Number(width) })));
+}
+
+/** Opens one page as somebody who was never here, photographs it, and answers what is wrong with it. */
+async function look(browser, page) {
+  const { height, scale } = WIDTHS[page.width];
+  const context = await browser.newContext({
+    viewport: { width: page.width, height },
+    deviceScaleFactor: scale,
+    isMobile: page.width < 600,
+    hasTouch: page.width < 600,
+  });
+  const tab = await context.newPage();
+  const faults = [];
+  const expected = (url, status) =>
+    (url === page.url && status === page.status) ||
+    (page.app && status === 401 && SIGNED_OUT.some((path) => url === page.own + path));
+  let answered;
+  tab.on("pageerror", (error) => faults.push(`uncaught error: ${error.message}`));
+  tab.on("console", (message) => {
+    const { url } = message.location();
+    // Chrome says each refused request here as well: the page's own are judged below, by what they were answered.
+    const said =
+      message.text().startsWith("Failed to load resource") &&
+      (url.startsWith(`${page.own}/`) || url.startsWith("chrome-error:"));
+    if (message.type() === "error" && !said && !ANALYTICS.test(url))
+      faults.push(`console error: ${message.text()} (${url})`);
+  });
+  tab.on("response", (response) => {
+    const url = response.url();
+    if (url === page.url) answered ??= response.status();
+    if (response.status() >= 400 && url.startsWith(`${page.own}/`) && !expected(url, response.status()))
+      faults.push(`${response.status()} from ${response.request().method()} ${url}`);
+  });
+  tab.on("requestfailed", (request) => {
+    // Chrome gives up a request a page no longer wants (ERR_ABORTED), as one does that is prefetched and left.
+    const why = request.failure()?.errorText ?? "";
+    if (request.url().startsWith(`${page.own}/`) && !/ERR_ABORTED/.test(why) && request.url() !== page.url)
+      faults.push(`no answer from ${request.method()} ${request.url()}: ${why}`);
+  });
+  try {
+    const open = () => tab.goto(page.url, { waitUntil: "load", timeout: 20_000 });
+    // No answer at all is asked once more: a connection lost on the way here is not the site's fault.
+    const shown = await open().catch(() => (answered === undefined ? open() : undefined));
+    if (answered !== page.status) faults.push(`answered ${answered}, not ${page.status}`);
+    if (!shown) {
+      // Chrome puts an error page of its own in place of a 404 with nothing in it.
+      await tab.screenshot({ path: join(OUT, named(page)) });
+      return [...faults, `answered ${answered} with nothing in it: an empty page`];
+    }
+    await tab.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
+    // What appears as one scrolls is in the picture too.
+    await tab.evaluate(async () => {
+      for (let y = 0; y < document.body.scrollHeight; y += innerHeight) {
+        scrollTo(0, y);
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 30)));
+      }
+      scrollTo(0, 0);
+    });
+    const tall = await tab.evaluate(() => document.documentElement.scrollHeight);
+    const clip = { x: 0, y: 0, width: page.width, height: Math.min(tall, TALLEST / scale) };
+    await tab.screenshot({ path: join(OUT, named(page)), fullPage: true, clip });
+    await judge(tab, page, faults);
+  } catch (error) {
+    faults.push(`could not be looked at: ${error.message.split("\n")[0]}`);
+  } finally {
+    await context.close();
+  }
+  return [...new Set(faults)];
+}
+
+/** What a person would see is broken, none of which a status says. */
+async function judge(tab, page, faults) {
+  if (!(await tab.evaluate(() => document.body.innerText.trim()))) return void faults.push("an empty page");
+  const past = await sidewaysScroll(tab);
+  if (past > 0) faults.push(`scrolls ${past}px sideways`);
+  for (const button of await uaStyledButtons(tab)) faults.push(`a button in the browser's own look: ${button.html}`);
+  for (const button of await stretchedButtons(tab)) faults.push(`a stretched button: ${button}`);
+  for (const run of await runTogether(tab)) faults.push(`words run together: "${run}"`);
+  if (page.width !== DESKTOP) return;
+  const header = async (fonts) => {
+    const lines = await headerLines(tab);
+    if (lines.length > 1) faults.push(`the header stands on ${lines.length} lines ${fonts}: ${lines.join(" / ")}`);
+  };
+  await header("as it came");
+  // And for the visitor whose web fonts come too late, whom this run may not have been.
+  await inStandIns(tab);
+  await header("without its web fonts");
+}
+
+/** All the pictures of one width on one sheet, each under its name, how much is wrong beside it; a guide's cut short. */
+async function sheet(browser, width, all) {
+  const cards = all.map(
+    (page) =>
+      `<figure><figcaption class="${page.faults.length ? "bad" : ""}">${page.name}${page.faults.length ? `: ${page.faults.length} wrong` : ""}</figcaption><img src="${named(page)}" alt=""></figure>`,
+  );
+  const tab = await browser.newPage({ viewport: { width: 1800, height: 900 } });
+  await tab.route("http://pictures/**", (route) => {
+    const path = join(OUT, new URL(route.request().url()).pathname);
+    return route.fulfill({ path }).catch(() => route.abort());
+  });
+  await tab.setContent(
+    `<base href="http://pictures/"><style>body{margin:16px;font:500 13px sans-serif;background:#ddd;display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
+     figure{margin:0;width:${width === DESKTOP ? 339 : 184}px}
+     img{width:100%;max-height:${width === DESKTOP ? 1500 : 3300}px;object-fit:cover;object-position:top;display:block}.bad{color:#b00}</style>${cards.join("")}`,
+    { waitUntil: "load" },
+  );
+  await tab.screenshot({ path: join(OUT, `sheet-${width}.png`), fullPage: true });
+  await tab.close();
+}
+
+const started = performance.now();
+mkdirSync(OUT, { recursive: true });
+// The pictures of the last look alone: `--out` may be a folder with something else in it.
+for (const old of readdirSync(OUT)) if (/^[\w-]+-(1280|375)\.png$/.test(old)) rmSync(join(OUT, old));
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome",
+  args: ["--no-sandbox", `--host-resolver-rules=MAP ${ANALYTICS_HOSTS} ~NOTFOUND`],
+  ...(process.env.HTTPS_PROXY && {
+    proxy: { server: process.env.HTTPS_PROXY, bypass: `127.0.0.1,localhost,${ANALYTICS_HOSTS}` },
+  }),
+});
+const context = await browser.newContext();
+const all = await looks(context);
+await context.close();
+const waiting = [...all];
+await Promise.all(
+  Array.from({ length: TABS }, async () => {
+    for (let page = waiting.shift(); page; page = waiting.shift()) page.faults = await look(browser, page);
+  }),
+);
+for (const width of Object.keys(WIDTHS)) {
+  await sheet(
+    browser,
+    Number(width),
+    all.filter((page) => page.width === Number(width)),
+  );
+}
+await browser.close();
+
+const wrong = all.filter((page) => page.faults.length > 0);
+for (const page of wrong) {
+  console.log(`${page.url} at ${page.width}px`);
+  for (const fault of page.faults) console.log(`  ${fault}`);
+}
+const took = ((performance.now() - started) / 1000).toFixed(1);
+console.log(`${all.length} looks in ${took} s, ${wrong.length} with something wrong. Pictures in ${OUT}`);
+process.exitCode = wrong.length > 0 ? 1 : 0;

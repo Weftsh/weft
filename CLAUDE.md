@@ -50,6 +50,7 @@ WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_dev WEFT_AGENT_TOKEN
   cargo run -p weft-agent                      # an agent that claims and runs builds (WEFT_GIT_BASE=file://... for local repos)
 WEFT_DATA_DIR=/tmp/weft cargo run -p weft-router   # serves the agent's builds on 127.0.0.1:8080 (send a Host header)
 pnpm --dir web install && pnpm --dir web/site dev    # weft.sh, the marketing site, on localhost:4321 (web/site/README.md)
+pnpm --dir web/site run live   # every page of https://weft.sh and app.weft.sh's first, as deployed: a picture of each at 1280 and 375 in web/site/live, and what is broken named (or name a local site and dashboard after it)
 pnpm --dir web/dashboard build && WEFT_DASHBOARD_DIR=web/dashboard/out WEFT_TOKEN=... cargo run -p weft-control-plane   # the dashboard at 127.0.0.1:4700
 pnpm --dir web/dashboard test   # its features in Chrome against the real control plane (after the build and `cargo build -p weft-control-plane`)
 pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weft/app, the SDK an app imports (decision 0105)
@@ -882,7 +883,9 @@ in this order, every time. None is optional because a change feels small or urge
     CI read `main` as it was when it ran, and a check one brings may refuse what the other did.
 11. **Merge**, by squash, with the review passed, CI green on the newest commit and `main` green. A merge to `main`
     deploys the control plane, the dashboard and weft.sh once its CI passes (`deploy.yml`): `tools/ci-wait.sh` waits for
-    that run, then see that the deploy is green and its feature answers there. A red `main` is fixed or reverted before
+    that run, then see that the deploy is green and its feature answers there. After a deploy, look at the live pages'
+    pictures (the `live-pictures` of the `live.yml` run that follows it, or `pnpm --dir web/site run live`) before calling
+    a change to the site or the dashboard done. A red `main` is fixed or reverted before
     anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
 12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
     for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every line under
@@ -1003,7 +1006,8 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
 - Beside CI on a pull request only `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
   (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
   `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). On `main`, `deploy-build.yml`
-  builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
+  builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215); `live.yml` then
+  photographs the live pages, about two minutes that nothing waits for.
 - Deploying and releasing hold keys, so they follow rules of their own, all held by `cargo xtask check`: an action is
   named by its commit, a checkout keeps no token, a secret goes to the one step that uses it, and no job that can reach
   a key runs a dependency's code or restores a cache. A change to a workflow says in its commit how long it takes on
