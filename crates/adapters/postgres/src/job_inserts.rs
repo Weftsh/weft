@@ -110,20 +110,20 @@ impl PgStores {
         Ok(())
     }
 
-    /// Whether the project has more asked for and not ended than it may (`JobKind::is_asked_for`).
-    pub(crate) async fn overfull(
-        tx: &mut Transaction<'_, Postgres>,
+    /// How much the project has asked for and not ended (`JobKind::is_asked_for`).
+    pub(crate) async fn asked_for<'e>(
+        within: impl sqlx::PgExecutor<'e>,
         project: &ProjectId,
-    ) -> Result<bool, JobQueueError> {
+    ) -> Result<usize, JobQueueError> {
         let open: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM jobs WHERE project = $1 AND state IN ('queued', 'leased') \
              AND rebuild_folder IS NULL AND NOT ahead",
         )
         .bind(project.as_str())
-        .fetch_one(&mut **tx)
+        .fetch_one(within)
         .await
         .map_err(unavailable)?;
-        Ok(usize::try_from(open).is_ok_and(|open| open > MOST_WAITING_JOBS))
+        Ok(usize::try_from(open).unwrap_or(usize::MAX))
     }
 }
 

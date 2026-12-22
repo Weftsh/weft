@@ -40,23 +40,30 @@ fn refuses_a_deploy_over_the_most_a_project_may_have_waiting_before_anything_of_
     }
     let full = Err(BuildError::Queue(JobQueueError::Full(MOST_WAITING_JOBS)));
     assert_eq!(deploy(), full);
+    for _ in 0..3 {
+        block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap();
+        assert_eq!(deploy(), full, "a place is taken until its build ends, waiting or running");
+    }
     let made = block_on(world.deployments.revisions(&project().id)).unwrap();
     assert_eq!(made.len(), MOST_WAITING_JOBS, "refused, it is no deployment");
 }
 
-/// Every place taken by builds running rather than waiting, as when two deploys at once both find the last one free:
-/// the queue refuses the deploy once its revision is made, which ends with why.
+/// Two deploys at once both find the last place free: the queue refuses the second once its revision is made, which
+/// ends with why.
 #[test]
 fn fails_the_revision_of_a_deploy_the_queue_turns_away() {
     let world = World::new();
-    for _ in 0..MOST_WAITING_JOBS {
-        block_on(world.builds().deploy(&project(), "main", None)).unwrap();
-        block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap();
+    let (project, builds) = (project(), world.builds());
+    for _ in 1..MOST_WAITING_JOBS {
+        block_on(builds.deploy(&project, "main", None)).unwrap();
     }
+    block_on(builds.room_for(&project)).unwrap();
+    block_on(builds.deploy(&project, "main", None)).unwrap();
     let full = JobQueueError::Full(MOST_WAITING_JOBS);
-    let refused = block_on(world.builds().deploy(&project(), "main", None));
+    let id = builds.deployments().next_id().unwrap();
+    let refused = block_on(builds.start_as(&project, "main", None, false, id, None, None));
     assert_eq!(refused, Err(BuildError::Queue(full.clone())));
-    let made = block_on(world.deployments.revisions(&project().id)).unwrap();
+    let made = block_on(world.deployments.revisions(&project.id)).unwrap();
     let failed: Vec<_> = made.iter().filter(|r| r.status == RevisionStatus::Failed).collect();
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].failure, Some(full.to_string()));
