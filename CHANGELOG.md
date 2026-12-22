@@ -140,6 +140,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
   what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
   added or its secret is rotated, and the list afterwards has no secret (decision 0209).
+- Installing Weft on a server does nothing as root in the folder the agent's own user keeps its releases in: that user
+  lays each release out itself. A link there that leads out of the folder stops an install with "Permission denied"
+  (decision 0069).
 
 ## 0.1.9 (2026-12-21)
 

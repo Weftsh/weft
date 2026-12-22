@@ -5,12 +5,12 @@
 //! (apt, dpkg) can swallow the rest of it. It checks the release against Weft's signature and its `SHA256SUMS`
 //! (`install_release.rs`), gives the router 80
 //! and 443 or the next free ports when another program holds them (kept for every later install), and restarts
-//! both services, so a reinstall puts a new release to work at once. The release is unpacked in
-//! `/var/lib/weft/releases/<version>/` and both services start `current` there, which the agent moves to the releases
-//! the control plane names, with a script before each of its starts that sends a release which will not start back
-//! (decision 0069, `agent_trial.rs`), and the unit that puts the team's edge address on the server as root while it
-//! is one of the edge's servers (decision 0086, `edge_addresses.rs`). It leaves `weft-uninstall` behind, which takes
-//! it all off again (`uninstall.rs`).
+//! both services, so a reinstall puts a new release to work at once. The release is laid out in
+//! `/var/lib/weft/releases/<version>/` by the weft user (`install_releases.rs`) and both services start `current`
+//! there, which the agent moves to the releases the control plane names, with a script before each of its starts that
+//! sends a release which will not start back (decision 0069, `agent_trial.rs`), and the unit that puts the team's edge
+//! address on the server as root while it is one of the edge's servers (decision 0086, `edge_addresses.rs`). It leaves
+//! `weft-uninstall` behind, which takes it all off again (`uninstall.rs`).
 
 use weft_domain::{FIREWALL_TABLE, ServerId, firewall_rules};
 
@@ -149,28 +149,7 @@ printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/regis
 # (finishing what it holds, its apps serving on), and starts again from it.
 systemctl stop weft-agent 2>/dev/null || true
 releases=/var/lib/weft/releases
-weft_user=weft
-weft_group=weft
-# releases: begin
-# The release beside those before it (decision 0069): systemd starts `current`, which the agent moves to the releases
-# the control plane names, keeping `previous` to go back to. Both are the weft user's, who runs the agent.
-install -d -o "$weft_user" -g "$weft_group" -m 0755 "$releases"
-rm -rf "$releases/.{version}.partial"
-install -d -o "$weft_user" -g "$weft_group" -m 0755 "$releases/.{version}.partial"
-install -o "$weft_user" -g "$weft_group" -m 0755 "$tmp/weft-agent" "$tmp/weft-router" "$releases/.{version}.partial/"
-was="$(readlink "$releases/current" || true)"
-rm -rf "$releases/{version}"
-mv "$releases/.{version}.partial" "$releases/{version}"
-if [ -n "$was" ] && [ "$was" != "{version}" ]; then
-  ln -sfn "$was" "$releases/.previous.new"
-  mv -Tf "$releases/.previous.new" "$releases/previous"
-fi
-ln -sfn "{version}" "$releases/.current.new"
-mv -Tf "$releases/.current.new" "$releases/current"
-# Installed by hand, it is on no trial, and what an earlier release went back from is behind it.
-rm -f "$releases/trial" "$releases/went-back"
-# releases: end
-systemctl start weft-agent 2>/dev/null || true
+{release_layout}systemctl start weft-agent 2>/dev/null || true
 # Installs before decision 0069 started these, which the agent could not move.
 rm -f /usr/local/bin/weft-agent /usr/local/bin/weft-router
 # Run before every start of the agent: a release that will not start goes back by itself (decision 0069).
@@ -348,9 +327,10 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
         }
         Some(_) => return Err(UnsafeSetting("Weft's release key (32 bytes in hexadecimal)")),
     };
-    // First, so the release it names is this one.
+    // First, so the release they name is this one.
     Ok(SCRIPT
         .replace("{runtime}", crate::install_runtime::RUNTIME)
+        .replace("{release_layout}", crate::install_releases::RELEASES)
         .replace("{releases}", settings.releases.trim_end_matches('/'))
         .replace("{version}", settings.version)
         .replace("{control_plane}", settings.control_plane.trim_end_matches('/'))
@@ -373,6 +353,10 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
 #[cfg(test)]
 #[path = "install_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "install_releases_tests.rs"]
+mod releases_tests;
 
 #[cfg(test)]
 #[path = "install_uninstall_tests.rs"]
