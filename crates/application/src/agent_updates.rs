@@ -154,8 +154,9 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
             return Ok(vec![calling.server.clone()]);
         }
         let fleet = self.servers.fleet(self.since()).await?;
-        let quiet = calling.updates_itself && fleet.iter().all(|record| &record.id != calling.server);
-        let asking = quiet.then_some((calling.server, calling.runs));
+        // Its own word is the newest: the fleet's is from its last heartbeat, which an older agent there may have sent.
+        let left_out = calling.updates_itself && movable(&fleet, rollout).all(|(id, _)| id != calling.server);
+        let asking = left_out.then_some((calling.server, calling.runs));
         Ok(rollout.moves(movable(&fleet, rollout).chain(asking)))
     }
 
