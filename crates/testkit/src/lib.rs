@@ -69,6 +69,7 @@ pub mod rollout_store;
 mod run;
 pub mod runtime;
 pub mod sealed_kinds;
+mod sealed_services;
 pub mod sealed_values;
 pub mod sealer;
 pub mod server_store;

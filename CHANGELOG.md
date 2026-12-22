@@ -92,6 +92,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - The Feedback dialog takes the keyboard as it opens and gives it back as it closes.
 - Long webhook URLs wrap inside the one-time secret panel and Remove/Rotate confirm dialogs on a phone, with
   no sideways scroll.
+- The red button of a dialog that asks before something goes keeps a long name inside the dialog, on as many lines as
+  it takes: it ran out over the dialog's edge, on a desktop as well as a phone.
 - Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
   checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
 - An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
@@ -155,8 +157,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   takes the place of a variable the project has, and says what to do instead; it reaches production alone unless told
   otherwise, as a preview would share production's data; unlinking and deleting take away only what the service itself
   wrote; and each deploys again what it changed, or says what it would change with `--dry-run`.
+- **Marketplace** is in the dashboard's main nav, all four of its links on a phone too. Its page has your team's services
+  first, then the catalog, a line each, and says that none of it can be installed yet and what to do until then.
+  A service's backups can be read again once shown, so one just asked for can be restored without loading the page anew.
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
-  catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
+  catalog (held JSON, drift-checked in CI).
 
 ### Docs
 
