@@ -1,7 +1,7 @@
 // What Railway, Render, Heroku and DigitalOcean say they charge, each number with the page it was read from. A price
 // with no page of its vendor's own to point at has no place here, and neither has one nobody has read again for long:
-// the page shows `READ`. They were read through a web search held to each vendor's site, not with a browser. Weft's own
-// price and the droplet's are in `../vercel-savings/rates.ts`, with the rest of the site's.
+// the page shows `READ`. DigitalOcean's were read on the pages themselves, the other three's through a web search held to
+// each vendor's site. Weft's own price and the droplet's are in `../vercel-savings/rates.ts`, with the rest of the site's.
 
 /** Dollars, for a month where nothing else is said, and the vendor's page that says so. */
 export interface Price {
@@ -58,8 +58,8 @@ export const HEROKU_TRAFFIC_GB = 2_000;
 
 /** What a team on Weft pays for the two things Weft does not run, from the vendor of the server beside it. */
 export const DIGITALOCEAN_DATA = {
-  /** Managed PostgreSQL with 1 GB of memory and 10 GB of disk. */
-  postgres: { usd: 15.15, from: `${DIGITALOCEAN}/postgresql/details/pricing/` },
+  /** Managed PostgreSQL, the smallest single node, with 1 GB of memory. */
+  postgres: { usd: 15, from: `${DIGITALOCEAN}/postgresql/details/pricing/` },
   /** Managed Valkey, which speaks Redis, with 1 GB of memory. */
   redis: { usd: 15, from: `${DIGITALOCEAN}/valkey/details/pricing/` },
 } as const satisfies Record<string, Price>;

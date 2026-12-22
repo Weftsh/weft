@@ -22,13 +22,13 @@ describe("a month of the same apps on four sides", () => {
   it("adds up, every line of it, on each side", () => {
     const { rows, total, less, cheapest } = monthlyBill(ASKED);
     // By hand. Railway: 20 + 7 x (0.375 x 10 + 0.1 x 20) + (0.25 x 10 + 0.02 x 20 + 5 x 0.15) + 100 x 0.05 - 20.
-    // Render: 25 + 7 x 7 + (6 + 5 x 0.30) + (100 - 25) x 0.15. Heroku: 7 x 7 + 9. Weft: 5 + 24 + 15.15.
-    assert.deepEqual(total, { railway: 48.9, render: 92.75, heroku: 58, weft: 44.15 });
+    // Render: 25 + 7 x 7 + (6 + 5 x 0.30) + (100 - 25) x 0.15. Heroku: 7 x 7 + 9. Weft: 5 + 24 + 15.
+    assert.deepEqual(total, { railway: 48.9, render: 92.75, heroku: 58, weft: 44 });
     for (const column of COLUMNS) {
       const sum = rows.reduce((so, held) => so + held[column], 0);
       assert.equal(Math.round(sum * 100) / 100, total[column], column);
     }
-    assert.deepEqual([cheapest, less], ["railway", 4.75]);
+    assert.deepEqual([cheapest, less], ["railway", 4.9]);
   });
 
   it("puts a database and a cache on Weft's side where they are on the others'", () => {

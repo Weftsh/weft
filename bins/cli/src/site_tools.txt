@@ -13,9 +13,12 @@ weft projects create web --repo acme/shop --dockerfile Dockerfile.web
 weft deploy web
 weft projects create shop --repo acme/shop --root-directory apps/shop --dockerfile docker/prod.Dockerfile
 weft projects create jobs --repo acme/shop --root-directory apps/jobs --dockerfile Dockerfile.jobs
+weft projects create admin --repo acme/shop --root-directory apps/admin
 weft projects update jobs --worker-only on
+weft access private admin on
 weft deploy shop
 weft deploy jobs
+weft deploy admin
 weft env set shop NODE_ENV --no-redeploy
 weft env set shop DATABASE_URL --no-redeploy
 weft env set shop SESSION_SECRET --no-redeploy

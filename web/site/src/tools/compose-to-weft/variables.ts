@@ -1,8 +1,8 @@
 // What becomes of a service's variables: set by a command as they stand, asked for on standard input, or left out
-// because Weft would refuse them. A value that is, or may be, a secret never reaches a command line, where the shell's
-// history keeps it and every process on the machine can read it.
+// because Weft would refuse them. A value reaches a command line, where the shell's history keeps it and every process on
+// the machine can read it, only where it is known to be harmless.
 
-import { looksSecret, refusedVariable } from "../common/commands.ts";
+import { harmless, looksSecret, refusedVariable } from "../common/commands.ts";
 
 export type Settled =
   | { how: "set"; value: string; calls?: string }
@@ -59,7 +59,7 @@ export function settle(key: string, given: string | null, services: ReadonlyMap<
   const [first] = named;
   if (first) {
     const { project } = services.get(first.service) as { project: string };
-    if (looksSecret(key, value) || named.some((host) => host.scheme !== "http")) {
+    if (!harmless(key, value) || named.some((host) => host.scheme !== "http")) {
       return { how: "ask", why: `on Weft, ${first.service} is \`http://${project}.internal\``, calls: first.service };
     }
     let moved = value;
@@ -69,6 +69,6 @@ export function settle(key: string, given: string | null, services: ReadonlyMap<
     }
     return { how: "set", value: moved, calls: first.service };
   }
-  if (looksSecret(key, value)) return { how: "ask", why: "it is a secret" };
-  return { how: "set", value };
+  if (harmless(key, value)) return { how: "set", value };
+  return { how: "ask", why: looksSecret(key, value) ? "it is a secret" : "it may be a secret" };
 }

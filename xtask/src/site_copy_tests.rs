@@ -81,6 +81,22 @@ fn leaves_code_and_comments_their_own_words() {
     );
 }
 
+/// A quote nobody closes in a comment, and a character that is a quote, open no string: what comes after is still read.
+#[test]
+fn reads_on_after_a_quote_that_opens_nothing() {
+    for before in ["// don't", "/* say \" */", "/* it's */", "const Q: u8 = b'\"';", "const C: char = '\"';"]
+    {
+        let after = format!("{before}\nconst X: &str = \"One — two\";");
+        let found = in_file("bins/control-plane/src/http/tools/x.rs", &after);
+        assert_eq!(found.len(), 1, "{before}: {found:?}");
+        assert!(found.iter().all(|problem| problem.starts_with("2: ")), "{before}: {found:?}");
+    }
+    for before in ["// don't", "/* say \" */", "/* it's */", "const q = '\"';"] {
+        let found = in_file(HYGIENE, &format!("{before}\nconst x = \"One — two\";"));
+        assert_eq!(found.len(), 1, "{before}: {found:?}");
+    }
+}
+
 #[test]
 fn refuses_each_em_dash_that_was_in_copy() {
     refuses(

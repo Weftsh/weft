@@ -1,8 +1,25 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { looksSecret, projectName, refusedVariable, repository, shellQuote } from "./commands.ts";
+import { harmless, looksSecret, projectName, refusedVariable, repository, shellQuote } from "./commands.ts";
 import { MOST_PASTED, tooMuch } from "./pasted.ts";
+
+/** Each is a secret, or holds one, and a list of names for secrets has missed most of them. */
+const NAMED_NOTHING_LIKE_A_SECRET = [
+  ["SMTP_PASS", "s3cret"],
+  ["DB_PASS", "s3cret"],
+  ["MYSQL_PWD", "s3cret"],
+  ["REDIS_AUTH", "s3cret"],
+  ["BASIC_AUTH", "admin:s3cret"],
+  ["AUTHORIZATION", "Bearer s3cret"],
+  ["SLACK_WEBHOOK_URL", "https://hooks.example.com/services/T0/B0/s3cret"],
+  ["DATABASE_CONNECTION", "Server=db;Uid=sa;Pwd=s3cret"],
+  ["LICENCE", "s3cret"],
+  ["CALLBACK", "https://example.com/?code=s3cret"],
+  ["HOOK", "http://api:3000/hooks/s3cret9"],
+  ["OPS", "http://s3cret@api:3000"],
+  ["PIN", "12345678"],
+];
 
 describe("what a command is given", () => {
   it("quotes a value so a shell reads it back whole", () => {
@@ -56,6 +73,21 @@ describe("what a command is given", () => {
     ]) {
       assert.ok(!looksSecret(name!, value!), name);
     }
+  });
+
+  it("takes a value for harmless only where it knows it to be, whatever its name says", () => {
+    for (const [name, value] of [
+      ["NODE_ENV", "production"],
+      ["LOG_LEVEL", "info"],
+      ["DEBUG", "false"],
+      ["WORKERS", "4"],
+      ["API_URL", "https://api.example.com:8443"],
+      ["SELF", "http://api:3000/v1/login"],
+    ]) {
+      assert.ok(harmless(name!, value!), name);
+    }
+    for (const [name, value] of NAMED_NOTHING_LIKE_A_SECRET) assert.ok(!harmless(name!, value!), name);
+    assert.ok(!harmless("DB_PASS", "123456"), "a name that says it is a secret is believed");
   });
 });
 

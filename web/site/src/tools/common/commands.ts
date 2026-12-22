@@ -55,10 +55,23 @@ export function refusedVariable(name: string): string | undefined {
   return undefined;
 }
 
-/** The name says its value is a secret, or the value itself carries a password (`postgres://app:pass@db`). */
+/** The name says its value is a secret, or the value itself carries a password (`postgres://app:pass@db`). Good for
+ *  words about a secret only: no list of names is whole, so what may be shown is `harmless`'s to say. */
 export function looksSecret(name: string, value: string): boolean {
   return (
-    /SECRET|TOKEN|PASSW|PASSPHRASE|_KEY|APIKEY|PRIVATE|CREDENTIAL|_DSN|SALT/i.test(name) ||
-    /:\/\/[^\s/@]{0,512}:[^\s/@]{0,512}@/.test(value.slice(0, 4_096))
+    /SECRET|TOKEN|PASSW|PASSPHRASE|_KEY|APIKEY|PRIVATE|CREDENTIAL|_DSN|SALT|(PASS|PWD)($|_)|AUTH$|AUTHORIZATION/i.test(
+      name,
+    ) || /:\/\/[^\s/@]{0,512}:[^\s/@]{0,512}@/.test(value.slice(0, 4_096))
   );
+}
+
+const PLAIN =
+  /^(true|false|yes|no|on|off|\d{1,5}|production|development|staging|test|trace|debug|info|warn|warning|error|utc)$/i;
+/** Addresses with no name, password or query in them, and no path but a few short words: a longer one may be a key. */
+const ADDRESSES = /^(https?:\/\/[a-z0-9_.-]{1,253}(:\d{1,5})?(\/(v\d{1,2}|[a-z]{1,12})){0,3}\/?(,(?=h)|$)){1,20}$/i;
+
+/** This value can stand on a command line, where a shell's history keeps it: a switch, a small number, a word every app
+ *  uses or a plain address, under a name that says nothing else. Everything not known to be harmless is asked for. */
+export function harmless(name: string, value: string): boolean {
+  return value.length <= 1_000 && !looksSecret(name, value) && (PLAIN.test(value) || ADDRESSES.test(value));
 }
