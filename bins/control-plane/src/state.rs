@@ -7,7 +7,7 @@ use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, HmacSha256, RandomToken
 use weft_application::BuildPolicy;
 use weft_contracts::Domains;
 use weft_domain::CloudKind;
-use weft_ports::{Clock, Ids, MessageAuth, Sealer, Signer, SshKeys, Tokens, WebhookSigner};
+use weft_ports::{Clock, Ids, MessageAuth, Sealer, Signer, SshKeys, Tokens};
 
 use crate::cloud::Cloud;
 use crate::config::Config;
@@ -69,10 +69,8 @@ pub struct AppState<S: Stores> {
     pub(crate) archives: Arc<crate::archives::Archives>,
     /// Outbound Standard Webhooks (decision 0209).
     pub webhooks: Arc<S::Webhooks>,
-    /// POSTs signed deliveries to public addresses only.
-    pub(crate) webhook_poster: Arc<dyn crate::hooks::PostWebhook>,
-    /// Signs those deliveries (`whsec_` secrets).
-    pub(crate) webhook_signer: Arc<dyn WebhookSigner>,
+    /// Signs their deliveries and POSTs them.
+    pub(crate) webhook_sending: crate::hooks::Sending,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,
     /// When each caller, team and server may next call the API (decision 0184): this control plane's own count.
@@ -206,8 +204,7 @@ impl<S: Stores> AppState<S> {
             hygiene: Arc::new(stores.28),
             archives: Arc::default(),
             webhooks: Arc::new(stores.29),
-            webhook_poster: crate::hooks::poster(),
-            webhook_signer: crate::hooks::signer(),
+            webhook_sending: crate::hooks::Sending::new(),
             abuse: config.abuse,
             api_counts: Arc::default(),
             quotas: Arc::default(),
@@ -292,8 +289,7 @@ impl<S: Stores> Clone for AppState<S> {
             hygiene: Arc::clone(&self.hygiene),
             archives: Arc::clone(&self.archives),
             webhooks: Arc::clone(&self.webhooks),
-            webhook_poster: Arc::clone(&self.webhook_poster),
-            webhook_signer: Arc::clone(&self.webhook_signer),
+            webhook_sending: self.webhook_sending.clone(),
             abuse: self.abuse,
             api_counts: Arc::clone(&self.api_counts),
             quotas: Arc::clone(&self.quotas),
