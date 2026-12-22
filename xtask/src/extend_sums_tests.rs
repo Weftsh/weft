@@ -91,10 +91,32 @@ fn keeps_linux_hashes_when_macos_cli_is_added() {
     let linux_line = before.lines().find(|l| l.contains("unknown-linux-musl")).unwrap().to_owned();
 
     std::fs::write(dist.join("weft-cli-0.0.0-aarch64-apple-darwin.tar.gz"), b"macos-cli").unwrap();
+    // Rehearsal NOTES.md beside the packed files must never enter SHA256SUMS (PR #121).
+    std::fs::write(dist.join("NOTES.md"), b"# notes").unwrap();
     let (out, err, ok) = tool(&[dist.to_str().unwrap(), pem.to_str().unwrap(), &public]);
     assert!(ok, "stdout={out} stderr={err}");
     let after = std::fs::read_to_string(dist.join("SHA256SUMS")).unwrap();
     assert!(after.contains(&linux_line), "linux line changed:\nbefore {linux_line}\nafter {after}");
     assert!(after.contains("weft-cli-0.0.0-aarch64-apple-darwin.tar.gz"));
     assert!(!after.contains("x86_64-apple-darwin"));
+    assert!(!after.contains("NOTES.md"), "NOTES.md must not be hashed into SHA256SUMS:\n{after}");
+}
+
+#[test]
+fn refuses_to_run_under_sh_when_dash_or_bashisms_break() {
+    // Ubuntu runners' `/bin/sh` is dash: `<<<` and `\xNN` fail. The workflow must use `bash`.
+    let scratch = scratch("sh");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let script = root.join("tools/release/extend-sums.sh");
+    let out = Command::new("sh")
+        .arg(&script)
+        .args([scratch.dir.to_str().unwrap(), "missing.pem", "00"])
+        .output()
+        .expect("sh");
+    assert!(
+        !out.status.success(),
+        "sh must not succeed on extend-sums.sh (stdout={} stderr={})",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
 }

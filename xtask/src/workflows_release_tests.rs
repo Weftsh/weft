@@ -33,7 +33,7 @@ jobs:
     needs: [publish, build-macos]
     runs-on: ubuntu-latest
     steps:
-      - run: true
+      - run: bash tools/release/extend-sums.sh dist key.pem 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
   npm:
     needs: publish
     runs-on: ubuntu-latest
@@ -113,4 +113,11 @@ fn rejects_intel_mac_cli_builds() {
     // A negative guard line that only mentions the name is fine.
     let guard = format!("{GOOD}\n      - run: '! grep -F x86_64-apple-darwin dist/SHA256SUMS'\n");
     assert_eq!(release_problems("release.yml", &guard), Vec::new());
+}
+
+#[test]
+fn rejects_sh_invocation_of_extend_sums() {
+    let text = GOOD.replace("bash tools/release/extend-sums.sh", "sh tools/release/extend-sums.sh");
+    let found = release_problems("release.yml", &text);
+    assert!(found.iter().any(|(_, p)| p.contains("bash") && p.contains("extend-sums")), "{found:?}");
 }

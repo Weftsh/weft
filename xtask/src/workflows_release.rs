@@ -110,7 +110,32 @@ fn macos_targets(text: &str) -> Vec<(usize, String)> {
     if !text.contains("aarch64-apple-darwin") {
         found.push((1, format!("release.yml must build aarch64-apple-darwin: {WHY}")));
     }
+    // `sh tools/release/extend-sums.sh` ignores the bash shebang; dash rejects `<<<` / `\xNN` (PR #121).
+    // Do not substring-match `sh tools/…` inside `bash tools/…`.
+    if text.lines().any(|line| {
+        let t = line.trim();
+        !t.starts_with('#') && invokes_extend_sums_with_sh(t)
+    }) {
+        found.push((
+            1,
+            format!(
+                "release.yml must invoke extend-sums.sh with `bash`, not `sh` (dash rejects its bashisms): {WHY}"
+            ),
+        ));
+    }
+    if text.contains("extend-sums.sh") && !text.contains("bash tools/release/extend-sums.sh") {
+        found.push((1, format!("release.yml must run `bash tools/release/extend-sums.sh`: {WHY}")));
+    }
     found
+}
+
+/// True when a workflow line runs extend-sums under plain `sh` (not `bash`).
+fn invokes_extend_sums_with_sh(line: &str) -> bool {
+    let Some(at) = line.find("tools/release/extend-sums.sh") else {
+        return false;
+    };
+    let before = line[..at].trim_end();
+    before.ends_with(" sh") || before == "sh" || before.ends_with(";sh") || before.ends_with("|sh")
 }
 
 /// A line that would ship or build an Intel Mac CLI (not a comment or a `! grep` guard).

@@ -39,7 +39,8 @@ listed="$(awk '{ name=$2; sub(/^\*/,"",name); print name }' SHA256SUMS)"
 new=""
 for f in *; do
   case "$f" in
-    SHA256SUMS | SHA256SUMS.sig) continue ;;
+    # NOTES.md is rehearsal-only beside the packed files; never a release asset (decision 0216).
+    SHA256SUMS | SHA256SUMS.sig | NOTES.md) continue ;;
   esac
   [ -f "$f" ] || continue
   echo "$listed" | grep -qxF "$f" && continue

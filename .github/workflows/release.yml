@@ -316,12 +316,23 @@ jobs:
           WEFT_RELEASES_URL="file://$releases" WEFT_INSTALL_DIR="$RUNNER_TEMP/bin" sh dist/install.sh
           "$RUNNER_TEMP/bin/weft" --version | grep -Fx "weft $VERSION"
           for archive in dist/*.tar.gz; do echo "$archive:" && tar -tzvf "$archive"; done
-          cp "$RUNNER_TEMP/notes.md" dist/NOTES.md
       - uses: actions/upload-artifact@v4
         with:
           name: dist-linux
           path: dist/
           if-no-files-found: error
+      # After dist-linux is uploaded: NOTES.md must never land in that artifact, or extend-sums would
+      # hash it into SHA256SUMS on publish-macos (decision 0216; real releases never ship NOTES.md).
+      - name: A rehearsal keeps its notes beside what it packed
+        if: ${{ inputs.rehearse }}
+        run: cp "$RUNNER_TEMP/notes.md" dist/NOTES.md
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.rehearse }}
+        with:
+          name: dist-rehearsal-notes
+          path: dist/NOTES.md
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         if: ${{ inputs.rehearse && steps.sign.outputs.rehearsal_key == 'true' }}
         with:
@@ -394,7 +405,7 @@ jobs:
             exit 1
           fi
           before="$(awk '/unknown-linux-musl/ { print }' dist/SHA256SUMS | LC_ALL=C sort)"
-          sh tools/release/extend-sums.sh dist "$keys/signing.pem" "$public"
+          bash tools/release/extend-sums.sh dist "$keys/signing.pem" "$public"
           after="$(awk '/unknown-linux-musl/ { print }' dist/SHA256SUMS | LC_ALL=C sort)"
           [ "$before" = "$after" ] || {
             echo "::error::Linux lines of SHA256SUMS changed while attaching the Apple Silicon CLI"
