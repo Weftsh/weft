@@ -173,10 +173,13 @@ minute, or a release named before all of its files were there, held a good relea
 first, or halted it for everyone, and it stayed so until another was named: nothing asks again for a release that was
 judged.
 
-- **Only a release that came counts.** Held against it as before: a signature that is not Weft's, sums or an archive
-  Weft signed with nothing in them for this server, and a release that ran and did not call in. Held against nobody: a
-  host that is not reached or answers an error, something that is no signature in the signature's place, an archive that
-  does not match its signed sums, and a disk that would not hold it (`NotMoved` in `bins/agent/src/release_check.rs`).
+- **Only a release that came counts.** Held against it as before: a whole list of its sums that Weft's signature does not
+  cover, the same when looked at again at once, past any cache; sums or an archive Weft signed with nothing in them for
+  this server; and a release that ran and did not call in. Held against nobody: a host that is not reached or answers an
+  error; a page, a part of a list or another release's in the place of its sums; something that is no signature in the
+  signature's place; a list and a signature that do not match and are not the same the second time; an archive that does
+  not match its signed sums; and a disk that would not hold it (`NotMoved` in `bins/agent/src/release_check.rs`). None of
+  it is run either way: a server runs only what Weft signed.
 - **The server asks again by itself**, a minute later, then after twice as long each time, half an hour at most. Until
   then its claims say which release and why (`WentBack.unfetched`); it is told of it again in the first claim that does
   not.

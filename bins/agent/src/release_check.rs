@@ -48,41 +48,71 @@ pub(crate) fn target() -> &'static str {
 pub(crate) fn fetch_checked(releases: &str, version: &str, key: &str) -> Result<Vec<u8>, NotMoved> {
     let base = format!("{}/v{version}", releases.trim_end_matches('/'));
     let by = Instant::now() + FETCH_WITHIN;
-    let fetch = |file: &str| fetch(&format!("{base}/{file}"), by).map_err(NotMoved::ForNow);
-    let sums = fetch("SHA256SUMS")?;
-    let signature = fetch("SHA256SUMS.sig")?;
-    if signature.len() != SIGNATURE_BYTES {
-        return Err(NotMoved::ForNow(format!("{base}/SHA256SUMS.sig came back as no signature")));
-    }
-    if !Ed25519Check.verify(key, &sums, &signature) {
-        return Err(NotMoved::ForGood(format!("{base}/SHA256SUMS is not signed with Weft's release key")));
-    }
     let name = format!("weft-{version}-{}.tar.gz", target());
+    let sums = signed_sums(&base, &name, key, by)?;
     let expected = listed(&sums, &name)
         .ok_or_else(|| NotMoved::ForGood(format!("{base}/SHA256SUMS lists no {name}")))?;
-    let archive = fetch(&name)?;
+    let archive = fetch(&format!("{base}/{name}"), by, false).map_err(NotMoved::ForNow)?;
     if sha256_hex(&archive) != expected {
         return Err(NotMoved::ForNow(format!("{name} does not match the SHA256SUMS Weft signed")));
     }
     Ok(archive)
 }
 
-/// The SHA-256 `sums` (as `sha256sum` writes them) lists for `name`.
-pub fn listed(sums: &[u8], name: &str) -> Option<String> {
-    let text = std::str::from_utf8(sums).ok()?;
-    text.lines().find_map(|line| {
-        let (hash, file) = line.split_once(char::is_whitespace)?;
-        let file = file.trim_start();
-        let file = file.strip_prefix('*').unwrap_or(file);
-        let plain =
-            hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        (file == name && plain).then(|| hash.to_owned())
-    })
+/// The `SHA256SUMS` at `base` that `key` signed. Only a whole list for `archive` that carries another's signature is held
+/// against the release, and only the same twice: a page in its place, a part of it or another release's list did not come
+/// from the release, and a list and a signature that are not each other's may be one from a cache and one not.
+fn signed_sums(base: &str, archive: &str, key: &str, by: Instant) -> Result<Vec<u8>, NotMoved> {
+    let look = |past_caches: bool| {
+        let fetch = |file: &str| fetch(&format!("{base}/{file}"), by, past_caches).map_err(NotMoved::ForNow);
+        let came = (fetch("SHA256SUMS")?, fetch("SHA256SUMS.sig")?);
+        if came.1.len() != SIGNATURE_BYTES {
+            return Err(NotMoved::ForNow(format!("{base}/SHA256SUMS.sig came back as no signature")));
+        }
+        Ok(came)
+    };
+    let signed = |(sums, signature): &(Vec<u8>, Vec<u8>)| Ed25519Check.verify(key, sums, signature);
+    let first = look(false)?;
+    if signed(&first) {
+        return Ok(first.0);
+    }
+    if !is_list_for(&first.0, archive) {
+        return Err(NotMoved::ForNow(format!(
+            "{base}/SHA256SUMS came back as no list of this release's files"
+        )));
+    }
+    let second = look(true)?;
+    if signed(&second) {
+        return Ok(second.0);
+    }
+    let unsigned = format!("{base}/SHA256SUMS is not signed with Weft's release key");
+    Err(if first == second { NotMoved::ForGood(unsigned) } else { NotMoved::ForNow(unsigned) })
 }
 
-/// A file of a release: from a folder on this server (`file://`) or over HTTP(S), up to `MOST_BYTES`, here `by` then.
-/// What arrives is checked against Weft's signature before anything uses it, so where it comes from need not be trusted.
-fn fetch(url: &str, by: Instant) -> Result<Vec<u8>, String> {
+/// The SHA-256 and the name on a line of a list, as `sha256sum` writes them.
+fn entry(line: &str) -> Option<(&str, &str)> {
+    let (hash, file) = line.split_once(char::is_whitespace)?;
+    let file = file.trim_start();
+    let plain = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    plain.then_some((hash, file.strip_prefix('*').unwrap_or(file)))
+}
+
+/// The SHA-256 `sums` (as `sha256sum` writes them) lists for `name`.
+pub fn listed(sums: &[u8], name: &str) -> Option<String> {
+    let mut entries = std::str::from_utf8(sums).ok()?.lines().filter_map(entry);
+    entries.find(|(_, file)| *file == name).map(|(hash, _)| hash.to_owned())
+}
+
+/// Whether `sums` is a list of sums and nothing else, to the end of its last line, with `name` in it.
+fn is_list_for(sums: &[u8], name: &str) -> bool {
+    let whole = |text: &str| text.ends_with('\n') && text.lines().all(|line| entry(line).is_some());
+    std::str::from_utf8(sums).is_ok_and(whole) && listed(sums, name).is_some()
+}
+
+/// A file of a release: from a folder on this server (`file://`) or over HTTP(S), up to `MOST_BYTES`, here `by` then,
+/// and `past_caches` as its host has it now. What arrives is checked against Weft's signature before anything uses it, so
+/// where it comes from need not be trusted.
+fn fetch(url: &str, by: Instant, past_caches: bool) -> Result<Vec<u8>, String> {
     if let Some(path) = url.strip_prefix("file://") {
         let file = std::fs::File::open(path).map_err(|e| format!("cannot read {url}: {e}"))?;
         read_at_most(file, MOST_BYTES).map_err(|e| format!("cannot read {url}: {e}"))
@@ -94,7 +124,11 @@ fn fetch(url: &str, by: Instant) -> Result<Vec<u8>, String> {
             .timeout_recv_response(Some(ANSWER_WITHIN))
             .build()
             .into();
-        let mut response = agent.get(url).call().map_err(|e| format!("cannot fetch {url}: {e}"))?;
+        let mut request = agent.get(url);
+        if past_caches {
+            request = request.header("cache-control", "no-cache");
+        }
+        let mut response = request.call().map_err(|e| format!("cannot fetch {url}: {e}"))?;
         if response.status() != 200 {
             return Err(format!("{url} answered {}", response.status()));
         }

@@ -254,9 +254,17 @@ fn a_release_that_did_not_come_whole_is_one_to_ask_for_again() {
     let release = server.published.path().join("v1.4.0");
     let archive = format!("weft-1.4.0-{}.tar.gz", target());
     let page = "<html>Sorry, this is down for maintenance</html>";
+    let sums = format!("{}  {archive}\n{}  SOURCE\n", "a".repeat(64), "b".repeat(64));
+    let before = sums.replace("1.4.0", "1.3.0");
     let releases = server.releases();
     for (file, says) in [
         ("SHA256SUMS", None),
+        ("SHA256SUMS", Some(page)),
+        ("SHA256SUMS", Some("")),
+        // Cut short of its last line's end, inside a line, and the list of the release before.
+        ("SHA256SUMS", sums.get(..sums.len() - 1)),
+        ("SHA256SUMS", sums.get(..70)),
+        ("SHA256SUMS", Some(&before)),
         ("SHA256SUMS.sig", None),
         ("SHA256SUMS.sig", Some(page)),
         (archive.as_str(), None),
