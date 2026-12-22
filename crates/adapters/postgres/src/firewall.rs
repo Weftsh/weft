@@ -68,7 +68,8 @@ fn unavailable(error: impl std::fmt::Display) -> ProjectStoreError {
     ProjectStoreError::Unavailable(error.to_string())
 }
 
-/// Reads the project's firewall under its row lock, makes the change, and writes it back if it changed.
+/// Reads the project's firewall under its row lock, makes the change, and writes it back if it changed: as `read` gave
+/// it, so a rule nobody here can read is gone from then on, and what refuses everyone stands in its place.
 pub(crate) async fn change(
     stores: &PgStores,
     project: &ProjectId,
