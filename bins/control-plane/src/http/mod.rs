@@ -209,6 +209,8 @@ mod moves_tests;
 #[cfg(test)]
 mod operation_inputs_tests;
 #[cfg(test)]
+mod project_limits_tests;
+#[cfg(test)]
 mod router_links_tests;
 #[cfg(test)]
 mod runs_tests;

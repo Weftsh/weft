@@ -57,9 +57,19 @@ impl ShareLinkStore for PgStores {
                 .await
                 .map_err(unavailable)?;
         let kept = usize::try_from(kept).unwrap_or(usize::MAX);
-        if kept >= most {
+        if let Some(over) = kept.checked_sub(most) {
+            let last: Option<i64> = sqlx::query_scalar(
+                "SELECT expires_at FROM share_links WHERE project = $1 AND expires_at > $2 \
+                 ORDER BY expires_at LIMIT 1 OFFSET $3",
+            )
+            .bind(project.as_str())
+            .bind(millis(ends_after))
+            .bind(i64::try_from(over).unwrap_or(i64::MAX))
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(unavailable)?;
             tx.rollback().await.map_err(unavailable)?;
-            return Err(ShareLinkStoreError::Full(kept));
+            return Err(ShareLinkStoreError::Full { kept, ends: last.map_or(ends_after, timestamp) });
         }
         sqlx::query(
             "INSERT INTO share_links (id, project, branch, made_by, made_at, expires_at) \

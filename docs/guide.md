@@ -586,7 +586,9 @@ routers check it on every request. For a reviewer without GitHub, `weft access a
 out; denying `share-links` stops every link at once (decision 0020). `weft share` names the new link's id;
 `weft share-links list shop` shows each link that has not run out (its branch, who made it, until when, and who
 revoked it), the project's logs name the link each visitor came in by, and `weft share-links revoke shop shl_…` stops
-that one alone, within seconds, in browsers that already opened it too (decision 0186). In the dashboard, Manage
+that one alone, within seconds, in browsers that already opened it too (decision 0186). A project has 750 share links
+at most, and each counts until a day after it runs out, revoked or not: revoking one makes no room, and one made for
+fewer days makes room sooner. One more is refused, saying from when the next can be made. In the dashboard, Manage
 beside Share links on the project's Access tab lists the same links, revokes one once its id is typed, and makes new
 ones.
 

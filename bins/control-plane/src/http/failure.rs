@@ -289,7 +289,7 @@ impl From<BypassError> for Failure {
 impl From<ShareLinkStoreError> for Failure {
     fn from(error: ShareLinkStoreError) -> Self {
         let code = match &error {
-            ShareLinkStoreError::Full(_) => ErrorCode::Conflict,
+            ShareLinkStoreError::Full { .. } => ErrorCode::Conflict,
             ShareLinkStoreError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
