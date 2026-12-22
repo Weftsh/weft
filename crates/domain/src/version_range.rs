@@ -2,6 +2,8 @@
 //! (decision 0090): `20`, `20.x`, `^20.11`, `~20.11.1`, `>=18 <23`, `18 || 20`, `18.0.0 - 20`. A version is three
 //! numbers; pre-releases are not chosen, since Node's releases and the package managers' latest have none.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -238,8 +240,8 @@ impl Partial {
     /// The first version past every one it names: `20` → 21.0.0, `20.11` → 20.12.0; none for a whole version or `*`.
     fn next(self) -> Option<Version> {
         match (self.major, self.minor, self.patch) {
-            (Some(major), None, _) => Some(Version::new(major + 1, 0, 0)),
-            (Some(major), Some(minor), None) => Some(Version::new(major, minor + 1, 0)),
+            (Some(major), None, _) => Some(Version::new(major.saturating_add(1), 0, 0)),
+            (Some(major), Some(minor), None) => Some(Version::new(major, minor.saturating_add(1), 0)),
             _ => None,
         }
     }
@@ -275,10 +277,12 @@ impl Partial {
     fn caret(self) -> Vec<Bound> {
         let Some(floor) = self.floor() else { return Vec::new() };
         let next = match (self.major, self.minor, self.patch) {
-            (Some(major), _, _) if major > 0 => Version::new(major + 1, 0, 0),
+            (Some(major), _, _) if major > 0 => Version::new(major.saturating_add(1), 0, 0),
             (Some(0), None, _) => Version::new(1, 0, 0),
-            (Some(0), Some(minor), _) if minor > 0 || self.patch.is_none() => Version::new(0, minor + 1, 0),
-            _ => Version::new(0, 0, floor.patch + 1),
+            (Some(0), Some(minor), _) if minor > 0 || self.patch.is_none() => {
+                Version::new(0, minor.saturating_add(1), 0)
+            }
+            _ => Version::new(0, 0, floor.patch.saturating_add(1)),
         };
         vec![Bound::AtLeast(floor), Bound::Below(next)]
     }
@@ -287,8 +291,8 @@ impl Partial {
     fn tilde(self) -> Vec<Bound> {
         let Some(floor) = self.floor() else { return Vec::new() };
         let next = match self.minor {
-            Some(minor) => Version::new(floor.major, minor + 1, 0),
-            None => Version::new(floor.major + 1, 0, 0),
+            Some(minor) => Version::new(floor.major, minor.saturating_add(1), 0),
+            None => Version::new(floor.major.saturating_add(1), 0, 0),
         };
         vec![Bound::AtLeast(floor), Bound::Below(next)]
     }

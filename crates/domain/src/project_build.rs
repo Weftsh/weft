@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::deploy_spec::DeploySpec;
+use crate::output_directory::OutputDirectory;
 use crate::project::RootDirectory;
 use crate::toolchain::{DEFAULT_NODE_MAJOR, NodeAsk};
 
@@ -230,6 +231,7 @@ impl DeploySpec {
         let runs_an_app = self.web().is_some();
         let file = self.source.file();
         let mut passed_over = Vec::new();
+        let mut output = self.build.output_directory.take().map(String::from);
         for setting in BuildSetting::ALL {
             if matches!(setting, BuildSetting::Dockerfile | BuildSetting::Node) {
                 continue;
@@ -238,7 +240,7 @@ impl DeploySpec {
             let mine = match setting {
                 BuildSetting::Install => &mut self.build.install_command,
                 BuildSetting::Build => &mut self.build.build_command,
-                BuildSetting::Output => &mut self.build.output_directory,
+                BuildSetting::Output => &mut output,
                 BuildSetting::Dev => &mut self.build.dev_command,
                 BuildSetting::Dockerfile | BuildSetting::Node => continue,
             };
@@ -255,6 +257,7 @@ impl DeploySpec {
                 Some(_) => {}
             }
         }
+        self.build.output_directory = output.map(OutputDirectory::from);
         for (key, message) in passed_over {
             self.warn(file, key, &message);
         }

@@ -308,7 +308,8 @@ fn holds_a_rollback_while_builds_finish_until_a_person_promotes_one() {
 
 fn a_web_process() -> Running {
     let site = weft_domain::Site::Server { command: "npm start".to_owned(), framework: None };
-    Running { site, toolchain: None, functions: Vec::new(), workers: Vec::new(), crons: Vec::new() }
+    let (functions, workers, crons) = (Vec::new(), Vec::new(), Vec::new());
+    Running { site, toolchain: None, functions, workers, crons, no_site: false }
 }
 
 #[test]

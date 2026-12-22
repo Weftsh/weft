@@ -81,13 +81,13 @@ fn the_app_starts_with(world: &mut Weft, command: String) {
 
 #[then(expr = "the files in {string} are served before the app, which starts with {string}")]
 fn the_files_are_served_before_the_app(world: &mut Weft, directory: String, command: String) {
-    assert_eq!(world.spec().build.output_directory.as_deref(), Some(directory.as_str()));
+    assert_eq!(world.spec().build.output_directory, Some(directory.as_str().into()));
     assert_eq!(world.spec().web().map(|s| s.command.as_str()), Some(command.as_str()));
 }
 
 #[then(expr = "the files are served from {string}")]
 fn the_files_are_served_from(world: &mut Weft, directory: String) {
-    assert_eq!(world.spec().build.output_directory.as_deref(), Some(directory.as_str()));
+    assert_eq!(world.spec().build.output_directory, Some(directory.as_str().into()));
     assert_eq!(world.spec().web(), None);
 }
 
