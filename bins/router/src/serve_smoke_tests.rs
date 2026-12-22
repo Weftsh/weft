@@ -12,7 +12,10 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_crypto::HmacSha256;
 use weft_adapter_fakes::ManualClock;
-use weft_contracts::{SMOKE_GRANT_PURPOSE, smoke_grant};
+use weft_contracts::{
+    BYPASS_COOKIE, BYPASS_HEADER, PENDING_COOKIE, PREVIEW_COOKIE, SHARE_COOKIE, SMOKE_COOKIE,
+    SMOKE_GRANT_PURPOSE, smoke_grant,
+};
 use weft_ports::MessageAuth;
 use weft_testkit::TempDir;
 
@@ -24,13 +27,14 @@ const NOW_SECONDS: u64 = 1_000_000;
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\n a picture";
 
-/// An app that answers with the cookies it was sent.
+/// An app that answers with the cookies it was sent, and the bypass token when it was sent one.
 async fn app() -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let app = axum::Router::new().fallback(any(|request: Request| async move {
         let cookies = request.headers().get("cookie").and_then(|v| v.to_str().ok()).unwrap_or("-").to_owned();
-        format!("the app, sent cookies {cookies}")
+        let bypass = request.headers().get(BYPASS_HEADER).map(|token| format!(" and bypass {token:?}"));
+        format!("the app, sent cookies {cookies}{}", bypass.unwrap_or_default())
     }));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     address
@@ -165,6 +169,31 @@ async fn an_app_never_sees_the_grants_cookie_whoever_sends_it() {
             send(&dir, (Method::GET, "shop.weft.test", "/"), "203.0.113.7", &[("cookie", only)]).await;
         assert_eq!(String::from_utf8_lossy(&body), "the app, sent cookies -", "{only}");
     }
+}
+
+/// What lets a browser or a program into a preview is Weft's, and an app that saw it could open the project's others.
+#[tokio::test]
+async fn an_app_never_sees_any_cookie_or_token_that_opens_a_preview() {
+    let dir = data(Value::Null).await;
+    let shop = (Method::GET, "shop.weft.test", "/");
+    for name in [PREVIEW_COOKIE, PENDING_COOKIE, SHARE_COOKIE, BYPASS_COOKIE, SMOKE_COOKIE] {
+        for name in [name.to_owned(), format!("__Host-{name}")] {
+            let sent = format!("theme=dark; {name}=a-secret; lang=en");
+            let (status, _, body) = send(&dir, shop.clone(), "203.0.113.7", &[("cookie", &sent)]).await;
+            let body = String::from_utf8_lossy(&body);
+            assert_eq!(
+                (status, &*body),
+                (StatusCode::OK, "the app, sent cookies theme=dark; lang=en"),
+                "{name}"
+            );
+        }
+    }
+    let (status, _, body) = send(&dir, shop, "203.0.113.7", &[(BYPASS_HEADER, "wbt_a_secret")]).await;
+    assert_eq!(
+        (status, &*String::from_utf8_lossy(&body)),
+        (StatusCode::OK, "the app, sent cookies -"),
+        "{BYPASS_HEADER}"
+    );
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ use super::tests::{TOKEN, call, state};
 use crate::state::{AppState, InMemory};
 
 /// A personal token of `login`'s, a member of `team` alone.
-async fn member_of(state: &AppState<InMemory>, team: &str, login: &str) -> String {
+pub(super) async fn member_of(state: &AppState<InMemory>, team: &str, login: &str) -> String {
     let team = TeamId::parse(team).unwrap();
     let (login, _) = state.accounts().add_member(&team, login).await.unwrap();
     state.accounts().issue_token(&team, &login).await.unwrap().token

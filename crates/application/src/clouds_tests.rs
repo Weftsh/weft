@@ -55,6 +55,20 @@ fn checks_the_token_before_keeping_it_sealed() {
 }
 
 #[test]
+fn a_token_moved_to_another_teams_account_does_not_open() {
+    let world = world();
+    let kept = world.connect("3").unwrap();
+    // Someone with the database copies the first team's row to globex.
+    let globex = TeamId::parse("team_globex").unwrap();
+    block_on(world.store.connect(CloudAccount { team: globex.clone(), ..kept })).unwrap();
+    let theirs = Clouds { team: &globex, ..world.clouds() };
+    let opened = block_on(theirs.account(CloudKind::Hetzner));
+    assert!(matches!(opened, Err(CloudError::TokenDoesNotOpen)), "{opened:?}");
+    let (_, token) = block_on(world.clouds().account(CloudKind::Hetzner)).unwrap();
+    assert_eq!(token, "provider-token", "where it belongs, it opens");
+}
+
+#[test]
 fn refuses_a_region_the_provider_lacks_and_names_those_it_has() {
     let world = world();
     let cloud = FakeCloud::for_token("provider-token").offering("cx22", &["nbg1", "fsn1", "hel1"]);

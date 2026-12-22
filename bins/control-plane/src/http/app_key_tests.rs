@@ -16,9 +16,24 @@ pub(super) async fn claimed_env(branch: &str) -> (axum::Router, Value) {
 
 /// The same, on `state`.
 pub(super) async fn claimed_env_in(state: super::tests::State, branch: &str) -> (axum::Router, Value) {
+    claimed_env_with(state, branch, &[]).await
+}
+
+/// The same, once `shop` has `variables`: each a name, a value and the environments it is for.
+pub(super) async fn claimed_env_with(
+    state: super::tests::State,
+    branch: &str,
+    variables: &[(&str, &str, &str)],
+) -> (axum::Router, Value) {
     let app = router(state.clone());
     let project = json!({"name": "shop", "repo": "acme/shop"});
     call(&app, Method::POST, "/v1/projects", Some(project), Some(TOKEN)).await;
+    for (name, value, environments) in variables {
+        let set = json!({"value": value, "environments": environments});
+        let path = format!("/v1/projects/shop/env/{name}");
+        let (status, answer) = call(&app, Method::PUT, &path, Some(set), Some(TOKEN)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
     let deploy = json!({"branch": branch});
     call(&app, Method::POST, "/v1/projects/shop/deployments", Some(deploy), Some(TOKEN)).await;
     let key = ServerKeys { auth: state.server_keys.as_ref() }
@@ -44,7 +59,7 @@ async fn gives_each_build_its_apps_key_where_the_api_is_and_its_projects_name() 
 }
 
 #[tokio::test]
-async fn refuses_an_apps_key_every_operation_with_why() {
+async fn tells_whoever_holds_an_apps_key_why_it_may_not_do_what_a_persons_token_may() {
     let (app, env) = claimed_env("main").await;
     let key = key_in(&env);
     for (method, path) in [
