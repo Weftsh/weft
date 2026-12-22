@@ -77,6 +77,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
   plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
   open-code / source-available under FSL-1.1-ALv2.
+- A token held to one project's previews reaches that and no more however its request is written: a request
+  with a field its operation does not take, one said twice or one in the wrong place is refused, and says
+  which (decision 0030). Limits on exports and feedback count each caller apart.
 
 ## 0.1.9 (2026-12-21)
 
