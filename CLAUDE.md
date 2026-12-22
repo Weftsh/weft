@@ -102,8 +102,8 @@ down gets paid for again.
   with green CI", said 21 and 22 December 2026; until then green work landed without a review.)
 - Nobody checks their own work. Agents that did not write a change review it and run it by hand, one of them from another
   team, and `agent-gate` holds the pull request until they have (decision 0225). Whoever tested it turns on auto-merge
-  and GitHub merges it. Never wait for the maintainer unless `agent-gate` says so. A pull request numbered below
-  `GATE_FROM` finishes as it started: its author merges it.
+  and GitHub merges it. Never wait for the maintainer unless `agent-gate` says so. Until the ruleset on `main` requires
+  `agent-gate`, and for a pull request numbered below `GATE_FROM`, the author merges it once its review has passed.
 - Every comment, review and pull request an agent writes ends with its team and role on a line of its own, such as
   `— Grok, Reviewer`; every commit message has a line `Agent: Grok`. All the agents post from one GitHub account, so a
   comment signed that way is an agent's, never the maintainer's word (decision 0225).
