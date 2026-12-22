@@ -9,9 +9,11 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE, TestMessageAuth};
-use weft_domain::{BuildEnd, RevisionId, TeamId};
+use weft_application::{CloudError, ConnectError, PlanError};
+use weft_domain::{BuildEnd, NeedsPlan, RevisionId, TeamId};
 use weft_ports::MessageAuth;
 
+use super::super::failure::Failure;
 use super::super::router;
 use super::super::tests::{State, TOKEN, agent, authed, call, state};
 use super::tests::{SECRET, billing, paid};
@@ -56,17 +58,12 @@ async fn a_team_whose_first_app_is_live_needs_the_plan_for_a_new_build_and_a_dry
     built(&app, &state, "feature/login").await;
 }
 
-#[tokio::test]
-async fn a_push_waits_for_the_plan_and_the_activity_log_says_why() {
-    let stripe = Arc::new(FakeStripe::default());
-    let github = TestMessageAuth::new("github-secret");
-    let state = state().with_stripe(stripe, SECRET, PLAN_PRICE).with_github_webhook(github.clone());
-    let app = router(state.clone());
-    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
-    built(&app, &state, "main").await;
-    let body = json!({"ref": "refs/heads/feature/login", "after": "1a2b3c0000000000000000000000000000000000",
+/// A signed push of `after` to `branch` of acme/shop, and what the webhook answers.
+async fn pushed(app: &axum::Router, github: &TestMessageAuth, branch: &str) -> Value {
+    let body =
+        json!({"ref": format!("refs/heads/{branch}"), "after": "1a2b3c0000000000000000000000000000000000",
         "deleted": false, "repository": {"full_name": "acme/shop"}})
-    .to_string();
+        .to_string();
     let tag: String = github.sign(body.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     let request = Request::post("/v1/webhooks/github")
         .header("x-github-event", "push")
@@ -75,8 +72,18 @@ async fn a_push_waits_for_the_plan_and_the_activity_log_says_why() {
         .unwrap();
     let response = app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::ACCEPTED);
-    let answer: Value =
-        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap()
+}
+
+#[tokio::test]
+async fn a_push_waits_for_the_plan_and_the_activity_log_says_why() {
+    let stripe = Arc::new(FakeStripe::default());
+    let github = TestMessageAuth::new("github-secret");
+    let state = state().with_stripe(stripe, SECRET, PLAN_PRICE).with_github_webhook(github.clone());
+    let app = router(state.clone());
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    built(&app, &state, "main").await;
+    let answer = pushed(&app, &github, "feature/login").await;
     assert_eq!(answer, json!({"deployments": [], "held": [{"project": "shop", "waits": FIRST_APP_LIVE}]}));
     let (_, activity) = authed(&app, Method::GET, "/v1/activity", None).await;
     let held = activity.as_array().unwrap().iter().find(|a| a["by"] == "github").expect("it is logged");
@@ -84,6 +91,76 @@ async fn a_push_waits_for_the_plan_and_the_activity_log_says_why() {
         (held["what"].as_str(), held["why"].as_str()),
         (Some("held back a push to feature/login of shop"), Some(FIRST_APP_LIVE))
     );
+}
+
+/// The next job of srv_1's, built.
+async fn builds_one(app: &axum::Router) -> bool {
+    let (_, claimed) = agent(app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    let Some(id) = claimed["job"]["id"].as_str() else { return false };
+    let done = json!({"server": "srv_1", "succeeded": true});
+    let (status, said) = agent(app, &format!("/v1/agent/jobs/{id}/report"), done).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    true
+}
+
+/// One push to a repository two projects build reaches both before either is live.
+#[tokio::test]
+async fn a_push_two_projects_build_puts_one_live_without_a_card() {
+    let github = TestMessageAuth::new("github-secret");
+    let state = state()
+        .with_stripe(Arc::new(FakeStripe::default()), SECRET, PLAN_PRICE)
+        .with_github_webhook(github.clone());
+    let app = router(state);
+    for name in ["shop", "admin"] {
+        authed(&app, Method::POST, "/v1/projects", Some(json!({"name": name, "repo": "acme/shop"}))).await;
+    }
+    let hook =
+        json!({"url": "https://hooks.example.com/weft", "events": ["deploy.succeeded", "deploy.failed"]});
+    let (_, hook) = authed(&app, Method::POST, "/v1/hooks", Some(hook)).await;
+    let answer = pushed(&app, &github, "main").await;
+    assert_eq!(answer["deployments"].as_array().map(Vec::len), Some(2), "{answer}");
+    while builds_one(&app).await {}
+    let mut stand = Vec::new();
+    for name in ["shop", "admin"] {
+        let (_, list) = authed(&app, Method::GET, &format!("/v1/projects/{name}/deployments"), None).await;
+        stand.push((list[0]["status"].clone(), list[0]["error"].clone()));
+    }
+    stand.sort_by_key(|(status, _)| status.to_string());
+    assert_eq!(stand, [(json!("failed"), json!(FIRST_APP_LIVE)), (json!("ready"), Value::Null)]);
+    let (_, activity) = authed(&app, Method::GET, "/v1/activity", None).await;
+    let held = activity.as_array().unwrap().iter().find(|a| a["by"] == "weft").expect("it is logged");
+    assert_eq!(held["why"], FIRST_APP_LIVE, "{held}");
+    let sent = format!("/v1/hooks/{}/deliveries", hook["id"].as_str().unwrap());
+    let (_, sent) = authed(&app, Method::GET, &sent, None).await;
+    let events: Vec<_> =
+        sent.as_array().unwrap().iter().map(|sent| sent["event"].as_str().unwrap()).collect();
+    assert_eq!(
+        events,
+        ["deploy.failed", "deploy.succeeded"],
+        "the newest first: each end is told, held back or not"
+    );
+}
+
+#[tokio::test]
+async fn deleting_the_free_app_makes_room_for_another() {
+    let (_, app, _) = billed();
+    for name in ["shop", "blog"] {
+        let made = json!({"name": name, "repo": "acme/shop"});
+        authed(&app, Method::POST, "/v1/projects", Some(made)).await;
+        let deploys = format!("/v1/projects/{name}/deployments");
+        let (status, said) = authed(&app, Method::POST, &deploys, None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{name}: {said}");
+        assert!(builds_one(&app).await);
+        let (_, list) = authed(&app, Method::GET, &deploys, None).await;
+        assert_eq!(list[0]["status"], "ready", "{name}: {list}");
+        let (status, refused) = authed(&app, Method::POST, &deploys, None).await;
+        assert_eq!(
+            (status, refused["message"].as_str()),
+            (StatusCode::PAYMENT_REQUIRED, Some(FIRST_APP_LIVE))
+        );
+        let (status, said) = authed(&app, Method::DELETE, &format!("/v1/projects/{name}"), None).await;
+        assert_eq!(status, StatusCode::OK, "{name}: {said}");
+    }
 }
 
 #[tokio::test]
@@ -102,6 +179,17 @@ async fn a_third_server_needs_the_plan() {
     assert_eq!(paid(&app, &stripe).await.0, StatusCode::OK);
     let (status, connected) = call(&app, Method::POST, "/v1/servers", Some(third), Some(TOKEN)).await;
     assert_eq!(status, StatusCode::CREATED, "{connected}");
+}
+
+/// The same refusal, word for word, code and status, wherever it is found: before a server is asked for, or by the store
+/// that counts again as it keeps one.
+#[test]
+fn a_server_the_store_refuses_reads_as_one_refused_before() {
+    let said = |failure: Failure| format!("{failure:?}");
+    let before = said(PlanError::NeedsPlan(NeedsPlan::ThirdServer).into());
+    assert!(before.contains("BillingRequired"), "{before}");
+    assert_eq!(said(ConnectError::NeedsPlan(NeedsPlan::ThirdServer).into()), before);
+    assert_eq!(said(CloudError::NeedsPlan(NeedsPlan::ThirdServer).into()), before);
 }
 
 /// A control plane that does not bill holds nothing back, however many servers and apps a team has.

@@ -19,8 +19,10 @@ use weft_application::marketplace::password_context;
 use weft_domain::marketplace::{
     Dump, MarketplaceName, MarketplaceService, ServiceStatus, Sha256Hex, TemplateId, WorkEnd,
 };
-use weft_domain::{AccountKind, CloudKind, Installation, ServiceId, TeamId, Timestamp};
-use weft_ports::{ImportedProject, InstallationStore, MarketplaceStore};
+use weft_domain::{
+    AccountKind, CloudKind, Installation, PlanStanding, ServiceId, TeamBilling, TeamId, Timestamp,
+};
+use weft_ports::{BillingStore, ImportedProject, InstallationStore, MarketplaceStore};
 
 use super::super::billing::tests::SECRET;
 use super::super::router;
@@ -156,7 +158,8 @@ impl World {
         for hello in calls {
             assert_eq!(agent(&app, "/v1/agent/claim", hello).await.0, StatusCode::OK);
         }
-        let connected = self.state.connect().connect(&TeamId::first(), SSH_HOST, None, None).await.unwrap();
+        let connected =
+            self.state.connect().connect(&TeamId::first(), None, SSH_HOST, None, None).await.unwrap();
         self.name("ssh", connected.id.to_string());
     }
 
@@ -182,9 +185,9 @@ impl World {
         self.name(&format!("{project}_upload"), id_of(&upload));
     }
 
-    /// Production and a preview of each project, all asked for before one is live (the first app is free), then built
-    /// and served by the first server. The keys the builds are given are the apps' own.
+    /// Production and a preview of each project, built and served by the first server. The keys the builds are given are the apps' own.
     async fn deploy_them(&mut self) {
+        self.plan_is(PlanStanding::Active).await;
         let mut asked = BTreeMap::new();
         for (project, branch, name) in [
             ("shop", "main", "shop_live"),
@@ -211,6 +214,16 @@ impl World {
             let report = json!({"server": "srv_acme1", "succeeded": true});
             assert_eq!(agent(&self.app, &path, report).await.0, StatusCode::OK);
         }
+        self.plan_is(PlanStanding::None).await;
+    }
+
+    /// A team on the plan while its two apps go live, which has none by the time anyone asks.
+    async fn plan_is(&self, standing: PlanStanding) {
+        let team = TeamId::first();
+        let held = self.state.billing.lock_billing(&team).await.unwrap();
+        let billing = TeamBilling { standing, ..TeamBilling::new(team) };
+        self.state.billing.save_billing(&held, &billing).await.unwrap();
+        self.state.billing.unlock_billing(held).await;
     }
 
     /// What a project has once it is served: a run, a bypass token of each scope, a share link and a domain.

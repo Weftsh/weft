@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
-    AgentReport, BucketAway, ConnectionKey, EnvTarget, Held, Move, MoveId, Placement, ProjectId,
-    ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp, without_nul,
+    AgentReport, BucketAway, ConnectionKey, EnvTarget, Held, Move, MoveId, NeedsPlan, Placement, ProjectId,
+    ServerCap, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
+    without_nul,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -93,9 +94,26 @@ impl ServerStore for MemoryServers {
         Ok(lock(&self.0).get(server).map(|s| s.team.clone()))
     }
 
-    async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
-        lock(&self.1).insert(connection.id.clone(), connection);
-        Ok(())
+    /// Counts against `cap` the servers it holds itself: those reserved in the team's clouds are in another store here,
+    /// where Postgres counts all of them in one step.
+    async fn connect(
+        &self,
+        connection: ServerConnection,
+        cap: Option<ServerCap>,
+    ) -> Result<Result<(), NeedsPlan>, ServerStoreError> {
+        let servers = lock(&self.0);
+        let mut connections = lock(&self.1);
+        let connected = connections.values().filter(|c| c.team == connection.team).map(|c| &c.id);
+        let called = servers.values().filter(|s| s.team == connection.team).map(|s| &s.id);
+        let held: BTreeSet<&ServerId> = connected
+            .chain(called)
+            .filter(|id| servers.get(id).is_none_or(|s| s.standing != Standing::Retired))
+            .collect();
+        if let Some(Err(why)) = cap.map(|cap| cap.one_more(held.len() as u64)) {
+            return Ok(Err(why));
+        }
+        connections.insert(connection.id.clone(), connection);
+        Ok(Ok(()))
     }
 
     async fn connections(&self, team: &TeamId) -> Result<Vec<ServerConnection>, ServerStoreError> {

@@ -6,7 +6,7 @@ use super::*;
 fn lost_answer(world: &World, kind: CloudKind) -> CloudServer {
     world.cloud.lose_next_answer();
     let autoscaling = world.autoscaling();
-    let asked = block_on(autoscaling.cloud().create_server(&world.cloud, kind, &test_release()));
+    let asked = block_on(autoscaling.cloud().create_server(&world.cloud, kind, &test_release(), None));
     assert!(matches!(asked, Err(CloudError::Unanswered { .. })), "{asked:?}");
     let row = kept(world).pop().unwrap();
     assert_eq!((row.machine.clone(), world.machines()), (None, 1), "a machine nobody has the id of");
@@ -103,7 +103,7 @@ fn frees_a_place_whose_machine_was_never_made_when_it_is_removed() {
         region: "fra1".to_owned(),
         created_at: world.clock.now(),
     };
-    assert!(block_on(world.clouds.reserve(row.clone())).unwrap());
+    assert_eq!(block_on(world.clouds.reserve(row.clone(), None)), Ok(weft_ports::Reserved::Kept));
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     remove(&world, &row).unwrap();
     assert!(kept(&world).is_empty());
@@ -182,7 +182,7 @@ fn removes_a_server_still_booting_at_once_and_buries_it() {
     let world = World::new(4096, "2", ScalingMode::Off);
     let autoscaling = world.autoscaling();
     let (made, _) =
-        block_on(autoscaling.cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release()))
+        block_on(autoscaling.cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None))
             .unwrap();
     remove(&world, &made).unwrap();
     assert_eq!((world.machines(), kept(&world).len()), (0, 0));
@@ -213,7 +213,7 @@ fn asks_after_a_lost_answer_beside_an_account_whose_provider_is_away() {
     let clouds = autoscaling.cloud();
     block_on(clouds.connect(&world.cloud, CloudKind::Vultr, "fra1", "2", "provider-token")).unwrap();
     lost_answer(&world, CloudKind::Vultr);
-    block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+    block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     let locked_out = FakeCloud::for_token("another-token");
     let tick = || {

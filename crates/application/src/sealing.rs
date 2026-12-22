@@ -9,6 +9,7 @@ use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, 
 
 use crate::builds::{BuildError, Builds};
 use crate::deployments::DeployError;
+use crate::free_gate::PlanGate;
 
 impl<
     Q: JobQueue,
@@ -16,7 +17,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// Whether `server` may keep `object`, which is `project`'s: it serves the app the object is of, or `job` is its
     /// own build of it.

@@ -25,9 +25,9 @@ pub(super) async fn connect<S: Stores>(
 ) -> Result<(StatusCode, Json<ServerConnected>), Failure> {
     let Json(input) = body?;
     // A third server needs the plan (decision 0087).
-    state.may_add_server(&team).await?;
+    let cap = state.may_add_server(&team).await?;
     let connecting = state.connect();
-    let connect = connecting.connect(&team, &input.host, input.user.as_deref(), input.port.as_deref());
+    let connect = connecting.connect(&team, cap, &input.host, input.user.as_deref(), input.port.as_deref());
     let connection = writing(super::allowance::within(&state, &team, Added::Server, connect)).await?;
     let target = &connection.target;
     Ok((

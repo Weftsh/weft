@@ -45,6 +45,7 @@ impl From<ConnectError> for Failure {
     fn from(error: ConnectError) -> Self {
         let code = match &error {
             ConnectError::InvalidTarget(_) => ErrorCode::InvalidInput,
+            ConnectError::NeedsPlan(_) => ErrorCode::BillingRequired,
             ConnectError::NotFound(_) => ErrorCode::NotFound,
             ConnectError::Unavailable(_) => ErrorCode::Unavailable,
         };
@@ -116,6 +117,7 @@ impl From<CloudError> for Failure {
             | CloudError::Provider(ProviderError::Refused(_) | ProviderError::Rejected(_)) => {
                 ErrorCode::InvalidInput
             }
+            CloudError::NeedsPlan(_) => ErrorCode::BillingRequired,
             CloudError::NotConnected(_)
             | CloudError::NoSuchServer(_)
             | CloudError::Provider(ProviderError::NotFound(_)) => ErrorCode::NotFound,

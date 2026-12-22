@@ -8,6 +8,7 @@ use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, 
 use super::{BuildError, Builds};
 use crate::Ended;
 use crate::deployments::DeployError;
+use crate::free_gate::PlanGate;
 use crate::traced_jobs::{Traced, span};
 
 impl<
@@ -16,7 +17,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// Ends a job's deployment as the job ended (`apply`), then has the queue let go of it.
     pub(super) async fn end(

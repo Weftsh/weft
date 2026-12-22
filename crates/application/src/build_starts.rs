@@ -7,6 +7,7 @@ use weft_domain::{
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
+use crate::free_gate::PlanGate;
 
 impl<
     Q: JobQueue,
@@ -14,7 +15,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// Refuses a deploy of a project whose queue is full, before anything of it is made. Two asked for at once may
     /// both find the last place free: the queue gives it to one, and the other's revision fails with why.

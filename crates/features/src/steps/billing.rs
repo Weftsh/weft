@@ -7,6 +7,7 @@ use std::time::Duration;
 use cucumber::{given, then, when};
 use weft_adapter_crypto::HmacSha256;
 use weft_adapter_fakes::FakeStripe;
+use weft_application::Rereads;
 use weft_domain::TeamId;
 use weft_ports::{Clock, MessageAuth};
 
@@ -142,7 +143,7 @@ async fn half_a_minute_passes(world: &mut Weft) {
     world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(30));
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let plan = state.plan().expect("the control plane does not bill");
-    for (team, set) in plan.pass().await.unwrap() {
+    for (team, set) in plan.pass(&mut Rereads::default()).await.unwrap() {
         assert!(set.is_ok(), "{team}: {set:?}");
     }
 }

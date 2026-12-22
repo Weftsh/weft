@@ -3,8 +3,8 @@
 //!
 //! `deploy.started` is queued when a deploy is handed to a server (`http::agent::claim_one`). `deploy.succeeded`
 //! and `deploy.failed` are queued by `deploy_ended`, wherever a deploy ends: its build reported or past its time
-//! limit (`http::agent`), its variables not opening or its prebuild failed as it is claimed, and its server quiet on
-//! every attempt, as whoever looks next finds (a claim, a run being read, this loop). `server.offline` is queued by
+//! limit (`http::agent`), its variables not opening, its prebuild failed or its team without a plan for it as it is claimed, and its
+//! server quiet on every attempt, as whoever looks next finds (a claim, a run being read, this loop). `server.offline` is queued by
 //! `servers_offline`, from what the store holds, after each look at the servers and each failover that told a team, and
 //! `server.hygiene_alert` as a server's report is kept (`http::hygiene`). A rebuild and a run queue nothing. An event is queued once for each endpoint however often it is told (decision 0236).
 

@@ -6,6 +6,7 @@ mod abuse;
 mod access;
 mod agent;
 mod agent_caller;
+mod agent_ended;
 mod agent_updates;
 mod alerts;
 mod allowance;

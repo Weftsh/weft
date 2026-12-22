@@ -8,6 +8,7 @@ use weft_testkit::block_on;
 
 use super::*;
 use crate::builds::BuildPolicy;
+use crate::free_gate::Unbilled;
 
 #[derive(Default)]
 struct World {
@@ -19,7 +20,9 @@ struct World {
 }
 
 impl World {
-    fn builds(&self) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock> {
+    fn builds(
+        &self,
+    ) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock, Unbilled> {
         Builds {
             jobs: &self.jobs,
             deployments: &self.deployments,
@@ -27,6 +30,7 @@ impl World {
             ids: &self.ids,
             clock: &self.clock,
             policy: BuildPolicy::default(),
+            gate: Unbilled,
         }
     }
 

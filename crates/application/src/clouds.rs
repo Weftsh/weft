@@ -3,11 +3,11 @@
 //! SSH-installed one does. The account's token is checked when it is connected and kept sealed.
 
 use weft_domain::{
-    CloudAccount, CloudKind, CloudServer, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerId, ServerRecord,
-    TeamId, kept_unlisted, machine_name, settles_in, team_do_tag, unsettled,
+    CloudAccount, CloudKind, CloudServer, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerCap, ServerId,
+    ServerRecord, TeamId, kept_unlisted, machine_name, settles_in, team_do_tag, unsettled,
 };
 use weft_ports::{
-    Clock, CloudStore, ComputeProvider, Ids, LimitSet, Machine, NewMachine, ProviderError, Sealer,
+    Clock, CloudStore, ComputeProvider, Ids, LimitSet, Machine, NewMachine, ProviderError, Reserved, Sealer,
 };
 
 use crate::server_install::Release;
@@ -182,12 +182,14 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         token.map_err(|_| CloudError::TokenDoesNotOpen)
     }
 
-    /// Creates a server in `kind`'s account that installs Weft on its first boot, within the account's limit.
+    /// Creates a server in `kind`'s account that installs Weft on its first boot, within the account's limit and what
+    /// the team is held to without a plan (`cap`, from `Billing::may_add_server`).
     pub async fn create_server(
         &self,
         provider: &impl ComputeProvider,
         kind: CloudKind,
         release: &Release<'_>,
+        cap: Option<ServerCap>,
     ) -> Result<(CloudServer, Machine), CloudError> {
         let (account, token) = self.account(kind).await?;
         let id =
@@ -207,7 +209,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         };
         // Reserved before the provider is asked, with a compare-and-set against the limit the store holds, so a
         // person and the autoscaler (or two control planes) creating at once never pass it together
-        // (`Autoscaler.tla`), nor pass a limit lowered as they reserve (`CloudLimit.tla`).
+        // (`Autoscaler.tla`), nor pass a limit lowered as they reserve (`CloudLimit.tla`), nor the team's cap.
         let reserved = CloudServer {
             id,
             team: self.team.clone(),
@@ -216,8 +218,12 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             region: account.region.clone(),
             created_at: self.clock.now(),
         };
-        if !self.store.reserve(reserved.clone()).await? {
-            return Err(CloudError::AtLimit { kind: kind.as_str(), limit: account.max_servers });
+        match self.store.reserve(reserved.clone(), cap).await? {
+            Reserved::Kept => {}
+            Reserved::AtLimit => {
+                return Err(CloudError::AtLimit { kind: kind.as_str(), limit: account.max_servers });
+            }
+            Reserved::NeedsPlan(why) => return Err(why.into()),
         }
         let machine = match provider.create(&token, &new).await {
             Ok(machine) => machine,

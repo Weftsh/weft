@@ -43,8 +43,26 @@ fn refuses_self_referral_and_counts_credited_as_free_months() {
         credited_at: Some(Timestamp::from_millis(2)),
         ..pending.clone()
     };
-    let stats = ReferralStats::from_referrals(&[pending, credited]);
-    assert_eq!(stats, ReferralStats { signed_up: 2, converted: 1, free_months: 1 });
+    let stats = ReferralStats::from_referrals(&[pending.clone(), credited.clone()]);
+    assert_eq!(stats, ReferralStats { signed_up: 2, converted: 1, free_months: 1, earned_cents: 500 });
+    let discounted = Referral { amount_cents: 100, ..credited.clone() };
+    let stats = ReferralStats::from_referrals(&[credited, discounted, pending]);
+    assert_eq!(stats, ReferralStats { signed_up: 3, converted: 2, free_months: 1, earned_cents: 600 });
+}
+
+#[test]
+fn credits_a_whole_month_for_a_month_paid_in_full_or_more() {
+    assert_eq!((credit_for(500), credit_for(800), credit_for(i64::MAX)), (500, 500, 500));
+    assert_eq!((credit_for(100), credit_for(0), credit_for(-500)), (100, 0, 0));
+}
+
+proptest::proptest! {
+    #[test]
+    fn never_credits_more_than_was_paid(amount_paid: i64) {
+        let credited = credit_for(amount_paid);
+        proptest::prop_assert!(credited <= reward_cents());
+        proptest::prop_assert!(i64::try_from(credited).unwrap() <= amount_paid.max(0));
+    }
 }
 
 #[test]

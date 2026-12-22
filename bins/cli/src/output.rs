@@ -369,10 +369,6 @@ fn members(list: &MemberList) -> String {
     list.members.iter().map(shown).collect::<Vec<_>>().join("\n")
 }
 
-#[cfg(test)]
-#[path = "output_tests.rs"]
-mod tests;
-
 /// What `weft projects delete` says: that the project is gone, and each custom domain that pointed at it.
 fn deleted(gone: &weft_contracts::ProjectDeleted) -> String {
     let mut lines = vec![format!(
@@ -397,3 +393,7 @@ fn projects_said(done: &Done) -> String {
         _ => String::new(),
     }
 }
+
+#[cfg(test)]
+#[path = "output_tests.rs"]
+mod tests;

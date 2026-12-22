@@ -62,6 +62,11 @@ fn billing(
     })
 }
 
+/// What a team's billing lock is known by.
+fn lock_of(team: &TeamId) -> String {
+    format!("billing:{team}")
+}
+
 impl BillingStore for PgStores {
     type BillingLock = PgLock;
 
@@ -97,7 +102,10 @@ impl BillingStore for PgStores {
         row.map(billing).transpose()
     }
 
-    async fn save_billing(&self, b: &TeamBilling) -> Result<(), BillingStoreError> {
+    async fn save_billing(&self, held: &PgLock, b: &TeamBilling) -> Result<(), BillingStoreError> {
+        if !held.is(&lock_of(&b.team)) {
+            return Err(unavailable("another team's billing lock is held"));
+        }
         sqlx::query(concat!(
             "INSERT INTO billing (",
             billing_columns!(),
@@ -122,7 +130,7 @@ impl BillingStore for PgStores {
     }
 
     async fn lock_billing(&self, team: &TeamId) -> Result<PgLock, BillingStoreError> {
-        self.locks.take(&format!("billing:{team}")).await.map_err(unavailable)
+        self.locks.take(&lock_of(team)).await.map_err(unavailable)
     }
 
     async fn unlock_billing(&self, held: PgLock) {

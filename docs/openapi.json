@@ -3105,13 +3105,19 @@
             "type": "string"
           },
           "converted": {
-            "description": "Those whose first paid invoice credited a free month.",
+            "description": "Those whose first paid invoice credited this person.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "earned_cents": {
+            "description": "The credit earned, in cents: for each converted referral what their first paid invoice collected, up to one\nmonth at the plan's base price.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "free_months": {
-            "description": "Free months earned (one per converted referral).",
+            "description": "Whole months at the plan's base price that the credit earned comes to.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"

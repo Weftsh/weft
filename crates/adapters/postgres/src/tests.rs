@@ -208,20 +208,17 @@ fn keeps_no_more_servers_than_the_limit_when_many_reserve_at_once() {
         weft_ports::CloudStore::connect(&stores, hetzner_allowing(3)).await.unwrap();
         let reservations = (0..10).map(|n| {
             let stores = stores.clone();
-            tokio::spawn(
-                async move { weft_ports::CloudStore::reserve(&stores, hetzner_server(n)).await.unwrap() },
-            )
+            tokio::spawn(async move {
+                weft_ports::CloudStore::reserve(&stores, hetzner_server(n), None).await.unwrap()
+            })
         });
         let reservations: Vec<_> = reservations.collect();
         let mut kept = 0;
         for reservation in reservations {
-            kept += usize::from(reservation.await.unwrap());
+            kept += usize::from(reservation.await.unwrap() == weft_ports::Reserved::Kept);
         }
-        assert_eq!(kept, 3);
-        assert_eq!(
-            weft_ports::CloudStore::servers(&stores, &weft_domain::TeamId::first()).await.unwrap().len(),
-            3
-        );
+        let servers = weft_ports::CloudStore::servers(&stores, &TeamId::first()).await.unwrap();
+        assert_eq!((kept, servers.len()), (3, 3));
     });
 }
 
@@ -260,7 +257,9 @@ fn a_limit_lowered_while_servers_are_reserved_is_never_passed() {
         let reservations: Vec<_> = (0..10)
             .map(|n| {
                 let stores = stores.clone();
-                tokio::spawn(async move { weft_ports::CloudStore::reserve(&stores, hetzner_server(n)).await })
+                tokio::spawn(async move {
+                    weft_ports::CloudStore::reserve(&stores, hetzner_server(n), None).await
+                })
             })
             .collect();
         let lowering = {

@@ -7,6 +7,7 @@ use weft_domain::{Project, Revision, RevisionId, RevisionStatus};
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
+use crate::free_gate::PlanGate;
 use crate::placing::Placing;
 
 impl<
@@ -15,7 +16,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// Points `project`'s production at `revision`, and returns it. It is placed first, so no routing table names it
     /// everywhere, and nothing is left to fail once production has moved.

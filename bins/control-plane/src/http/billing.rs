@@ -12,7 +12,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use weft_application::{Checkout, PlanError, PlanShown, Prompt, plan_words_discounted};
+use weft_application::{Checkout, PaidInvoice, PlanError, PlanShown, Prompt, plan_words_discounted};
 use weft_contracts::{BillingView, CheckoutLink, ErrorCode, PortalLink};
 use weft_domain::billing::quantity;
 use weft_domain::{NeedsPlan, PlanStanding, Timestamp};
@@ -105,7 +105,9 @@ pub(super) async fn show<S: Stores>(
             why_not: None,
         }));
     };
-    Ok(Json(view(&plan.show(&team).await?)))
+    let shown = plan.show(&team).await?;
+    state.capture_plan(&team, shown.moved);
+    Ok(Json(view(&shown)))
 }
 
 fn off() -> Failure {
@@ -169,9 +171,32 @@ struct EventObject {
     /// On an invoice: the Stripe customer who was charged (decision 0198).
     #[serde(default)]
     customer: Option<String>,
+    /// On an invoice: what it was made from, a subscription or a quote.
+    #[serde(default)]
+    parent: Value,
+    /// On an invoice of an endpoint whose version is older than 2025-03-31: the subscription it is for.
+    #[serde(default)]
+    subscription: Value,
     /// On an invoice: cents collected; `$0` never awards a referral (decision 0197).
     #[serde(default)]
     amount_paid: Option<i64>,
+}
+
+impl EventObject {
+    /// What an invoice says of who paid it. Stripe writes an event in the version its endpoint was made with, not the
+    /// one Weft's own calls name, so the subscription is looked for in both places it has been.
+    fn paid(self) -> PaidInvoice {
+        let subscription =
+            [self.parent.pointer("/subscription_details/subscription"), Some(&self.subscription)]
+                .into_iter()
+                .flatten()
+                .find_map(Value::as_str);
+        PaidInvoice {
+            subscription: subscription.map(str::to_owned),
+            customer: self.customer.filter(|customer| !customer.is_empty()),
+            amount_paid: self.amount_paid.unwrap_or(0),
+        }
+    }
 }
 
 pub(super) async fn deliver<S: Stores>(
@@ -191,21 +216,25 @@ pub(super) async fn deliver<S: Stores>(
     }
     let event: Event = serde_json::from_slice(&body)
         .map_err(|e| Failure::new(ErrorCode::InvalidInput, format!("not an event Stripe sends: {e}")))?;
-    let EventObject { id, object, customer, amount_paid } = event.data.object;
+    let named = event.data.object;
     // Only a paid invoice may credit a referrer; other invoice events are acknowledged and ignored.
-    if object == "invoice" {
+    if named.object == "invoice" {
         if event.kind != "invoice.paid" {
             return Ok((StatusCode::OK, Json(json!({ "ignored": event.kind }))));
         }
-        return award_referral(&state, customer.as_deref(), amount_paid.unwrap_or(0), &event.kind).await;
+        return award_referral(&state, &named.paid(), &event.kind).await;
     }
-    let prompt = match object.as_str() {
-        "checkout.session" => Prompt::Session(id),
-        "subscription" => Prompt::Subscription(id),
+    let prompt = match named.object.as_str() {
+        "checkout.session" => Prompt::Session(named.id),
+        "subscription" => Prompt::Subscription(named.id),
         _ => return Ok((StatusCode::OK, Json(json!({ "ignored": event.kind })))),
     };
     // Stripe sends it again on anything but a 2xx, so a failure here is never the delivery's.
-    let kept = plan.prompt(&prompt).await.map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
+    let kept = plan.prompt(&prompt).await.map_err(|e| {
+        // Said here as well: what is wrong may be Stripe's answer, which only the operator can look into.
+        eprintln!("Stripe's {} was not taken, and what was stored of the plan stands: {e}", event.kind);
+        Failure::new(ErrorCode::Unavailable, e.to_string())
+    })?;
     let Some(kept) = kept else {
         return Ok((StatusCode::OK, Json(json!({ "ignored": event.kind }))));
     };
@@ -216,18 +245,14 @@ pub(super) async fn deliver<S: Stores>(
 /// Credits the referrer when a referred team's invoice paid more than $0 (decision 0197).
 async fn award_referral<S: Stores>(
     state: &AppState<S>,
-    customer: Option<&str>,
-    amount_paid: i64,
+    invoice: &PaidInvoice,
     kind: &str,
 ) -> Result<(StatusCode, Json<Value>), Failure> {
-    let Some(customer) = customer.filter(|c| !c.is_empty()) else {
-        return Ok((StatusCode::OK, Json(json!({ "ignored": kind }))));
-    };
     let Some(rewards) = state.referral_rewards() else {
         return Ok((StatusCode::OK, Json(json!({ "ignored": kind }))));
     };
     let awarded = rewards
-        .on_paid_invoice(customer, amount_paid)
+        .on_paid_invoice(invoice)
         .await
         .map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
     let Some(awarded) = awarded else {

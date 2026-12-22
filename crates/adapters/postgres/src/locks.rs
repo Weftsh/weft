@@ -22,6 +22,7 @@ const WAITS: Duration = Duration::from_secs(20);
 
 /// A team's lock, given back by `give_back`, or once it is dropped.
 pub struct PgLock {
+    name: String,
     tx: Transaction<'static, Postgres>,
     _turn: OwnedMutexGuard<()>,
 }
@@ -33,6 +34,11 @@ impl std::fmt::Debug for PgLock {
 }
 
 impl PgLock {
+    /// Whether it is the lock named `name`.
+    pub(crate) fn is(&self, name: &str) -> bool {
+        self.name == name
+    }
+
     /// A rollback that cannot be sent leaves the connection to be closed, which lets go of the lock as well: there is
     /// nothing to tell.
     pub(crate) async fn give_back(self) {
@@ -74,7 +80,7 @@ impl Locks {
             .execute(&mut *tx)
             .await
             .map_err(|error| if ran_out(&error) { held() } else { error.to_string() })?;
-        Ok(PgLock { tx, _turn: turn })
+        Ok(PgLock { name: name.to_owned(), tx, _turn: turn })
     }
 
     /// The turn of those here who want `name`; names nobody wants any more are forgotten.

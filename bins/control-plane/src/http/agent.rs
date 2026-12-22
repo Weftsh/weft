@@ -14,6 +14,7 @@ use weft_domain::{
 use weft_ports::{JobQueue, JobQueueError, ServerStore};
 
 use super::agent_caller::AgentCaller;
+use super::agent_ended::{ended, held_back, live_url_event, move_failed};
 use super::failure::Failure;
 use super::routing_table;
 use crate::changes::HeldFor;
@@ -104,6 +105,7 @@ async fn claim_one<S: Stores>(
     if claim.queued_ahead {
         state.changes.announce(Some(team)).await;
     }
+    held_back(state, team, &claim.refused).await;
     let Some(job) = claim.job else {
         return Ok(None);
     };
@@ -335,53 +337,13 @@ pub(super) async fn report<S: Stores>(
     if let Some(why) = failed {
         move_failed(&state, &agent.team, &server, &job, &revision, &why).await?;
     }
-    // A deploy's folder goes once its build has ended (decision 0096); a prebuild's report ends nothing.
-    if revision.status != RevisionStatus::Building {
-        super::uploads::ended(&state, &agent.team, &revision.project, &revision.id).await;
-    }
+    ended(&state, &agent.team, &revision).await;
     // A build that went live moves routing tables: the team's held claims look again (decision 0043).
     state.changes.announce(Some(&agent.team)).await;
-    state.tell_pull_requests(&revision.project, &revision.branch);
     if revision.status == RevisionStatus::Ready && revision.environment == EnvTarget::Production {
         live_url_event(&state, &agent.team, &revision).await;
     }
     Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
-}
-
-/// A rebuild of `revision` that failed on a server an app it runs as was moving to is that move's stage failing
-/// (decision 0071): the move is cancelled and the app stays where it was.
-async fn move_failed<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-    server: &ServerId,
-    job: &JobId,
-    revision: &weft_domain::Revision,
-    why: &str,
-) -> Result<(), Failure> {
-    let Some(job) = state.jobs.get(job).await.map_err(unavailable)? else { return Ok(()) };
-    let JobKind::Build { project, again: Some(again), .. } = &job.kind else { return Ok(()) };
-    let apps = state.deployments().runs_as(revision).await?;
-    if &again.server == server && state.moving(team).stage_failed(server, project, &apps, why).await? {
-        state.changes.announce(Some(team)).await;
-    }
-    Ok(())
-}
-
-/// The funnel's last step (decision 0028): production went live, the project's first time or again.
-async fn live_url_event<S: Stores>(state: &AppState<S>, team: &TeamId, revision: &weft_domain::Revision) {
-    if state.analytics.is_none() {
-        return;
-    }
-    let Ok(list) = state.deployments().list(&revision.project).await else { return };
-    let live = |r: &&weft_domain::Revision| {
-        r.environment == EnvTarget::Production && r.status == RevisionStatus::Ready
-    };
-    let first = list.revisions.iter().filter(live).count() == 1;
-    let properties = std::collections::BTreeMap::from([
-        ("project".to_owned(), revision.project.to_string()),
-        ("first".to_owned(), first.to_string()),
-    ]);
-    state.capture(team, weft_domain::funnel::LIVE_URL, properties);
 }
 
 /// The most warnings one build records.

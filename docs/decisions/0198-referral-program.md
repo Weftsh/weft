@@ -19,3 +19,45 @@ How does a Weft user share a personal referral link, how is a signup attributed 
 - Migration `0082_referrals.sql` adds `referral_codes` and `referrals`; `BillingProvider` gains customer creation and balance credits; `BillingStore` can find a team by Stripe customer id.
 - Self-hosted control planes that do not bill still issue codes and attribute signups, but never award Stripe credits (no webhook, no customer).
 - The `/r/<code>` → `/?ref=<code>` redirect lives in `.github/deploy/Caddyfile` (`redir * /?ref={re.ref.1} 302` inside `@referral`; a bare `redir /?ref=…` is a path matcher and returns empty 200). weft.sh is served by Caddy, not Netlify, so `web/site/public/_redirects` must not exist; the local site serve parses the Caddyfile rule, and deploy's live check asserts HTTP 302 with `Location: /?ref=…`.
+
+## Changed 21 December 2026: the reward takes the billing lock
+
+The reward read the referrer's billing, asked Stripe for a customer, and stored the whole row again, with no lock. A
+plan the referrer paid for in between was written over: they paid, and were refused new builds. It holds the
+referrer's billing lock from the read to the store now, as everything else that writes a plan does
+(`specs/tla/PlanStanding.tla`, `must-fail-award`), and Stripe is asked for a team's customer with an idempotency key of
+the team's, so two rewards at once never put one on a customer nobody bills.
+
+## Changed 21 December 2026: the first payment's events, in any order
+
+The reward looked for the team by the invoice's customer, which Weft stores only as it handles another event of the
+same payment. Stripe sends them together and in no set order, and the invoice, being the quickest to handle, was often
+first: no team had its customer, the answer was `200`, and Stripe never sent it again. The referrer was credited by
+the next month's invoice, or never. The team is now the one the invoice's subscription was made for, asked of Stripe
+(the `weft_team` its checkout put there), which is so from the first moment; an invoice for no subscription still goes
+by its customer, and one for a subscription Weft did not make is ignored. The subscription's id is read from
+`parent.subscription_details.subscription`, where Stripe has put it since version 2025-03-31, and from `subscription`,
+where an endpoint made with an older version still puts it.
+
+And `invoice.paid` was in no list of the events an operator's endpoint must send, so one set up by the docs never
+credited anyone. The control plane has one list (`STRIPE_EVENTS`), prints it as it starts, and `cargo xtask check`
+holds `docs/self-hosting.md` and `tools/stripe-test.sh` to it. Referrals missed so far are still pending, and the next
+invoice each team pays credits them.
+
+## Changed 21 December 2026: a credit is never more than was paid
+
+The reward was the plan's base month whatever the invoice came to, so where a code took part of it off, the credit was
+more than Weft was paid. It is now what the invoice collected, up to the plan's base month (`credit_for`, which a property
+test holds). A friend who pays in full still earns their referrer a whole month; one who used a code for part
+of it earns what they paid.
+
+The amount is written on the referral before Stripe is asked, once (`settle_award`), because Stripe takes the
+referral's idempotency key again only with the amount it was first sent: a second try for another invoice would
+otherwise be refused for good. The Referrals tab shows the credit earned in dollars where it counted free months, and
+`weft referrals` says it beside the months (`earned_cents` in the API).
+
+Not decided here, as they change the promise again: a most that one person may earn, and taking a credit back when the
+invoice is refunded or disputed.
+
+The key names the customer as well as the referral, since Stripe takes one again only for the same path: a referrer
+whose customer was deleted at Stripe is given another, which is credited in its place (decision 0087).

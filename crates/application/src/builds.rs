@@ -14,10 +14,10 @@ use weft_ports::{
 
 use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
+use crate::free_gate::PlanGate;
 use crate::placing::{Placing, app_of};
-use crate::prebuilds::Claim;
 
-pub use crate::build_policy::BuildPolicy;
+pub use crate::build_policy::{BuildPolicy, Claim};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BuildError {
@@ -40,13 +40,15 @@ pub struct DeployPlan {
 }
 
 #[derive(Debug)]
-pub struct Builds<'a, Q, D, S, I: ?Sized, C: ?Sized> {
+pub struct Builds<'a, Q, D, S, I: ?Sized, C: ?Sized, G> {
     pub jobs: &'a Q,
     pub deployments: &'a D,
     pub servers: &'a S,
     pub ids: &'a I,
     pub clock: &'a C,
     pub policy: BuildPolicy,
+    /// What a team with no plan is held to once a deploy is queued (decision 0087).
+    pub gate: G,
 }
 
 impl<
@@ -55,7 +57,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     pub(crate) fn deployments(&self) -> Deployments<'_, D, I, C> {
         Deployments { store: self.deployments, ids: self.ids, clock: self.clock }
@@ -152,13 +155,14 @@ impl<
         projects: &[ProjectId],
         runs: bool,
     ) -> Result<Claim, BuildError> {
-        let mut ended = self.expire().await?;
+        let mut claim = Claim { ended: self.expire().await?, ..Claim::default() };
         let now = self.clock.now();
         let ours = |job: &Job| runs || !job.kind.is_run();
         let mut waiting = self.jobs.waiting(projects, now).await?;
         waiting.retain(ours);
+        let waiting = self.let_on(server, waiting, &mut claim.refused).await?;
         if waiting.is_empty() {
-            return Ok(Claim { ended, ..Claim::default() });
+            return Ok(claim);
         }
         let placing = Placing { servers: self.servers, clock: self.clock };
         // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
@@ -168,6 +172,7 @@ impl<
         let records = self.servers.list(team).await?;
         let here: Vec<&Job> = deploys.iter().filter(|job| mine.contains(&app_of(job))).collect();
         let ahead = self.ahead(server, &records, bucket, &waiting, &here).await?;
+        claim.queued_ahead = ahead.queued;
         let eligible = |job: &Job| {
             ours(job)
                 && ahead.allows(job)
@@ -184,12 +189,13 @@ impl<
             else {
                 break;
             };
-            if let Some(job) = self.settle(server, claimed, &ahead, &mut ended).await? {
-                let built_ahead = ahead.built.contains(&job.id);
-                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued, built_ahead, ended });
+            claim.job = self.settle(server, claimed, &ahead, &mut claim.ended).await?;
+            if let Some(job) = &claim.job {
+                claim.built_ahead = ahead.built.contains(&job.id);
+                break;
             }
         }
-        Ok(Claim { queued_ahead: ahead.queued, ended, ..Claim::default() })
+        Ok(claim)
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {
@@ -335,8 +341,7 @@ impl<
             JobState::Failed { reason } => BuildEnd::Failed(reason.clone()),
             other => BuildEnd::Failed(format!("the build ended in an unexpected state: {other:?}")),
         };
-        let deployments = self.deployments();
-        Ok(deployments.finish(project, revision, end, warnings, built, commit_message).await?)
+        self.end_deploy(job, end, warnings, built, commit_message).await
     }
 }
 

@@ -3,8 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
-use weft_domain::{CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerId, TeamId};
-use weft_ports::{CloudStore, CloudStoreError, LimitSet};
+use weft_domain::{
+    CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerCap, ServerId, TeamId,
+};
+use weft_ports::{CloudStore, CloudStoreError, LimitSet, Reserved};
 
 use crate::lock;
 
@@ -45,15 +47,27 @@ impl CloudStore for MemoryClouds {
         Ok(lock(&self.accounts).remove(&(team.clone(), kind)).is_some())
     }
 
-    async fn reserve(&self, server: CloudServer) -> Result<bool, CloudStoreError> {
+    /// Counts against `cap` the servers it holds itself: those that called in or were connected are in another store
+    /// here, where Postgres counts all of them in one step.
+    async fn reserve(
+        &self,
+        server: CloudServer,
+        cap: Option<ServerCap>,
+    ) -> Result<Reserved, CloudStoreError> {
         let accounts = lock(&self.accounts);
-        let Some(account) = accounts.get(&(server.team.clone(), server.kind)) else { return Ok(false) };
+        let Some(account) = accounts.get(&(server.team.clone(), server.kind)) else {
+            return Ok(Reserved::AtLimit);
+        };
         let mut servers = lock(&self.servers);
         if kept(&servers, &server.team, server.kind) >= account.max_servers {
-            return Ok(false);
+            return Ok(Reserved::AtLimit);
+        }
+        let held = servers.values().filter(|s| s.team == server.team).count() as u64;
+        if let Some(Err(why)) = cap.map(|cap| cap.one_more(held)) {
+            return Ok(Reserved::NeedsPlan(why));
         }
         servers.insert(server.id.clone(), server);
-        Ok(true)
+        Ok(Reserved::Kept)
     }
 
     async fn set_limit(

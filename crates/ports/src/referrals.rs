@@ -15,7 +15,7 @@ pub enum ReferralStoreError {
 /// - `code_for` reads a login's code, if any; `ensure_code` keeps one (insert-if-absent).
 /// - `by_code` finds who owns a code.
 /// - `attribute` records a referred team under a referrer (unique on the team: a second call changes nothing).
-/// - `referral_for_team` / `referrals_of` / `mark_credited` hold the reward standing.
+/// - `referral_for_team` / `referrals_of` / `settle_award` / `mark_credited` hold the reward and its standing.
 pub trait ReferralStore: Send + Sync {
     fn code_for(
         &self,
@@ -47,6 +47,16 @@ pub trait ReferralStore: Send + Sync {
         &self,
         referrer: &GitHubLogin,
     ) -> impl Future<Output = Result<Vec<Referral>, ReferralStoreError>> + Send;
+
+    /// Settles what a pending referral credits, once: the first amount kept stands whatever a later call names, so that
+    /// every try at Stripe under the referral's key sends the same. The referral as it then is, or `None` for one that
+    /// is not there; one already credited is answered unchanged.
+    fn settle_award(
+        &self,
+        id: &str,
+        cents: u64,
+        at: weft_domain::Timestamp,
+    ) -> impl Future<Output = Result<Option<Referral>, ReferralStoreError>> + Send;
 
     /// Moves a pending referral to credited with Stripe's balance transaction id. `None` when it was already
     /// credited or missing.

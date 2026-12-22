@@ -310,13 +310,14 @@ live URL, by team and never by person. Without the key nothing is sent anywhere.
 A hosted control plane given Stripe's keys bills each team for its plan (decision 0087): `WEFT_STRIPE_SECRET_KEY`,
 `WEFT_STRIPE_WEBHOOK_SECRET` (Stripe's webhook pointed at `/v1/webhooks/stripe`) and `WEFT_STRIPE_PRICE`, a monthly
 price by connected servers ($5.00 for the first two, $3.00 for each after, as graduated tiers the control plane checks
-as it starts). A team is free until its first app is live; after that, new deploys and a third server wait for a
-card. `weft billing` says where the plan stands, `weft billing checkout` prints a link to pay at and
+as it starts). A team has one app live for free, and may delete it for another; past that, new deploys and a third server
+wait for a card. `weft billing` says where the plan stands, `weft billing checkout` prints a link to pay at and
 `weft billing portal` one to Stripe's own portal; the dashboard has the same on the Team page's Plan tab. Stripe's checkout page offers a promotion code field, so a team can type a code for a coupon the operator made in Stripe, such as one for 100% off. Without the
 keys nobody is billed, and a self-hosted control plane never is. The webhook reads each checkout session and
-subscription it is sent, so its endpoint sends `checkout.session.completed` and `customer.subscription.created`,
-`.updated` and `.deleted`. Stripe's account needs a business name before Checkout opens, and its customer portal's
-settings saved once before a portal link does. The e2e stack runs one against a stand-in for Stripe with
+subscription it is sent, and credits whoever referred a team when that team first pays, so its endpoint sends
+`checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`,
+`customer.subscription.deleted` and `invoice.paid` (the control plane lists them as it starts). Stripe's account needs
+a business name before Checkout opens, and its customer portal's settings saved once before a portal link does. The e2e stack runs one against a stand-in for Stripe with
 `WEFT_E2E_STRIPE=1 tools/e2e/up.sh` (`tools/e2e/stripe.mjs`), and `tools/stripe-test.sh` runs the whole plan against
 Stripe itself with a test mode key and Stripe's CLI.
 

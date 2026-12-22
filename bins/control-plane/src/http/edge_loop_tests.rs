@@ -49,7 +49,7 @@ impl Plane {
         clouds.connect(self.cloud(kind), kind, "fra1", "5", TOKEN).await.unwrap();
         for _ in 0..2 {
             let release = release(&self.state, &team);
-            let (made, _) = clouds.create_server(self.cloud(kind), kind, &release).await.unwrap();
+            let (made, _) = clouds.create_server(self.cloud(kind), kind, &release, None).await.unwrap();
             self.calls_in(&team, &made.id).await;
         }
         let edge = self.state.edge(&team).enable(self.cloud(kind), kind).await.unwrap();

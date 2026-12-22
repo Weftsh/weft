@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use weft_domain::{OneLine, SaidReason, SaidVersion};
 
 use crate::bounded::{First, Name, Text};
+use crate::one_or_many::one_or_many;
 use crate::operations::Method;
 pub use crate::work::{AssignedJob, Work};
 
@@ -374,26 +375,6 @@ pub struct RouterLoad {
     /// Each host's TLS/ACME standing (decision 0210): active, waiting on DNS, or refused, with the last error.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tls: Vec<crate::TlsHostStatus>,
-}
-
-/// Reads each app's addresses as a list, or as one address.
-fn one_or_many<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<std::collections::BTreeMap<String, Vec<String>>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum OneOrMany {
-        One(String),
-        Many(Vec<String>),
-    }
-    let read: std::collections::BTreeMap<String, OneOrMany> = Deserialize::deserialize(deserializer)?;
-    Ok(read
-        .into_iter()
-        .map(|(key, value)| match value {
-            OneOrMany::One(address) => (key, vec![address]),
-            OneOrMany::Many(addresses) => (key, addresses),
-        })
-        .collect())
 }
 
 #[cfg(test)]

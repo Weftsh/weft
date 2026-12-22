@@ -11,6 +11,14 @@ pub enum BillingError {
     /// Stripe has nothing by that id.
     #[error("Stripe has no {0}")]
     NotFound(String),
+    /// Stripe has it, but made for something else the operator sells in the same account: nothing of it is Weft's to
+    /// follow or to judge.
+    #[error("Stripe's {0} is not one Weft made")]
+    NotOurs(String),
+    /// Stripe has no such customer, in its own words: deleted there, or of another account. Apart from the rest, as the
+    /// team it was kept for can go on with another.
+    #[error("Stripe refused: {0}")]
+    NoCustomer(String),
     /// Stripe answered with a refusal, in its own words.
     #[error("Stripe refused: {0}")]
     Refused(String),
@@ -61,7 +69,7 @@ pub struct Subscription {
     pub customer: String,
     /// Stripe's own word: `active`, `past_due`, `canceled`, ...
     pub status: String,
-    /// Its one item: the plan's price, whose quantity follows the team's servers.
+    /// The plan's item, whose quantity follows the team's servers; none only once the subscription is over.
     pub item: Option<String>,
     pub quantity: u64,
     pub period_end: Option<Timestamp>,
@@ -74,13 +82,20 @@ pub struct Subscription {
 
 /// Stripe, as hosted billing needs it.
 ///
+/// - Each answer holds what Stripe said, never a stand-in for what it left out: one that lacks what Weft acts on is
+///   `Refused` by the name of what was missing, so what was stored before stands.
 /// - `price` reads a price's tiers, to check it is the plan.
-/// - `start_checkout` makes a checkout session in subscription mode; `checkout` reads one.
-/// - `subscription` reads a subscription as it is now; `set_quantity` sets its item's quantity, prorated, and
-///   answers the subscription as it then is; `cancel` ends it at once.
+/// - `takes_code` is `Refused` for a promotion code no checkout could be made with now, so that it can be told before
+///   anything is done with it.
+/// - `start_checkout` makes a checkout session in subscription mode; `checkout` reads one; `expire_checkout` ends one
+///   nobody has paid at, so that nobody can, and answers it as it then is: `Complete` when it was paid first.
+/// - `subscription` reads a subscription as it is now, `NotOurs` for one made for something else; `set_quantity` sets
+///   its item's quantity, prorated, and answers the subscription as it then is; `cancel` ends it at once.
 /// - `portal` makes a link to Stripe's customer portal for `customer`, coming back to `return_url`.
 pub trait BillingProvider: Send + Sync {
     fn price(&self, id: &str) -> impl Future<Output = Result<PriceTiers, BillingError>> + Send;
+
+    fn takes_code(&self, code: &str) -> impl Future<Output = Result<(), BillingError>> + Send;
 
     fn start_checkout(
         &self,
@@ -88,6 +103,9 @@ pub trait BillingProvider: Send + Sync {
     ) -> impl Future<Output = Result<CheckoutSession, BillingError>> + Send;
 
     fn checkout(&self, id: &str) -> impl Future<Output = Result<CheckoutSession, BillingError>> + Send;
+
+    fn expire_checkout(&self, id: &str)
+    -> impl Future<Output = Result<CheckoutSession, BillingError>> + Send;
 
     fn subscription(&self, id: &str) -> impl Future<Output = Result<Subscription, BillingError>> + Send;
 
@@ -106,11 +124,12 @@ pub trait BillingProvider: Send + Sync {
         return_url: &str,
     ) -> impl Future<Output = Result<String, BillingError>> + Send;
 
-    /// A Stripe customer for `team` when the referrer has none yet (decision 0197), with `weft_team` metadata.
-    fn ensure_customer(
+    /// Makes a Stripe customer for `team` (decision 0198), with `weft_team` metadata: the same one however often it is
+    /// asked for, and another in the place of `gone`, one it was made before that Stripe has no more.
+    fn make_customer(
         &self,
         team: &TeamId,
-        customer: Option<&str>,
+        gone: Option<&str>,
     ) -> impl Future<Output = Result<String, BillingError>> + Send;
 
     /// Credits `customer`'s balance by `cents` (negative amount at Stripe) with `idempotency_key` (decision 0197).
@@ -133,14 +152,15 @@ pub enum BillingStoreError {
 ///
 /// - `billing` reads a team's, if it has any; `billings` every team's that has a subscription, for the pass that
 ///   keeps each quantity to its servers.
-/// - `save_billing` keeps a team's, replacing what it kept before.
+/// - `save_billing` keeps a team's, replacing what it kept before, for a caller that holds the team's billing lock and
+///   read what it changes under it; another team's lock is refused.
 /// - `lock_billing` takes the team's billing lock, waiting while another holds it, until `unlock_billing` gives it
 ///   back: a webhook's read and store, a checkout, and a quantity set each happen under it
 ///   (`specs/tla/PlanStanding.tla`, `specs/tla/Checkout.tla`). A lock that is dropped is given back too, soon
 ///   after; one whose holder is gone is not kept.
 pub trait BillingStore: Send + Sync {
     /// The team's billing lock while it is held.
-    type BillingLock: Send;
+    type BillingLock: Send + Sync;
 
     fn billing(
         &self,
@@ -157,6 +177,7 @@ pub trait BillingStore: Send + Sync {
 
     fn save_billing(
         &self,
+        lock: &Self::BillingLock,
         billing: &TeamBilling,
     ) -> impl Future<Output = Result<(), BillingStoreError>> + Send;
 

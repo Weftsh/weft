@@ -203,7 +203,7 @@ pub use background_job::{
     BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,
     JobInputError, JobPath, JobRequest, LastAnswer, MAX_ATTEMPTS, MOST_WAITING, Outcome, backoff,
 };
-pub use billing::{NeedsPlan, PlanStanding, PriceTiers, TeamBilling, Tier};
+pub use billing::{BranchApp, NeedsPlan, PlanStanding, PriceTiers, ServerCap, TeamBilling, Tier};
 pub use blob::{
     BlobError, BlobPath, MOST_LISTED, MOST_PATH_BYTES, MOST_URL_LASTS, UPLOAD_LASTS, URL_LASTS, blob_prefix,
     url_lasts,
@@ -334,8 +334,8 @@ pub use project_build::{
 pub use rate_counts::RateCounts;
 pub use referral::{
     CODE_LEN, CODE_MAX, CODE_MIN, InvalidReferralCode, Referral, ReferralCode, ReferralStanding,
-    ReferralStats, is_referral_code, is_self_referral, mint_code, referral_code_of, reward_cents, share_link,
-    share_path,
+    ReferralStats, credit_for, is_referral_code, is_self_referral, mint_code, referral_code_of, reward_cents,
+    share_link, share_path,
 };
 pub use related_projects::{MOST_RELATED, Related, RelatedProject, related_projects};
 pub use remote_images::{RemotePattern, RemoteUrl};
