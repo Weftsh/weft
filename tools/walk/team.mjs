@@ -3,6 +3,7 @@
 // started from its install script's key.
 import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { spawn } from "node:child_process";
 import { ask, check, CP, E, Failed, quietly, run, SCRATCH, sleep, TREE, until, W, weft, write } from "./lib.mjs";
 
@@ -128,6 +129,8 @@ function start(program, env, log, { dns, host, cgroups } = {}) {
     ...(cgroups ? cgroupsOf(cgroups) : []),
     ...(dns ? [`mount --bind "${own}" /etc/resolv.conf`] : []),
     ...(host ? ["etc", "run", "usr/bin", "var/lib"].filter((at) => fs.existsSync(`${host}/${at}`)).flatMap((at) => laid(host, at)) : []),
+    // What own-view.sh put in pasta's place is under what was just laid over its folder.
+    ...(host && process.env.WALK_NO_IPV6 ? ["mount --bind /media/given /usr/bin/pasta"] : []),
   ];
   const [command, args] = view.length > 0 ? ["unshare", ["--mount", "--propagation", "private", "sh", "-c", `set -e; ${view.join("; ")}; ${begin}`]] : ["sh", ["-c", begin]];
   const child = spawn(command, args, { cwd: E, env: { ...process.env, ...env }, detached: true, stdio: ["ignore", out, out] });
@@ -151,6 +154,10 @@ export class Server {
     Object.assign(this, { id, key, name, address, memory, acme, internet, host, cgroups, env, data: `${E}/data-${name}` });
     fs.mkdirSync(this.data, { recursive: true });
     fs.chmodSync(this.data, 0o711);
+    // Areas run side by side: two that called a server the same would give two agents one folder.
+    const [mine, by] = [path.basename(process.argv[1]), `${this.data}/walked-by`];
+    if (!fs.existsSync(by)) fs.writeFileSync(by, mine);
+    check(fs.readFileSync(by, "utf8") === mine, `a server called ${name} is another area's: ${fs.readFileSync(by, "utf8")}`);
   }
   agent(key = this.key) {
     this.key = key;
