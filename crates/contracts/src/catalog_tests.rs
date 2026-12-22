@@ -73,7 +73,9 @@ fn an_input_that_names_a_project_is_known_for_one() {
         for input in op.inputs.iter().filter(|input| !(op.in_path("name") && input.name == "name")) {
             // One in the person's Vercel account is none of Weft's.
             let says = input.summary.to_lowercase().replace("the vercel project's", "");
-            let names_one = ["project's name", "the one project"].iter().any(|words| says.contains(words));
+            let names_one = ["project's name", "the one project", "the project: its address"]
+                .iter()
+                .any(|words| says.contains(words));
             // A project not made yet is nobody's: only a team's own operations make one.
             let makes_one = input.name == "name" && op.guard == Guard::Team;
             assert!(
