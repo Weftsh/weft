@@ -21,8 +21,9 @@ does the one command do?
     build in `dashboard/`, what a self-hosted control plane runs;
   - `weft-cli-<version>-<target>.tar.gz`, for those two Linux targets and for Apple Silicon macOS
     (`aarch64-apple-darwin` only; no Intel Mac build, decision 0216): `weft` alone;
-  - `install.sh` and `self-host.sh` (below), `SHA256SUMS` over every file, and an SBOM of every dependency, Rust and
-    JavaScript (`weft-<version>.spdx.json`).
+  - `install.sh` and `self-host.sh` (below), `SHA256SUMS` over every file (but the Mac's build, which is added later
+    with a `SHA256SUMS.macos` of its own, decision 0216), and an SBOM of every dependency, Rust and JavaScript
+    (`weft-<version>.spdx.json`).
 - **The version is set when the binaries are built** (`WEFT_VERSION`, read at compile time into
   `weft_contracts::VERSION`): `weft --version`, the agent's hello, and the release a control plane tells its servers
   to download unless `WEFT_RELEASE_VERSION` says otherwise. A build without it says the workspace's own version.

@@ -29,10 +29,23 @@ fn key(dir: &Path, name: &str) -> (PathBuf, String) {
 fn published(dir: &Path, signer: &Path) -> (PathBuf, PathBuf) {
     let releases = release(dir, |digest| format!("{digest}  {}\n", archive()));
     let folder = releases.join(format!("v{VERSION}"));
-    let (sums, sig) = (folder.join("SHA256SUMS"), folder.join("SHA256SUMS.sig"));
-    let [signer, sums, sig] = [signer, &sums, &sig].map(|p| p.to_str().unwrap());
-    openssl(&["pkeyutl", "-sign", "-inkey", signer, "-rawin", "-in", sums, "-out", sig]);
+    sign(signer, &folder.join("SHA256SUMS"));
     (releases, folder)
+}
+
+/// Signs `sums` with `signer`, beside it.
+fn sign(signer: &Path, sums: &Path) {
+    let (signer, sums) = (signer.to_str().unwrap(), sums.to_str().unwrap());
+    openssl(&["pkeyutl", "-sign", "-inkey", signer, "-rawin", "-in", sums, "-out", &format!("{sums}.sig")]);
+}
+
+/// A folder to put first on `PATH`, with `program` standing in for the system's.
+fn stand_in(dir: &Path, program: &str, script: &str) -> PathBuf {
+    let shims = dir.join("shims");
+    std::fs::create_dir_all(&shims).unwrap();
+    std::fs::write(shims.join(program), format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(shims.join(program), std::fs::Permissions::from_mode(0o755)).unwrap();
+    shims
 }
 
 /// Another program in the archive's place, with sums written to match: what a mirror, or whoever stands on the way to
@@ -114,14 +127,51 @@ fn install_sh_says_when_no_openssl_here_can_check_the_signature() {
     let dir = TempDir::new("cli-libressl");
     let (weft, public) = key(dir.path(), "weft");
     let (releases, _) = published(dir.path(), &weft);
-    let shims = dir.path().join("shims");
-    std::fs::create_dir(&shims).unwrap();
-    std::fs::write(shims.join("openssl"), "#!/bin/sh\necho \"unknown option '-rawin'\" >&2\nexit 1\n")
-        .unwrap();
-    std::fs::set_permissions(shims.join("openssl"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let shims = stand_in(dir.path(), "openssl", "echo \"unknown option '-rawin'\" >&2\nexit 1");
     let out = run(&published_script(dir.path(), &public), dir.path(), &releases, &shims);
     assert!(out.status.success(), "{}", said(&out));
     assert!(said(&out).contains("no openssl here can check Weft's signature"), "{}", said(&out));
+}
+
+/// A Mac's build is added once its release is out, with sums of its own, so that the ones every agent reads are never
+/// replaced (decision 0216); a release from before that, or somebody's own, lists it in `SHA256SUMS`.
+#[test]
+fn install_sh_checks_a_macs_build_against_sums_of_its_own() {
+    let dir = TempDir::new("cli-mac");
+    let (weft, public) = key(dir.path(), "weft");
+    let (releases, folder) = published(dir.path(), &weft);
+    let mac = stand_in(dir.path(), "uname", "if [ \"$1\" = -m ]; then echo arm64; else echo Darwin; fi");
+    let script = published_script(dir.path(), &public);
+    let install = || {
+        let out = run(&script, dir.path(), &releases, &mac);
+        let installed = std::fs::remove_file(dir.path().join("bin/weft")).is_ok();
+        assert_eq!(out.status.success(), installed, "{}", said(&out));
+        (installed, said(&out))
+    };
+    let (installed, before) = install();
+    assert!(!installed && before.contains("the Mac build follows a new release by a while"), "{before}");
+
+    let build = format!("weft-cli-{VERSION}-aarch64-apple-darwin.tar.gz");
+    std::fs::copy(folder.join(archive()), folder.join(&build)).unwrap();
+    let line = format!("{}  {build}\n", sha256(&folder.join(&build)));
+    let (installed, unlisted) = install();
+    assert!(!installed && unlisted.contains("SHA256SUMS does not list"), "{unlisted}");
+
+    let own = folder.join("SHA256SUMS.macos");
+    std::fs::write(&own, &line).unwrap();
+    sign(&weft, &own);
+    let (installed, out) = install();
+    assert!(installed, "{out}");
+    let (other, _) = key(dir.path(), "other");
+    sign(&other, &own);
+    let (installed, out) = install();
+    assert!(!installed && out.contains("SHA256SUMS.macos is not signed with Weft's release key"), "{out}");
+
+    std::fs::remove_file(&own).unwrap();
+    std::fs::write(folder.join("SHA256SUMS"), &line).unwrap();
+    sign(&weft, &folder.join("SHA256SUMS"));
+    let (installed, out) = install();
+    assert!(installed, "{out}");
 }
 
 /// The release writes its version and its key into both scripts. One published with the first alone could check nothing

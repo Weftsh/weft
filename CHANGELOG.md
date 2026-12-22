@@ -9,8 +9,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
   finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
-  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI attaches afterward
-  with the same `SHA256SUMS` re-signed and every Linux digest unchanged; Intel Mac CLI builds are not shipped.
+  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI is added afterward
+  with signed sums of its own, `SHA256SUMS.macos`, so no file a server fetches is ever replaced; until then
+  `install.sh` on a Mac says that its build is on its way. Intel Mac CLI builds are not shipped.
 
 ### Marketplace
 

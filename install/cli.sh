@@ -2,7 +2,8 @@
 # Installs the weft command (decision 0060):
 #   curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh
 # It picks the build for this system and processor, checks it against the release's SHA256SUMS and those against Weft's
-# signature (decision 0189), and puts `weft` in /usr/local/bin when it may write there, or ~/.local/bin.
+# signature (decision 0189), and puts `weft` in /usr/local/bin when it may write there, or ~/.local/bin. A Mac's build
+# is added to a release once that is out, with sums of its own (decision 0216).
 #   WEFT_VERSION       the release to install (the one this script came with, unless set)
 #   WEFT_INSTALL_DIR   the folder to put weft in
 #   WEFT_RELEASES_URL  where releases are: <url>/v<version>/<file> (a mirror, or a folder as a file:// URL)
@@ -109,23 +110,33 @@ checker() {
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 echo "Downloading weft $version for $target"
-curl -fsSL "$releases/v$version/$file" -o "$tmp/$file" || fail "no $file in $releases/v$version"
-curl -fsSL "$releases/v$version/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "no SHA256SUMS in $releases/v$version"
+later=
+[ "$system" != apple-darwin ] ||
+  later=": the Mac build follows a new release by a while, so try again later, or name the release before with WEFT_VERSION"
+curl -fsSL "$releases/v$version/$file" -o "$tmp/$file" || fail "no $file in $releases/v$version$later"
+# A release from before that, or builds of your own, may list the Mac's in SHA256SUMS.
+sums=SHA256SUMS
+if [ "$system" = apple-darwin ] &&
+  curl -fsSL "$releases/v$version/SHA256SUMS.macos" -o "$tmp/SHA256SUMS.macos" 2>/dev/null; then
+  sums=SHA256SUMS.macos
+else
+  curl -fsSL "$releases/v$version/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "no SHA256SUMS in $releases/v$version"
+fi
 if [ -z "$key" ]; then
-  echo "this script was made without Weft's release key: SHA256SUMS alone checks the release" >&2
+  echo "this script was made without Weft's release key: $sums alone checks the release" >&2
 elif openssl="$(checker)" && [ -z "$openssl" ]; then
-  echo "no openssl here can check Weft's signature (macOS's own cannot, Homebrew's openssl@3 can): SHA256SUMS alone" \
+  echo "no openssl here can check Weft's signature (macOS's own cannot, Homebrew's openssl@3 can): $sums alone" \
     "checks the release" >&2
 else
-  curl -fsSL "$releases/v$version/SHA256SUMS.sig" -o "$tmp/SHA256SUMS.sig" \
-    || fail "$releases/v$version has no SHA256SUMS.sig to check against Weft's signature: nothing was installed"
-  signed "$openssl" "$key" "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.sig" \
-    || fail "$releases/v$version/SHA256SUMS is not signed with Weft's release key: nothing was installed"
+  curl -fsSL "$releases/v$version/$sums.sig" -o "$tmp/$sums.sig" \
+    || fail "$releases/v$version has no $sums.sig to check against Weft's signature: nothing was installed"
+  signed "$openssl" "$key" "$tmp/$sums" "$tmp/$sums.sig" \
+    || fail "$releases/v$version/$sums is not signed with Weft's release key: nothing was installed"
 fi
-expected="$(awk -v name="$file" '$2 == name || $2 == "*" name { print $1 }' "$tmp/SHA256SUMS")"
-[ -n "$expected" ] || fail "SHA256SUMS does not list $file, so it cannot be checked: nothing was installed"
+expected="$(awk -v name="$file" '$2 == name || $2 == "*" name { print $1 }' "$tmp/$sums")"
+[ -n "$expected" ] || fail "$sums does not list $file, so it cannot be checked: nothing was installed"
 actual="$(digest "$tmp/$file")"
-[ "$actual" = "$expected" ] || fail "$file does not match its SHA256SUMS ($actual, not $expected): nothing was installed"
+[ "$actual" = "$expected" ] || fail "$file does not match its $sums ($actual, not $expected): nothing was installed"
 tar -xzf "$tmp/$file" -C "$tmp" weft || fail "$file holds no weft"
 
 mkdir -p "$dir" || fail "cannot make $dir: set WEFT_INSTALL_DIR to a folder you may write to"

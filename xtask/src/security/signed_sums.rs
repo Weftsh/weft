@@ -29,7 +29,7 @@ fn scripts(file: &str) -> bool {
 fn trusts_sums_alone(text: &str) -> Option<usize> {
     let downloads = |name: &str| text.lines().position(|line| line.contains("curl ") && line.contains(name));
     let sums = downloads("/SHA256SUMS\"")?;
-    let checked = downloads("/SHA256SUMS.sig\"").is_some() && text.contains("pkeyutl -verify");
+    let checked = downloads(".sig\"").is_some() && text.contains("pkeyutl -verify");
     (!checked).then_some(sums + 1)
 }
 
