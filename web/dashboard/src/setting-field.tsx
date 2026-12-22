@@ -1,7 +1,8 @@
 "use client";
 
 // One setting changed by one field and Save, as the Settings tab's root directory and production branch are: the
-// field shows the value as the API kept it once saved, and a line under it says what the change does.
+// field shows the value as the API kept it once saved, and a line under it says what the change does. Saving is a
+// person's (`data-agent-confirm`), as each such setting changes what production is built from.
 
 import { Button, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
@@ -16,6 +17,7 @@ export function SettingField({
   value,
   placeholder,
   description,
+  consequence,
   save,
   onSaved,
 }: {
@@ -24,6 +26,8 @@ export function SettingField({
   value: string;
   placeholder: string;
   description: string;
+  /** What saving it changes, in a sentence: what a browser agent is told needs a person. */
+  consequence: string;
   save: (value: string) => Promise<Saved>;
   onSaved: () => void;
 }) {
@@ -69,6 +73,7 @@ export function SettingField({
             variant="primary"
             disabled={pending}
             focusableWhenDisabled
+            data-agent-confirm={consequence}
             aria-label={`Save ${label.toLowerCase()}`}
           >
             {pending ? "Saving…" : "Save"}

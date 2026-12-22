@@ -219,6 +219,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(scan::oversized_files(root, &files));
     problems.extend(scan::secrets(root, &files));
     problems.extend(web_rules::violations(root, &files));
+    problems.extend(crate::css_layers::violations(root, &files));
     problems.extend(astro_css::violations(root, &files));
     problems.extend(web_graph::violations(root, &files));
     problems.extend(crate::workflows::shape(root));
@@ -230,10 +231,14 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::posthog::shape(root));
     problems.extend(crate::site_cli::shape(root));
     problems.extend(crate::site_prose::shape(root));
+    problems.extend(crate::site_buttons::shape(root, &files));
     problems.extend(crate::orphan_kills::shape(root, &files));
     problems.extend(crate::public_leaks::shape(root, &files));
     problems.extend(crate::cursor_paths::shape(root, &files));
+    problems.extend(crate::mcp_hop::shape(root, &files));
+    problems.extend(crate::hygiene_root::shape(root));
     problems.extend(crate::team_sql::shape(root));
+    problems.extend(crate::security::shape(root, &files));
     problems.extend(changelog::shape(root));
     problems.extend(migrations::shape(root));
     problems.extend(packages.iter().filter(|p| p.description.is_none()).map(|p| {

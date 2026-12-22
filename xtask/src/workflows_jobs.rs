@@ -2,7 +2,10 @@
 //! watch every parallel leg (decision 0208), and any job that publishes with npm Trusted Publishing
 //! (OIDC) must not set the footguns that break it (decision 0105; see `workflows_npm`).
 
-use super::{indent, key_value, unquote};
+use super::{ends_yaml_block, indent, key_value, unquote};
+
+#[path = "workflows_ci_gates.rs"]
+mod ci_gates;
 
 #[path = "workflows_npm.rs"]
 mod npm;
@@ -14,14 +17,16 @@ mod release;
 pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     if name == "ci.yml" || name == "ci.yaml" {
-        found.extend(ci_gates_problems(text));
+        found.extend(ci_gates::ci_gates_problems(text));
     }
     found.extend(release::release_problems(name, text));
     found.extend(npm::npm_oidc_problems(text));
     found
 }
 
-/// Re-export for fixture tests beside this module.
+/// Re-exports for fixture tests beside this module.
+#[cfg(test)]
+pub(super) use ci_gates::ci_gates_problems;
 #[cfg(test)]
 pub(super) use npm::npm_oidc_problems;
 
@@ -65,7 +70,8 @@ pub(super) fn jobs(text: &str) -> Vec<Job> {
         let job_indent = jobs_indent + 2;
         while let Some(next) = lines.get(at) {
             let trimmed = next.trim();
-            if !trimmed.is_empty() && indent(next) <= jobs_indent {
+            // A column-0 `#` comment inside `jobs:` is still in the block (valid YAML).
+            if ends_yaml_block(next, jobs_indent) {
                 break;
             }
             if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -81,7 +87,7 @@ pub(super) fn jobs(text: &str) -> Vec<Job> {
             at += 1;
             let start = at;
             while let Some(body_line) = lines.get(at) {
-                if !body_line.trim().is_empty() && indent(body_line) <= job_indent {
+                if ends_yaml_block(body_line, job_indent) {
                     break;
                 }
                 at += 1;
@@ -197,10 +203,13 @@ fn apply_job_key(job: &mut Job, trimmed: &str, indent_cols: usize, body: &mut Bo
 fn read_id_token_write(job: &mut Job, block_indent: usize, body: &mut Body<'_>) {
     while let Some(perm) = body.lines.get(body.at) {
         let pt = perm.trim();
-        if !pt.is_empty() && indent(perm) <= block_indent {
+        if ends_yaml_block(perm, block_indent) {
             break;
         }
         body.at += 1;
+        if pt.is_empty() || pt.starts_with('#') {
+            continue;
+        }
         if let Some(("id-token", v)) = key_value(pt)
             && unquote(v) == "write"
         {
@@ -288,10 +297,13 @@ fn parse_needs(value: &str, at: &mut usize, lines: &[&str], key_indent: usize) -
         let mut names = Vec::new();
         while let Some(line) = lines.get(*at) {
             let t = line.trim();
-            if !t.is_empty() && indent(line) <= key_indent {
+            if ends_yaml_block(line, key_indent) {
                 break;
             }
             *at += 1;
+            if t.is_empty() || t.starts_with('#') {
+                continue;
+            }
             if let Some(name) = t.strip_prefix("- ") {
                 names.push(unquote(name.trim()));
             }
@@ -302,52 +314,6 @@ fn parse_needs(value: &str, at: &mut usize, lines: &[&str], key_indent: usize) -
         return inner.split(',').map(|s| unquote(s.trim())).filter(|s| !s.is_empty()).collect();
     }
     vec![unquote(value)]
-}
-
-/// CI's required `gates` job must watch every other job (decision 0208).
-pub(super) fn ci_gates_problems(text: &str) -> Vec<(usize, String)> {
-    let jobs = jobs(text);
-    let Some(gates) = jobs.iter().find(|j| j.name == "gates") else {
-        return vec![(
-            1,
-            "ci.yml has no `gates` job: the required aggregator is missing (decision 0208)".into(),
-        )];
-    };
-    let mut found = Vec::new();
-    let if_ok =
-        gates.if_condition.as_deref().is_some_and(|c| c.contains("always()") && c.contains("!cancelled()"));
-    if !if_ok {
-        found.push((
-            gates.line,
-            "gates must set `if: always() && !cancelled()` so a skipped optional leg never skips the \
-             required aggregator (decision 0208)"
-                .into(),
-        ));
-    }
-    for job in jobs.iter().filter(|j| j.name != "gates") {
-        if !gates.needs.iter().any(|n| n == &job.name) {
-            found.push((
-                gates.line,
-                format!(
-                    "gates.needs is missing `{}`: every CI job must appear there so a new parallel leg \
-                     cannot bypass the required check (decision 0208)",
-                    job.name
-                ),
-            ));
-        }
-        let needle = format!("needs.{}.result", job.name);
-        if !gates.body.contains(&needle) {
-            found.push((
-                gates.line,
-                format!(
-                    "gates does not check `needs.{}.result`: every CI job's result must be judged so a \
-                     red parallel leg cannot stay green (decision 0208)",
-                    job.name
-                ),
-            ));
-        }
-    }
-    found
 }
 
 #[cfg(test)]

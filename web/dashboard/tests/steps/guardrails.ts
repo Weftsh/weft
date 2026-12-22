@@ -3,6 +3,7 @@
 import {
   assertListboxRowsLeftAligned,
   assertNoHorizontalOverflow,
+  drawnAsTheySay,
   GUARDRAIL_VIEWPORTS,
   uaStyledButtons,
   watchPage,
@@ -19,6 +20,7 @@ const { When, Then } = createBdd(test);
 interface Tour {
   health: PageHealth;
   uaButtons: string[];
+  drawn: { filled: number; ticks: number; lost: string[] };
   openedPicker: boolean;
 }
 
@@ -38,10 +40,15 @@ When("I open each dashboard surface under the guardrails signed in as {string}",
   await signIn(page, login);
   const health = watchPage(page);
   const uaButtons: string[] = [];
+  const drawn = { filled: 0, ticks: 0, lost: [] as string[] };
   const noteButtons = async (label: string) => {
     for (const finding of await uaStyledButtons(page)) {
       uaButtons.push(`${label}: ${finding.html} (bg=${finding.backgroundColor}, border=${finding.borderTopStyle})`);
     }
+    const here = await drawnAsTheySay(page);
+    drawn.filled += here.filled;
+    drawn.ticks += here.ticks;
+    drawn.lost.push(...here.lost.map((said) => `${label}: ${said}`));
   };
 
   await noteButtons("/");
@@ -81,12 +88,20 @@ When("I open each dashboard surface under the guardrails signed in as {string}",
   });
   await noteButtons("new-project");
 
-  tour.current = { health, uaButtons, openedPicker: true };
+  tour.current = { health, uaButtons, drawn, openedPicker: true };
 });
 
 Then("no visible button uses the browser's default face", () => {
   expect(tour.current, "the guardrails When ran").toBeDefined();
   expect(tour.current!.uaButtons, "UA-default buttons").toEqual([]);
+});
+
+Then("every button, checkbox and radio button is drawn as its own classes say", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect(tour.current!.drawn.lost, "controls that lost their look").toEqual([]);
+  // Judged on a page with none, this would hold nothing.
+  expect(tour.current!.drawn.filled, "buttons with a background on the tour").toBeGreaterThan(0);
+  expect(tour.current!.drawn.ticks, "checkboxes and radio buttons on the tour").toBeGreaterThan(0);
 });
 
 Then("no page request answered 4xx or 5xx", () => {

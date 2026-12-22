@@ -92,16 +92,20 @@ Then(
     await expect(note).toBeVisible();
     await expect(note).toContainText(text);
     const since = [...downSince.values()].at(-1) ?? 0;
-    const local = await page.evaluate(
-      (at) =>
-        new Date(at).toLocaleTimeString("en-GB", {
+    const [date, time] = await page.evaluate((at) => {
+      const when = new Date(at);
+      return [
+        when.toLocaleDateString("en-GB", { day: "numeric", month: "short" }),
+        when.toLocaleTimeString("en-GB", {
           hour: "2-digit",
           minute: "2-digit",
           hour12: false,
           timeZoneName: "short",
         }),
-      since,
-    );
-    await expect(note).toContainText(`since ${local}`);
+      ];
+    }, since);
+    // With its date once midnight has passed since: `localTime`'s own test holds when.
+    const literally = (words = "") => words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await expect(note).toContainText(new RegExp(`since (${literally(date)}, )?${literally(time)}`));
   },
 );

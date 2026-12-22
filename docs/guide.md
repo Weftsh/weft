@@ -562,7 +562,10 @@ is sent to sign in, and the router lets in the team's members (decision 0014): i
 from a grant the control plane signed for that preview and that browser, and the members in its latest routing
 table, so removing a member closes their previews within seconds. CI and coding agents open previews with a
 bypass token (decision 0009): `weft bypass create hello` prints one, once; send it in the
-`x-weft-protection-bypass` header. Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS.
+`x-weft-protection-bypass` header of requests to the preview, and nowhere else. For a browser, send it once with
+`x-weft-set-bypass-cookie: true` and open pages with the cookie that comes back (Playwright: one
+`context.request.get` with both headers); never set it in Playwright's `extraHTTPHeaders`, which send it to every
+host a page loads from. Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS.
 
 Each project says who else may open its previews (decision 0019): `weft access allow shop org:acme` (or
 `team:acme/design`, `user:octocat`), `weft access deny shop team-members`, and `weft access protect-production
