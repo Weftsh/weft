@@ -5,6 +5,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Dashboard
+
+- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
+  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
+
 ### Marketplace
 
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:

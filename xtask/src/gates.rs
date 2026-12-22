@@ -219,6 +219,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(scan::oversized_files(root, &files));
     problems.extend(scan::secrets(root, &files));
     problems.extend(web_rules::violations(root, &files));
+    problems.extend(crate::css_layers::violations(root, &files));
     problems.extend(astro_css::violations(root, &files));
     problems.extend(web_graph::violations(root, &files));
     problems.extend(crate::workflows::shape(root));
