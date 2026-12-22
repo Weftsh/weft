@@ -8,7 +8,7 @@ use std::time::Duration;
 use weft_domain::{Discount, PlanStanding, TeamBilling, TeamId};
 use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
 
-use crate::locks::{NotHad, PgLock};
+use crate::locks::{Locks, NotHad, PgLock};
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns billing is read from, in `BillingRow`'s order.
@@ -71,6 +71,15 @@ const WITHIN: Duration = Duration::from_secs(10);
 /// The team's billing lock, held: whose it is, and the lock.
 #[derive(Debug)]
 pub struct PgBillingLock(TeamId, PgLock);
+
+/// The team's billing lock, by `locks`' connections.
+async fn take(locks: &Locks, team: &TeamId) -> Result<PgBillingLock, BillingStoreError> {
+    let had = locks.take_among(&format!("billing:{team}"), MOST_WAIT_FOR_BILLING, WITHIN).await;
+    had.map(|lock| PgBillingLock(team.clone(), lock)).map_err(|not_had| match not_had {
+        NotHad::Busy => BillingStoreError::Busy,
+        NotHad::Failed(why) => unavailable(why),
+    })
+}
 
 impl BillingStore for PgStores {
     type BillingLock = PgBillingLock;
@@ -135,11 +144,11 @@ impl BillingStore for PgStores {
     }
 
     async fn lock_billing(&self, team: &TeamId) -> Result<PgBillingLock, BillingStoreError> {
-        let had = self.locks.take_among(&format!("billing:{team}"), MOST_WAIT_FOR_BILLING, WITHIN).await;
-        had.map(|lock| PgBillingLock(team.clone(), lock)).map_err(|not_had| match not_had {
-            NotHad::Busy => BillingStoreError::Busy,
-            NotHad::Failed(why) => unavailable(why),
-        })
+        take(&self.locks, team).await
+    }
+
+    async fn lock_billing_for_a_deploy(&self, team: &TeamId) -> Result<PgBillingLock, BillingStoreError> {
+        take(&self.deploy_locks, team).await
     }
 
     async fn unlock_billing(&self, held: PgBillingLock) {

@@ -16,6 +16,10 @@ use tokio::sync::{Mutex as Turn, OwnedMutexGuard};
 /// The most teams this control plane holds a lock of at once. The looks at the teams' edges may take nine of them, for as
 /// long as a provider does not answer (`edge.rs` of the control plane is held to leaving some); the rest are for people.
 pub const MOST_LOCKS: u32 = 16;
+/// The most teams' billing locks held at once for a deploy to go live under, beside those. Their holders ask Postgres
+/// alone and are done in milliseconds, so a few are enough, and they are apart from the rest so that no number of
+/// checkouts that wait for Stripe keeps a finished deploy from going live.
+pub const MOST_DEPLOY_LOCKS: u32 = 4;
 /// How long one who wants a team's lock waits for it in all: for its turn here, for a connection, and for the lock
 /// itself, which another control plane may hold.
 const WAITS: Duration = Duration::from_secs(20);
@@ -58,12 +62,12 @@ pub(crate) struct Locks {
 impl Locks {
     /// Locks in the database `stores` reaches. It connects only as a lock is taken.
     pub(crate) fn beside(stores: &PgPool) -> Self {
-        let options = PgPoolOptions::new()
-            .max_connections(MOST_LOCKS)
-            .acquire_timeout(WAITS)
-            .idle_timeout(Duration::from_secs(60));
-        let pool = options.connect_lazy_with((*stores.connect_options()).clone());
-        Self { pool, turns: Arc::default() }
+        Self { pool: connections(stores, MOST_LOCKS), turns: Arc::default() }
+    }
+
+    /// The same locks, over connections of a deploy's own.
+    pub(crate) fn for_deploys(&self, stores: &PgPool) -> Self {
+        Self { pool: connections(stores, MOST_DEPLOY_LOCKS), turns: Arc::clone(&self.turns) }
     }
 
     /// Takes the lock named `name`, which every control plane on this database knows by it, waiting while another
@@ -118,6 +122,15 @@ impl Locks {
         turns.insert(name.to_owned(), Arc::downgrade(&turn));
         Some(turn)
     }
+}
+
+/// At most `most` connections to the database `stores` reaches, each made as it is needed.
+fn connections(stores: &PgPool, most: u32) -> PgPool {
+    let options = PgPoolOptions::new()
+        .max_connections(most)
+        .acquire_timeout(WAITS)
+        .idle_timeout(Duration::from_secs(60));
+    options.connect_lazy_with((*stores.connect_options()).clone())
 }
 
 /// Whether Postgres gave up waiting for a lock (`lock_not_available`).

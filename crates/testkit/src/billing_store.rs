@@ -126,6 +126,22 @@ pub async fn gives_a_teams_lock_back_for_its_next_holder(store: &impl BillingSto
     store.unlock_billing(theirs).await;
 }
 
+/// A deploy goes live under the lock a plan is written under, so neither is judged by half of the other.
+pub async fn has_one_lock_for_a_teams_deploys_and_its_plan(store: &impl BillingStore) {
+    let team_a = team("team_a");
+    let deploy = store.lock_billing_for_a_deploy(&team_a).await.unwrap();
+    let mut plan = pin!(store.lock_billing(&team_a));
+    let waits = poll_fn(|cx| Poll::Ready(plan.as_mut().poll(cx).is_pending()));
+    assert!(waits.await, "it waits for the deploy");
+    store.unlock_billing(deploy).await;
+    let plan = plan.await.unwrap();
+    let mut deploy = pin!(store.lock_billing_for_a_deploy(&team_a));
+    let waits = poll_fn(|cx| Poll::Ready(deploy.as_mut().poll(cx).is_pending()));
+    assert!(waits.await, "and the deploy for it");
+    store.unlock_billing(plan).await;
+    store.unlock_billing(deploy.await.unwrap()).await;
+}
+
 /// A team's agents may report as many deploys as they like at once, and none of them may keep the rest of the control
 /// plane waiting: past the most that wait their turn, each is told so at once.
 pub async fn lets_so_many_wait_for_a_teams_lock_and_tells_the_next_it_is_busy(store: &impl BillingStore) {
@@ -180,6 +196,7 @@ macro_rules! billing_store_contract {
                 lists_every_team_with_a_subscription, finds_a_team_by_its_stripe_customer,
                 saves_nothing_under_another_teams_lock,
                 gives_a_teams_lock_back_for_its_next_holder,
+                has_one_lock_for_a_teams_deploys_and_its_plan,
                 lets_so_many_wait_for_a_teams_lock_and_tells_the_next_it_is_busy);
         }
     };
@@ -193,6 +210,7 @@ macro_rules! billing_store_contract {
                 lists_every_team_with_a_subscription, finds_a_team_by_its_stripe_customer,
                 saves_nothing_under_another_teams_lock,
                 gives_a_teams_lock_back_for_its_next_holder,
+                has_one_lock_for_a_teams_deploys_and_its_plan,
                 lets_so_many_wait_for_a_teams_lock_and_tells_the_next_it_is_busy);
         }
     };

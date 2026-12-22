@@ -2,9 +2,10 @@
 //! built again, and never lost.
 
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Poll;
 
-use weft_domain::JobState;
+use weft_domain::{BranchApp, JobState, NeedsPlan};
 use weft_ports::{BillingStoreError, JobQueue, MOST_WAIT_FOR_BILLING, UNTOLD_AFTER};
 
 use super::*;
@@ -85,6 +86,70 @@ fn a_deploy_reported_twice_at_once_is_judged_once() {
     assert_eq!(team.world.logged(), ["held back a deploy of main of blog"], "said once");
 }
 
+/// A gate whose team pays right after it has first said that a deploy is held back.
+struct PaysMeanwhile<'a> {
+    team: &'a Team,
+    plan: Plan<'a>,
+    paid: AtomicBool,
+}
+
+impl<'a> PlanGate for PaysMeanwhile<'a> {
+    type Turn = <Plan<'a> as PlanGate>::Turn;
+
+    async fn held(&self, app: &BranchApp) -> Result<Option<NeedsPlan>, PlanError> {
+        let held = self.plan.held(app).await;
+        if matches!(held, Ok(Some(_))) && !self.paid.swap(true, Ordering::SeqCst) {
+            self.team.world.checkout().unwrap();
+            self.team.world.pay();
+        }
+        held
+    }
+
+    async fn turn(&self, app: &BranchApp) -> Result<Option<Self::Turn>, PlanError> {
+        self.plan.turn(app).await
+    }
+
+    async fn over(&self, turn: Self::Turn) {
+        self.plan.over(turn).await;
+    }
+
+    async fn told(&self, app: &BranchApp, why: NeedsPlan) -> Result<(), PlanError> {
+        self.plan.told(app, why).await
+    }
+}
+
+/// The team paid as its server asked for work, and the deploy it had paid for was ended for want of a plan.
+#[test]
+fn a_team_that_pays_as_its_deploy_is_held_back_has_it_built() {
+    let team = Team::new();
+    let (shop, blog) = (team.world.project("prj_1", "shop"), team.world.project("prj_2", "blog"));
+    team.deploys(&shop, "main");
+    let second = team.deploys(&blog, "main");
+    team.reports(&team.taken(), BuildEnd::Ready);
+    let gate = PaysMeanwhile { team: &team, plan: team.world.plan(), paid: AtomicBool::new(false) };
+    let builds = team.builds_of(gate);
+    let handed = ["srv_a", "srv_b"].into_iter().find_map(|server| {
+        let server = ServerId::parse(server).unwrap();
+        block_on(builds.claim_for(&server, &team.world.team, true, &team.ids(), true)).unwrap().job
+    });
+    assert_eq!(handed.map(|job| job.kind.revision().clone()), Some(second.clone()));
+    assert_eq!(team.status(&blog, &second), (RevisionStatus::Building, None));
+}
+
+/// While there is no turn to be had, a deploy the plan may hold back is neither built nor ended: it is asked for again.
+#[test]
+fn a_deploy_held_back_waits_while_the_teams_plan_is_being_written() {
+    let team = Team::new();
+    let (shop, blog) = (team.world.project("prj_1", "shop"), team.world.project("prj_2", "blog"));
+    team.deploys(&shop, "main");
+    let second = team.deploys(&blog, "main");
+    team.reports(&team.taken(), BuildEnd::Ready);
+    assert_eq!(team.crowded(|| team.asks("srv_a")), Claim::default());
+    assert_eq!(team.status(&blog, &second), (RevisionStatus::Building, None));
+    assert_eq!(team.asks("srv_a").ended.0.len(), 1);
+    assert_eq!(team.status(&blog, &second), wants_a_card());
+}
+
 /// More of a team's deploys end at once than may wait: the server is told to report again, and the job is still its to
 /// report, so a build that was made is not lost.
 #[test]
@@ -138,7 +203,8 @@ fn a_plan_looked_at_as_too_many_wait_is_shown_as_it_was_kept() {
 }
 
 /// The gate holds the first deploy it is asked of back, and cannot be asked of another.
-struct Falters;
+#[derive(Default)]
+struct Falters(AtomicBool);
 
 impl PlanGate for Falters {
     type Turn = ();
@@ -146,6 +212,8 @@ impl PlanGate for Falters {
     async fn held(&self, app: &BranchApp) -> Result<Option<NeedsPlan>, PlanError> {
         match app.branch.as_str() {
             "main" => Ok(Some(NeedsPlan::FirstAppLive)),
+            // It answers the first ask, and not the one in the team's turn, once main's deploy has ended.
+            _ if !self.0.swap(true, Ordering::SeqCst) => Ok(Some(NeedsPlan::FirstAppLive)),
             _ => Err(PlanError::Unavailable("the database went away".to_owned())),
         }
     }
@@ -169,7 +237,7 @@ fn a_deploy_held_back_by_a_claim_that_fails_is_handed_out_to_be_told_of() {
     let held = team.deploys(&blog, "main");
     team.deploys(&blog, "feature/login");
     let server = ServerId::parse("srv_a").unwrap();
-    let claim = team.builds_of(Falters);
+    let claim = team.builds_of(Falters::default());
     let failed = block_on(claim.claim_for(&server, &team.world.team, true, &team.ids(), true)).unwrap_err();
     assert!(matches!(failed, BuildError::Deploy(_)), "{failed:?}");
     assert_eq!(block_on(team.builds().expire()).unwrap(), Ended::default(), "another may be telling them");

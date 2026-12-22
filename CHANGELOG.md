@@ -177,7 +177,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   is built from its commit, or a build starts with an empty cache, and the deployment's log says why. The builds of live
   apps are sent again once, sealed, and each project's next build starts from nothing once. A live app that wrote files of
   its own into its build is the exception: that is no longer the build that was deployed, so it is not sent again, and
-  another server builds the app from its commit until its next deploy (decision 0227).
+  another server builds the app from its commit until its next deploy, and one deployed from a folder, which has no
+  commit, stays on its server until then (decision 0227).
 - Of a Next.js app's `.next/server`, only the pages it rendered go to the bucket and come back, never its code.
 - An app started on another server finds every page and image it had cached. They come back several at a time, and two
   that both had to make the same folder lost one of them, to be rendered again.
@@ -518,6 +519,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
+- The autoscaler counts what a production that runs a promoted preview uses as production's. It took it for the previews'
+  own, so a server it kept busy looked idle, and its busiest app was never the one moved.
 - `weft servers drain` finishes where a project's production runs a promoted preview, and production stays up while the
   two move: before, the drain stood still and production was not started again if it stopped (decision 0071).
 - A promoted preview of a commit is built on the server production runs on, so production no longer answers 503 after

@@ -1,6 +1,7 @@
 //! A deployment made as a preview and pointed at by production (`specs/tla/Promotion.tla`): production's server builds
 //! it again wherever production is, and a production placed nowhere is placed as it is promoted.
 
+use weft_domain::kept::{CacheArea, KeptObject};
 use weft_domain::{
     AgentReport, BuildEnd, EnvTarget, JobKind, Move, MoveCause, MoveId, MovePhase, Placement, RevisionId,
     ServerLabel, Spread, SpreadPhase, TeamId, Timestamp,
@@ -94,6 +95,26 @@ fn builds_a_promoted_preview_again_on_the_server_production_is_placed_on() {
     assert_eq!(rebuilt(&world, &preview, "s1"), Some(EnvTarget::Preview));
     assert_eq!(rebuilt(&world, &preview, "s2"), Some(EnvTarget::Preview), "and where the previews are");
     assert_eq!(rebuilt(&world, &preview, "s3"), None, "nothing of shop runs on s3");
+}
+
+/// Where a promoted preview runs is where production is: what that server made of it is sealed for it, and the app's
+/// next server starts from it (decision 0227).
+#[test]
+fn the_server_that_runs_a_promoted_preview_as_production_keeps_its_build_and_its_caches() {
+    let world = World::new();
+    let preview = promoted(&world);
+    assert_eq!(rebuilt(&world, &preview, "s1"), Some(EnvTarget::Preview));
+    let own = |object: &KeptObject, id: &str| {
+        block_on(world.builds().may_keep(&project(), object, &server(id), None)).unwrap()
+    };
+    let (area, project) = (CacheArea::Pages, project().id);
+    let build = KeptObject::Build { project: project.clone(), revision: preview.clone() };
+    let caches = KeptObject::AppCaches { area, project, revision: preview };
+    for object in [build, caches] {
+        assert!(own(&object, "s1"), "production runs it there: {object:?}");
+        assert!(own(&object, "s2"), "and the previews' server runs it as the preview it is: {object:?}");
+        assert!(!own(&object, "s3"), "nothing of shop runs on s3: {object:?}");
+    }
 }
 
 /// Books production's move from `from` to s3.

@@ -91,6 +91,23 @@ fn an_address_the_provider_does_not_take_back_is_named_and_tried_again() {
     assert!(world.billed().is_empty() && world.asked().is_empty());
 }
 
+/// Its answer named the address, which nothing kept: later looks could only say that there may be one, and the team was
+/// told that the provider had not answered.
+#[test]
+fn an_address_made_that_could_not_be_kept_is_given_back_at_once() {
+    let world = World::new(&[8192, 4096]);
+    world.cloud.name_no_addresses();
+    world.servers.fail_made_addresses(true);
+    let said = world.enable().unwrap_err();
+    assert!(matches!(said, EdgeError::Unavailable(_)), "{said}");
+    assert!(world.billed().is_empty(), "{:?}", world.billed());
+    assert!(world.asked().is_empty(), "nothing is left to look for");
+    // Not taken back either, it is named to the person who asked.
+    world.cloud.keep_addresses(Some(timed_out()));
+    let said = world.enable().unwrap_err().to_string();
+    assert!(said.contains("hetzner did not take back 95.217.0.51") && said.contains("bills"), "{said}");
+}
+
 /// DigitalOcean names no Reserved IP, so nothing tells Weft's from one a person made meanwhile: neither is taken from
 /// them, and they are told of the two that may be billed for nothing.
 #[test]

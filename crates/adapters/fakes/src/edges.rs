@@ -23,11 +23,12 @@ pub(crate) struct Edges {
     unread: Unread,
 }
 
-/// Whether every team's edges, and what every team asked for, cannot be read.
+/// Whether every team's edges, and what every team asked for, cannot be read, or which address was made not kept.
 #[derive(Debug, Default)]
 struct Unread {
     edges: AtomicBool,
     asked: AtomicBool,
+    made: AtomicBool,
 }
 
 /// Refuses as a store that cannot be reached does, where a test says so.
@@ -63,6 +64,11 @@ impl MemoryServers {
     /// The same of the addresses asked for.
     pub fn fail_addresses(&self, failing: bool) {
         self.4.unread.asked.store(failing, Ordering::SeqCst);
+    }
+
+    /// Makes keeping which address a provider made for what was asked of it fail, or work again.
+    pub fn fail_made_addresses(&self, failing: bool) {
+        self.4.unread.made.store(failing, Ordering::SeqCst);
     }
 }
 
@@ -156,6 +162,9 @@ impl EdgeStore for MemoryServers {
     }
 
     async fn ask_address(&self, asked: &EdgeAsked) -> Result<(), ServerStoreError> {
+        if asked.made.is_some() {
+            readable(&self.4.unread.made)?;
+        }
         let mut all = lock(&self.4.asked);
         all.insert((asked.team.clone(), asked.label.clone()), asked.clone());
         Ok(())

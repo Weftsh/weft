@@ -7,8 +7,8 @@
 use weft_domain::edge::{choose, turned_on};
 use weft_domain::{CloudKind, EdgeAsked, EdgeRecord};
 use weft_ports::{
-    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore, EdgeWritten, Ids,
-    ProviderError, Sealer, ServerStore,
+    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore, EdgeWritten, FloatingAddress,
+    Ids, ProviderError, Sealer, ServerStore,
 };
 
 use crate::edge::{Edge, EdgeError, on_already};
@@ -79,7 +79,9 @@ where
             }
         };
         asked.made = Some((address.id.clone(), address.address));
-        self.servers.ask_address(&asked).await?;
+        if let Err(error) = self.servers.ask_address(&asked).await {
+            return Err(self.given_back(provider, &token, &asked, &address, error.into()).await);
+        }
         let record = EdgeRecord {
             team: self.team.clone(),
             cloud: kind,
@@ -110,22 +112,34 @@ where
             Ok(started) => started,
             // The store may have recorded the edge and its answer been lost: the next pass reads whether it did.
             Err(why @ EdgeError::Unavailable(_)) => return Err(why),
-            // Not kept, so given back: the provider bills an address while it is held.
-            Err(why) => match provider.delete_address(&token, &address.id).await {
-                Ok(()) | Err(ProviderError::NotFound(_)) => {
-                    self.settled(&asked).await;
-                    return Err(why);
-                }
-                Err(error) => {
-                    let (why, kind, address) = (Box::new(why), kind.as_str(), address.address);
-                    return Err(EdgeError::NotGivenBack { why, kind, address, error });
-                }
-            },
+            Err(why) => return Err(self.given_back(provider, &token, &asked, &address, why).await),
         };
         self.settled(&asked).await;
         let (what, why) = turned_on(started.address, &holder, standby.as_ref());
         self.log(what, why).await?;
         Ok(started)
+    }
+
+    /// Gives back `address`, made as was `asked` for an edge that did not come on, for `why`: the provider bills it while
+    /// it is held. What to tell the person, which is where it still is when the provider does not take it back.
+    async fn given_back(
+        &self,
+        provider: &impl ComputeProvider,
+        token: &str,
+        asked: &EdgeAsked,
+        address: &FloatingAddress,
+        why: EdgeError,
+    ) -> EdgeError {
+        match provider.delete_address(token, &address.id).await {
+            Ok(()) | Err(ProviderError::NotFound(_)) => {
+                self.settled(asked).await;
+                why
+            }
+            Err(error) => {
+                let (why, kind, address) = (Box::new(why), asked.cloud.as_str(), address.address);
+                EdgeError::NotGivenBack { why, kind, address, error }
+            }
+        }
     }
 
     /// Forgets what was `asked`. What cannot be forgotten now is by the next look, which finds the edge that holds the

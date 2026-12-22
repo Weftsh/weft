@@ -166,6 +166,9 @@ pub const MOST_WAIT_FOR_BILLING: usize = 8;
 ///   (`specs/tla/PlanStanding.tla`, `specs/tla/Checkout.tla`). A lock that is dropped is given back too, soon
 ///   after; one whose holder is gone is not kept. `MOST_WAIT_FOR_BILLING` may wait at once, and the next is told
 ///   `Busy` at once, having changed nothing.
+/// - `lock_billing_for_a_deploy` takes the same lock for a deploy to be judged and go live under. Its holder asks the
+///   stores alone, and never Stripe, so however many teams' locks are held while Stripe answers slowly, one of a team
+///   whose lock is free is had at once.
 pub trait BillingStore: Send + Sync {
     /// The team's billing lock while it is held.
     type BillingLock: Send + Sync;
@@ -190,6 +193,11 @@ pub trait BillingStore: Send + Sync {
     ) -> impl Future<Output = Result<(), BillingStoreError>> + Send;
 
     fn lock_billing(
+        &self,
+        team: &TeamId,
+    ) -> impl Future<Output = Result<Self::BillingLock, BillingStoreError>> + Send;
+
+    fn lock_billing_for_a_deploy(
         &self,
         team: &TeamId,
     ) -> impl Future<Output = Result<Self::BillingLock, BillingStoreError>> + Send;

@@ -8,7 +8,7 @@ use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
 
 use super::{database_url, fresh, on_one_thread, reconnect, run};
 use crate::PgStores;
-use crate::locks::NotHad;
+use crate::locks::{MOST_LOCKS, NotHad};
 
 /// Whether the billing lock of the team `team` is free, asked from another thread on a connection of its own while
 /// the caller's thread waits (it takes the lock and lets it go at once if so).
@@ -113,6 +113,29 @@ fn a_lock_another_control_plane_keeps_is_waited_for_so_long_and_no_longer() {
         theirs.unlock_billing(held).await;
         ours.unlock_billing(ours.lock_billing(&team).await.unwrap()).await;
         theirs.unlock_billing(theirs.lock_billing(&team).await.unwrap()).await;
+    });
+}
+
+/// Checkouts of as many teams as there are locks wait for Stripe, and another team's finished deploy goes live all the
+/// same; but not before its own team's checkout is done.
+#[test]
+fn a_finished_deploy_waits_for_no_other_teams_checkout() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let teams: Vec<_> = (0..MOST_LOCKS).map(|n| TeamId::parse(&format!("team_{n}")).unwrap()).collect();
+        let mut held = Vec::new();
+        for team in &teams {
+            held.push(stores.lock_billing(team).await.unwrap());
+        }
+        let soon = Duration::from_secs(3);
+        let deploying = TeamId::parse("team_deploying").unwrap();
+        let had = tokio::time::timeout(soon, stores.lock_billing_for_a_deploy(&deploying)).await;
+        stores.unlock_billing(had.expect("it waited for a checkout").unwrap()).await;
+        let own = tokio::time::timeout(
+            Duration::from_millis(100),
+            stores.lock_billing_for_a_deploy(teams.first().unwrap()),
+        );
+        assert!(own.await.is_err(), "that team's own checkout is under way");
     });
 }
 

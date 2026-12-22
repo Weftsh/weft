@@ -6,7 +6,7 @@
 //!
 //! A build kept before the control plane sealed builds, or under a key it no longer signs with, is one no other server
 //! takes (decision 0227). Beside each build whose sealed copy is there, `<revision>.kept` holds the key it is sealed
-//! under, as it does beside one no server could take back; a routed app's build without it is sent again the same way, so
+//! under, as it does beside one no server could take back or this one may not keep; a routed app's build without it is sent again the same way, so
 //! long as the app wrote nothing into it since.
 
 use std::path::{Path, PathBuf};
@@ -107,7 +107,8 @@ pub(crate) fn keep(
         kept(data_dir, project, revision, bucket.key());
         Ok(())
     });
-    if matches!(sent, Err(Unkept::Unfit(_))) {
+    // Asked again in a minute, either would be the same answer.
+    if matches!(sent, Err(Unkept::Refused(_) | Unkept::Unfit(_))) {
         kept(data_dir, project, revision, key.as_deref());
     }
     match sent {

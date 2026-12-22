@@ -114,9 +114,10 @@ impl<
         };
         for m in moving.iter().filter(here) {
             // ast-grep-ignore: app-by-what-a-deploy-was-made-as -- where its previews are, beside every app it runs as above.
-            let previews = |p: &&Placement| p.environment == revision.environment;
-            let shares_what_it_leaves = m.environment != revision.environment
-                && placed.iter().filter(previews).any(|p| p.server == m.from);
+            let made_as = revision.environment;
+            let previews = |p: &&Placement| p.environment == made_as;
+            let shares_what_it_leaves =
+                m.environment != made_as && placed.iter().filter(previews).any(|p| p.server == m.from);
             if !shares_what_it_leaves || self.can_be_parted(m).await? {
                 return Ok(true);
             }

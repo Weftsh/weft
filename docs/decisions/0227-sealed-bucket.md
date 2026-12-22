@@ -34,7 +34,8 @@ there by a server that runs or built that app?
   `weft.json` would be more than an agent reads back (32 MB) is not kept. What an agent stopped mid-way leaves, archives
   half fetched, packed or unpacked, goes as the next one starts.
 - **Sealed for the app's own servers.** The control plane seals an object for a server that its project's production or
-  previews, whichever the object is of, is placed on, moving to or spread to; or for the server that holds the build job
+  previews, whichever the object is of, is placed on, moving to or spread to (a promoted preview's build and caches are
+  of both, `Revision::runs_as`); or for the server that holds the build job
   named, or finished it in the last day, for that project, that environment and, for a build, that revision. So a build
   server keeps what it built and nothing else, a preview server has no say in production's build or cache, another team's
   server is told the same as for a project there is not, and a removed server is refused as it is on every route.
@@ -51,9 +52,11 @@ there by a server that runs or built that app?
 - **Kept before this.** An object from an older agent carries no seal and is not taken. So that a live app does not go
   back to being built from its commit for good, a server sends the build of each app routed to it again once, one a
   minute, after its agent is upgraded, and again when the control plane's key has changed: `<revision>.kept` beside the
-  build holds the key its copy was sealed under, and is written beside one that packs to more than is kept too, which would
-  only be refused again. A build whose app has written files of its own into it since is left out, since what is there now
-  is not the build that was deployed: another server builds that one from its commit, until the app's next deploy.
+  build holds the key its copy was sealed under, and is written beside one that packs to more than is kept, or that the
+  control plane will not seal for this server, which would only be refused again. A build whose app has written files of its own into it since is left out, since what is there now
+  is not the build that was deployed: another server builds that one from its commit, until the app's next deploy. One
+  deployed from a folder has no commit to be built from (decision 0096): it goes on where it runs, and moves, spreads or
+  fails over to another server again from its next deploy on.
 - **An older control plane** names no keys. A newer agent then keeps its objects as an older one did, and takes none
   back: each server builds what it lacks from its commit, as with no bucket, until the control plane is upgraded.
 - **An older agent** looks for no seal until it is upgraded; the seal after an archive does not trouble it (gzip ends

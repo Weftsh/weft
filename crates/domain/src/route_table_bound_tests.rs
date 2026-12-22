@@ -139,8 +139,14 @@ fn a_later_conditions_value_of_a_name_replaces_an_earlier_ones() {
     assert_eq!(resolution.outcome, rewrite("/tags/second"));
 }
 
-/// Where `/go/:path(.*)` with `destination` sends `path`, with the variable `ORIGIN` listed as `origin`.
+/// Where `/go/:path(.*)` with `destination` sends `path`, with the variable `ORIGIN` listed as `origin`, which it must
+/// send somewhere.
 fn rewritten_to(destination: &str, path: &str, origin: &str) -> String {
+    sent_by(destination, path, origin).unwrap_or_else(|| panic!("{destination} sends {path} nowhere"))
+}
+
+/// The same, or `None` where the rule is not the path's.
+fn sent_by(destination: &str, path: &str, origin: &str) -> Option<String> {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     spec.rewrites = vec![Rewrite {
         source: "/go/:path(.*)".into(),
@@ -151,7 +157,8 @@ fn rewritten_to(destination: &str, path: &str, origin: &str) -> String {
     let env = [("ORIGIN".to_owned(), origin.to_owned())].into();
     let request = RouteRequest { path, host: "shop.weft.test", headers: &[], cookies: &[], query: &[] };
     match RouteTable::compile_with(&spec, &env).unwrap().resolve(&request, |_| false).outcome {
-        RouteOutcome::Rewrite { destination } => destination,
+        RouteOutcome::Rewrite { destination } => Some(destination),
+        RouteOutcome::Serve => None,
         other => panic!("{destination} for {path}: {other:?}"),
     }
 }
@@ -184,7 +191,13 @@ proptest::proptest! {
         destination in "[a-z@:/.$?#]{0,12}(:path\\*|\\$1)?[a-z@:/.]{0,6}",
         rest in "[a-zA-Z0-9@:/.%\\\\-]{0,24}",
     ) {
-        let sent = rewritten_to(&destination, &format!("/go/{rest}"), "https://api.example.com");
+        let path = format!("/go/{rest}");
+        let Some(sent) = sent_by(&destination, &path, "https://api.example.com") else {
+            // Its steps lead out of /go, so it is not the rule's.
+            let read = crate::canonical_path::CanonicalPath::of(&path);
+            proptest::prop_assert!(!read.as_str().starts_with("/go/"), "{} is not sent", path);
+            return Ok(());
+        };
         let names_a_url = ["http://", "https://"].iter().any(|scheme| destination.starts_with(scheme));
         proptest::prop_assert!(names_a_url || sent.starts_with('/'), "{} sent {} to {}", destination, rest, sent);
     }

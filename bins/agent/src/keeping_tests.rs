@@ -123,6 +123,9 @@ fn a_build_that_is_not_this_servers_to_keep_is_not_sent_and_not_tried_again() {
     let refused = keep(Ok(&bucket), data.path(), &Made::default()).unwrap_err();
     assert_eq!(refused, "it is not this server's to keep");
     assert!(!in_bucket(&bucket) && !note(data.path(), "prj_1", "rev_1").exists());
+    // While its app is live here it is looked at each minute, and packing it each time would be for the same answer.
+    assert!(!seal_anew(&bucket, data.path(), "prj_1", "rev_1"), "it would be refused again");
+    assert!(seal_anew(&Sealing::default(), data.path(), "prj_1", "rev_1"), "until the key is another");
 }
 
 /// A live build with no sealed copy is sent again, each minute until it is: one no server could take back never is.

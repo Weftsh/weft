@@ -137,7 +137,7 @@ where
         if self.billing(&team).await?.standing.is_on() {
             return Ok(None);
         }
-        Ok(Some(self.store.lock_billing(&team).await?))
+        Ok(Some(self.store.lock_billing_for_a_deploy(&team).await?))
     }
 
     async fn over(&self, turn: B::BillingLock) {
@@ -179,20 +179,46 @@ impl<
     G: PlanGate,
 > Builds<'_, Q, D, S, I, C, G>
 {
-    /// Those of `waiting` that go on. A deploy the plan holds back ends here, before its app has a place on a server or
-    /// anything of it is built, and is one of `ended`.
+    /// Those of `waiting` that go on, all of one team. A deploy the plan holds back ends here, before its app has a place
+    /// on a server or anything of it is built, and is one of `ended`. That it is held back is read again in the team's
+    /// turn: a plan is written in one too, so no deploy ends for want of a plan its team has just paid for. While there
+    /// is no turn to be had they wait on, for the next ask.
     pub(crate) async fn let_on(
         &self,
         server: &ServerId,
         waiting: Vec<Job>,
         ended: &mut crate::Ended,
     ) -> Result<Vec<Job>, BuildError> {
-        let mut on = Vec::with_capacity(waiting.len());
+        let (mut on, mut held) = (Vec::with_capacity(waiting.len()), Vec::new());
         for job in waiting {
-            let Some(app) = deploy_of(&job) else {
-                on.push(job);
-                continue;
-            };
+            match deploy_of(&job) {
+                Some(app) if self.gate.held(&app).await.map_err(gate_failed)?.is_some() => {
+                    held.push((job, app));
+                }
+                _ => on.push(job),
+            }
+        }
+        let Some((_, app)) = held.first() else { return Ok(on) };
+        let turn = match self.gate.turn(app).await {
+            Err(PlanError::Busy) => return Ok(on),
+            turn => turn.map_err(gate_failed)?,
+        };
+        let judged = self.judged_again(server, held, &mut on, ended).await;
+        if let Some(turn) = turn {
+            self.gate.over(turn).await;
+        }
+        judged.map(|()| on)
+    }
+
+    /// Ends those of `held` the plan still holds back, in their team's turn; the others go `on`.
+    async fn judged_again(
+        &self,
+        server: &ServerId,
+        held: Vec<(Job, BranchApp)>,
+        on: &mut Vec<Job>,
+        ended: &mut crate::Ended,
+    ) -> Result<(), BuildError> {
+        for (job, app) in held {
             let Some(why) = self.gate.held(&app).await.map_err(gate_failed)? else {
                 on.push(job);
                 continue;
@@ -201,7 +227,7 @@ impl<
                 self.gate.told(&app, why).await.map_err(gate_failed)?;
             }
         }
-        Ok(on)
+        Ok(())
     }
 
     /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted

@@ -20,8 +20,8 @@ impl<
     G: PlanGate,
 > Builds<'_, Q, D, S, I, C, G>
 {
-    /// Whether `server` may keep `object`, which is `project`'s: it serves the app the object is of, or `job` is its
-    /// own build of it.
+    /// Whether `server` may keep `object`, which is `project`'s: it serves an app the object is of, both where a promoted
+    /// preview is production too, or `job` is its own build of it.
     pub async fn may_keep(
         &self,
         project: &Project,
@@ -32,19 +32,19 @@ impl<
         if object.project() != &project.id {
             return Ok(false);
         }
-        let environment = match object.of() {
-            Whose::Builds(environment) => environment,
+        let apps = match object.of() {
+            Whose::Builds(environment) => vec![environment],
             Whose::Revision(revision) => {
                 let found =
                     self.deployments.revision(&project.id, revision).await.map_err(DeployError::from)?;
                 let Some(found) = found else { return Ok(false) };
-                found.environment
+                self.deployments().runs_as(&found).await?
             }
         };
         if let Some(job) = job
             && let Some(job) = self.jobs.get(job).await?
             && matches!(job.kind, JobKind::Build { .. })
-            && job.kind.app() == (&project.id, environment)
+            && apps.iter().any(|app| job.kind.app() == (&project.id, *app))
             && match object.of() {
                 Whose::Revision(revision) => job.kind.revision() == revision,
                 Whose::Builds(_) => true,
@@ -53,7 +53,12 @@ impl<
         {
             return Ok(true);
         }
-        self.serves(project, environment, server).await
+        for app in apps {
+            if self.serves(project, app, server).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether `server` runs `project`'s production or its previews, or is to: the app is placed there, moving there

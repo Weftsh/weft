@@ -93,6 +93,10 @@ impl BillingStore for MemoryBilling {
         Ok(HeldBilling(team.clone()))
     }
 
+    async fn lock_billing_for_a_deploy(&self, team: &TeamId) -> Result<HeldBilling, BillingStoreError> {
+        self.lock_billing(team).await
+    }
+
     async fn unlock_billing(&self, held: HeldBilling) {
         let waiting = {
             let mut locks = lock(&self.locks);
