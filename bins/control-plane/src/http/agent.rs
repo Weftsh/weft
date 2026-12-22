@@ -48,7 +48,7 @@ pub(super) async fn claim<S: Stores>(
     let due = hold.map(|hold| state.clock.now().plus(hold));
     let answer = |job, changed| Ok(Json(Claimed { job, changed, update: None }));
     loop {
-        if let Some(job) = claim_one(&state, &agent.team, &server, hello.runs, bucket).await? {
+        if let Some(job) = claim_one(&state, &agent.team, &server, &hello, bucket).await? {
             return answer(Some(job), false);
         }
         if state.changes.closing() || due.is_none_or(|due| state.clock.now() >= due) {
@@ -85,20 +85,22 @@ async fn only_a_release<S: Stores>(
 }
 
 /// One of the team's builds for `server`, with its variables and those Weft gives every app, if there is one to
-/// hand it; or a run, to an agent that `runs` them (decision 0083), which takes the variables its server kept. A
+/// hand it; or a run, to an agent that says it `runs` them (decision 0083), which takes the variables its server kept. A
 /// prebuild (decision 0094) goes with the same variables as the deploy it builds ahead; one queued as this server
-/// asked wakes the team's held claims, a build server's among them.
+/// asked wakes the team's held claims, a build server's among them. A build that asks what the agent is too old to know
+/// fails: left out without a word, it would put another app of the repository live.
 async fn claim_one<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
-    runs: bool,
+    hello: &AgentHello,
     bucket: bool,
 ) -> Result<Option<AssignedJob>, Failure> {
     let projects: std::collections::BTreeMap<_, _> =
         state.projects().list(team).await?.into_iter().map(|p| (p.id.clone(), p)).collect();
-    let ours =
-        |job: &weft_domain::Job| projects.contains_key(job.kind.app().0) && (runs || !job.kind.is_run());
+    let ours = |job: &weft_domain::Job| {
+        projects.contains_key(job.kind.app().0) && (hello.runs || !job.kind.is_run())
+    };
     let claim = state.builds().claim_for(server, team, bucket, ours).await?;
     if claim.queued_ahead {
         state.changes.announce(Some(team)).await;
@@ -116,10 +118,7 @@ async fn claim_one<S: Stores>(
         Ok(env) => env,
         Err(error) => {
             // A build without its variables would go live misconfigured: it fails, saying which one.
-            let failed = BuildEnd::Failed(error.to_string());
-            let revision = state.builds().report(&job.id, server, failed, Vec::new(), None, None).await?;
-            crate::hooks::deploy_reported(state, team, job.kind.is_deploy(), &revision).await;
-            return Ok(None);
+            return refused(state, team, server, &job, error.to_string()).await;
         }
     };
     // And the app's own key, where the API is and its project's name (decision 0057).
@@ -152,6 +151,9 @@ async fn claim_one<S: Stores>(
     let assigned = AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran);
     let assigned =
         assigned.of_folder(folder).with_build(settings).with_worker_only(worker_only).with_related(related);
+    if let Some(why) = assigned.work.too_new_for(hello) {
+        return refused(state, team, server, &job, why).await;
+    }
     if job.kind.is_deploy() {
         let name = projects
             .get(project)
@@ -160,6 +162,21 @@ async fn claim_one<S: Stores>(
         crate::hooks::deploy_started(state, team, &name, revision.as_str(), branch, target.as_str()).await;
     }
     Ok(Some(assigned.reached_at(told.urls, told.previous).with_github(told.github)))
+}
+
+/// `job`, claimed by `server` and not handed to it, for `why`: it ends as one its agent reports failed.
+async fn refused<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &ServerId,
+    job: &weft_domain::Job,
+    why: String,
+) -> Result<Option<AssignedJob>, Failure> {
+    let failed = BuildEnd::Failed(why.clone());
+    let revision = state.builds().report(&job.id, server, failed, Vec::new(), None, None).await?;
+    crate::hooks::deploy_reported(state, team, job.kind.is_deploy(), &revision).await;
+    move_failed(state, team, server, &job.id, &why).await?;
+    Ok(None)
 }
 
 /// What a deploy is told of itself beside its variables.

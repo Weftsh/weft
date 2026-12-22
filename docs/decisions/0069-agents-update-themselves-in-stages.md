@@ -96,3 +96,8 @@ installing each again by hand.
   release does not know read as unknown, not as an unreadable message: the route goes on as its host had it, or is not
   served; the app being moved neither runs nor serves there; the work fails at once and says to update the agent.
   `cargo xtask check` refuses an enum in these messages that has no such reading (`xtask/src/security/unknown_words.rs`).
+- **A build that asks what its agent does not know is not handed to it.** An agent reads past a field it has never heard
+  of: one before 0.1.2 built a project without its Dockerfile path, found nothing to build, and served the source as
+  files. The claim compares what the build asks with the agent's release (`crates/contracts/src/work_needs.rs`), and fails
+  the build naming both. A field added to a build does not compile until its line there says what an older agent makes of
+  it; one added from now on that changes what is built comes with a flag in the agent's hello, as runs did (0083).

@@ -95,6 +95,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A cloud account with more servers than one page of its provider's list holds is read whole. A server on a
   later page was taken for one never made, so Weft made another in its place while its owner went on paying
   for both.
+- A deploy that asks for something its server's agent is too old to know (a Dockerfile path before 0.1.2, a worker-only
+  project before 0.1.9) fails and says to update the server, where it left that out and could serve the source as files.
 - `weft servers list` and `weft agents rollout` say when a server's router runs another release than its agent: a router
   that could not move to a new release served on by the old one, and the server read as updated.
 - A server whose agent is older than its control plane no longer goes offline for good over a routing table it

@@ -100,6 +100,7 @@ pub mod wake;
 pub mod webhooks;
 pub mod whole_log;
 mod work;
+mod work_needs;
 
 pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, TakeDown, TakedownView};
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction, SetPrivate};
