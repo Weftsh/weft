@@ -91,7 +91,7 @@ impl Agent {
             if let (Work::Build { revision, .. }, Some(cache)) =
                 (&job.work, worked.cache.as_ref().filter(|_| fresh))
             {
-                self.send_cache(cache, revision);
+                self.send_cache(cache, revision, &job.id);
             }
         }
         Ok(Turn::Worked(done))

@@ -136,6 +136,14 @@ export interface KeyRotated {
   readonly left?: string;
 }
 
+/** `BucketKeyHeld`: the key of the team's bucket a server that left was handed, which still opens it (decision 0063). */
+export interface BucketKeyHeld {
+  readonly bucket: string;
+  readonly access_key_id: string;
+  /** What to do about it, for a person to read. */
+  readonly advice: string;
+}
+
 /** `KeyRevoked`: Weft holds no key for the server now. */
 export interface KeyRevoked {
   readonly id: string;

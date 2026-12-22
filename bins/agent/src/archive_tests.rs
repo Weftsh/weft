@@ -196,3 +196,45 @@ fn a_cache_with_a_read_only_folder_is_replaced_whole() {
     assert_eq!(names_in(dir.path()), ["cache", "folder.tar.gz"], "nothing left beside it");
     weft_folders::remove(&into).unwrap();
 }
+
+#[test]
+fn a_build_whose_configuration_could_not_be_read_back_is_not_packed() {
+    let length = serde_json::to_vec(&built()).unwrap().len() as u64;
+    assert!(manifest_of(&built(), length).is_ok());
+    let refused = manifest_of(&built(), length - 1).unwrap_err();
+    assert_eq!(
+        refused.kind(),
+        std::io::ErrorKind::InvalidData,
+        "never kept, rather than sent again each minute"
+    );
+}
+
+/// Killed mid-way, an agent leaves archives half fetched, packed or unpacked. The next one starts without them, and with
+/// every build and cache they were beside.
+#[test]
+fn an_agent_starts_without_what_the_last_one_left_unfinished() {
+    let data = TempDir::new("archive-unfinished");
+    let (builds, cache) = (data.path().join("builds/prj_1"), data.path().join("cache/prj_1"));
+    for folder in [builds.join("rev_1"), builds.join(".rev_2.unpacking/build/shut"), cache.join("production")]
+    {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let shut = builds.join(".rev_2.unpacking/build/shut");
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let left = [
+        builds.join(".rev_2.tar.gz"),
+        builds.join("..rev_2.tar.gz.part"),
+        builds.join(".rev_1.keeping.tar.gz"),
+    ];
+    let caches = [cache.join(".production.rev_1.tar.gz"), cache.join(".production.fetched.tar.gz")];
+    for file in
+        left.iter().chain(&caches).chain(&[builds.join("rev_1.deploy.json"), builds.join("rev_1/.env")])
+    {
+        std::fs::write(file, "x").unwrap();
+    }
+    clear_unfinished(data.path());
+    assert_eq!(names_in(&builds), ["rev_1", "rev_1.deploy.json"]);
+    assert_eq!(names_in(&builds.join("rev_1")), [".env"], "what a build holds is its own");
+    assert_eq!(names_in(&cache), ["production"]);
+    clear_unfinished(&data.path().join("none-yet"));
+}

@@ -1,0 +1,10 @@
+id: archive-opened-unchecked
+valid:
+  - 'fn f(bucket: &TeamBucket, to: PathBuf) { let Taken::Sealed(build) = bucket.take_file(&object, to)? else { return }; build.unpack_build(workdir) }'
+  - 'fn f(archive: File) { let gzip = GzEncoder::new(archive, Compression::fast()); tar::Builder::new(gzip) }'
+invalid:
+  - 'fn f(archive: &Path) { let mut tar = tar::Archive::new(GzDecoder::new(BufReader::new(File::open(archive)?))); }'
+  - 'fn f(archive: &Path) { let mut tar = Archive::new(File::open(archive)?); }'
+  - 'fn f(archive: &Path, folder: &Path) { crate::archive_open::Archive::open(archive)?.unpack(folder, true)?; }'
+  - 'fn f(archive: &Path) { let bytes = flate2::read::MultiGzDecoder::new(File::open(archive)?); }'
+  - 'fn f(archive: &Path, folder: &Path) { crate::archive::unpack_upload(archive, folder)?; }'

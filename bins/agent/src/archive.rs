@@ -2,7 +2,7 @@
 //! and the deploy spec it followed), then the build's checkout under `build/`, without `.git`, gzipped tar. Modes and symbolic links are
 //! kept as they are (a package manager's links and executables work after unpacking), and nothing in an archive
 //! is written outside the folder it is unpacked into. A project's build cache (decision 0079) is packed the same way,
-//! with no `weft.json`.
+//! with no `weft.json`. What the team's bucket gives back is unpacked only once it is `Checked` (decision 0227).
 
 use std::fs::File;
 use std::io::{BufWriter, ErrorKind, Write};
@@ -15,6 +15,7 @@ use weft_domain::{CommitNote, DeploySpec};
 use weft_folders::Folder;
 
 use crate::archive_open::Archive;
+use crate::sealed::Checked;
 
 const MANIFEST: &str = "weft.json";
 /// The most a manifest may be: a build output's spec holds every route and function of it.
@@ -57,11 +58,22 @@ pub(crate) fn pack_folder(folder: &Path, archive: &Path) -> std::io::Result<()> 
     pack_with(folder, None, archive)
 }
 
+/// The manifest of `built`, refused where it is more than the `most` it would be read back at: a build kept with one
+/// could never be taken.
+fn manifest_of(built: &Built, most: u64) -> std::io::Result<Vec<u8>> {
+    let manifest = serde_json::to_vec(built).map_err(std::io::Error::other)?;
+    if manifest.len() as u64 > most {
+        let why = format!("its deploy configuration is more than {most} bytes");
+        return Err(std::io::Error::new(ErrorKind::InvalidData, why));
+    }
+    Ok(manifest)
+}
+
 fn pack_with(workdir: &Path, built: Option<&Built>, archive: &Path) -> std::io::Result<()> {
     let gzip = GzEncoder::new(BufWriter::new(File::create(archive)?), Compression::fast());
     let mut tar = tar::Builder::new(gzip);
     if let Some(built) = built {
-        let manifest = serde_json::to_vec(built).map_err(std::io::Error::other)?;
+        let manifest = manifest_of(built, LARGEST_MANIFEST)?;
         let mut header = tar::Header::new_gnu();
         header.set_size(manifest.len() as u64);
         header.set_mode(0o600);
@@ -74,15 +86,31 @@ fn pack_with(workdir: &Path, built: Option<&Built>, archive: &Path) -> std::io::
     file.into_inner().map_err(std::io::IntoInnerError::into_error)?.sync_all()
 }
 
-/// Unpacks `archive` into `workdir`, which it replaces whole, and says what was built. An archive that is not
-/// one of Weft's leaves `workdir` as it was.
-pub(crate) fn unpack(archive: &Path, workdir: &Path) -> std::io::Result<Built> {
+impl Checked {
+    /// Unpacks a build packed by `pack` into `workdir`, which it replaces whole, and says what was built. An archive
+    /// that is not one of Weft's leaves `workdir` as it was.
+    pub(crate) fn unpack_build(self, workdir: &Path) -> std::io::Result<Built> {
+        unpack(self.path(), workdir)
+    }
+
+    /// Unpacks a folder packed by `pack_folder` into `folder`, which it replaces whole.
+    pub(crate) fn unpack_folder(self, folder: &Path) -> std::io::Result<()> {
+        unpack_folder(self.path(), folder)
+    }
+}
+
+fn unpack(archive: &Path, workdir: &Path) -> std::io::Result<Built> {
     unpack_with(archive, workdir, Modes::AsPacked, read_manifest)
 }
 
-/// Unpacks a folder packed by `pack_folder` into `folder`, which it replaces whole.
-pub(crate) fn unpack_folder(archive: &Path, folder: &Path) -> std::io::Result<()> {
+fn unpack_folder(archive: &Path, folder: &Path) -> std::io::Result<()> {
     unpack_with(archive, folder, Modes::AsPacked, |_| Ok(()))
+}
+
+/// The same, of an archive a test has just packed: nothing seals one.
+#[cfg(test)]
+pub(crate) fn unpack_just_packed(archive: &Path, folder: &Path) -> std::io::Result<()> {
+    unpack_folder(archive, folder)
 }
 
 /// Unpacks a folder someone uploaded to deploy (decision 0096) into `folder`, which it replaces whole: as
@@ -153,6 +181,20 @@ fn not_weft(why: &str) -> std::io::Error {
 pub(crate) fn beside(path: &Path, what: &str) -> PathBuf {
     let name = path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
     path.with_file_name(format!(".{name}.{what}"))
+}
+
+/// Removes what an agent stopped mid-way left beside the builds here and their caches: archives half fetched, packed or
+/// unpacked, each at a hidden path as `beside` names it. Nothing else removes them, and once they fill the disk no work
+/// starts that would.
+pub(crate) fn clear_unfinished(data_dir: &Path) {
+    let projects = ["builds", "cache"].map(|kept| std::fs::read_dir(data_dir.join(kept)));
+    for project in projects.into_iter().flatten().flatten().flatten() {
+        for left in std::fs::read_dir(project.path()).into_iter().flatten().flatten() {
+            if left.file_name().to_string_lossy().starts_with('.') {
+                drop(weft_folders::remove(&left.path()));
+            }
+        }
+    }
 }
 
 #[cfg(test)]

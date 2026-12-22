@@ -35,7 +35,7 @@ fn a_read_answered_says_nothing_of_writes() {
     let (store, watch, bucket) = watched();
     store.deny(StoreOperation::Put);
     assert!(bucket.put(&a_key(), b"built".to_vec()).is_err());
-    assert_eq!(bucket.get(&a_key()).unwrap(), None, "a key not there is an answer");
+    assert_eq!(bucket.get(&a_key(), 100).unwrap(), None, "a key not there is an answer");
     assert!(bucket.list("images/").is_ok());
     assert!(watch.away().is_some(), "writes are still refused");
 }

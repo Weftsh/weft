@@ -19,6 +19,7 @@ import type { Network, NetworkDeleted, ProjectDeleted } from "./network-types.ts
 import type { Freeze, ProjectBuild, Takedown } from "./project-types.ts";
 import type { RouterLink } from "./router-link.ts";
 import type {
+  BucketKeyHeld,
   Cloud,
   CloudSizes,
   CloudServerMade,
@@ -353,12 +354,18 @@ interface Known extends AccessAnswers, AppKeyAnswers, MarketplaceAnswers, Webhoo
   "edge.enable": Edge;
   "edge.disable": Edge;
   "servers.create": CloudServerMade;
-  "servers.destroy": { readonly id: string; readonly provider: string; readonly repoint?: readonly Domain[] };
+  "servers.destroy": {
+    readonly id: string;
+    readonly provider: string;
+    readonly repoint?: readonly Domain[];
+    readonly bucket_key?: BucketKeyHeld;
+  };
   "servers.remove": {
     readonly id: string;
     readonly taken_off: boolean;
     readonly left?: string;
     readonly repoint?: readonly Domain[];
+    readonly bucket_key?: BucketKeyHeld;
   };
   "servers.drain": ServerDrained;
   "servers.undrain": ServerUndrained;

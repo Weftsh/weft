@@ -68,3 +68,8 @@ spreads (decision 0178).
   move too, and that needs managed DNS or routing between servers (PRD, "Self-hosted entry points").
 - Revisions deployed before commits were kept have none: such a revision is not rebuilt, and deploying it
   again fixes that.
+
+## Changed 21 December 2026: only a sealed build is restored
+
+A server takes a build from the bucket only where the control plane sealed it (decision 0227), and builds the
+revision again from its commit otherwise, saying so in its log.

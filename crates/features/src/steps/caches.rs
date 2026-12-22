@@ -76,7 +76,9 @@ async fn listed(world: &Weft, area: &str, id: &str) -> Vec<String> {
     let mut files = Vec::new();
     for key in keys.iter().filter(|key| key.as_str().ends_with("/manifest.json")) {
         let bytes = bucket.get(key).await.ok().flatten().unwrap_or_default();
-        let manifest: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        // The manifest, then its seal.
+        let mut said = serde_json::Deserializer::from_slice(&bytes).into_iter::<serde_json::Value>();
+        let manifest = said.next().and_then(Result::ok).unwrap_or_default();
         files.extend(manifest["files"].as_object().into_iter().flat_map(|files| files.keys().cloned()));
     }
     files

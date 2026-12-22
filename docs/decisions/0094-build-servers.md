@@ -73,3 +73,9 @@ after it failed, waiting for it with no build server online, and claiming it lat
 - The bucket holds every build made on a build server, as it already holds every build made anywhere.
 - A preview's smoke test runs on the server that runs it, after it took the build.
 - `weft run` (decision 0083) still runs on the app's server, in a copy of the build it took.
+
+## Changed 21 December 2026: the build server's build is sealed
+
+The control plane seals what a build server keeps for the server that runs it, by the prebuild job it holds
+(decision 0227). Something else put at the build's key meanwhile is not taken: the app's server builds the revision
+itself, as when the upload failed. `BuildServers.tla` has another server write there at any time (`must-fail-unchecked`).

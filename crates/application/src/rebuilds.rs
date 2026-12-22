@@ -77,36 +77,23 @@ impl<
         ))
     }
 
-    /// Whether any of `apps`, those a revision of `project` runs as, is placed on `server`, moving to it with room
-    /// held there, or, production's, spread to it. Production placed nowhere (one promoted before promotes placed it)
-    /// is placed first: until it is, every server's table routes it.
+    /// Whether `server` runs `project` as any of `apps`, those a revision of it runs as, or is to (`serves`). Production
+    /// placed nowhere (one promoted before promotes placed it) is placed first: until it is, every server's table
+    /// routes it.
     async fn runs_there(
         &self,
         project: &Project,
         apps: &[EnvTarget],
         server: &ServerId,
     ) -> Result<bool, BuildError> {
-        let of = std::slice::from_ref(&project.id);
         let production = EnvTarget::Production;
-        // A production spread to `server` runs its web processes there (decision 0178): that server builds it too.
-        let spread_here =
-            self.servers.spreads_of(of).await?.iter().any(|s| &s.server == server && s.phase.runs());
-        let mut placed = self.servers.placements_of(of).await?;
-        if apps.contains(&production) && !placed.iter().any(|p| p.environment == production) {
-            self.place_production(project).await?;
-            placed = self.servers.placements_of(of).await?;
+        if apps.contains(&production) {
+            let placed = self.servers.placements_of(std::slice::from_ref(&project.id)).await?;
+            if !placed.iter().any(|p| p.environment == production) {
+                self.place_production(project).await?;
+            }
         }
-        let placed_here = placed.iter().any(|p| apps.contains(&p.environment) && &p.server == server);
-        if placed_here || (spread_here && apps.contains(&production)) {
-            return Ok(true);
-        }
-        let moving = self.servers.moving_in(&project.team).await?;
-        Ok(moving.iter().any(|m| {
-            m.phase.holds_room()
-                && m.project == project.id
-                && apps.contains(&m.environment)
-                && &m.to == server
-        }))
+        self.serves(project, apps, server).await
     }
 }
 

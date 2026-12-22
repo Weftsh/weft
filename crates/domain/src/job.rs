@@ -77,6 +77,10 @@ pub const REBUILD_ROUND: Duration = Duration::from_secs(600);
 /// them has ended, so a team whose servers are away never queues without end on a control plane it shares.
 pub const MOST_WAITING_JOBS: usize = 100;
 
+/// How long after a job was made the server that did it may still keep what it made (`Job::is_by`): what a build
+/// keeps for the next one is sent once it is reported, in turn behind other uploads.
+pub const KEEPS_WITHIN: Duration = Duration::from_secs(24 * 60 * 60);
+
 impl Rebuild {
     /// The round of the clock `now` falls in.
     pub fn round_at(now: Timestamp) -> u64 {
@@ -185,6 +189,20 @@ pub struct Job {
     pub kind: JobKind,
     pub lease: Lease,
     pub created_at: Timestamp,
+}
+
+impl Job {
+    /// Whether `server` does this job, holding its lease, or did it: the job succeeded under its lease, made no longer
+    /// than `KEEPS_WITHIN` ago.
+    pub fn is_by(&self, server: &ServerId, now: Timestamp) -> bool {
+        match &self.lease.state {
+            JobState::Leased { server: holder, until } => holder == server && now < *until,
+            JobState::Succeeded => {
+                self.lease.ended_by.as_ref() == Some(server) && now < self.created_at.plus(KEEPS_WITHIN)
+            }
+            JobState::Queued | JobState::Failed { .. } => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

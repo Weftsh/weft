@@ -91,6 +91,7 @@ pub mod images;
 pub mod install_key;
 pub mod ip_net;
 pub mod job;
+pub mod kept;
 pub mod lifecycle;
 pub mod limits;
 mod local_env;

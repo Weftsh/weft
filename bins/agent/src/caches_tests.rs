@@ -1,14 +1,17 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use weft_adapter_fakes::MemoryStore;
-use weft_domain::{BucketArea, ConfigKind, DeploySpec, ImageConfig, ObjectKey};
+use weft_adapter_crypto::sha256_hex;
+use weft_domain::kept::{CacheArea, KeptObject};
+use weft_domain::{BucketArea, ConfigKind, DeploySpec, ImageConfig, ObjectKey, ProjectId, RevisionId};
 use weft_ports::{ObjectStore, StoreOperation};
 use weft_testkit::{TempDir, block_on};
 
 use super::{Caches, Watched, places};
 use crate::caches_files::millis;
 use crate::caches_keep::{Kept, Known, LARGEST, MOST_BYTES, Manifest, Sent, keep, put_back};
+use crate::sealed::Taken;
+use crate::sealed::tests::Sealing;
 
 const AT: (&str, &str) = ("prj_1", "rev_1");
 
@@ -43,19 +46,35 @@ fn here(data: &TempDir) -> Vec<super::Place> {
     super::built_here(data.path(), AT.0, AT.1)
 }
 
-fn keys(bucket: &MemoryStore) -> Vec<String> {
-    let listed = block_on(ObjectStore::list(bucket, "")).unwrap();
+fn keys(bucket: &Sealing) -> Vec<String> {
+    let listed = block_on(ObjectStore::list(&*bucket.store, "")).unwrap();
     listed.iter().map(ToString::to_string).filter(|key| !key.ends_with("manifest.json")).collect()
 }
 
-fn manifest(bucket: &MemoryStore, area: BucketArea) -> Manifest {
-    let key = ObjectKey::new(area, "prj_1/rev_1/manifest.json").unwrap();
-    serde_json::from_slice(&block_on(ObjectStore::get(bucket, &key)).unwrap().unwrap()).unwrap()
+fn list_of(area: CacheArea) -> KeptObject {
+    let (project, revision) = (ProjectId::parse(AT.0).unwrap(), RevisionId::parse(AT.1).unwrap());
+    KeptObject::AppCaches { area, project, revision }
+}
+
+fn manifest(bucket: &Sealing, area: CacheArea) -> Manifest {
+    let Taken::Sealed(bytes) = bucket.take_bytes(&list_of(area)).unwrap() else { panic!("not sealed") };
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+/// What a manifest says of a file holding `bytes`.
+fn holding(bytes: &[u8], modified: u64) -> Kept {
+    Kept { size: bytes.len() as u64, sha256: sha256_hex(bytes), modified }
+}
+
+/// Puts what `bucket` keeps back into a new `data`, where the revision's build was just unpacked.
+fn back_in(bucket: &Sealing, data: &TempDir) -> crate::caches_keep::PutBack {
+    std::fs::create_dir_all(data.path().join("builds/prj_1/rev_1")).unwrap();
+    put_back(bucket, AT, &places(data.path(), AT, Some(&next_app()), None)).unwrap()
 }
 
 #[test]
 fn sends_what_the_app_cached_since_its_build_and_nothing_of_the_build() {
-    let (data, bucket, mut known) = (TempDir::new("caches-send"), MemoryStore::default(), Known::default());
+    let (data, bucket, mut known) = (TempDir::new("caches-send"), Sealing::default(), Known::default());
     let build = built(&data, &next_app());
     let now = SystemTime::now();
     file(&build, ".next/server/app/blog.html", b"rendered again", now);
@@ -76,13 +95,13 @@ fn sends_what_the_app_cached_since_its_build_and_nothing_of_the_build() {
             "isr/prj_1/rev_1/router/0a1b",
         ]
     );
-    let kept = manifest(&bucket, BucketArea::Isr).files["app/blog.html"];
-    assert_eq!(kept, Kept { size: 14, modified: millis(Some(now)) });
+    let kept = &manifest(&bucket, CacheArea::Pages).files["app/blog.html"];
+    assert_eq!(*kept, holding(b"rendered again", millis(Some(now))));
 }
 
 #[test]
 fn sends_a_file_again_only_once_it_changes_and_forgets_what_the_app_removed() {
-    let (data, bucket, mut known) = (TempDir::new("caches-again"), MemoryStore::default(), Known::default());
+    let (data, bucket, mut known) = (TempDir::new("caches-again"), Sealing::default(), Known::default());
     let build = built(&data, &next_app());
     file(&build, ".next/server/app/blog.html", b"one", SystemTime::now());
     keep(&bucket, AT, &here(&data), &mut known).unwrap();
@@ -95,12 +114,12 @@ fn sends_a_file_again_only_once_it_changes_and_forgets_what_the_app_removed() {
     std::fs::remove_file(build.join(".next/server/app/blog.html")).unwrap();
     assert_eq!(keep(&bucket, AT, &here(&data), &mut known).unwrap().removed, 1);
     assert_eq!(keys(&bucket), ["isr/prj_1/rev_1/app/index.html"]);
-    assert_eq!(manifest(&bucket, BucketArea::Isr).files.keys().collect::<Vec<_>>(), ["app/index.html"]);
+    assert_eq!(manifest(&bucket, CacheArea::Pages).files.keys().collect::<Vec<_>>(), ["app/index.html"]);
 }
 
 #[test]
 fn never_sends_what_a_link_in_the_app_points_at() {
-    let (data, bucket, mut known) = (TempDir::new("caches-links"), MemoryStore::default(), Known::default());
+    let (data, bucket, mut known) = (TempDir::new("caches-links"), Sealing::default(), Known::default());
     let elsewhere = TempDir::new("caches-elsewhere");
     file(elsewhere.path(), "token", b"the server's secret", SystemTime::now());
     file(elsewhere.path(), "folder/page.html", b"the server's page", SystemTime::now());
@@ -124,18 +143,17 @@ fn passes_over_a_pipe_without_waiting_on_it_and_a_file_too_large_to_keep() {
     assert!(made.success());
     let large = std::fs::File::create(build.join(".next/server/app/large.html")).unwrap();
     large.set_len(LARGEST + 1).unwrap();
-    let (bucket, mut known) = (MemoryStore::default(), Known::default());
+    let (bucket, mut known) = (Sealing::default(), Known::default());
     assert_eq!(keep(&bucket, AT, &here(&data), &mut known).unwrap(), Sent::default());
 }
 
 #[test]
 fn leaves_on_the_server_what_the_bucket_keeps_no_more_of() {
-    let (data, bucket) = (TempDir::new("caches-full"), MemoryStore::default());
+    let (data, bucket) = (TempDir::new("caches-full"), Sealing::default());
     let build = built(&data, &next_app());
-    let full =
-        Manifest { files: [("app/old.html".to_owned(), Kept { size: MOST_BYTES - 3, modified: 1 })].into() };
-    let key = ObjectKey::new(BucketArea::Isr, "prj_1/rev_1/manifest.json").unwrap();
-    block_on(ObjectStore::put(&bucket, &key, serde_json::to_vec(&full).unwrap())).unwrap();
+    let old = Kept { size: MOST_BYTES - 3, ..holding(b"", 1) };
+    let full = Manifest { files: [("app/old.html".to_owned(), old)].into() };
+    bucket.keep_bytes(&list_of(CacheArea::Pages), serde_json::to_vec(&full).unwrap()).unwrap();
     // What the bucket keeps, as large as it says, and changed when it says: nothing to send of it.
     let old = std::fs::File::create(build.join(".next/server/app/old.html")).unwrap();
     old.set_len(MOST_BYTES - 3).unwrap();
@@ -147,7 +165,7 @@ fn leaves_on_the_server_what_the_bucket_keeps_no_more_of() {
 
 #[test]
 fn a_server_that_takes_the_build_puts_each_file_back_as_it_was() {
-    let (first, bucket) = (TempDir::new("caches-first"), MemoryStore::default());
+    let (first, bucket) = (TempDir::new("caches-first"), Sealing::default());
     let build = built(&first, &next_app());
     let rendered = UNIX_EPOCH + Duration::from_millis(1_800_000_000_123);
     file(&build, ".next/server/app/blog.html", b"rendered there", SystemTime::now());
@@ -178,7 +196,7 @@ fn a_server_that_takes_the_build_puts_each_file_back_as_it_was() {
 
 #[test]
 fn a_server_that_took_the_caches_removes_from_the_bucket_what_its_app_then_removes() {
-    let (first, bucket) = (TempDir::new("caches-gave"), MemoryStore::default());
+    let (first, bucket) = (TempDir::new("caches-gave"), Sealing::default());
     let build = built(&first, &next_app());
     file(&build, ".next/cache/images/a/60.1.old.webp", b"old", SystemTime::now());
     keep(&bucket, AT, &here(&first), &mut Known::default()).unwrap();
@@ -203,16 +221,15 @@ fn a_server_that_took_the_caches_removes_from_the_bucket_what_its_app_then_remov
 
 #[test]
 fn puts_nothing_back_through_a_link_in_the_build_or_outside_its_places() {
-    let (first, bucket) = (TempDir::new("caches-from"), MemoryStore::default());
+    let (first, bucket) = (TempDir::new("caches-from"), Sealing::default());
     let build = built(&first, &next_app());
     file(&build, ".next/server/app/blog.html", b"page", SystemTime::now());
     keep(&bucket, AT, &here(&first), &mut Known::default()).unwrap();
-    let mut forged = manifest(&bucket, BucketArea::Isr);
+    let mut forged = manifest(&bucket, CacheArea::Pages);
     for name in ["app/../../escaped.html", "elsewhere/x.html", "app/.hidden"] {
-        forged.files.insert(name.to_owned(), Kept { size: 4, modified: 1 });
+        forged.files.insert(name.to_owned(), holding(b"page", 1));
     }
-    let key = ObjectKey::new(BucketArea::Isr, "prj_1/rev_1/manifest.json").unwrap();
-    block_on(ObjectStore::put(&bucket, &key, serde_json::to_vec(&forged).unwrap())).unwrap();
+    bucket.keep_bytes(&list_of(CacheArea::Pages), serde_json::to_vec(&forged).unwrap()).unwrap();
     // The next build's `.next` is a link out of it: nothing is written through it.
     let (next, elsewhere) = (TempDir::new("caches-to"), TempDir::new("caches-target"));
     let into = next.path().join("builds/prj_1/rev_1");
@@ -226,12 +243,12 @@ fn puts_nothing_back_through_a_link_in_the_build_or_outside_its_places() {
 
 #[test]
 fn refuses_a_file_that_is_not_the_size_its_manifest_says() {
-    let (first, bucket) = (TempDir::new("caches-size"), MemoryStore::default());
+    let (first, bucket) = (TempDir::new("caches-size"), Sealing::default());
     let build = built(&first, &next_app());
     file(&build, ".next/server/app/blog.html", b"page", SystemTime::now());
     keep(&bucket, AT, &here(&first), &mut Known::default()).unwrap();
     let key = ObjectKey::new(BucketArea::Isr, "prj_1/rev_1/app/blog.html").unwrap();
-    block_on(ObjectStore::put(&bucket, &key, b"another page".to_vec())).unwrap();
+    block_on(ObjectStore::put(&*bucket.store, &key, b"another page".to_vec())).unwrap();
     let next = TempDir::new("caches-size-next");
     std::fs::create_dir_all(next.path().join("builds/prj_1/rev_1")).unwrap();
     let back = put_back(&bucket, AT, &places(next.path(), AT, Some(&next_app()), None)).unwrap();
@@ -241,28 +258,28 @@ fn refuses_a_file_that_is_not_the_size_its_manifest_says() {
 
 #[test]
 fn two_servers_running_one_revision_keep_what_each_other_sent() {
-    let bucket = MemoryStore::default();
+    let bucket = Sealing::default();
     let (one, two) = (TempDir::new("caches-one"), TempDir::new("caches-two"));
     file(&built(&one, &next_app()), ".next/server/app/a.html", b"a", SystemTime::now());
     file(&built(&two, &next_app()), ".next/server/app/b.html", b"b", SystemTime::now());
     let (mut first, mut second) = (Known::default(), Known::default());
     keep(&bucket, AT, &here(&one), &mut first).unwrap();
     keep(&bucket, AT, &here(&two), &mut second).unwrap();
-    let names: Vec<String> = manifest(&bucket, BucketArea::Isr).files.into_keys().collect();
+    let names: Vec<String> = manifest(&bucket, CacheArea::Pages).files.into_keys().collect();
     assert_eq!(names, ["app/a.html", "app/b.html"]);
 }
 
 #[test]
 fn a_bucket_that_refuses_is_tried_again_and_its_log_told_once() {
     let (data, bucket, mut watched) =
-        (TempDir::new("caches-refused"), MemoryStore::default(), Watched::default());
+        (TempDir::new("caches-refused"), Sealing::default(), Watched::default());
     file(&built(&data, &next_app()), ".next/server/app/a.html", b"a", SystemTime::now());
-    bucket.deny(StoreOperation::Put);
+    bucket.store.deny(StoreOperation::Put);
     let failed = keep(&bucket, AT, &here(&data), &mut watched.known);
     assert_eq!(watched.say(failed).len(), 1);
     let again = keep(&bucket, AT, &here(&data), &mut watched.known);
     assert!(watched.say(again).is_empty());
-    bucket.allow(StoreOperation::Put);
+    bucket.store.allow(StoreOperation::Put);
     let sent = keep(&bucket, AT, &here(&data), &mut watched.known);
     let said = watched.say(sent);
     assert_eq!(
@@ -303,4 +320,26 @@ fn next_js_caches_are_at_its_root_directory_and_an_image_app_has_only_the_router
     );
     spec.image = Some(ImageConfig::default());
     assert_eq!(places(data.path(), AT, Some(&spec), None).len(), 2);
+}
+
+#[path = "caches_planted_tests.rs"]
+mod planted;
+
+/// An app's caches come back several files at a time, into folders none of which is there yet: two that both found one
+/// missing both made it, and the later of them counted its file as one that could not be put back.
+#[test]
+fn files_put_back_at_once_share_the_folders_they_make() {
+    let data = TempDir::new("caches-at-once");
+    for round in 0..200 {
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for file in ["a.html", "a.rsc", "a.meta", "a.body"] {
+                let (start, at, base) = (&start, format!("{round}/server/app/{file}"), data.path());
+                scope.spawn(move || {
+                    start.wait();
+                    weft_folders::Folder::open(base).unwrap().write(&at, b"x", Some(1)).unwrap();
+                });
+            }
+        });
+    }
 }

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use weft_testkit::TempDir;
 
 use super::*;
-use crate::archive::{pack_folder, unpack_folder};
+use crate::archive::{pack_folder, unpack_just_packed as unpack_folder};
 
 /// `work` done while `beside` runs over and over: what an app may do in its own folder as the agent reads it.
 fn while_an_app(beside: impl Fn() + Send, work: impl FnOnce()) {
