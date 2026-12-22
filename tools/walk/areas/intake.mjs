@@ -301,6 +301,24 @@ await step("the Feedback dialog says when it is too many, keeps what was typed, 
     await page.context().close();
   }
 });
+await step("the Feedback dialog takes the keyboard as it opens, and gives it back as it closes", async () => {
+  const page = await person({ width: 1280, height: 900 });
+  await signIn(page, "in-rosa");
+  const button = page.getByRole("button", { name: "Feedback", exact: true });
+  await button.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor();
+  const within = () => dialog.evaluate((one) => one.contains(document.activeElement));
+  check(await until("the keyboard to go into the dialog", within, { timeout: 3000, every: 50 }), "the keyboard stayed behind the dialog");
+  await page.keyboard.press("Tab");
+  check(await within(), "Tab went to the page behind it");
+  await shot(page, "intake-feedback-keyboard");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  check(await button.evaluate((one) => one === document.activeElement), "the keyboard is not back on the Feedback button");
+  write("(browser) opened with Enter, the dialog has the keyboard; Escape closes it, and the Feedback button has it again");
+  await page.context().close();
+}, { known: "the dialog opens with the keyboard left on the page behind it (web/dashboard/src/feedback-modal.tsx)" });
 await close();
 await m.die();
 done();
