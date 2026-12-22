@@ -28,7 +28,12 @@ case "$(uname -s)" in
   *) fail "weft runs on Linux and macOS, not $(uname -s)" ;;
 esac
 case "$(uname -m)" in
-  x86_64 | amd64) processor=x86_64 ;;
+  x86_64 | amd64)
+    # Releases ship a Linux x86_64 CLI; macOS is Apple Silicon only (decision 0216).
+    [ "$system" = apple-darwin ] &&
+      fail "weft's macOS CLI is for Apple Silicon (arm64), not Intel Macs"
+    processor=x86_64
+    ;;
   aarch64 | arm64) processor=aarch64 ;;
   *) fail "weft runs on x86-64 and arm64 processors, not $(uname -m)" ;;
 esac

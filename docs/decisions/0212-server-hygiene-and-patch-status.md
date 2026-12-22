@@ -25,6 +25,55 @@ security product (EDR, intrusion detection, or 0-day protection)?
   CLI, MCP, and the dashboard Server Hygiene & Patch Status card reuse that shape. Optional `cve_summary` is an
   informational extension point (e.g. OSV / Trivy) and never gates a deploy.
 
+- **`ok` is earned, and what is not known is said** (changed 21 December 2026). A report read `ok` when nothing it had
+  read was bad, so a Debian server (no update-notifier) or one with nothing readable but a certificate said "checks
+  look clear" with its patch status never learned. A report is now `attention` when any check found something, `ok`
+  only when all four checks it rests on (security updates waiting, unattended-upgrades, SSH passwords, firewall) were
+  answered and answered well, and `unknown` otherwise. The view names each unanswered one in `unknown`, and `summary`
+  says the whole report in one line, made once in the domain and shown as it is by `weft servers list`, `weft servers
+  diagnose` and the dashboard. `reboot_required` stays a plain bool on the wire: false means no file asks for a
+  restart. A server with none of Ubuntu's update-notifier therefore stays `unknown` however well it is kept, since
+  nobody counted its updates.
+- **What a file says, and no more** (changed 21 December 2026). Ubuntu's `updates-available` lists what this server
+  would install, a line for each place security updates come from, and beside them what Ubuntu Pro would add for a
+  subscription. The lines are added up and the offers left out: read before as the count itself, "1 additional
+  security update can be applied with ESM Apps" hid the twelve waiting above it. `firewall_active` keeps its name on
+  the wire and means that a firewall is configured (Weft's own table, or ufw enabled): the rules the kernel has loaded
+  take root to read, which the agent is not, so the CLI and the dashboard say "no firewall configured", never that
+  one is off. A comment that names Weft's table is not a table.
+- **A file nobody could read is not a file that is not there** (changed 21 December 2026). The agent runs as `weft`,
+  not root, and cloud-init writes its own sshd drop-in for root alone: passed over in silence, a server with passwords
+  on read `ok`. The agent reads the host only through `bins/agent/src/host_files.rs`, which says each file is said,
+  absent or unreadable, and each check is judged in the domain as the program whose file it is judges it:
+  - sshd (`hygiene_sshd`): the main file from the top, each `Include` where it stands and only if it is there, the
+    first value of a setting the one that counts, and passwords on when nothing says otherwise. A `Match` block that
+    turns them on counts as on, since it does for whomever it matches; so does keyboard-interactive with PAM, which
+    asks for the same password. An unreadable file that comes before the value was decided leaves it unknown. Not
+    seen: a `Match` block in a file nobody could read, after the value was decided.
+  - apt (`hygiene_apt`): the files apt reads in `apt.conf.d` (not `.ucf-dist` or `.dpkg-old`), then `apt.conf`, the
+    last value the one that counts. Upgrades are `active` only when `APT::Periodic::Unattended-Upgrade` asks for
+    them, `APT::Periodic::Enable` does not stop them, `unattended-upgrade` is installed and `apt-daily-upgrade.timer`
+    is enabled and not masked: any of these missing is `inactive`, apt's own default being never. A file apt refuses
+    stops every run of apt, so it leaves the answer unknown: a statement ends at its `;`, `#clear` and `#include` too,
+    and one without is a syntax error, not a directive that ends with its line.
+  - update-notifier's counts: only while apt's lists are at most three days old, by the stamp apt leaves when an
+    update of them all succeeds (`/var/lib/apt/periodic/update-success-stamp`). The counts' own file is written again
+    after any package changes, from the same old lists, so its age says nothing. A mirror that serves old lists,
+    signed and still in date, is not seen.
+- **A server's words are cut where they are read** (changed 21 December 2026). Whoever has a server's key writes what
+  they like in its report, and everyone who reads the server is shown it, in a terminal too. The words an agent says of
+  itself are `OneLine<N>` in the domain: reading one keeps at most `N` characters and makes a space of anything that
+  would break the line or move the cursor, so neither the wire nor a row kept before this can bring more. The agent's
+  other calls are held the same way (its version, why it went back from a release, why its bucket does not answer).
+- **Certificates are those visitors meet** (changed 21 December 2026). The router keeps a certificate's file when its
+  name is gone, so a preview closed long ago read as a certificate that ran out. `tls_cert_expires_in_days` is now the
+  fewest days left over the names this server's routing table serves, each by the later of its own certificate and the
+  wildcard over it, as the router picks between them. A name still without one is not counted. The router removes a
+  certificate and its key from disk once it has run out and its name is no longer served.
+- **What a server said goes with it** (changed 21 December 2026). Removing a server deletes its report and its word on
+  its apps in the same transaction, migration 0091 deletes what earlier removals left, and a server shown as removed
+  shows neither. A report is taken only for a server of the caller's team, the operator's agent token included.
+
 ## Why
 
 - Teams bring their own Linux boxes. Hygiene facts help them see patch and posture debt on servers they already
@@ -35,12 +84,22 @@ security product (EDR, intrusion detection, or 0-day protection)?
 
 ## How it is proved
 
-- Domain parsers for updates-available, sshd_config (`PasswordAuthentication` / `Match`), ufw/nftables, apt
-  `Unattended-Upgrade` (last assignment wins), and reboot-required, with deterministic unit tests — including
-  `HygieneStanding::Unknown` when only agent version / `cve_summary.source = "none"` are present.
+- Domain parsers for updates-available, sshd's config and what it includes, ufw/nftables, apt's config, and
+  reboot-required, with deterministic unit tests — including `HygieneStanding::Unknown` when only agent version /
+  `cve_summary.source = "none"` are present.
+- A property over any report, `never_says_ok_while_a_check_is_unknown`; and the report is taken apart field by field
+  where it is judged, so a check added to it does not compile until someone says how it counts.
 - Agent `collect_from(root, …)` fixture test materialises Weft lockdown files (`00-weft.conf`,
   `52weft-upgrades`, `/etc/weft/firewall.nft`) beside conflicting provider defaults and asserts locked-down
-  posture.
+  posture. Others spoil one file at a time of an Ubuntu server on which every check is well: a drop-in nobody can read,
+  lists gone old, a masked timer, a package removed with its config left behind.
+- The Rust rule pack refuses a read in the collector that goes around `host_files` (`hygiene-read-around`), and a call
+  to the control plane made with the lock a job is worked on under held (`call-under-job-lock`): the report was once
+  sent so, and a job claimed meanwhile lost its lease.
+- `cargo xtask check` names every text field an agent can fill, through the types inside its calls, that nothing holds to
+  a length (`xtask/src/security/agent_words.rs`).
 - `HygieneStore` contract over fakes and Postgres; HTTP tests for team isolation and stale omission (>2h).
+- A test over the migrations: every table with a column that names a server is cleared as the server is removed, or is
+  listed with why its rows stay (`crates/adapters/postgres/src/pool_tests.rs`).
 - Dashboard scenario and screenshots (1280px / 375px) for the Server Hygiene & Patch Status card.
 - `CHANGELOG.md` under Unreleased names the feature in the user's words.

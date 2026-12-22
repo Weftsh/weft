@@ -245,3 +245,25 @@ fn keeps_renewing_after_the_lease_is_lost_so_the_server_stays_seen() {
         "{said:?}"
     );
 }
+
+/// House-keeping took the lock a job is worked on under, then sent the server's hygiene with it held: a control plane
+/// slow to answer kept a job claimed meanwhile waiting, its lease (30 s) not yet renewed and running out.
+#[test]
+fn sends_hygiene_with_no_job_lock_held() {
+    let data = TempDir::new("agent-hygiene-unlocked");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let agent = agent(&data, &format!("http://{}", listener.local_addr().unwrap()));
+    let (asked, free) = std::thread::scope(|scope| {
+        scope.spawn(|| agent.keep_house());
+        // The report has reached the control plane, which has not answered.
+        let (stream, _) = listener.accept().unwrap();
+        let mut asked = String::new();
+        BufReader::new(&stream).read_line(&mut asked).unwrap();
+        let free = agent.working.try_lock().is_ok();
+        // It is let go unanswered, and nothing after it is taken.
+        drop((stream, listener));
+        (asked, free)
+    });
+    assert!(asked.starts_with("POST /v1/agent/hygiene"), "{asked}");
+    assert!(free, "a job could not be taken up while the report waited for its answer");
+}

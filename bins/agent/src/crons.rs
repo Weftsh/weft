@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use weft_application::{DueCron, Production, clock_was_ahead, due_crons, minute_of, window};
-use weft_contracts::{AgentLogLine, LOCAL_KEY_FILE, LOCAL_KEY_HEADER, RouteEnvironment, RoutingTable};
+use weft_contracts::{
+    AgentLogLine, LOCAL_KEY_FILE, LOCAL_KEY_HEADER, RouteEnvironment, RouteMove, RoutingTable,
+};
 use weft_domain::{CronTask, DeploySpec, Timestamp};
 
 use crate::cron_commands::{CRON_PROCESS, Running, skipped};
@@ -137,6 +139,11 @@ impl Crons {
             .filter(|route| route.environment == RouteEnvironment::Production)
             // A spread's crons run at its home alone (decision 0178).
             .filter(|route| route.spread_from.is_none())
+            // While an app moves, both servers route it: its crons run where it leaves until it has arrived, then
+            // where it arrived, never at both (decision 0071).
+            .filter(|route| {
+                !matches!(route.moving, Some(RouteMove::Arriving { .. } | RouteMove::Forwarding { .. }))
+            })
             .filter(|route| seen.insert(route.project.clone()))
             .filter_map(|route| {
                 let path = self
@@ -334,5 +341,29 @@ mod tests {
             Crons::new(data.path().to_path_buf(), "http://127.0.0.1:1").take(&table, (99, 100)).unwrap();
         let hosts: Vec<&str> = due.iter().map(|due| due.host.as_str()).collect();
         assert_eq!(hosts, ["blog.weft.test"], "shop's crons run at its home alone");
+    }
+
+    #[test]
+    fn runs_the_crons_of_an_app_that_is_moving_on_one_of_its_two_servers_at_a_time() {
+        let data = TempDir::new("agent-crons-moving");
+        let builds = data.path().join("builds").join("prj_1");
+        std::fs::create_dir_all(&builds).unwrap();
+        let mut spec = DeploySpec::empty(weft_domain::ConfigKind::Vercel);
+        let task = weft_domain::CronTask::Command("npm run bill".to_owned());
+        spec.crons.push(weft_domain::Cron { task, schedule: "* * * * *".to_owned() });
+        std::fs::write(builds.join("rev_1.deploy.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
+        let due = |moving: serde_json::Value| {
+            let table: RoutingTable = serde_json::from_value(serde_json::json!({"routes": [
+                {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1",
+                 "environment": "production", "moving": moving}
+            ]}))
+            .unwrap();
+            Crons::new(data.path().to_path_buf(), "http://127.0.0.1:1").take(&table, (99, 100)).unwrap().len()
+        };
+        let part = |part: &str| due(serde_json::json!({"part": part, "id": "mov_1", "to": "203.0.113.9"}));
+        // The server it leaves, and the one it moves to: before the switch, then after it.
+        assert_eq!((part("leaving"), part("arriving")), (1, 0));
+        assert_eq!((part("forwarding"), part("arrived")), (0, 1));
+        assert_eq!(due(serde_json::Value::Null), 1, "an app that is not moving");
     }
 }

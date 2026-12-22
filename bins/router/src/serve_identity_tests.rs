@@ -1,8 +1,10 @@
 //! Who opened the app (decision 0059): a person let in by GitHub sign-in is named to the app in a header the server
 //! signs; a header the visitor sends is never what the app reads. Tried the way a visitor would forge one.
 
+use std::sync::{Arc, Mutex};
+
 use axum::extract::Request;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::any;
 use http_body_util::BodyExt;
 use serde_json::json;
@@ -10,6 +12,9 @@ use tower::ServiceExt;
 use weft_adapter_crypto::{Ed25519Check, Ed25519Signer, IdentityKey, RandomTokens};
 use weft_adapter_fakes::ManualClock;
 use weft_contracts::{IDENTITY_KEY_FILE, PreviewGrant, VisitorClaims};
+use weft_domain::{
+    BuildOutput, ConfigKind, DeploySpec, OutputRoute, Prerender, RouteEntry, Service, ServiceKind,
+};
 use weft_ports::{SignatureCheck, Signer, Tokens};
 use weft_testkit::TempDir;
 
@@ -143,4 +148,78 @@ async fn names_nobody_to_the_app_on_a_production_that_asks_nobody() {
     let (first, second) = (forged("admin"), forged("root"));
     let headers = [("x-weft-identity", first.as_str()), ("x-weft-identity", second.as_str())];
     assert_eq!(told(&dir, PRODUCTION, &headers).await, "-", "every value a visitor sends is dropped");
+}
+
+/// Which of a build output's functions ran for octocat, signed in, asking for `path` of the preview, and who each was
+/// told had: its middleware on every path, then `fn`, or the prerendered `page`, or `greeting`, whose build asks who.
+async fn functions_told(path: &str) -> Vec<(String, String)> {
+    let told: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let kept = Arc::clone(&told);
+    let host = axum::Router::new().fallback(any(move |headers: HeaderMap| async move {
+        let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("-").to_owned();
+        let who = VisitorClaims::decode(&header("x-weft-identity"), |_, _| true)
+            .map_or_else(|| "nobody".to_owned(), |(_, claims)| claims.login);
+        kept.lock().unwrap().push((header("x-weft-function"), who));
+        [("x-middleware-next", "1")]
+    }));
+    tokio::spawn(async move { axum::serve(listener, host).await.unwrap() });
+
+    let signer = Ed25519Signer::ephemeral();
+    let dir = data(&signer, &RandomTokens.issue()).await;
+    let mut spec = DeploySpec::empty(ConfigKind::BuildOutput);
+    let command = "node .weft/function-host.mjs".to_owned();
+    spec.services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
+    let to = |src: &str, function: &str| {
+        let (src, dest) = (src.to_owned(), Some(format!("/{function}")));
+        OutputRoute::Route(RouteEntry { src, dest, ..RouteEntry::default() })
+    };
+    let middleware = RouteEntry {
+        src: ".*".to_owned(),
+        middleware: Some("_middleware".to_owned()),
+        continue_after: true,
+        ..RouteEntry::default()
+    };
+    let asks = Prerender { allow_header: Some(vec!["X-Weft-Identity".to_owned()]), ..Prerender::default() };
+    spec.output = Some(BuildOutput {
+        routes: vec![
+            OutputRoute::Route(middleware),
+            to("^/page$", "page"),
+            to("^/greeting$", "greeting"),
+            to("/.*", "fn"),
+        ],
+        functions: ["_middleware", "page", "greeting", "fn"].map(str::to_owned).to_vec(),
+        prerenders: [("page".to_owned(), Prerender::default()), ("greeting".to_owned(), asks)].into(),
+        ..BuildOutput::default()
+    });
+    let spec = serde_json::to_string(&spec).unwrap();
+    std::fs::write(dir.path().join("builds/prj_shop/rev_1.deploy.json"), spec).unwrap();
+    let upstreams = json!({"upstreams": {"prj_shop/rev_1": address}});
+    std::fs::write(dir.path().join("upstreams.json"), upstreams.to_string()).unwrap();
+
+    let request = Request::builder().uri(path).header("host", PREVIEW);
+    let request = request.header("cookie", session(&signer, "octocat")).body(axum::body::Body::empty());
+    let state = RouterState::new(dir.path()).with_clock(ManualClock::at(NOW + 5_000));
+    let answer = router(Arc::new(state)).oneshot(request.unwrap()).await.unwrap();
+    assert_eq!(answer.status(), StatusCode::OK);
+    told.lock().unwrap().clone()
+}
+
+fn pairs(told: &[(&str, &str)]) -> Vec<(String, String)> {
+    told.iter().map(|(function, who)| ((*function).to_owned(), (*who).to_owned())).collect()
+}
+
+#[tokio::test]
+async fn tells_a_builds_function_who_signed_in_and_never_its_middleware() {
+    assert_eq!(functions_told("/").await, pairs(&[("_middleware", "nobody"), ("fn", "octocat")]));
+}
+
+#[tokio::test]
+async fn renders_a_page_kept_for_everyone_for_nobody_unless_its_build_asks_who() {
+    assert_eq!(functions_told("/page").await, pairs(&[("_middleware", "nobody"), ("page", "nobody")]));
+    assert_eq!(
+        functions_told("/greeting").await,
+        pairs(&[("_middleware", "nobody"), ("greeting", "octocat")])
+    );
 }

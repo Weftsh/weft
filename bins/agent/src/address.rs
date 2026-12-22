@@ -47,7 +47,9 @@ mod tests {
         // `localhost` is 127.0.0.1 here and ::1 first on GitHub's runners: either way, the loopback it leaves from.
         let localhost = towards("http://localhost:4700/v1");
         assert!(localhost.is_some_and(|ip| ip.is_loopback()), "{localhost:?}");
-        assert_eq!(towards("http://weft.invalid"), None, "a name that does not resolve");
+        // A space in the host fails getaddrinfo everywhere. `.invalid` alone is not enough in this
+        // cloud sandbox: its DNS answers every name, so `weft.invalid` resolves.
+        assert_eq!(towards("http://weft host.invalid"), None, "a name that does not resolve");
     }
 
     #[test]

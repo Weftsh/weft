@@ -1,0 +1,24 @@
+id: router-header-named-apart
+language: Rust
+severity: error
+message: A header the platform alone says is named outside the router's one table of them
+note: |
+  An app believes these headers of whoever wrote them: who signed in, which address asked, which function to run. A
+  visitor can write any of them, so each stands once, in `bins/router/src/names.rs`, with whose word it is, and what a
+  request keeps of them on its way to an app is read from there (`admitted`), as is the test that forges every one.
+  Name it there, or in `weft_contracts` where another program writes it too, and use the constant.
+files:
+  - bins/router/src/**/*.rs
+ignores:
+  - bins/router/src/**/*_tests.rs
+  - bins/router/src/names.rs
+rule:
+  kind: string_literal
+  regex: (?i)^"(x-(weft|vercel|now|middleware|forwarded|real|client|cluster|matched|appengine|azure)-[a-z0-9-]*|x-forwarded|forwarded(-for)?|cf-[a-z0-9-]+|(true|fastly|fly)-client-ip|do-connecting-ip)"$
+  not:
+    inside:
+      stopBy: end
+      kind: mod_item
+      follows:
+        kind: attribute_item
+        regex: ^#\[cfg\(test\)\]$
