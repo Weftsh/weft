@@ -24,7 +24,8 @@ Keep this file short. When a bullet gains a gate, delete the prose here and poin
 - No committed `/opt/cursor/` paths (`xtask` `cursor_paths`).
 - `UPDATE`/`DELETE` on team-column tables need a team predicate unless allowlisted (`xtask` `team_sql`).
 - Marketing `web/site/src/content*.ts` quoted strings must not hold Markdown backticks (`xtask` `site_prose`);
-  site Playwright guardrails assert the same in rendered prose outside `pre`/`code`/`kbd`/`samp`.
+  render semantic `<code>` in `.astro` instead (PR #88 Round 2). Site Playwright guardrails assert the same in
+  rendered prose outside `pre`/`code`/`kbd`/`samp`.
 - Site `<button>` tags need a design-system class (`xtask` `site_buttons`); dashboard raw controls via
   `xtask` `web_rules`; Playwright UA-face detection in `specs/features/*/guardrails.feature`.
 - No `web/site/api/` or Netlify `_redirects` (`xtask` `tools_proxy`); SCHEMA_HINT ↔ REQUEST_SCHEMA_HINT
@@ -35,6 +36,9 @@ Keep this file short. When a bullet gains a gate, delete the prose here and poin
 - Hygiene host probes are rooted at `collect_from(root, …)` with no absolute `/etc/…` literals
   (`xtask` `hygiene_root`); Available marketplace templates require a `RuntimeSpec`
   (`weft-domain` marketplace tests).
+- Postgres `MIGRATIONS` versions must match each `include_str!` filename prefix and stay sequential `1..=N`
+  (`xtask` `migrations` registry; PR #106 Blocker: a renumbered file left at a stale version permanently skips
+  intermediates because `migrate()` filters `*v > applied`).
 - Any new `xtask` static gate that parses code/SQL/config must ship adversarial parser-boundary unit tests:
   comments with unmatched quotes, char literals `'"'` / `b'"'`, trailing clauses (`RETURNING` / `ORDER BY` /
   `LIMIT`), earliest-match clause ordering, and optional SQL keywords (`IF NOT EXISTS` / `IF EXISTS`).
