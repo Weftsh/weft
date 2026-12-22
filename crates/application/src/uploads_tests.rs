@@ -278,3 +278,38 @@ fn sweeps_an_upload_nobody_deployed_after_an_hour_and_a_deployed_one_after_a_day
     let kept = block_on(world.deployments.revisions(&shop().id)).unwrap();
     assert_eq!(kept.len(), 1);
 }
+
+#[test]
+fn says_whether_an_archive_is_awaited_before_any_of_it_is_read() {
+    let world = World::new();
+    let (upload, _) = world.upload(false);
+    let awaited = |id: &UploadId, project: &str| {
+        let project = ProjectId::parse(project).unwrap();
+        block_on(world.uploads().awaited(&TeamId::first(), &project, id))
+    };
+    assert_eq!(awaited(&upload.id, "prj_shop").unwrap(), upload);
+    let none = UploadId::parse("upl_none").unwrap();
+    assert!(matches!(refused(awaited(&none, "prj_shop").unwrap_err()), UploadRefused::NotFound(_)));
+    let others = refused(awaited(&upload.id, "prj_blog").unwrap_err());
+    assert!(matches!(others, UploadRefused::NotFound(_)), "another project's: {others}");
+    let (in_bucket, _) = world.upload(true);
+    assert!(matches!(refused(awaited(&in_bucket.id, "prj_shop").unwrap_err()), UploadRefused::NotFound(_)));
+    world.receive(&upload, b"abcd", DIGEST).unwrap();
+    assert!(matches!(refused(awaited(&upload.id, "prj_shop").unwrap_err()), UploadRefused::Arrived(_)));
+    let (late, _) = world.upload(false);
+    world.wait(15);
+    assert!(matches!(refused(awaited(&late.id, "prj_shop").unwrap_err()), UploadRefused::Late(_)));
+}
+
+#[test]
+fn keeps_no_more_of_a_teams_folders_in_the_control_plane_than_its_share() {
+    let world = World::new();
+    for _ in 0..weft_domain::upload::MOST_HELD {
+        world.upload(false);
+    }
+    let more = block_on(world.uploads().create(&shop(), 1, DIGEST, NO_BUCKET)).unwrap_err();
+    assert_eq!(refused(more), UploadRefused::TooManyHeld);
+    world.upload(true);
+    world.wait(15);
+    world.upload(false);
+}
