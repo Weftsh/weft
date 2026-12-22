@@ -54,9 +54,10 @@ compared with nothing. Who is a member, then, and what is a login for?
   the first after), and a policy's login the first account to sign in under it. Someone who had renamed their account,
   and signed in again since, gets the team they had before back. They act for it where they have no other; where sign-up
   gave them another team under the new login, or somebody added them under it, they go on acting for that one, as they did
-  the day before, and are on the old one as someone who joined it at the upgrade. A person cannot say which of two teams
-  they act for, so one who wants the old one's projects has to be taken off the new one. Where nobody else is on it, `weft members
-  remove` refuses that, and the operator takes the row out of `members`.
+  the day before, and are on the old one as someone who joined it at the upgrade. Only a session kept under the new login
+  tells the upgrade that, so someone who had signed out since is back on the first of the two. A person cannot say which
+  of two teams they act for, so one who wants the old one's projects has to be taken off the new one. Where nobody else is
+  on it, `weft members remove` refuses that, and the operator takes the row out of `members`.
 - A member no session is kept of is the first account to sign in under their login from then on, as one just added is.
 - The release before reads and writes members by login, and leaves `github_id` empty for those it adds. Nothing it reads
   has changed, and what it leaves empty is filled at that person's next sign-in here.
