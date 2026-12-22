@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use weft_domain::{MAX_SHARE_LINKS, Project, TeamId};
+use weft_domain::{Grantee, MAX_GRANTEES, MAX_SHARE_LINKS, Project, TeamId};
 
 use super::tests::{State, authed, state};
 
@@ -18,6 +18,30 @@ async fn shop_of(state: &State, app: &axum::Router) -> Project {
 async fn access(app: &axum::Router, how: &str, who: &str) -> (StatusCode, Value) {
     let path = format!("/v1/projects/shop/access/{how}");
     authed(app, Method::POST, &path, Some(json!({"who": who}))).await
+}
+
+#[tokio::test]
+async fn one_more_name_than_a_policy_may_hold_is_a_conflict_until_one_is_taken_off() {
+    let state = state();
+    let app = super::router(state.clone());
+    shop_of(&state, &app).await;
+    let full = state.projects().change_access(&TeamId::first(), "shop", |policy| {
+        // `team-members`, which a project starts with, is one of them.
+        for n in 1..MAX_GRANTEES {
+            policy.allow(&Grantee::User(format!("person-{n}")));
+        }
+    });
+    assert_eq!(full.await.unwrap().access.grantees().len(), MAX_GRANTEES);
+    let (status, refused) = access(&app, "allow", "user:one-more").await;
+    assert_eq!((status, &refused["code"]), (StatusCode::CONFLICT, &json!("conflict")), "{refused}");
+    assert!(refused["message"].as_str().unwrap().contains("`weft access deny`"), "{refused}");
+    assert_eq!(
+        access(&app, "allow", "group:finance").await.0,
+        StatusCode::BAD_REQUEST,
+        "that is a wrong word"
+    );
+    assert_eq!(access(&app, "deny", "user:person-1").await.0, StatusCode::OK);
+    assert_eq!(access(&app, "allow", "user:one-more").await.0, StatusCode::OK);
 }
 
 #[tokio::test]
