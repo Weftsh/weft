@@ -88,7 +88,10 @@ impl MarketplaceStore for MemoryMarketplace {
     }
 
     async fn set_backup_config(&self, config: MarketplaceBackupConfig) -> Result<(), MarketplaceStoreError> {
-        lock(&self.backup_configs).insert(config.service.clone(), config);
+        let mut configs = lock(&self.backup_configs);
+        if configs.get(&config.service).is_none_or(|kept| kept.team == config.team) {
+            configs.insert(config.service.clone(), config);
+        }
         Ok(())
     }
 
