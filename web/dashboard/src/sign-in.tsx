@@ -6,11 +6,11 @@
 import { signInUrl } from "@weft/sdk";
 import { buttonClass } from "@weft/ui";
 
+import { pathHere } from "./asked.ts";
 import { SignInPreview } from "./sign-in-preview.tsx";
 
 export function SignIn() {
-  const here = typeof window === "undefined" ? "/" : window.location.pathname + window.location.search;
-  const href = signInUrl(here);
+  const href = signInUrl(pathHere());
   return (
     <div className="mx-auto grid min-w-0 max-w-4xl gap-8 lg:grid-cols-2 lg:items-start lg:gap-10">
       <div className="min-w-0 rounded-lg border border-border bg-card px-5 py-8 text-center sm:px-8 sm:py-10 lg:text-left">

@@ -9,7 +9,7 @@ use serde::Deserialize;
 use weft_domain::MonthlyPrice;
 use weft_ports::{OfferedSize, ProviderError};
 
-use crate::{Api, digitalocean, hetzner, price, read, vultr};
+use crate::{Api, hetzner, price, read};
 
 /// Smallest first: by memory, then vCPUs, then name.
 fn smallest_first(sizes: &mut Vec<OfferedSize>) {
@@ -49,9 +49,7 @@ const fn yes() -> bool {
 }
 
 pub(crate) fn digitalocean(api: &Api, token: &str, region: &str) -> Result<Vec<OfferedSize>, ProviderError> {
-    let body =
-        api.ok(api.call("GET", token, "/v2/sizes?per_page=200", None)?, "sizes", digitalocean::message)?;
-    let sizes: Vec<DoSize> = read(body.get("sizes").cloned().unwrap_or_default(), api.name)?;
+    let sizes: Vec<DoSize> = api.list(token, "/v2/sizes", "sizes")?;
     let mut offered: Vec<OfferedSize> = sizes
         .into_iter()
         .filter(|s| s.available && s.regions.iter().any(|r| r == region))
@@ -137,12 +135,7 @@ struct Pricing {
 }
 
 pub(crate) fn hetzner(api: &Api, token: &str, region: &str) -> Result<Vec<OfferedSize>, ProviderError> {
-    let body = api.ok(
-        api.call("GET", token, "/v1/server_types?per_page=50", None)?,
-        "server types",
-        hetzner::message,
-    )?;
-    let types: Vec<ServerType> = read(body.get("server_types").cloned().unwrap_or_default(), api.name)?;
+    let types: Vec<ServerType> = api.list(token, "/v1/server_types", "server_types")?;
     let body = api.ok(api.call("GET", token, "/v1/pricing", None)?, "pricing", hetzner::message)?;
     let pricing: Pricing = read(body.get("pricing").cloned().unwrap_or_default(), api.name)?;
     let prices: BTreeMap<&str, &serde_json::Value> = pricing
@@ -188,8 +181,7 @@ struct Plan {
 }
 
 pub(crate) fn vultr(api: &Api, token: &str, region: &str) -> Result<Vec<OfferedSize>, ProviderError> {
-    let body = api.ok(api.call("GET", token, "/v2/plans?per_page=500", None)?, "plans", vultr::message)?;
-    let plans: Vec<Plan> = read(body.get("plans").cloned().unwrap_or_default(), api.name)?;
+    let plans: Vec<Plan> = api.list(token, "/v2/plans", "plans")?;
     let mut offered: Vec<OfferedSize> = plans
         .into_iter()
         .filter(|p| p.locations.iter().any(|l| l == region))

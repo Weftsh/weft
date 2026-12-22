@@ -10,8 +10,9 @@ interface WithModelContext {
 }
 
 /**
- * Why a step on a control marked `data-agent-confirm` does not run: moving production or removing something is
- * a person's to do, and the agent is told so in the words the UI SDK uses for it.
+ * Why a step on a control marked `data-agent-confirm` does not run. What the agent reads on the page may be anyone's
+ * words, so giving access, choosing the code that runs, spending the team's money, removing something or changing
+ * production is a person's to do, and the agent is told so in the words the UI SDK uses for it.
  */
 export function needsAPerson(confirm: string): Error {
   const what = confirm.replace(/\.$/, "");

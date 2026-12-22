@@ -26,6 +26,7 @@
 
 mod access;
 mod again;
+mod build_root;
 pub mod callers;
 mod calls;
 mod challenges;
@@ -90,6 +91,7 @@ use std::sync::Arc;
 /// edge server writes, a URL path to the file it names, and a query's parameters as the preview and image routes read
 /// them. Everything else a visitor sends is read by hyper, rustls or the domain.
 pub mod parsers {
+    pub use crate::build_root::BuildRoot;
     pub use crate::files::{Served, decode as decode_segment, resolve as file_for};
     pub use crate::images::parameter as image_parameter;
     pub use crate::preview::query as preview_query;

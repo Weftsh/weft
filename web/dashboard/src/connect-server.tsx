@@ -65,7 +65,13 @@ export function ConnectServer({ onConnected }: { onConnected: (said: string) => 
         />
       </Advanced>
       <div>
-        <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={pending}
+          focusableWhenDisabled
+          data-agent-confirm="The server runs the team's apps, and holds their variables."
+        >
           {pending ? "Connecting…" : "Connect the server"}
         </Button>
       </div>

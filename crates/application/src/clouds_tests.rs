@@ -192,10 +192,10 @@ fn settles_a_lost_answer_by_asking_the_provider_what_it_holds() {
     world.cloud.lose_next_answer();
     block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap_err();
     let rows = block_on(world.store.servers(&world.team)).unwrap();
-    let early = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &rows)).unwrap();
+    let early = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &rows, &[])).unwrap();
     assert!(early.is_empty(), "a create may still be on its way: {early:?}");
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
-    let done = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &rows)).unwrap();
+    let done = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &rows, &[])).unwrap();
     assert!(done[0].starts_with("found srv_"), "{done:?}");
     let machine = &block_on(world.cloud.list("provider-token", "weft")).unwrap()[0];
     assert_eq!(
@@ -220,7 +220,7 @@ fn frees_the_place_of_a_reservation_whose_machine_was_never_made() {
     };
     assert!(block_on(world.store.reserve(reserved.clone())).unwrap());
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
-    let done = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &[reserved])).unwrap();
+    let done = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &[reserved], &[])).unwrap();
     assert_eq!(done, ["freed srv_half's place: hetzner never made it"]);
     assert!(
         block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).is_ok()
@@ -259,7 +259,7 @@ fn never_settles_nor_destroys_another_teams_server() {
     assert!(block_on(world.store.reserve(theirs.clone())).unwrap());
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     let done =
-        block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, std::slice::from_ref(&theirs)))
+        block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, std::slice::from_ref(&theirs), &[]))
             .unwrap();
     assert!(done.is_empty(), "{done:?}");
     let destroyed = block_on(world.clouds().destroy_server(&world.cloud, &theirs));
@@ -343,3 +343,6 @@ fn ends_the_providers_words_once_before_saying_what_token_to_make() {
         "{refusal}"
     );
 }
+
+#[path = "clouds_settling_tests.rs"]
+mod settling;

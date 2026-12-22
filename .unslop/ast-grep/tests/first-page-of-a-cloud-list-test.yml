@@ -1,0 +1,15 @@
+id: first-page-of-a-cloud-list
+valid:
+  # Every page of it.
+  - |
+    fn sizes(api: &Api, token: &str) -> Result<Vec<Size>, ProviderError> { api.list(token, "/v2/sizes", "sizes") }
+  # One thing by its id, on no page.
+  - |
+    fn get(api: &Api, token: &str) -> Result<Answer, ProviderError> { api.call("GET", token, "/v1/pricing", None) }
+invalid:
+  # Hetzner's servers, as they were read: the first fifty.
+  - |
+    fn path(tag: &str) -> String { format!("/v1/servers?label_selector={tag}&per_page=50") }
+  # DigitalOcean's sizes.
+  - |
+    fn sizes(api: &Api, token: &str) -> Result<Answer, ProviderError> { api.call("GET", token, "/v2/sizes?per_page=200", None) }

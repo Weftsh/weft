@@ -128,6 +128,20 @@ pub async fn creates_a_server_and_lists_it_by_its_tag(account: &Account<impl Com
     account.clean().await;
 }
 
+/// A server on a page not read passes for one never made: Weft would forget it, and its owner be billed for it.
+pub async fn lists_every_server_over_more_than_one_page(account: &Account<impl ComputeProvider>) {
+    let mut made = Vec::new();
+    for n in 9..12 {
+        made.push(account.create(n, "").await.id);
+    }
+    let listed = account.provider.list(&account.token, &account.tag).await.unwrap();
+    let mut listed: Vec<String> = listed.into_iter().map(|m| m.id).collect();
+    listed.sort();
+    made.sort();
+    assert_eq!(listed, made, "every one, each once");
+    account.clean().await;
+}
+
 pub async fn destroys_a_server_it_made(account: &Account<impl ComputeProvider>) {
     let (provider, token) = (&account.provider, account.token.as_str());
     let made = account.create(2, "").await;
@@ -242,6 +256,7 @@ macro_rules! compute_provider_contract {
             use super::*;
             $crate::__contract_cases!(compute_provider; async $make, $run;
                 creates_a_server_and_lists_it_by_its_tag,
+                lists_every_server_over_more_than_one_page,
                 destroys_a_server_it_made,
                 refuses_a_wrong_token,
                 rejects_a_region_it_does_not_have,

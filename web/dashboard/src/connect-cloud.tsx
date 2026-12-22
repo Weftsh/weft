@@ -148,7 +148,13 @@ export function ConnectCloud({ onConnected }: { onConnected: (said: string) => v
         </Advanced>
       </div>
       <div>
-        <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={pending}
+          focusableWhenDisabled
+          data-agent-confirm="Servers made in the account run the team's apps, and hold their variables."
+        >
           {pending ? "Connecting…" : "Connect the account"}
         </Button>
       </div>

@@ -11,6 +11,9 @@ use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, OfferedS
 
 use crate::lock;
 
+#[path = "compute_faults.rs"]
+mod faults;
+
 /// One server the fake made: what list returns, the tags create attached, and its cloud-init.
 #[derive(Debug, Clone)]
 struct Kept {
@@ -39,6 +42,7 @@ pub struct FakeCloud {
     described: Vec<OfferedSize>,
     /// The size each server was made of, by its name.
     sizes_made: Mutex<BTreeMap<String, String>>,
+    faults: Mutex<faults::Faults>,
 }
 
 impl FakeCloud {
@@ -55,6 +59,7 @@ impl FakeCloud {
             offered: BTreeMap::new(),
             described: Vec::new(),
             sizes_made: Mutex::default(),
+            faults: Mutex::default(),
         }
     }
 
@@ -159,9 +164,10 @@ impl ComputeProvider for FakeCloud {
 
     async fn list(&self, token: &str, tag: &str) -> Result<Vec<Machine>, ProviderError> {
         self.check(token)?;
+        let left_out = self.left_out();
         Ok(lock(&self.machines)
             .values()
-            .filter(|k| k.tags.iter().any(|t| t == tag))
+            .filter(|k| k.tags.iter().any(|t| t == tag) && left_out.as_ref() != Some(&k.machine.name))
             .map(|k| k.machine.clone())
             .collect())
     }
