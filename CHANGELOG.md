@@ -49,6 +49,18 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   taken down is deleted only once it is put back (decision 0193).
 
 ### Dashboard
+
+- The Feedback dialog takes the keyboard as it opens and gives it back as it closes.
+- Long webhook URLs wrap inside the one-time secret panel and Remove/Rotate confirm dialogs on a phone, with
+  no sideways scroll.
+- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
+  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
+- An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
+  choosing the code that runs, spending money, removing something and changing production. It still deploys
+  previews and sets variables (decision 0042).
+- A link to the dashboard can no longer write a notice in Weft's name, and a very long line in a build's log
+  no longer stops its page.
+
 ### Releases
 
 - Installing a release again over a server whose agent had just taken it by itself no longer waits 200 seconds and then
@@ -107,19 +119,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
   catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
 
-### Dashboard
-
-- The Feedback dialog takes the keyboard as it opens and gives it back as it closes.
-- Long webhook URLs wrap inside the one-time secret panel and Remove/Rotate confirm dialogs on a phone, with
-  no sideways scroll.
-- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
-  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
-- An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
-  choosing the code that runs, spending money, removing something and changing production. It still deploys
-  previews and sets variables (decision 0042).
-- A link to the dashboard can no longer write a notice in Weft's name, and a very long line in a build's log
-  no longer stops its page.
-
 ### Docs
 
 - weft.sh has a **Server Hygiene & Patch Status** page at `/server-hygiene`: the seven read-only, file-only
@@ -162,6 +161,23 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - `weft login` finishes when the browser comes back, though it, or another program on the machine, holds another
   connection open to it.
+- `weft env set` takes a value that starts with a dash, such as a private key, and no error of `weft env` prints what
+  was typed: it used to refuse such a value and show it whole. A misspelt flag is still refused.
+- A file written by `weft env pull`, or mailed by an encrypted export, is safe to `source`: the shell used to run what
+  a value has in backticks, cut it short at an `&` and read `\n` for a line break. Next.js and Vite read a value with a
+  `$` in it as before. They no longer add a backslash before a `"` or a `\` in a value with no `$` or `'`, and now do
+  before a backtick in one that has either. A value with an `&` is now in quotes, and one of several lines on several,
+  which a reader that takes each line as it stands, such as `docker run --env-file`, sees.
+- `weft deploy --folder` packs only what is in the folder: nothing behind a link that leads out of it, and nothing
+  `.gitignore` leaves out where git cannot read the checkout, which it now refuses with git's own words instead of
+  packing every file. `weft link`, `weft dev` and `weft deploy --folder` run no program a folder's git settings name.
+- `weft login` and `weft logout` say when your saved tokens cannot be read, and leave the file as it is, instead of
+  taking it for an empty one and losing the tokens in it.
+- `weft link` and `weft blobs get` never write through a link a repository put in the way of the file they write.
+- `weft dev` runs nothing that a teammate's setting names before your app starts: preview variables that steer the
+  programs on your machine (`NODE_OPTIONS`, `BASH_ENV`, `npm_config_*` and the like) are left out and named, and
+  `--allow-env NAME` gives the app one. A dev command set on the project, not in the repository, is shown and runs once
+  you say so with `--accept-command`; it is remembered until it changes.
 
 ### Platform
 
@@ -295,6 +311,27 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
   plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
   open-code / source-available under FSL-1.1-ALv2.
+- An agent that cannot note its new release's trial (a full disk, a power cut) keeps running the release it has,
+  and tries again. It used to move first and note after, so a release that would not start stayed for good.
+- A repository host that stops answering no longer holds up a server's deploys. A clone is given up after ten
+  minutes, or two with nothing received, and the deploy says so; the next one goes ahead.
+- What an app prints no longer fills its server's disk. What was sent is let go of; of what was not, each process keeps
+  256 MB, as much as a project's whole log does, and a line says how much is missing past that. All of it goes when the
+  app is stopped. A server short of disk counts it when it looks for the app that is filling it.
+- An app that wakes from its snapshot goes on in its log where it was. What it had printed before it slept used to be
+  sent again each time it woke.
+- What an app prints as it crashes is sent before it is started again. The restart used to come first and clear it, so
+  the log could lack the reason.
+- Private keys, certificates and other variables of several lines are taken out of build and app logs line by line.
+  Before, only a value printed on one line was.
+- Apps freeze and wake again after an agent's listener has failed: the agent restarts itself, where it used to run on
+  with every frozen app answering an error.
+- Firewall rules, revoked share links, removed members and rollbacks to a deployment whose build the server still has
+  reach visitors within seconds while the server builds something, and an app that crashes meanwhile is started again.
+  They used to wait for the build to end.
+- A rollback to a deployment whose build the server no longer has costs no visitor an answer, and takes effect only once
+  that deployment is built again: until then, and while that build fails, visitors go on getting the deployment you
+  rolled back from, and a line in the project's log says so. Production used to be down for as long as that took.
 - A token held to one project's previews reaches that and no more however its request is written: a request
   with a field its operation does not take, one said twice or one in the wrong place is refused, and says
   which (decision 0030). Limits on exports and feedback count each caller apart.
@@ -335,6 +372,37 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   the release's sums. For builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key (decision 0189).
 - A control plane built without Weft's release key says so as it starts, and warns with each server it installs that
   the release's signature was not checked (decision 0189).
+- The `vercel.json` checker's answer stays small however long a file's names are and however many keys it has: each list
+  holds its first 200 notes and says when there are more, and the grade and the counts are still of every key. A deploy
+  lists its first 49 warnings the same way.
+
+### Apps on several servers
+
+- A promoted preview of a commit is built on the server production runs on, so production no longer answers 503 after
+  promoting one. Promoting or going back in a project that never deployed production places it, so its background jobs
+  are sent to it and its crons run. A preview deployed from a folder has no commit to build again: production placed for
+  it goes on the server that built it, and where production already runs on another server, deploy the folder to
+  production in place of promoting it (decision 0036).
+- An app's release command runs once for each deployment. It had run again on every other server that built the
+  deployment again, as after a rollback (decision 0036).
+- A server that holds an app with no deployment that worked, or one that was taken down, can be drained; and an app
+  that does not start on the server it moved to no longer holds up every move after it (decision 0071).
+- One team's custom domains, moves and takedowns no longer slow another team's servers: what each server asks the
+  control plane every few seconds reads its own team's alone (decision 0162).
+- A production spread across servers no longer stops for a moment on the server that takes over when its home fails
+  just as that server asks for its routes (decision 0178).
+- A project taken down by mistake keeps its background jobs: they wait, with no attempt spent, and are delivered once it
+  is restored (decision 0089).
+- Making a busy production private, or having it taken down, frees the memory its other copies held on the team's
+  servers, which kept new apps off them (decision 0178).
+- With edge mode on, a cloud whose API hangs no longer delays the failover of teams in other clouds, which had waited for
+  it. In its own cloud, each team's next edge server is chosen and announced at once, and gets the address when the API
+  answers (decision 0086).
+
+### Projects
+
+- Deleting a project also removes the folders `weft deploy --folder` sent to the team's own bucket for it, which had stayed
+  there for good. The answer now says what does stay in the bucket: its builds, caches and files (decision 0193).
 
 ## 0.1.9 (2026-12-21)
 

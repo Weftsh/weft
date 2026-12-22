@@ -128,6 +128,8 @@ fn a_release_on_trial_that_cannot_read_its_table_claims_nothing_and_so_goes_back
     let releases = data.path().join("releases");
     std::fs::create_dir_all(&releases).unwrap();
     std::fs::write(releases.join(crate::releases::TRIAL), "0.2.0\n1").unwrap();
+    // On trial is the release that runs, not one the power went before.
+    std::os::unix::fs::symlink("0.2.0", releases.join(crate::releases::CURRENT)).unwrap();
     assert!(agent.turn(None, &mut || {}).is_err());
     assert!(took.to("/v1/agent/claim").is_empty());
     assert!(

@@ -93,6 +93,12 @@ glance. Choosing edge servers as placement does keeps them where there is headro
 - A failover takes up to a minute and a half for a server that stops (a minute of quiet, then the next pass), and up
   to a minute and five seconds for a router that stops while its agent runs (15 s of quiet, a claim held up to 20 s
   before the next says so, then the next pass).
+  Changed 21 December 2026: that holds whatever another team's provider does. A pass took the teams one after another,
+  each waiting up to a minute on its provider, so one cloud whose API took connections and never answered kept every
+  later team's dead holder in place, in the other clouds too. Each half minute now chooses every team's servers first,
+  from the store alone, and announces what changed, even where the call to the provider then fails. After that, each
+  cloud is told in a queue of its own, one team at a time, as each call holds one of the database's connections for the
+  team's edge lock: a cloud that hangs delays only the addresses it holds itself.
 - A production with a custom domain on an A record is still moved only by a person's drain (decision 0071), edge mode
   or not: its owner may have pointed the record at the server before edge mode was on, and Weft can see neither which
   address a domain's record holds nor when the domain was added. Its forwarding window, and the server kept for it,

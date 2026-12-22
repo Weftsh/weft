@@ -24,7 +24,7 @@ Feature: A server keeps a floor of free disk
     Then it prints "failed"
     And it prints "its server stopped it: it was writing while the server's disk was nearly full"
     When I run `weft logs shop`
-    Then it prints "stopped this app: it was writing to its folder while this server's disk is nearly full"
+    Then it prints "stopped this app: it was writing files or output while this server's disk is nearly full"
 
   Scenario: An app that writes nothing is not stopped, however full the disk
     Given the repository acme/shop is an app that answers "hello"

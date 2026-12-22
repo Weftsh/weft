@@ -123,12 +123,23 @@
         "testkit"
       ]
     },
+    "support": {
+      "description": "What the adapters and bins share of the operating system, behind no port because nothing pure asks for it: waiting for another program within a limit, and a process's output file held to a size (decision 0217)",
+      "mayUse": [],
+      "external": [
+        "rustix"
+      ],
+      "devMayUse": [
+        "testkit"
+      ]
+    },
     "adapter": {
       "description": "One port implemented over one vendor or system; adapters never depend on each other",
       "mayUse": [
         "domain",
         "ports",
-        "folders"
+        "folders",
+        "support"
       ],
       "external": "*",
       "devMayUse": [
@@ -175,6 +186,7 @@
         "adapter",
         "folders",
         "fake",
+        "support",
         "telemetry"
       ],
       "external": "*",
@@ -331,6 +343,7 @@
     "weft-adapter-toolchains": "adapter",
     "weft-adapter-vercel": "adapter",
     "weft-adapter-webrisk": "adapter",
+    "weft-os": "support",
     "weft-testkit": "testkit",
     "weft-agent": "bin",
     "weft-cli": "bin",

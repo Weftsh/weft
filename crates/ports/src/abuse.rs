@@ -23,7 +23,8 @@ pub enum AbuseStoreError {
 ///   taken down. Its team is told after it, and an operator told that either failed asks again, which does both again.
 /// - The reputation check's takedown, and putting a project back, are made with the word that tells its team:
 ///   `TellsOfTakedowns`.
-/// - `taken_down`: every project down now, the most recent first; `takedown_of`: one project's.
+/// - `taken_down`: every project down now, the most recent first; `taken_down_of`: those of some projects;
+///   `takedown_of`: one project's.
 pub trait AbuseStore: Send + Sync {
     fn report(
         &self,
@@ -39,6 +40,19 @@ pub trait AbuseStore: Send + Sync {
     fn take_down(&self, takedown: &Takedown) -> impl Future<Output = Result<(), AbuseStoreError>> + Send;
 
     fn taken_down(&self) -> impl Future<Output = Result<Vec<Takedown>, AbuseStoreError>> + Send;
+
+    /// The takedowns of a team's projects, for its servers' routing tables (decision 0162). This reads `taken_down`; a
+    /// store that can read only those does so instead.
+    fn taken_down_of(
+        &self,
+        projects: &[ProjectId],
+    ) -> impl Future<Output = Result<Vec<Takedown>, AbuseStoreError>> + Send {
+        async move {
+            let mut all = self.taken_down().await?;
+            all.retain(|takedown| projects.contains(&takedown.project));
+            Ok(all)
+        }
+    }
 
     fn takedown_of(
         &self,

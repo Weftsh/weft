@@ -57,8 +57,13 @@ back. Where sign-up is open, a login that is added is asked first.
 - Organisation and team membership re-read on a session refresh; today it is read at sign-in, and sessions
   last 12 hours. Done in decision 0072: what GitHub says counts for an hour, and a refresh signs in again.
 
-## Changed 21 December 2026: `weft login` hears the browser past a silent connection
+## Changed 21 December 2026: a token file that cannot be read is not an empty one
 
-`weft login` hears each connection to its port on a thread of its own, and lets go of one that says nothing for ten
+After a stray character, or a change of owner, `credentials.json` read as holding nothing: `weft logout` said there was
+no token to forget while it was still on disk, and the next `weft login` wrote the file anew without every other control
+plane's. Only a file that is not there holds no token now. Any other is an error that names the file and the line, never
+its words, before a person is sent to sign in.
+
+`weft login` also hears each connection to its port on a thread of its own, and lets go of one that says nothing for ten
 seconds. It heard them one after the other, so a browser's spare connection, or any program on the machine, could keep
 the browser's answer waiting until the sign-in ran out.

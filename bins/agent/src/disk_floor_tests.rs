@@ -190,6 +190,19 @@ fn stops_the_running_app_whose_folder_grew_most_since_the_last_look_and_keeps_it
 }
 
 #[test]
+fn stops_the_app_whose_output_grew_most_as_one_that_writes_files() {
+    let data = TempDir::new("floor-prints");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = two_apps(&data, &runtime, 5);
+    agent.look_at_disk();
+    writes(&data, "prj_1/rev_1", 1_000);
+    runtime.print("prj_2.rev_2.worker", &"tick\n".repeat(1_000));
+    agent.look_at_disk();
+    assert!(agent.apps.is_stopped("prj_2", "rev_2"), "what it prints is on the same disk");
+    assert_eq!(agent.apps.running_apps().into_iter().collect::<Vec<_>>(), ["prj_1/rev_1"]);
+}
+
+#[test]
 fn stops_nothing_above_the_floor_nor_an_app_that_wrote_nothing() {
     let data = TempDir::new("floor-above");
     let runtime = Arc::new(MemoryRuntime::default());

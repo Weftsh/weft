@@ -209,7 +209,8 @@ Once every server the production runs on is quiet again, and its requests are no
 ("shop's production leaves srv_2"): the names stop pointing at it, it serves whatever still reaches it for ten
 minutes, and then it stops. `weft servers drain` ends a server's spreads the same way. The autoscaler waits five
 minutes after each change before the next, so a spread and its end never flap. Previews and private projects never
-spread, and a server whose agent is from before spreads gets none until it is updated.
+spread (making a project private ends its spreads), and a server whose agent is from before spreads gets none until it
+is updated.
 
 ### One address for every app (edge mode)
 
@@ -254,27 +255,35 @@ is refused, saying so, until one of them ends; a push past it deploys nothing, w
 On your own machine, `weft link shop` ties a folder to a project (or `weft link` finds it from the git remote), so
 `weft deploy`, `weft logs` and `weft env list` there need no name, and `weft dev` runs the app with the project's
 preview variables at `http://<branch>--shop.localhost`, the command a deploy would find (`devCommand` or the
-framework's `dev` script) (decision 0033).
+framework's `dev` script) (decision 0033). Variables that would steer the programs on your machine before the app
+starts, such as `NODE_OPTIONS`, are left out and named: `weft dev --allow-env NODE_OPTIONS` lets one through.
 
 `weft deploy shop --folder .` deploys a folder as it is on this machine, committed or not, a git checkout or not
 (decision 0096): what `git add -A` would commit, or outside git everything but `.git`, `node_modules`, `.weft` and
-`.env` files, at most 100 MB packed. It goes straight to the team's bucket by a URL the control plane signs, or,
-for a team with no bucket, to the control plane, which holds it only until its build has ended, and at most 20 folders
-of a team at once (500 MB of them); the server that builds it checks it against what was packed before unpacking it.
-Add `--branch feature/login` for a preview, or `--dry-run` to see what it would deploy and send nothing. A folder
-deploy has no commit, so it is never built again from source on another server: with a bucket its build is kept there,
-as every build is.
+`.env` files, at most 100 MB packed; in a checkout git cannot read, it stops and says why. It goes straight to the
+team's bucket by a URL the control plane signs, or, for a team with no bucket, to the control plane, which holds it
+only until its build has ended, and at most 20 folders of a team at once (500 MB of them); the server that builds it
+checks it against what was packed before unpacking it. Add `--branch feature/login` for a preview, or `--dry-run` to
+see what it would deploy and send nothing. A folder deploy has no commit, so it is never built again from source on
+another server: with a bucket its build is kept there, as every build is.
 
 ### Going back
 
 `weft deployments list shop` lists a project's deployments, production's marked. `weft rollback shop` puts production
 back on the deployment it served before, and `weft promote shop <id>` on any that is ready; the project's
-Deployments tab in the dashboard does both. Neither builds anything: production serves that deployment's build, with
-the variables it was built with. After a rollback, production stays put: builds of the production branch that finish
-wait, and none goes live until someone promotes a deployment, which lets the next ones go live by themselves again
-(decision 0040). A server that has no build of the deployment builds it again from the same commit (decision 0036).
-Both need a token that reaches production. What to do when something else goes wrong, Weft itself included, is in
-[self-hosting](self-hosting.md#when-something-goes-wrong).
+Deployments tab in the dashboard does both. Neither builds anything where the server still has that deployment's build:
+production serves it within seconds, with the variables it was built with. After a rollback, production stays put: builds
+of the production branch that finish wait, and none goes live until someone promotes a deployment, which lets the next
+ones go live by themselves again (decision 0040). Both need a token that reaches production. What to do when something
+else goes wrong, Weft itself included, is in [self-hosting](self-hosting.md#when-something-goes-wrong).
+
+A server may no longer have the build: one short of disk removes those that nothing is routed to. It then takes the build
+from the team's bucket or builds it again from the same commit, once any build already running there has ended, and
+until that is done it goes on serving the deployment it served before (decision 0036). So visitors still get the one
+you left for as long as the build takes, and while it fails, which is tried again every ten minutes; a line in the
+project's log says which deployment they get. A deployment made from a folder has no commit to build again, so only the
+server it was first deployed on runs it: where production runs on another, deploy the folder to production in place of
+promoting its preview, which that server never gets.
 
 ### Builds: frameworks, Node and the build cache
 
@@ -335,7 +344,7 @@ one), or the dashboard's Settings tab under "Builds with". They are used where t
 framework's preset fills what both leave unset; a setting the file overrides is named in the deployment's warnings,
 and a Dockerfile, which says how its app is built and run, uses none of them. Each build reads them as it starts, as
 it reads the project's variables, and `weft dev` runs the project's dev command where the repository names none
-(decision 0098).
+(decision 0098), once you have accepted it for your machine with `weft dev --accept-command`.
 
 The server needs no Node of its own: the agent fetches the one each repository asks for (decision 0090). It reads
 a project's Node version override when set, else `engines.node`, else `.nvmrc`, else `.node-version` (`20.x`,
@@ -451,8 +460,10 @@ and so does an app with a Procfile, with `api/` named on the deploy as not run.
 
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,
 the deploy goes live only when it listens there, and the router passes it every request its files do not
-answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. A
-process that crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
+answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. It runs
+once for each deployment, where it is first built: a server that builds the deployment again (a move, a rollback)
+does not run it, so a file it writes beside the app is not there; write files in the build command. A process that
+crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
 crashing; a minute up and it is forgiven. Each process runs in a container of its own (runc, decision 0047): it sees the system's
 programs, its language runtime and its own build, read-only but for the build, and nothing else of the server (not
 the agent's token, not another app), as `nobody` or the build's owner, held to its memory (512 MB in production,
@@ -508,9 +519,10 @@ and given to builds and apps (decision 0006):
 ```sh
 weft env set hello DATABASE_URL postgres://...     # or pipe the value in, out of shell history
 weft env set hello DATABASE_URL x --dry-run        # what it would replace and deploy again; nothing changes
+weft env set hello SIGNING_KEY "-----BEGIN ..."    # a value may start with a dash; no error prints it back
 weft env set hello DATABASE_URL "" --environment production --only   # keep production's value, remove previews'
 weft env list hello                                # names and environments, never values
-weft env pull hello --environment preview > .env
+weft env pull hello --environment preview > .env   # for Next.js, Vite or a shell to read
 ```
 
 With an empty value, each environment named keeps the value it has, and one that has none takes the other's (a token held
@@ -668,13 +680,14 @@ kept with its deployment, the newest 2,000 lines of each of a project's 50 newes
 the dashboard, which follows a build while it runs.
 
 The control plane keeps a project's newest 5,000 lines and each build's 2,000; its servers keep all of them, 14 days
-and 256 MB a project on each (decision 0085). `weft logs shop --whole` reads every line from each server that routes
-one of the project's apps, through a link the control plane signs for five minutes, and prints them merged by time,
-so `| grep` works as on one machine; `--json` prints the links, MCP's `get_whole_log` gives them to agents, and the
-dashboard's Logs tab opens them in a tab of their own. Each server's router answers its own part, at
-`/.weft/logs?grant=…` on a host it routes, to that link alone. Where a server's names do not resolve to it yet,
-`WEFT_LINKS_VIA=http://203.0.113.9:8080` has the CLI read each link through that address, with the link's host as
-its `Host`.
+and 256 MB a project on each (decision 0085). Lines an app prints faster than they are sent, or while the control plane
+is away, wait on the server, 256 MB of them for each process: past that the oldest go, and a line in the log says how
+much. `weft logs shop --whole` reads every line from each server that routes one of the project's apps, through a link
+the control plane signs for five minutes, and prints them merged by time, so `| grep` works as on one machine; `--json`
+prints the links, MCP's `get_whole_log` gives them to agents, and the dashboard's Logs tab opens them in a tab of their
+own. Each server's router answers its own part, at `/.weft/logs?grant=…` on a host it routes, to that link alone. Where
+a server's names do not resolve to it yet, `WEFT_LINKS_VIA=http://203.0.113.9:8080` has the CLI read each link through
+that address, with the link's host as its `Host`.
 
 What each app did is counted by the minute where it runs (decision 0054): the router counts every request by how
 it was answered, how long the answer took and the bytes it sent, the agent adds the CPU and memory the app's

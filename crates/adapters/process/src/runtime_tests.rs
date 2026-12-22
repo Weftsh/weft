@@ -126,6 +126,35 @@ fn stops_everything_a_process_started() {
     eventually(|| !alive("p.r.web"));
 }
 
+/// What is kept in the runtime's folder.
+fn kept(dir: &TempDir) -> Vec<String> {
+    let files = std::fs::read_dir(dir.path().join("run")).unwrap().flatten();
+    let mut names: Vec<String> = files.map(|file| file.file_name().into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn keeps_nothing_of_a_process_once_it_is_stopped_nor_of_one_no_runtime_took_over() {
+    let (first, dir) = runtime();
+    for id in ["p.r.stopped", "p.r.kept", "p.r.gone"] {
+        first.start(&spec(id, "echo up; exec sleep 60", &dir)).unwrap();
+    }
+    eventually(|| first.output_tail("p.r.stopped") == "up" && first.output_tail("p.r.kept") == "up");
+    first.stop("p.r.stopped").unwrap();
+    assert_eq!(kept(&dir), ["p.r.gone.log", "p.r.gone.pid", "p.r.kept.log", "p.r.kept.pid"]);
+    // One ends while no agent runs, and one left its output here before outputs went with their process.
+    let gone: u32 = recorded(&dir, "p.r.gone").parse().unwrap();
+    first.hand_over();
+    signal_group(gone, Signal::KILL);
+    eventually(|| !ours(gone, "p.r.gone"));
+    drop(first);
+    std::fs::write(dir.path().join("run/p.r.older.log"), "left").unwrap();
+    let next = ProcessRuntime::new(dir.path().join("run")).unwrap();
+    assert_eq!(kept(&dir), ["p.r.kept.log", "p.r.kept.pid"], "only what runs is kept");
+    assert_eq!(next.output_tail("p.r.kept"), "up", "with what it printed for the agent before");
+}
+
 #[test]
 fn stops_its_processes_when_dropped() {
     let (runtime, dir) = runtime();

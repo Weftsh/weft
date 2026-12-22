@@ -2,6 +2,8 @@
 //! revision runs (decision 0097), the store makes the spread serving by a compare-and-set, and from then Weft's names
 //! and the app's other routers send visitors to it. Until then only its own server's routing table names it.
 
+use std::collections::BTreeSet;
+
 use weft_domain::{Awake, ProjectId, ServerApps, SpreadEvent, SpreadPhase};
 use weft_ports::{DeploymentStore, DeploymentStoreError, ServerStoreError, SpreadStore};
 
@@ -39,7 +41,8 @@ where
     /// one waking or frozen, makes none.
     pub async fn said(&self, said: &ServerApps) -> Result<Vec<ProjectId>, ServedError> {
         let mut served = Vec::new();
-        let spreads = self.servers.spreads().await?;
+        let named: BTreeSet<ProjectId> = said.apps.iter().map(|app| app.project.clone()).collect();
+        let spreads = self.servers.spreads_of(&Vec::from_iter(named)).await?;
         for spread in spreads.iter().filter(|s| s.server == said.server && s.phase == SpreadPhase::Starting) {
             let alias = self.deployments.alias(&spread.project).await?;
             let Some(current) = alias.current() else { continue };

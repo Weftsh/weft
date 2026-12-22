@@ -13,15 +13,11 @@ mod usage;
 pub use runtime::ProcessRuntime;
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::process::{Command, Stdio};
 
+use weft_os::output;
 use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
 
 /// What a build or an app gets of the agent's environment: where its tools and home are, and how this server
@@ -60,9 +56,6 @@ pub(crate) fn path_with(programs: &[PathBuf], toolchain: &[PathBuf]) -> Option<s
     std::env::join_paths(folders).ok()
 }
 
-/// How much of the end of a command's output is kept for the report.
-pub(crate) const TAIL_BYTES: usize = 4096;
-
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ShellRunner;
 
@@ -83,116 +76,39 @@ impl CommandRunner for ShellRunner {
             // The project's build cache, before the project's own variables, which may name a home of their own.
             .envs(spec.home.map(|home| ("HOME", home.as_os_str())))
             .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        // Its own process group, so a time limit stops everything the command started, not just the shell.
-        #[cfg(unix)]
-        command.process_group(0);
-        let mut child = command
-            .spawn()
-            .map_err(|e| CommandError { command: spec.command.to_owned(), reason: e.to_string() })?;
-        let log = spec.output.map(|path| open_log(path, spec.command)).transpose().map_err(|e| {
-            let _ = child.kill();
-            CommandError { command: spec.command.to_owned(), reason: format!("cannot write its log: {e}") }
-        })?;
-        let tail = Arc::new(Mutex::new(Vec::new()));
-        let reader = child.stdout.take().map(|out| collect(out, Arc::clone(&tail), log));
-        let (status, timed_out) = wait(&mut child, spec.timeout)
-            .map_err(|e| CommandError { command: spec.command.to_owned(), reason: e.to_string() })?;
-        if let Some(reader) = reader {
-            let _ = reader.join();
-        }
-        let output = tail.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let failed = |reason: String| CommandError { command: spec.command.to_owned(), reason };
+        let mut log = spec
+            .output
+            .map(|path| open_log(path, spec.command))
+            .transpose()
+            .map_err(|e| failed(format!("cannot write its log: {e}")))?;
+        let mut kept = Vec::new();
+        let status = weft_os::printing_within(&mut command, spec.timeout, &mut |printed| {
+            // A log that cannot be written to stops being written to; the build and its tail go on.
+            if log.as_mut().is_some_and(|file| file.write_all(printed).is_err()) {
+                log = None;
+            }
+            kept.extend_from_slice(printed);
+            // One byte more than the end that is kept says whether that begins at a line (`output::ending`).
+            let excess = kept.len().saturating_sub(output::TAIL + 1);
+            kept.drain(..excess);
+        })
+        .map_err(|e| failed(e.to_string()))?;
         Ok(CommandOutcome {
-            succeeded: !timed_out && status.is_some_and(|s| s.success()),
+            succeeded: status.is_some_and(|s| s.success()),
             exit_code: status.and_then(|s| s.code()),
-            timed_out,
-            output_tail: String::from_utf8_lossy(&output).trim().to_owned(),
+            timed_out: status.is_none(),
+            output_tail: output::ending(&kept),
         })
     }
 }
 
-/// Waits for the child, killing it at the time limit. Returns its status (none if killed) and whether it timed out.
-fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<(Option<std::process::ExitStatus>, bool)> {
-    let started = Instant::now();
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok((Some(status), false));
-        }
-        if started.elapsed() >= timeout {
-            kill_group(child)?;
-            child.wait()?;
-            return Ok((None, true));
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// Stops the command and everything it started. `kill -KILL -<pgid>` signals the whole process group without
-/// `unsafe` code; the shell's own kill is the fallback.
-fn kill_group(child: &mut Child) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        let group = format!("-{}", child.id());
-        let killed = Command::new("kill").args(["-KILL", "--", &group]).status();
-        if killed.is_ok_and(|status| status.success()) {
-            return Ok(());
-        }
-    }
-    child.kill()
-}
-
-/// Reads the pipe to its end, keeping the last `TAIL_BYTES`.
 /// Opens a command's log to add to, and names the command in it.
 fn open_log(path: &Path, command: &str) -> std::io::Result<File> {
     let mut log = File::options().create(true).append(true).open(path)?;
     log.write_all(format!("$ {command}\n").as_bytes())?;
     Ok(log)
-}
-
-/// Reads what a command prints, keeping its end in `tail` and adding all of it to `log` as it comes.
-fn collect(
-    mut pipe: impl Read + Send + 'static,
-    tail: Arc<Mutex<Vec<u8>>>,
-    mut log: Option<File>,
-) -> JoinHandle<()> {
-    std::thread::spawn(move || {
-        let mut chunk = [0u8; 1024];
-        while let Ok(read) = pipe.read(&mut chunk) {
-            if read == 0 {
-                break;
-            }
-            let chunk = chunk.get(..read).unwrap_or_default();
-            // A log that cannot be written to stops being written to; the build and its tail go on.
-            if log.as_mut().is_some_and(|file| file.write_all(chunk).is_err()) {
-                log = None;
-            }
-            let mut kept = tail.lock().unwrap_or_else(PoisonError::into_inner);
-            kept.extend_from_slice(chunk);
-            let excess = kept.len().saturating_sub(TAIL_BYTES);
-            kept.drain(..excess);
-        }
-    })
-}
-
-/// What was added to the file at `path` from byte `from` on, in whole lines, and where the next read starts: at
-/// most a megabyte a read, so a flood is read over several. A file shorter than `from` was started again, and is
-/// read from its start.
-pub fn read_whole_lines(path: &Path, from: u64) -> (String, u64) {
-    let Ok(mut file) = File::open(path) else { return (String::new(), from) };
-    let end = file.metadata().map_or(0, |m| m.len());
-    let start = if from > end { 0 } else { from };
-    let mut bytes = Vec::new();
-    let read =
-        file.seek(SeekFrom::Start(start)).and_then(|_| (&mut file).take(1 << 20).read_to_end(&mut bytes));
-    if read.is_err() {
-        return (String::new(), start);
-    }
-    let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |last| last + 1);
-    let whole = if whole == 0 && bytes.len() == 1 << 20 { bytes.len() } else { whole };
-    bytes.truncate(whole);
-    (String::from_utf8_lossy(&bytes).into_owned(), start + bytes.len() as u64)
 }
 
 #[cfg(test)]

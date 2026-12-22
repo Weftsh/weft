@@ -1,6 +1,7 @@
 //! Text for environment variable commands: list, pull, copy-from, and encrypted export.
 
 use weft_contracts::{EnvList, EnvValues};
+use weft_domain::dotenv_line;
 
 use crate::Done;
 
@@ -25,29 +26,10 @@ fn env_table(list: &EnvList) -> String {
     lines.join("\n")
 }
 
-/// A .env file: `NAME=value`, quoted only when a value needs it, so most lines read as they were set.
+/// A .env file: `NAME=value`, quoted only when a value needs it, so most lines read as they were set and a shell that
+/// reads the file runs none of it.
 pub(crate) fn dotenv(project: &str, values: &EnvValues) -> String {
     let mut lines = vec![format!("# weft env pull {project} --environment {}", values.environment)];
-    lines.extend(values.values.iter().map(|(name, value)| format!("{name}={}", dotenv_value(value))));
+    lines.extend(values.values.iter().map(|(name, value)| dotenv_line(name, value)));
     lines.join("\n")
-}
-
-fn dotenv_value(value: &str) -> String {
-    let plain = value.chars().all(|c| c.is_ascii_alphanumeric() || "_-./:@%+,=?&".contains(c));
-    if plain {
-        return value.to_owned();
-    }
-    let mut quoted = String::from("\"");
-    for c in value.chars() {
-        match c {
-            '"' => quoted.push_str("\\\""),
-            '\\' => quoted.push_str("\\\\"),
-            '\n' => quoted.push_str("\\n"),
-            '\r' => quoted.push_str("\\r"),
-            '$' => quoted.push_str("\\$"),
-            other => quoted.push(other),
-        }
-    }
-    quoted.push('"');
-    quoted
 }

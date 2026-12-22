@@ -119,3 +119,23 @@ fn a_pass_records_when_the_names_first_left_a_spread_that_was_leaving_when_it_re
     block_on(world.names(false).reconcile(Timestamp::from_millis(NOW.as_millis() + 2_000))).unwrap();
     assert_eq!(left_at(), Some(later), "the first time is kept");
 }
+
+/// Read the other way round, the names would point at srv_a alone, which has failed (`specs/tla/SpreadTable.tla`).
+#[test]
+fn names_the_server_left_running_the_app_when_a_failover_lands_while_they_are_worked_out() {
+    let world = World::default();
+    let shop = shop_on_a(&world);
+    spread(&world, &shop, "srv_b", &[SpreadEvent::Serve]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), failover::FAIL_AFTER.as_millis() as u64);
+    let home = block_on(world.servers.placements()).unwrap().remove(0);
+    world.servers.after_the_next_read(move |servers| {
+        let to = ServerId::parse("srv_b").unwrap();
+        let failing = servers.fail_over(&home, &to, failover::cutoff(NOW), NOW, "srv_a failed");
+        assert!(block_on(failing).unwrap(), "shop starts again on srv_b");
+    });
+    let left = ["95.217.0.2"];
+    assert_eq!(
+        world.wanted(false),
+        [entry(&prev("prj_shop", "main", "shop"), &left), entry(&prod("prj_shop", "shop"), &left)]
+    );
+}

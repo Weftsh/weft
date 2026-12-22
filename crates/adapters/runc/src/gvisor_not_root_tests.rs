@@ -45,7 +45,7 @@ fn says_its_word(engine: &Engine) -> bool {
     let fixture = as_agent_not_root(engine.clone());
     let check = spec("weft-check", CHECK, &build(&fixture, "check"));
     let Ok(_removed) = start_as_nobody(&fixture, &check, None) else { return false };
-    let said = || crate::log::read(&fixture.runtime().log(&check.id), 0).0.contains("weft-check");
+    let said = || weft_os::output::read(&fixture.runtime().log(&check.id), 0).0.contains("weft-check");
     let started = Instant::now();
     while !said() && started.elapsed() < GRACE {
         std::thread::sleep(Duration::from_millis(50));
@@ -89,7 +89,7 @@ fn start_as_nobody<'a>(
     let log = File::options().append(true).open(runtime.log(&process.id)).unwrap();
     let mut run = as_nobody(&runtime.run_command(process, Some(&joined)));
     let ran = run.stdout(log.try_clone().unwrap()).stderr(log).status().unwrap();
-    if ran.success() { Ok(removed) } else { Err(crate::log::tail(&runtime.log(&process.id))) }
+    if ran.success() { Ok(removed) } else { Err(weft_os::output::tail(&runtime.log(&process.id))) }
 }
 
 /// `command`, run as `nobody`: as an agent that is not root runs it.
@@ -148,7 +148,7 @@ fn runs_the_app_inside_the_network_pasta_made_for_it_as_the_root_of_its_namespac
     app.env.push(("PORT".to_owned(), port.to_string()));
     let _removed = start_as_nobody(&fixture, &app, Some((port, port))).unwrap();
     // Started by its command, not by `start`, so read from its log as the runtime would.
-    let output = || crate::log::read(&runtime.log(&app.id), 0).0;
+    let output = || weft_os::output::read(&runtime.log(&app.id), 0).0;
     eventually(|| output().contains("done"));
     let output = output();
     assert_eq!(came_to(&output, &elsewhere).as_deref(), Some("refused"), "{output}");
@@ -179,7 +179,7 @@ fn refuses_a_clouds_metadata_service_again_as_the_agents_user() {
     let app = spec("prj_1.rev_1.worker", "exec python3 ask.py", &build);
     let _removed = start_as_nobody(&fixture, &app, None).unwrap();
     let log = runtime.log(&app.id);
-    let said = |since| crate::log::read(&log, since).0.lines().last().map(str::to_owned);
+    let said = |since| weft_os::output::read(&log, since).0.lines().last().map(str::to_owned);
     eventually(|| said(0).as_deref() == Some("EACCES"));
     let kept = std::fs::read_to_string(runtime.bundle(&app.id).join("holder.pid")).unwrap();
     let holder = crate::procs::Proc::read(&kept).unwrap().pid;
@@ -189,10 +189,10 @@ fn refuses_a_clouds_metadata_service_again_as_the_agents_user() {
         .status()
         .unwrap();
     assert!(flushed.success());
-    let since = crate::log::read(&log, 0).1;
+    let since = weft_os::output::read(&log, 0).1;
     eventually(|| said(since).is_some_and(|line| line != "EACCES"));
     let again = as_nobody(&crate::network::refusing_again(holder, false)).output().unwrap();
     assert!(again.status.success(), "{again:?}");
-    let since = crate::log::read(&log, 0).1;
+    let since = weft_os::output::read(&log, 0).1;
     eventually(|| said(since).as_deref() == Some("EACCES"));
 }

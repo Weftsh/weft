@@ -3,9 +3,9 @@
 //! standby. Turning it on asks the provider for the address and records it with the server (or two servers) chosen
 //! as placement chooses; turning it off points
 //! every name back at its server, and the address is given back once resolvers have let it go. Every half minute
-//! each team's edge is looked at (`Edge::pass`): a holder or standby that can no longer hold it is replaced by
-//! compare-and-set, judged against the servers as they stand, and the provider is brought to the record under the
-//! team's edge lock, as a server's destroy reads and acts under it (`guarded`).
+//! each team's edge is looked at: a holder or standby that can no longer hold it is replaced by compare-and-set,
+//! judged against the servers as they stand (`Edge::choose_servers`), and the provider is brought to the record under
+//! the team's edge lock (`Edge::bring_provider`), as a server's destroy reads and acts under it (`guarded`).
 
 // `core::net` holds addresses alone, no sockets.
 use core::net::IpAddr;
@@ -164,7 +164,7 @@ where
         };
         let (what, why) = turned_on(started.address, &holder, standby.as_ref());
         self.log(what, why).await?;
-        // A route that fails now is made by the next pass.
+        // A route that fails now is made by the next look.
         let _ = self.reconcile(provider, &token, &sorted.made).await;
         Ok(started)
     }
@@ -207,18 +207,12 @@ where
         outcome
     }
 
-    /// One look at the team's edge, if it has one: a holder or standby that can no longer hold the address replaced,
-    /// the provider brought to the record, and an edge turned off given back once its time comes. What it wrote in
-    /// the activity log.
-    pub async fn pass(&self, provider: &impl ComputeProvider) -> Result<Vec<Activity>, EdgeError> {
-        let Some(edge) = self.servers.edge(self.team).await? else { return Ok(Vec::new()) };
-        let (_, token) = self.cloud().account(edge.cloud).await?;
-        if let Some(at) = edge.given_back_at() {
-            if self.clock.now() >= at {
-                self.give_back(provider, &token, &edge).await?;
-            }
-            return Ok(Vec::new());
-        }
+    /// The first half of a look at the team's edge, while it is on: a holder or standby that can no longer hold the
+    /// address is replaced. What it wrote in the activity log. It reads and writes the store alone, so it waits on no
+    /// provider, and on no other team's.
+    pub async fn choose_servers(&self) -> Result<Vec<Activity>, EdgeError> {
+        let edge = self.servers.edge(self.team).await?;
+        let Some(edge) = edge.filter(EdgeRecord::on) else { return Ok(Vec::new()) };
         let sorted = self.sorted(edge.cloud).await?;
         let (holder, standby) = choose(edge.holder.as_ref(), edge.standby.as_ref(), &sorted.fit);
         let mut told = Vec::new();
@@ -232,10 +226,25 @@ where
                 told.push(self.log(what, why).await?);
             }
         }
-        self.reconcile(provider, &token, &sorted.made)
-            .await
-            .map_err(|error| EdgeError::Provider { kind: edge.cloud.as_str(), error })?;
         Ok(told)
+    }
+
+    /// The other half: the provider is brought to the record, and the address of an edge turned off is given back once
+    /// its time comes. It holds the team's edge lock for as long as the provider takes to answer.
+    pub async fn bring_provider(&self, provider: &impl ComputeProvider) -> Result<(), EdgeError> {
+        let Some(edge) = self.servers.edge(self.team).await? else { return Ok(()) };
+        let (_, token) = self.cloud().account(edge.cloud).await?;
+        if let Some(at) = edge.given_back_at() {
+            return if self.clock.now() >= at {
+                self.give_back(provider, &token, &edge).await
+            } else {
+                Ok(())
+            };
+        }
+        let made = self.clouds.servers(self.team).await.map_err(CloudError::from)?;
+        self.reconcile(provider, &token, &made)
+            .await
+            .map_err(|error| EdgeError::Provider { kind: edge.cloud.as_str(), error })
     }
 
     /// Under the team's edge lock, reads the holder and routes the address to it where the provider routes it

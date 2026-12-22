@@ -102,9 +102,16 @@ impl UploadStore for MemoryUploads {
 }
 
 impl MemoryUploads {
-    /// Forgets the folders uploaded for the project, for deleting it (decision 0193).
+    /// Forgets the folders uploaded for the project, for deleting it (decision 0193). The record of one in the team's
+    /// bucket stays, as nobody's deploy, for the sweep to find it by.
     pub fn forget_project(&self, project: &ProjectId) {
-        lock(&self.uploads).retain(|_, (upload, _)| &upload.project != project);
+        lock(&self.uploads).retain(|_, (upload, _)| {
+            if &upload.project != project {
+                return true;
+            }
+            upload.deployed = None;
+            upload.place == UploadPlace::Bucket
+        });
     }
 }
 

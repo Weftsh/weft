@@ -39,8 +39,9 @@ fn builds_an_app_again_for_the_server_it_moves_to_while_the_move_holds_room_ther
     called_in(&world, "s1");
     called_in(&world, "s2");
     let revision = live_on_s1(&world, &"c".repeat(40));
-    let rebuild =
-        |on: &str| block_on(world.builds().rebuild(&project(), &revision, &server(on), "f1")).unwrap();
+    let rebuild = |on: &str| {
+        block_on(world.builds().rebuild(&[project()], &project(), &revision, &server(on), "f1")).unwrap()
+    };
     assert_eq!(rebuild("s2"), None, "nothing moves shop to s2 yet");
     assert!(
         !block_on(world.servers.book(booking(EnvTarget::Preview))).unwrap(),
@@ -53,7 +54,8 @@ fn builds_an_app_again_for_the_server_it_moves_to_while_the_move_holds_room_ther
     let id = MoveId::parse("mov_1").unwrap();
     let now = Timestamp::from_millis(1);
     assert!(block_on(world.servers.advance(&id, MoveEvent::Cancel, now, Some("stopped"))).unwrap());
-    let cancelled = block_on(world.builds().rebuild(&project(), &revision, &server("s2"), "f2")).unwrap();
+    let cancelled =
+        block_on(world.builds().rebuild(&[project()], &project(), &revision, &server("s2"), "f2")).unwrap();
     assert_eq!(cancelled, None, "a cancelled move holds no room: shop stays on s1 alone");
 }
 
@@ -137,7 +139,7 @@ fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
     let world = World::new();
     let revision = live_on_s1(&world, &"c".repeat(40));
     let rebuild = |revision: &RevisionId, on: &str, folder: &str| {
-        block_on(world.builds().rebuild(&project(), revision, &server(on), folder)).unwrap()
+        block_on(world.builds().rebuild(&[project()], &project(), revision, &server(on), folder)).unwrap()
     };
     assert_eq!(rebuild(&revision, "s2", "f1"), None, "shop is placed on s1, not s2");
     assert_eq!(rebuild(&revision, "s1", "../../etc"), None, "a folder name that is not plain");

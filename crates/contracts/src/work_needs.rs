@@ -59,6 +59,8 @@ impl Work {
             related: _,
             // Handed only to an agent that says it builds ahead.
             ahead: _,
+            // One that must be built after all runs its release command again, as every agent before it did.
+            built_ahead: _,
             build,
             worker_only,
         } = self

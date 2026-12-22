@@ -1,0 +1,109 @@
+//! The edge loop beside a provider that takes a connection and never answers.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use weft_adapter_fakes::{FakeCloud, ManualClock};
+use weft_domain::{AgentReport, CloudKind, ServerId, TeamId};
+use weft_ports::{Clock, CloudStore, ServerStore};
+
+use super::super::servers::release;
+use super::super::tests::{State, state};
+use crate::changes::HeldFor;
+
+const TOKEN: &str = "provider-token";
+
+/// A control plane whose teams keep their servers in `hetzner` and `vultr`, and its clock.
+struct Plane {
+    state: State,
+    clock: Arc<ManualClock>,
+    clouds: [(CloudKind, Arc<FakeCloud>); 2],
+}
+
+impl Plane {
+    fn new() -> Self {
+        let clouds =
+            [CloudKind::Hetzner, CloudKind::Vultr].map(|k| (k, Arc::new(FakeCloud::for_token(TOKEN))));
+        let clock = Arc::new(ManualClock::at(1_000_000));
+        let mut state = state();
+        state.clock = clock.clone();
+        for (kind, cloud) in &clouds {
+            state = state.with_cloud(*kind, Arc::clone(cloud));
+        }
+        Self { state, clock, clouds }
+    }
+
+    fn cloud(&self, kind: CloudKind) -> &FakeCloud {
+        &self.clouds.iter().find(|(k, _)| *k == kind).unwrap().1
+    }
+
+    async fn calls_in(&self, team: &TeamId, server: &ServerId) {
+        let report = AgentReport { edge_ready: true, ..AgentReport::new("0.1.0", Some(4096)) };
+        self.state.servers.seen(server, team, &report, self.clock.now()).await.unwrap();
+    }
+
+    /// A team with edge mode on in `kind`, and its two servers there, the holder first.
+    async fn team(&self, id: &str, kind: CloudKind) -> (TeamId, [ServerId; 2]) {
+        let team = TeamId::parse(id).unwrap();
+        let clouds = self.state.clouds(&team);
+        clouds.connect(self.cloud(kind), kind, "fra1", "5", TOKEN).await.unwrap();
+        for _ in 0..2 {
+            let release = release(&self.state, &team);
+            let (made, _) = clouds.create_server(self.cloud(kind), kind, &release).await.unwrap();
+            self.calls_in(&team, &made.id).await;
+        }
+        let edge = self.state.edge(&team).enable(self.cloud(kind), kind).await.unwrap();
+        (team, [edge.holder.unwrap(), edge.standby.unwrap()])
+    }
+
+    async fn holder(&self, team: &TeamId) -> Option<ServerId> {
+        self.state.edge(team).get().await.unwrap().unwrap().holder
+    }
+
+    /// The server `team`'s address is routed to at its provider.
+    async fn routed_to(&self, team: &TeamId, kind: CloudKind) -> Option<ServerId> {
+        let edge = self.state.edge(team).get().await.unwrap().unwrap();
+        let address = self.cloud(kind).addresses().into_iter().find(|a| a.id == edge.address_id).unwrap();
+        let made = self.state.clouds.servers(team).await.unwrap();
+        made.into_iter()
+            .find(|m| m.machine.as_ref().map(|id| id.as_str()) == address.routed_to.as_deref())
+            .map(|m| m.id)
+    }
+}
+
+/// Waits until `seen` answers yes, twenty seconds at most.
+async fn until(what: &str, mut seen: impl AsyncFnMut() -> bool) {
+    let looking = async {
+        while !seen().await {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), looking).await.expect(what);
+}
+
+#[tokio::test]
+async fn a_provider_that_hangs_keeps_no_team_waiting_for_a_new_holder_and_no_other_clouds_address() {
+    let plane = Plane::new();
+    let hetzner = plane.cloud(CloudKind::Hetzner);
+    let (first, _) = plane.team("team_a", CloudKind::Hetzner).await;
+    let (beside, [failed, next]) = plane.team("team_b", CloudKind::Hetzner).await;
+    let (elsewhere, [_, other]) = plane.team("team_c", CloudKind::Vultr).await;
+    hetzner.never_answer_for(&plane.state.edge(&first).get().await.unwrap().unwrap().address_id);
+    let looking = tokio::spawn(crate::edge::run_every(Duration::from_millis(10), plane.state.clone()));
+    until("the first team's address is asked for", async || hetzner.keeps_someone_waiting()).await;
+    assert_eq!(plane.holder(&beside).await, Some(failed), "a holder that calls in is kept");
+
+    let told = plane.state.changes.hold(&beside, &next, HeldFor::Work, Duration::from_secs(20));
+    plane.clock.advance(Duration::from_secs(120));
+    plane.calls_in(&beside, &next).await;
+    plane.calls_in(&elsewhere, &other).await;
+    let (next, other) = (Some(next), Some(other));
+    until("a new holder where the cloud hangs", async || plane.holder(&beside).await == next).await;
+    assert!(told.again(None).await.is_some(), "its servers and names are told");
+    until("the other cloud's address at the new holder", async || {
+        plane.holder(&elsewhere).await == other
+            && plane.routed_to(&elsewhere, CloudKind::Vultr).await == other
+    })
+    .await;
+    looking.abort();
+}

@@ -44,11 +44,16 @@ pub fn leaves_a_running_process_alone_when_started_again(runtime: &impl Runtime,
     runtime.stop("prj_1.rev_1.web").unwrap();
 }
 
+/// What it printed goes with it: an output kept after its process fills the disk of a server that runs hundreds of
+/// revisions, and is nobody's to remove.
 pub fn stops_a_process_and_forgets_it(runtime: &impl Runtime, builds: &Path) {
     let dir = TempDir::within(builds, "runtime-contract");
     runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
+    assert!(runtime.output_bytes("prj_1.rev_1.web").is_some());
     runtime.stop("prj_1.rev_1.web").unwrap();
     assert!(runtime.processes().is_empty());
+    assert_eq!(runtime.output_bytes("prj_1.rev_1.web"), None);
+    assert_eq!(runtime.read_output("prj_1.rev_1.web", 0), (String::new(), 0));
     runtime.stop("prj_1.rev_1.web").unwrap();
     runtime.stop("prj_9.rev_9.web").unwrap();
 }
@@ -109,6 +114,7 @@ pub fn snapshots_a_process_or_says_why_not(runtime: &impl Runtime, builds: &Path
 pub fn has_no_output_for_a_process_it_does_not_know(runtime: &impl Runtime, _builds: &Path) {
     assert_eq!(runtime.output_tail("prj_9.rev_9.web"), "");
     assert_eq!(runtime.read_output("prj_9.rev_9.web", 0), (String::new(), 0));
+    assert_eq!(runtime.output_bytes("prj_9.rev_9.web"), None);
 }
 
 /// What a process used is only told of one the runtime runs.

@@ -110,10 +110,12 @@ impl<
         if revision.status != RevisionStatus::Ready {
             return Err(RunError::NotReady { revision: revision.id, status: status_word(revision.status) });
         }
-        let placements = self.servers.placements().await?;
-        let placed =
-            placements.iter().find(|p| p.project == project.id && p.environment == revision.environment);
-        let Some(placed) = placed else {
+        // The app it was made as first, whose server built it: production's may not have a promoted preview's build
+        // yet (`specs/tla/Promotion.tla`).
+        let placements = self.servers.placements_of(std::slice::from_ref(&project.id)).await?;
+        let apps = self.deployments().runs_as(&revision).await?;
+        let Some(placed) = apps.iter().find_map(|app| placements.iter().find(|p| p.environment == *app))
+        else {
             let environment = revision.environment.as_str();
             return Err(RunError::NotPlaced { project: project.name.to_string(), environment });
         };

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use super::{FeatureNote, note};
+use super::Notes;
 
 /// Shared key map (`skills/weft/vercel-json-keys.json`), compiled in so the checker cannot drift from
 /// the file the catalog tests hold equal to `apply()`.
@@ -88,45 +88,40 @@ pub(super) fn catalog() -> Catalog {
 pub(super) fn walk_functions(
     catalog: &Catalog,
     value: &Value,
-    supported: &mut Vec<FeatureNote>,
-    mapped: &mut Vec<FeatureNote>,
-    unsupported: &mut Vec<FeatureNote>,
+    supported: &mut Notes,
+    mapped: &mut Notes,
+    unsupported: &mut Notes,
 ) {
     let Some(object) = value.as_object() else { return };
     for (pattern, settings) in object {
         let Some(settings) = settings.as_object() else {
-            unsupported.push(note(format!("functions.{pattern}"), "not supported by Weft; ignored", None));
+            unsupported.add(&["functions.", pattern], "not supported by Weft; ignored", None);
             continue;
         };
         for (name, setting) in settings {
-            let at = format!("functions.{pattern}.{name}");
+            let at = ["functions.", pattern, ".", name];
             if catalog.nested_function_supported.contains(name) {
                 if !setting.is_null() {
-                    supported.push(note(at, "applied as Vercel documents it", None));
+                    supported.add(&at, "applied as Vercel documents it", None);
                 }
             } else if let Some(m) = catalog.nested_function_mapped.get(name) {
-                mapped.push(note(at, m.message.clone(), Some(m.weft.clone())));
+                mapped.add(&at, &m.message, Some(&m.weft));
             } else {
-                unsupported.push(note(at, "not supported by Weft; ignored", None));
+                unsupported.add(&at, "not supported by Weft; ignored", None);
             }
         }
     }
 }
 
-pub(super) fn walk_images(
-    catalog: &Catalog,
-    value: &Value,
-    supported: &mut Vec<FeatureNote>,
-    unsupported: &mut Vec<FeatureNote>,
-) {
+pub(super) fn walk_images(catalog: &Catalog, value: &Value, supported: &mut Notes, unsupported: &mut Notes) {
     let Some(object) = value.as_object() else { return };
     for (name, setting) in object {
-        let at = format!("images.{name}");
+        let at = ["images.", name];
         if !catalog.nested_images_supported.contains(name) {
-            unsupported.push(note(at, "not supported by Weft; ignored", None));
+            unsupported.add(&at, "not supported by Weft; ignored", None);
             continue;
         }
-        supported.push(note(at, "applied as Vercel documents it", None));
+        supported.add(&at, "applied as Vercel documents it", None);
         if name == "remotePatterns"
             && let Some(patterns) = setting.as_array()
         {
@@ -134,11 +129,8 @@ pub(super) fn walk_images(
                 let Some(pattern) = pattern.as_object() else { continue };
                 for key in pattern.keys() {
                     if !catalog.nested_images_remote_fields.contains(key) {
-                        unsupported.push(note(
-                            format!("images.remotePatterns[{i}].{key}"),
-                            "not supported by Weft; ignored",
-                            None,
-                        ));
+                        let at = format!("images.remotePatterns[{i}].");
+                        unsupported.add(&[&at, key], "not supported by Weft; ignored", None);
                     }
                 }
             }
@@ -146,36 +138,26 @@ pub(super) fn walk_images(
     }
 }
 
-pub(super) fn walk_git(
-    catalog: &Catalog,
-    value: &Value,
-    supported: &mut Vec<FeatureNote>,
-    unsupported: &mut Vec<FeatureNote>,
-) {
+pub(super) fn walk_git(catalog: &Catalog, value: &Value, supported: &mut Notes, unsupported: &mut Notes) {
     let Some(object) = value.as_object() else { return };
     for name in object.keys() {
-        let at = format!("git.{name}");
+        let at = ["git.", name];
         if catalog.nested_git_supported.contains(name) {
-            supported.push(note(at, "applied as Vercel documents it", None));
+            supported.add(&at, "applied as Vercel documents it", None);
         } else {
-            unsupported.push(note(at, "not supported by Weft; ignored", None));
+            unsupported.add(&at, "not supported by Weft; ignored", None);
         }
     }
 }
 
-pub(super) fn walk_build(
-    catalog: &Catalog,
-    value: &Value,
-    supported: &mut Vec<FeatureNote>,
-    unsupported: &mut Vec<FeatureNote>,
-) {
+pub(super) fn walk_build(catalog: &Catalog, value: &Value, supported: &mut Notes, unsupported: &mut Notes) {
     let Some(object) = value.as_object() else { return };
     for name in object.keys() {
-        let at = format!("build.{name}");
+        let at = ["build.", name];
         if catalog.nested_build_supported.contains(name) {
-            supported.push(note(at, "applied as build-time variables (values are never reported)", None));
+            supported.add(&at, "applied as build-time variables (values are never reported)", None);
         } else {
-            unsupported.push(note(at, "not supported by Weft; ignored", None));
+            unsupported.add(&at, "not supported by Weft; ignored", None);
         }
     }
 }
