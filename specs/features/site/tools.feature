@@ -17,6 +17,7 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, dom
     And the page mentions "POST /api/tools/nextjs-dockerfile"
     And the page links to "/tools/badge"
     And the page mentions "GET /badge.svg"
+    And the call it shows is answered as it shows it
 
   Scenario: The calculator API returns a deterministic savings breakdown
     When an agent posts to "/api/tools/vercel-savings" with:

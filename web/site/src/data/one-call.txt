@@ -1,0 +1,15 @@
+# What weft.sh answered to this one call (22 December 2026). Captured, never edited: a test makes the call again and
+# holds its answer to these lines (tests/steps/tools.ts).
+$ curl -s https://weft.sh/api/tools/vps-size \
+  -H 'content-type: application/json' \
+  -d '{"framework": "next", "productions": 2,
+       "database": "managed-postgres"}' | jq .stack
+{
+  "title": "Next.js ×2 on Weft",
+  "lines": [
+    "1× s-2vcpu-4gb ($24/mo)",
+    "Weft hosted ($5/mo, 2 servers included)",
+    "Managed Postgres (~$15/mo)",
+    "$44 / month"
+  ]
+}
