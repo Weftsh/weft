@@ -146,12 +146,22 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   upgrades as apt does, and update counts only while apt's own lists are fresh. You own your server's security — these
   checks are informational, not 0-day protection, EDR, or managed security (decision 0212).
 - Custom domains no longer burn Let's Encrypt's failed-validation quota while DNS still points at another host
-  (for example Coolify during a zero-downtime cutover). `weft-router` waits until the name resolves to this
-  server or edge address before any HTTP-01 order, retries that check every 20 seconds with the observed vs
-  expected addresses recorded, and as soon as DNS flips fires the first ACME order cleanly.
-  `weft servers diagnose` (and `--json`) and project domain status show each host's TLS/ACME standing —
-  waiting on DNS, refused with the last ACME error, or active — so a `rateLimited` or "pointing elsewhere"
-  failure is visible without reading the router's stderr (decision 0210).
+  (for example Coolify during a zero-downtime cutover). `weft-router` looks the name up before each HTTP-01 order,
+  again every 20 seconds, and asks at once when it leads to this server, to the team's edge or to a server that passes
+  the challenge on here; a name that plainly leads elsewhere is asked for once an hour until then. Where DNS cannot
+  tell (a server behind NAT, a name at Cloudflare) it asks at once, then at most four times an hour, and a certificate
+  in force is renewed whatever DNS says, so a server behind NAT, a load balancer or a proxy keeps its certificates.
+  `weft servers diagnose` (and `--json`) and project domain status show each host's TLS/ACME standing (waiting on
+  DNS, refused with the last ACME error, expired, or active with why its renewal waits), so a `rateLimited` or "pointing
+  elsewhere" failure is visible without reading the router's stderr (decision 0210).
+- A domain that points elsewhere keeps saying where it points, and only the servers that run a project's app are believed
+  about its domains' certificates (decision 0210).
+- A certificate the server's full disk cannot take is served from memory and written once there is room, with no new
+  order, and a previews wildcard near its end no longer has every preview asked for every ten seconds; Let's Encrypt's
+  limits used to be spent on both (decision 0210).
+- A name whose DNS servers never answer no longer holds up the certificates of a server's other names (decision 0210).
+- A server behind NAT keeps the public address you gave it: installing Weft on it again keeps `WEFT_PUBLIC_ADDRESS` in
+  `/etc/weft/agent.env`, and `self-host.sh` hands its server's agent the `WEFT_ADDRESS` you set (decision 0050).
 - The certificate of a custom domain or preview that is gone, and its private key, leave the server once the
   certificate has run out; until then a domain brought back is served at once (decision 0212).
 - An agent on the operator's `WEFT_AGENT_TOKEN` that names another team's server is refused what it reports for it, as

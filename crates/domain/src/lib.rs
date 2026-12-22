@@ -37,6 +37,7 @@ pub mod build_system;
 pub mod bun;
 pub mod call_key;
 pub mod canonical_domain;
+pub mod certificate_orders;
 pub mod cloud;
 pub mod cloud_tag;
 pub mod cloudflare;

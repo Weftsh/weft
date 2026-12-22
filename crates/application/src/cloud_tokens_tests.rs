@@ -55,7 +55,7 @@ fn refuses_a_token_of_another_account_while_servers_stand_in_this_one() {
         said.starts_with(&format!("this token does not see {first} and {second}, which Weft made")),
         "{said}"
     );
-    assert!(said.contains("`--leave-servers`"), "{said}");
+    assert!(said.contains("connect all the same (`weft clouds connect --leave-servers`)"), "{said}");
     assert_eq!(world.token_kept(), "provider-token", "the token that removes them is kept");
     // The old token having run out makes no difference: nothing Weft made is seen.
     assert_eq!(
