@@ -91,6 +91,9 @@ and passes only when each of these does:
   One idea to a section, and the one thing to do is plain at first sight.
 - **It is made of the site's own parts.** The type, spacing, colour, motion and drawings of the homepage, from the tokens
   in `web/site/src/styles`, not a poorer copy beside them.
+- **A list is read, not scrolled.** What is true of every row is said once, over the list: a badge on each that says the
+  same is noise, and so is a button on each that leads to the same place. A row with one short line to say takes one
+  line. Look at the whole page at once, at both widths: if it is one block repeated, it needs a shape.
 - **The words are plain and hold up.** No filler, no three adjectives in a row, no "not just X, but Y", nothing the product
   does not do today; what is not built yet is said to be, where it is read first.
 - **It is as good on a phone**, and next to the homepage neither looks like it came from somewhere else.
