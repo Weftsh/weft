@@ -37,7 +37,7 @@ const LISTED: &[Listed] = &[
     ("call_signature.rs", "to_bytes(body, BODY_LIMIT)", "a server's own key, 2 MB"),
     ("mcp_http.rs", "to_bytes(response.into_body(), LARGEST_ANSWER)", "the API's own answer, not a request"),
     ("page_policy.rs", "to_bytes(body, LARGEST_PAGE)", "the control plane's own page, not a request"),
-    ("bins/control-plane/src/scopes.rs", "to_bytes(body, LONGEST_BODY)", "a known caller, 1 MB"),
+    ("bins/control-plane/src/inputs.rs", "to_bytes(body, LONGEST_BODY)", "a known caller, 2 MB"),
     (
         "bins/control-plane/src/idempotency.rs",
         "to_bytes(body, LONGEST)",
