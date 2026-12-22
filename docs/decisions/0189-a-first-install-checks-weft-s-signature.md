@@ -43,4 +43,32 @@ them (the threat model's gap 17).
   build the control plane with the key they sign with, so each first install there is checked against it.
 - `self-host.sh` installs its own server through the control plane's script, so that server is checked too; the
   control plane's archive and the `weft` command (`install.sh`, which also runs on macOS, whose OpenSSL is LibreSSL)
-  are still checked by their sums alone, from the release the script itself came from.
+  are still checked by their sums alone, from the release the script itself came from. (Changed 21 December 2026:
+  both check the signature now, below.)
+
+## Changed 21 December 2026: `self-host.sh` and `install.sh` check the signature too
+
+The two scripts a person pipes into a shell checked an archive against sums from the place it came from, where a
+server's own install checks Weft's signature on those sums. They are held to the same now.
+
+- Both now check `SHA256SUMS.sig` before they read the sums. `self-host.sh` does it by the server install's own
+  `fetch_release`, word for word (a test of the CLI's holds the two copies equal), and installs `openssl` first, as
+  that install does.
+- Weft's public key is written into each script as the release is published, as its version is: the Release workflow
+  fills `@WEFT_RELEASE_PUBLIC_KEY@` beside `@WEFT_VERSION@`. A script published with its version and without its key
+  could check nothing it downloads: it says so and installs nothing. So that none is ever published, `cargo xtask
+  check` holds the placeholders in the scripts and those the workflow fills to be the same, and the workflow signs no
+  release whose two scripts do not hold the public half of the key it signs with.
+- A copy from the repository has neither. It installs the release `WEFT_VERSION` names, as before, checking the sums
+  alone and saying so, or checks the signature with the key `WEFT_RELEASE_PUBLIC_KEY` names. An operator who
+  publishes builds of their own sets that to their key with the published scripts too.
+- `install.sh` runs where no OpenSSL can check an Ed25519 signature: macOS ships LibreSSL, and a small container
+  ships none. It tries the `openssl` on `PATH` and Homebrew's `openssl@3`, each proven first on a signature known to be
+  good, and where neither can check, it installs by the sums and says that the signature was not checked. Refusing
+  there would leave most Macs without the command. A signature that was checked and is wrong always refuses.
+- What this does not cover: the script itself comes from the same release over HTTPS, so whoever can change what
+  GitHub serves for Weft's own release can change the script. The signature holds a mirror, a proxy and a release
+  whose files were swapped after it was signed.
+- Tested by running `install.sh` against a release in a folder (`bins/cli/src/install_signature_tests.rs`): a release
+  Weft signed installs; an archive swapped with sums to match does not, nor one with no signature; a published script
+  that lost its key installs nothing. The timed setup gives `self-host.sh` the key it signed with.

@@ -145,6 +145,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   (decision 0069).
 - On a server that runs both a control plane and an agent, the control plane's settings and keys in `/etc/weft` stay
   with the control plane's own group. Uninstalling the agent there leaves those files as they are (decision 0205).
+- `self-host.sh` and `install.sh` check that Weft signed the release they download, and install nothing when it did
+  not. Where no `openssl` can check it, as on macOS without Homebrew's `openssl@3`, `install.sh` says so and goes by
+  the release's sums. For builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key (decision 0189).
 
 ## 0.1.9 (2026-12-21)
 

@@ -154,7 +154,7 @@ fn checks_the_sums_alone_and_says_so_for_a_control_plane_built_without_weft_s_ke
     let fetched = fetch(&release, "");
     assert!(fetched.went_on, "{}", fetched.said);
     assert!(
-        fetched.said.contains("built without Weft's release key: SHA256SUMS alone checks"),
+        fetched.said.contains("made without Weft's release key: SHA256SUMS alone checks"),
         "{}",
         fetched.said
     );

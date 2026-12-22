@@ -320,6 +320,8 @@ jobs:
         with:
           path: built
       - name: Pack every build the same way every time
+        env:
+          WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
         run: |
           # Names, owners and times fixed (the commit's time), so the same binaries make the same archives.
           epoch="$(git log -1 --format=%ct)"
@@ -341,9 +343,10 @@ jobs:
           for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
             pack "weft-cli-$VERSION-$target.tar.gz" "built/bin-people-$target" weft
           done
-          # The install scripts say which release they came with.
-          sed "s/@WEFT_VERSION@/$VERSION/" install/cli.sh > dist/install.sh
-          sed "s/@WEFT_VERSION@/$VERSION/" install/self-host.sh > dist/self-host.sh
+          # The install scripts say which release they came with and hold the key they check it with (decision 0189).
+          fill="s/@WEFT_VERSION@/$VERSION/; s/@WEFT_RELEASE_PUBLIC_KEY@/${WEFT_RELEASE_PUBLIC_KEY?}/"
+          sed "$fill" install/cli.sh > dist/install.sh
+          sed "$fill" install/self-host.sh > dist/self-host.sh
       - name: SHA256SUMS, which the install scripts check every download against
         working-directory: dist
         run: sha256sum -- * > SHA256SUMS && cat SHA256SUMS
@@ -370,6 +373,8 @@ jobs:
     # Its settings say who may start this and from which branches, main and release/v* (Settings, Environments,
     # release); a rehearsal on another branch gets an environment that holds no key.
     environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/v')) && 'release' || 'rehearsal' }}
+    outputs:
+      run-key: ${{ steps.sign.outputs.run-key }}
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -400,8 +405,16 @@ jobs:
             echo "$WEFT_RELEASE_PUBLIC_KEY" > "$RUNNER_TEMP/rehearsal-public-key"
             cp "$keys/signing.pem" "$RUNNER_TEMP/rehearsal-signing.pem"
             echo "rehearsal_key=true" >> "$GITHUB_OUTPUT"
+            echo "run-key=$WEFT_RELEASE_PUBLIC_KEY" >> "$GITHUB_OUTPUT"
           else
             (umask 077 && printf '%s\n' "$WEFT_RELEASE_SIGNING_KEY" > "$keys/signing.pem")
+            # A script that does not hold the key its release is signed with installs nothing (decision 0189).
+            for script in install.sh self-host.sh; do
+              grep -qiF -- ":-$(public_of "$keys/signing.pem")}" "$script" || {
+                echo "::error::$script does not hold the public half of WEFT_RELEASE_SIGNING_KEY"
+                exit 1
+              }
+            done
           fi
           openssl pkeyutl -sign -inkey "$keys/signing.pem" -rawin -in SHA256SUMS -out SHA256SUMS.sig
           # Signed with the key whose public half the agents were built with, or nothing is published.
@@ -455,6 +468,9 @@ jobs:
           name: notes
           path: notes
       - name: A rehearsal installs the CLI from what it packed, as a person would from the release
+        env:
+          # The key made for this run, when it was signed with one; none when the script holds the key it needs.
+          WEFT_RELEASE_PUBLIC_KEY: ${{ needs.sign.outputs.run-key }}
         run: |
           (cd dist && sha256sum -c SHA256SUMS)
           releases="$RUNNER_TEMP/releases"
