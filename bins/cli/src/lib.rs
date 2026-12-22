@@ -377,6 +377,9 @@ pub fn run_at(
 mod tests;
 
 #[cfg(test)]
+#[path = "site_tools_tests.rs"]
+mod site_tools_tests;
+#[cfg(test)]
 #[path = "skill_tests.rs"]
 mod skill_tests;
 
