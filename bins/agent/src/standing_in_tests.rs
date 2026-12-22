@@ -9,6 +9,7 @@ use weft_ports::{ProcessStatus, Runtime};
 use weft_testkit::TempDir;
 
 use super::*;
+use crate::Turn;
 use crate::client::Client;
 use crate::work::Worked;
 
@@ -230,13 +231,23 @@ fn stands_in_for_rev_2(failed: Option<SaidReason>) -> Option<ReportedStandIn> {
     Some(ReportedStandIn { revision: "rev_2".to_owned(), failed })
 }
 
-fn rebuild(agent: &Agent) -> Result<(), String> {
+fn job() -> AssignedJob {
     let work = json!({
         "kind": "build", "project": "prj_1", "revision": "rev_2", "repo": "acme/shop", "branch": "feature/login",
         "again": true, "production": false
     });
-    let work = serde_json::from_value(work).unwrap();
-    agent.work(&AssignedJob { id: "job_1".to_owned(), work, lease_seconds: 60 }, &mut Worked::default())
+    AssignedJob { id: "job_1".to_owned(), work: serde_json::from_value(work).unwrap(), lease_seconds: 60 }
+}
+
+/// Does the job, and does not yet report it.
+fn work(agent: &Agent) -> Result<(), String> {
+    agent.work(&job(), &mut Worked::default())
+}
+
+/// Does the job and reports it.
+fn rebuild(agent: &Agent) -> Result<(), String> {
+    let Turn::Worked(done) = agent.do_claimed(&job()).unwrap() else { panic!("it did no job") };
+    done.outcome
 }
 
 fn served(agent: &Agent) -> String {
@@ -266,7 +277,6 @@ fn production_moves_over_once_the_build_it_waits_for_is_ready_and_one_revisions_
     // The first build fails: it says why, goes on serving, and asks again.
     agent.source = Box::new(FixtureSource::new("acme/other", &[]));
     let why = rebuild(&agent).unwrap_err();
-    agent.sync().unwrap();
     assert_eq!((served(&agent).as_str(), lacks(&agent)), ("rev_1", vec!["rev_2".to_owned()]));
     let said = stands_in_for_rev_2(Some(StandsInFor::held(why)));
     assert_eq!(control_plane.last_told(), [("rev_1".to_owned(), said)]);
@@ -274,7 +284,7 @@ fn production_moves_over_once_the_build_it_waits_for_is_ready_and_one_revisions_
 
     // The next is ready. Its worker starts as production moves over, once the other's has stopped.
     agent.source = Box::new(FixtureSource::new("acme/shop", &[("Procfile", "worker: node jobs.js v2\n")]));
-    rebuild(&agent).unwrap();
+    work(&agent).unwrap();
     assert_eq!(
         (served(&agent).as_str(), workers(&runtime)),
         ("rev_1", vec!["prj_1.rev_1.worker".to_owned()])
@@ -286,6 +296,23 @@ fn production_moves_over_once_the_build_it_waits_for_is_ready_and_one_revisions_
     );
     assert_eq!(control_plane.last_told(), [("rev_2".to_owned(), None)]);
     assert!(lacks(&agent).is_empty());
+}
+
+/// The activity log's line is written from the job's end, unless this server's own word had said it by then.
+#[test]
+fn a_build_that_failed_is_its_jobs_to_tell_before_this_server_says_so_of_what_it_serves() {
+    let data = TempDir::new("agent-standing-in-said");
+    let (mut agent, control_plane) = shop(&data, &Arc::new(MemoryRuntime::default()));
+    control_plane.names("rev_2");
+    agent.sync().unwrap();
+    agent.source = Box::new(FixtureSource::new("acme/other", &[]));
+    let why = work(&agent).unwrap_err();
+    // What it serves is said beside a job too, as often as every two seconds.
+    agent.ship_states();
+    assert_eq!(control_plane.last_told(), [("rev_1".to_owned(), stands_in_for_rev_2(None))]);
+    assert_eq!(rebuild(&agent).unwrap_err(), why);
+    let said = stands_in_for_rev_2(Some(StandsInFor::held(why)));
+    assert_eq!(control_plane.last_told(), [("rev_1".to_owned(), said)]);
 }
 
 #[test]
