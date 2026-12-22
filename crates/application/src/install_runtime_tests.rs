@@ -8,7 +8,7 @@ use weft_testkit::TempDir;
 use super::tests::{at, script};
 
 fn unit<'a>(script: &'a str, name: &str) -> &'a str {
-    let start = at(script, &format!("cat > /etc/systemd/system/{name} <<'WEFT_UNIT'\n"));
+    let start = at(script, &format!("whole /etc/systemd/system/{name} <<'WEFT_UNIT'\n"));
     let body = &script[start..];
     &body[..at(body, "\nWEFT_UNIT\n")]
 }

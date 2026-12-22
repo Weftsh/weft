@@ -100,7 +100,7 @@ fn installs_the_unit_that_puts_the_edge_address_on_the_server_as_root() {
     let body = script.split("<<'WEFT_EDGE'\n").nth(1).and_then(|rest| rest.split("WEFT_EDGE\n").next());
     assert_eq!(body, Some(crate::edge_addresses::EDGE_ADDRESSES), "written as it is");
     assert!(
-        script.contains("chmod 0755 /usr/local/lib/weft/edge-addresses\n"),
+        script.contains("whole /usr/local/lib/weft/edge-addresses 0755 <<'WEFT_EDGE'\n"),
         "where the agent looks for it"
     );
     let unit = |name: &str| {
@@ -295,7 +295,7 @@ fn refuses_a_setting_that_could_break_out_of_the_script() {
 fn closes_the_apps_ports_to_the_outside_before_the_agent_starts_any_app() {
     let script = script();
     let rules =
-        script.split("<<'WEFT_FIREWALL'\n").nth(1).and_then(|rest| rest.split("WEFT_FIREWALL\n").next());
+        script.split("<<WEFT_FIREWALL\n").nth(1).and_then(|rest| rest.split("WEFT_FIREWALL\n").next());
     assert_eq!(rules, Some(firewall_rules(FIREWALL_TABLE).as_str()), "the domain's rules, as they are");
     assert!(!script.contains("{firewall}"));
     let unit = script
@@ -317,7 +317,7 @@ fn closes_the_apps_ports_to_the_outside_before_the_agent_starts_any_app() {
     );
     assert!(script.contains("systemctl enable weft-firewall weft-runtime weft-agent weft-router"));
     assert!(
-        at(&script, "cat > /etc/weft/firewall.nft")
+        at(&script, "whole /etc/weft/firewall.nft")
             < at(&script, "systemctl restart weft-firewall weft-runtime weft-agent")
     );
 }
@@ -338,6 +338,9 @@ fn starts_both_services_from_the_release_the_agent_moves_checking_each_agent_sta
     assert!(!script.contains("ExecStart=/usr/local/bin/"), "the agent cannot move what it does not own");
     let body = script.split("<<'WEFT_TRIAL'\n").nth(1).and_then(|rest| rest.split("WEFT_TRIAL\n").next());
     assert_eq!(body, Some(AGENT_TRIAL), "written as it is");
-    assert!(at(&script, "chmod 0755 /usr/local/lib/weft/agent-trial") < at(&script, "systemctl restart"));
+    assert!(
+        at(&script, "whole /usr/local/lib/weft/agent-trial 0755 <<'WEFT_TRIAL'\n")
+            < at(&script, "systemctl restart")
+    );
     assert!(!script.contains("{agent_trial}"));
 }

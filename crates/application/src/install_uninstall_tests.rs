@@ -104,7 +104,10 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
     let body =
         script.split("<<'WEFT_UNINSTALL'\n").nth(1).and_then(|rest| rest.split("WEFT_UNINSTALL\n").next());
     assert_eq!(body, Some(UNINSTALL), "written as it is");
-    assert!(at(&script, "chmod 0755 /usr/local/bin/weft-uninstall") < at(&script, "systemctl restart"));
+    assert!(
+        at(&script, "whole /usr/local/bin/weft-uninstall 0755 <<'WEFT_UNINSTALL'\n")
+            < at(&script, "systemctl restart")
+    );
     let (calls, said) = uninstall_calls();
     assert_eq!(
         calls,

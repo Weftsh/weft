@@ -533,8 +533,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   release that is not signed by Weft, or that a server ran and could not call in on, is held back as before
   (decision 0069).
 - Installing Weft again on a server that runs it leaves its agent running whatever stops the install halfway: a full disk, a
-  connection cut. It once left the agent stopped, and nothing was deployed there until the install was run once more
-  (decision 0069).
+  connection cut. It once left the agent stopped, or a file it starts from empty, and nothing was deployed there until
+  the install was run once more. Self-hosting's own files are kept whole the same way (decision 0069).
 - An app's calls to the team's other apps by their private names go on when the router's listener for them fails: it is
   taken up again within a quarter of a second, where every call was refused until the app was deployed again
   (decision 0167).

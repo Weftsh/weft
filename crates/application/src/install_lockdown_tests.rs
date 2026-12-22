@@ -7,6 +7,7 @@ use weft_testkit::TempDir;
 
 use super::tests::at;
 use super::*;
+use crate::install_whole::WHOLE;
 use crate::lockdown::{APT_SETTINGS, SSH_DROP_IN, SYSCTL_SETTINGS};
 
 fn script(locked_down: bool) -> String {
@@ -39,8 +40,11 @@ fn run(part: &str, dir: &TempDir, paths: &[&str]) {
             &dir.path().join(path.trim_start_matches('/').replace('/', "_")).to_string_lossy(),
         );
     }
-    let ran =
-        Command::new("sh").arg("-c").arg(format!("http_port=80; https_port=443\n{part}")).output().unwrap();
+    let ran = Command::new("sh")
+        .arg("-c")
+        .arg(format!("http_port=80; https_port=443\n{WHOLE}{part}"))
+        .output()
+        .unwrap();
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
 }
 
@@ -51,21 +55,24 @@ fn read(dir: &TempDir, path: &str) -> String {
 #[test]
 fn a_server_weft_made_loads_the_lockdown_with_its_app_ports_rules_at_every_boot() {
     let script = script(true);
-    let firewall = at(&script, "cat > /etc/weft/firewall.nft <<'WEFT_FIREWALL'");
-    let lockdown = at(&script, "cat >> /etc/weft/firewall.nft <<WEFT_LOCKDOWN");
-    // Appended to the file the firewall's unit loads, after the router's ports are chosen and before it starts.
+    let firewall = at(&script, "whole /etc/weft/firewall.nft <<WEFT_FIREWALL\n");
+    // In the one file the firewall's unit loads, after the router's ports are chosen and before it starts.
     assert!(at(&script, "https_port=\"$(router_port 443 8443)\"") < firewall);
-    assert!(firewall < lockdown);
-    assert!(lockdown < at(&script, "systemctl restart weft-firewall"));
-    assert!(script.contains(&format!("table inet {LOCKDOWN_TABLE}")));
+    assert!(firewall < at(&script, "systemctl restart weft-firewall"));
 }
 
 #[test]
 fn lets_in_the_ports_the_router_took() {
     let dir = TempDir::new("lockdown");
-    let part = lines(&script(true), "cat >> /etc/weft/firewall.nft <<WEFT_LOCKDOWN", "WEFT_LOCKDOWN");
-    run(&part, &dir, &["/etc/weft/firewall.nft"]);
-    assert_eq!(read(&dir, "/etc/weft/firewall.nft"), lockdown_rules(LOCKDOWN_TABLE, "80", "443"));
+    let app_ports = firewall_rules(FIREWALL_TABLE);
+    for (locked_down, rules) in
+        [(true, app_ports.clone() + &lockdown_rules(LOCKDOWN_TABLE, "80", "443")), (false, app_ports)]
+    {
+        let part =
+            lines(&script(locked_down), "whole /etc/weft/firewall.nft <<WEFT_FIREWALL", "WEFT_FIREWALL");
+        run(&part, &dir, &["/etc/weft/firewall.nft"]);
+        assert_eq!(read(&dir, "/etc/weft/firewall.nft"), rules);
+    }
 }
 
 #[test]
@@ -73,8 +80,8 @@ fn writes_ssh_and_updates_as_the_domain_says_them() {
     let dir = TempDir::new("lockdown");
     let script = script(true);
     for (from, to) in [
-        (format!("cat > {SSH_DROP_IN} <<'WEFT_SSH'"), "WEFT_SSH"),
-        (format!("cat > {APT_SETTINGS} <<'WEFT_APT'"), "WEFT_APT"),
+        (format!("whole {SSH_DROP_IN} <<'WEFT_SSH'"), "WEFT_SSH"),
+        (format!("whole {APT_SETTINGS} <<'WEFT_APT'"), "WEFT_APT"),
     ] {
         run(&lines(&script, &from, to), &dir, &[SSH_DROP_IN, APT_SETTINGS]);
     }
@@ -99,7 +106,7 @@ fn ssh_part(check: i32) -> (String, bool) {
         .replace("/run/sshd", &dir.path().join("run-sshd").to_string_lossy());
     let ran = Command::new("/bin/sh")
         .arg("-c")
-        .arg(&part)
+        .arg(format!("{WHOLE}{part}"))
         .env("PATH", format!("{}:/usr/bin:/bin", dir.path().display()))
         .output()
         .unwrap();

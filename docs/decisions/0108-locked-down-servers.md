@@ -20,7 +20,7 @@ server a person connected?
     input chain drops by default and accepts what belongs to a connection the server made or took, loopback (where
     the router reaches the apps), ICMP and ICMPv6 (which IPv6 needs to work at all), DHCP's answers (which some
     providers give addresses by), and new connections to TCP 22 and the router's two ports, whichever the install
-    chose (80 and 443, or the next free ones). It is appended to `/etc/weft/firewall.nft`, so the unit that closes the
+    chose (80 and 443, or the next free ones). It is written in `/etc/weft/firewall.nft`, so the unit that closes the
     apps' ports loads it too, at every boot, and a reload replaces Weft's tables alone (`table`, `delete table`,
     `table`, as decision 0076's). Outbound is not limited: the agent calls the control plane and the team's bucket,
     builds fetch packages, and apps call what they call.

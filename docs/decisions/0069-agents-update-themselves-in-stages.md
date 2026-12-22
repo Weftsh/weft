@@ -62,8 +62,12 @@ what halts it all?
   (Changed 22 December 2026: an install stops the agent while it lays its release out, and starts it again however it ends:
   a full disk, a folder in the way, or the connection it came over cut. Where one of those came between, the server was
   left with no agent until somebody looked. An agent its operator had stopped stays stopped, and none runs where the
-  apps' ports cannot be closed (decision 0076). What the agent starts from, its program and its settings, is replaced whole at every step, and `cargo xtask check` refuses a
-  script that stops a service with nothing to start it again should it fail (the same file).)
+  apps' ports cannot be closed (decision 0076). What the agent starts from is replaced whole: its program, its settings,
+  the script before each of its starts, the firewall's rules with a server's lockdown in the same file, and the units.
+  Each is written beside the one it replaces and moved into its place (`whole` in
+  `crates/application/src/install_whole.rs`, the same in `install/self-host.sh`), so a disk that fills leaves the one
+  that was there. `cargo xtask check` refuses a script that stops a service with nothing to start it again should it
+  fail, and one that sends output straight into a file under `/etc` or `/usr` (`xtask/src/security/root_scripts.rs`).)
 - **Going back.** Once a rollout is halted, every server it is halted for that took it is told to go back, and points `current` at
   `previous` and exits. Every server that took a release has the one before it on disk, so every server can go back.
 - **The kill switch** is `weft agents halt` (`agents.halt`): no server takes the release from then on, and those

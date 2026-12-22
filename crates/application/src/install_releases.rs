@@ -9,7 +9,7 @@ pub(crate) const RELEASES: &str = r#"# releases: begin
 # somebody looked.
 agent_was="$(systemctl is-active weft-agent 2>/dev/null || true)"
 agent_back() {
-  rm -rf "$tmp" /etc/weft/agent.env.new || true
+  rm -rf "$tmp" /etc/weft/agent.env.new "${writing:-$tmp}" || true
   case "$agent_was" in active|activating|deactivating|reloading) systemctl start weft-agent 2>/dev/null || true ;; esac
 }
 trap agent_back EXIT

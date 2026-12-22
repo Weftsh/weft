@@ -11,6 +11,10 @@
 //! And a script that stops a service says first, in what it runs however it ends, how that service starts again: the
 //! step after the stop is the one that fails on a full disk, and a stopped agent is one nobody hears from (decision
 //! 0069).
+//!
+//! And a file of the server's own is written beside the one it replaces and moved into its place, as `whole` does it: a
+//! redirect empties the file first, and one a full disk or a stopped script leaves so is what the agent, the router or
+//! the control plane starts from next (decision 0069).
 
 use std::path::Path;
 
@@ -52,6 +56,12 @@ pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
             problems.push(format!(
                 "{file}:{number}: `{line}` leaves it stopped when what follows fails: start it again in a `trap ... \
                  EXIT` set before this (decision 0069)"
+            ));
+        }
+        for (number, line) in written_in_place(&text) {
+            problems.push(format!(
+                "{file}:{number}: `{line}` empties the file before it writes it, which a full disk leaves so: `whole \
+                 <path> <mode> <<'TAG'` replaces it whole (decision 0069)"
             ));
         }
     }
@@ -118,6 +128,25 @@ fn stopped_for_good(text: &str) -> Vec<(usize, &str)> {
         .filter(|(at, line)| shell(line) && stops(line).is_some_and(|unit| !starts_again(*at, &unit)))
         .map(|(at, line)| (at + 1, *line))
         .collect()
+}
+
+/// The lines of `text`, each with its number, that send output straight into a file of the server's: one named by its
+/// path, or by a constant of Weft's that holds it, and not the new one written beside it.
+fn written_in_place(text: &str) -> Vec<(usize, &str)> {
+    let in_place = |line: &str| {
+        let after = line.match_indices('>').filter(|(at, _)| {
+            // Not Rust's `=>` and `->`, nor an error's way out.
+            !line.get(..*at).is_some_and(|before| before.ends_with(['=', '-', '2']))
+        });
+        after.map(|(at, _)| line.get(at + 1..).unwrap_or_default().trim_start_matches(' ')).any(|target| {
+            let target = target.split([' ', ';', ')']).next().unwrap_or_default().trim_matches('"');
+            let constant = target.strip_prefix('{').is_some_and(|name| name.starts_with(char::is_uppercase));
+            (constant || target.starts_with("/etc/") || target.starts_with("/usr/")) && !target.ends_with(".new")
+        })
+    };
+    let shell = |line: &str| !line.starts_with('#') && !line.starts_with("//");
+    let lines = text.lines().map(str::trim).enumerate();
+    lines.filter(|(_, line)| shell(line) && in_place(line)).map(|(at, line)| (at + 1, line)).collect()
 }
 
 fn acts_below(line: &str) -> bool {

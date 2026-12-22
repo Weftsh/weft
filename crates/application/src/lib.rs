@@ -61,6 +61,7 @@ mod install_release;
 mod install_releases;
 mod install_router;
 mod install_runtime;
+mod install_whole;
 pub mod invitations;
 pub mod key_ring;
 pub mod lingering;

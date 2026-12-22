@@ -38,6 +38,16 @@ port_holder() {
   echo "${name:-another program}"
 }
 
+# Puts what comes on standard input in the place of $1, with the mode $2 or else 0644: all of it, or else what was there
+# stays.
+whole() {
+  writing="$1.new"
+  if cat > "$writing" && chmod "${2:-0644}" "$writing" && mv -Tf "$writing" "$1"; then return 0; fi
+  rm -f "$writing"
+  echo "could not write $1" >&2
+  return 1
+}
+
 env_file=/etc/weft/control-plane.env
 
 # A setting this script wrote last time.
@@ -291,12 +301,12 @@ write_settings() {
     if [ -n "$kept_lines" ]; then printf '%s\n' "$kept_lines" | grep -v '^# Weft.s control plane' || true; fi
   } > "$env_file.new"
   mv "$env_file.new" "$env_file"
-  printf '%s\n' "$token" > /etc/weft/token
+  whole /etc/weft/token 0600 <<<"$token"
   umask 022
 }
 
 write_unit() {
-  cat > /etc/systemd/system/weft-control-plane.service <<'WEFT_UNIT'
+  whole /etc/systemd/system/weft-control-plane.service <<'WEFT_UNIT'
 [Unit]
 Description=Weft control plane: the API, the dashboard and the agents' calls
 After=network-online.target postgresql.service
@@ -365,7 +375,7 @@ install_this_server() {
     || grep -q "\"id\":\"$server\",[^}]*\"status\":\"removed\"" <<<"$listed"; then
     server="$(cli servers connect "$address" | grep -o '"id": *"srv_[A-Za-z0-9_]*"' | head -n 1 | cut -d '"' -f 4)"
     [ -n "$server" ] || fail "the control plane did not connect this server"
-    echo "$server" > /etc/weft/server
+    whole /etc/weft/server <<<"$server"
   fi
   say "Installing this server's agent and router ($server)"
   WEFT_API_URL="$api" WEFT_TOKEN="$token" weft servers install-script "$server" \

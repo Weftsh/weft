@@ -147,7 +147,7 @@ mod tests {
             locked_down: false,
         };
         let script = weft_application::install_script(&settings).unwrap();
-        let units = script.split("cat > /etc/systemd/system/").skip(1);
+        let units = script.split("whole /etc/systemd/system/").skip(1);
         let mut lasting: Vec<&str> = units
             .filter_map(|unit| unit.split_once(" <<'WEFT_UNIT'\n"))
             .map(|(name, rest)| (name, rest.split("\nWEFT_UNIT\n").next().unwrap_or_default()))

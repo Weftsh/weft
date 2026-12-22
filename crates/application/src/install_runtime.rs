@@ -20,7 +20,7 @@ ln -sfn "{version}" "$runtime_programs/.current.new"
 mv -Tf "$runtime_programs/.current.new" "$runtime_programs/current"
 find "$runtime_programs" -mindepth 1 -maxdepth 1 ! -name "{version}" ! -name current -exec rm -rf {} +
 # runtime copy: end
-cat > /etc/systemd/system/weft-runtime.service <<'WEFT_UNIT'
+whole /etc/systemd/system/weft-runtime.service <<'WEFT_UNIT'
 [Unit]
 Description=Weft runtime: makes the containers this server's agent runs its apps in, as root
 # Never given up on: the agent's apps cannot start without it.

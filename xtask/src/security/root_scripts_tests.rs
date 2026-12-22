@@ -110,3 +110,33 @@ systemctl disable --now weft-agent weft-runtime
     assert_eq!(stopped_for_good(now), Vec::<(usize, &str)>::new());
     assert_eq!(stopped_for_good(&now.replace("start weft-agent", "start weft-router")).len(), 1);
 }
+
+#[test]
+fn finds_a_file_of_the_servers_emptied_before_it_is_written() {
+    // The install's and self-host's own lines until 22 December 2026.
+    for line in [
+        "cat > /usr/local/lib/weft/agent-trial <<'WEFT_TRIAL'",
+        "cat > /etc/weft/router.env <<WEFT_PORTS",
+        "cat >> /etc/weft/firewall.nft <<WEFT_LOCKDOWN\\n\\",
+        "cat > /etc/systemd/system/weft-agent.service <<'WEFT_UNIT'",
+        "{runtime}cat > /etc/systemd/system/weft-router.service <<'WEFT_UNIT'",
+        "cat > {SSH_DROP_IN} <<'WEFT_SSH'\\n\\",
+        "printf '%s\\n' \"$token\" > /etc/weft/token",
+        "    echo \"$server\" > /etc/weft/server",
+        "echo \"$unit\" >\"/etc/systemd/system/x.service\"",
+    ] {
+        assert_eq!(written_in_place(line).len(), 1, "{line}");
+    }
+    let fine = r#"
+# cat > /etc/weft/router.env
+whole /etc/weft/router.env <<WEFT_PORTS
+cat > /etc/weft/agent.env.new <<'WEFT_SETTINGS'
+echo "$reached_at" >> /etc/weft/agent.env.new
+if cat > "$writing" && chmod "${2:-0644}" "$writing"; then return 0; fi
+grep -q weft /etc/subuid 2>/dev/null || cat /etc/weft/router.env >&2
+ExecStart=/usr/sbin/nft -f /etc/weft/firewall.nft
+Some(path) => {NAMED}
+fn whole() -> {Vec}
+"#;
+    assert_eq!(written_in_place(fine), Vec::<(usize, &str)>::new());
+}
