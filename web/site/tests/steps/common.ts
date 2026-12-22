@@ -35,6 +35,8 @@ export interface Seen {
   clicks?: { cta: string | null; sent: Recorded | undefined }[];
   axe?: string[];
   overflow?: number;
+  /** Its hero's room above and below, `null` where it has none, and the sections meant in two halves that are not. */
+  layout?: { hero: { above: string; below: string } | null; whole: number };
   elsewhere?: string[];
 }
 

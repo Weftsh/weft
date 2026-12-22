@@ -44,9 +44,10 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens each page on a desktop and on a phone
     Then axe finds nothing wrong on any of them
 
-  Scenario: Every page fits a phone without scrolling sideways
+  Scenario: Every page fits a phone without scrolling sideways, and opens with the home page's room
     When a visitor opens each page on a phone
     Then no page scrolls sideways
+    And every page's hero has the room the home page's has, and no section meant in two halves is one
 
   Scenario: Without an analytics key, no page fetches anything from anywhere else
     When a visitor opens each page and waits for it to settle

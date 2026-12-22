@@ -2,7 +2,9 @@
    not asked for less: the threads draw in once, and sections rise a little as they come into view where the
    browser can tie that to scrolling. Without it everything is simply there. */
 
-.hero {
+/* `.wrap.hero` and, below, `.section.split`: two classes, as site.css says how a `.wrap` and a `.section` stand and
+   may come after this file in a page's own sheet. */
+.wrap.hero {
   display: flex;
   flex-direction: column;
   gap: clamp(32px, 4vw, 52px);
@@ -390,11 +392,14 @@
 
 /* A vercel.json with notes in the margin */
 
-.split {
+.section.split {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
   align-items: center;
   gap: clamp(40px, 6vw, 72px);
+}
+
+.split {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
 }
 
 .split-reverse {

@@ -226,12 +226,34 @@ When("a visitor opens each page on a phone", async ({ page }) => {
     state.seen.push({
       path,
       overflow: await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      layout: await page.evaluate(() => {
+        const hero = document.querySelector("main .hero");
+        const style = hero && getComputedStyle(hero);
+        const halves = [...document.querySelectorAll("main .split")];
+        return {
+          hero: style && { above: style.paddingTop, below: style.paddingBottom },
+          whole: halves.filter((section) => getComputedStyle(section).display !== "grid").length,
+        };
+      }),
     });
   }
 });
 
 Then("no page scrolls sideways", () => {
   for (const { path, value: overflow } of gathered("overflow")) expect(overflow, path).toBeLessThanOrEqual(0);
+});
+
+// /starter, /server-hygiene and /tools were built with site.css after home.css: `.wrap` took their heroes' room away
+// and `.section` put the halves of a split one under the other, where the home page, built the other way round, had both.
+Then("every page's hero has the room the home page's has, and no section meant in two halves is one", () => {
+  const layouts = gathered("layout");
+  const home = layouts.find(({ path }) => path === "/")?.value.hero;
+  expect(parseFloat(home?.above ?? "0"), "the home page's hero: room above").toBeGreaterThan(0);
+  expect(parseFloat(home?.below ?? "0"), "the home page's hero: room below").toBeGreaterThan(0);
+  for (const { path, value } of layouts) {
+    if (value.hero) expect(value.hero, `${path}: room around its hero`).toEqual(home);
+    expect(value.whole, `${path}: sections meant in two halves`).toBe(0);
+  }
 });
 
 When("a visitor opens each page and waits for it to settle", async ({ page, baseURL }) => {
