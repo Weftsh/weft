@@ -129,6 +129,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   it. In its own cloud, each team's next edge server is chosen and announced at once, and gets the address when the API
   answers (decision 0086).
 
+### Projects
+
+- Deleting a project also removes the folders `weft deploy --folder` sent to the team's own bucket for it, which had stayed
+  there for good. The answer now says what does stay in the bucket: its builds, caches and files (decision 0193).
+
 ## 0.1.9 (2026-12-21)
 
 ### Platform

@@ -11,7 +11,7 @@ export interface Deleted {
 
 export function deletedWords({ name, domains }: Deleted): string {
   const left = domains.map((domain) => ` ${domain} pointed at it: remove its DNS record.`).join("");
-  return `Deleted ${name}. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back.${left}`;
+  return `Deleted ${name}. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.${left}`;
 }
 
 /** Keeps it for the next page this tab opens. A browser that keeps nothing opens the list with no word of it. */
