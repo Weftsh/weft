@@ -22,6 +22,24 @@ Keep this file short. When a bullet gains a gate, delete the prose here and poin
   feature PR. (`Available` templates requiring a `RuntimeSpec` is gated in domain tests; the copy-ahead
   rule is still a review call.)
 
+## Design review
+
+A verdict of its own, beside the code's, on every new page or screen and every change to how one looks or reads
+(`CLAUDE.md`, "From a feature to main", step 9). It needs screenshots at 1280px and 375px, the homepage's beside them,
+and passes only when each of these does:
+
+- **It could only be Weft's.** Read every heading, paragraph and card as if another company's name were on it. One that is
+  still true says nothing: replace it with what only Weft knows (a real command and what it printed, a number we
+  measured, a screen of the product as it is), or take it out.
+- **The page has the shape of what it says.** No section is there because pages have one: a hero, three equal cards with
+  an icon each, a row of claims, a FAQ and a closing call to action is a template until each part has earned its place.
+  One idea to a section, and the one thing to do is plain at first sight.
+- **It is made of the site's own parts.** The type, spacing, colour, motion and drawings of the homepage, from the tokens
+  in `web/site/src/styles`, not a poorer copy beside them.
+- **The words are plain and hold up.** No filler, no three adjectives in a row, no "not just X, but Y", nothing the product
+  does not do today; what is not built yet is said to be, where it is read first.
+- **It is as good on a phone**, and next to the homepage neither looks like it came from somewhere else.
+
 ## Static gates already on
 
 - No committed `/opt/cursor/` paths (`xtask` `cursor_paths`).

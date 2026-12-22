@@ -33,7 +33,7 @@ fn builds_a_site_and_runs_its_functions_beside_the_files_it_built() {
     assert_eq!(outcome.result, Ok(()));
     let spec = outcome.spec.unwrap();
     assert_eq!(handed.len(), 2, "the install and the build ran");
-    assert_eq!(spec.build.output_directory.as_deref(), Some("dist"));
+    assert_eq!(spec.build.output_directory, Some("dist".into()));
     assert_eq!(functions(&spec), ["api/users/[id]"]);
     assert_eq!(spec.web().map(|web| web.command.as_str()), Some(API_HOST_COMMAND));
 }

@@ -1,5 +1,6 @@
 //! A project's firewall's operations (decision 0056), listed in `OPERATIONS`.
 
+use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
@@ -18,6 +19,7 @@ pub(crate) const SHOW: Operation = Operation {
     path: "/v1/projects/{name}/firewall",
     cli: &["firewall", "show"],
     mcp_tool: "get_firewall",
+    effect: Effect::READS,
     summary: "The addresses a project refuses or lets in alone, and how many requests each address may send",
     inputs: &[PROJECT],
 };
@@ -29,6 +31,7 @@ pub(crate) const BLOCK: Operation = Operation {
     path: "/v1/projects/{name}/firewall/block",
     cli: &["firewall", "block"],
     mcp_tool: "block_addresses",
+    effect: Effect::OVERWRITES,
     summary: "Refuse an address or a range on every one of a project's addresses, whatever lets it in",
     inputs: &[PROJECT, RANGE],
 };
@@ -40,6 +43,7 @@ pub(crate) const ALLOW: Operation = Operation {
     path: "/v1/projects/{name}/firewall/allow",
     cli: &["firewall", "allow"],
     mcp_tool: "allow_addresses",
+    effect: Effect::OVERWRITES,
     summary: "Let an address or a range in; once any is let in, every address no allow rule covers is refused",
     inputs: &[PROJECT, RANGE],
 };
@@ -51,6 +55,7 @@ pub(crate) const REMOVE: Operation = Operation {
     path: "/v1/projects/{name}/firewall/remove",
     cli: &["firewall", "remove"],
     mcp_tool: "remove_firewall_rule",
+    effect: Effect::OVERWRITES,
     summary: "Take away the rule for an address or a range, block or allow",
     inputs: &[PROJECT, RANGE],
 };
@@ -62,6 +67,7 @@ pub(crate) const LIMIT: Operation = Operation {
     path: "/v1/projects/{name}/firewall/limit",
     cli: &["firewall", "limit"],
     mcp_tool: "set_rate_limit",
+    effect: Effect::OVERWRITES,
     summary: "Hold each address to a number of requests in a window, all at once if they come at once, or off",
     inputs: &[
         PROJECT,
@@ -87,6 +93,7 @@ pub(crate) const CLOUDFLARE: Operation = Operation {
     path: "/v1/projects/{name}/firewall/cloudflare",
     cli: &["firewall", "cloudflare"],
     mcp_tool: "set_cloudflare_in_front",
+    effect: Effect::OVERWRITES,
     summary: "Put Cloudflare in front of a project's custom domains (served to Cloudflare alone, which is believed \
               about who each visitor is), or take it away",
     inputs: &[PROJECT, Input { name: "state", summary: "on or off", required: true, flag: false }],

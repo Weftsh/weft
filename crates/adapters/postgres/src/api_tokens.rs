@@ -13,7 +13,8 @@ use crate::{corrupt, millis, timestamp};
 
 macro_rules! columns {
     () => {
-        "id, digest, login, created_at, agent_name, agent_project, agent_reach, expires_at, team, personal_expires_at"
+        "id, digest, login, created_at, agent_name, agent_project, agent_reach, expires_at, team, personal_expires_at, \
+         mcp_client"
     };
 }
 
@@ -28,6 +29,7 @@ type Row = (
     Option<i64>,
     String,
     Option<i64>,
+    Option<String>,
 );
 
 fn unavailable(error: impl std::fmt::Display) -> AccountStoreError {
@@ -43,7 +45,7 @@ pub(crate) async fn add(pool: &PgPool, token: ApiToken) -> Result<(), AccountSto
     sqlx::query(concat!(
         "INSERT INTO api_tokens (",
         columns!(),
-        ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
+        ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"
     ))
     .bind(&token.id)
     .bind(&token.digest)
@@ -55,6 +57,7 @@ pub(crate) async fn add(pool: &PgPool, token: ApiToken) -> Result<(), AccountSto
     .bind(agent.map(|_| millis(token.expires_at)))
     .bind(token.team.as_str())
     .bind(agent.is_none().then(|| millis(token.expires_at)))
+    .bind(&token.client)
     .execute(pool)
     .await
     .map_err(unavailable)?;
@@ -89,7 +92,8 @@ pub(crate) async fn revoke(pool: &PgPool, team: &TeamId, id: &str) -> Result<boo
 }
 
 fn token(row: Row) -> Result<ApiToken, AccountStoreError> {
-    let (id, digest, login, created_at, name, project, reach, expires_at, team, personal_expires_at) = row;
+    let (id, digest, login, created_at, name, project, reach, expires_at, team, personal_expires_at, client) =
+        row;
     let team = TeamId::parse(&team).map_err(broken)?;
     let login = login.map(|l| GitHubLogin::parse(&l).map_err(broken)).transpose()?;
     let created_at = timestamp(created_at);
@@ -107,5 +111,5 @@ fn token(row: Row) -> Result<ApiToken, AccountStoreError> {
         }
         _ => return Err(broken(format!("token {id} is an agent's in part only"))),
     };
-    Ok(ApiToken { id, team, digest, login, created_at, expires_at, agent })
+    Ok(ApiToken { id, team, digest, login, created_at, expires_at, agent, client })
 }

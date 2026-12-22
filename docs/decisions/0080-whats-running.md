@@ -17,6 +17,9 @@ never reads a repository, so it did not know. Where does the list come from, and
   else the web process (the framework's own server, or a Procfile's or platform.json's `web`), else the build's files,
   which the router serves from the output directory. Functions are a build output's, by path; a framework that runs as
   its own server (Next.js, decision 0075) serves its routes from that server, and lists none.
+  Changed 21 December 2026: one that answers no visitors (only workers or crons, decision 0206) says so, as `no_site`
+  beside its site, left out for every other; the CLI and the dashboard then say what runs and no longer that the router
+  serves its files.
 - **The control plane keeps it on the deployment** once the build is ready (`Deployments::describe`), only from a
   report the build's lease holder made, as every report is taken. A build that failed or was skipped runs nothing and
   says nothing of what it would have run. What an agent says is held to what a deployment keeps: 200 of each list, 300

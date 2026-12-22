@@ -3347,6 +3347,10 @@
             },
             "type": "array"
           },
+          "no_site": {
+            "description": "Nothing of it answers visitors: it runs only workers or crons, and its address answers 404.",
+            "type": "boolean"
+          },
           "site": {
             "$ref": "#/components/schemas/Site"
           },
@@ -4614,6 +4618,13 @@
       "TokenView": {
         "description": "A token as listed: what it is and reaches, never the token.",
         "properties": {
+          "client": {
+            "description": "The MCP client a member's token was given to, by the name that client gave itself (decision 0161); absent for\n`weft login`'s own and for an agent's.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "description": "Milliseconds since the Unix epoch.",
             "format": "int64",

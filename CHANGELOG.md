@@ -5,6 +5,23 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Deploys and previews
+
+- A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
+  (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
+  `outputDirectory`, `.` for the project's own (decision 0206).
+- `./dist`, `/dist`, `dist/` and `src/../dist` are one output directory, as on Vercel. One outside the project (`../dist`)
+  stops the deploy and says why (decision 0098).
+- A build output whose `functions/` holds a link back to a folder above it fails its deploy with that reason, and holds
+  up no other build (decision 0023).
+- An image `url` over 3,072 characters answers 400, as in Next.js, and a `remotePatterns` host or path over 256 characters
+  stops the deploy, as on Vercel. Patterns with several `**` are matched in one pass (decision 0026).
+- A cron schedule with a very large step (`5/4294967295`) runs at the one minute it names, and at no other.
+- A preview of a branch with a two-character name (`qa`, `v2`) gets HTTPS where each preview has a certificate of its
+  own: its address is now `qa-<six characters>--<project>-<scope>`, and the one it had still answers (decision 0195).
+- Crons run again as soon as a server's clock that was ahead is set right, and the project's logs say how far ahead it
+  was; before, none ran until the time had passed the wrong one (decision 0012).
+### Dashboard
 ### Releases
 
 - A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
@@ -80,6 +97,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   VPS sizing, Next.js Dockerfile, domain readiness)—rate-limited and tagged `source: mcp-keyless` in PostHog.
   Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
+- An MCP client that asks before a tool runs now asks before every one that lets somebody in, hands a secret
+  out or cannot be taken back: each tool says what it does (decision 0161). A token an MCP client was given
+  names that client in the token list and the activity log, so it can be revoked alone.
+- `mcp.weft.sh` answers MCP and nothing else of the control plane.
+- The activity log says when someone signs in with `weft login` or lets an MCP client in.
+- Answers that hold logs, commit messages or reports tell an agent that those words are data.
 - Each server's **Server Hygiene & Patch Status** is reported by its agent (pending Ubuntu security updates,
   `unattended-upgrades`, reboot-required, SSH password auth, firewall, TLS cert expiry, and agent/runtime
   version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. A server reads `ok`
@@ -137,6 +160,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A token held to one project's previews reaches that and no more however its request is written: a request
   with a field its operation does not take, one said twice or one in the wrong place is refused, and says
   which (decision 0030). Limits on exports and feedback count each caller apart.
+- An `Idempotency-Key` stands for the whole request, its team and its query included, so a dry run's answer
+  is never given to the real request, and a rollback tried again with its key moves production once
+  (decision 0031).
+- `weft env set` with no value changes only the environments it names, each keeping its own value; `--only`
+  takes the variable out of the others.
 - An app reads its visitor's address in `x-real-ip` and `x-vercel-forwarded-for` as well as `x-forwarded-for`, and none
   of them can be made up by the visitor. Headers only a platform or a proxy would say (`x-vercel-ip-country`,
   `x-middleware-subrequest`, `forwarded`, `cf-connecting-ip` from anyone but Cloudflare) no longer reach an app from a

@@ -5,12 +5,20 @@
 //! any of those minutes is called once, so a server that was down at its time calls it when it is back,
 //! once, however many of its times were missed. The agent writes the new watermark before it calls
 //! anything: a restart never calls a minute twice.
+//!
+//! The clock is the server's own, and may have been wrong. A watermark a little past now means those minutes are
+//! covered, so a small step back calls nothing twice; one further past it was left by a clock that was ahead, and
+//! would hold every cron back until the time passed it, so it counts as none ([`clock_was_ahead`]).
 
 use weft_domain::{CronSchedule, CronTask, DeploySpec, Timestamp};
 
 /// How far a check looks back, in minutes: a week. A server down for longer calls each cron once all the
 /// same, if the cron's time came round in the last week.
 pub const LONGEST_LOOK_BACK: u64 = 7 * 24 * 60;
+
+/// How far past now a watermark still means its minutes are covered, in minutes: more than a clock kept by NTP is ever
+/// put back, and so the longest a cron waits for a clock that was wrong.
+pub const CLOCK_SLIP: u64 = 5;
 
 /// One cron to run, for a production revision this server runs: a GET of its path from `host`, or its command in a
 /// copy of the build (decision 0095).
@@ -39,8 +47,15 @@ pub const fn minute_of(at: Timestamp) -> u64 {
 /// The minutes a check at `now` covers, after the watermark `mark` (the last minute covered; `None` on a
 /// server's very first check, which covers the current minute alone). `None` when this minute is covered.
 pub fn window(mark: Option<u64>, now: u64) -> Option<(u64, u64)> {
+    let mark = mark.filter(|&mark| clock_was_ahead(mark, now).is_none());
     let after = mark.unwrap_or_else(|| now.saturating_sub(1));
     (after < now).then_some((after.max(now.saturating_sub(LONGEST_LOOK_BACK)), now))
+}
+
+/// How many minutes ahead this server's clock was when it left the watermark `mark`, when that is too far past `now` for
+/// a clock put back a little: such a watermark covers nothing.
+pub fn clock_was_ahead(mark: u64, now: u64) -> Option<u64> {
+    mark.checked_sub(now).filter(|&minutes| minutes > CLOCK_SLIP)
 }
 
 /// Every cron of `production` whose schedule matches a minute in `(after, through]`, once each.
@@ -71,6 +86,7 @@ pub fn due_crons<'a>(
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use weft_domain::{ConfigKind, Cron};
 
     use super::*;
@@ -132,5 +148,34 @@ mod tests {
         assert_eq!(window(Some(EIGHT), EIGHT), None, "this minute is covered");
         assert_eq!(window(None, EIGHT), Some((EIGHT - 1, EIGHT)), "a first check covers the current minute");
         assert_eq!(window(Some(0), EIGHT), Some((EIGHT - LONGEST_LOOK_BACK, EIGHT)));
+    }
+
+    #[test]
+    fn a_watermark_left_by_a_clock_that_was_ahead_holds_no_cron_back() {
+        assert_eq!(
+            window(Some(EIGHT + 24 * 60), EIGHT),
+            Some((EIGHT - 1, EIGHT)),
+            "a day ahead, set right since"
+        );
+        assert_eq!(window(Some(EIGHT + 1), EIGHT), None, "a small step back runs no minute twice");
+        assert_eq!(clock_was_ahead(EIGHT + 24 * 60, EIGHT), Some(24 * 60));
+    }
+
+    proptest! {
+        #[test]
+        fn no_watermark_holds_crons_back_longer_than_a_clocks_small_step(
+            mark in prop_oneof![EIGHT - 20..EIGHT + 20, any::<u64>()], back in 0..=CLOCK_SLIP,
+        ) {
+            match window(Some(mark), EIGHT) {
+                Some((after, through)) => prop_assert!(
+                    through == EIGHT && after < through && through - after <= LONGEST_LOOK_BACK
+                        && (after >= mark || mark > EIGHT + CLOCK_SLIP)
+                ),
+                None => prop_assert!((EIGHT..=EIGHT + CLOCK_SLIP).contains(&mark), "{mark}"),
+            }
+            let next = window(Some(mark), EIGHT).or(window(Some(mark), EIGHT + CLOCK_SLIP + 1));
+            prop_assert!(next.is_some(), "{mark} holds them back longer");
+            prop_assert_eq!(window(Some(EIGHT), EIGHT - back), None, "put back a little, a minute stays covered");
+        }
     }
 }

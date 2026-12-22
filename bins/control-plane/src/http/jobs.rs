@@ -13,6 +13,7 @@ use weft_contracts::{EnqueueJob, JobList, JobView};
 use super::Team;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
+use crate::writing::writing;
 
 /// The two operations' routes, merged into the API's under its token and idempotency checks.
 pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
@@ -38,7 +39,7 @@ async fn enqueue<S: Stores>(
     let Json(input) = body?;
     let asked = request(&input.path, input.body(), input.delay.as_deref(), input.attempts.as_deref())?;
     let project = state.projects().get(&team, &name).await?;
-    let job = jobs(&state).enqueue(&project, asked).await?;
+    let job = writing(jobs(&state).enqueue(&project, asked)).await?;
     Ok(Json(JobView::of(&job)))
 }
 

@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use weft_adapter_crypto::RandomTokens;
 use weft_contracts::{HostRoute, PreviewSignIn, Upstreams};
 use weft_domain::Timestamp;
-use weft_domain::{AccessPolicy, DeploySpec, Grantee, OutputRoutes, RouteTable, TokenScope};
+use weft_domain::{AccessPolicy, DeploySpec, Grantee, OutputRoutes, RouteTable, Serves, TokenScope};
 use weft_ports::{Clock, ImageFetcher, ImageOptimizer, Tokens};
 
 use crate::build_root::BuildRoot;
@@ -341,23 +341,19 @@ impl RouterState {
         Ok(compiled)
     }
 
-    /// The files a build serves; none when their folder leaves the checkout (itself or by a link).
+    /// The files a build serves (`Serves`); none when their folder leaves the checkout (itself or by a link).
     pub(crate) fn site(&self, route: &HostRoute, spec: &DeploySpec) -> Option<Site> {
         let checkout = self.builds(route).join(&route.revision);
         let project = spec.root().ok()?.map(|root| PathBuf::from(root.as_str())).unwrap_or_default();
-        let clean_urls = spec.url_style.clean_urls;
-        let (folder, served) = match &spec.build.output_directory {
-            Some(dir)
-                if Path::new(dir).components().all(|c| matches!(c, std::path::Component::Normal(_))) =>
-            {
-                (project.join(dir), Served::Output)
-            }
+        // Each case is spelled out: a new one is decided here, and never serves the checkout, which is source, by default.
+        let (folder, served) = match spec.serves() {
+            Serves::Output(folder) => (project.join(folder), Served::Output),
+            Serves::Checkout => (project, Served::Checkout),
             // Functions in `api/` answer only what the files do not (decision 0135).
-            _ if spec.api.is_some() => (project, Served::CheckoutWithFunctions),
-            _ if spec.web().is_some() => return None,
-            _ => (project, Served::Checkout),
+            Serves::CheckoutWithFunctions => (project, Served::CheckoutWithFunctions),
+            Serves::App | Serves::Nothing => return None,
         };
-        Some(Site { root: BuildRoot::new(&checkout, folder)?, clean_urls, served })
+        Some(Site { root: BuildRoot::new(&checkout, folder)?, clean_urls: spec.url_style.clean_urls, served })
     }
 
     /// A build output's `functions/`, for prerender fallbacks: not through `static/`, which may be absent.
@@ -375,3 +371,7 @@ impl RouterState {
 #[cfg(test)]
 #[path = "state_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "serve_nothing_tests.rs"]
+mod nothing_tests;
