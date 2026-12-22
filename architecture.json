@@ -387,6 +387,7 @@
         "@weft/guardrails"
       ],
       "reads": [
+        "bins/cli/src/site_tools.txt",
         "skills/weft/",
         "docs/"
       ]

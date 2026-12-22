@@ -6,7 +6,7 @@
 
 import { Field, FieldControl, FieldError, FieldLabel } from "@ui-sdk/react/field";
 
-import { cx } from "./cx.ts";
+import { dressed } from "./cx.ts";
 import { inputClass } from "./field.tsx";
 
 export interface SelectOption {
@@ -48,7 +48,7 @@ export function SelectField({
   describedBy,
 }: SelectFieldProps) {
   return (
-    <Field name={name} className={cx("grid min-w-0 content-start gap-1.5", className)}>
+    <Field name={name} className={dressed("own:grid own:min-w-0 own:content-start own:gap-1.5", className)}>
       <FieldLabel className="text-sm font-medium text-foreground">{label}</FieldLabel>
       <FieldControl
         render={<select />}

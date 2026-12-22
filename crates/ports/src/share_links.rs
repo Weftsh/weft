@@ -8,7 +8,7 @@ use weft_domain::{ProjectId, REVOKED_NAMED_FOR, ShareLinkRecord, Timestamp};
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ShareLinkStoreError {
     #[error(
-        "the project has {kept} share links, the most it may have. Each counts until a day after it runs out, revoked or \
+        "the project has {kept} share links and may have no more. Each counts until a day after it runs out, revoked or \
          not, so revoking one makes no room: the next can be made from {}. Until then, send one it has again (`weft \
          share-links list` says who made each), or let somebody in by their GitHub name with `weft access allow`",
         .ends.plus(REVOKED_NAMED_FOR).iso8601()

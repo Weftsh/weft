@@ -6,6 +6,10 @@
 @import "tailwindcss";
 @source "../../ui/src";
 
+/* What a shared control wears unless its page says otherwise (`ui/src/cx.ts`): the class weighs nothing, so the
+   page's wins; a state (`own:hover:`) keeps its weight, and gives way to the page's class for the same state. */
+@custom-variant own (:where(&));
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
