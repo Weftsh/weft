@@ -26,6 +26,15 @@ pub(crate) struct Log {
     /// Team uptime alert defaults (decision 0197).
     pub(crate) team_settings: BTreeMap<TeamId, TeamAlertSettings>,
     pub(crate) next_alert: u64,
+    /// The team whose entries a test has refused.
+    refusing: Option<TeamId>,
+}
+
+impl MemoryActivity {
+    /// From now on `team`'s entries cannot be written, as when a store fails part of the way through a pass.
+    pub fn refuse_for(&self, team: &TeamId) {
+        lock(&self.0).refusing = Some(team.clone());
+    }
 }
 
 /// An address a team named, with its token's digest and how long it works while it waits.
@@ -49,7 +58,11 @@ pub(crate) struct Outboxed {
 
 impl ActivityStore for MemoryActivity {
     async fn record(&self, entry: Activity) -> Result<(), ActivityStoreError> {
-        lock(&self.0).entries.push(entry);
+        let mut log = lock(&self.0);
+        if log.refusing.as_ref() == Some(&entry.team) {
+            return Err(ActivityStoreError::Unavailable("the fake log was told to refuse them".to_owned()));
+        }
+        log.entries.push(entry);
         Ok(())
     }
 

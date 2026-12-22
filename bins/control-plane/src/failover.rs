@@ -104,6 +104,12 @@ pub async fn run<S: Stores>(state: AppState<S>, probe: HttpProbe) {
                             failed.team, failed.server, app.project, app.environment
                         );
                     }
+                    if let Some(why) = failed.unfinished {
+                        eprintln!(
+                            "failover: {}: {}: left to the next pass: {why}",
+                            failed.team, failed.server
+                        );
+                    }
                     if let Some(entry) = failed.told {
                         eprintln!("servers: {}: {}: {}", entry.team, entry.what, entry.why);
                     }

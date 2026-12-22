@@ -191,6 +191,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Where anyone may sign up, `WEFT_GITHUB_TOKEN` comments on the pull requests of the operator's own team alone; other
   teams' comments come from their own installation of the GitHub App. Branch names and what a build says are shown in
   the comment as plain text, never as links, images or mentions (decisions 0032 and 0092).
+- When many servers go quiet at once, each team's failover and offline alerts come within a pass rather than after
+  every other silent server's turn, and an error about one server no longer ends the pass for the rest (decisions 0074
+  and 0177).
 
 ## 0.1.9 (2026-12-21)
 

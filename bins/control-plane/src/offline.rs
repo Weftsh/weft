@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use weft_adapter_fetch::HttpProbe;
-use weft_application::{Offline, Told};
+use weft_application::{Looked, Offline, Told};
 use weft_domain::Tell;
 use weft_ports::{Clock, UptimeProbe};
 
@@ -41,9 +41,9 @@ impl<S: Stores> AppState<S> {
 pub async fn look_at_every_server<S: Stores, U: UptimeProbe>(
     state: &AppState<S>,
     probe: &U,
-) -> Result<Vec<Told>, String> {
-    let told = state.offline(probe).look().await.map_err(|e| e.to_string())?;
-    for Told { server, tell, entry } in &told {
+) -> Result<Looked, String> {
+    let looked = state.offline(probe).look().await.map_err(|e| e.to_string())?;
+    for Told { server, tell, entry } in &looked.told {
         let event = match tell {
             Tell::WentOffline => SERVER_OFFLINE,
             Tell::CameBack => SERVER_BACK,
@@ -53,7 +53,7 @@ pub async fn look_at_every_server<S: Stores, U: UptimeProbe>(
             crate::hooks::server_went_offline(state, &entry.team, server).await;
         }
     }
-    Ok(told)
+    Ok(looked)
 }
 
 /// Looks at every server every `EVERY` until the process stops, asking routers through `probe` at their own
@@ -62,9 +62,12 @@ pub async fn run<S: Stores>(state: AppState<S>, probe: HttpProbe) {
     loop {
         tokio::time::sleep(EVERY).await;
         match look_at_every_server(&state, &probe).await {
-            Ok(told) => {
-                for Told { entry, .. } in told {
+            Ok(looked) => {
+                for Told { entry, .. } in looked.told {
                     eprintln!("servers: {}: {}: {}", entry.team, entry.what, entry.why);
+                }
+                for unfinished in looked.unfinished {
+                    eprintln!("servers: {unfinished}");
                 }
             }
             Err(error) => eprintln!("servers: {error}"),

@@ -51,3 +51,5 @@ happens to the apps?
   job on its claiming thread, so it claims nothing until the job ends, and renews the lease every ten seconds with the
   same hello a claim sends. Until then only claims counted, so a server in the middle of a build longer than a minute
   read offline and its team was told it had gone (e2e flow 166).
+- **One team's error does not end the look** (21 December 2026): what could not be told is said in the control plane's
+  log, and every other team is told as it should be (decision 0177).
