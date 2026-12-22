@@ -63,6 +63,7 @@ the steps are in `tests/steps`).
 | A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand)                                        | `specs/features/site/pages.feature`                             |
 | The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown | `specs/features/site/docs.feature`                              |
 | Vercel → Weft calculator + vercel.json checker; `POST /api/tools/*` on control plane (Caddy proxy); llms.txt; URL restore / PNG receipt   | `specs/features/site/tools.feature`                             |
+| The bill, compose, .env and cron tools: every command they give is one `weft` takes, no secret is in one, and nothing typed is sent       | `specs/features/site/tools.feature`, `src/tools/**/*.test.ts`   |
 | UI/API guardrails: no UA-default buttons, no 4xx/5xx XHR, no console/`pageerror`, no sideways scroll at five widths (WEF-84)              | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
 
 ## Since launch

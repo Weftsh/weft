@@ -41,7 +41,7 @@ Human-readable pricing: ${SITE.url}/pricing
 - [Marketplace](${SITE.url}/marketplace): not open yet: the self-hosted apps being built to run on your servers (Neon, Valkey, Lago, Svix and more). None can be installed today
 - [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents
 - [Deployed with Weft badge](${SITE.url}/badge.svg): static SVG for READMEs (\`${SITE.url}/tools/badge\`)
-- Client-side only (no upload): [PaaS bill calculator](${SITE.url}/tools/paas-bill-calculator), [compose→Weft](${SITE.url}/tools/compose-to-weft), [.env linter](${SITE.url}/tools/env-linter), [cron & healthcheck](${SITE.url}/tools/cron-healthcheck)
+- Tools with a page and no API, which work in a person's browser and send nothing they are given anywhere: [Railway, Render or Heroku against your own server](${SITE.url}/tools/paas-bill-calculator), [compose file to projects](${SITE.url}/tools/compose-to-weft), [check a .env file](${SITE.url}/tools/env-linter), [read a cron schedule](${SITE.url}/tools/cron-healthcheck)
 
 ## Keyless tool APIs
 

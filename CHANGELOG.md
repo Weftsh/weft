@@ -127,10 +127,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
-- Wave 2 interactive developer micro-tools under **/tools**: Railway / Render / Heroku bill calculator
-  (`/tools/paas-bill-calculator`), `docker-compose.yml` → Weft converter (`/tools/compose-to-weft`), client-side
-  `.env` / secrets linter with no upload (`/tools/env-linter`), and cron & healthcheck builder
-  (`/tools/cron-healthcheck`). Listed on `/tools` with the existing calculators.
+- Four new tools at weft.sh/tools, each working in your browser alone, with nothing you type sent anywhere:
+  - `/tools/paas-bill-calculator` adds up a month of your apps on Railway, Render and Heroku, at the prices they
+    publish, beside Weft on a server of yours, databases on every side, and says so where Weft costs more.
+  - `/tools/compose-to-weft` turns a `docker-compose.yml` into the `weft` commands that make its projects, and says what
+    stays behind.
+  - `/tools/env-linter` finds placeholders, short secrets and addresses only your laptop knows in a `.env`, then gives
+    the commands that set the rest, asking for each secret so none is left in your shell's history.
+  - `/tools/cron-healthcheck` reads a cron schedule in words with its next five runs, and writes its `platform.json`.
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
 - New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on

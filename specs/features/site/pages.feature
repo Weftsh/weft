@@ -38,7 +38,7 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens each page
     Then every call to action to deploy says the same words, with the no-card line beside it but in the header
 
-  # Every page × desktop + phone axe: Wave 2's four tools pushed CI past the 30s default (run 50938748833).
+  # Axe reads every page twice: four more tools took it past a scenario's usual time on the runner (run 50938748833).
   @timeout:120000
   Scenario: Axe finds nothing wrong, on a desktop and on a phone
     When a visitor opens each page on a desktop and on a phone
