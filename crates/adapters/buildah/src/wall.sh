@@ -31,13 +31,18 @@ done
 for device in null zero full random urandom tty fuse; do
   [ ! -e "/dev/$device" ] || : >"$root/dev/$device"
 done
+# Makes the mount at $2 read-only, one that /proc/self/mountinfo says is $1, and keeps what else it is: a user namespace
+# may drop no option the server's own mount has, and /sys and /proc have some on every server (nosuid, nodev, noexec).
+only_read() {
+  mount -o "remount,bind,ro$(printf %s "${1#rw}" | sed 's/,idmapped//')" "$2"
+}
 mount --all --fstab "$own/reads"
-# Read-only, with what is mounted inside: a mount is made so one at a time.
+# With what is mounted inside: a mount is made read-only one at a time.
 while read -r _ _ _ _ at options _; do
   case $options,$at in
     rw,*"$root/sys/fs/cgroup"*) ;;
-    rw,*"$root/sys/"*) mount -o remount,bind,ro "$at" 2>/dev/null || : ;;
-    rw,*"$root/"*) mount -o remount,bind,ro "$(printf %b "$at")" ;;
+    rw,*"$root/sys/"*) only_read "$options" "$at" 2>/dev/null || : ;;
+    rw,*"$root/"*) only_read "$options" "$(printf %b "$at")" ;;
   esac
 done </proc/self/mountinfo
 mount --all --fstab "$own/writes"
@@ -46,12 +51,18 @@ if [ -f "$own/resolv.conf" ] && [ -e /etc/resolv.conf ]; then
   # Where it is a link, it leads to a folder of the server's that is not there.
   names=$(readlink -m /etc/resolv.conf)
   if [ -e "$root$names" ]; then
-    mount -o bind,ro "$own/resolv.conf" "$root$names"
+    mount --bind "$own/resolv.conf" "$root$names"
   else
     mkdir -p "$root${names%/*}"
     cp "$own/resolv.conf" "$root$names"
   fi
 fi
+# Mounted since, and to be read alone too.
+while read -r _ _ _ _ at options _; do
+  case $options,$at in
+    rw,*"$root/proc/sys" | rw,*"$root${names:-/proc/sys}") only_read "$options" "$(printf %b "$at")" ;;
+  esac
+done </proc/self/mountinfo
 if [ -f "${SSL_CERT_FILE:-}" ]; then
   cp "$SSL_CERT_FILE" "$root/run/roots.pem"
   export SSL_CERT_FILE=/run/roots.pem

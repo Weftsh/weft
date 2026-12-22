@@ -40,11 +40,10 @@ const WEFTS: &str = "/etc/weft";
 const DEVICES: [&str; 7] =
     ["/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/fuse"];
 
-/// How a folder is put in the program's root, and how one is that it only reads; and how a file is, over the one there.
+/// How a folder is put in the program's root, and how a file is, over the one there. What it only reads is made
+/// read-only by `wall.sh` once it is mounted, as that takes knowing what else the mount is.
 const FOLDER: &str = "rbind,X-mount.mkdir";
-const READ: &str = "rbind,ro,X-mount.mkdir";
 const FILE: &str = "bind";
-const READ_FILE: &str = "bind,ro";
 
 /// What one program behind the wall is given.
 pub(crate) struct Behind<'a> {
@@ -130,14 +129,14 @@ impl Behind<'_> {
         let beside = program.parent().filter(|dir| dir.is_absolute());
         let mut lines = Vec::new();
         for path in SERVERS.iter().map(Path::new).filter(folder) {
-            self.mount(&mut lines, path, path, READ);
+            self.mount(&mut lines, path, path, FOLDER);
         }
         for path in certificates.as_deref().filter(|dir| dir.is_dir()).into_iter().chain(beside) {
-            self.mount(&mut lines, path, path, READ);
+            self.mount(&mut lines, path, path, FOLDER);
         }
-        self.reads.iter().for_each(|path| self.mount(&mut lines, path, path, READ));
+        self.reads.iter().for_each(|path| self.mount(&mut lines, path, path, FOLDER));
         let blank = self.own.join("blank");
-        self.blank.iter().for_each(|path| self.mount(&mut lines, &blank, path, READ_FILE));
+        self.blank.iter().for_each(|path| self.mount(&mut lines, &blank, path, FILE));
         if Path::new(WEFTS).is_dir() {
             self.mount(&mut lines, Path::new("tmpfs"), Path::new(WEFTS), "ro");
         }
@@ -152,7 +151,7 @@ impl Behind<'_> {
         }
         let (proc, settings) = (Path::new("/proc"), Path::new("/proc/sys"));
         self.mount(&mut lines, proc, proc, FOLDER);
-        self.mount(&mut lines, settings, settings, READ_FILE);
+        self.mount(&mut lines, settings, settings, FILE);
         self.writes.iter().for_each(|path| self.mount(&mut lines, path, path, FOLDER));
         lines
     }
