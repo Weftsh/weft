@@ -1,6 +1,7 @@
 //! Cloud accounts' operations (decision 0021), how the autoscaler treats each, and the activity log it writes
 //! (decision 0025), and what each server takes (decision 0024), listed in `OPERATIONS`.
 
+use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
 const PROVIDER: Input =
@@ -13,6 +14,7 @@ pub(crate) const CONNECT: Operation = Operation {
     path: "/v1/clouds",
     cli: &["clouds", "connect"],
     mcp_tool: "connect_cloud",
+    effect: Effect::OVERWRITES.outside(),
     summary: "Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in it",
     inputs: &[
         PROVIDER,
@@ -50,6 +52,7 @@ pub(crate) const LIST: Operation = Operation {
     path: "/v1/clouds",
     cli: &["clouds", "list"],
     mcp_tool: "list_clouds",
+    effect: Effect::READS,
     summary: "List the connected cloud accounts and the servers Weft made in each",
     inputs: &[],
 };
@@ -61,6 +64,7 @@ pub(crate) const DISCONNECT: Operation = Operation {
     path: "/v1/clouds/{provider}",
     cli: &["clouds", "disconnect"],
     mcp_tool: "disconnect_cloud",
+    effect: Effect::OVERWRITES.outside(),
     summary: "Forget a cloud account's token, once Weft runs no servers in it",
     inputs: &[PROVIDER],
 };
@@ -72,6 +76,7 @@ pub(crate) const SCALING: Operation = Operation {
     path: "/v1/clouds/{provider}/scaling",
     cli: &["clouds", "scaling"],
     mcp_tool: "set_cloud_scaling",
+    effect: Effect::OVERWRITES.outside(),
     summary: "Set how the autoscaler treats a cloud account: on, dry-run (only says what it would do) or off",
     inputs: &[PROVIDER, Input { name: "mode", summary: "on, dry-run or off", required: true, flag: false }],
 };
@@ -83,6 +88,7 @@ pub(crate) const LIMIT: Operation = Operation {
     path: "/v1/clouds/{provider}/limit",
     cli: &["clouds", "limit"],
     mcp_tool: "set_cloud_limit",
+    effect: Effect::OVERWRITES.outside(),
     summary: "Set the most servers Weft may run in a connected cloud account, never below those it runs there, and \
               say what that costs a month at most",
     inputs: &[
@@ -103,6 +109,7 @@ pub(crate) const ACTIVITY: Operation = Operation {
     path: "/v1/activity",
     cli: &["activity"],
     mcp_tool: "list_activity",
+    effect: Effect::READS,
     summary: "Who changed what, newest first: every change people made, and every autoscaling action and why",
     inputs: &[],
 };
@@ -114,6 +121,7 @@ pub(crate) const LABEL_SERVER: Operation = Operation {
     path: "/v1/servers/{id}/labels",
     cli: &["servers", "label"],
     mcp_tool: "label_server",
+    effect: Effect::OVERWRITES.outside(),
     summary: "Set what a server takes: production apps (prod), previews (preview) and builds (build), or some of them; with a bucket, builds go to the servers labelled build",
     inputs: &[
         Input {
@@ -138,6 +146,7 @@ pub(crate) const CREATE_SERVER: Operation = Operation {
     path: "/v1/clouds/{provider}/servers",
     cli: &["servers", "create"],
     mcp_tool: "create_server",
+    effect: Effect::ADDS.every_time().outside(),
     summary: "Create a server in a connected cloud account; it installs Weft on its first boot",
     inputs: &[PROVIDER],
 };
@@ -149,6 +158,7 @@ pub(crate) const DESTROY_SERVER: Operation = Operation {
     path: "/v1/servers/{id}",
     cli: &["servers", "destroy"],
     mcp_tool: "destroy_server",
+    effect: Effect::OVERWRITES.outside(),
     summary: "Destroy a server Weft created in a cloud account",
     inputs: &[Input {
         name: "id",
@@ -165,6 +175,7 @@ pub(crate) const SIZE: Operation = Operation {
     path: "/v1/clouds/{provider}/size",
     cli: &["clouds", "size"],
     mcp_tool: "set_cloud_size",
+    effect: Effect::OVERWRITES.outside(),
     summary: "Set the size of the servers Weft makes in a connected cloud account from now on, as the provider names it; empty goes back to the size Weft picks",
     inputs: &[
         PROVIDER,
@@ -184,6 +195,7 @@ pub(crate) const SIZES: Operation = Operation {
     path: "/v1/clouds/{provider}/sizes",
     cli: &["clouds", "sizes"],
     mcp_tool: "list_cloud_sizes",
+    effect: Effect::READS.outside(),
     summary: "List the sizes a connected cloud account's provider offers in its region, with vCPUs, memory, disk and monthly price",
     inputs: &[PROVIDER],
 };
@@ -195,6 +207,7 @@ pub(crate) const SIZES_FOR_TOKEN: Operation = Operation {
     path: "/v1/clouds/sizes",
     cli: &["clouds", "sizes-for"],
     mcp_tool: "list_cloud_sizes_for_token",
+    effect: Effect::READS.outside(),
     summary: "List the sizes a provider offers in a region, with a token for the account, before it is connected; the token is used for this call alone",
     inputs: &[
         PROVIDER,

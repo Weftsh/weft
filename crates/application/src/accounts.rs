@@ -1,6 +1,7 @@
 //! Members, sign-in sessions and personal API tokens (decision 0013; agents' tokens are `agent_tokens`): anyone may prove who they are with
 //! GitHub; only the team's members act. Sessions and tokens are random, and kept as digests.
 
+use weft_domain::oauth::McpClient;
 use weft_domain::{
     ApiToken, Caller, GitHubLogin, GitHubUser, LoginError, Member, SESSION_LENGTH, SignedIn, TeamId,
     Timestamp, TokenError, TooNew, old_enough, personal_token_expires,
@@ -47,17 +48,22 @@ pub enum SessionCaller {
     Member(TeamId, Caller),
 }
 
-/// A personal token `weft login` takes back, shown this once, and the moment it stops.
+/// A personal token `weft login` takes back, or an MCP client, shown this once, and the moment it stops.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Issued {
+    /// Names it for listing and revoking: `tok_...`.
+    pub id: String,
     pub token: String,
     pub expires_at: Timestamp,
 }
 
-/// When it stops, and never the token itself.
+/// Which it is and when it stops, and never the token itself.
 impl std::fmt::Debug for Issued {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Issued").field("expires_at", &self.expires_at).finish_non_exhaustive()
+        f.debug_struct("Issued")
+            .field("id", &self.id)
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
     }
 }
 
@@ -166,6 +172,26 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
 
     /// A personal API token for a member, shown once, and the moment it stops (decision 0066).
     pub async fn issue_token(&self, team: &TeamId, login: &GitHubLogin) -> Result<Issued, AccountError> {
+        self.issue(team, login, None).await
+    }
+
+    /// The same for an MCP client a member let in (decision 0161): kept with what the client calls itself, so the list of
+    /// tokens and the activity log tell it from the member.
+    pub async fn issue_client_token(
+        &self,
+        team: &TeamId,
+        login: &GitHubLogin,
+        client: &McpClient,
+    ) -> Result<Issued, AccountError> {
+        self.issue(team, login, Some(client.name.clone())).await
+    }
+
+    async fn issue(
+        &self,
+        team: &TeamId,
+        login: &GitHubLogin,
+        client: Option<String>,
+    ) -> Result<Issued, AccountError> {
         if !self.is_member(team, login).await? {
             return Err(AccountError::NotAMember(login.clone()));
         }
@@ -174,16 +200,17 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         let now = self.clock.now();
         let expires_at = personal_token_expires(now);
         let kept = ApiToken {
-            id,
+            id: id.clone(),
             team: team.clone(),
             digest: self.tokens.digest(&token),
             login: Some(login.clone()),
             created_at: now,
             expires_at,
             agent: None,
+            client,
         };
         self.store.add_token(kept).await?;
-        Ok(Issued { token, expires_at })
+        Ok(Issued { id, token, expires_at })
     }
 }
 

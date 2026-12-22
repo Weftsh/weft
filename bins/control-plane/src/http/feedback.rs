@@ -63,7 +63,7 @@ async fn caller_for<S: Stores>(
     headers: &HeaderMap,
 ) -> Result<(TeamId, Caller), Response> {
     if let Some(token) = auth::bearer(headers) {
-        return auth::by_token(state, token).await;
+        return auth::by_token(state, token).await.map(|held| (held.team, held.caller));
     }
     let Some(session) = cookies::read(headers, SESSION, &state.public_url) else {
         return Err(StatusCode::UNAUTHORIZED.into_response());

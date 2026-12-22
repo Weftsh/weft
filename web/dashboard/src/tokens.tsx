@@ -15,7 +15,8 @@ import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
 function Row({ token, onRevoked }: { token: Token; onRevoked: (said: string) => void }) {
-  const name = token.name ?? "(weft login)";
+  // A client's name is its own claim, so it is shown quoted.
+  const name = token.name ?? (token.client ? `“${token.client}” (MCP client)` : "(weft login)");
   const revoke = async () => {
     const answer = await call("tokens.revoke", { id: token.id });
     onRevoked(

@@ -55,6 +55,7 @@ mod oauth_consent;
 mod openapi;
 mod page_policy;
 mod pages;
+mod personal_tokens;
 mod preview_sign_in;
 mod production_key;
 pub(crate) mod projects;
@@ -107,6 +108,8 @@ pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |diff, (x, y)| diff | (x ^ y)) == 0
 }
 
+#[cfg(test)]
+mod open_bodies_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 
