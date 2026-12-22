@@ -30,33 +30,6 @@ Then("the PaaS comparison shows Railway Render Heroku and Weft totals", async ({
   expect(savingsText).not.toMatch(/vs (railway|render|heroku)\b/);
 });
 
-When("a visitor opens the env linter on a desktop", async ({ page }) => {
-  await page.setViewportSize(DESKTOP);
-  await page.goto("/tools/env-linter");
-  await expect(page.locator("#env-results")).toBeVisible({ timeout: 15_000 });
-});
-
-When("they open the same env linter URL on a phone", async ({ page }) => {
-  const url = page.url();
-  await page.setViewportSize(PHONE);
-  await page.goto(url);
-  await expect(page.locator("#env-results")).toBeVisible({ timeout: 15_000 });
-});
-
-Then("the env linter shows a SESSION_SECRET error and weft env set commands", async ({ page }) => {
-  await expect(page.locator("#env-issues")).toContainText("SESSION_SECRET");
-  await expect(page.locator("#env-commands")).toContainText("weft env set");
-  await expect(page.locator("#env-commands")).not.toContainText("--project");
-  const lead = await page.locator(".lead").innerText();
-  expect(lead).toMatch(/ready-to-run weft env set/);
-  expect(lead).not.toMatch(/readyweft|ready weftenv/i);
-});
-
-Then("the page says nothing was uploaded", async ({ page }) => {
-  await expect(page.locator("#env-status")).toContainText("Nothing left this browser");
-  await expect(page.locator(".privacy")).toContainText("never posts");
-});
-
 When("a visitor opens the cron healthcheck tool on a desktop", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   await page.goto("/tools/cron-healthcheck?cron=0%203%20*%20*%20*");

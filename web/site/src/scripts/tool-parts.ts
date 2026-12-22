@@ -47,7 +47,14 @@ export function copies(button: HTMLButtonElement, text: () => string): void {
   });
 }
 
-/** A sheet of paper with a name on it, its text, and a button that copies the text alone. */
+/** Has each sheet written into the page (`ToolSheet.astro`) copy its own text. */
+export function sheets(root: HTMLElement): void {
+  for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-copies]")) {
+    copies(button, () => part(root, button.dataset.copies ?? "").textContent ?? "");
+  }
+}
+
+/** The same sheet, made here, for a tool that cannot say beforehand how many it answers with. */
 export function sheet(name: string, text: string): HTMLElement {
   const button = made("button", "button-quiet tool-copy", "Copy");
   button.type = "button";

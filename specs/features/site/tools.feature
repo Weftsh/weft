@@ -213,14 +213,23 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, dom
     When a visitor pastes 5 MB into the compose converter
     Then the compose converter says "compose files of up to 256 KB"
 
-  Scenario: The env linter stays client-side and flags weak secrets
-    When a visitor opens the env linter on a desktop
-    Then the env linter shows a SESSION_SECRET error and weft env set commands
-    And the page says nothing was uploaded
+  Scenario: A .env file is checked line by line, and no value it holds is written on a command line
+    When a visitor pastes into the .env checker on a desktop:
+      """
+      PORT=3000
+      DATABASE_URL=postgres://shop:hunter2@localhost:5432/shop
+      SESSION_SECRET=keyboard-cat
+      LOG_LEVEL=info
+      """
+    Then the .env checker says "Left out" of "PORT"
+    And the .env checker says "whatever machine the app runs on" of "DATABASE_URL"
+    And the .env checker says "12 characters long" of "SESSION_SECRET"
+    And its commands set "DATABASE_URL, SESSION_SECRET, LOG_LEVEL" and hold none of "PORT, hunter2, keyboard-cat"
+    And neither the page's address nor any request holds "hunter2"
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
-    When they open the same env linter URL on a phone
-    Then the env linter shows a SESSION_SECRET error and weft env set commands
+    When they paste the same .env on a phone
+    Then the .env checker says "Left out" of "PORT"
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
 

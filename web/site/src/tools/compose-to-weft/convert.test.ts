@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { inAShell } from "../common/in-a-shell.ts";
 import { convertCompose, type Conversion } from "./convert.ts";
 import { COMPOSE_EXAMPLES } from "./examples.ts";
 import { ComposeError, parseCompose, words } from "./parse.ts";
@@ -119,12 +120,15 @@ describe("a compose file as Weft runs it", () => {
     assert.ok(lines(made).includes("weft env set api PRICE '$5'"), "a doubled $ is Compose's way to write one");
   });
 
-  it("writes every line but the last to be read before the first one runs", () => {
-    // A command that asks for its value reads standard input to its end: the next line of the paste, were it not read.
+  it("is one paste a shell reads whole, so a command that waits for a secret is given the secret", () => {
+    // `weft env set` with no value reads standard input to its end: the rest of the paste, were it not read by then.
     const { commands } = convert(COMPOSE_EXAMPLES["node-api"]!);
-    const all = commands.split("\n");
-    assert.ok(all.slice(0, -1).every((line) => line.endsWith(" &&")));
-    assert.ok(!all.at(-1)!.endsWith("&&"));
+    const { calls } = inAShell(commands, {}, "postgres://app@db.example/app\n");
+    assert.equal(calls.length, commands.split("\n").length);
+    const asked = calls.filter(({ stdin }) => stdin !== undefined);
+    assert.equal(asked[0]?.stdin, "postgres://app@db.example/app\n");
+    const loose = inAShell(commands.replaceAll(" &&\n", "\n")).calls;
+    assert.match(loose.at(-1)?.stdin ?? "", /weft deploy/, "and the lines alone would lose the rest to the first");
   });
 
   it("keeps an app off the internet that the file kept inside its machine", () => {
@@ -190,9 +194,16 @@ services:
   });
 
   it("holds text from the file inside quotes in a command", () => {
-    const made = convert(`services:\n  api:\n    build: "a b;id"\n    environment: { X: "$(id)'; rm -rf ~ #" }\n`);
-    assert.ok(lines(made)[0]!.endsWith("--root-directory 'a b;id'"));
-    assert.ok(lines(made).includes("weft env set api X '$(id)'\\''; rm -rf ~ #'"));
+    const made = convert(`services:
+  api:
+    build: "a b;touch made-1"
+    environment: { X: "$(touch made-2)'; touch made-3 #" }
+`);
+    const ran = inAShell(made.commands);
+    assert.deepEqual(ran.calls[0]?.words.slice(-2), ["--root-directory", "a b;touch made-1"]);
+    const set = ran.calls.find(({ words }) => words[0] === "env");
+    assert.deepEqual(set?.words, ["env", "set", "api", "X", "$(touch made-2)'; touch made-3 #"]);
+    assert.deepEqual(ran.made, [], "nothing in a file is run");
   });
 });
 

@@ -41,6 +41,10 @@
   align-items: end;
 }
 
+.tool-one {
+  max-width: 22em;
+}
+
 .tool-fields label,
 .tool-paste {
   display: flex;

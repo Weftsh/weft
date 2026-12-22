@@ -4,7 +4,7 @@ import { convertCompose } from "../tools/compose-to-weft/convert.ts";
 import { COMPOSE_EXAMPLES } from "../tools/compose-to-weft/examples.ts";
 import { ComposeError, parseCompose } from "../tools/compose-to-weft/parse.ts";
 import { REPO_PLACEHOLDER } from "../tools/common/commands.ts";
-import { copies, keep, kept, made, part, sheet, worded } from "./tool-parts.ts";
+import { keep, kept, made, part, sheet, sheets, worded } from "./tool-parts.ts";
 
 function start(root: HTMLElement): void {
   const source = part<HTMLTextAreaElement>(root, "compose-source");
@@ -84,7 +84,7 @@ function start(root: HTMLElement): void {
       show();
     });
   }
-  copies(part<HTMLButtonElement>(root, "compose-copy"), () => part(root, "compose-commands").textContent ?? "");
+  sheets(root);
   show();
 }
 

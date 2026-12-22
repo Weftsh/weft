@@ -57,9 +57,9 @@ export const TOOL_PAGES = {
   },
   envLinter: {
     path: "/tools/env-linter",
-    title: ".env secrets linter · Weft",
+    title: "Check a .env file, then set it on Weft · Weft",
     description:
-      "Lint a .env entirely in your browser: leaked keys, weak secrets, duplicates, quotes, then copy weft env set commands.",
+      "Paste a .env: placeholders, short secrets, addresses only your laptop knows, and the commands that set the rest. Nothing leaves the page.",
   },
   cronHealthcheck: {
     path: "/tools/cron-healthcheck",
@@ -100,10 +100,10 @@ export const TOOLS = [
   },
   {
     id: "env-linter",
-    title: ".env / secrets linter",
-    body: "100% client-side .env lint: leaked keys, weak secrets, duplicates, quotes; copy weft env set commands.",
+    title: "Check a .env file",
+    body: "Placeholders, short secrets, addresses only your laptop knows, then the commands that set the rest on Weft.",
     href: "/tools/env-linter",
-    api: "client-side (no upload)",
+    api: null,
   },
   {
     id: "cron-healthcheck",

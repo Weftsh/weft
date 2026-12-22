@@ -9,7 +9,7 @@ describe("what a command is given", () => {
     assert.equal(shellQuote("postgres-16.example:5432/app"), "postgres-16.example:5432/app");
     assert.equal(shellQuote(""), "''");
     assert.equal(shellQuote("a b"), "'a b'");
-    assert.equal(shellQuote("it's $(id) `id` ; rm x"), "'it'\\''s $(id) `id` ; rm x'");
+    assert.equal(shellQuote("it's $(id) `id` ; touch x"), "'it'\\''s $(id) `id` ; touch x'");
     assert.equal(shellQuote("two\nlines"), "'two\nlines'");
   });
 

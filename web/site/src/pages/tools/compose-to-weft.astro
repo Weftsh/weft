@@ -1,6 +1,7 @@
 ---
 import Base from "../../layouts/Base.astro";
 import FinalCta from "../../components/FinalCta.astro";
+import ToolSheet from "../../components/ToolSheet.astro";
 import { NO_CARD, PAGES } from "../../content";
 import "../../styles/tools.css";
 import { MOST_TYPED } from "../../tools/common/pasted";
@@ -73,15 +74,7 @@ import { MOST_TYPED } from "../../tools/common/pasted";
             Put your repository in for <code>owner/repo</code>.
           </span>
         </p>
-        <div class="tool-sheet">
-          <div class="tool-sheet-head">
-            <p>Your terminal</p>
-            <button type="button" class="button-quiet tool-copy" id="compose-copy" aria-label="Copy the commands">
-              Copy
-            </button>
-          </div>
-          <pre tabindex="0"><code id="compose-commands"></code></pre>
-        </div>
+        <ToolSheet id="compose-commands" name="Your terminal" copies="the commands" />
         <div id="compose-asked-part">
           <p class="tool-says">
             They stop at each of these and wait, printing nothing, so that no secret is on a command line. Paste the

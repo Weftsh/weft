@@ -1,243 +1,80 @@
 ---
 import Base from "../../layouts/Base.astro";
 import FinalCta from "../../components/FinalCta.astro";
+import ToolSheet from "../../components/ToolSheet.astro";
 import { NO_CARD, PAGES } from "../../content";
+import "../../styles/tools.css";
+import { MOST_TYPED } from "../../tools/common/pasted";
+import { PROJECT_PLACEHOLDER } from "../../tools/env-linter/lint";
 ---
 
 <Base page={PAGES.envLinter}>
   <section class="wrap page-head" aria-labelledby="env-title">
-    <p class="eyebrow">
-      <a href={PAGES.tools.path}>Tools</a> · Secrets
+    <p class="tool-eyebrow">
+      <a href={PAGES.tools.path}>Tools</a> · Variables
     </p>
-    <h1 id="env-title">.env secrets linter</h1>
+    <h1 id="env-title">Check a .env file, then set it on Weft</h1>
     <p class="lead">
-      Validate a <code>.env</code> entirely in your browser — zero network upload. Catch leaked keys, weak secrets,
-      duplicates, unquoted values, and missing <code>DATABASE_URL</code> or <code>PORT</code> keys, then copy
-      ready-to-run <code>weft env set</code> commands.
+      Placeholders, secrets short enough to guess, addresses only your laptop knows, names Weft keeps for itself. Then
+      the commands that set the rest. What you paste stays in this page: it is sent nowhere and kept nowhere.
     </p>
   </section>
 
-  <section class="wrap tool" aria-label="Env linter" data-env-linter>
-    <p class="privacy" role="note">
-      <strong>Stays on this device.</strong> This page never posts your file anywhere. Clear the box when you are done.
-    </p>
-
-    <div class="controls">
-      <label class="field">
-        <span>Project name (optional)</span>
-        <input id="env-project" type="text" placeholder="shop" autocomplete="off" />
+  <section class="wrap tool ph-no-capture" aria-label=".env checker" data-env-linter>
+    <div class="tool-pair">
+      <label class="tool-paste">
+        <span>.env</span>
+        <textarea id="env-source" rows="16" maxlength={MOST_TYPED} spellcheck="false" autocomplete="off"></textarea>
       </label>
-      <div class="actions">
-        <button type="button" class="button-quiet" id="env-load-example">
-          Load example
-        </button>
-        <button type="button" class="button-quiet" id="env-clear">
-          Clear
-        </button>
+      <div class="tool-answer">
+        <h2>Line by line</h2>
+        <p class="tool-status" id="env-status" role="status" aria-live="polite"></p>
+        <dl class="tool-rows" id="env-findings"></dl>
       </div>
     </div>
 
-    <label class="field block">
-      <span>.env contents</span>
-      <textarea id="env-source" rows="16" spellcheck="false" aria-label=".env contents"></textarea>
-    </label>
-
-    <p class="status" id="env-status" role="status" aria-live="polite">
-      Ready.
-    </p>
-
-    <div id="env-results" class="results" hidden>
-      <div class="panel">
-        <h2>Findings</h2>
-        <ul id="env-issues" class="issues"></ul>
-      </div>
-      <div class="panel">
-        <div class="panel-head">
-          <h2>weft env set</h2>
-          <button type="button" class="button-quiet" id="env-copy-commands">
-            Copy
-          </button>
+    <div class="tool-parts" id="env-results" hidden>
+      <section aria-labelledby="env-commands-title">
+        <h2 id="env-commands-title">Set them, in one paste</h2>
+        <p class="tool-says">
+          Run this in the folder the file is in, with the{" "}
+          <a class="link" href="/docs/guide#install-the-cli">
+            weft command
+          </a>{" "}
+          signed in. Each value is read from the file itself, so none is on a command line.{" "}
+          <span id="env-fix-first">Fix the file first: the commands read it as it is when you run them.</span>
+        </p>
+        <div class="tool-fields tool-one">
+          <label>
+            <span>Your project on Weft</span>
+            <input
+              id="env-project"
+              type="text"
+              placeholder={PROJECT_PLACEHOLDER}
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+          </label>
         </div>
-        <ol id="env-commands" class="cmd-list"></ol>
-      </div>
+        <ToolSheet id="env-commands" name="Your terminal" copies="the commands" />
+        <div id="env-asked-part">
+          <p class="tool-says">
+            It stops at each of these and waits, printing nothing. Paste the value, press Enter, then Ctrl-D.
+          </p>
+          <ul class="tool-list" id="env-asked"></ul>
+        </div>
+        <p class="tool-says">
+          Production and previews both get each one. Add <code>--environment production</code> to a line to keep a value
+          from previews, or <code>--environment preview</code> to give them one of their own.
+        </p>
+      </section>
     </div>
   </section>
 
-  <FinalCta title="Ship on servers you own" note={NO_CARD} />
+  <FinalCta title="Your variables, encrypted, for servers you own" note={NO_CARD} />
 </Base>
 
 <script>
   import "../../scripts/env-linter.ts";
 </script>
-
-<style>
-  .eyebrow {
-    margin: 0 0 12px;
-    color: var(--muted);
-    font-size: 14px;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-  .eyebrow a {
-    color: inherit;
-    text-decoration: none;
-  }
-  .eyebrow a:hover {
-    color: var(--clay-ink);
-  }
-  .lead :global(code) {
-    font: 500 0.95em/1.3 var(--mono);
-  }
-  .tool {
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-    padding-bottom: 88px;
-  }
-  .privacy {
-    padding: 14px 16px;
-    border-left: 3px solid var(--clay);
-    background: var(--band);
-    color: var(--ink);
-    font-size: 15px;
-    max-width: 48em;
-  }
-  .controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: 16px 24px;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-  .actions .button-quiet {
-    width: auto;
-    padding: 10px 16px;
-    border-color: var(--rule);
-  }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--ink);
-  }
-  .field.block {
-    width: 100%;
-  }
-  .field input,
-  .field textarea {
-    padding: 12px 14px;
-    border: 1px solid var(--rule);
-    border-radius: 0;
-    background: var(--card);
-    color: var(--ink);
-    font: 400 15px/1.45 var(--mono);
-  }
-  .field textarea {
-    min-height: 260px;
-    resize: vertical;
-  }
-  .status {
-    color: var(--muted);
-    font-size: 14px;
-  }
-  .status[data-tone="error"] {
-    color: var(--clay-ink);
-  }
-  .status[data-tone="warn"] {
-    color: var(--ink-soft);
-  }
-  .results {
-    display: grid;
-    grid-template-columns: 1.1fr 0.9fr;
-    gap: 32px;
-    border-top: 1px solid var(--ink);
-    padding-top: 28px;
-    min-width: 0;
-  }
-  .panel {
-    min-width: 0;
-  }
-  .panel h2 {
-    font: 500 18px/1.3 var(--sans);
-  }
-  .panel-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-  .panel-head .button-quiet {
-    width: auto;
-    padding: 8px 14px;
-    border-color: var(--rule);
-  }
-  .issues {
-    margin: 12px 0 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    min-width: 0;
-  }
-  .issues :global(li) {
-    display: grid;
-    grid-template-columns: 72px minmax(0, 1fr);
-    gap: 12px;
-    align-items: start;
-    padding-bottom: 10px;
-    border-bottom: 1px dotted var(--rule);
-    font-size: 14px;
-    min-width: 0;
-  }
-  .issues :global(li > span:last-child) {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .issues :global(.sev) {
-    font: 500 12px/1.2 var(--sans);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--muted);
-  }
-  .issues :global(li[data-severity="error"] .sev) {
-    color: var(--clay-ink);
-  }
-  .issues :global(li[data-severity="warning"] .sev) {
-    color: var(--ink-soft);
-  }
-  .cmd-list {
-    margin: 12px 0 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
-  }
-  .cmd-list :global(li) {
-    padding: 10px 12px;
-    background: var(--ink);
-    color: var(--paper);
-    font: 400 12.5px/1.45 var(--mono);
-    min-width: 0;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-  }
-  .cmd-list :global(code) {
-    display: block;
-    overflow-wrap: anywhere;
-    white-space: inherit;
-  }
-  @media (max-width: 860px) {
-    .results {
-      grid-template-columns: 1fr;
-    }
-  }
-</style>
