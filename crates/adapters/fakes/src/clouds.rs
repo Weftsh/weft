@@ -63,19 +63,22 @@ impl CloudStore for MemoryClouds {
 
     async fn set_limit(
         &self,
-        team: &TeamId,
-        kind: CloudKind,
+        read: &CloudAccount,
         max: u32,
         price: Option<MonthlyPrice>,
     ) -> Result<LimitSet, CloudStoreError> {
         let mut accounts = lock(&self.accounts);
-        let Some(account) = accounts.get_mut(&(team.clone(), kind)) else { return Ok(LimitSet::NoAccount) };
-        let running = kept(&lock(&self.servers), team, kind);
+        let Some(account) = accounts.get_mut(&(read.team.clone(), read.kind)) else {
+            return Ok(LimitSet::NoAccount);
+        };
+        let running = kept(&lock(&self.servers), &read.team, read.kind);
         if running > max {
             return Ok(LimitSet::BelowServers(running));
         }
         account.max_servers = max;
-        account.price = price;
+        if (&account.size, &account.region) == (&read.size, &read.region) {
+            account.price = price;
+        }
         Ok(LimitSet::Set)
     }
 
@@ -101,13 +104,13 @@ impl CloudStore for MemoryClouds {
 
     async fn set_size(
         &self,
-        team: &TeamId,
-        kind: CloudKind,
+        read: &CloudAccount,
         size: Option<String>,
         price: Option<MonthlyPrice>,
     ) -> Result<bool, CloudStoreError> {
         let mut accounts = lock(&self.accounts);
-        let Some(account) = accounts.get_mut(&(team.clone(), kind)) else { return Ok(false) };
+        let account = accounts.get_mut(&(read.team.clone(), read.kind));
+        let Some(account) = account.filter(|account| account.region == read.region) else { return Ok(false) };
         account.size = size;
         account.price = price;
         Ok(true)

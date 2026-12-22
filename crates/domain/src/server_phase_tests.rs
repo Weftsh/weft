@@ -15,6 +15,8 @@ fn row(machine: &str, created_s: u64) -> CloudServer {
         machine: crate::machine_id::MachineId::parse(machine).ok(),
         region: "fra1".to_owned(),
         created_at: Timestamp::from_millis(created_s * 1_000),
+        size: None,
+        price: None,
     }
 }
 

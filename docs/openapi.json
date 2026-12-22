@@ -780,7 +780,7 @@
             "type": "integer"
           },
           "most_a_month": {
-            "description": "What the account costs a month at most, every server its limit allows, in words: `€22.55`.",
+            "description": "What the account costs a month at most, in words: `€22.55`. The servers it runs, at what each costs, and one of\n`size` for each more its limit allows; absent where one of those prices is not known.",
             "type": [
               "string",
               "null"
@@ -804,6 +804,13 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "raised_a_month": {
+            "description": "What the account costs a month at most once raised to `raise_to`, in words, as `most_a_month` is.",
+            "type": [
+              "string",
               "null"
             ]
           },

@@ -49,9 +49,10 @@ fn view(account: &CloudAccount, servers: &[CloudServer]) -> CloudView {
         scaling: account.scaling.as_str().to_owned(),
         price_cents: account.price.as_ref().map(|p| p.cents),
         currency: account.price.as_ref().map(|p| p.currency.clone()),
-        most_a_month: account.most_a_month().map(|p| p.words()),
+        most_a_month: account.most_a_month(servers, account.max_servers).map(|p| p.words()),
         headroom: Headroom::of(kept, account.max_servers).as_str().to_owned(),
         raise_to: account.raised(),
+        raised_a_month: account.raised().and_then(|to| account.most_a_month(servers, to)).map(|p| p.words()),
         size: account.size().to_owned(),
         firewall_tags,
     }

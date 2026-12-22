@@ -40,6 +40,8 @@ fn server(id: &str, kind: CloudKind) -> CloudServer {
         machine: MachineId::parse(&format!("m-{id}")).ok(),
         region: "fra1".to_owned(),
         created_at: Timestamp::from_millis(6),
+        size: Some("cx22".to_owned()),
+        price: MonthlyPrice::from_decimal("4.51", "EUR"),
     }
 }
 
@@ -115,11 +117,14 @@ pub async fn sets_a_limit_never_below_the_servers_kept(store: &impl CloudStore) 
     assert!(store.reserve(server("srv_a", CloudKind::Hetzner)).await.unwrap());
     assert!(store.reserve(server("srv_b", CloudKind::Hetzner)).await.unwrap());
     let euros = MonthlyPrice::from_decimal("5.00", "EUR");
-    let lower = store.set_limit(&ours(), CloudKind::Hetzner, 1, euros.clone()).await.unwrap();
+    let lower = store.set_limit(&allowing(CloudKind::Hetzner, 3), 1, euros.clone()).await.unwrap();
     assert_eq!(lower, LimitSet::BelowServers(2));
     assert_eq!(store.connect(allowing(CloudKind::Hetzner, 1)).await.unwrap(), LimitSet::BelowServers(2));
     assert_eq!(store.accounts(&ours()).await.unwrap(), [allowing(CloudKind::Hetzner, 3)], "nothing changed");
-    assert_eq!(store.set_limit(&ours(), CloudKind::Hetzner, 2, euros.clone()).await.unwrap(), LimitSet::Set);
+    assert_eq!(
+        store.set_limit(&allowing(CloudKind::Hetzner, 3), 2, euros.clone()).await.unwrap(),
+        LimitSet::Set
+    );
     let set = CloudAccount { price: euros, ..allowing(CloudKind::Hetzner, 2) };
     assert_eq!(store.accounts(&ours()).await.unwrap(), [set]);
 }
@@ -130,17 +135,20 @@ pub async fn reserves_under_the_limit_as_it_stands(store: &impl CloudStore) {
     store.connect(allowing(CloudKind::Hetzner, 3)).await.unwrap();
     assert!(store.reserve(server("srv_a", CloudKind::Hetzner)).await.unwrap());
     assert!(store.reserve(server("srv_b", CloudKind::Hetzner)).await.unwrap());
-    assert_eq!(store.set_limit(&ours(), CloudKind::Hetzner, 2, None).await.unwrap(), LimitSet::Set);
+    assert_eq!(store.set_limit(&allowing(CloudKind::Hetzner, 3), 2, None).await.unwrap(), LimitSet::Set);
     assert!(
         !store.reserve(server("srv_c", CloudKind::Hetzner)).await.unwrap(),
         "the new limit holds at once"
     );
-    assert_eq!(store.set_limit(&ours(), CloudKind::Hetzner, 4, None).await.unwrap(), LimitSet::Set);
+    assert_eq!(store.set_limit(&allowing(CloudKind::Hetzner, 3), 4, None).await.unwrap(), LimitSet::Set);
     assert_eq!(store.accounts(&ours()).await.unwrap()[0].price, None, "a price the provider did not give");
     assert!(store.reserve(server("srv_c", CloudKind::Hetzner)).await.unwrap());
-    let elsewhere = store.set_limit(&ours(), CloudKind::Vultr, 4, None).await.unwrap();
+    let elsewhere = store.set_limit(&allowing(CloudKind::Vultr, 3), 4, None).await.unwrap();
     assert_eq!(elsewhere, LimitSet::NoAccount);
-    let theirs_too = store.set_limit(&theirs(), CloudKind::Hetzner, 4, None).await.unwrap();
+    let theirs_too = store
+        .set_limit(&CloudAccount { team: theirs(), ..allowing(CloudKind::Hetzner, 3) }, 4, None)
+        .await
+        .unwrap();
     assert_eq!(theirs_too, LimitSet::NoAccount, "another team's limit is theirs to set");
 }
 
@@ -196,7 +204,10 @@ pub async fn keeps_the_size_picked_for_an_account(store: &impl CloudStore) {
     assert_eq!(store.accounts(&ours()).await.unwrap()[0].size, None, "none picked: the size Weft picks");
     let euros = MonthlyPrice::from_decimal("8.49", "EUR");
     assert!(
-        store.set_size(&ours(), CloudKind::Hetzner, Some("cx32".to_owned()), euros.clone()).await.unwrap()
+        store
+            .set_size(&allowing(CloudKind::Hetzner, 3), Some("cx32".to_owned()), euros.clone())
+            .await
+            .unwrap()
     );
     let kept = store.accounts(&ours()).await.unwrap().remove(0);
     assert_eq!(
@@ -209,14 +220,45 @@ pub async fn keeps_the_size_picked_for_an_account(store: &impl CloudStore) {
         .await
         .unwrap();
     assert_eq!(store.accounts(&ours()).await.unwrap()[0].size(), "cx42");
-    assert!(store.set_size(&ours(), CloudKind::Hetzner, None, None).await.unwrap());
+    assert!(store.set_size(&allowing(CloudKind::Hetzner, 3), None, None).await.unwrap());
     assert_eq!(store.accounts(&ours()).await.unwrap()[0].size(), "cx22", "back to the size Weft picks");
     refuses_another_team_or_provider(store).await;
 }
 
+/// A price asked of the provider for one size, or in one region, never becomes another's, whatever is changed while the
+/// provider answers: what the account costs a month at most would read as less than it is billed.
+pub async fn keeps_a_price_to_the_size_and_region_it_was_asked_for(store: &impl CloudStore) {
+    let euros = |amount| MonthlyPrice::from_decimal(amount, "EUR");
+    let read = allowing(CloudKind::Hetzner, 3);
+    store.connect(read.clone()).await.unwrap();
+    assert!(store.set_size(&read, Some("cx42".to_owned()), euros("16.49")).await.unwrap());
+    assert_eq!(store.set_limit(&read, 5, euros("4.51")).await.unwrap(), LimitSet::Set, "the limit is");
+    let larger = store.accounts(&ours()).await.unwrap().remove(0);
+    assert_eq!((larger.max_servers, larger.size(), &larger.price), (5, "cx42", &euros("16.49")));
+    assert_eq!(store.set_limit(&larger, 5, euros("17.49")).await.unwrap(), LimitSet::Set);
+    assert_eq!(store.accounts(&ours()).await.unwrap()[0].price, euros("17.49"), "read for the size it is");
+
+    store.connect(CloudAccount { region: "ash".to_owned(), ..larger.clone() }).await.unwrap();
+    assert!(!store.set_size(&larger, None, euros("4.51")).await.unwrap(), "looked for where it is no more");
+    assert_eq!(store.set_limit(&larger, 4, euros("4.51")).await.unwrap(), LimitSet::Set);
+    let moved = store.accounts(&ours()).await.unwrap().remove(0);
+    assert_eq!((moved.max_servers, moved.size(), moved.price.clone()), (4, "cx42", euros("16.49")));
+}
+
 async fn refuses_another_team_or_provider(store: &impl CloudStore) {
-    assert!(!store.set_size(&theirs(), CloudKind::Hetzner, Some("cx32".to_owned()), None).await.unwrap());
-    assert!(!store.set_size(&ours(), CloudKind::Vultr, Some("vc2-4c-8gb".to_owned()), None).await.unwrap());
+    assert!(
+        !store
+            .set_size(
+                &CloudAccount { team: theirs(), ..allowing(CloudKind::Hetzner, 3) },
+                Some("cx32".to_owned()),
+                None
+            )
+            .await
+            .unwrap()
+    );
+    assert!(
+        !store.set_size(&allowing(CloudKind::Vultr, 3), Some("vc2-4c-8gb".to_owned()), None).await.unwrap()
+    );
     assert_eq!(
         store.accounts(&ours()).await.unwrap()[0].size,
         None,
@@ -239,6 +281,7 @@ macro_rules! cloud_store_contract {
                 reserves_under_the_limit_as_it_stands,
                 changes_an_accounts_scaling_mode,
                 keeps_the_size_picked_for_an_account,
+                keeps_a_price_to_the_size_and_region_it_was_asked_for,
                 keeps_each_teams_accounts_apart,
                 keeps_each_teams_servers_apart);
         }
@@ -256,6 +299,7 @@ macro_rules! cloud_store_contract {
                 reserves_under_the_limit_as_it_stands,
                 changes_an_accounts_scaling_mode,
                 keeps_the_size_picked_for_an_account,
+                keeps_a_price_to_the_size_and_region_it_was_asked_for,
                 keeps_each_teams_accounts_apart,
                 keeps_each_teams_servers_apart);
         }

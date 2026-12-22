@@ -179,12 +179,17 @@ export interface Cloud {
   /** What one server costs a month, in cents of `currency`; absent when the provider did not say (decision 0073). */
   readonly price_cents?: number;
   readonly currency?: string;
-  /** What the account costs a month at most, in words: `€22.55`. */
+  /**
+   * What the account costs a month at most, in words: `€22.55`. The servers it runs, at what each costs, and one of
+   * `size` for each more its limit allows; absent where one of those prices is not known.
+   */
   readonly most_a_month?: string;
   /** `room`, `near` (one server short of its limit) or `at-limit`. */
   readonly headroom: string;
   /** What one click raises the limit to; absent at the largest limit. */
   readonly raise_to?: number;
+  /** What the account costs a month at most once raised to `raise_to`, in words. */
+  readonly raised_a_month?: string;
   /** The size of the servers Weft makes there, as the provider names it: the one picked, or the one Weft picks. */
   readonly size?: string;
   /**

@@ -106,7 +106,8 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
     }
 
     /// Sets `kind`'s limit without its token (decision 0073), never below the servers Weft keeps there, and reads
-    /// what a server costs again: the account as it now stands.
+    /// what a server costs again, of the size and in the region the account has as it is read: the account as it now
+    /// stands.
     pub async fn set_limit(
         &self,
         provider: &impl ComputeProvider,
@@ -114,15 +115,20 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         max_servers: &str,
     ) -> Result<CloudAccount, CloudError> {
         let max_servers = limit(max_servers)?;
-        let account = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
-        let account = account.ok_or(CloudError::NotConnected(kind.as_str()))?;
+        let account = self.kept(kind).await?;
         // A token that does not open reads no price: the limit is set all the same, its cost unknown.
         let price = match self.token(&account) {
             Ok(token) => priced(provider, &token, &account.region, account.size()).await,
             Err(_) => None,
         };
-        set(kind, self.store.set_limit(self.team, kind, max_servers, price.clone()).await?)?;
-        Ok(CloudAccount { max_servers, price, ..account })
+        set(kind, self.store.set_limit(&account, max_servers, price).await?)?;
+        self.kept(kind).await
+    }
+
+    /// `kind`'s account, as the store has it.
+    async fn kept(&self, kind: CloudKind) -> Result<CloudAccount, CloudError> {
+        let account = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
+        account.ok_or(CloudError::NotConnected(kind.as_str()))
     }
 
     /// The connected accounts, each with the servers Weft made in it.
@@ -159,17 +165,11 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
 
     /// Whether `kind` is connected: what to say first, before anything else a server would need.
     pub async fn connected(&self, kind: CloudKind) -> Result<(), CloudError> {
-        let accounts = self.store.accounts(self.team).await?;
-        if accounts.iter().any(|a| a.kind == kind) {
-            Ok(())
-        } else {
-            Err(CloudError::NotConnected(kind.as_str()))
-        }
+        self.kept(kind).await.map(drop)
     }
 
     pub async fn account(&self, kind: CloudKind) -> Result<(CloudAccount, String), CloudError> {
-        let account = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
-        let account = account.ok_or(CloudError::NotConnected(kind.as_str()))?;
+        let account = self.kept(kind).await?;
         let token = self.token(&account)?;
         Ok((account, token))
     }
@@ -215,6 +215,8 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             machine: None,
             region: account.region.clone(),
             created_at: self.clock.now(),
+            size: Some(account.size().to_owned()),
+            price: account.price.clone(),
         };
         if !self.store.reserve(reserved.clone()).await? {
             return Err(CloudError::AtLimit { kind: kind.as_str(), limit: account.max_servers });

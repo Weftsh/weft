@@ -217,6 +217,8 @@ fn frees_the_place_of_a_reservation_whose_machine_was_never_made() {
         machine: None,
         region: "fra1".to_owned(),
         created_at: world.clock.now(),
+        size: None,
+        price: None,
     };
     assert!(block_on(world.store.reserve(reserved.clone())).unwrap());
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
@@ -253,6 +255,8 @@ fn never_settles_nor_destroys_another_teams_server() {
         machine: None,
         region: "fra1".to_owned(),
         created_at: world.clock.now(),
+        size: None,
+        price: None,
     };
     let ours = block_on(world.store.accounts(&world.team)).unwrap().remove(0);
     block_on(world.store.connect(CloudAccount { team: theirs.team.clone(), ..ours })).unwrap();
@@ -276,7 +280,7 @@ fn says_what_a_server_costs_when_the_account_is_connected() {
     let world = world();
     let account = world.connect("3").unwrap();
     assert_eq!(account.price, Some(euros("4.51")));
-    assert_eq!(account.most_a_month().map(|p| p.words()).as_deref(), Some("€13.53"));
+    assert_eq!(account.most_a_month(&[], account.max_servers).map(|p| p.words()).as_deref(), Some("€13.53"));
     let kept = block_on(world.store.accounts(&world.team)).unwrap().remove(0);
     assert_eq!(kept.price, Some(euros("4.51")));
 }

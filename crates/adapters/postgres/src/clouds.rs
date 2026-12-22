@@ -36,7 +36,7 @@ type AccountRow =
 /// account connected or disconnected), so none counts room another is taking or giving back (a count and a write are not
 /// atomic on their own; `specs/tla/CloudLimit.tla`).
 const RESERVATIONS: i64 = 0x7765_6674_706f_6f6c;
-type ServerRow = (String, String, String, String, String, i64);
+type ServerRow = (String, String, String, String, String, i64, Option<String>, Option<i64>, Option<String>);
 
 /// Begins a transaction holding the reservations lock.
 async fn locked(stores: &PgStores) -> Result<Transaction<'static, Postgres>, CloudStoreError> {
@@ -192,9 +192,10 @@ impl CloudStore for PgStores {
             tx.rollback().await.map_err(unavailable)?;
             return Ok(false);
         }
+        let (cents, currency) = price_columns(server.price.as_ref());
         sqlx::query(
-            "INSERT INTO cloud_servers (id, team, provider, machine, region, created_at) \
-             VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO cloud_servers (id, team, provider, machine, region, created_at, size, price_cents, \
+             price_currency) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(server.id.as_str())
         .bind(server.team.as_str())
@@ -202,6 +203,9 @@ impl CloudStore for PgStores {
         .bind(server.machine.as_ref().map_or("", MachineId::as_str))
         .bind(&server.region)
         .bind(millis(server.created_at))
+        .bind(server.size.as_deref())
+        .bind(cents)
+        .bind(currency)
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -211,24 +215,27 @@ impl CloudStore for PgStores {
 
     async fn set_limit(
         &self,
-        team_id: &TeamId,
-        kind: CloudKind,
+        read: &CloudAccount,
         max: u32,
         price: Option<MonthlyPrice>,
     ) -> Result<LimitSet, CloudStoreError> {
         let mut tx = locked(self).await?;
-        let running = kept(&mut tx, team_id, kind).await?;
+        let running = kept(&mut tx, &read.team, read.kind).await?;
         let (cents, currency) = price_columns(price.as_ref());
         let changed = sqlx::query(
-            "UPDATE team_cloud_accounts SET max_servers = $3, price_cents = $4, price_currency = $5 \
+            "UPDATE team_cloud_accounts SET max_servers = $3, \
+             price_cents = CASE WHEN region = $7 AND size IS NOT DISTINCT FROM $8 THEN $4 ELSE price_cents END, \
+             price_currency = CASE WHEN region = $7 AND size IS NOT DISTINCT FROM $8 THEN $5 ELSE price_currency END \
              WHERE team = $1 AND provider = $2 AND $6 <= $3",
         )
-        .bind(team_id.as_str())
-        .bind(kind.as_str())
+        .bind(read.team.as_str())
+        .bind(read.kind.as_str())
         .bind(limit(max))
         .bind(cents)
         .bind(currency)
         .bind(limit(running))
+        .bind(&read.region)
+        .bind(read.size.as_deref())
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -237,8 +244,8 @@ impl CloudStore for PgStores {
         } else {
             let exists: Option<(i32,)> =
                 sqlx::query_as("SELECT 1 FROM team_cloud_accounts WHERE team = $1 AND provider = $2")
-                    .bind(team_id.as_str())
-                    .bind(kind.as_str())
+                    .bind(read.team.as_str())
+                    .bind(read.kind.as_str())
                     .fetch_optional(&mut *tx)
                     .await
                     .map_err(unavailable)?;
@@ -267,9 +274,10 @@ impl CloudStore for PgStores {
 
     /// Fills in the provider's id only of a server its own team reserved.
     async fn created(&self, server: CloudServer) -> Result<(), CloudStoreError> {
+        let (cents, currency) = price_columns(server.price.as_ref());
         sqlx::query(
-            "INSERT INTO cloud_servers (id, team, provider, machine, region, created_at) \
-             VALUES ($1, $2, $3, $4, $5, $6) \
+            "INSERT INTO cloud_servers (id, team, provider, machine, region, created_at, size, price_cents, \
+             price_currency) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
              ON CONFLICT (id) DO UPDATE SET machine = EXCLUDED.machine WHERE cloud_servers.team = EXCLUDED.team",
         )
         .bind(server.id.as_str())
@@ -278,6 +286,9 @@ impl CloudStore for PgStores {
         .bind(server.machine.as_ref().map_or("", MachineId::as_str))
         .bind(&server.region)
         .bind(millis(server.created_at))
+        .bind(server.size.as_deref())
+        .bind(cents)
+        .bind(currency)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -286,21 +297,21 @@ impl CloudStore for PgStores {
 
     async fn set_size(
         &self,
-        team_id: &TeamId,
-        kind: CloudKind,
+        read: &CloudAccount,
         size: Option<String>,
         price: Option<MonthlyPrice>,
     ) -> Result<bool, CloudStoreError> {
         let (cents, currency) = price_columns(price.as_ref());
         let changed = sqlx::query(
             "UPDATE team_cloud_accounts SET size = $3, price_cents = $4, price_currency = $5 \
-             WHERE team = $1 AND provider = $2",
+             WHERE team = $1 AND provider = $2 AND region = $6",
         )
-        .bind(team_id.as_str())
-        .bind(kind.as_str())
+        .bind(read.team.as_str())
+        .bind(read.kind.as_str())
         .bind(size.as_deref())
         .bind(cents)
         .bind(currency)
+        .bind(&read.region)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -309,14 +320,15 @@ impl CloudStore for PgStores {
 
     async fn servers(&self, team_id: &TeamId) -> Result<Vec<CloudServer>, CloudStoreError> {
         let rows: Vec<ServerRow> = sqlx::query_as(
-            "SELECT id, team, provider, machine, region, created_at FROM cloud_servers WHERE team = $1 ORDER BY id",
+            "SELECT id, team, provider, machine, region, created_at, size, price_cents, price_currency \
+             FROM cloud_servers WHERE team = $1 ORDER BY id",
         )
         .bind(team_id.as_str())
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
         rows.into_iter()
-            .map(|(id, owner, provider, machine, region, created_at)| {
+            .map(|(id, owner, provider, machine, region, created_at, size, cents, currency)| {
                 Ok(CloudServer {
                     id: ServerId::parse(&id).map_err(|e| unavailable(corrupt("cloud_servers", &e)))?,
                     team: team(&owner, "cloud_servers")?,
@@ -324,6 +336,8 @@ impl CloudStore for PgStores {
                     machine: machine_id(&machine)?,
                     region,
                     created_at: timestamp(created_at),
+                    size,
+                    price: price(cents, currency),
                 })
             })
             .collect()

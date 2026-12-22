@@ -262,6 +262,8 @@ fn hetzner_server(n: usize) -> weft_domain::CloudServer {
         machine: None,
         region: "fsn1".to_owned(),
         created_at: Timestamp::from_millis(0),
+        size: None,
+        price: None,
     }
 }
 
@@ -281,8 +283,7 @@ fn a_limit_lowered_while_servers_are_reserved_is_never_passed() {
         let lowering = {
             let stores = stores.clone();
             tokio::spawn(async move {
-                let hetzner = weft_domain::CloudKind::Hetzner;
-                weft_ports::CloudStore::set_limit(&stores, &TeamId::first(), hetzner, 3, None).await
+                weft_ports::CloudStore::set_limit(&stores, &hetzner_allowing(10), 3, None).await
             })
         };
         for reservation in reservations {
