@@ -116,10 +116,9 @@ and passes only when each of these does:
 - Sealed-row metadata (#83): an `UPDATE` that writes a sealed column writes nothing of the row that is not about the
   secret (`xtask/src/security/sealed_sql.rs`), and what a store changes of a row leaves what was sealed again
   (`a_metadata_update_keeps_a_resealed_ciphertext`, for each kind with `HAS_METADATA_UPDATE`).
-- Confirm / Command long URLs (#83 / #150): `wrap-anywhere` + `grid-cols-[minmax(0,1fr)]` (not `break-words`
-  alone — Grid `auto` tracks ignore `overflow-wrap: break-word`); Playwright guardrails assert
-  `scrollWidth <= clientWidth` on the page and on `alertdialog` / Command at 375px with a long unbroken
-  webhook URL (`…/wh_0123…XYZ`).
+- Long names in `Confirm` and `Command` (#83, #150, #154): every step that opens a dialog holds its words and buttons
+  inside it (`onScreen` in `tests/steps/confirm.ts`), by each button's own edges, as what runs out on the left adds
+  nothing to `scrollWidth`.
 - Any new `xtask` static gate that parses code/SQL/config must ship adversarial parser-boundary unit tests:
   comments with unmatched quotes, char literals `'"'` / `b'"'`, trailing clauses (`RETURNING` / `ORDER BY` /
   `LIMIT`), earliest-match clause ordering, and optional SQL keywords (`IF NOT EXISTS` / `IF EXISTS`).

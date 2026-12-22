@@ -14,11 +14,3 @@ Feature: Dashboard UI and API guardrails
     And the console held no error and no page threw
     And no page scrolls sideways at the guardrail widths
     And list and picker rows stay left-aligned
-
-  Scenario: Confirm and Command with a long unbroken webhook URL do not overflow at phone width
-    Given octocat is a member of the team
-    When I open the team's webhooks at 375px signed in as "octocat"
-    And I add the webhook "https://hooks.example.com/wh_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" for "deploy.succeeded"
-    Then the one-time secret Command and the page do not scroll sideways
-    When I start removing the long unbroken webhook URL
-    Then the open confirm dialog and the page do not scroll sideways

@@ -22,25 +22,19 @@ export async function startConfirming(
   await expect.poll(() => onScreen(page), { message: "the dialog lies wholly on screen" }).toBe(true);
 }
 
-// A person reads what they confirm: the dialog lies wholly inside the window and does not scroll sideways
-// (PR #83: a long URL subject + `whitespace-nowrap` confirm label overflowed at 375px). The UI SDK's
-// `@layer ui-sdk`, declared after Tailwind's layers, once undid its centring and left it at the top left
-// with its title above the page.
-async function onScreen(page: Page): Promise<boolean> {
-  const open = dialog(page);
-  const box = await open.boundingBox();
-  const window = page.viewportSize();
-  if (!box || !window) return false;
-  // Sub-pixel rounding on transformed dialogs: allow 1px of slack on each edge.
-  const slack = 1;
-  const inView =
-    box.x >= -slack &&
-    box.y >= -slack &&
-    box.x + box.width <= window.width + slack &&
-    box.y + box.height <= window.height + slack;
-  if (!inView) return false;
-  const overflow = await open.evaluate((el) => el.scrollWidth - el.clientWidth);
-  return overflow <= 0;
+// A person reads what they confirm: the dialog lies wholly inside the window, and its words and buttons wholly inside
+// the dialog. The UI SDK's `@layer ui-sdk`, declared after Tailwind's layers, once undid its centring and left it at the
+// top left with its title above the page; and a button that says a long name once ran out over the dialog's edge, on the
+// left, where `scrollWidth` counts nothing.
+export async function onScreen(page: Page): Promise<boolean> {
+  return dialog(page).evaluate((open) => {
+    const box = open.getBoundingClientRect();
+    const buttons = [...open.querySelectorAll("button")].map((button) => button.getBoundingClientRect());
+    // Its middle is put at the window's, so its edges may fall between two pixels.
+    const inWindow = box.left >= -1 && box.top >= -1 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1;
+    const inDialog = buttons.every((button) => button.left >= box.left && button.right <= box.right);
+    return inWindow && inDialog && open.scrollWidth <= open.clientWidth;
+  });
 }
 
 export async function typeAndConfirm(
@@ -92,4 +86,11 @@ Then("the remove dialog says Weft leaves the machine and only takes itself off",
   await expect(open.getByText("Infrastructure")).toBeVisible();
   await expect(open.getByText(/does not delete the VM/)).toBeVisible();
   await expect(open.getByText("Billing")).toBeVisible();
+});
+
+Then("the dialog holds its words and its buttons, on a phone and on a desktop", async ({ page }) => {
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect.poll(() => onScreen(page), { message: `at ${width}px` }).toBe(true);
+  }
 });

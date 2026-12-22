@@ -21,27 +21,12 @@ const VARIANTS: Record<ButtonVariant, string> = {
   link: "text-accent underline-offset-4 hover:underline",
 };
 
-/** `wrap` lets a long label break (Confirm's danger subject) without fighting `h-*` / `nowrap` in `cx`. */
-export const buttonClass = (
-  variant: ButtonVariant = "secondary",
-  size: "sm" | "md" = "md",
-  opts?: { wrap?: boolean },
-) =>
+export const buttonClass = (variant: ButtonVariant = "secondary", size: "sm" | "md" = "md") =>
   cx(
-    opts?.wrap
-      ? "inline-flex min-w-0 items-center justify-center gap-2 whitespace-normal wrap-anywhere rounded-md font-medium"
-      : "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium",
+    "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium",
     "transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
     "disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 data-pending:opacity-70",
-    variant === "link"
-      ? "text-sm"
-      : size === "sm"
-        ? opts?.wrap
-          ? "min-h-8 px-3 py-1.5 text-sm"
-          : "h-8 px-3 text-sm"
-        : opts?.wrap
-          ? "min-h-10 h-auto px-4 py-2 text-sm"
-          : "h-10 px-4 text-sm",
+    variant === "link" ? "text-sm" : size === "sm" ? "h-8 px-3 text-sm" : "h-10 px-4 text-sm",
     VARIANTS[variant],
   );
 
