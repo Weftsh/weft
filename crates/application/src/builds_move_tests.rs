@@ -2,8 +2,8 @@
 //! the app before the switch places it there.
 
 use weft_domain::{
-    AgentReport, BuildEnd, EnvTarget, JobId, Move, MoveCause, MoveEvent, MoveId, MovePhase, RevisionStatus,
-    Standing, TeamId, Timestamp,
+    AgentReport, BuildEnd, EnvTarget, JobId, Move, MoveCause, MoveEvent, MoveId, MovePhase, RevisionId,
+    RevisionStatus, Standing, TeamId, Timestamp,
 };
 use weft_ports::{MoveStore, ServerStore};
 use weft_testkit::block_on;
@@ -130,4 +130,18 @@ fn builds_a_deploy_where_it_is_placed_while_no_move_of_it_is_booked() {
     let (_, job) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
     assert_eq!(claimed_by(&world, "s2"), None, "nothing moves shop to s2");
     assert_eq!(claimed_by(&world, "s1"), Some(job.id));
+}
+
+#[test]
+fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
+    let world = World::new();
+    let revision = live_on_s1(&world, &"c".repeat(40));
+    let rebuild = |revision: &RevisionId, on: &str, folder: &str| {
+        block_on(world.builds().rebuild(&project(), revision, &server(on), folder)).unwrap()
+    };
+    assert_eq!(rebuild(&revision, "s2", "f1"), None, "shop is placed on s1, not s2");
+    assert_eq!(rebuild(&revision, "s1", "../../etc"), None, "a folder name that is not plain");
+    let (building, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    assert_eq!(rebuild(&building.id, "s1", "f1"), None, "still building: its build is under way");
+    assert_eq!(rebuild(&RevisionId::parse("rev_unknown").unwrap(), "s1", "f1"), None);
 }

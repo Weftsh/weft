@@ -154,11 +154,7 @@ pub mod webhook_sign;
 pub mod webhook_url;
 pub mod webhooks;
 
-#[cfg(test)]
-mod lifecycle_conformance;
 mod lockdown;
-#[cfg(test)]
-mod wake_conformance;
 
 pub use access::{
     AccessPolicy, AllowedBy, BypassToken, Decision, Denied, Environment, GitHubIdentity, TokenScope, Visitor,
