@@ -29,6 +29,10 @@ control plane?
   sign-in or a wake. Anything else is 404, the same answer as a project with no log on that server, so nothing about
   the server shows. The answer is never stored (`no-store`), never sniffed as anything but text, sandboxed if a
   browser renders it, and sends no referrer: the grant is in its address.
+- **Eight may read one project's at a time on a server, and one who takes nothing for ten minutes is let go** (added
+  21 December 2026). Each reader held a thread of the router's until it had taken the whole log; a piece is read on one
+  now and waits for its reader without it. The ninth is asked to come back in a minute (503, `Retry-After`), and a
+  reader let go before the end finds the answer cut off, never one that looks whole.
 - **The CLI reads every link** and prints the lines of all the servers merged by time, so `weft logs shop --whole |
   grep` works as on one machine; `--json` prints the links. The dashboard opens each in a new tab. Where a server's
   names do not resolve to it yet (a test stack, a server being set up), `WEFT_LINKS_VIA=<http://address:port>` has

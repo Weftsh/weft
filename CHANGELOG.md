@@ -105,6 +105,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   the app running, and its memory taken, until the server's router was next started.
 - A certificate authority that stops answering no longer holds up every other certificate on a server: each thing
   asked of it has a minute and each check 90 seconds, then the next domain has its turn (decision 0018).
+- Reading a project's whole log no longer slows the other apps on its server. Eight may read one project's at a time,
+  the next is asked to come back in a minute, and one who takes nothing for ten minutes is let go (decision 0085).
 
 ## 0.1.9 (2026-12-21)
 

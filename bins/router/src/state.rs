@@ -87,6 +87,8 @@ pub struct RouterState {
     pub(crate) pages: crate::page_cache::PageCache,
     /// Whose turn it is for each host an edge server passes to several servers (decision 0178).
     pub(crate) turns: crate::turns::Turns,
+    /// Who reads the projects' whole logs now (decision 0085).
+    pub(crate) whole_logs: crate::whole_log::Readers,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -125,6 +127,7 @@ impl RouterState {
             forwarder: crate::forward::Forwarder::plain(80),
             pages: crate::page_cache::PageCache::default(),
             turns: crate::turns::Turns::default(),
+            whole_logs: crate::whole_log::Readers::default(),
         }
     }
 
