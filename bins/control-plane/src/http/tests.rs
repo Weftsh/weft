@@ -79,6 +79,7 @@ pub(crate) fn state() -> State {
         weft_adapter_fakes::MemoryAppKeys::default(),
         weft_adapter_fakes::MemoryReferrals::default(),
         weft_adapter_fakes::MemoryHygiene::default(),
+        weft_adapter_fakes::MemoryWebhooks::default(),
     );
     AppState::new(stores, SequentialIds::default(), ManualClock::at(1_000), TestSealer::default(), &config)
 }

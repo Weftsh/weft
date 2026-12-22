@@ -106,6 +106,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
   plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
   open-code / source-available under FSL-1.1-ALv2.
+- A team can name HTTPS endpoints that receive Standard Webhooks when a deploy starts, succeeds or fails,
+  or when a server goes offline: `weft webhooks create --url https://… --event deploy.succeeded`. The
+  signing secret is shown once, at create and when it is rotated (`weft webhooks rotate`). A private or
+  local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
+  what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
+  added or its secret is rotated, and the list afterwards has no secret (decision 0209).
 
 ## 0.1.9 (2026-12-21)
 
