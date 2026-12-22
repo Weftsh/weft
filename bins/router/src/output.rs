@@ -4,27 +4,24 @@
 //! its say (`middleware`). The routes' transforms of headers are applied on the way (`transforms`, decision 0149), and
 //! their conditions read the request's host and headers (decision 0150).
 
-use axum::extract::Request;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_domain::{OutputOutcome, OutputResolution, OutputRoutes, OutputStep, Seen, Transform};
 
+use crate::admitted::Admitted;
 use crate::files;
+use crate::images;
 use crate::middleware::{self, Said};
 use crate::proxy::plain as text;
 use crate::serve::{Target, not_found, put_headers};
 use crate::transforms;
 
-/// The header that names the function to the host. A visitor's own is always taken off first.
-pub(crate) const FUNCTION_HEADER: &str = "x-weft-function";
-
 /// The response, with the headers the routes add to it.
 pub(crate) async fn answer(
     target: &Target<'_>,
     routes: &OutputRoutes,
-    mut request: Request,
+    mut request: Admitted,
 ) -> (Response, Vec<(String, String)>) {
-    request.headers_mut().remove(FUNCTION_HEADER);
     let site = target.site;
     // Only GET and HEAD are answered from a file; anything else goes on to the functions.
     let readable = matches!(*request.method(), Method::GET | Method::HEAD);
@@ -32,8 +29,9 @@ pub(crate) async fn answer(
     let method = request.method().as_str().to_owned();
     let asked =
         request.uri().path_and_query().map_or_else(|| request.uri().path().to_owned(), ToString::to_string);
-    let seen = Seen { host: target.host.to_ascii_lowercase(), headers: seen_headers(request.headers()) };
+    let seen = Seen { host: target.host.to_ascii_lowercase(), headers: request.readable() };
     let (mut step, mut added) = (routes.begin_seen(&method, &asked, seen, exists), Vec::new());
+    let mut judged = false;
     let resolution = loop {
         let (function, mut walk) = match step {
             OutputStep::Done(resolution) => break resolution,
@@ -46,8 +44,9 @@ pub(crate) async fn answer(
         match middleware::call(target, &function, &mut request).await {
             Said::Answered(response) => return finished(response, added, &walk.response_transforms()),
             Said::GoOn { rewrite, headers } => {
+                judged = true;
                 added.extend(headers);
-                walk.seen_again(seen_headers(request.headers()));
+                walk.seen_again(request.readable());
                 step = routes.resume(walk, &method, rewrite.as_deref(), exists);
             }
         }
@@ -58,12 +57,13 @@ pub(crate) async fn answer(
     let path = path.unwrap_or_else(|| request.uri().path().to_owned());
     added.append(&mut headers);
     transforms::request(request.headers_mut(), &transforms);
-    let response = match outcome {
+    let mut response = match outcome {
         OutputOutcome::Redirect { location, status } => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
             (status, [(header::LOCATION, location)]).into_response()
         }
         OutputOutcome::Static(file) => file_at(target, routes, &file, request.headers()).await,
+        OutputOutcome::Function(_) if images::only_files(&request) => not_found(None).await,
         // A prerendered function's answers are kept (decision 0148).
         OutputOutcome::Function(name) => match routes.prerender(&name) {
             Some(prerender) => {
@@ -85,17 +85,15 @@ pub(crate) async fn answer(
             text(status, status.canonical_reason().unwrap_or("This build answers with this status."))
         }
     };
+    if judged {
+        response.extensions_mut().insert(Judged);
+    }
     finished(response, added, &transforms)
 }
 
-/// What the routes' conditions read of the request's headers (decision 0150): all but those the router puts there.
-fn seen_headers(headers: &HeaderMap) -> Vec<(String, String)> {
-    let header = |(name, value): (&HeaderName, &HeaderValue)| {
-        Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
-            .filter(|(name, _)| !transforms::owned(name))
-    };
-    headers.iter().filter_map(header).collect()
-}
+/// On an answer the build's middleware let through: for this visitor, and perhaps not the next.
+#[derive(Clone, Copy)]
+pub(crate) struct Judged;
 
 /// `response` with the routes' headers on it, then their transforms of it.
 fn finished(

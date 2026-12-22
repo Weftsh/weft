@@ -18,11 +18,11 @@ mod settings;
 mod transforms;
 
 use serde_json::Value;
-use weft_domain::{ConfigKind, DeploySpec, bun_major};
+use weft_domain::{ConfigKind, DeploySpec, OutputDirectory, bun_major};
 use weft_ports::{ConfigError, ConfigSource, RepoFiles};
 
 pub use crate::build_output::{BuildOutputApi, FUNCTION_HOST, FUNCTION_LIMITS};
-pub use crate::compatibility::{CompatibilityGrade, CompatibilityReport, FeatureNote, analyze};
+pub use crate::compatibility::{CompatibilityGrade, CompatibilityReport, FeatureNote, MOST_NOTES, analyze};
 use crate::json::{FILE, boolean, invalid, string};
 pub use crate::platform::PlatformJson;
 
@@ -58,12 +58,16 @@ pub(crate) fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(
     match key {
         "buildCommand" => build.build_command = string(key, value)?,
         "installCommand" => build.install_command = string(key, value)?,
-        "outputDirectory" => build.output_directory = string(key, value)?,
+        "outputDirectory" => {
+            let read = string(key, value)?.map(|folder| OutputDirectory::parse(&folder)).transpose();
+            build.output_directory = read.map_err(|error| invalid(key, &error.to_string()))?;
+        }
         "devCommand" => build.dev_command = string(key, value)?,
         // `null` is Vercel's "Other": no framework preset.
         "framework" => build.framework = Some(string(key, value)?.unwrap_or_else(|| "other".to_owned())),
         "rewrites" => {
             spec.rewrites = routes::rewrites(value)?;
+            routes::rewrites_said(spec, FILE);
             route_env::rules_said(spec, FILE);
         }
         "redirects" => {
@@ -74,7 +78,7 @@ pub(crate) fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(
         "cleanUrls" => spec.url_style.clean_urls = boolean(key, value)?,
         "trailingSlash" => spec.url_style.trailing_slash = Some(boolean(key, value)?),
         "crons" => spec.crons = settings::crons(value, false)?,
-        "functions" => settings::functions(spec, value)?,
+        "functions" => settings::functions(spec, value, false)?,
         "images" => settings::images(spec, value)?,
         "git" => settings::git(spec, value)?,
         "ignoreCommand" => spec.branches.ignore_command = string(key, value)?,

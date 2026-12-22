@@ -1,11 +1,13 @@
-//! Shared deferral of server connection alert mails (decision 0196): activity is written by the caller; the outbox
-//! waits for sustained quiet, planned-upgrade grace, flap cooldown, and edge coalescing.
+//! What is mailed of a server's connection (decision 0196), for the word its team is told: the mail waits for
+//! sustained quiet, planned-upgrade grace, flap cooldown, and edge coalescing.
 
 use weft_domain::{
     Activity, ServerId, ServerRecord, Timestamp, coalesce_offline, coalesce_recovery, flap_allows,
     in_planned_maintenance, offline_alert_due, offline_alert_prefix, server_incident_key,
 };
-use weft_ports::{AlertStore, AlertStoreError, EdgeStore, RolloutStore, RolloutStoreError, ServerStoreError};
+use weft_ports::{
+    AlertStore, AlertStoreError, EdgeStore, EndOf, Mail, RolloutStore, RolloutStoreError, ServerStoreError,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum ConnectionAlertError {
@@ -31,8 +33,9 @@ impl From<RolloutStoreError> for ConnectionAlertError {
     }
 }
 
-/// Enqueues a deferred offline mail for `server`, or skips it under maintenance / flap cooldown.
-pub(crate) async fn enqueue_offline<A, E, R>(
+/// The mail that `server` went offline, waiting out decision 0196's quiet; none under maintenance, nor soon after the
+/// last one of its incidents was mailed.
+pub(crate) async fn offline_mail<A, E, R>(
     activity: &A,
     edges: &E,
     rollouts: &R,
@@ -40,62 +43,50 @@ pub(crate) async fn enqueue_offline<A, E, R>(
     entry: &Activity,
     last_seen: Timestamp,
     now: Timestamp,
-) -> Result<(), ConnectionAlertError>
+) -> Result<Mail, ConnectionAlertError>
 where
     A: AlertStore + ?Sized,
     E: EdgeStore + ?Sized,
     R: RolloutStore + ?Sized,
 {
     if under_maintenance(rollouts, &server.id, now).await? {
-        return Ok(());
+        return Ok(Mail::None);
     }
-    let key = server_incident_key(&server.id);
-    let last = activity.last_incident(&server.team, &key).await?;
+    let last = activity.last_incident(&server.team, &server_incident_key(&server.id)).await?;
     if !flap_allows(last, now) {
-        return Ok(());
+        return Ok(Mail::None);
     }
     let edge = edge_standby_lost(edges, server).await?;
     let (what, why) = coalesce_offline(&entry.what, &entry.why, edge);
-    let mail = Activity { what, why, ..entry.clone() };
-    activity.enqueue_alert(mail, offline_alert_due(last_seen)).await?;
-    Ok(())
+    let alert = Activity { what, why, ..entry.clone() };
+    Ok(Mail::From { alert, due: offline_alert_due(last_seen) })
 }
 
-/// After a recovery activity entry: withdraw a pending offline mail, or enqueue recovery if offline was mailed.
-pub(crate) async fn enqueue_recovery<A, E, R>(
-    activity: &A,
+/// The mail that `server` is back, offline since `since`: the one that it went offline taken back while it waits, else
+/// this one, if that was mailed.
+pub(crate) async fn recovery_mail<E, R>(
     edges: &E,
     rollouts: &R,
     server: &ServerRecord,
     entry: &Activity,
     since: Timestamp,
     now: Timestamp,
-) -> Result<(), ConnectionAlertError>
+) -> Result<Mail, ConnectionAlertError>
 where
-    A: AlertStore + ?Sized,
     E: EdgeStore + ?Sized,
     R: RolloutStore + ?Sized,
 {
-    let prefix = offline_alert_prefix(&server.id);
-    let withdrawn = activity.withdraw_unsent(&server.team, &prefix).await?;
-    if withdrawn > 0 {
-        return Ok(());
-    }
-    let key = server_incident_key(&server.id);
-    let Some(mailed) = activity.last_incident(&server.team, &key).await? else {
-        return Ok(());
+    let alert = match under_maintenance(rollouts, &server.id, now).await? {
+        true => None,
+        false => {
+            let edge = edge_standby_restored(edges, server).await?;
+            let (what, why) = coalesce_recovery(&entry.what, &entry.why, edge);
+            Some(Activity { what, why, ..entry.clone() })
+        }
     };
-    if mailed < since {
-        return Ok(());
-    }
-    if under_maintenance(rollouts, &server.id, now).await? {
-        return Ok(());
-    }
-    let edge = edge_standby_restored(edges, server).await?;
-    let (what, why) = coalesce_recovery(&entry.what, &entry.why, edge);
-    let mail = Activity { what, why, ..entry.clone() };
-    activity.enqueue_alert(mail, now).await?;
-    Ok(())
+    let begins = offline_alert_prefix(&server.id);
+    let incident = server_incident_key(&server.id);
+    Ok(Mail::End(EndOf { begins, incident, since, alert, due: now }))
 }
 
 async fn under_maintenance<R: RolloutStore + ?Sized>(

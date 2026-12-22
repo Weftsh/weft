@@ -51,6 +51,7 @@ impl ShareLink {
 
 /// A link to one branch's preview, `main`'s unless another is named, lasting `days` (7 unless said).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateShareLink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
@@ -118,8 +119,8 @@ mod tests {
             host: "h".to_owned(),
             project: "prj_1".to_owned(),
             login: "octocat".to_owned(),
-            orgs: Vec::new(),
-            teams: Vec::new(),
+            github_id: None,
+            groups: crate::NamedGroups::default(),
             issued_at: 1,
             expires_at: 2,
             challenge: "c".to_owned(),

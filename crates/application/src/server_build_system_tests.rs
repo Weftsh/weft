@@ -26,7 +26,7 @@ impl FrameworkDetector for Site {
             framework: Some("jekyll".to_owned()),
             install_command: Some("bundle install".to_owned()),
             build_command: Some("jekyll build".to_owned()),
-            output_directory: Some("_site".to_owned()),
+            output_directory: Some("_site".into()),
             system: self.system,
             ..BuildSettings::default()
         };
@@ -77,7 +77,7 @@ fn build(
         log: None,
         pushed: false,
         production: true,
-        release: true,
+        release: ReleaseCommand::First,
         image: "localhost/weft-prj_notes",
         toolchain: None,
         settings: None,

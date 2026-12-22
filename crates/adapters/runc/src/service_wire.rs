@@ -27,6 +27,8 @@ pub(crate) enum Request {
         id: String,
         from: u64,
     },
+    /// What the output it keeps of the process takes of the disk (decision 0185).
+    OutputBytes(String),
     Usage(String),
     Pids(String),
     /// Whether the process listens on its port inside the network made for it (decision 0166).
@@ -49,6 +51,7 @@ pub(crate) enum Answer {
         text: String,
         next: u64,
     },
+    OutputBytes(Option<u64>),
     Usage(Option<(u64, u64)>),
     Pids(Option<Vec<u32>>),
     Listening(Option<bool>),

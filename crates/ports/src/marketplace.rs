@@ -6,9 +6,12 @@ use std::future::Future;
 use std::collections::BTreeSet;
 
 use weft_domain::marketplace::{
-    BackupRecord, BackupUpdate, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange,
+    BackupRecord, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName, MarketplaceService, NewWork,
+    ServiceChange, ServiceStatus, TemplateId, WorkEnd,
 };
-use weft_domain::{BackupId, ServiceId, TeamId};
+use weft_domain::{BackupId, EnvName, EnvTarget, ProjectId, ServiceId, ServiceWorkId, TeamId, Timestamp};
+
+use crate::StoredEnv;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MarketplaceStoreError {
@@ -16,16 +19,54 @@ pub enum MarketplaceStoreError {
     NameTaken(MarketplaceName),
     #[error("a team has at most {} marketplace services", weft_domain::marketplace::MAX_SERVICES)]
     TooMany,
+    /// A link never takes the place of a value the team set, or of another service's (`by`).
+    #[error("the project already has {name} in {target}")]
+    VariableTaken { name: EnvName, target: EnvTarget, by: Option<ServiceId> },
+    #[error("the team has no such project")]
+    NoProject,
+    /// Where the service stands does not let it (`TRANSITIONS`).
+    #[error("the service is {0}")]
+    NotNow(ServiceStatus),
     #[error("marketplace services are unavailable: {0}")]
     Unavailable(String),
+}
+
+/// What linking a service to a project writes: a link for each environment, and there each variable the service exports,
+/// sealed for the project and naming the service (`StoredEnv::service`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewLink {
+    pub project: ProjectId,
+    pub targets: BTreeSet<EnvTarget>,
+    pub variables: Vec<StoredEnv>,
+}
+
+/// A service as a link or an unlink left it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Relinked {
+    pub service: MarketplaceService,
+    /// The project's environments whose variables are not as they were: what runs there has yet to take the change.
+    pub changed: BTreeSet<EnvTarget>,
 }
 
 /// A team's marketplace services and their backups.
 ///
 /// - `of_team` / `find` / `find_id` read instances with their links.
 /// - `create` refuses a duplicate name and a team past `MAX_SERVICES`, under one lock.
-/// - `change` applies one `ServiceChange` while holding the row, so concurrent links both land.
-/// - Backup config is one row per service; backups are appended and listed newest first.
+/// - `change` applies one `ServiceChange` while holding the row, and touches no link. What the service's status does not
+///   let it do is refused (`NotNow`) and changes nothing.
+/// - `link`, `unlink` and `delete` change links and the variables they wrote in one step, all or nothing, holding the
+///   service, so what stops halfway leaves neither a link without its variables nor variables no service answers for.
+///   - `link` writes a variable only where the project has none; the service's own stays as it is. One the team set, or
+///     another service wrote, refuses the whole link (`VariableTaken`), as does a project that is gone (`NoProject`).
+///   - `unlink` and `delete` take away only what this service wrote: a value set by hand since stays.
+///   - `delete` answers where variables went, `None` when the team has no such service.
+///   - `delete` keeps the records of the service's dumps, the newest `MAX_BACKUPS_OF_DELETED` of all the team deleted.
+/// - `begin` and `finish` are `MarketplaceService`'s own, on the row while it is held: one backup or restore at a time, work
+///   past its end over first (`settle`), a backup's record written, or ended, with the service's status or not at all.
+///   - `finish` answers `None` and changes nothing of a word that comes too late.
+///   - a record that ends leaves the newest `MAX_BACKUPS_KEPT` dumps, and `MAX_FAILURES_KEPT` failures, of its service.
+/// - Backup config is one row per service. `backups` are a service's own, and `backups_of_deleted` those left by services
+///   of a template the team has deleted, both newest first.
 pub trait MarketplaceStore: Send + Sync {
     fn of_team(
         &self,
@@ -56,12 +97,28 @@ pub trait MarketplaceStore: Send + Sync {
         change: ServiceChange,
     ) -> impl Future<Output = Result<Option<MarketplaceService>, MarketplaceStoreError>> + Send;
 
+    fn link(
+        &self,
+        team: &TeamId,
+        name: &MarketplaceName,
+        link: NewLink,
+    ) -> impl Future<Output = Result<Option<Relinked>, MarketplaceStoreError>> + Send;
+
+    fn unlink(
+        &self,
+        team: &TeamId,
+        name: &MarketplaceName,
+        project: &ProjectId,
+        targets: &BTreeSet<EnvTarget>,
+    ) -> impl Future<Output = Result<Option<Relinked>, MarketplaceStoreError>> + Send;
+
     fn delete(
         &self,
         team: &TeamId,
         name: &MarketplaceName,
-    ) -> impl Future<Output = Result<bool, MarketplaceStoreError>> + Send;
+    ) -> impl Future<Output = Result<Option<BTreeSet<MarketplaceLink>>, MarketplaceStoreError>> + Send;
 
+    /// Keeps `config` in place of the service's last. One said for another team than the service's is not kept.
     fn set_backup_config(
         &self,
         config: MarketplaceBackupConfig,
@@ -69,6 +126,7 @@ pub trait MarketplaceStore: Send + Sync {
 
     fn backup_config(
         &self,
+        team: &TeamId,
         service: &ServiceId,
     ) -> impl Future<Output = Result<Option<MarketplaceBackupConfig>, MarketplaceStoreError>> + Send;
 
@@ -84,23 +142,35 @@ pub trait MarketplaceStore: Send + Sync {
         service: &ServiceId,
     ) -> impl Future<Output = Result<bool, MarketplaceStoreError>> + Send;
 
-    fn add_backup(
+    fn begin(
         &self,
-        backup: BackupRecord,
-    ) -> impl Future<Output = Result<(), MarketplaceStoreError>> + Send;
+        team: &TeamId,
+        name: &MarketplaceName,
+        id: ServiceWorkId,
+        work: NewWork,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<Option<MarketplaceService>, MarketplaceStoreError>> + Send;
+
+    fn finish(
+        &self,
+        team: &TeamId,
+        name: &MarketplaceName,
+        id: &ServiceWorkId,
+        end: WorkEnd,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<Option<MarketplaceService>, MarketplaceStoreError>> + Send;
 
     fn backups(
         &self,
+        team: &TeamId,
         service: &ServiceId,
     ) -> impl Future<Output = Result<Vec<BackupRecord>, MarketplaceStoreError>> + Send;
 
-    fn update_backup(
+    fn backups_of_deleted(
         &self,
         team: &TeamId,
-        service: &ServiceId,
-        id: &BackupId,
-        update: BackupUpdate,
-    ) -> impl Future<Output = Result<Option<BackupRecord>, MarketplaceStoreError>> + Send;
+        template: &TemplateId,
+    ) -> impl Future<Output = Result<Vec<BackupRecord>, MarketplaceStoreError>> + Send;
 
     fn find_backup(
         &self,

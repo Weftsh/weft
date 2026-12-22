@@ -1,17 +1,18 @@
-# Builds main and deploys it to weft-sh: the control plane and its dashboard at https://app.weft.sh, and the
-# marketing site (web/site) at https://weft.sh, then checks both answer.
+# Deploys main to weft-sh: the control plane and its dashboard at https://app.weft.sh, and the marketing site
+# (web/site) at https://weft.sh, then checks both answer. It builds nothing: deploy-build.yml built the commit while CI
+# ran on it, and this puts that build there (decision 0215).
 #
 # It starts when CI finishes on main with every gate green (a push, or CI started by hand), and by hand:
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/deploy.yml/dispatches -f ref=main
 # Deploys run one after another, never side by side, and a running one is never cancelled.
 #
-# Secrets: WEFT_DEPLOY_SSH_KEY (a dedicated Ed25519 key in root's authorized_keys on weft-sh, comment
-# weft-gha-deploy) and WEFT_POSTHOG_KEY (the site's public PostHog project key, baked in at build time).
+# Secret: WEFT_DEPLOY_SSH_KEY (a dedicated Ed25519 key in root's authorized_keys on weft-sh, comment weft-gha-deploy;
+# in the `production` environment, which only main may use).
 # Variables: WEFT_DEPLOY_HOST and WEFT_DEPLOY_KNOWN_HOSTS (weft-sh's host key, checked strictly).
 #
 # The agent, router and runtime on weft-sh take their releases themselves, checking Weft's signature on each
-# (decisions 0069 and 0132), so this workflow leaves them alone: it builds and deploys the control plane, the
-# dashboard it serves (WEFT_DASHBOARD_DIR) and the marketing site.
+# (decisions 0069 and 0132), so this workflow leaves them alone: it deploys the control plane, the dashboard it serves
+# (WEFT_DASHBOARD_DIR) and the marketing site.
 name: Deploy
 
 on:
@@ -23,149 +24,83 @@ on:
 
 permissions:
   contents: read
-  # To check that a deploy started by hand names a commit CI passed on.
+  # To find the run that built the commit and what it kept, and, for a deploy started by hand, that CI passed on it.
   actions: read
 
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
 env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  NEXT_TELEMETRY_DISABLED: "1"
-  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-  TARGET: x86_64-unknown-linux-musl
+  DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
-  deploy:
-    # Only a CI run on main that passed, from a push or from CI started by hand; never a pull request's run.
+  # What to deploy, found without the key.
+  find:
+    # Only a CI run on this repository's main that passed, from a push or from CI started by hand; never a pull
+    # request's run, whose branch may be called main as well.
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 45
+    timeout-minutes: 30
+    outputs:
+      run: ${{ steps.build.outputs.run }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ env.DEPLOY_SHA }}
+          sparse-checkout: .github/deploy
           persist-credentials: false
-
-      - name: The commit being deployed
-        run: git log -1 --format='%H %s'
-
-      # Started by hand, a deploy is not tied to a CI run that passed (a workflow_run deploy is), so the commit
-      # being deployed must have a completed CI run on main that succeeded. The gates aggregator job is still named
-      # `gates` after the parallel-leg split (decision 0208).
-      - name: Started by hand, only a commit CI passed on main
-        id: ci_gate
-        if: github.event_name == 'workflow_dispatch'
+      - name: The run that built it
+        id: build
         env:
           GH_TOKEN: ${{ github.token }}
-          DEPLOY_SHA: ${{ github.sha }}
-        run: |
-          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$DEPLOY_SHA&per_page=100" \
-            --jq '[.workflow_runs[] | select(.head_sha == env.DEPLOY_SHA and .head_branch == "main")]
-                  | map("\(.id) \(.status) \(.conclusion // "-")") | join("; ")')
-          echo "CI runs on main for $DEPLOY_SHA: ${runs:-none}"
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$DEPLOY_SHA&status=success&per_page=100" \
-            --jq '[.workflow_runs[] | select(.head_sha == env.DEPLOY_SHA and .head_branch == "main"
-                  and .status == "completed" and .conclusion == "success")] | length')
-          if [ "${passed:-0}" -lt 1 ]; then
-            echo "::error::$DEPLOY_SHA has no completed CI run on main with conclusion success; not deploying"
-            exit 1
-          fi
-          echo "ok: CI passed on main for $DEPLOY_SHA"
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
+        run: bash .github/deploy/find-build.sh >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+  # Puts it on weft-sh with a key that is root there. It runs this repository's own deploy scripts and nothing a
+  # dependency brought.
+  deploy:
+    needs: find
+    # Not when a newer push took the build over: its own deploy follows.
+    if: needs.find.outputs.run != ''
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    # Holds the deploy key, for main alone (Settings, Environments, production).
+    environment: production
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          node-version-file: web/.node-version
-      - name: pnpm, at the pinned version
-        run: corepack enable && echo "PNPM_STORE=$(cd web && pnpm store path)" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+          ref: ${{ env.DEPLOY_SHA }}
+          sparse-checkout: .github/deploy
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          path: ${{ env.PNPM_STORE }}
-          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
-      - run: pnpm install --frozen-lockfile
-        working-directory: web
-
-      - name: The toolchain pinned in rust-toolchain.toml, for the target
-        run: rustup show active-toolchain && rustup target add "$TARGET"
-      - uses: taiki-e/setup-cross-toolchain-action@v1
-        with:
-          target: x86_64-unknown-linux-musl
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: deploy-musl
-          cache-targets: "false"
-
-      # Dashboard, marketing site and musl control plane side by side (decision 0208): each was serial before.
-      - name: Dashboard, site and control plane, side by side
-        env:
-          PUBLIC_SIGN_IN_URL: https://app.weft.sh/v1/auth/github
-          PUBLIC_REPORT_URL: https://app.weft.sh/report
-          PUBLIC_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
-          PUBLIC_POSTHOG_HOST: https://us.i.posthog.com
-        run: |
-          set -euo pipefail
-          [ -n "$PUBLIC_POSTHOG_KEY" ] || { echo "::error::the WEFT_POSTHOG_KEY secret is not set"; exit 1; }
-          bash .github/deploy/posthog-key.sh validate "$PUBLIC_POSTHOG_KEY"
-
-          log=$RUNNER_TEMP/deploy-build
-          mkdir -p "$log"
-
-          (
-            cd web
-            pnpm --dir dashboard run build
-          ) >"$log/dashboard.log" 2>&1 &
-          dash=$!
-
-          (
-            cd web
-            pnpm --dir site run build
-            grep -q 'https://app.weft.sh/v1/auth/github' site/dist/index.html
-            grep -q 'https://app.weft.sh/report' site/dist/index.html
-            bash ../.github/deploy/posthog-key.sh check-bundle site/dist/_astro
-          ) >"$log/site.log" 2>&1 &
-          site=$!
-
-          (
-            target_flags="CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_RUSTFLAGS"
-            export RUSTFLAGS="${!target_flags:-} --remap-path-prefix=$GITHUB_WORKSPACE=/weft --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
-            cargo build --release --locked --target "$TARGET" -p weft-control-plane
-            file "target/$TARGET/release/weft-control-plane"
-          ) >"$log/rust.log" 2>&1 &
-          rust=$!
-
-          status=0
-          for name_pid in "dashboard:$dash" "site:$site" "rust:$rust"; do
-            name=${name_pid%%:*}
-            pid=${name_pid##*:}
-            if ! wait "$pid"; then
-              echo "::error::$name build failed"
-              cat "$log/$name.log" || true
-              status=1
-            else
-              echo "$name build ok"
-              tail -n 20 "$log/$name.log" || true
-            fi
-          done
-          exit "$status"
-
+          run-id: ${{ needs.find.outputs.run }}
+          github-token: ${{ github.token }}
+          path: built
       - name: Pack what is deployed
         run: |
-          mkdir -p dist/site dist/dashboard
-          cp "target/$TARGET/release/weft-control-plane" dist/
-          cp -a web/site/dist/. dist/site/
-          cp -a web/dashboard/out/. dist/dashboard/
+          mkdir dist
+          tar -C dist -xzf built/web/web.tgz
+          # An artifact loses its files' modes on the way.
+          install -m 0755 built/control-plane/weft-control-plane dist/weft-control-plane
           # Production Caddyfile (nginx-SNI topology + /api/tools/* → control plane); install.sh validates and reloads it.
           cp .github/deploy/Caddyfile dist/Caddyfile
+          # What the hosted control plane is told that is no secret; install.sh has its unit read it.
+          cp .github/deploy/control-plane.public.env dist/control-plane.public.env
           tar -C dist -czf deploy.tgz .
           sha256sum deploy.tgz | tee deploy.tgz.sha256
-          ls -l dist dist/site dist/dashboard | head -40
-          test -f dist/Caddyfile
+          ls -l dist
 
       - name: SSH, strictly to weft-sh's known host key
         env:
@@ -181,14 +116,23 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           echo "DEPLOY_HOST=$DEPLOY_HOST" >> "$GITHUB_ENV"
 
-      - name: Upload and deploy
-        id: deploy
+      - name: It is not older than what is live
         env:
-          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           opts=(-i "$HOME/.ssh/weft_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
-          dir="/tmp/weft-deploy-$GITHUB_RUN_ID"
-          ssh "${opts[@]}" "root@$DEPLOY_HOST" "mkdir -p '$dir'"
+          live=$(ssh "${opts[@]}" "root@$DEPLOY_HOST" 'cat /var/lib/weft-deploy/deployed 2>/dev/null || true')
+          bash .github/deploy/not-older.sh "${live##* }"
+
+      - name: Upload and deploy
+        id: deploy
+        run: |
+          opts=(-i "$HOME/.ssh/weft_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
+          # In a folder only root can write: what is run from it runs as root, and anyone on weft-sh can make a folder in
+          # /tmp by the name this run would use.
+          dir="/var/lib/weft-deploy/incoming/$GITHUB_RUN_ID"
+          ssh "${opts[@]}" "root@$DEPLOY_HOST" \
+            "install -d -m 0755 /var/lib/weft-deploy && install -d -m 0700 /var/lib/weft-deploy/incoming '$dir'"
           scp "${opts[@]}" deploy.tgz deploy.tgz.sha256 .github/deploy/install.sh .github/deploy/etc-weft.sh \
             "root@$DEPLOY_HOST:$dir/"
           ssh "${opts[@]}" "root@$DEPLOY_HOST" "bash '$dir/install.sh' '$dir' '$DEPLOY_SHA'"
@@ -199,32 +143,28 @@ jobs:
         id: etc_weft
         run: |
           opts=(-i "$HOME/.ssh/weft_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
-          scp "${opts[@]}" .github/deploy/etc-weft.sh "root@$DEPLOY_HOST:/tmp/weft-etc-weft.sh"
-          ssh "${opts[@]}" "root@$DEPLOY_HOST" "bash /tmp/weft-etc-weft.sh verify"
+          scp "${opts[@]}" .github/deploy/etc-weft.sh "root@$DEPLOY_HOST:/var/lib/weft-deploy/etc-weft.sh"
+          ssh "${opts[@]}" "root@$DEPLOY_HOST" "bash /var/lib/weft-deploy/etc-weft.sh verify"
 
       # The full live check (.github/deploy/verify-live.sh): health, the dashboard and its OpenAPI, the marketing
       # pages, every referenced asset, signed-out writes refused, the referral short-link redirect
       # (GET https://weft.sh/r/smoke-check → 302 Location: /?ref=smoke-check), and the commit recorded on weft-sh.
       - name: Health checks
         id: health
-        env:
-          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
         run: |
           opts=(-i "$HOME/.ssh/weft_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
           # verify-live.sh reads the deployed commit from a local file, which lives on weft-sh: copied here first.
-          scp "${opts[@]}" "root@$DEPLOY_HOST:/var/lib/weft-deploy/deployed" /tmp/weft-deployed
-          DEPLOYED_FILE=/tmp/weft-deployed EXPECTED_SHA="$DEPLOY_SHA" bash .github/deploy/verify-live.sh
+          scp "${opts[@]}" "root@$DEPLOY_HOST:/var/lib/weft-deploy/deployed" "$RUNNER_TEMP/weft-deployed"
+          DEPLOYED_FILE="$RUNNER_TEMP/weft-deployed" EXPECTED_SHA="$DEPLOY_SHA" bash .github/deploy/verify-live.sh
 
       # A deploy that went out but fails the live check is put back: the control plane, dashboard, site, Caddyfile
       # and deployed marker kept in /var/lib/weft-deploy/previous by install.sh, the same way install.sh puts them back.
       - name: Roll back to the previous deploy
         if: failure() && steps.deploy.outcome == 'success' && (steps.health.outcome == 'failure' || steps.etc_weft.outcome == 'failure')
-        env:
-          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
         run: |
           opts=(-i "$HOME/.ssh/weft_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
           echo "::warning::the live check or /etc/weft verify failed after deploying $DEPLOY_SHA; putting the previous deploy back"
-          scp "${opts[@]}" .github/deploy/etc-weft.sh "root@$DEPLOY_HOST:/tmp/weft-etc-weft.sh"
+          scp "${opts[@]}" .github/deploy/etc-weft.sh "root@$DEPLOY_HOST:/var/lib/weft-deploy/etc-weft.sh"
           ssh "${opts[@]}" "root@$DEPLOY_HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           keep=/var/lib/weft-deploy/previous
@@ -232,6 +172,7 @@ jobs:
           dash=/usr/local/share/weft/dashboard
           site=/var/www/weft-site
           caddyfile=/etc/caddy/Caddyfile
+          settings=/etc/systemd/system/weft-control-plane.service.d/deploy.env
           deployed_file=/var/lib/weft-deploy/deployed
           test -x "$keep/weft-control-plane" && test -d "$keep/dashboard" && test -d "$keep/site"
           install -m 0755 -o root -g root "$keep/weft-control-plane" "$bin.new"
@@ -252,14 +193,19 @@ jobs:
             mv -f "$caddyfile.new" "$caddyfile"
             systemctl reload caddy
           fi
+          if [ -e "$keep/control-plane.public.env" ]; then
+            install -m 0644 -o root -g root "$keep/control-plane.public.env" "$settings"
+          else
+            rm -f "$settings"
+          fi
           if [ -e "$keep/deployed" ]; then
             cp -a "$keep/deployed" "$deployed_file"
           else
             rm -f "$deployed_file"
           fi
           # Heal the whole /etc/weft tree, then fail loud if it still drifted (decision 0205).
-          bash /tmp/weft-etc-weft.sh heal
-          bash /tmp/weft-etc-weft.sh verify
+          bash /var/lib/weft-deploy/etc-weft.sh heal
+          bash /var/lib/weft-deploy/etc-weft.sh verify
           systemctl restart weft-control-plane
           for _ in $(seq 1 30); do
             if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4700/healthz)" = 200 ] &&

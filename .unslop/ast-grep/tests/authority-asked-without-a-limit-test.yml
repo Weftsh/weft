@@ -1,0 +1,12 @@
+id: authority-asked-without-a-limit
+valid:
+  - 'async fn f() { let mut order = patience.answer("a new order", account.new_order(&new)).await?.map_err(unavailable)?; }'
+  - 'async fn f() { while let Some(asked) = patience.answer("what to prove", authorizations.next()).await? { } }'
+  - 'async fn f() { let polling = patience.polling(); patience.checks("the certificate", order.poll_certificate(&polling)).await?; }'
+  - 'async fn f(&self) { let mut order = self.order(host).await?; dns01.publish(&name, &value).await?; }'
+invalid:
+  - 'async fn f() { let mut order = account.new_order(&NewOrder::new(&identifiers)).await.map_err(unavailable)?; }'
+  - 'async fn f() { while let Some(authorization) = authorizations.next().await { } }'
+  - 'async fn f() { challenge.set_ready().await.map_err(unavailable)?; }'
+  - 'async fn f() { let (account, credentials) = builder.create(&new, directory, None).await.map_err(unavailable)?; }'
+  - 'async fn f() { let ready = order.poll_ready(&PATIENCE).await.map_err(|error| not_ready(host, error)); }'

@@ -1,10 +1,10 @@
 //! What every request handler shares: the ports, wired once at start.
 
+use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, HmacSha256, RandomTokens};
-use weft_adapter_ssh::SshShell;
 use weft_application::BuildPolicy;
 use weft_contracts::Domains;
 use weft_domain::CloudKind;
@@ -14,10 +14,38 @@ use crate::cloud::Cloud;
 use crate::config::Config;
 use crate::github::SignInWithGitHub;
 use crate::importer::ImportFrom;
+use crate::own_macs::OwnMacs;
 use crate::shell::Shell;
 pub use crate::stores::{AbuseOf, AutoscalingOf, InMemory, MovingOf, Postgres, StoreSet, Stores};
 
-pub struct AppState<S: Stores> {
+/// What every handler and loop of the control plane works with, shared: a copy of it is one pointer. Each route and each
+/// layer around it holds one, and each request makes more: when each copied every name, address and token in it, that
+/// was half of what a short answer took, and 12 MB of every control plane the scenarios run.
+pub struct AppState<S: Stores>(Arc<Parts<S>>);
+
+impl<S: Stores> Clone for AppState<S> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<S: Stores> Deref for AppState<S> {
+    type Target = Parts<S>;
+
+    fn deref(&self) -> &Parts<S> {
+        &self.0
+    }
+}
+
+/// Changed as it is put together, before anything shares it. One that is shared already is copied, and the copy changed.
+impl<S: Stores> DerefMut for AppState<S> {
+    fn deref_mut(&mut self) -> &mut Parts<S> {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+/// What [`AppState`] shares.
+pub struct Parts<S: Stores> {
     pub projects: Arc<S::Projects>,
     pub deployments: Arc<S::Deployments>,
     pub jobs: Arc<S::Jobs>,
@@ -66,10 +94,18 @@ pub struct AppState<S: Stores> {
     pub referrals: Arc<S::Referrals>,
     /// Server Hygiene & Patch Status (decision 0212).
     pub hygiene: Arc<S::Hygiene>,
+    /// The archives of folders in this control plane's memory now, and what they may take of it together.
+    pub(crate) archives: Arc<crate::archives::Archives>,
+    /// Outbound Standard Webhooks (decision 0209).
+    pub webhooks: Arc<S::Webhooks>,
+    /// Signs their deliveries and POSTs them.
+    pub(crate) webhook_sending: crate::hooks::Sending,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,
     /// When each caller, team and server may next call the API (decision 0184): this control plane's own count.
     pub(crate) api_counts: Arc<crate::api_limits::ApiCounts>,
+    /// What each caller, team and visitor has had it do this minute, beside its calls (`crate::quotas`).
+    pub(crate) quotas: Arc<crate::quotas::Quotas>,
     /// Which callers' refusals of which operations went into the activity log in the last minute (decision 0190).
     pub(crate) refusals_written: Arc<crate::api_limits::ApiCounts>,
     /// Stripe and its settings, when the operator bills (decision 0087); `None` charges, asks for and refuses nothing.
@@ -91,7 +127,7 @@ pub struct AppState<S: Stores> {
     pub signer: Arc<dyn Signer>,
     /// Comments each pull request's preview link with the operator's token (decision 0032); `None` comments
     /// nothing but what the GitHub App does.
-    pub(crate) pull_requests: Option<Arc<dyn crate::pull_requests::CommentOnPullRequests>>,
+    pub(crate) pull_requests: Option<crate::pull_requests::OperatorsToken>,
     /// The code host the GitHub App's installations comment on, each with a token of its own (decision 0092).
     pub(crate) app_pull_requests: Option<Arc<dyn crate::pull_requests::CommentOnPullRequests>>,
     /// Reads projects from Vercel to move them here (decision 0015); `None` turns importing off.
@@ -131,8 +167,8 @@ pub struct AppState<S: Stores> {
     pub server_keys: Arc<dyn MessageAuth>,
     /// Signs and checks each app's own key, `WEFT_TOKEN` (decision 0057).
     pub app_keys: Arc<dyn MessageAuth>,
-    /// Signs the record a team publishes to prove a custom domain is its own (decision 0182).
-    pub domain_proofs: Arc<dyn MessageAuth>,
+    /// What it signs to know again when it comes back.
+    pub(crate) macs: OwnMacs,
     /// The keys `WEFT_SECRET_KEY` and the key beside it while it changes derive (decision 0176), which the sealer, the
     /// signer and the keys of servers and apps stand in; `None` without a secret key.
     pub secret_keys: Option<Arc<crate::secret_keys::SecretKeys>>,
@@ -163,7 +199,7 @@ impl<S: Stores> AppState<S> {
         config: &Config,
     ) -> Self {
         // Each store has a type of its own, so a field taken from the wrong place does not compile.
-        Self {
+        Self(Arc::new(Parts {
             projects: Arc::new(stores.0),
             deployments: Arc::new(stores.1),
             jobs: Arc::new(stores.2),
@@ -193,11 +229,15 @@ impl<S: Stores> AppState<S> {
             production_keys: Arc::new(stores.26),
             referrals: Arc::new(stores.27),
             hygiene: Arc::new(stores.28),
+            archives: Arc::default(),
+            webhooks: Arc::new(stores.29),
+            webhook_sending: crate::hooks::Sending::new(),
             abuse: config.abuse,
             api_counts: Arc::default(),
+            quotas: Arc::default(),
             refusals_written: Arc::default(),
             stripe: None,
-            buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
+            buckets: crate::buckets::Opener::s3(config.private_buckets),
             providers: crate::cloud::providers(&config.cloud_apis),
             tokens: Arc::new(RandomTokens),
             sealer: Arc::new(sealer),
@@ -213,11 +253,7 @@ impl<S: Stores> AppState<S> {
             mailer: None,
             analytics: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
-            shell: Shell(Arc::new(if config.private_ssh {
-                SshShell::default()
-            } else {
-                SshShell::default().only_to(weft_domain::is_public)
-            })),
+            shell: Shell::over_ssh(config.private_ssh),
             releases_url: config.releases_url.clone(),
             release_version: config.release_version.clone(),
             freeze_previews_after: config.freeze_previews_after,
@@ -232,7 +268,7 @@ impl<S: Stores> AppState<S> {
             agent_token: config.agent_token.clone(),
             server_keys: Arc::new(HmacSha256::ephemeral()),
             app_keys: Arc::new(HmacSha256::ephemeral()),
-            domain_proofs: Arc::new(HmacSha256::ephemeral()),
+            macs: OwnMacs::ephemeral(),
             secret_keys: None,
             build_policy: BuildPolicy::default(),
             changes: crate::changes::Changes::default(),
@@ -241,97 +277,22 @@ impl<S: Stores> AppState<S> {
             preview_wildcard: config.preview_wildcard,
             challenges_published: Arc::new(tokio::sync::watch::Sender::new(weft_domain::Challenges::new())),
             stranded: Arc::default(),
-        }
-    }
-}
-
-impl<S: Stores> Clone for AppState<S> {
-    fn clone(&self) -> Self {
-        Self {
-            projects: Arc::clone(&self.projects),
-            deployments: Arc::clone(&self.deployments),
-            jobs: Arc::clone(&self.jobs),
-            servers: Arc::clone(&self.servers),
-            env: Arc::clone(&self.env),
-            logs: Arc::clone(&self.logs),
-            custom_domains: Arc::clone(&self.custom_domains),
-            bypass_tokens: Arc::clone(&self.bypass_tokens),
-            accounts: Arc::clone(&self.accounts),
-            clouds: Arc::clone(&self.clouds),
-            activity: Arc::clone(&self.activity),
-            idempotency: Arc::clone(&self.idempotency),
-            storage: Arc::clone(&self.storage),
-            metrics: Arc::clone(&self.metrics),
-            uptime: Arc::clone(&self.uptime),
-            background_jobs: Arc::clone(&self.background_jobs),
-            rollouts: Arc::clone(&self.rollouts),
-            disk_writes: Arc::clone(&self.disk_writes),
-            billing: Arc::clone(&self.billing),
-            allowances: Arc::clone(&self.allowances),
-            reports: Arc::clone(&self.reports),
-            uploads: Arc::clone(&self.uploads),
-            app_states: Arc::clone(&self.app_states),
-            networks: Arc::clone(&self.networks),
-            marketplace: Arc::clone(&self.marketplace),
-            share_links: Arc::clone(&self.share_links),
-            production_keys: Arc::clone(&self.production_keys),
-            referrals: Arc::clone(&self.referrals),
-            hygiene: Arc::clone(&self.hygiene),
-            abuse: self.abuse,
-            api_counts: Arc::clone(&self.api_counts),
-            refusals_written: Arc::clone(&self.refusals_written),
-            stripe: self.stripe.clone(),
-            buckets: self.buckets.clone(),
-            providers: self.providers.clone(),
-            tokens: Arc::clone(&self.tokens),
-            sealer: Arc::clone(&self.sealer),
-            github_webhook: self.github_webhook.clone(),
-            github: self.github.clone(),
-            weft_app: self.weft_app.clone(),
-            signer: Arc::clone(&self.signer),
-            importer: self.importer.clone(),
-            reputation: self.reputation.clone(),
-            domain_checks: self.domain_checks.clone(),
-            pull_requests: self.pull_requests.clone(),
-            app_pull_requests: self.app_pull_requests.clone(),
-            mailer: self.mailer.clone(),
-            analytics: self.analytics.clone(),
-            ssh_keys: Arc::clone(&self.ssh_keys),
-            shell: self.shell.clone(),
-            releases_url: self.releases_url.clone(),
-            release_version: self.release_version.clone(),
-            freeze_previews_after: self.freeze_previews_after,
-            open_sign_up: self.open_sign_up,
-            public_url: self.public_url.clone(),
-            mcp_url: self.mcp_url.clone(),
-            dashboard: self.dashboard.clone(),
-            ids: Arc::clone(&self.ids),
-            clock: Arc::clone(&self.clock),
-            domains: self.domains.clone(),
-            token: self.token.clone(),
-            agent_token: self.agent_token.clone(),
-            server_keys: Arc::clone(&self.server_keys),
-            app_keys: Arc::clone(&self.app_keys),
-            domain_proofs: Arc::clone(&self.domain_proofs),
-            secret_keys: self.secret_keys.clone(),
-            build_policy: self.build_policy,
-            changes: self.changes.clone(),
-            refusals: Arc::clone(&self.refusals),
-            names_published: Arc::clone(&self.names_published),
-            preview_wildcard: self.preview_wildcard,
-            challenges_published: Arc::clone(&self.challenges_published),
-            stranded: Arc::clone(&self.stranded),
-        }
-    }
-}
-
-impl<S: Stores> std::fmt::Debug for AppState<S> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AppState").field("domains", &self.domains).finish_non_exhaustive()
+        }))
     }
 }
 
 /// Weft's own domains, as the operator set them.
 fn domains_of(config: &Config) -> Domains {
     Domains { platform: config.platform_domain.clone(), previews: config.previews_domain.clone() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_of_the_state_is_one_pointer() {
+        assert_eq!(size_of::<AppState<InMemory>>(), size_of::<usize>());
+        assert_eq!(size_of::<AppState<Postgres>>(), size_of::<usize>());
+    }
 }

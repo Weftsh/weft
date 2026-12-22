@@ -6,10 +6,13 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::MonthlyPrice;
+use weft_domain::{MachineId, MonthlyPrice};
 use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, OfferedSize, ProviderError};
 
 use crate::lock;
+
+#[path = "compute_faults.rs"]
+mod faults;
 
 /// One server the fake made: what list returns, the tags create attached, and its cloud-init.
 #[derive(Debug, Clone)]
@@ -19,26 +22,31 @@ struct Kept {
     user_data: String,
 }
 
+/// The floating addresses, by id, each with the region it was made in, and how many were ever made.
+#[derive(Debug, Default)]
+struct Addresses {
+    kept: BTreeMap<String, (FloatingAddress, String)>,
+    made: u8,
+}
+
 #[derive(Debug)]
 pub struct FakeCloud {
     token: String,
     /// By id: every server made in the account.
-    machines: Mutex<BTreeMap<String, Kept>>,
+    machines: Mutex<BTreeMap<MachineId, Kept>>,
     made: Mutex<u64>,
     /// The next create makes its machine and then answers as if the provider could not be reached.
     lose_next: Mutex<bool>,
     /// What a server costs a month, or `None` when the provider will not say.
     price: Mutex<Option<MonthlyPrice>>,
-    /// The floating addresses, by id, and how many were ever made.
-    addresses: Mutex<(BTreeMap<String, FloatingAddress>, u8)>,
-    /// Routing an address fails, as when the provider cannot be reached, until a test says otherwise.
-    routing_down: Mutex<bool>,
+    addresses: Mutex<Addresses>,
     /// The regions that offer a size, by size; any other size is offered in `fra1` alone.
     offered: BTreeMap<String, Vec<String>>,
     /// The sizes it describes when asked what it offers in a region, besides those named by `offering`.
     described: Vec<OfferedSize>,
     /// The size each server was made of, by its name.
     sizes_made: Mutex<BTreeMap<String, String>>,
+    faults: Mutex<faults::Faults>,
 }
 
 impl FakeCloud {
@@ -51,10 +59,10 @@ impl FakeCloud {
             lose_next: Mutex::new(false),
             price: Mutex::new(MonthlyPrice::from_decimal("4.51", "EUR")),
             addresses: Mutex::default(),
-            routing_down: Mutex::new(false),
             offered: BTreeMap::new(),
             described: Vec::new(),
             sizes_made: Mutex::default(),
+            faults: Mutex::default(),
         }
     }
 
@@ -90,12 +98,7 @@ impl FakeCloud {
 
     /// The floating addresses in the account, by id.
     pub fn addresses(&self) -> Vec<FloatingAddress> {
-        lock(&self.addresses).0.values().cloned().collect()
-    }
-
-    /// Whether routing an address fails from now on.
-    pub fn set_routing_down(&self, down: bool) {
-        *lock(&self.routing_down) = down;
+        lock(&self.addresses).kept.values().map(|(address, _)| address.clone()).collect()
     }
 
     /// The next server is made, but the answer saying so is lost, as when the call times out after the provider
@@ -124,10 +127,6 @@ impl FakeCloud {
     pub fn tags_of(&self, name: &str) -> Option<Vec<String>> {
         lock(&self.machines).values().find(|k| k.machine.name == name).map(|k| k.tags.clone())
     }
-
-    fn check(&self, token: &str) -> Result<(), ProviderError> {
-        if token == self.token { Ok(()) } else { Err(ProviderError::Refused("unauthorized".to_owned())) }
-    }
 }
 
 impl ComputeProvider for FakeCloud {
@@ -138,7 +137,8 @@ impl ComputeProvider for FakeCloud {
         }
         let mut made = lock(&self.made);
         *made += 1;
-        let id = format!("{}", 1000 + *made);
+        let id = MachineId::parse(&format!("{}", 1000 + *made))
+            .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
         let server = Machine {
             id: id.clone(),
             name: machine.name.to_owned(),
@@ -159,23 +159,23 @@ impl ComputeProvider for FakeCloud {
 
     async fn list(&self, token: &str, tag: &str) -> Result<Vec<Machine>, ProviderError> {
         self.check(token)?;
+        let left_out = self.left_out();
         Ok(lock(&self.machines)
             .values()
-            .filter(|k| k.tags.iter().any(|t| t == tag))
+            .filter(|k| k.tags.iter().any(|t| t == tag) && left_out.as_ref() != Some(&k.machine.name))
             .map(|k| k.machine.clone())
             .collect())
     }
 
-    async fn destroy(&self, token: &str, id: &str) -> Result<(), ProviderError> {
+    async fn destroy(&self, token: &str, id: &MachineId) -> Result<(), ProviderError> {
         self.check(token)?;
-        lock(&self.machines).remove(id).ok_or_else(|| ProviderError::NotFound(id.to_owned()))?;
+        let name = lock(&self.machines).get(id).map(|kept| kept.machine.name.clone());
+        self.lets_go_of(&name.ok_or_else(|| ProviderError::NotFound(id.to_string()))?)?;
+        lock(&self.machines).remove(id);
         // An address routed to a server that is gone is routed nowhere.
         let mut addresses = lock(&self.addresses);
-        addresses
-            .0
-            .values_mut()
-            .filter(|a| a.routed_to.as_deref() == Some(id))
-            .for_each(|a| a.routed_to = None);
+        let routed = addresses.kept.values_mut().map(|(address, _)| address);
+        routed.filter(|a| a.routed_to.as_deref() == Some(id.as_str())).for_each(|a| a.routed_to = None);
         Ok(())
     }
 
@@ -228,46 +228,64 @@ impl ComputeProvider for FakeCloud {
         &self,
         token: &str,
         region: &str,
-        _label: &str,
+        label: &str,
     ) -> Result<FloatingAddress, ProviderError> {
         self.check(token)?;
         if !self.offers(region, None) {
             return Err(ProviderError::Rejected(format!("no region {region}")));
         }
         let mut addresses = lock(&self.addresses);
-        addresses.1 = addresses.1.saturating_add(1);
-        let made = addresses.1;
+        addresses.made = addresses.made.saturating_add(1);
+        let made = addresses.made;
         let address = FloatingAddress {
             id: format!("ip-{made}"),
             address: core::net::IpAddr::from([95, 217, 0, 49_u8.saturating_add(made)]),
             routed_to: None,
+            label: self.names_addresses().then(|| label.to_owned()),
         };
-        addresses.0.insert(address.id.clone(), address.clone());
+        addresses.kept.insert(address.id.clone(), (address.clone(), region.to_owned()));
+        self.answers_for_an_address()?;
         Ok(address)
+    }
+
+    async fn addresses(&self, token: &str) -> Result<Vec<FloatingAddress>, ProviderError> {
+        self.check(token)?;
+        Ok(self.addresses())
     }
 
     async fn address(&self, token: &str, id: &str) -> Result<FloatingAddress, ProviderError> {
         self.check(token)?;
-        lock(&self.addresses).0.get(id).cloned().ok_or_else(|| ProviderError::NotFound(id.to_owned()))
+        if self.hangs_on(id) {
+            return std::future::pending().await;
+        }
+        let addresses = lock(&self.addresses);
+        let kept = addresses.kept.get(id).ok_or_else(|| ProviderError::NotFound(id.to_owned()))?;
+        Ok(kept.0.clone())
     }
 
     async fn route_address(&self, token: &str, id: &str, machine: &str) -> Result<(), ProviderError> {
         self.check(token)?;
-        if *lock(&self.routing_down) {
-            return Err(ProviderError::Unavailable("the request timed out".to_owned()));
-        }
-        if !lock(&self.machines).contains_key(machine) {
-            return Err(ProviderError::NotFound(machine.to_owned()));
-        }
+        self.routes()?;
+        let made = lock(&self.machines);
+        let server =
+            made.iter().find(|(made, _)| made.as_str() == machine).map(|(_, kept)| &kept.machine.region);
+        let server = server.cloned().ok_or_else(|| ProviderError::NotFound(machine.to_owned()))?;
+        drop(made);
         let mut addresses = lock(&self.addresses);
-        let address = addresses.0.get_mut(id).ok_or_else(|| ProviderError::NotFound(id.to_owned()))?;
+        let (address, region) =
+            addresses.kept.get_mut(id).ok_or_else(|| ProviderError::NotFound(id.to_owned()))?;
+        if *region != server {
+            return Err(ProviderError::Rejected(format!("{id} is in {region}, and {machine} in {server}")));
+        }
         address.routed_to = Some(machine.to_owned());
         Ok(())
     }
 
     async fn delete_address(&self, token: &str, id: &str) -> Result<(), ProviderError> {
         self.check(token)?;
-        lock(&self.addresses).0.remove(id).map(|_| ()).ok_or_else(|| ProviderError::NotFound(id.to_owned()))
+        self.takes_back_addresses()?;
+        let gone = lock(&self.addresses).kept.remove(id);
+        gone.map(|_| ()).ok_or_else(|| ProviderError::NotFound(id.to_owned()))
     }
 }
 

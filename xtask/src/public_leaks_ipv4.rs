@@ -1,49 +1,59 @@
-//! IPv4 literal detection and allowlists for the public-leaks gate.
+//! The IPv4 addresses a line names, and those the public-leaks gate lets it.
 
-/// Public IPv4 literals on a line that are not private, documentation, or allowlisted.
+/// The public IPv4 addresses a line names, in each way this repository and the clouds write one: dotted, alone or as
+/// the labels a name starts with (`a.b.c.d.sslip.io`); with dashes as one label (`a-b-c-d.sslip.io`, `ip-a-b-c-d`); and
+/// as the four numbers Rust's address types are made of.
 pub(crate) fn public_ipv4_literals(line: &str) -> Vec<String> {
-    let mut found = Vec::new();
     let bytes = line.as_bytes();
+    let mut found = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        let Some(b) = bytes.get(i).copied() else { break };
-        if !b.is_ascii_digit() {
-            i += 1;
-            continue;
-        }
-        let prev = i.checked_sub(1).and_then(|p| bytes.get(p).copied());
-        if prev.is_some_and(|p| p.is_ascii_alphanumeric() || p == b'.') {
-            i += 1;
-            continue;
-        }
-        if let Some((ip, mut end)) = read_ipv4(bytes, i) {
-            // Trailing `.` is a boundary (FQDN / sentence), not another octet.
-            if bytes.get(end).copied() == Some(b'.') {
-                let after_dot = bytes.get(end + 1).copied();
-                if after_dot.is_none_or(|b| !b.is_ascii_digit()) {
-                    end += 1;
-                } else {
-                    i += 1;
-                    continue;
-                }
+        // A number inside a word or a longer dotted run is no address's first octet.
+        let within = |p: u8| p.is_ascii_alphanumeric() || p == b'.';
+        let starts = bytes.get(i).is_some_and(u8::is_ascii_digit)
+            && !i.checked_sub(1).and_then(|p| bytes.get(p)).is_some_and(|p| within(*p));
+        let read = starts.then(|| dotted(bytes, i).or_else(|| dashed(line, i))).flatten();
+        match read {
+            Some((ip, end)) => {
+                found.push(ip);
+                i = end;
             }
-            let after = bytes.get(end).copied();
-            if after.is_some_and(|b| b.is_ascii_alphanumeric()) {
-                i += 1;
-                continue;
-            }
-            if !ipv4_allowed(&ip) {
-                found.push(format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]));
-            }
-            i = end;
-            continue;
+            None => i += 1,
         }
-        i += 1;
     }
-    found
+    for of in ["IpAddr::from([", "Ipv4Addr::from([", "Ipv4Addr::new("] {
+        found.extend(line.match_indices(of).filter_map(|(at, _)| {
+            // `Ipv4Addr::from([` holds no `IpAddr::from([`, so none is found twice.
+            let numbers = line.get(at + of.len()..)?;
+            let mut octets = numbers.split([',', ']', ')']).map(|n| n.trim().parse::<u8>());
+            Some([octets.next()?.ok()?, octets.next()?.ok()?, octets.next()?.ok()?, octets.next()?.ok()?])
+        }));
+    }
+    found.iter().filter(|ip| !ipv4_allowed(ip)).map(|[a, b, c, d]| format!("{a}.{b}.{c}.{d}")).collect()
 }
 
-fn read_ipv4(bytes: &[u8], at: usize) -> Option<([u8; 4], usize)> {
+/// Four octets between dots at `at`, and where they end. Another number after them makes it a version or an OID; a
+/// letter after a dot is the next label of a name.
+fn dotted(bytes: &[u8], at: usize) -> Option<([u8; 4], usize)> {
+    let (ip, end) = read_ipv4(bytes, at, b'.')?;
+    let after = |n: usize| bytes.get(end + n).copied();
+    let longer = after(0).is_some_and(|b| b.is_ascii_alphanumeric())
+        || (after(0) == Some(b'.') && after(1).is_some_and(|b| b.is_ascii_digit()));
+    (!longer).then_some((ip, end))
+}
+
+/// Four octets between dashes at `at` that end a host's own label, before a dot and a letter, or after `ip-`.
+fn dashed(line: &str, at: usize) -> Option<([u8; 4], usize)> {
+    let bytes = line.as_bytes();
+    let (ip, end) = read_ipv4(bytes, at, b'-')?;
+    let after = |n: usize| bytes.get(end + n).copied();
+    let named = after(0) == Some(b'.') && after(1).is_some_and(|b| b.is_ascii_alphabetic());
+    let clouds = line.get(..at).is_some_and(|before| before.ends_with("ip-"))
+        && !after(0).is_some_and(|b| b.is_ascii_alphanumeric());
+    (clouds || named).then_some((ip, end))
+}
+
+fn read_ipv4(bytes: &[u8], at: usize, between: u8) -> Option<([u8; 4], usize)> {
     let mut octets = [0u8; 4];
     let mut pos = at;
     for (n, octet) in octets.iter_mut().enumerate() {
@@ -51,7 +61,7 @@ fn read_ipv4(bytes: &[u8], at: usize) -> Option<([u8; 4], usize)> {
         *octet = value;
         pos = next;
         if n < 3 {
-            if bytes.get(pos).copied() != Some(b'.') {
+            if bytes.get(pos).copied() != Some(between) {
                 return None;
             }
             pos += 1;
@@ -85,7 +95,7 @@ fn read_octet(bytes: &[u8], at: usize) -> Option<(u8, usize)> {
 
 pub(crate) fn ipv4_allowed(ip: &[u8; 4]) -> bool {
     let [a, b, c, d] = *ip;
-    if is_non_public_ipv4(a, b, c, d) {
+    if is_non_public_ipv4(a, b, c) {
         return true;
     }
     let text = format!("{a}.{b}.{c}.{d}");
@@ -99,17 +109,20 @@ pub(crate) fn ipv4_allowed(ip: &[u8; 4]) -> bool {
     })
 }
 
-fn is_non_public_ipv4(a: u8, b: u8, c: u8, d: u8) -> bool {
-    (a == 0 && b == 0 && c == 0 && d == 0)
-        || (a == 255 && b == 255 && c == 255 && d == 255)
-        || a == 255
+/// Where nobody's server is: private, for documentation, or kept by IANA for something else ("this network", protocol
+/// assignments, the old 6to4 relays, benchmarks, multicast, and what is above it), as `weft_domain::is_public` judges.
+fn is_non_public_ipv4(a: u8, b: u8, c: u8) -> bool {
+    a == 0
+        || a >= 224
         || a == 127
         || a == 10
         || (a == 172 && (16..=31).contains(&b))
         || (a == 192 && b == 168)
         || (a == 169 && b == 254)
         || (a == 100 && (64..=127).contains(&b))
-        || (a == 192 && b == 0 && c == 2)
+        || (a == 192 && b == 0 && (c == 0 || c == 2))
+        || (a == 192 && b == 88 && c == 99)
+        || (a == 198 && (b == 18 || b == 19))
         || (a == 198 && b == 51 && c == 100)
         || (a == 203 && b == 0 && c == 113)
 }
@@ -124,7 +137,6 @@ const ALLOWED_PUBLIC_IPV4: &[&str] = &[
     "93.184.216.34",
     "1.2.3.4",
     "22.11.0.1",
-    "0.0.0.1",
     "6.6.6.6",
     "76.76.21.21",
     "76.76.21.98",
@@ -134,6 +146,22 @@ const ALLOWED_PUBLIC_IPV4: &[&str] = &[
     "140.82.112.1",
     "198.51.101.0",
     "198.51.101.1",
+    // The addresses right beside a reserved block, and the anycast services inside IANA's list of them, which the
+    // domain's judge of public addresses is tested at (`crates/domain/src/address_tests.rs`).
+    "9.255.255.255",
+    "11.0.0.0",
+    "100.63.255.255",
+    "100.128.0.0",
+    "169.253.255.255",
+    "172.15.255.255",
+    "172.32.0.0",
+    "192.0.1.0",
+    "192.31.196.1",
+    "192.52.193.1",
+    "192.175.48.1",
+    "198.17.255.255",
+    "198.20.0.0",
+    "223.255.255.255",
 ];
 
 /// CIDR ranges of public IPv4 that docs/tests may use: the repo's conventional fake public server block

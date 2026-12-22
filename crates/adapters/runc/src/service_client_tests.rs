@@ -8,8 +8,8 @@ use weft_testkit::TempDir;
 
 use super::*;
 
-/// Answers every request on `socket` with `Done`, from `after` on, for as long as the test runs.
-fn service_from(socket: &Path, after: Duration) {
+/// Answers every request on `socket` with `answer`, from `after` on, for as long as the test runs.
+fn service_from(socket: &Path, after: Duration, answer: Answer) {
     let socket = socket.to_path_buf();
     std::thread::spawn(move || {
         std::thread::sleep(after);
@@ -19,7 +19,7 @@ fn service_from(socket: &Path, after: Duration) {
         for stream in listener.incoming() {
             let stream = stream.unwrap();
             let _: Request = service_wire::receive(BufReader::new(&stream)).unwrap();
-            service_wire::send(&mut &stream, &Answer::Done).unwrap();
+            service_wire::send(&mut &stream, &answer).unwrap();
         }
     });
 }
@@ -31,7 +31,7 @@ fn a_call_waits_for_the_service_to_answer_again_while_it_restarts() {
     // A socket nothing listens on, as the service leaves it when it exits.
     drop(UnixListener::bind(&socket).unwrap());
     let runtime = ServiceRuntime::on(socket.clone(), Duration::from_secs(10));
-    service_from(&socket, Duration::from_millis(600));
+    service_from(&socket, Duration::from_millis(600), Answer::Done);
     let started = Instant::now();
     assert_eq!(runtime.stop("prj_a.rev_1.web").map_err(|e| e.to_string()), Ok(()));
     assert!(
@@ -39,6 +39,24 @@ fn a_call_waits_for_the_service_to_answer_again_while_it_restarts() {
         "it waited for the service: {:?}",
         started.elapsed()
     );
+}
+
+/// Its containers outlive it: an agent told nothing runs would take every app out of service and start them all again.
+#[test]
+fn a_service_that_does_not_say_what_runs_is_never_one_that_runs_nothing() {
+    let dir = TempDir::new("runtime-client");
+    let socket = dir.path().join("socket");
+    let runtime = ServiceRuntime::on(socket.clone(), Duration::ZERO);
+    let away = runtime.processes().unwrap_err().to_string();
+    assert!(away.starts_with("could not tell what runs here") && away.contains("did not answer"), "{away}");
+    service_from(&socket, Duration::ZERO, Answer::Failed("runc: cannot allocate memory".to_owned()));
+    let back = Instant::now();
+    while runtime.processes().unwrap_err().to_string().contains("did not answer") {
+        assert!(back.elapsed() < Duration::from_secs(5), "never answered");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let failed = runtime.processes().unwrap_err().to_string();
+    assert!(failed.contains("cannot allocate memory"), "{failed}");
 }
 
 #[test]
@@ -55,7 +73,7 @@ fn a_call_to_a_service_that_never_comes_back_fails_and_the_next_fails_at_once() 
     assert!(runtime.stop("prj_a.rev_1.web").is_err());
     assert!(again.elapsed() < Duration::from_millis(400), "failed at once: {:?}", again.elapsed());
     // Back, it is waited for again.
-    service_from(&socket, Duration::ZERO);
+    service_from(&socket, Duration::ZERO, Answer::Done);
     let back = Instant::now();
     while runtime.stop("prj_a.rev_1.web").is_err() {
         assert!(back.elapsed() < Duration::from_secs(5), "never answered once back");

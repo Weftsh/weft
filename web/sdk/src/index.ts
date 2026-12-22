@@ -1,4 +1,4 @@
-export { SIGN_OUT_URL, signInUrl } from "./auth.ts";
+export { JOIN_URL, SIGN_OUT_URL, signInUrl } from "./auth.ts";
 export {
   ApiError,
   GET_BACKOFF_MS,
@@ -10,6 +10,7 @@ export {
   type CallOptions,
 } from "./client.ts";
 export { TOKEN_NEEDS } from "./clouds.ts";
+export { decoded } from "./decoded.ts";
 export {
   OPERATIONS,
   ROUTES,
@@ -18,11 +19,14 @@ export {
   type OperationSpec,
   type OperatorOperationId,
   type SessionOperationId,
+  type TokenOperationId,
 } from "./operations.ts";
-export { OPERATOR_ROUTES } from "./operator-routes.ts";
+export { OPERATOR_ROUTES, TOKEN_ROUTES } from "./operator-routes.ts";
 export { readLink, type RouterLink } from "./router-link.ts";
+export { WEBHOOK_EVENTS } from "./webhook-events.ts";
 export type * from "./access-types.ts";
 export type * from "./alert-types.ts";
+export type * from "./webhook-types.ts";
 export type * from "./app-key-types.ts";
 export type * from "./billing-types.ts";
 export type * from "./referral-types.ts";

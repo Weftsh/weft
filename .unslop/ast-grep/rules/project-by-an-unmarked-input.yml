@@ -1,0 +1,23 @@
+id: project-by-an-unmarked-input
+language: Rust
+severity: error
+message: A project is looked up by a request's own field that the contract does not know for a project's name
+note: |
+  An agent token's scope is asked about every project a request names (decision 0030). The path's is `{name}`; any other
+  is an input `Input::names_a_project` (crates/contracts/src/operations.rs) knows: `from` or `project`. A handler that
+  finds a project by a field under another name hands an agent token the variables, or whatever it reads there, of a
+  project the token does not reach. Give the input one of those names, or add its name there.
+files:
+  - bins/control-plane/src/http/**/*.rs
+ignores:
+  - bins/control-plane/src/http/**/*_tests.rs
+rule:
+  any:
+    - pattern: $STATE.projects().get($TEAM, &$INPUT.$FIELD)
+    - pattern: $STATE.projects().get($TEAM, $INPUT.$FIELD.as_str())
+constraints:
+  INPUT:
+    regex: ^(input|query|body|asked)$
+  FIELD:
+    not:
+      regex: ^(from|project)$

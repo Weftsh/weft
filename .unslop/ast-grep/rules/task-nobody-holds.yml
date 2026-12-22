@@ -1,0 +1,45 @@
+id: task-nobody-holds
+language: Rust
+severity: error
+message: A task or thread is started here that nobody holds, so nobody would know that it ended
+note: |
+  What the control plane runs for as long as it lives is one of its `Loops` (`bins/control-plane/src/loops.rs`): when one
+  ends, by a panic most likely, the process stops and is started again. A bare spawn ends alone: the name server and the
+  change feed's listener were two, and a control plane without them said it was well. An adapter hands its loop back as a
+  future for the control plane to run (`weft_ports::Listening`, `weft_adapter_nameserver::Serving`). Tasks started
+  together are a `JoinSet` their starter holds. Work of a moment that a request leaves on the side is
+  `crate::loops::aside`, the one place this is excepted.
+files:
+  - bins/control-plane/src/**/*.rs
+  - crates/adapters/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests*.rs"
+  - "**/stand_in.rs"
+  # Joined where it is started, by a guard only the vendor suites have.
+  - crates/adapters/cloud/src/leftovers.rs
+  # The agent's: its own loops are threads that end it when they end (`bins/agent/src/held.rs`), and what these start
+  # ends with the command, the container or the connection it is for.
+  - crates/adapters/process/**
+  - crates/adapters/runc/**
+rule:
+  any:
+    - pattern: tokio::spawn($$$WORK)
+    - pattern: tokio::task::spawn($$$WORK)
+    - pattern: task::spawn($$$WORK)
+    - pattern: std::thread::spawn($$$WORK)
+    - pattern: thread::spawn($$$WORK)
+    - pattern: std::thread::Builder::new()
+    - pattern: thread::Builder::new()
+    - pattern: tokio::runtime::Handle::current().spawn($$$WORK)
+    - pattern: Handle::current().spawn($$$WORK)
+    # In a macro's arguments (`vec![..]`), which are not parsed.
+    - kind: token_tree
+      regex: \b(tokio(::task)?|task|thread)::spawn\s*\(
+  not:
+    inside:
+      stopBy: end
+      kind: mod_item
+      follows:
+        kind: attribute_item
+        regex: ^#\[cfg\(test\)\]$

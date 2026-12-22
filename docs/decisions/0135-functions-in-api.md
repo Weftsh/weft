@@ -60,5 +60,8 @@ run?
   for every deploy, without a new build.
 - Functions in `api/` beside an app's own server, which Vercel runs side by side, were not run: that app has one web
   process. Beside a server made for Vercel they now run in its process (decision 0136).
+- Changed 22 December 2026: what the functions of a project read of their requests is held to a part of the memory they
+  share, helpers or not, and `platform.json` may say how much a request to one may carry (`maxBodySize`), which the helpers
+  take in place of Vercel's 4.5 MB (decision 0233).
 - Functions in `api/` asking for Bun ran on Node, as a build output's do (decision 0134); they run on Bun since decision
   0159.

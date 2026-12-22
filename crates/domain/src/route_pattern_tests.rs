@@ -3,7 +3,7 @@ use proptest::prelude::*;
 use super::*;
 
 fn matches(source: &str, path: &str) -> Option<Captures> {
-    PathPattern::parse(source).unwrap().captures(path)
+    PathPattern::parse(source).unwrap().captures(&CanonicalPath::of(path))
 }
 
 fn named(source: &str, path: &str, name: &str) -> Option<String> {
@@ -82,6 +82,7 @@ proptest! {
     /// A named segment captures exactly the segment it was given, and fills back to the same path.
     #[test]
     fn a_segment_round_trips_through_source_and_destination(segment in "[A-Za-z0-9._~-]{1,20}") {
+        prop_assume!(segment != "." && segment != "..");
         let path = format!("/blog/{segment}");
         let captures = matches("/blog/:slug", &path).unwrap();
         prop_assert_eq!(captures.named.get("slug"), Some(&segment));
@@ -92,11 +93,12 @@ proptest! {
     #[test]
     fn literal_text_is_never_a_pattern(text in "[a-z.+^$|\\[\\]]{1,12}") {
         let source = format!("/{text}");
-        prop_assume!(!text.contains('(') && !text.contains(':'));
+        // `/.` and `/..` name no place of their own: no path a visitor sends is ever one.
+        prop_assume!(!text.contains('(') && !text.contains(':') && text != "." && text != "..");
         let pattern = PathPattern::parse(&source).unwrap();
         let longer = format!("/{text}x");
-        prop_assert!(pattern.captures(&source).is_some());
-        prop_assert!(pattern.captures(&longer).is_none());
+        prop_assert!(pattern.captures(&CanonicalPath::of(&source)).is_some());
+        prop_assert!(pattern.captures(&CanonicalPath::of(&longer)).is_none());
     }
 }
 

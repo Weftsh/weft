@@ -1,6 +1,8 @@
 //! What an operation is: its method, path, CLI words, MCP tool and inputs. Every one is listed once in
 //! `catalog::OPERATIONS`.
 
+use crate::effect::Effect;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Get,
@@ -55,6 +57,15 @@ pub struct Input {
     pub flag: bool,
 }
 
+impl Input {
+    /// Whether it names one of the team's projects, wherever an operation takes it: `from` and `project` say nothing
+    /// else, in any operation (a test over the contract holds it). A token's scope is asked about each project a
+    /// request names, not only the path's (decision 0030), and the activity log says each.
+    pub fn names_a_project(&self) -> bool {
+        matches!(self.name, "from" | "project")
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Operation {
     /// Stable name: `projects.create`.
@@ -66,6 +77,8 @@ pub struct Operation {
     pub cli: &'static [&'static str],
     /// The MCP tool's name: `create_project`.
     pub mcp_tool: &'static str,
+    /// What calling it does: every operation says, and an MCP client is told (`mcp_annotations`).
+    pub effect: Effect,
     /// One line for help text, docs and tool descriptions.
     pub summary: &'static str,
     /// What it takes. Inputs named in the path fill it; the rest form the JSON body.
@@ -77,7 +90,9 @@ pub struct Operation {
 
 /// What an operation needs from the token that asks for it. People's and the operator's tokens may do
 /// everything; an agent token may do what its scope reaches (decision 0030). An operation on a project names
-/// it as `{name}` in its path.
+/// it as `{name}` in its path. A guard decided by what the request says carries the name of the one input that decides
+/// it, which its operation takes (a test holds that): the check reads that input alone, so nothing else a request says
+/// can stand in for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Guard {
     /// Any token: who it is.
@@ -88,14 +103,18 @@ pub enum Guard {
     Read,
     /// Changing what production serves, or who may open it.
     Production,
-    /// A deploy: production's when its `branch` input is the production branch, or left out.
-    Branch,
-    /// A variable set: production's when its `environments` input names production, or is left out.
-    Environments,
-    /// A pull: production's when its `environment` path input is production.
-    Environment,
-    /// A bypass token: production's when its `scope` input opens production.
-    BypassScope,
+    /// A deploy: production's when the branch this input names is the production branch, or it is left out.
+    Branch(&'static str),
+    /// A variable set: production's when the environments this input lists hold production, or it is left out.
+    Environments(&'static str),
+    /// One environment's variables: production's unless this input says preview.
+    Environment(&'static str),
+    /// A bypass token: production's when the scope this input names opens production.
+    BypassScope(&'static str),
+    /// Taking a bypass token back: production's unless the token this input names opens previews alone.
+    // It holds the name of an input, no token.
+    // ast-grep-ignore: secret-in-derived-debug
+    BypassToken(&'static str),
     /// Queuing a background job: production's, as jobs run there; the one thing an app's own key may ask, for its
     /// own project (decision 0057).
     Jobs,
@@ -105,15 +124,35 @@ pub enum Guard {
     /// A folder uploaded to deploy (decision 0096), and its archive sent: any token that reaches the project, as an
     /// upload serves nothing until a deploy names it, and the deploy is held to its own branch.
     Upload,
-    /// A one-off command (decision 0083): production's when it runs against production, as it does when its
-    /// `deployment` input is left out; a preview's otherwise.
-    Run,
+    /// A one-off command (decision 0083): production's when it runs against production, as it does when this input,
+    /// the deployment it runs against, is left out; a preview's otherwise.
+    Run(&'static str),
     /// The control plane's own: the operator's token alone, as it spans every team (the agent rollout, decision
     /// 0069).
     Operator,
 }
 
 impl Guard {
+    /// The one input the guard is decided by, for a guard what the request says decides.
+    pub const fn decided_by(self) -> Option<&'static str> {
+        match self {
+            Guard::Branch(input)
+            | Guard::Environments(input)
+            | Guard::Environment(input)
+            | Guard::BypassScope(input)
+            | Guard::BypassToken(input)
+            | Guard::Run(input) => Some(input),
+            Guard::Anyone
+            | Guard::Team
+            | Guard::Operator
+            | Guard::Read
+            | Guard::Upload
+            | Guard::Production
+            | Guard::Jobs
+            | Guard::Blobs => None,
+        }
+    }
+
     /// What a token needs, in a reader's words (decision 0030).
     pub const fn needs(self) -> &'static str {
         match self {
@@ -126,13 +165,13 @@ impl Guard {
                 "any that reaches the project, an agent token for its previews included"
             }
             Guard::Production => "one that reaches the project's production",
-            Guard::Branch => "one that reaches the project; production's for the production branch",
-            Guard::Environments => "one that reaches the project; production's when it sets production",
-            Guard::Environment => "one that reaches the project; production's for production's values",
-            Guard::BypassScope => {
+            Guard::Branch(_) => "one that reaches the project; production's for the production branch",
+            Guard::Environments(_) => "one that reaches the project; production's when it sets production",
+            Guard::Environment(_) => "one that reaches the project; production's for production's values",
+            Guard::BypassScope(_) | Guard::BypassToken(_) => {
                 "one that reaches the project; production's for a token that opens production"
             }
-            Guard::Run => {
+            Guard::Run(_) => {
                 "one that reaches the project; production's unless the deployment named is a preview"
             }
             Guard::Jobs | Guard::Blobs => {

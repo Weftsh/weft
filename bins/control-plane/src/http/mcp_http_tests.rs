@@ -6,6 +6,7 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use super::super::oauth::tests::{Answer, browser, let_in, send};
+use super::{ErrorCode, IntoResponse, Json, LARGEST_KEYLESS_ANSWER, read_tool_answer};
 use crate::http::router;
 use crate::http::tests::{TOKEN, state};
 
@@ -26,7 +27,11 @@ async fn mcp_keyless(app: &Router, more: &[(&str, &str)], message: &Value) -> An
 /// `tool` called with `arguments`: what it said, and whether it was an error.
 async fn call(app: &Router, token: &str, tool: &str, arguments: Value) -> (String, bool) {
     let asked = json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": tool, "arguments": arguments}});
-    let answered = mcp(app, Some(token), &[], &asked).await;
+    said(&mcp(app, Some(token), &[], &asked).await)
+}
+
+/// What the tool a call named said, and whether it was an error.
+fn said(answered: &Answer) -> (String, bool) {
     assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
     let result = &answered.json()["result"];
     (result["content"][0]["text"].as_str().unwrap_or_default().to_owned(), result["isError"] == json!(true))
@@ -129,11 +134,10 @@ async fn keyless_rate_limits_are_isolated_per_forwarded_ip() {
     for _ in 0..40 {
         let answered = mcp_keyless(&app, &[("x-forwarded-for", "203.0.113.10")], &savings).await;
         assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
-        let body = answered.json();
-        if body["result"]["isError"] == json!(true) {
-            let text = body["result"]["content"][0]["text"].as_str().unwrap_or_default();
-            assert!(text.contains("(rate_limited)"), "expected (rate_limited), got: {text}");
-            assert!(!text.contains("(internal)"), "must not fall back to (internal): {text}");
+        if answered.json()["result"]["isError"] == json!(true) {
+            let (said, _) = said(&answered);
+            assert!(said.starts_with("`vercel_savings` is called too often: try again in "), "{said}");
+            assert!(said.ends_with(" (rate_limited)"), "{said}");
             limited = true;
             break;
         }
@@ -142,6 +146,113 @@ async fn keyless_rate_limits_are_isolated_per_forwarded_ip() {
     let other = mcp_keyless(&app, &[("x-forwarded-for", "203.0.113.20")], &savings).await;
     assert_eq!(other.status, StatusCode::OK, "another IP must keep its own bucket: {}", other.body);
     assert_eq!(other.json()["result"]["isError"], false, "{}", other.body);
+}
+
+/// `vercel_json_check` asked of `document`, as a client writes the call.
+fn check_of(document: &str) -> String {
+    format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"vercel_json_check","arguments":{{"vercel_json":{document}}}}}}}"#
+    )
+}
+
+#[tokio::test]
+async fn keyless_mcp_refuses_a_body_larger_than_its_largest_tool_takes() {
+    let app = router(state());
+    // Seven bytes a value: 2 MB of these once took 575 MB to read, for anyone and never counted.
+    let many = check_of(&format!("[{}]", vec![r#"{"":0}"#; 20_000].join(",")));
+    let refused = send(&app, Method::POST, "/v1/mcp/keyless", &[], &many).await;
+    assert_eq!(refused.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", refused.body);
+
+    // The largest vercel.json the tool itself takes still goes through, whichever way the client writes it.
+    let object = |length: usize| format!(r#"{{"framework":"{}"}}"#, "a".repeat(length));
+    let largest = object(65_536 - r#"{"vercel_json":{"framework":""}}"#.len());
+    let as_text = object(65_536 - r#"{"vercel_json":"{\"framework\":\"\"}"}"#.len());
+    for document in [largest, serde_json::to_string(&as_text).unwrap()] {
+        let checked = send(&app, Method::POST, "/v1/mcp/keyless", &[], &check_of(&document)).await;
+        assert_eq!(checked.status, StatusCode::OK, "{}", checked.body);
+        assert_eq!(checked.json()["result"]["isError"], false, "{}", checked.body);
+    }
+}
+
+#[tokio::test]
+async fn every_keyless_message_is_counted_whatever_it_says() {
+    let app = router(state());
+    let from = |address: &'static str| [("x-forwarded-for", address)];
+    // Not a message at all, which no tool ever counted.
+    let mut answered = 0;
+    let refused = loop {
+        let said = send(&app, Method::POST, "/v1/mcp/keyless", &from("203.0.113.30"), "{").await;
+        if said.status != StatusCode::OK || answered == 2_000 {
+            break said;
+        }
+        answered += 1;
+    };
+    // A few more on a slow machine, as one comes back every fifth of a second.
+    assert!(answered >= 300, "{answered}");
+    assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS, "after {answered}: {}", refused.body);
+    assert!(refused.body.contains("rate_limited"), "{}", refused.body);
+    assert_eq!(refused.headers[header::RETRY_AFTER], "1");
+    let other = mcp_keyless(&app, &from("203.0.113.31"), &hello()).await;
+    assert_eq!(other.status, StatusCode::OK, "another address keeps its own: {}", other.body);
+}
+
+#[tokio::test]
+async fn a_signed_in_client_sends_the_largest_variable_a_project_holds() {
+    let app = router(state());
+    let made = call(&app, TOKEN, "create_project", json!({"name": "shop", "repo": "acme/shop"})).await;
+    assert!(!made.1, "{}", made.0);
+    // 64 KB is the longest value; a control character is six bytes in JSON, the most any takes.
+    let value = "\u{1}".repeat(64 * 1024);
+    let (said, failed) =
+        call(&app, TOKEN, "set_env", json!({"name": "shop", "key": "LONG", "value": value})).await;
+    assert!(!failed, "{said}");
+}
+
+#[tokio::test]
+async fn every_keyless_tool_says_what_was_wrong_with_what_it_was_sent() {
+    let app = router(state());
+    let refused = [
+        ("vercel_savings", json!({"team_seats": 0, "monthly_bandwidth_gb": 1}), "`team_seats` must be"),
+        ("vercel_json_check", json!({"vercel_json": [1]}), "`vercel_json` must be a JSON object"),
+        ("vps_size", json!({"framework": "next", "productions": 0}), "`productions` must be"),
+        ("nextjs_dockerfile", json!({"node_major": 19}), "`node_major` must be 20 or 22"),
+        ("domain_check", json!({"domain": " "}), "`domain` must be"),
+    ];
+    let tried: Vec<&str> = refused.iter().map(|(tool, ..)| *tool).collect();
+    for tool in weft_contracts::keyless_mcp::KEYLESS_TOOLS {
+        assert!(tried.contains(&tool.name), "try what {} refuses here", tool.name);
+    }
+    for (tool, arguments, why) in refused {
+        let asked = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}});
+        let (said, failed) = said(&mcp_keyless(&app, &[], &asked).await);
+        assert!(failed && said.contains(why) && said.ends_with("(invalid_input)"), "{tool}: {said}");
+    }
+}
+
+/// "The control plane answered 413 (internal)" once, which invites sending again what can never pass.
+#[tokio::test]
+async fn a_keyless_tool_sent_more_than_it_takes_says_how_much_that_is() {
+    let app = router(state());
+    for (tool, most, arguments) in [
+        ("vercel_json_check", 64, json!({"vercel_json": {"framework": "a".repeat(65_536)}})),
+        ("domain_check", 4, json!({"domain": "a".repeat(4_096)})),
+    ] {
+        let asked = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}});
+        let (said, failed) = said(&mcp_keyless(&app, &[], &asked).await);
+        let wanted = format!("`{tool}` takes {most} KB at most: send it less (invalid_input)");
+        assert!(failed && said == wanted, "{said}");
+    }
+}
+
+#[tokio::test]
+async fn a_keyless_answer_larger_than_a_client_reads_is_never_parsed() {
+    let tool = weft_contracts::keyless_mcp::find("vercel_json_check").unwrap();
+    let answer = |length: usize| Json(json!("a".repeat(length - 2))).into_response();
+    let read = read_tool_answer(tool, answer(LARGEST_KEYLESS_ANSWER)).await;
+    assert_eq!(read.unwrap().as_str().map(str::len), Some(LARGEST_KEYLESS_ANSWER - 2));
+    let refused = read_tool_answer(tool, answer(LARGEST_KEYLESS_ANSWER + 1)).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::InvalidInput);
+    assert!(refused.message.contains("`vercel_json_check`"), "{}", refused.message);
 }
 
 #[tokio::test]

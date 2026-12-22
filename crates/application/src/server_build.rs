@@ -23,6 +23,7 @@ use weft_ports::{
 };
 
 use crate::deploy_config::resolve_deploy;
+use crate::release_command::ReleaseCommand;
 use crate::skip::skipped_by;
 
 #[derive(Debug, Clone, Copy)]
@@ -47,9 +48,8 @@ pub struct BuildRequest<'a> {
     pub pushed: bool,
     /// Production's build, or a preview's: what `VERCEL_ENV` says to an `ignoreCommand`.
     pub production: bool,
-    /// Whether its release command runs: not where a production is built again as a spread, whose home ran it
-    /// (decision 0178).
-    pub release: bool,
+    /// Whether its release command runs: only where the deployment is first built (`crate::release_command`).
+    pub release: ReleaseCommand,
     /// What the image is named on the server when the app is built from a Dockerfile (decision 0077): the same
     /// for every build of the project, so the next one finds the layers this one made.
     pub image: &'a str,
@@ -140,7 +140,10 @@ impl std::fmt::Debug for BuildTools<'_> {
 }
 
 pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
-    // Live run timeline: clone covers git fetch and folder archive unpack alike (decision 0194).
+    if let Err(reason) = crate::build_root::known(request.root) {
+        return BuildOutcome::failed(reason, None);
+    }
+    // Live run timeline: clone covers git fetch and folder archive unpack alike (decision 0224).
     (tools.say)("weft:progress step=clone");
     match tools.source.fetch(request.repo, request.branch, request.commit, request.token, request.workdir) {
         Ok(fetched) => {
@@ -163,18 +166,10 @@ fn build_fetched(
     fetched: Option<&Fetched>,
 ) -> BuildOutcome {
     let failed = BuildOutcome::failed;
-    let dir = request
-        .root
-        .map_or_else(|| request.workdir.to_path_buf(), |root| request.workdir.join(root.as_str()));
-    if let Some(root) = request.root
-        && !dir.is_dir()
-    {
-        return failed(
-            format!("the root directory {root} is not in the repository on {}", request.branch),
-            None,
-        );
-    }
-    let files = (tools.open)(&dir);
+    let (dir, files) = match crate::build_place::project(request, tools) {
+        Ok(found) => found,
+        Err(reason) => return failed(reason, None),
+    };
     let none = ProjectBuild::default();
     let settings = request.settings.unwrap_or(&none);
     let spec = match resolve_deploy(tools.configs, tools.detector, &*files, settings) {
@@ -206,6 +201,10 @@ fn build_fetched(
         return BuildOutcome { skipped: Some(reason), ..BuildOutcome::built(spec) };
     }
     if spec.build.dockerfile.is_some() {
+        // Looked at again: its `ignoreCommand` ran in the checkout.
+        if let Some(reason) = crate::build_place::led_out(&*(tools.open)(&dir), &spec) {
+            return failed(reason, Some(spec));
+        }
         let outcome = crate::image_build::build_image(request, tools.images, spec, &dir, &env);
         return mark_build_done(tools, outcome);
     }
@@ -228,7 +227,7 @@ fn build_fetched(
     mark_build_done(tools, after_commands(tools, &dir, spec))
 }
 
-/// Emit `weft:progress step=build done` when the build succeeded (decision 0194).
+/// Emit `weft:progress step=build done` when the build succeeded (decision 0224).
 fn mark_build_done(tools: &BuildTools<'_>, outcome: BuildOutcome) -> BuildOutcome {
     if outcome.result.is_ok() && outcome.skipped.is_none() {
         (tools.say)("weft:progress step=build done");
@@ -238,13 +237,19 @@ fn mark_build_done(tools: &BuildTools<'_>, outcome: BuildOutcome) -> BuildOutcom
 
 fn after_commands(tools: &BuildTools<'_>, dir: &Path, mut spec: DeploySpec) -> BuildOutcome {
     let failed = BuildOutcome::failed;
-    match built_output(tools, &*(tools.open)(dir), &spec) {
-        Ok(Some(mut output)) => match bun_for_output(tools, &mut output) {
+    let files = (tools.open)(dir);
+    let output = built_output(tools, &*files, &spec);
+    let output = match files.unread().map_or(output, Err) {
+        Ok(output) => output,
+        Err(error) => return failed(error.to_string(), Some(spec)),
+    };
+    let outcome = match output {
+        Some(mut output) => match bun_for_output(tools, &mut output) {
             Ok(()) => BuildOutcome::built(output),
             Err(reason) => failed(reason, Some(output)),
         },
-        Ok(None) => {
-            settle_output(&*(tools.open)(dir), &mut spec);
+        None => {
+            crate::build_place::settle_output(&*files, &mut spec);
             if spec.output.is_none() && spec.api_functions().is_none() && !spec.functions.is_empty() {
                 let note = "applies to the functions a build leaves in .vercel/output; this app runs as a \
                             process, with no time limit per request";
@@ -252,7 +257,11 @@ fn after_commands(tools: &BuildTools<'_>, dir: &Path, mut spec: DeploySpec) -> B
             }
             BuildOutcome::built(spec)
         }
-        Err(error) => failed(error.to_string(), Some(spec)),
+    };
+    let led_out = outcome.spec.as_ref().and_then(|spec| crate::build_place::led_out(&*files, spec));
+    match led_out {
+        Some(reason) if outcome.result.is_ok() => failed(reason, outcome.spec),
+        _ => outcome,
     }
 }
 
@@ -289,14 +298,14 @@ fn say_parts(tools: &BuildTools<'_>, provided: &Provided) {
     }
 }
 
-/// The install, build and release commands (the last only when `release`), each with whether it finds the
+/// The install, build and release commands (the last only in a first build), each with whether it finds the
 /// dependencies' programs first on its `PATH`. The install puts those programs in place and runs with the toolchain's
 /// alone, as Vercel's does, so a `pnpm` a dependency installed never stands in for the one the build was given.
-fn commands_of(spec: &DeploySpec, release: bool) -> Vec<(String, bool)> {
+fn commands_of(spec: &DeploySpec, release: ReleaseCommand) -> Vec<(String, bool)> {
     [
         (&spec.build.install_command, false),
         (&spec.build.build_command, true),
-        (&spec.build.release_command.clone().filter(|_| release), true),
+        (&spec.build.release_command.clone().filter(|_| release.runs()), true),
     ]
     .into_iter()
     .filter_map(|(command, programs)| Some((command.clone()?, programs)))
@@ -334,14 +343,6 @@ fn program_asked(
         ask.program = Some(version.ask());
     }
     Ok(Some(ask))
-}
-
-/// Where in its output directory a site is, now that its build has left it there (decision 0145).
-fn settle_output(files: &dyn weft_ports::RepoFiles, spec: &mut DeploySpec) {
-    let build = &mut spec.build;
-    if let (Some(within), Some(base)) = (build.output_within.take(), build.output_directory.as_deref()) {
-        build.output_directory = Some(within.resolve(base, |dir| files.list(dir)));
-    }
 }
 
 /// What a `.vercel/output` the build left says to serve (decision 0023), in place of what the config said:

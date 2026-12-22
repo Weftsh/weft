@@ -17,6 +17,11 @@ macro_rules! address_calls {
             blocking(move || $module::create(&api, &token, &region, &label)).await
         }
 
+        async fn addresses(&self, token: &str) -> Result<Vec<weft_ports::FloatingAddress>, ProviderError> {
+            let (api, token) = (self.api.clone(), token.to_owned());
+            blocking(move || $module::list(&api, &token)).await
+        }
+
         async fn address(&self, token: &str, id: &str) -> Result<weft_ports::FloatingAddress, ProviderError> {
             let (api, token, id) = (self.api.clone(), token.to_owned(), id.to_owned());
             blocking(move || $module::get(&api, &token, &id)).await
@@ -39,6 +44,7 @@ mod digitalocean;
 mod digitalocean_ips;
 mod hetzner;
 mod hetzner_ips;
+mod pages;
 mod sizes;
 mod vultr;
 mod vultr_ips;
@@ -46,8 +52,8 @@ mod vultr_ips;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
-use weft_domain::MonthlyPrice;
-use weft_ports::ProviderError;
+use weft_domain::{MachineId, MonthlyPrice};
+use weft_ports::{MOST_ANSWER, ProviderError, text_at_most};
 
 pub use digitalocean::{API as DIGITALOCEAN_API, DigitalOcean};
 pub use hetzner::{API as HETZNER_API, Hetzner};
@@ -62,6 +68,8 @@ struct Api {
     http: ureq::Agent,
     /// The provider's name, for messages.
     name: &'static str,
+    /// How it answers a list.
+    lists: pages::Lists,
 }
 
 impl std::fmt::Debug for Api {
@@ -77,7 +85,7 @@ struct Answer {
 }
 
 impl Api {
-    fn at(base: &str, name: &'static str) -> Self {
+    fn at(base: &str, name: &'static str, lists: pages::Lists) -> Self {
         let http = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(CALL_LIMIT))
@@ -86,7 +94,7 @@ impl Api {
             .user_agent("weft-autoscaler")
             .build()
             .into();
-        Self { base: base.trim_end_matches('/').to_owned(), http, name }
+        Self { base: base.trim_end_matches('/').to_owned(), http, name, lists }
     }
 
     fn call(
@@ -107,7 +115,8 @@ impl Api {
         }
         .map_err(unreachable)?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER)
+            .map_err(|e| ProviderError::Unavailable(format!("{}: {e}", self.name)))?;
         let body = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
         Ok(Answer { status, body })
     }
@@ -135,6 +144,13 @@ impl Api {
 fn ip(text: &str, name: &str) -> Result<core::net::IpAddr, ProviderError> {
     text.parse()
         .map_err(|_| ProviderError::Unavailable(format!("{name} gave an address Weft cannot read: {text}")))
+}
+
+/// The id a provider gave a machine, or says it answered something unexpected: a machine with no id could never be
+/// asked about again.
+fn machine_id(text: &str, name: &str) -> Result<MachineId, ProviderError> {
+    MachineId::parse(text)
+        .map_err(|e| ProviderError::Unavailable(format!("{name} answered something else: {e}")))
 }
 
 /// Reads `value` as `T`, or says the provider answered something unexpected.

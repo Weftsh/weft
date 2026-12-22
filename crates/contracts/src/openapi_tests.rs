@@ -110,6 +110,8 @@ fn a_variable_change_answers_what_it_left_out_as_absent() {
         name: "API_URL".into(),
         environments: vec!["production".into()],
         replaced: vec![],
+        unchanged: vec![],
+        removed_from: vec![],
         removed: None,
         dry_run: false,
         redeploys: vec![],
@@ -158,6 +160,31 @@ fn finds_the_operation_a_request_is_for() {
     assert_eq!(id("GET", "/v1/projects/shop/blobs/url"), Some("blobs.url"));
     assert_eq!(id("GET", "/v1/projects//deployments"), None, "a placeholder holds something");
     assert_eq!(id("GET", "/v1/agent/claim"), None, "agents' routes are not the API's");
+}
+
+/// A person points a custom domain's A record at an address by hand, and only they can point it elsewhere: whatever ends
+/// an address says which domains, before the provider hands it to another customer (decisions 0071 and 0086).
+#[test]
+fn every_operation_that_ends_an_address_answers_the_domains_to_point_elsewhere() {
+    let document = document();
+    // Refused while a server Weft made or an edge address stands there, so it ends none.
+    let ends_none = ["clouds.disconnect"];
+    let mut held = Vec::new();
+    for operation in OPERATIONS {
+        let (of, does) = operation.id.split_once('.').unwrap();
+        let ends = ["destroy", "disable", "disconnect", "drain", "remove"].contains(&does);
+        if !ends || !["servers", "edge", "clouds"].contains(&of) || ends_none.contains(&operation.id) {
+            continue;
+        }
+        let method = operation.method.as_str().to_lowercase();
+        let answer = &document["paths"][operation.path][method]["responses"]["200"];
+        let name = answer["content"]["application/json"]["schema"]["$ref"].as_str().unwrap();
+        let schema = &document["components"]["schemas"][name.rsplit('/').next().unwrap()];
+        assert!(schema["properties"]["repoint"].is_object(), "{} answers no `repoint`", operation.id);
+        held.push(operation.id);
+    }
+    held.sort_unstable();
+    assert_eq!(held, ["edge.disable", "servers.destroy", "servers.drain", "servers.remove"]);
 }
 
 #[test]

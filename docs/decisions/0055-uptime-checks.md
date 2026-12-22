@@ -67,3 +67,21 @@ then, an outage is in the activity log and on the project's page, not in an inbo
 - Telling someone outside Weft: mail, a webhook, Slack.
 - Checks of a path other than `/`, of custom domains, from more than one place.
 - A server going offline told the same way (the PRD's "an offline server raises an alert").
+
+Changed 21 December 2026: a check that takes production down or up is kept only with its entry and its mail, in one
+step of the store (`TellsOfUptime`). The standing was moved first and the entry written after, so a store that failed
+between them left an outage nobody was told of. A check whose telling fails is lost whole, and the next minute's check
+finds the change and tells it.
+
+## Changed 22 December 2026: each team's checks take turns of their own
+
+A production that answers is checked in well under a second; one that does not holds its check for ten. All of them were
+under way at once, and one count of 500 for everybody would have let one team's silent productions keep every other
+team's waiting, past their minute where there were enough.
+
+- **64 of a team's productions are checked together, and 500 of every team's** (`bins/control-plane/src/uptime.rs`), so a
+  team's silent ones are what its own wait for and nobody else's.
+- **A check starts within the first 49 seconds of its minute or waits for the next**, so a pass always ends before the
+  next is due. A team with more than some 320 productions that all fail to answer has each checked every second minute or
+  so rather than every minute: those a minute had no time for come first in the next. The control plane's log says how
+  many there were.

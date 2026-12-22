@@ -3,8 +3,6 @@
 //! is removed, it sends what reaches it for them on to wherever production runs, and the server there believes who
 //! asked from it.
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use weft_domain::{CustomDomain, EnvTarget, MoveId, MovePhase, Placement, ProjectId, ServerId, Standing};
 use weft_ports::{
     ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, ServerStoreError,
@@ -12,7 +10,7 @@ use weft_ports::{
 };
 
 use crate::moving::{MoveError, Moving};
-use crate::pinned::pinned_productions;
+use crate::pinned::{Pinned, pinned_productions};
 
 /// One production's domains that a server it moved off still forwards.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,18 +41,23 @@ where
     /// before its switch left production where it was, which no server forwards to itself; one ended after it, by a
     /// failure of the server it moved to (decision 0177), leaves its domains on the server it left, as one done does.
     pub async fn lingering(&self) -> Result<Vec<Lingering>, MoveError> {
-        let pinned = pinned_productions(self.domains, self.published).await?;
-        if pinned.is_empty() {
-            return Ok(Vec::new());
-        }
-        let placements = self.servers.placements().await?;
+        let pinned = self.pinned().await?;
+        let ids: Vec<ProjectId> = pinned.keys().cloned().collect();
+        let placements = self.servers.placements_of(&ids).await?;
         Ok(self.lingering_among(&pinned, &placements).await?)
     }
 
-    /// `lingering`, given the productions custom domains pin and where every app is placed.
-    pub(crate) async fn lingering_among(
+    /// The team's productions custom domains pin.
+    pub(crate) async fn pinned(&self) -> Result<Pinned, MoveError> {
+        let projects = self.projects.list(self.team).await?;
+        let ids: Vec<ProjectId> = projects.into_iter().map(|project| project.id).collect();
+        Ok(pinned_productions(self.domains, &ids, self.published).await?)
+    }
+
+    /// `lingering`, given the team's productions custom domains pin and where its apps are placed.
+    pub async fn lingering_among(
         &self,
-        pinned: &BTreeMap<ProjectId, Vec<CustomDomain>>,
+        pinned: &Pinned,
         placements: &[Placement],
     ) -> Result<Vec<Lingering>, ServerStoreError> {
         if pinned.is_empty() {
@@ -66,31 +69,25 @@ where
                 .find(|p| &p.project == project && p.environment == EnvTarget::Production)
                 .map(|p| p.server.clone())
         };
-        let mut found = Vec::new();
         let records = self.servers.list(self.team).await?;
-        for record in records.iter().filter(|r| r.standing != Standing::Retired) {
-            let mut seen = BTreeSet::new();
-            for moved in self.servers.moves_off(&record.id).await? {
-                if &moved.team != self.team || moved.environment != EnvTarget::Production {
-                    continue;
-                }
-                if !seen.insert(moved.project.clone()) {
-                    continue;
-                }
-                let (Some(domains), MovePhase::Done | MovePhase::Cancelled) =
-                    (pinned.get(&moved.project), moved.phase)
-                else {
-                    continue;
-                };
-                let Some(to) = runs_on(&moved.project).filter(|to| to != &record.id) else { continue };
-                found.push(Lingering {
-                    from: record.id.clone(),
-                    to,
-                    project: moved.project,
-                    id: moved.id,
-                    domains: domains.clone(),
-                });
-            }
+        let kept: Vec<ServerId> =
+            records.into_iter().filter(|r| r.standing != Standing::Retired).map(|r| r.id).collect();
+        let ids: Vec<ProjectId> = pinned.keys().cloned().collect();
+        let mut found = Vec::new();
+        for moved in self.servers.last_off(&kept, &ids).await? {
+            let (Some(domains), MovePhase::Done | MovePhase::Cancelled) =
+                (pinned.get(&moved.project), moved.phase)
+            else {
+                continue;
+            };
+            let Some(to) = runs_on(&moved.project).filter(|to| to != &moved.from) else { continue };
+            found.push(Lingering {
+                from: moved.from,
+                to,
+                project: moved.project,
+                id: moved.id,
+                domains: domains.clone(),
+            });
         }
         Ok(found)
     }

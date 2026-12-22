@@ -1,19 +1,23 @@
-//! A build's files as Vercel sends them: text worth compressing gzipped for a browser that takes it (once per
-//! file as it is on disk, and kept), an `ETag`, `304` for a file the browser already has, and revalidated on
-//! every visit (`public, max-age=0, must-revalidate`) unless the deploy's own headers say otherwise.
+//! A build's files as Vercel sends them: text worth compressing gzipped for a browser that takes it (once per file as
+//! it is on disk, and kept), anything else a piece at a time as it is read (`FileBody`), an `ETag`, `304` for a file
+//! the browser already has, and revalidated on every visit (`public, max-age=0, must-revalidate`) unless the deploy's
+//! own headers say otherwise.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
+use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use tokio::sync::Semaphore;
 use weft_domain::negotiation::{file_tag, has_already, takes_encoding};
 
-use crate::files;
+use crate::build_root::BuildRoot;
+use crate::file_body::FileBody;
 
 /// Shorter files are sent as they are: what gzip saves is less than a packet.
 const SHORTEST: u64 = 1024;
@@ -30,45 +34,70 @@ struct Version {
     written: u128,
 }
 
+/// On an answer that is one of the build's own files as it is on disk, and nothing the app or the router made: which,
+/// however it was asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FromFile {
+    /// Its path in the folder the build is served from.
+    pub(crate) name: PathBuf,
+    pub(crate) len: u64,
+}
+
 /// Gzipped copies of the files sent so far, newest last; `None` where gzip saved nothing.
-#[derive(Default)]
-pub(crate) struct Gzipped(Mutex<Kept>);
+pub(crate) struct Gzipped {
+    kept: Mutex<Kept>,
+    /// A file is held whole while its copy is made: as many at once as there are processors to make them.
+    making: Semaphore,
+}
+
+impl Default for Gzipped {
+    fn default() -> Self {
+        let processors = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        Self { kept: Mutex::default(), making: Semaphore::new(processors) }
+    }
+}
+
+/// What an entry takes in memory: its copy, if gzip saved anything, and its name, twice, with what the map adds. A file
+/// not worth a copy counted for nothing, and so was remembered for good.
+fn takes(version: &Version, copy: Option<&Bytes>) -> usize {
+    copy.map_or(0, Bytes::len) + 2 * version.path.as_os_str().len() + 200
+}
 
 #[derive(Default)]
 struct Kept {
-    copies: HashMap<Version, Option<Arc<Vec<u8>>>>,
+    copies: HashMap<Version, Option<Bytes>>,
     order: VecDeque<Version>,
     bytes: usize,
 }
 
 impl Kept {
-    fn keep(&mut self, version: Version, copy: Option<Arc<Vec<u8>>>) {
-        let len = copy.as_ref().map_or(0, |copy| copy.len());
-        if self.copies.insert(version.clone(), copy).is_none() {
-            self.order.push_back(version);
+    fn keep(&mut self, version: Version, copy: Option<Bytes>) {
+        self.bytes += takes(&version, copy.as_ref());
+        match self.copies.insert(version.clone(), copy) {
+            // Made twice at once: the one it takes the place of is let go.
+            Some(before) => self.bytes = self.bytes.saturating_sub(takes(&version, before.as_ref())),
+            None => self.order.push_back(version),
         }
-        self.bytes += len;
         while self.bytes > KEPT {
             let Some(oldest) = self.order.pop_front() else { break };
-            let freed = self.copies.remove(&oldest).flatten().map_or(0, |copy| copy.len());
-            self.bytes = self.bytes.saturating_sub(freed);
+            let Some(copy) = self.copies.remove(&oldest) else { continue };
+            self.bytes = self.bytes.saturating_sub(takes(&oldest, copy.as_ref()));
         }
     }
 }
 
 impl Gzipped {
     /// The file at `found`, a build's file under `root`, of type `kind`, as the request's headers (`asked`) take it;
-    /// `None` if it cannot be read, or if what is opened is not the build's own (`files::open_within`).
+    /// `None` if it cannot be read, or if what is opened is not the build's own (`BuildRoot::open`).
     pub(crate) async fn file(
         &self,
-        root: &Path,
+        root: &BuildRoot,
         found: &Path,
         kind: &str,
         asked: &HeaderMap,
     ) -> Option<Response> {
-        let (opened_root, opened) = (root.to_owned(), found.to_owned());
-        let meta =
-            tokio::task::spawn_blocking(move || files::open_within(&opened_root, &opened)).await.ok()??.1;
+        let (opened_root, opened) = (root.clone(), found.to_owned());
+        let (file, meta) = tokio::task::spawn_blocking(move || opened_root.open(&opened)).await.ok()??;
         let written = meta.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
         let version =
             Version { path: found.to_owned(), len: meta.len(), written: written.map_or(0, |d| d.as_nanos()) };
@@ -93,29 +122,42 @@ impl Gzipped {
         }
         if gzip && let Some(copy) = self.copy(root, &version).await? {
             headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
-            return Some((headers, copy.as_ref().clone()).into_response());
+            return Some((headers, copy).into_response());
         }
-        let bytes = files::read_within(root, found).await?;
-        Some((headers, bytes).into_response())
+        // Said as well as known from the body, for `HEAD`, whose body is taken off.
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from(version.len));
+        let mut response = (headers, Body::new(FileBody::new(file, version.len))).into_response();
+        let name = found.strip_prefix(root.path()).unwrap_or(found).to_owned();
+        response.extensions_mut().insert(FromFile { name, len: version.len });
+        Some(response)
     }
 
     /// The kept copy of `version`, made now if there is none: `Some(None)` when gzip saves nothing.
-    async fn copy(&self, root: &Path, version: &Version) -> Option<Option<Arc<Vec<u8>>>> {
-        if let Some(kept) = self.0.lock().unwrap_or_else(PoisonError::into_inner).copies.get(version) {
-            return Some(kept.clone());
+    async fn copy(&self, root: &BuildRoot, version: &Version) -> Option<Option<Bytes>> {
+        if let Some(kept) = self.kept(version) {
+            return Some(kept);
         }
-        let bytes = files::read_within(root, &version.path).await?;
+        let _making = self.making.acquire().await.ok()?;
+        // Made by a request before this one while it waited its turn.
+        if let Some(kept) = self.kept(version) {
+            return Some(kept);
+        }
+        let bytes = root.read(&version.path, usize::try_from(version.len).ok()?).await?;
         let made = tokio::task::spawn_blocking(move || {
             let mut encoder = GzEncoder::new(Vec::with_capacity(bytes.len() / 3), Compression::default());
             encoder.write_all(&bytes).ok()?;
             let gzipped = encoder.finish().ok()?;
-            Some((gzipped.len() < bytes.len()).then(|| Arc::new(gzipped)))
+            Some((gzipped.len() < bytes.len()).then(|| Bytes::from(gzipped)))
         })
         .await
         .ok()
         .flatten()?;
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).keep(version.clone(), made.clone());
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner).keep(version.clone(), made.clone());
         Some(made)
+    }
+
+    fn kept(&self, version: &Version) -> Option<Option<Bytes>> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner).copies.get(version).cloned()
     }
 }
 
@@ -158,13 +200,43 @@ mod tests {
     #[test]
     fn lets_the_oldest_copies_go_past_what_may_be_kept() {
         let mut kept = Kept::default();
-        let half = Arc::new(vec![0u8; KEPT / 2]);
-        kept.keep(version("a"), Some(Arc::clone(&half)));
+        let half = Bytes::from(vec![0u8; KEPT / 2 - 1_000]);
+        kept.keep(version("a"), Some(half.clone()));
         kept.keep(version("b"), None);
-        kept.keep(version("c"), Some(Arc::clone(&half)));
-        assert_eq!((kept.copies.len(), kept.bytes), (3, KEPT));
-        kept.keep(version("d"), Some(Arc::new(vec![0u8; 1])));
+        kept.keep(version("c"), Some(half.clone()));
+        assert_eq!(kept.copies.len(), 3, "all of them fit");
+        let last = Bytes::from(vec![0u8; 2_000]);
+        kept.keep(version("d"), Some(last.clone()));
         assert!(!kept.copies.contains_key(&version("a")), "the oldest went");
-        assert!(kept.copies.contains_key(&version("d")) && kept.bytes == KEPT / 2 + 1);
+        let held = [(version("b"), None), (version("c"), Some(half)), (version("d"), Some(last))];
+        assert_eq!(kept.bytes, held.iter().map(|(name, copy)| takes(name, copy.as_ref())).sum::<usize>());
+        assert_eq!((kept.copies.len(), kept.order.len()), (3, 3));
+    }
+
+    #[test]
+    fn a_file_not_worth_a_copy_is_forgotten_in_its_turn_too() {
+        let mut kept = Kept::default();
+        let nearly_all = Bytes::from(vec![0u8; KEPT - 10_000]);
+        kept.keep(version("first"), Some(nearly_all.clone()));
+        for n in 0..100 {
+            kept.keep(version(&format!("{n}")), None);
+        }
+        assert!(!kept.copies.contains_key(&version("first")), "a hundred names take the room a copy had");
+        kept.keep(version("last"), Some(nearly_all));
+        assert!(!kept.copies.contains_key(&version("0")) && kept.copies.contains_key(&version("99")));
+        assert_eq!(kept.copies.len(), kept.order.len());
+        assert!(kept.bytes <= KEPT);
+    }
+
+    #[test]
+    fn a_copy_made_twice_at_once_counts_once() {
+        let mut kept = Kept::default();
+        for _ in 0..2 {
+            kept.keep(version("a"), Some(Bytes::from_static(b"copy")));
+        }
+        assert_eq!(
+            (kept.bytes, kept.order.len()),
+            (takes(&version("a"), Some(&Bytes::from_static(b"copy"))), 1)
+        );
     }
 }

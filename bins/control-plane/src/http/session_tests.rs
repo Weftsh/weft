@@ -10,16 +10,17 @@ use tower::ServiceExt;
 use weft_domain::{GitHubLogin, GitHubUser, TeamId};
 
 use super::router;
-use super::tests::{TOKEN, state};
+use super::tests::{TOKEN, call, state};
 use crate::state::{AppState, InMemory};
 
 const HERE: &str = "http://cp.weft.test";
 
 /// A browser signed in with GitHub as `login`: its session cookie.
-async fn signed_in(state: &AppState<InMemory>, login: &str) -> String {
+pub(super) async fn signed_in(state: &AppState<InMemory>, login: &str) -> String {
+    let login = GitHubLogin::parse(login).unwrap();
     let user = GitHubUser {
-        id: 7,
-        login: GitHubLogin::parse(login).unwrap(),
+        id: weft_testkit::github_account(&login).id(),
+        login,
         name: None,
         orgs: std::collections::BTreeSet::new(),
         teams: std::collections::BTreeSet::new(),
@@ -75,7 +76,7 @@ pub(super) async fn send(
     Sent { status, headers, body }
 }
 
-fn cookie(session: &str) -> String {
+pub(super) fn cookie(session: &str) -> String {
     format!("weft_session={session}")
 }
 
@@ -123,13 +124,56 @@ async fn refuses_a_change_another_site_makes_with_a_signed_in_browser() {
     assert_eq!(listed.json(), json!([]), "nothing was made");
 }
 
+/// Every write there is, and one nobody has made yet: whatever the route, an app on a host beside the control plane's
+/// (no other site to a browser, so the session cookie comes) makes no change with a signed-in browser.
+#[tokio::test]
+async fn no_write_takes_a_browsers_session_from_a_page_of_another_origin() {
+    let state = state();
+    state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    let session = signed_in(&state, "octocat").await;
+    let app = router(state);
+    let jar = cookie(&session);
+    let operations = weft_contracts::OPERATIONS.iter().map(|op| (op.method, op.path));
+    let pages =
+        ["/v1/auth/cli?port=50123&state=abcdef0123456789abcd", "/v1/auth/sign-out", "/oauth/authorize"];
+    let pages = pages.into_iter().chain(["/v1/auth/join", "/report", "/v1/feedback", "/v1/not-made-yet"]);
+    let writes: Vec<(Method, String)> = operations
+        .filter(|(method, _)| *method != weft_contracts::Method::Get)
+        .map(|(method, path)| (method.as_str().parse().unwrap(), path.replace(['{', '}'], "")))
+        .chain(pages.map(|path| (Method::POST, path.to_owned())))
+        .collect();
+    assert!(writes.len() > 50, "the contract's writes: {}", writes.len());
+    for (method, path) in writes {
+        for origin in [Some("http://shop.weft.test"), None] {
+            let mut headers = vec![(header::COOKIE, jar.as_str())];
+            headers.extend(origin.map(|o| (header::ORIGIN, o)));
+            let refused = send(&app, method.clone(), &path, &headers, None).await;
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{method} {path} from {origin:?}");
+            assert_eq!(refused.header(header::LOCATION), "", "{method} {path}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_session_acts_for_nobody_once_its_person_is_on_no_team_or_has_signed_out() {
     let state = state();
     let stranger = signed_in(&state, "monalisa").await;
-    state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    for login in ["octocat", "hubot"] {
+        state.accounts().add_member(&TeamId::first(), login).await.unwrap();
+    }
     let session = signed_in(&state, "octocat").await;
+    let removed = cookie(&signed_in(&state, "hubot").await);
     let app = router(state);
+    let projects = |jar: String| {
+        let app = app.clone();
+        async move { send(&app, Method::GET, "/v1/projects", &[(header::COOKIE, &jar)], None).await }
+    };
+    assert_eq!(projects(removed.clone()).await.status, StatusCode::OK, "a member, for now");
+    let gone = call(&app, Method::DELETE, "/v1/members/hubot", None, Some(TOKEN)).await.1;
+    assert_eq!(gone["removed"], json!(true), "{gone}");
+    let refused = projects(removed).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "still signed in, but taken off the team");
+    assert_eq!(refused.json()["code"], "forbidden");
     let stranger_jar = cookie(&stranger);
     let refused = send(&app, Method::GET, "/v1/projects", &[(header::COOKIE, &stranger_jar)], None).await;
     assert_eq!(refused.status, StatusCode::FORBIDDEN, "signed in, so known, but a member of nothing");
@@ -235,4 +279,32 @@ async fn says_how_to_turn_the_dashboard_on_when_it_is_not_installed() {
     assert_eq!(home.status, StatusCode::OK);
     assert!(String::from_utf8_lossy(&home.body).contains("WEFT_DASHBOARD_DIR"));
     assert_eq!(send(&app, Method::GET, "/project/", &[], None).await.status, StatusCode::NOT_FOUND);
+}
+
+/// A page's script holds the browser's session as long as it runs, so what a session may be answered is what a
+/// script on the page may take away: never a project's variables whole (decision 0200).
+#[tokio::test]
+async fn a_browser_s_session_is_not_answered_a_project_s_variables() {
+    let state = state();
+    state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    let jar = cookie(&signed_in(&state, "octocat").await);
+    let app = router(state.clone());
+    let headers = [(header::COOKIE, jar.as_str()), (header::ORIGIN, HERE)];
+    send(&app, Method::POST, "/v1/projects", &headers, Some(json!({"name": "shop", "repo": "acme/shop"})))
+        .await;
+    let set = json!({"value": "super-secret"});
+    let set = send(&app, Method::PUT, "/v1/projects/shop/env/API_KEY", &headers, Some(set)).await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.json());
+    for environment in ["production", "preview"] {
+        let path = format!("/v1/projects/shop/env/values/{environment}");
+        let pulled = send(&app, Method::GET, &path, &headers, None).await;
+        assert_eq!(pulled.status, StatusCode::FORBIDDEN, "{}", pulled.json());
+        assert!(pulled.json()["message"].as_str().unwrap().contains("run `weft env pull`"));
+        assert!(!pulled.json().to_string().contains("super-secret"));
+        let person = weft_testkit::github_account(&GitHubLogin::parse("octocat").unwrap());
+        let token = state.accounts().issue_token(&TeamId::first(), &person).await;
+        let bearer = format!("Bearer {}", token.unwrap().token);
+        let theirs = send(&app, Method::GET, &path, &[(header::AUTHORIZATION, &bearer)], None).await;
+        assert_eq!(theirs.json()["values"]["API_KEY"], "super-secret", "the CLI's own token still pulls");
+    }
 }

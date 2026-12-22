@@ -27,7 +27,7 @@ impl Write for Streamed {
 
 /// GitHub's numbers, made up but stable per login.
 pub(crate) fn github_id(login: &str) -> u64 {
-    login.bytes().fold(7, |id, b| id * 31 + u64::from(b))
+    weft_testkit::github_account(&weft_domain::GitHubLogin::parse(login).unwrap()).id()
 }
 
 fn config_dir(world: &mut Weft) -> String {

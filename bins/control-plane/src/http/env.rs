@@ -7,18 +7,29 @@ use std::collections::BTreeSet;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
-use axum::{Extension, Json};
-use weft_application::PlanError;
+use axum::routing::{get, post, put};
+use axum::{Extension, Json, Router};
+use weft_application::{EnvEdit, PlanError};
 use weft_contracts::{
     CopyEnv, EnvChanged, EnvCopied, EnvList, EnvValues, EnvVarView, ErrorCode, RedeployView, SetEnv,
     UnsetEnv, url_of,
 };
-use weft_domain::{EnvTarget, Project, TeamId};
+use weft_domain::{Caller, EnvTarget, Project, TeamId};
 
 use super::Team;
 use super::failure::Failure;
-use crate::analytics::DryRun;
+use crate::analytics::{DryRun, removal};
 use crate::state::{AppState, Stores};
+
+/// List, set, unset, pull, same-team copy, encrypted export (decision 0200).
+pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
+        .route("/v1/projects/{name}/env", get(list::<S>))
+        .route("/v1/projects/{name}/env/copy-from", post(copy_from::<S>))
+        .route("/v1/projects/{name}/env/export", post(super::env_export::export::<S>))
+        .route("/v1/projects/{name}/env/{key}", put(set::<S>).delete(unset::<S>))
+        .route("/v1/projects/{name}/env/values/{environment}", get(pull::<S>))
+}
 
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
@@ -43,6 +54,7 @@ pub(super) async fn list<S: Stores>(
 pub(super) async fn set<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     Path((name, key)): Path<(String, String)>,
     body: Result<Json<SetEnv>, JsonRejection>,
 ) -> Result<Response, Failure> {
@@ -50,21 +62,29 @@ pub(super) async fn set<S: Stores>(
     let project = state.projects().get(&team, &name).await?;
     let targets = input.environments.unwrap_or_default();
     let vars = state.env_vars();
-    // Write-only is not on the wire anymore (decision 0200): sets are always readable for pull/export.
+    let edit = EnvEdit {
+        name: &key,
+        value: &input.value,
+        targets: &targets,
+        only: input.only,
+        reach: caller.reach(),
+    };
     let set = if input.dry_run {
-        vars.would_set(&project.id, &key, &input.value, &targets, false).await?
+        vars.would_edit(&project.id, &edit).await?
     } else {
-        vars.set(&project.id, &key, &input.value, &targets, false).await?
+        vars.edit(&project.id, &edit).await?
     };
     let again = if input.no_redeploy {
         Again::default()
     } else {
-        redeploy(&state, &team, &project, &set.targets, input.dry_run).await?
+        redeploy(&state, &team, &project, &set.changed(), input.dry_run).await
     };
     let changed = EnvChanged {
         name: set.name.to_string(),
         environments: set.targets.iter().map(ToString::to_string).collect(),
         replaced: set.replaced.iter().map(ToString::to_string).collect(),
+        unchanged: set.unchanged.iter().map(ToString::to_string).collect(),
+        removed_from: set.removed.iter().map(ToString::to_string).collect(),
         removed: None,
         dry_run: input.dry_run,
         redeploys: again.redeploys,
@@ -97,12 +117,14 @@ pub(super) async fn unset<S: Stores>(
     let again = if query.no_redeploy || !removed {
         Again::default()
     } else {
-        redeploy(&state, &team, &project, &targets, query.dry_run).await?
+        redeploy(&state, &team, &project, &targets, query.dry_run).await
     };
     let changed = EnvChanged {
         name: key,
         environments: Vec::new(),
         replaced: Vec::new(),
+        unchanged: Vec::new(),
+        removed_from: Vec::new(),
         removed: Some(removed),
         dry_run: query.dry_run,
         redeploys: again.redeploys,
@@ -120,33 +142,39 @@ pub(super) struct Again {
 
 /// Deploys again what each environment in `targets` runs, so it takes the change (decision 0109); in a dry run, says
 /// what it would deploy. The change itself is made by now, so what stops a deploy is said in `kept`, never an error:
-/// a project taken down, a team that needs the plan for a build, a deploy the queue refused.
+/// a project taken down, a team that needs the plan for a build, a deploy the queue refused, a store out of reach.
 pub(super) async fn redeploy<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     project: &Project,
     targets: &BTreeSet<EnvTarget>,
     dry_run: bool,
-) -> Result<Again, Failure> {
+) -> Again {
+    let nothing = |why: String| format!("Nothing was deployed again: {why}. Deploy to take the change");
     let targets: Vec<EnvTarget> = targets.iter().copied().collect();
-    let refused = match weft_application::takedown_refusal(&*state.reports, project).await? {
-        Some(why) => Some(why),
-        None => match state.may_build(team).await {
+    let refused = match weft_application::takedown_refusal(&*state.reports, project).await {
+        Ok(Some(why)) => Some(why),
+        Err(error) => Some(error.to_string()),
+        Ok(None) => match state.may_build(team).await {
             Ok(()) => None,
             Err(PlanError::NeedsPlan(needs)) => Some(needs.to_string()),
             Err(other) => Some(other.to_string()),
         },
     };
     let builds = state.builds();
-    let chosen = builds.would_redeploy(project, &targets).await?;
+    let chosen = match builds.would_redeploy(project, &targets).await {
+        Ok(chosen) => chosen,
+        Err(error) => return Again { redeploys: Vec::new(), kept: vec![nothing(error.to_string())] },
+    };
     let mut kept: Vec<String> = chosen.kept.iter().map(ToString::to_string).collect();
     if let Some(why) = refused {
         if !chosen.deploy.is_empty() {
             kept.push(format!("Nothing was deployed again: {why}"));
         }
-        return Ok(Again { redeploys: Vec::new(), kept });
+        return Again { redeploys: Vec::new(), kept };
     }
-    let custom = super::canonical::verified_domain(state, project).await?;
+    // Where its own domain cannot be read now, production is at its name on the platform's.
+    let custom = super::canonical::verified_domain(state, project).await.unwrap_or_default();
     let view = |redeploy: &weft_domain::redeploys::Redeploy, deployment: Option<String>| RedeployView {
         environment: redeploy.environment.to_string(),
         url: match &custom {
@@ -164,30 +192,31 @@ pub(super) async fn redeploy<S: Stores>(
     };
     if dry_run {
         let redeploys = chosen.deploy.iter().map(|redeploy| view(redeploy, None)).collect();
-        return Ok(Again { redeploys, kept });
+        return Again { redeploys, kept };
     }
     match builds.redeploy(project, &targets).await {
         Ok(done) => {
             let redeploys =
                 done.made.iter().map(|(redeploy, revision)| view(redeploy, Some(revision.id.to_string())));
-            Ok(Again {
+            Again {
                 redeploys: redeploys.collect(),
                 kept: done.kept.iter().map(ToString::to_string).collect(),
-            })
+            }
         }
         Err(error) => {
-            kept.push(format!("Nothing was deployed again: {error}. Deploy to take the new values"));
-            Ok(Again { redeploys: Vec::new(), kept })
+            kept.push(nothing(error.to_string()));
+            Again { redeploys: Vec::new(), kept }
         }
     }
 }
 
-/// The answer to a set or an unset; a dry run's is marked, so the audit trail writes it down as not done.
+/// The answer to a set or an unset; a dry run's is marked, and an unset's that found nothing, so the audit trail writes it
+/// down as not done.
 fn answer(changed: EnvChanged) -> Response {
     if changed.dry_run {
         (Extension(DryRun), Json(changed)).into_response()
     } else {
-        Json(changed).into_response()
+        removal(changed.removed != Some(false), changed)
     }
 }
 
@@ -234,7 +263,7 @@ pub(super) async fn copy_from<S: Stores>(
     let again = if input.no_redeploy || touched.is_empty() {
         Again::default()
     } else {
-        redeploy(&state, &team, &project, &touched, input.dry_run).await?
+        redeploy(&state, &team, &project, &touched, input.dry_run).await
     };
     let copied = EnvCopied {
         from: input.from,
@@ -252,3 +281,7 @@ pub(super) async fn copy_from<S: Stores>(
         Ok(Json(copied).into_response())
     }
 }
+
+#[cfg(test)]
+#[path = "env_edit_tests.rs"]
+mod edit_tests;

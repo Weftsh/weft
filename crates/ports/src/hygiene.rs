@@ -12,14 +12,16 @@ pub enum HygieneStoreError {
 
 /// Each server's last hygiene report.
 ///
-/// - `record` keeps `said` for `team` in place of what that server said before, unless what is kept was said later.
+/// - `record` keeps `said` for `team` in place of what that server said before, unless what is kept was said later, or
+///   for another team, whose server it then is. It answers since when the server has needed attention
+///   ([`ServerHygiene::attention_since`]), judged with what was kept as one step; `None` when `said` was not kept.
 /// - `read` returns each of `team`'s servers' reports said at or after `since`, in server id order.
 pub trait HygieneStore: Send + Sync {
     fn record(
         &self,
         team: &TeamId,
         said: ServerHygiene,
-    ) -> impl Future<Output = Result<(), HygieneStoreError>> + Send;
+    ) -> impl Future<Output = Result<Option<Timestamp>, HygieneStoreError>> + Send;
 
     fn read(
         &self,

@@ -21,10 +21,34 @@ refresh. Making a token is the project's opt-in, which the PRD defaults to off.
 ## Why
 
 - A copy of the database, or of a server's `routes.json`, holds digests only: a digest is not a token.
-- One header is what CI systems, Playwright (`extraHTTPHeaders`) and agents already know how to send.
+- One header is what CI systems and agents already know how to send.
 
 ## What this leaves for later
 
 - GitHub sign-in for people, with the access policy (`weft_domain::access`) the router then evaluates.
 - Production protection, which a `previews-and-production` token will open; today production is public.
 - Expiring share links.
+
+## Changed 21 December 2026: a browser is given the cookie, never the header
+
+This decision named Playwright's `extraHTTPHeaders` as a way to send the token, and the agent skill told agents to
+use it. A browser context sends those headers with every request its pages make, whichever host they go to, so a
+preview that loads a font or an analytics script handed that host a token that opens every preview of the project
+until it is revoked: the leak a token in a URL was refused for. The header is for a request made to the preview
+itself. A browser gets the cookie, which goes back to that one host alone, from one such request
+(`context.request.get` with both headers, which shares its cookies with the context's pages). `cargo xtask check`
+refuses advice to do otherwise in the skill, the guides and what the web packages say.
+
+## Changed 21 December 2026: a project may have a hundred
+
+Nothing counted them, and each token's digest is in the routing table of every server of its team, whose size decides
+whether a change to any of the team's projects reaches them.
+
+- A project has 100 at most (`MAX_BYPASS_TOKENS`), counted and written in one step. One more is refused, saying how to
+  list and revoke them. A project that has more already keeps them all, and can make none until it is under.
+- An agent token that reaches previews may revoke a token that opens previews alone, as it may make one: a script that
+  makes one for each run can clear up after itself. One that opens production is production's to revoke, as before.
+- An access policy names 200 at most (0019) and a project has 750 share links at most that have not run out (0186), as both
+  are in the same table. `weft_contracts::routing_limits` holds a team of fifty projects at every one of these under
+  8 MB, where every agent reads 10, and does not compile when the table gains a field nobody has bounded. The control
+  plane logs an error naming a team whose table passes 8 MB.

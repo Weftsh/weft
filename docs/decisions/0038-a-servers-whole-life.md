@@ -36,12 +36,35 @@ planes at once. Against the code as it was, it found three faults:
 - **Every autoscaler pass settles reservations it has waited 10 minutes on**, by listing the provider's machines
   by tag and name. A machine that is there becomes the server it is. A reservation with no machine is freed. A
   tagged machine with no reservation is left alone: another Weft may share the account, and its servers are not
-  ours to remove.
+  ours to remove. Changed 21 December 2026: the list is every page of it, or the pass is an error. Hetzner answers
+  fifty servers at most at a time, and a machine on a later page was freed as never made, then billed for nobody. A
+  reservation is freed only when two lists in a row lack its machine (one read as another machine is removed can miss
+  a machine between two pages), and never while its agent calls in.
 - **A server whose agent has not called in 15 minutes after creation is given up on** with a tombstone
   (`ServerStore::bury`): a retired record, written only if no record exists. An agent that calls in first keeps
   its server. One that calls in after finds itself retired, and nothing is placed on it. The next pass destroys
   it, through the same path as any retired server. Destroying without the tombstone could remove a server that
-  had just called in and taken an app (`must-fail-unfenced`).
+  had just called in and taken an app (`must-fail-unfenced`). Changed 21 December 2026: only where the account's
+  scaling is `on` (`must-fail-anymode` does it in a dry run). Elsewhere the log and a mail say that it is billed and
+  how to remove it, and it no longer counts as booting, so it holds up nothing else a dry run would say.
+- **Every pass tends every account the team connected**, whatever its mode (changed 21 December 2026): lost answers
+  settled, retired servers destroyed. It looked only at the account it adds servers in, so a machine in a second
+  account, or in one whose scaling is off, could be billed for ever (`ServerLifecycleAccountsMC`,
+  `must-fail-oneaccount`). What one provider refuses keeps nothing else waiting.
+
+Changed 21 December 2026: a person's removal (`weft servers destroy`) skipped both of these. It destroyed a server that
+had not called in with no tombstone, so an agent calling in at that moment could be given an app on a machine about to
+go; and it asked the provider to delete a reservation's machine by an empty id, took "not found" for gone, and forgot a
+machine that went on being billed. Removal now follows the same life (`RemoveByHand` in the model, with
+`must-fail-byhand-loses` and `must-fail-byhand-forgets`): a server that never called in is buried first, and one whose
+provider never answered is settled first, so its removal is refused for the ten minutes an answer may still be on its
+way. A machine's id is a type that cannot be empty (`MachineId`), so no call to a provider can name nothing. Lost
+answers are now settled in every account, not only the one the autoscaler scales: with scaling off, a machine a person
+had asked for was never looked for. A reservation in no list whose agent has called in is kept, by a pass or a person,
+until it is retired, and freed then once its agent is quiet: an app may be placed on it, so a person's removal drains
+and retires it first, as it does any server, and is refused while an app is there (`NoneForgottenInUse`,
+`EveryPlaceGivenBack`, with `must-fail-quiet` and `must-fail-kept`). And Hetzner's listing is read page by page: its
+fifty a page left servers out.
 
 ## Why
 

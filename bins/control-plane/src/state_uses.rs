@@ -10,6 +10,7 @@ use weft_application::{
 use weft_domain::{CloudKind, OurDomains, TeamId};
 use weft_ports::{Clock, Ids, MessageAuth, Sealer, SshKeys, Tokens};
 
+use crate::billing::BillingOf;
 use crate::cloud::Cloud;
 use crate::shell::Shell;
 use crate::state::{AbuseOf, AppState, AutoscalingOf, MovingOf, Stores};
@@ -17,6 +18,17 @@ use crate::state::{AbuseOf, AppState, AutoscalingOf, MovingOf, Stores};
 /// The SSH sessions one request opens on one of a team's servers, each in the team's audit trail under who asked
 /// (decision 0016). The use cases that reach a server over SSH take nothing else, so no session goes unwritten.
 pub(crate) type Ssh<'a, S> = Audited<'a, Shell, <S as Stores>::Activity, dyn Clock>;
+
+/// Builds, each deploy among them judged again by its team's plan where this control plane bills (decision 0087).
+pub(crate) type BuildsOf<'a, S> = Builds<
+    'a,
+    <S as Stores>::Jobs,
+    <S as Stores>::Deployments,
+    <S as Stores>::Servers,
+    dyn Ids,
+    dyn Clock,
+    Option<BillingOf<'a, S>>,
+>;
 
 /// A project's custom domains, with what proves one another team holds (decision 0182).
 pub(crate) type CustomDomainsOf<'a, S> = CustomDomains<
@@ -127,7 +139,7 @@ impl<S: Stores> AppState<S> {
             projects: &self.projects,
             platform_domains: [&self.domains.platform, &self.domains.previews],
             resolver: self.domain_checks.as_ref().map(crate::domain_checks::DomainChecking::resolver),
-            proofs: &*self.domain_proofs,
+            proofs: &*self.macs.domain_proofs,
             activity: &*self.activity,
             clock: &*self.clock,
         }
@@ -147,6 +159,7 @@ impl<S: Stores> AppState<S> {
             sealer: &*self.sealer,
             clock: &*self.clock,
             ids: &*self.ids,
+            tokens: &*self.tokens,
         }
     }
 
@@ -220,8 +233,13 @@ impl<S: Stores> AppState<S> {
         Removal { store: &self.servers, sealer: &*self.sealer, shell: ssh }
     }
 
-    pub fn idempotency(&self) -> Idempotency<'_, S::Idempotency, dyn Sealer, dyn Clock> {
-        Idempotency { store: &self.idempotency, sealer: &*self.sealer, clock: &*self.clock }
+    pub fn idempotency(&self) -> Idempotency<'_, S::Idempotency, dyn Sealer, dyn Clock, dyn MessageAuth> {
+        Idempotency {
+            store: &self.idempotency,
+            sealer: &*self.sealer,
+            clock: &*self.clock,
+            fingerprints: &*self.macs.fingerprints,
+        }
     }
 
     pub fn servers(&self) -> Servers<'_, S::Servers, dyn Clock> {
@@ -235,6 +253,7 @@ impl<S: Stores> AppState<S> {
             servers: &self.servers,
             clock: &*self.clock,
             release: &self.release_version,
+            listening: &self.changes.heard_since,
         }
     }
 
@@ -255,7 +274,7 @@ impl<S: Stores> AppState<S> {
             ids: &*self.ids,
             clock: &*self.clock,
             policy: weft_domain::ScalingPolicy::default(),
-            plan: Ok(()),
+            plan: Ok(None),
             stranded: &[],
         }
     }
@@ -274,7 +293,7 @@ impl<S: Stores> AppState<S> {
         }
     }
 
-    pub fn builds(&self) -> Builds<'_, S::Jobs, S::Deployments, S::Servers, dyn Ids, dyn Clock> {
+    pub fn builds(&self) -> BuildsOf<'_, S> {
         Builds {
             jobs: &self.jobs,
             deployments: &self.deployments,
@@ -282,6 +301,7 @@ impl<S: Stores> AppState<S> {
             ids: &*self.ids,
             clock: &*self.clock,
             policy: self.build_policy,
+            gate: self.plan(),
         }
     }
 

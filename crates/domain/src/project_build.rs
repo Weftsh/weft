@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::deploy_spec::DeploySpec;
+use crate::output_directory::OutputDirectory;
 use crate::project::RootDirectory;
 use crate::toolchain::{DEFAULT_NODE_MAJOR, NodeAsk};
 
@@ -25,6 +26,9 @@ pub const DOCKERFILE_NONE: &str = "none";
 
 /// Value for `node_version` that clears a project's override back to auto-detect (repo pin, else Node 22 LTS).
 pub const NODE_VERSION_AUTO: &str = "auto";
+
+/// The Dockerfile path of a project whose build settings this release cannot read.
+const UNREADABLE_SETTINGS: &str = "(build settings that cannot be read: set them again)";
 
 /// The settings a project sets for its builds, each set or not.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +143,13 @@ fn check_node_version(value: &str) -> Result<String, ProjectBuildError> {
 }
 
 impl ProjectBuild {
+    /// Stands for settings kept in words this release cannot read: a Dockerfile no repository has, which a deploy looks
+    /// for, does not find and says so. With no settings in their place, a project built from its Dockerfile would be
+    /// built another way, or have its source served.
+    pub fn unreadable() -> Self {
+        Self { dockerfile_path: Some(UNREADABLE_SETTINGS.to_owned()), ..Self::default() }
+    }
+
     /// Whether it sets nothing.
     pub fn is_empty(&self) -> bool {
         BuildSetting::ALL.iter().all(|setting| self.get(*setting).is_none())
@@ -230,6 +241,7 @@ impl DeploySpec {
         let runs_an_app = self.web().is_some();
         let file = self.source.file();
         let mut passed_over = Vec::new();
+        let mut output = self.build.output_directory.take().map(String::from);
         for setting in BuildSetting::ALL {
             if matches!(setting, BuildSetting::Dockerfile | BuildSetting::Node) {
                 continue;
@@ -238,7 +250,7 @@ impl DeploySpec {
             let mine = match setting {
                 BuildSetting::Install => &mut self.build.install_command,
                 BuildSetting::Build => &mut self.build.build_command,
-                BuildSetting::Output => &mut self.build.output_directory,
+                BuildSetting::Output => &mut output,
                 BuildSetting::Dev => &mut self.build.dev_command,
                 BuildSetting::Dockerfile | BuildSetting::Node => continue,
             };
@@ -255,6 +267,7 @@ impl DeploySpec {
                 Some(_) => {}
             }
         }
+        self.build.output_directory = output.map(OutputDirectory::from);
         for (key, message) in passed_over {
             self.warn(file, key, &message);
         }

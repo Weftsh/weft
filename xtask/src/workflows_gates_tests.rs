@@ -8,6 +8,8 @@ const GOOD_CI: &str = r#"
 jobs:
   plan:
     runs-on: ubuntu-latest
+    outputs:
+      site: ${{ steps.want.outputs.site }}
     steps:
       - run: true
   rust:
@@ -29,10 +31,11 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           RUST: ${{ needs.rust.result }}
           SITE: ${{ needs.site.result }}
+          WANT_SITE: ${{ needs.plan.outputs.site }}
         run: |
           [ "$PLAN" = success ]
           [ "$RUST" = success ]
-          [ "$SITE" = success ] || [ "$SITE" = skipped ]
+          case "$WANT_SITE:$SITE" in true:success | false:skipped) ;; *) exit 1 ;; esac
 "#;
 
 const GOOD_NPM: &str = r#"
@@ -280,9 +283,105 @@ fn rejects_workflow_env_token_after_a_column_zero_comment() {
 }
 
 #[test]
+fn keeps_scanning_jobs_after_a_column_zero_comment() {
+    let text = r#"
+jobs:
+# parallel legs
+  plan:
+    steps:
+      - run: true
+  rust:
+    steps:
+      - run: true
+  gates:
+    if: always() && !cancelled()
+    needs: [plan, rust]
+    steps:
+      - env:
+          PLAN: ${{ needs.plan.result }}
+          RUST: ${{ needs.rust.result }}
+        run: |
+          [ "$PLAN" = success ]
+          [ "$RUST" = success ]
+"#;
+    assert_eq!(ci_gates_problems(text), Vec::new());
+    assert_eq!(jobs(text).iter().map(|j| j.name.as_str()).collect::<Vec<_>>(), ["plan", "rust", "gates"]);
+}
+
+#[test]
+fn keeps_scanning_a_job_body_after_a_shallow_comment() {
+    let text = r#"
+jobs:
+  npm:
+# oidc publish
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+"#;
+    let found = npm_oidc_problems(text);
+    assert!(found.iter().any(|(_, p)| p.contains("NODE_AUTH_TOKEN")), "{found:?}");
+    let npm = jobs(text).into_iter().find(|j| j.name == "npm").expect("npm job");
+    assert!(npm.id_token_write);
+}
+
+#[test]
+fn keeps_scanning_permissions_after_a_shallow_comment() {
+    let text = r#"
+jobs:
+  npm:
+    permissions:
+# trusted publishing
+      contents: read
+      id-token: write
+    steps:
+      - run: npm publish --access public
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+"#;
+    let found = npm_oidc_problems(text);
+    assert!(found.iter().any(|(_, p)| p.contains("NPM_TOKEN")), "{found:?}");
+    assert!(jobs(text)[0].id_token_write);
+}
+
+#[test]
+fn keeps_scanning_needs_after_a_shallow_comment() {
+    let text = r#"
+jobs:
+  plan:
+    steps:
+      - run: true
+  rust:
+    steps:
+      - run: true
+  gates:
+    if: always() && !cancelled()
+    needs:
+# every leg
+      - plan
+      - rust
+    steps:
+      - env:
+          PLAN: ${{ needs.plan.result }}
+          RUST: ${{ needs.rust.result }}
+        run: |
+          [ "$PLAN" = success ]
+          [ "$RUST" = success ]
+"#;
+    // Empty problems means `needs:` listed both legs after the comment (missing needs would fail).
+    assert_eq!(ci_gates_problems(text), Vec::new());
+}
+
+#[test]
 fn job_problems_only_applies_ci_gates_to_ci_yml() {
     // A non-ci workflow may have a differently shaped gates job; only ci.yml is held to the aggregator rule.
-    let other = "jobs:\n  gates:\n    steps:\n      - run: true\n";
-    assert_eq!(job_problems("release.yml", other), Vec::new());
+    // (release.yml has its own graph checks in workflows_release.rs — use heavy.yml here, with 0215's shell default.)
+    let other = "permissions:\n  contents: read\ndefaults:\n  run:\n    shell: bash\njobs:\n  gates:\n    steps:\n      - run: true\n";
+    assert_eq!(job_problems("heavy.yml", other), Vec::new());
     assert!(!job_problems("ci.yml", other).is_empty());
 }

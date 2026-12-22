@@ -287,3 +287,32 @@ fn creates_and_updates_a_projects_node_version_and_refuses_invalid() {
     let cleared = block_on(world.projects().set_build(&team(), "shop", &[(Node, "auto")])).unwrap();
     assert!(cleared.build.is_empty());
 }
+
+#[test]
+fn names_no_more_in_a_policy_than_it_may_and_keeps_what_one_has_over_that() {
+    use weft_domain::{Grantee, MAX_GRANTEES};
+    let world = World::new();
+    let shop = block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+    let user = |n: usize| Grantee::User(format!("person-{n}"));
+    let allow = |who: Grantee| {
+        block_on(world.projects().change_access(&team(), "shop", |p| {
+            p.allow(&who);
+        }))
+    };
+    // `team-members`, which a project starts with, is one of them.
+    for n in 1..MAX_GRANTEES {
+        allow(user(n)).unwrap();
+    }
+    assert_eq!(allow(user(MAX_GRANTEES)), Err(ProjectError::TooManyGrantees));
+    allow(user(1)).expect("somebody it names already");
+    // From before there was a most, a policy may name more: it keeps them, and only one more is refused.
+    let over: Vec<Grantee> = (0..MAX_GRANTEES + 5).map(user).collect();
+    let access = weft_domain::AccessPolicy::from_grantees(&over, false);
+    assert!(block_on(weft_testkit::with_access(&world.store, &shop.id, &access)).unwrap());
+    assert_eq!(allow(user(900)), Err(ProjectError::TooManyGrantees));
+    let fewer = block_on(world.projects().change_access(&team(), "shop", |p| {
+        p.deny(&user(3));
+    }))
+    .unwrap();
+    assert_eq!(fewer.access.grantees().len(), MAX_GRANTEES + 4);
+}

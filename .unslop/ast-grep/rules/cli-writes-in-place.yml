@@ -1,0 +1,30 @@
+id: cli-writes-in-place
+language: Rust
+severity: error
+message: The CLI writes to a path as it stands, through a link someone else may have put there
+note: |
+  A checkout can hold `.weft/project.json`, or the name a file is written under before it is moved into place, as a
+  link to a file of the person's own. `crate::whole` writes a file beside the path under a name nobody can guess, made
+  new, and renames it over whatever is there, link or not: `whole::write`, `whole::write_with` or `whole::write_json`.
+files:
+  - bins/cli/src/**/*.rs
+ignores:
+  - bins/cli/src/whole.rs
+  - bins/cli/src/**/*_tests.rs
+rule:
+  any:
+    - pattern: std::fs::write($$$)
+    - pattern: fs::write($$$)
+    - pattern: std::fs::copy($$$)
+    - pattern: fs::copy($$$)
+    - pattern: std::fs::File::create($$$)
+    - pattern: fs::File::create($$$)
+    - pattern: File::create($$$)
+    - pattern: std::fs::OpenOptions::new()
+    - pattern: fs::OpenOptions::new()
+    - pattern: OpenOptions::new()
+  not:
+    inside:
+      stopBy: end
+      kind: mod_item
+      follows: { kind: attribute_item, regex: "^#\\[cfg\\(test\\)\\]$" }

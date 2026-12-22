@@ -9,6 +9,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::config_warning::ConfigWarning;
+use crate::glob::glob_matches;
+use crate::output_directory::OutputDirectory;
 use crate::project::{RootDirectory, RootDirectoryError};
 
 /// Which configuration a spec was read from, in precedence order.
@@ -45,7 +48,7 @@ pub struct BuildSettings {
     pub root_directory: Option<String>,
     pub install_command: Option<String>,
     pub build_command: Option<String>,
-    pub output_directory: Option<String>,
+    pub output_directory: Option<OutputDirectory>,
     /// Where in `output_directory` the files are, when the preset that named it can say only once the build has run
     /// (Docusaurus, Angular, Polymer). The build settles it into `output_directory`, so it is never kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -206,7 +209,7 @@ impl Cron {
 impl CronTask {
     /// Its path or command, held to `limit` characters.
     pub fn cut(self, limit: usize) -> Self {
-        let cut = |text: String| text.chars().take(limit).collect();
+        let cut = |text: String| crate::text::kept_chars(&text, limit);
         match self {
             Self::Path(path) => Self::Path(cut(path)),
             Self::Command(command) => Self::Command(cut(command)),
@@ -215,10 +218,16 @@ impl CronTask {
 }
 
 /// Settings for the functions whose files match `pattern`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FunctionRule {
     pub pattern: String,
     pub timeout: Option<Duration>,
+    /// Whether they stop as soon as their visitor leaves (`supportsCancellation`), where the rule says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancels: Option<bool>,
+    /// The bytes a request to one may carry (platform.json's `maxBodySize`), where the rule says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub most_body: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,16 +257,6 @@ pub struct BranchRules {
     pub deployments_enabled: bool,
     /// Per-branch overrides, by branch name or glob.
     pub per_branch: BTreeMap<String, bool>,
-}
-
-/// Something in the config that Weft did not apply. The deploy continues and its summary lists these.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConfigWarning {
-    /// The file it came from: `vercel.json`.
-    pub file: String,
-    /// The key or line: `regions`, `functions.api/*.js.memory`.
-    pub key: String,
-    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -357,11 +356,7 @@ impl DeploySpec {
     }
 
     pub fn warn(&mut self, file: &str, key: &str, message: &str) {
-        self.warnings.push(ConfigWarning {
-            file: file.to_owned(),
-            key: key.to_owned(),
-            message: message.to_owned(),
-        });
+        ConfigWarning::new(file, key, message).add_to(&mut self.warnings);
     }
 
     /// Whether a push to `branch` deploys: a per-branch rule wins over the global switch.
@@ -371,22 +366,6 @@ impl DeploySpec {
             .iter()
             .find(|(pattern, _)| glob_matches(pattern, branch))
             .map_or(self.branches.deployments_enabled, |(_, enabled)| *enabled)
-    }
-}
-
-/// `*` matches any run of characters except `/`; `**` matches across `/`. Everything else is literal.
-pub fn glob_matches(pattern: &str, text: &str) -> bool {
-    match pattern.split_once('*') {
-        None => pattern == text,
-        Some((prefix, rest)) => {
-            let Some(text) = text.strip_prefix(prefix) else { return false };
-            let (crosses, rest) = rest.strip_prefix('*').map_or((false, rest), |r| (true, r));
-            text.char_indices()
-                .map(|(i, _)| i)
-                .chain(std::iter::once(text.len()))
-                .take_while(|&i| crosses || !text.get(..i).is_some_and(|skipped| skipped.contains('/')))
-                .any(|i| text.get(i..).is_some_and(|tail| glob_matches(rest, tail)))
-        }
     }
 }
 

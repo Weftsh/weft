@@ -2,7 +2,8 @@
 
 // The team's members: who may sign in with GitHub, use the API and open its previews. Add one by GitHub login, or
 // remove one after typing it, as `weft members add` and `weft members remove` do; a removed member's tokens and
-// sessions stop on their next request.
+// sessions stop on their next request. Adding one carries `data-agent-confirm`, as every button here that gives
+// someone or something access does: a browser agent leaves it to a person (decision 0042).
 
 import { call, type Member } from "@weft/sdk";
 import { Badge, Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
@@ -29,9 +30,11 @@ function AddMember({ onAdded }: { onAdded: () => void }) {
       form.reset();
       // The CLI's words, so both say the same.
       setAdded(
-        answer.added
-          ? `Added ${answer.login}: they can sign in with GitHub, use the API and open previews.`
-          : `${answer.login} is a member already.`,
+        answer.join_at
+          ? `${answer.login} ${answer.added ? "is asked" : "has been asked, and has not said yes yet,"} onto your team: they are on it once they say yes at ${answer.join_at}`
+          : answer.added
+            ? `Added ${answer.login}: they can sign in with GitHub, use the API and open previews.`
+            : `${answer.login} is a member already.`,
       );
       onAdded();
     } catch (thrown) {
@@ -56,7 +59,13 @@ function AddMember({ onAdded }: { onAdded: () => void }) {
         />
         {/* Level with the input: its label is 20px tall, then a 6px gap. */}
         <div className="sm:pt-[26px]">
-          <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={pending}
+            focusableWhenDisabled
+            data-agent-confirm="Whoever has this GitHub login signs in, and sees and changes everything the team has."
+          >
             {pending ? "Adding…" : "Add"}
           </Button>
         </div>
@@ -83,9 +92,11 @@ function Row({ member, me, onRemoved }: { member: Member; me: string | undefined
         <p className="flex items-center gap-2 break-all font-mono text-sm">
           {member.login}
           {isMe ? <Badge>you</Badge> : null}
+          {member.invited_by ? <Badge>not joined yet</Badge> : null}
         </p>
         <p className="text-xs text-muted-foreground">
-          added <span title={at(member.added_at)}>{ago(member.added_at)}</span>
+          {member.invited_by ? `asked by ${member.invited_by}` : "added"}{" "}
+          <span title={at(member.added_at)}>{ago(member.added_at)}</span>
         </p>
       </div>
       <Confirm
@@ -93,9 +104,11 @@ function Row({ member, me, onRemoved }: { member: Member; me: string | undefined
         subject={member.login}
         title={`Remove ${member.login}?`}
         consequence={
-          isMe
-            ? "You can no longer sign in to this team, and this browser is signed out of it on its next request."
-            : `${member.login} can no longer sign in, use the API or open previews: their tokens and sessions stop now.`
+          member.invited_by
+            ? `${member.login} is not on the team yet, and can no longer say yes to it.`
+            : isMe
+              ? "You can no longer sign in to this team, and this browser is signed out of it on its next request."
+              : `${member.login} can no longer sign in, use the API or open previews: their tokens and sessions stop now.`
         }
         action={remove}
       />

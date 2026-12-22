@@ -27,8 +27,8 @@ what browser, how do they get past its sign-in, and where does the picture live 
   so.
 - **Past sign-in as the server's own request.** The smoke test carries the server's own key, as its crons and jobs do
   (decision 0056). Chrome cannot send a header, so the agent gives it a grant instead: the time it runs out (two
-  minutes on) and an HMAC-SHA256 of the host and that time under a key derived from the server's own (so those bytes
-  sign nothing else), in a query parameter (`weft-smoke=<until>.<tag>`). The router takes it only from the server
+  minutes on, counted once Chrome's image is there: a server's first takes minutes to fetch) and an HMAC-SHA256 of the
+  host and that time under a key derived from the server's own (so those bytes sign nothing else), in a query parameter (`weft-smoke=<until>.<tag>`). The router takes it only from the server
   itself, for that host alone, until it runs out, and refuses one that claims to hold longer than two minutes: it
   answers with a redirect (303) to the same address without it and a cookie (`weft_smoke`, `HttpOnly`) that holds it,
   and takes that cookie off every request, whoever sends it, before an app sees it. Such a request is the server's

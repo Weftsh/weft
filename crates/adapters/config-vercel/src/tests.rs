@@ -27,10 +27,25 @@ fn honours_build_settings_as_written() {
     );
     assert_eq!(s.build.build_command.as_deref(), Some("pnpm build"));
     assert_eq!(s.build.install_command.as_deref(), Some("pnpm i"));
-    assert_eq!(s.build.output_directory.as_deref(), Some("dist"));
+    assert_eq!(s.build.output_directory, Some("dist".into()));
     assert_eq!(s.build.dev_command.as_deref(), Some("pnpm dev"));
     assert_eq!(s.build.framework.as_deref(), Some("astro"));
     assert!(s.warnings.is_empty());
+}
+
+#[test]
+fn reads_an_output_directory_however_it_is_written_and_refuses_one_outside_the_project() {
+    let read = |folder: &str| load(&serde_json::json!({ "outputDirectory": folder }).to_string());
+    for (written, folder) in [("./dist", "dist"), ("dist/", "dist"), ("/dist", "dist"), (".", "."), ("", ".")]
+    {
+        let build = read(written).unwrap().unwrap().build;
+        assert_eq!(build.output_directory.map(String::from).as_deref(), Some(folder), "`{written}`");
+    }
+    for outside in ["../dist", "dist/../..", ".git", "di\\st"] {
+        let refused = read(outside).unwrap_err().to_string();
+        let says = format!("must be a folder inside the project's, such as `dist`, which `{outside}` is not");
+        assert!(refused.contains("outputDirectory") && refused.contains(&says), "{refused}");
+    }
 }
 
 #[test]
@@ -54,6 +69,40 @@ fn keeps_rewrites_and_redirects_in_order_with_vercels_status_codes() {
             when: Conditions::default()
         }]
     );
+}
+
+#[test]
+fn a_rewrite_that_is_neither_a_path_nor_an_https_url_deploys_as_a_path_and_says_so() {
+    let to = |destination: &str| {
+        load(&format!(
+            r#"{{"rewrites": [{{"source": "/a/:path*", "destination": "{destination}", "env": ["API"]}}]}}"#
+        ))
+    };
+    for fine in [
+        "/b/:path*",
+        "/proxy/https://example.com/:path*",
+        "https://api.example.com/:path*",
+        "http://api.example.com",
+        "HTTPS://api.example.com",
+        "https://:tenant.example.com/",
+        "$API/:path*",
+        "//b",
+    ] {
+        assert_eq!(warned_keys(&to(fine).unwrap().unwrap()), Vec::<&str>::new(), "{fine}");
+    }
+    for relative in [
+        "index.html",
+        ":path*",
+        "$1",
+        "$OTHER/x",
+        "@192.0.2.7/$1",
+        ":80@192.0.2.7/$1",
+        "ftp://files.example.com/a",
+    ] {
+        let read = to(relative).unwrap().unwrap();
+        assert_eq!(warned_keys(&read), ["rewrites[0].destination"], "{relative}");
+        assert!(read.warnings[0].message.ends_with(&format!("`/{relative}`")), "{:?}", read.warnings);
+    }
 }
 
 #[test]
@@ -131,6 +180,16 @@ fn maps_max_duration_and_warns_about_memory_and_regions() {
 }
 
 #[test]
+fn maps_supports_cancellation_as_vercel_spells_it() {
+    let s = spec(r#"{"functions": {"api/ai.js": {"supportsCancellation": true}, "api/*.js": {}}}"#);
+    let of = |pattern: &str| s.functions.iter().find(|rule| rule.pattern == pattern).unwrap().cancels;
+    assert_eq!((of("api/ai.js"), of("api/*.js")), (Some(true), None));
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    let refused = load(r#"{"functions": {"api/ai.js": {"supportsCancellation": "yes"}}}"#).unwrap_err();
+    assert!(refused.to_string().contains("supportsCancellation` must be true or false"), "{refused}");
+}
+
+#[test]
 fn honours_deployment_switches_per_branch_and_the_ignore_command() {
     let s = spec(
         r#"{"git": {"deploymentEnabled": {"main": true, "experiments/*": false}},
@@ -165,6 +224,21 @@ fn reads_image_settings_for_the_optimiser() {
     assert_eq!(images.remote[1].protocol.as_deref(), Some("https"));
     assert_eq!(images.minimum_cache_ttl, Some(Duration::from_secs(60)));
     assert_eq!(warned_keys(&s), ["images.dangerouslyAllowSVG"]);
+}
+
+#[test]
+fn takes_a_remote_pattern_as_long_as_vercel_does_and_refuses_a_longer_one() {
+    let read = |key: &str, length: usize| {
+        let mut pattern = serde_json::json!({ "hostname": "img.example.com" });
+        pattern[key] = "a".repeat(length).into();
+        load(&serde_json::json!({ "images": { "remotePatterns": [pattern] } }).to_string())
+    };
+    for key in ["hostname", "pathname"] {
+        assert!(read(key, 256).is_ok(), "{key}");
+        let refused = read(key, 257).unwrap_err().to_string();
+        let says = format!("`images.remotePatterns[0].{key}` must be at most 256 characters");
+        assert!(refused.contains(&says), "{refused}");
+    }
 }
 
 #[test]

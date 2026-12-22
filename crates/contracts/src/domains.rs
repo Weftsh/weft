@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// The body of `domains.add`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddDomain {
     pub domain: String,
 }

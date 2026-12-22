@@ -37,7 +37,7 @@ fn route(src: &str, dest: Option<&str>) -> OutputRoute {
 /// and everything else to `fn`.
 fn spec() -> DeploySpec {
     let mut spec = DeploySpec::empty(ConfigKind::BuildOutput);
-    spec.build.output_directory = Some(".vercel/output/static".to_owned());
+    spec.build.output_directory = Some(".vercel/output/static".into());
     let command = "node .weft/function-host.mjs".to_owned();
     spec.services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
     let redirect = RouteEntry {
@@ -59,14 +59,12 @@ fn spec() -> DeploySpec {
             route("/.*", Some("/fn")),
         ],
         functions: vec!["fn".to_owned()],
-        time_limits: std::collections::BTreeMap::new(),
-        prerenders: std::collections::BTreeMap::new(),
-        bun: Vec::new(),
         overrides: vec![FileOverride {
             file: "about.html".to_owned(),
             path: Some("about".to_owned()),
             content_type: None,
         }],
+        ..BuildOutput::default()
     });
     spec
 }

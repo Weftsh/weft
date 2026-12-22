@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use serde_json::json;
-use weft_domain::{Challenges, RECORD_TTL_SECONDS, is_challenge_name, is_challenge_value};
+use weft_domain::{RECORD_TTL_SECONDS, is_challenge_name, is_challenge_value};
 use weft_ports::DnsError;
 
 use crate::Inner;
@@ -25,24 +25,6 @@ struct Challenge {
 }
 
 impl Inner {
-    pub(crate) fn challenges(&self) -> Result<Challenges, DnsError> {
-        let mut challenges = Challenges::new();
-        let mut listed = BTreeSet::new();
-        for domain in &self.domains {
-            let zone = self.zone(domain)?;
-            if !listed.insert(zone.clone()) {
-                continue;
-            }
-            for (name, records) in self.every_name(&zone)? {
-                let values = challenge_values(&records).unwrap_or_default();
-                if is_challenge_name(&name) && self.domain_of(&name).is_some() && !values.is_empty() {
-                    challenges.insert(name, values);
-                }
-            }
-        }
-        Ok(challenges)
-    }
-
     pub(crate) fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
         let zone = self.challenge_zone(name, value)?;
         let at = self.records_at(&zone, name)?;
@@ -109,6 +91,12 @@ impl Inner {
         self.api.call(Call::Post(&record), &format!("/domains/{zone}/records"), &[])?;
         Ok(())
     }
+}
+
+/// The values Weft has published at `name`, when it is a challenge's and there are any.
+pub(crate) fn at(name: &str, records: &[Record]) -> Option<BTreeSet<String>> {
+    let values = is_challenge_name(name).then(|| challenge_values(records))??;
+    (!values.is_empty()).then_some(values)
 }
 
 /// The challenge values Weft keeps at a name (none there is an empty set), or `None` when the name has a

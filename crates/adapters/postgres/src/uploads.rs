@@ -4,10 +4,11 @@
 
 use sqlx::Row;
 use sqlx::postgres::PgRow;
+use weft_domain::upload::{MOST_HELD, MOST_HELD_BYTES, SEND_WITHIN};
 use weft_domain::{ProjectId, RevisionId, TeamId, Timestamp, Upload, UploadId, UploadPlace};
 use weft_ports::{UploadStore, UploadStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns an upload is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
@@ -47,10 +48,22 @@ fn size(bytes: u64) -> Result<i64, UploadStoreError> {
 }
 
 impl UploadStore for PgStores {
-    async fn create(&self, upload: &Upload) -> Result<(), UploadStoreError> {
-        sqlx::query(
+    /// Counts what the control plane keeps of the team in the statement that inserts, under an advisory lock on the
+    /// team, so uploads made at once, through two control planes, never pass its share (`Upload::fits_beside`).
+    async fn create(&self, upload: &Upload) -> Result<bool, UploadStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        if upload.place == UploadPlace::ControlPlane {
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('uploads:' || $1, 0))")
+                .bind(upload.team.as_str())
+                .execute(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        }
+        let made = sqlx::query(
             "INSERT INTO uploads (id, team, project, bytes, sha256, place, arrived, deployed, created_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9 WHERE $6 = 'bucket' OR (\
+             SELECT count(*) < $10 AND coalesce(sum(bytes), 0) + $4 <= $11 FROM uploads \
+             WHERE team = $2 AND place = 'control-plane' AND (arrived OR created_at > $12))",
         )
         .bind(upload.id.as_str())
         .bind(upload.team.as_str())
@@ -61,10 +74,14 @@ impl UploadStore for PgStores {
         .bind(upload.arrived)
         .bind(upload.deployed.as_ref().map(RevisionId::as_str))
         .bind(millis(upload.created_at))
-        .execute(&self.pool)
+        .bind(i64::from(MOST_HELD))
+        .bind(size(MOST_HELD_BYTES)?)
+        .bind(millis(upload.created_at.minus(SEND_WITHIN)))
+        .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        tx.commit().await.map_err(unavailable)?;
+        Ok(made.rows_affected() == 1)
     }
 
     async fn get(&self, team: &TeamId, id: &UploadId) -> Result<Option<Upload>, UploadStoreError> {
@@ -154,18 +171,30 @@ impl UploadStore for PgStores {
         Ok(())
     }
 
-    async fn made_before(&self, before: Timestamp, most: usize) -> Result<Vec<Upload>, UploadStoreError> {
+    async fn due(
+        &self,
+        undeployed: Timestamp,
+        deployed: Timestamp,
+        each: usize,
+        most: usize,
+    ) -> Result<Vec<Upload>, UploadStoreError> {
         let rows = sqlx::query(concat!(
             "SELECT ",
             columns!(),
-            " FROM uploads WHERE created_at < $1 ORDER BY created_at, id LIMIT $2"
+            " FROM (SELECT ",
+            columns!(),
+            ", row_number() OVER (PARTITION BY team ORDER BY created_at, id) AS turn FROM uploads \
+             WHERE (deployed IS NULL AND created_at < $1) OR (deployed IS NOT NULL AND created_at < $2)) due \
+             WHERE turn <= $3 ORDER BY turn, created_at, id LIMIT $4"
         ))
-        .bind(millis(before))
+        .bind(millis(undeployed))
+        .bind(millis(deployed))
+        .bind(i64::try_from(each).unwrap_or(i64::MAX))
         .bind(i64::try_from(most).unwrap_or(i64::MAX))
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.iter().map(read).collect()
+        Ok(readable(&rows, read))
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<Upload>, UploadStoreError> {
@@ -178,6 +207,6 @@ impl UploadStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.iter().map(read).collect()
+        Ok(readable(&rows, read))
     }
 }

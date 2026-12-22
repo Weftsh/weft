@@ -1,33 +1,33 @@
 #!/usr/bin/env bash
 # Waits for CI on a commit pushed to main and says how it went, so a red run is seen at once and fixed before
-# anything else lands (CLAUDE.md, "Standing instructions").
+# anything else lands (docs/working/rules.md, "Standing instructions").
 #
 #   tools/ci-wait.sh            the run for HEAD
 #   tools/ci-wait.sh <commit>   the run for that commit
 #
-# A run checks everything since the last commit whose run passed (CLAUDE.md, "CI budget"), so a commit with no run
+# A run checks everything since the last commit whose run passed (docs/working/gates.md, "CI budget"), so a commit with no run
 # of its own (its push cancelled, or pushed with a later one) is answered by the run that took its changes. On a
 # failure it prints the failed steps and the lines of the job's log that say what failed. Exits 0 when CI passed
 # on the commit's changes, or the push changed only files that start no run; 1 when it failed; 2 when no run came
-# (GitHub has been 25 minutes late: CLAUDE.md, "Known fixes") or the last one was cancelled with nothing after it;
+# (GitHub has been 25 minutes late: docs/working/known-fixes.md) or the last one was cancelled with nothing after it;
 # 3 when GitHub could not be asked, five times over two minutes: that says nothing of the run, so ask again.
 #
-# Needs `gh`, signed in. WEFT_CI_REPO names another repository; WEFT_CI_APPEAR the minutes to wait for a run to
+# Needs `gh`, signed in, and `jq`. WEFT_CI_REPO names another repository; WEFT_CI_APPEAR the minutes to wait for a run to
 # appear (30); WEFT_CI_FINISH the minutes to wait for it to finish (60).
 set -euo pipefail
 repo="${WEFT_CI_REPO:-Weftsh/weft}"
-runs="repos/$repo/actions/workflows/ci.yml/runs"
+main_runs="$(dirname "${BASH_SOURCE[0]}")/lib/main-runs.sh"
 sha=$(git rev-parse --verify "${1:-HEAD}^{commit}")
 short=${sha:0:7}
 now() { date +%s; }
 
-# `gh api`, asked again when GitHub's answer does not come whole (once, "unexpected end of JSON input" ended a wait
+# A command that asks GitHub, asked again when GitHub's answer does not come whole (once, "unexpected end of JSON input" ended a wait
 # on a run that passed, with the 1 of a failed one): five tries over two minutes, then 3, which no run's answer is.
-api() {
+ask() {
   local out wait err
   err=$(mktemp)
   for wait in 5 10 30 60 0; do
-    if out=$(gh api "$@" 2>"$err"); then
+    if out=$("$@" 2>"$err"); then
       rm -f "$err"
       printf '%s\n' "$out"
       return 0
@@ -39,13 +39,17 @@ api() {
   exit 3
 }
 
-# A run as "id status conclusion head_sha url".
+api() { ask gh api "$@"; }
+
+# A run as "id status conclusion head_sha url". The runs on main are this repository's own alone (`main-runs.sh` says
+# why), newest first.
 fields='"\(.id) \(.status) \(.conclusion) \(.head_sha) \(.html_url)"'
-run_for() { api "$runs?branch=main&head_sha=$1&per_page=5" --jq ".workflow_runs | first | select(.) | $fields"; }
+run_of() { local listed; listed=$(ask env WEFT_CI_REPO="$repo" "$main_runs" list "$1"); jq -r "$2 | select(.) | $fields" <<<"$listed"; }
+run_for() { run_of "&head_sha=$1" first; }
 run_by_id() { api "repos/$repo/actions/runs/$1" --jq "$fields"; }
-newest() { api "$runs?branch=main&per_page=1${1:-}" --jq ".workflow_runs | first | select(.) | $fields"; }
+newest() { run_of "${1:-}" first; }
 # The run that came next after run $1: the push that cancelled it.
-next_after() { api "$runs?branch=main&per_page=30" --jq "[.workflow_runs[] | select(.id > $1)] | last | select(.) | $fields"; }
+next_after() { run_of "" "map(select(.id > $1)) | last"; }
 # Whether run $1 ("id status conclusion head_sha url") was for a commit that holds $sha.
 holds() { [ -n "$1" ] && git merge-base --is-ancestor "$sha" "$(cut -d' ' -f4 <<<"$1")" 2>/dev/null; }
 
@@ -89,7 +93,8 @@ starts_run() {
 # one. With no such commit in reach, a run is expected.
 expects_run() {
   local ran commit
-  ran=$(api "$runs?branch=main&per_page=100" --jq '.workflow_runs[].head_sha')
+  ran=$(ask env WEFT_CI_REPO="$repo" "$main_runs" list)
+  ran=$(jq -r '.[].head_sha' <<<"$ran")
   for commit in $(git rev-list --max-count=300 "$sha^" 2>/dev/null); do
     if grep -qx "$commit" <<<"$ran"; then
       git diff --name-only "$commit" "$sha" | starts_run

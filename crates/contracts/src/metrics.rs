@@ -3,11 +3,13 @@
 use serde::{Deserialize, Serialize};
 use weft_domain::MinuteTotals;
 
+use crate::bounded::{Batch, Name};
+
 /// What one deployment did in one minute on the server sending it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentMinute {
-    pub project: String,
-    pub revision: String,
+    pub project: Name,
+    pub revision: Name,
     /// When the minute began, in milliseconds since the Unix epoch.
     pub minute: u64,
     pub totals: MinuteTotals,
@@ -17,8 +19,8 @@ pub struct AgentMinute {
 /// progress included, each in place of what was sent for it before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MetricBatch {
-    pub server: String,
-    pub minutes: Vec<AgentMinute>,
+    pub server: Name,
+    pub minutes: Batch<AgentMinute>,
 }
 
 /// One minute of a project, summed across its deployments and servers.

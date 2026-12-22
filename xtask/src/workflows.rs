@@ -12,9 +12,14 @@ use std::path::Path;
 
 #[path = "workflows_jobs.rs"]
 mod jobs;
+#[path = "workflows_sh.rs"]
+mod sh_scripts;
 
 /// Where the workflows are.
 pub(crate) const DIR: &str = ".github/workflows";
+
+/// What asks GitHub for main's runs and would take a fork's for one.
+pub(crate) use jobs::trusts_a_forks_run;
 
 const CI_YML: &str = "ci.yml";
 
@@ -51,12 +56,14 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
             problems(text)
                 .into_iter()
                 .chain(jobs::problems(name, text))
+                .chain(sh_scripts::problems(root, text))
                 .map(|(line, problem)| format!("{DIR}/{name}:{line}: {problem}")),
         );
         if name == CI_YML {
             found.extend(rust_timeout_budget(text));
         }
     }
+    found.extend(jobs::deploys_what_ci_passes(&files));
     if files.iter().all(|(name, _)| name != CI_YML) {
         found.push(format!("{DIR}/{CI_YML} is missing: the rust job timeout budget cannot be checked"));
     }
@@ -100,7 +107,8 @@ pub(crate) fn rust_job_timeout_minutes(text: &str) -> Option<u8> {
         }
         while let Some(next) = lines.get(at) {
             let trimmed = next.trim();
-            if !trimmed.is_empty() && indent(next) <= 2 && *next != "  rust:" {
+            // A `#` comment (even at column 0) stays inside the job; only a real peer key ends it.
+            if ends_yaml_block(next, 2) && *next != "  rust:" {
                 break;
             }
             at += 1;
@@ -132,6 +140,17 @@ fn indent(line: &str) -> usize {
     line.len() - line.trim_start_matches(' ').len()
 }
 
+/// Whether `line` ends an indented YAML mapping or sequence under a parent at `parent_indent`.
+///
+/// Empty lines and `#` comments (at any indent, including column 0) stay inside the block; only a
+/// non-empty, non-comment line with `indent(line) <= parent_indent` ends it. Block scalars
+/// (`run: |` / `run: >`) are different: a `#` line at that indent ends them per the YAML spec —
+/// do not use this helper there.
+pub(crate) fn ends_yaml_block(line: &str, parent_indent: usize) -> bool {
+    let trimmed = line.trim();
+    !trimmed.is_empty() && !trimmed.starts_with('#') && indent(line) <= parent_indent
+}
+
 /// A `key: value` line's key and value, with the `- ` of a list item taken off first.
 fn key_value(text: &str) -> Option<(&str, &str)> {
     let text = text.strip_prefix("- ").unwrap_or(text);
@@ -159,11 +178,11 @@ fn steps(text: &str) -> Vec<Step> {
         let mut item_indent = None;
         while let Some(next) = lines.get(at) {
             let trimmed = next.trim();
-            if !trimmed.is_empty() && indent(next) <= steps_indent {
+            if ends_yaml_block(next, steps_indent) {
                 break;
             }
             at += 1;
-            if trimmed.is_empty() {
+            if trimmed.is_empty() || trimmed.starts_with('#') {
                 continue;
             }
             let is_item =

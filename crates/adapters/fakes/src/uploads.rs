@@ -17,9 +17,13 @@ pub struct MemoryUploads {
 }
 
 impl UploadStore for MemoryUploads {
-    async fn create(&self, upload: &Upload) -> Result<(), UploadStoreError> {
-        lock(&self.uploads).insert(upload.id.clone(), (upload.clone(), None));
-        Ok(())
+    async fn create(&self, upload: &Upload) -> Result<bool, UploadStoreError> {
+        let mut uploads = lock(&self.uploads);
+        if !upload.fits_beside(uploads.values().map(|(u, _)| u).filter(|u| u.team == upload.team)) {
+            return Ok(false);
+        }
+        uploads.insert(upload.id.clone(), (upload.clone(), None));
+        Ok(true)
     }
 
     async fn get(&self, team: &TeamId, id: &UploadId) -> Result<Option<Upload>, UploadStoreError> {
@@ -81,12 +85,30 @@ impl UploadStore for MemoryUploads {
         Ok(())
     }
 
-    async fn made_before(&self, before: Timestamp, most: usize) -> Result<Vec<Upload>, UploadStoreError> {
-        let mut found: Vec<Upload> =
-            lock(&self.uploads).values().map(|(u, _)| u.clone()).filter(|u| u.created_at < before).collect();
+    async fn due(
+        &self,
+        undeployed: Timestamp,
+        deployed: Timestamp,
+        each: usize,
+        most: usize,
+    ) -> Result<Vec<Upload>, UploadStoreError> {
+        let before = |u: &Upload| if u.deployed.is_some() { deployed } else { undeployed };
+        let mut found: Vec<Upload> = lock(&self.uploads)
+            .values()
+            .map(|(u, _)| u.clone())
+            .filter(|u| u.created_at < before(u))
+            .collect();
         found.sort_by_key(|u| (u.created_at, u.id.clone()));
-        found.truncate(most);
-        Ok(found)
+        let mut of_team: BTreeMap<TeamId, usize> = BTreeMap::new();
+        let mut turns: Vec<(usize, Upload)> = Vec::with_capacity(found.len());
+        for upload in found {
+            let turn = of_team.entry(upload.team.clone()).or_default();
+            turns.push((*turn, upload));
+            *turn += 1;
+        }
+        turns.retain(|(turn, _)| *turn < each);
+        turns.sort_by_key(|(turn, _)| *turn);
+        Ok(turns.into_iter().map(|(_, upload)| upload).take(most).collect())
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<Upload>, UploadStoreError> {
@@ -98,9 +120,16 @@ impl UploadStore for MemoryUploads {
 }
 
 impl MemoryUploads {
-    /// Forgets the folders uploaded for the project, for deleting it (decision 0193).
+    /// Forgets the folders uploaded for the project, for deleting it (decision 0193). The record of one in the team's
+    /// bucket stays, as nobody's deploy, for the sweep to find it by.
     pub fn forget_project(&self, project: &ProjectId) {
-        lock(&self.uploads).retain(|_, (upload, _)| &upload.project != project);
+        lock(&self.uploads).retain(|_, (upload, _)| {
+            if &upload.project != project {
+                return true;
+            }
+            upload.deployed = None;
+            upload.place == UploadPlace::Bucket
+        });
     }
 }
 

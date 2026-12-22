@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 
-use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
+use weft_domain::{
+    ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest, without_nul,
+};
 use weft_ports::{DeploymentStore, DeploymentStoreError};
 
 use crate::lock;
@@ -17,10 +20,31 @@ pub(crate) struct Data {
 
 /// Revisions and aliases in memory. The alias compare-and-set happens under one lock, as a transaction would.
 #[derive(Debug, Default)]
-pub struct MemoryDeployments(pub(crate) Mutex<Data>);
+pub struct MemoryDeployments(
+    pub(crate) Mutex<Data>,
+    /// How many writes of a build's end or of an alias until one is lost (`lose_write`); 0 when none will be.
+    AtomicU32,
+);
+
+impl MemoryDeployments {
+    /// The `nth` write of a build's end or of an alias from now fails, writing nothing: as when Postgres goes away.
+    pub fn lose_write(&self, nth: u32) {
+        self.1.store(nth, Ordering::Relaxed);
+    }
+
+    fn written(&self) -> Result<(), DeploymentStoreError> {
+        let left = self.1.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1));
+        if left == Ok(1) {
+            return Err(DeploymentStoreError::Unavailable("the connection was lost".to_owned()));
+        }
+        Ok(())
+    }
+}
 
 impl DeploymentStore for MemoryDeployments {
     async fn add_revision(&self, revision: Revision) -> Result<(), DeploymentStoreError> {
+        let commit_message = revision.commit_message.map(without_nul);
+        let revision = Revision { commit_message, ..revision };
         lock(&self.0).revisions.entry(revision.project.clone()).or_default().push(revision);
         Ok(())
     }
@@ -36,15 +60,16 @@ impl DeploymentStore for MemoryDeployments {
         commit: Option<String>,
         commit_message: Option<String>,
     ) -> Result<(), DeploymentStoreError> {
+        self.written()?;
         let mut data = lock(&self.0);
         let found =
             data.revisions.get_mut(project).and_then(|all| all.iter_mut().find(|r| &r.id == revision));
         let found = found.ok_or_else(|| DeploymentStoreError::UnknownRevision(revision.clone()))?;
         found.status = status;
-        found.failure = failure;
-        found.warnings = warnings;
+        found.failure = failure.map(without_nul);
+        found.warnings = warnings.into_iter().map(without_nul).collect();
         found.commit = found.commit.take().or(commit);
-        found.commit_message = found.commit_message.take().or(commit_message);
+        found.commit_message = found.commit_message.take().or(commit_message.map(without_nul));
         Ok(())
     }
 
@@ -103,6 +128,7 @@ impl DeploymentStore for MemoryDeployments {
         alias: &ProductionAlias,
         read_at: u64,
     ) -> Result<(), DeploymentStoreError> {
+        self.written()?;
         let mut data = lock(&self.0);
         let stored = data.aliases.get(project).map_or(0, ProductionAlias::version);
         if stored != read_at {

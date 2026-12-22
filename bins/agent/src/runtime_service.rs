@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use weft_adapter_runc::RuntimeService;
 
+use crate::lasting::lasting;
 use crate::runtime_update::{PROGRAMS, RuntimeUpdate};
 
 /// How often the service looks at which release the agent runs, and how long it waits after a release it could not
@@ -53,8 +54,15 @@ pub fn serve_runtime(get: impl Fn(&str) -> Option<String>) -> Result<(), String>
     );
     match update {
         Ok(update) => {
-            let service = Arc::clone(&service);
-            std::thread::spawn(move || follow(&update, &service));
+            let (follows, quiets) = (Arc::clone(&service), Arc::clone(&service));
+            // Ended, it would leave this service on the release it runs for good, while the agent beside it moves on:
+            // the service leaves too, once the calls under way are answered, and systemd starts it again.
+            let leave = move || {
+                let _quiet = quiets.quiet();
+                std::process::exit(1);
+            };
+            lasting("weft-update", move || follow(&update, &follows), leave)
+                .map_err(|e| format!("cannot start the thread that follows the agent's release: {e}"))?;
         }
         Err(why) => eprintln!("this runtime service does not update itself: {why}"),
     }

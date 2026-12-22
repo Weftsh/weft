@@ -5,12 +5,14 @@ use serde::{Deserialize, Serialize};
 
 /// The body of `blobs.upload`: where in the project the file goes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UploadBlob {
     pub path: String,
 }
 
 /// The query of `blobs.url`: which file, and for how many seconds the URL lasts.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct BlobUrlQuery {
     pub path: String,
     /// Seconds, as text: a query string carries nothing else.
@@ -20,6 +22,7 @@ pub struct BlobUrlQuery {
 
 /// The query of `blobs.list`: the start of the paths to list.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct BlobListQuery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefix: Option<String>,
@@ -27,6 +30,7 @@ pub struct BlobListQuery {
 
 /// The query of `blobs.delete`: which file.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct BlobPathQuery {
     pub path: String,
 }

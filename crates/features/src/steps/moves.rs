@@ -35,7 +35,9 @@ async fn served_by(world: &Weft, id: &str) -> Result<(), String> {
         .find(|p| p.project == project.id && p.environment == EnvTarget::Production)
         .map(|p| p.server.to_string());
     if placed.as_deref() != Some(id) {
-        return Err(format!("shop's production is placed on {placed:?}"));
+        let moves = state.servers.moving().await.unwrap();
+        let said = weft_ports::ActivityStore::recent(&*state.activity, &TeamId::first(), 5).await;
+        return Err(format!("shop's production is placed on {placed:?}, moving: {moves:?}; {said:?}"));
     }
     let host = super::hosts::scoped_host(world, SHOP).await;
     let answer = ask(Arc::clone(&server(world, id).router), &format!("{host}/"), &[]).await;

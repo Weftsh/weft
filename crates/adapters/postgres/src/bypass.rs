@@ -1,7 +1,7 @@
 use weft_domain::{BypassToken, ProjectId, TokenScope};
 use weft_ports::{BypassStore, BypassStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 type Row = (String, String, String, String, i64);
 
@@ -17,7 +17,29 @@ fn read((project, id, digest, scope, created_at): Row) -> Result<(ProjectId, Byp
 }
 
 impl BypassStore for PgStores {
-    async fn add(&self, project: &ProjectId, token: BypassToken) -> Result<(), BypassStoreError> {
+    /// Counts and writes in one transaction, under an advisory lock on the project's tokens.
+    async fn add(
+        &self,
+        project: &ProjectId,
+        token: BypassToken,
+        most: usize,
+    ) -> Result<(), BypassStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('bypass_tokens:' || $1, 0))")
+            .bind(project.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM bypass_tokens WHERE project = $1")
+            .bind(project.as_str())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let kept = usize::try_from(kept).unwrap_or(usize::MAX);
+        if kept >= most {
+            tx.rollback().await.map_err(unavailable)?;
+            return Err(BypassStoreError::Full(kept));
+        }
         sqlx::query(
             "INSERT INTO bypass_tokens (id, project, digest, scope, created_at) VALUES ($1, $2, $3, $4, $5)",
         )
@@ -26,10 +48,10 @@ impl BypassStore for PgStores {
         .bind(&token.digest)
         .bind(token.scope.as_str())
         .bind(millis(token.created_at))
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        tx.commit().await.map_err(unavailable)
     }
 
     async fn revoke(&self, project: &ProjectId, id: &str) -> Result<bool, BypassStoreError> {
@@ -51,7 +73,7 @@ impl BypassStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(|row| read(row).map(|(_, token)| token)).collect()
+        Ok(readable(rows, read).into_iter().map(|(_, token)| token).collect())
     }
 
     async fn all(&self) -> Result<Vec<(ProjectId, BypassToken)>, BypassStoreError> {
@@ -61,7 +83,7 @@ impl BypassStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
     }
 
     async fn of_projects(
@@ -77,6 +99,6 @@ impl BypassStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(read).collect()
+        Ok(readable(rows, read))
     }
 }

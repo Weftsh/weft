@@ -60,7 +60,13 @@ impl FakeBuckets {
 impl Buckets for FakeBuckets {
     type Store = Arc<MemoryStore>;
 
-    fn open(&self, place: &BucketPlace, access_key: &str, secret: &str) -> Result<Self::Store, String> {
+    fn open(
+        &self,
+        _team: &TeamId,
+        place: &BucketPlace,
+        access_key: &str,
+        secret: &str,
+    ) -> Result<Self::Store, String> {
         let buckets = lock(&self.buckets);
         Ok(match buckets.get(&place.bucket) {
             Some(bucket) if bucket.key == access_key && bucket.secret == secret => Arc::clone(&bucket.store),
@@ -89,9 +95,10 @@ mod tests {
         let store = buckets.make("acme-weft", "AKIA", "s3cr3t");
         let place = BucketPlace::parse("https://s3.example", "auto", "acme-weft", None).unwrap();
         let key = weft_domain::ObjectKey::new(weft_domain::BucketArea::Cache, "x").unwrap();
-        block_on(buckets.open(&place, "AKIA", "s3cr3t").unwrap().put(&key, vec![1])).unwrap();
+        let team = TeamId::first();
+        block_on(buckets.open(&team, &place, "AKIA", "s3cr3t").unwrap().put(&key, vec![1])).unwrap();
         assert_eq!(block_on(store.get(&key)), Ok(Some(vec![1])));
-        let wrong = buckets.open(&place, "AKIA", "guess").unwrap();
+        let wrong = buckets.open(&team, &place, "AKIA", "guess").unwrap();
         assert_eq!(
             block_on(wrong.get(&key)),
             Err(StoreError::PermissionDenied { operation: StoreOperation::Get })

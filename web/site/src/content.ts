@@ -86,12 +86,11 @@ export const PAGES = {
   marketplace: MARKETPLACE_PAGE,
 } satisfies Record<string, Page>;
 
+/** The header's links: as many as fit on one row beside the button at 1280px. The footer and /docs link the rest. */
 export const NAV = [
   { label: "Pricing", href: PAGES.pricing.path },
   { label: "Marketplace", href: PAGES.marketplace.path },
   { label: "Move from Vercel", href: PAGES.move.path },
-  { label: "Starter", href: PAGES.starter.path },
-  { label: "Server hygiene", href: PAGES.hygiene.path },
   { label: "Tools", href: PAGES.tools.path },
   { label: "Docs", href: LINKS.docs },
   { label: "GitHub", href: LINKS.repo },

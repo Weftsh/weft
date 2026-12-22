@@ -1,0 +1,17 @@
+id: personal-token-unlogged
+language: Rust
+severity: error
+message: A person's token is made with no line in the activity log
+note: |
+  A token of `weft login`'s, or one handed to an MCP client, is not made by an operation of the contract, so the layer
+  that writes every change down never sees it (decision 0190). The control plane makes one through
+  `personal_tokens::for_the_cli` or `personal_tokens::for_a_client`, which write who made which token, and for what.
+files:
+  - bins/control-plane/src/**/*.rs
+ignores:
+  - bins/control-plane/src/**/*_tests.rs
+  - bins/control-plane/src/http/personal_tokens.rs
+rule:
+  any:
+    - pattern: $ACCOUNTS.issue_token($$$ARGS)
+    - pattern: $ACCOUNTS.issue_client_token($$$ARGS)

@@ -1,10 +1,12 @@
 //! A project's whole log (decision 0085), asked for the way its owner would and the ways anyone else might.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::Request;
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
+use http_body_util::BodyExt;
 use serde_json::json;
 use tower::ServiceExt;
 use weft_adapter_crypto::Ed25519Signer;
@@ -193,4 +195,118 @@ async fn opens_to_a_grant_made_before_the_control_planes_key_changed_until_the_c
     crate::state::tests::naming_keys(dir.path(), &[new.public_key()]);
     assert_eq!(ask(&dir, Method::GET, "shop.weft.test", &before).await.status(), StatusCode::NOT_FOUND);
     assert_eq!(ask(&dir, Method::GET, "shop.weft.test", &after).await.status(), StatusCode::OK);
+}
+
+/// `data`, with a log of `prj_shop`'s of some `pieces` pieces more than wait for a reader, and a static site for `prj_blog`.
+fn long(signer: &Ed25519Signer, pieces: usize) -> (TempDir, usize) {
+    let dir = data(signer);
+    let line = line(NOW, "web", &"x".repeat(1_000)) + "\n";
+    let lines = pieces * 64;
+    let file = dir.path().join(WHOLE_LOG_DIR).join("prj_shop").join(format!("{NOW}.jsonl"));
+    std::fs::write(file, line.repeat(lines)).unwrap();
+    let builds = dir.path().join("builds/prj_blog");
+    std::fs::create_dir_all(builds.join("rev_1")).unwrap();
+    std::fs::write(builds.join("rev_1/index.html"), "<h1>blog</h1>").unwrap();
+    let spec = json!({
+        "source": "Vercel", "build": {"output_directory": null, "env": {}}, "services": [], "redirects": [],
+        "rewrites": [], "headers": [], "url_style": {"clean_urls": true, "trailing_slash": null}, "crons": [],
+        "functions": [], "images": null, "warnings": [],
+        "branches": {"ignore_command": null, "deployments_enabled": true, "per_branch": {}}
+    });
+    std::fs::write(builds.join("rev_1.deploy.json"), spec.to_string()).unwrap();
+    (dir, lines + 3)
+}
+
+/// Asks `state`'s router for `prj_shop`'s whole log.
+async fn open(state: &Arc<RouterState>, signer: &Ed25519Signer) -> Response {
+    let uri = format!("/.weft/logs?grant={}", grant(signer, "prj_shop", "shop.weft.test", NOW));
+    let request = Request::builder().uri(uri).header("host", "shop.weft.test");
+    router(Arc::clone(state)).oneshot(request.body(axum::body::Body::empty()).unwrap()).await.unwrap()
+}
+
+/// How many read a whole log now, once that is `wanted`, or after a second of waiting for it.
+async fn readers(state: &RouterState, wanted: usize) -> usize {
+    let now = || state.whole_logs.reading.lock().unwrap().values().sum::<usize>();
+    for _ in 0..1_000 {
+        if now() == wanted {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    now()
+}
+
+/// Someone who opened a log and read none of it held one of the threads every file is served from, for as long as
+/// the connection stayed open: a few hundred of them, all with one good grant, and no app on the server had a page.
+#[test]
+fn someone_who_opens_a_log_and_reads_none_of_it_holds_no_thread_files_are_served_from() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let served = runtime.block_on(async {
+        let signer = Ed25519Signer::ephemeral();
+        let (dir, _) = long(&signer, 12);
+        let state = Arc::new(RouterState::new(dir.path()).with_clock(ManualClock::at(NOW)));
+        let unread = open(&state, &signer).await;
+        let blog = Request::builder().uri("/").header("host", "blog.weft.test");
+        let blog = router(Arc::clone(&state)).oneshot(blog.body(axum::body::Body::empty()).unwrap());
+        let served = tokio::time::timeout(Duration::from_secs(2), blog).await;
+        drop(unread);
+        served.map(|page| page.unwrap().status())
+    });
+    runtime.shutdown_background();
+    assert_eq!(served.ok(), Some(StatusCode::OK));
+}
+
+#[tokio::test]
+async fn gives_all_of_a_long_log_to_someone_who_reads_it_slowly() {
+    let signer = Ed25519Signer::ephemeral();
+    let (dir, lines) = long(&signer, 45);
+    let mut state = RouterState::new(dir.path()).with_clock(ManualClock::at(NOW));
+    // Longer in all than any one piece may be left: the limit is on a pause, never on the whole answer.
+    state.whole_logs.taken_within = Duration::from_millis(400);
+    let state = Arc::new(state);
+    let (mut body, mut read) = (open(&state, &signer).await.into_body(), 0);
+    while let Some(piece) = body.frame().await {
+        read += piece.unwrap().into_data().unwrap().iter().filter(|byte| **byte == b'\n').count();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(read, lines);
+    assert_eq!(readers(&state, 0).await, 0);
+}
+
+#[tokio::test]
+async fn lets_go_of_a_reader_who_stops_and_never_passes_the_part_it_read_for_the_whole() {
+    let signer = Ed25519Signer::ephemeral();
+    let (dir, lines) = long(&signer, 12);
+    let mut state = RouterState::new(dir.path()).with_clock(ManualClock::at(NOW));
+    state.whole_logs.taken_within = Duration::from_millis(20);
+    let state = Arc::new(state);
+    let stopped = open(&state, &signer).await;
+    assert_eq!(readers(&state, 0).await, 0, "let go of, its connection still open");
+    let cut = axum::body::to_bytes(stopped.into_body(), usize::MAX).await;
+    assert!(cut.is_err(), "it is told the rest is missing");
+    let again = text(open(&state, &signer).await).await;
+    assert_eq!(again.lines().count(), lines, "and may read it again");
+}
+
+#[tokio::test]
+async fn as_many_as_eight_read_a_projects_log_at_a_time_and_the_next_is_asked_to_come_back() {
+    let signer = Ed25519Signer::ephemeral();
+    let (dir, _) = long(&signer, 12);
+    let state = Arc::new(RouterState::new(dir.path()).with_clock(ManualClock::at(NOW)));
+    let mut open_now = Vec::new();
+    for _ in 0..8 {
+        open_now.push(open(&state, &signer).await);
+    }
+    assert!(open_now.iter().all(|response| response.status() == StatusCode::OK));
+    let ninth = open(&state, &signer).await;
+    assert_eq!(ninth.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(ninth.headers()["retry-after"], "60");
+    open_now.pop();
+    assert_eq!(readers(&state, 7).await, 7, "one that leaves makes room at once");
+    assert_eq!(open(&state, &signer).await.status(), StatusCode::OK);
 }

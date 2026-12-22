@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use weft_application::Deployment;
 use weft_contracts::Work;
-use weft_domain::{DeploySpec, RepoRef, VercelEnv, related_projects};
+use weft_domain::{CommitNote, DeploySpec, RepoRef, VercelEnv, related_projects};
 
 use crate::archive::Made;
 
@@ -54,7 +54,7 @@ pub(crate) fn deployment(work: &Work) -> Deployment<'_> {
             github: github.as_deref(),
             related: related.as_deref(),
         },
-        Work::Run { .. } => Deployment::default(),
+        Work::Run { .. } | Work::Unknown => Deployment::default(),
     }
 }
 
@@ -85,6 +85,16 @@ pub(crate) fn under(data_dir: &Path, project: &str, revision: &str, env: &mut BT
     for (key, value) in kept {
         env.entry(key).or_insert(value);
     }
+}
+
+/// What `revision`'s build was made from, as its app is told: nothing where it is told nothing of it.
+pub(crate) fn made(data_dir: &Path, project: &str, revision: &str) -> Made {
+    let mut told = BTreeMap::new();
+    under(data_dir, project, revision, &mut told);
+    let said = |name: &str| told.get(name).map(String::as_str).unwrap_or_default();
+    let note = CommitNote::new(said("VERCEL_GIT_COMMIT_MESSAGE"), said("VERCEL_GIT_COMMIT_AUTHOR_NAME"));
+    let says_anything = !note.message().is_empty() || !note.author().is_empty();
+    Made { commit: told.get("VERCEL_GIT_COMMIT_SHA").cloned(), note: says_anything.then_some(note) }
 }
 
 fn file(data_dir: &Path, project: &str, revision: &str) -> PathBuf {

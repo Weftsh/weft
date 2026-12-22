@@ -167,9 +167,15 @@ fn said(state: &RouterState, (visitor, local): (SocketAddr, SocketAddr), to: IpA
 /// Whether the PROXY `header` the edge server at `peer` sent is believed: signed by that server's router, for this
 /// one, when the table lists its key; by its address alone when it lists none (an agent from before keys).
 fn vouched(state: &RouterState, header: &[u8], peer: SocketAddr) -> Result<(), String> {
-    let Some(from) = peers::key_at(state, peer.ip()) else { return Ok(()) };
-    let own = state.forwarder.hop().ok_or("signed for a key this router does not hold")?.public_key();
-    signed_pass::check(header, &from, &own, second(state)).map_err(|why| format!("{why:?}").to_lowercase())
+    let mut checked = Ok(());
+    for from in peers::forwarders_keys(state, peer.ip()) {
+        let own = state.forwarder.hop().ok_or("signed for a key this router does not hold")?.public_key();
+        checked = signed_pass::check(header, &from, &own, second(state));
+        if checked.is_ok() {
+            break;
+        }
+    }
+    checked.map_err(|why| format!("{why:?}").to_lowercase())
 }
 
 /// The second it is now, by this router's clock.
@@ -221,13 +227,15 @@ fn takes_a_turn(state: &RouterState, host: &str) -> bool {
 
 /// Where to send `request` on to, for `host`: the server its app runs on (or whose turn it is), when this router passes
 /// `host` on and the request was not itself passed here, on a connection an edge server passed or from one. A request
-/// over TLS for an app this server serves too is answered here: its connection took its turn as it was opened.
+/// over TLS for an app this server serves too is answered here: its connection took its turn as it was opened. So is this
+/// server's own (a cron, a job, a smoke test), which comes with its key: a turn elsewhere would take the key there, and
+/// be taken there for a visitor's.
 pub(crate) fn to_pass(state: &RouterState, host: &str, request: &Request) -> Option<IpAddr> {
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
     let passed =
         request.extensions().get::<Passed>().is_some() || peer.is_some_and(|p| from_edge_server(state, p));
     let turned = request.extensions().get::<Secure>().is_some() && takes_a_turn(state, host);
-    if passed || turned {
+    if passed || turned || firewall::from_ourselves(state, host, request) {
         return None;
     }
     passed_to(state, host)

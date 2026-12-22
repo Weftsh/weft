@@ -2,7 +2,7 @@ use weft_contracts::{AgentLogLine, WHOLE_LOG_DIR};
 use weft_domain::Timestamp;
 use weft_testkit::TempDir;
 
-use super::{Limits, files, keep, keep_within, past_keeping};
+use super::{LIMITS, Limits, files, keep, keep_within, past_keeping};
 
 const DAY: u64 = 86_400_000;
 
@@ -110,6 +110,23 @@ fn lets_go_of_files_whose_lines_are_all_past_keeping_and_never_the_newest() {
     assert_eq!(past_keeping(&big, now, limits), 1);
     assert_eq!(past_keeping(&[(DAY, 5_000)], now, limits), 0);
     assert_eq!(past_keeping(&[], now, limits), 0);
+}
+
+/// A line that waits to be sent joins this log once it is, so one let go of unsent is one this log would have let go of
+/// too.
+#[test]
+fn no_line_is_let_go_of_unsent_that_would_be_kept_here_once_sent() {
+    let data = TempDir::new("whole-log-waiting");
+    let output = data.path().join("web.log");
+    std::fs::write(&output, "the first\n").unwrap();
+    // As long an output as a project keeps: a hole after its first line, which takes none of the disk.
+    let grow =
+        |bytes: u64| std::fs::File::options().write(true).open(&output).unwrap().set_len(bytes).unwrap();
+    grow(LIMITS.kept_bytes);
+    assert_eq!(weft_os::output::read(&output, 0), ("the first\n".to_owned(), 10));
+    grow(LIMITS.kept_bytes + 1);
+    let (text, _) = weft_os::output::read(&output, 0);
+    assert!(text.starts_with("weft: 1 KB of this output is missing here"), "{text}");
 }
 
 #[test]

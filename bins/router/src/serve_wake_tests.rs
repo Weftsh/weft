@@ -223,6 +223,27 @@ async fn never_freezes_an_app_whose_answer_is_still_going_back() {
     assert_eq!(agent.said(), ["hello", "freeze prj_1/rev_1"]);
 }
 
+/// Hyper drops a request where it waits once its visitor has gone (a tab closed while the app wakes): counted as held
+/// from then on, it would keep the app awake for as long as the router runs.
+#[tokio::test]
+async fn freezes_an_app_again_after_a_visitor_left_while_it_was_waking() {
+    let (dir, mut agent) = server(&["prj_1/rev_1"]).await;
+    agent.wake_takes = Duration::from_millis(30);
+    let clock = Arc::new(ManualClock::at(0));
+    let state = state(&dir, &agent, &clock);
+    state.say_hello().await;
+    let ask = || router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", false));
+    let leaves = || tokio::time::timeout(Duration::from_millis(5), ask());
+    assert!(leaves().await.is_err(), "it left before the app was up");
+    // One that stays is served all the same, and one that leaves beside it takes nothing of its with it.
+    let (gone, stayed) = tokio::join!(leaves(), ask());
+    assert!(gone.is_err());
+    assert_eq!(text(stayed.unwrap()).await, (StatusCode::OK, "hello from the app".to_owned()));
+    clock.advance(Duration::from_secs(60));
+    state.freeze_idle_apps().await;
+    assert_eq!(agent.said(), ["hello", "wake prj_1/rev_1", "freeze prj_1/rev_1"]);
+}
+
 #[tokio::test]
 async fn shows_a_browser_the_waking_page_while_the_app_starts() {
     let (dir, mut agent) = server(&["prj_1/rev_1"]).await;

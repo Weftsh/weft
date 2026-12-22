@@ -1,7 +1,7 @@
 //! The `ShareLinkStore` contract: `weft_testkit::share_link_store_contract!((store, guard))`.
 
 use weft_domain::{ProjectId, Revocation, ShareLinkRecord, Timestamp};
-use weft_ports::ShareLinkStore;
+use weft_ports::{ShareLinkStore, ShareLinkStoreError};
 
 fn project(id: &str) -> ProjectId {
     ProjectId::parse(id).unwrap()
@@ -19,15 +19,18 @@ pub fn link(id: &str, made_at: u64, expires_at: u64) -> ShareLinkRecord {
     }
 }
 
+/// As many as a project may have, for the cases that are about something else.
+const ANY: (usize, Timestamp) = (100, Timestamp::from_millis(0));
+
 fn revoked(mut link: ShareLinkRecord, by: &str, at: u64) -> ShareLinkRecord {
     link.revoked = Some(Revocation { by: by.to_owned(), at: Timestamp::from_millis(at) });
     link
 }
 
 pub async fn lists_a_projects_links_newest_first_until_they_run_out(store: &impl ShareLinkStore) {
-    store.add(&project("prj_shop"), link("shl_a", 1, 100)).await.unwrap();
-    store.add(&project("prj_shop"), link("shl_b", 2, 50)).await.unwrap();
-    store.add(&project("prj_blog"), link("shl_c", 3, 100)).await.unwrap();
+    store.add(&project("prj_shop"), link("shl_a", 1, 100), ANY).await.unwrap();
+    store.add(&project("prj_shop"), link("shl_b", 2, 50), ANY).await.unwrap();
+    store.add(&project("prj_blog"), link("shl_c", 3, 100), ANY).await.unwrap();
     let at = |millis| Timestamp::from_millis(millis);
     assert_eq!(
         store.list(&project("prj_shop"), at(0)).await.unwrap(),
@@ -42,7 +45,7 @@ pub async fn lists_a_projects_links_newest_first_until_they_run_out(store: &impl
 }
 
 pub async fn revokes_only_the_projects_own_link_and_keeps_the_first_revocation(store: &impl ShareLinkStore) {
-    store.add(&project("prj_shop"), link("shl_a", 1, 100)).await.unwrap();
+    store.add(&project("prj_shop"), link("shl_a", 1, 100), ANY).await.unwrap();
     let at = |millis| Timestamp::from_millis(millis);
     assert_eq!(store.revoke(&project("prj_blog"), "shl_a", "hubot", at(5)).await.unwrap(), None);
     assert_eq!(store.revoke(&project("prj_shop"), "shl_none", "hubot", at(5)).await.unwrap(), None);
@@ -66,7 +69,7 @@ pub async fn names_the_revoked_links_of_the_projects_asked_until_they_run_out(st
         ("prj_shop", "shl_c", 100),
         ("prj_blog", "shl_d", 100),
     ] {
-        store.add(&project(of), link(id, 1, expires_at)).await.unwrap();
+        store.add(&project(of), link(id, 1, expires_at), ANY).await.unwrap();
     }
     let at = |millis| Timestamp::from_millis(millis);
     for (of, id) in [("prj_shop", "shl_a"), ("prj_shop", "shl_b"), ("prj_blog", "shl_d")] {
@@ -83,6 +86,26 @@ pub async fn names_the_revoked_links_of_the_projects_asked_until_they_run_out(st
     assert_eq!(store.revoked(&[], at(0)).await.unwrap(), []);
 }
 
+/// Revoked or not: a routing table may name each that has not run out.
+pub async fn keeps_as_many_as_it_may_and_one_more_once_one_runs_out(store: &impl ShareLinkStore) {
+    let shop = project("prj_shop");
+    let add = |id: &'static str, ends_after| {
+        store.add(&shop, link(id, 1, 100), (2, Timestamp::from_millis(ends_after)))
+    };
+    store.add(&project("prj_blog"), link("shl_theirs", 1, 100), ANY).await.unwrap();
+    store.add(&shop, link("shl_short", 1, 50), ANY).await.unwrap();
+    add("shl_a", 0).await.unwrap();
+    store.revoke(&shop, "shl_a", "octocat", Timestamp::from_millis(5)).await.unwrap();
+    assert_eq!(add("shl_b", 0).await, Err(ShareLinkStoreError::Full(2)));
+    assert_eq!(
+        store.list(&shop, Timestamp::from_millis(0)).await.unwrap().len(),
+        2,
+        "a refused link is not kept"
+    );
+    add("shl_b", 50).await.unwrap();
+    assert_eq!(add("shl_c", 50).await, Err(ShareLinkStoreError::Full(2)));
+}
+
 #[macro_export]
 macro_rules! share_link_store_contract {
     (async $make:expr, $run:path) => {
@@ -92,7 +115,8 @@ macro_rules! share_link_store_contract {
             $crate::__contract_cases!(share_link_store; async $make, $run;
                 lists_a_projects_links_newest_first_until_they_run_out,
                 revokes_only_the_projects_own_link_and_keeps_the_first_revocation,
-                names_the_revoked_links_of_the_projects_asked_until_they_run_out);
+                names_the_revoked_links_of_the_projects_asked_until_they_run_out,
+                keeps_as_many_as_it_may_and_one_more_once_one_runs_out);
         }
     };
     ($make:expr) => {
@@ -102,7 +126,8 @@ macro_rules! share_link_store_contract {
             $crate::__contract_cases!(share_link_store; sync $make;
                 lists_a_projects_links_newest_first_until_they_run_out,
                 revokes_only_the_projects_own_link_and_keeps_the_first_revocation,
-                names_the_revoked_links_of_the_projects_asked_until_they_run_out);
+                names_the_revoked_links_of_the_projects_asked_until_they_run_out,
+                keeps_as_many_as_it_may_and_one_more_once_one_runs_out);
         }
     };
 }

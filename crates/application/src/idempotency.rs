@@ -1,9 +1,14 @@
 //! Writes sent with an idempotency key happen once (decision 0031, `specs/tla/Idempotency.tla`): the first
 //! request with a key runs and its answer is kept, sealed, for a day; a retry with the same request gets that
-//! answer back; one still in flight, or with another request under the same key, is refused.
+//! answer back; one still in flight, or with another request under the same key, is refused. What a request asked is
+//! kept as a fingerprint only the control plane can make: a request may hold a secret short enough to guess, and a
+//! plain digest of it in a stolen copy of the store would say when a guess is right.
 
-use weft_domain::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
-use weft_ports::{Clock, IdempotencyStore, IdempotencyStoreError, Sealer, Taken};
+use weft_domain::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, base64url, check_idempotency_key};
+use weft_ports::{Clock, IdempotencyStore, IdempotencyStoreError, MessageAuth, Sealer, Taken};
+
+/// The status that says to ask again later, nothing of what was asked having run (decision 0184).
+const ASK_AGAIN: u16 = 429;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum IdempotencyError {
@@ -29,10 +34,12 @@ pub enum Begun {
 }
 
 #[derive(Debug)]
-pub struct Idempotency<'a, S, X: ?Sized, C: ?Sized> {
+pub struct Idempotency<'a, S, X: ?Sized, C: ?Sized, A: ?Sized> {
     pub store: &'a S,
     pub sealer: &'a X,
     pub clock: &'a C,
+    /// Makes and checks the fingerprints, under a key derived from the secret key.
+    pub fingerprints: &'a A,
 }
 
 /// What a kept answer is sealed to: opening it for another key or caller fails.
@@ -40,16 +47,36 @@ pub(crate) fn context(scope: &str, key: &str) -> String {
     format!("idempotency/{scope}/{key}")
 }
 
-impl<S: IdempotencyStore, X: Sealer + ?Sized, C: Clock + ?Sized> Idempotency<'_, S, X, C> {
-    /// Takes `key` for the caller `scope` for a request whose fingerprint is `fingerprint`.
-    pub async fn begin(&self, scope: &str, key: &str, fingerprint: &str) -> Result<Begun, IdempotencyError> {
+impl<S, X, C, A> Idempotency<'_, S, X, C, A>
+where
+    S: IdempotencyStore,
+    X: Sealer + ?Sized,
+    C: Clock + ?Sized,
+    A: MessageAuth + ?Sized,
+{
+    /// Takes `key` for the caller `scope`, for the request `asked` says in full.
+    pub async fn begin(
+        &self,
+        scope: &IdempotencyScope,
+        key: &str,
+        asked: &[u8],
+    ) -> Result<Begun, IdempotencyError> {
+        let scope = scope.as_str();
+        let fingerprint = base64url::encode(&self.fingerprints.sign(asked));
         check_idempotency_key(key)?;
         let now = self.clock.now();
         let expired_before = now.minus(KEY_KEPT_FOR);
-        Ok(match self.store.take(scope, key, fingerprint, now, expired_before).await? {
+        Ok(match self.store.take(scope, key, &fingerprint, now, expired_before).await? {
             Taken::Fresh => Begun::Run,
             Taken::InFlight => Begun::Busy,
-            Taken::Answered { fingerprint: first, .. } if first != fingerprint => Begun::Mismatch,
+            // Checked rather than compared: while the secret key changes, either key may have made it (decision 0176).
+            // One that no key held made is another request's as far as anyone can tell, and never runs.
+            Taken::Answered { fingerprint: first, .. }
+                if !base64url::decode(&first)
+                    .is_some_and(|first| self.fingerprints.verify(asked, &first)) =>
+            {
+                Begun::Mismatch
+            }
             Taken::Answered { status, sealed_body, .. } => {
                 let body = self
                     .sealer
@@ -60,21 +87,32 @@ impl<S: IdempotencyStore, X: Sealer + ?Sized, C: Clock + ?Sized> Idempotency<'_,
         })
     }
 
-    /// Records what the request that has `key` answered. An answer of the control plane's own failure (5xx)
-    /// gives the key back instead, so a retry runs: such a request changed nothing.
+    /// Records what the request that has `key` answered. An answer of the control plane's own failure (5xx) from one
+    /// that had not begun its write (`wrote`) gives the key back instead, so a retry runs, and so does one that says to
+    /// ask again later (429). One that failed after it may have changed something, whatever it said of itself: its key
+    /// stays in flight, as a request's does that was cut off, and a retry is told to look first.
     pub async fn finish(
         &self,
-        scope: &str,
+        scope: &IdempotencyScope,
         key: &str,
         status: u16,
         body: &str,
+        wrote: bool,
     ) -> Result<(), IdempotencyError> {
-        if status >= 500 {
+        let scope = scope.as_str();
+        let failed = status >= 500;
+        if !wrote && (failed || status == ASK_AGAIN) {
             self.store.give_back(scope, key).await?;
-        } else {
+        } else if !failed {
             self.store.answer(scope, key, status, self.sealer.seal(body, &context(scope, key))).await?;
         }
         Ok(())
+    }
+
+    /// Forgets every key past its day, whoever's: a caller that never comes back would otherwise leave its answers,
+    /// some with a token shown once, for good. How many went.
+    pub async fn forget_expired(&self) -> Result<u64, IdempotencyError> {
+        Ok(self.store.forget_before(self.clock.now().minus(KEY_KEPT_FOR)).await?)
     }
 }
 

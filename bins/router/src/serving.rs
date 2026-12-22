@@ -16,6 +16,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tower::ServiceExt;
 
+use crate::connections::{Counted, let_in};
 use crate::state::RouterState;
 use crate::stopping::{DRAIN, Stop};
 
@@ -28,10 +29,27 @@ const FIRST_REQUEST_WITHIN: Duration = Duration::from_secs(DRAIN.as_secs() / 2);
 /// for ever. A browser opens another for its next request, as it does for any server's.
 const HEAD_WITHIN: Duration = Duration::from_secs(30);
 
+/// The most files the process may have open, each connection one: what Weft's units ask of systemd (decision 0204).
+const OPEN_FILES: u64 = 65_536;
+
+/// Raises how many files this process may have open to what its server allows it, up to [`OPEN_FILES`], where the
+/// unit that started it left systemd's own 1,024: one written before Weft's units asked for more, or by hand.
+pub fn raise_open_files() {
+    use rustix::process::{Resource, getrlimit, setrlimit};
+    let mut limit = getrlimit(Resource::Nofile);
+    let most = limit.maximum.map_or(OPEN_FILES, |hard| hard.min(OPEN_FILES));
+    if limit.current.is_some_and(|now| now < most) {
+        limit.current = Some(most);
+        if let Err(error) = setrlimit(Resource::Nofile, limit) {
+            eprintln!("this process may have few connections open: raising its limit failed: {error}");
+        }
+    }
+}
+
 /// Accepts plain HTTP connections on `listener` until `stop` is asked for, then lets the listener go and returns once
 /// every connection it took has closed.
 pub async fn serve_until(listener: TcpListener, state: Arc<RouterState>, mut stop: Stop) {
-    let app = crate::router(state);
+    let app = crate::router(Arc::clone(&state));
     let mut connections = tokio::task::JoinSet::new();
     loop {
         let accepted = tokio::select! {
@@ -40,13 +58,14 @@ pub async fn serve_until(listener: TcpListener, state: Arc<RouterState>, mut sto
         };
         while connections.try_join_next().is_some() {}
         let Some((stream, visitor)) = taken(accepted).await else { continue };
+        let Some(place) = let_in(&state, visitor.ip()) else { continue };
         let (app, stop) = (app.clone(), stop.clone());
         connections.spawn(async move {
             let service = hyper::service::service_fn(move |mut request: hyper::Request<Incoming>| {
                 request.extensions_mut().insert(ConnectInfo::<SocketAddr>(visitor));
                 app.clone().oneshot(request.map(Body::new))
             });
-            connection(stream, service, stop).await;
+            connection(Counted::new(stream, place), service, stop).await;
         });
     }
     drop(listener);

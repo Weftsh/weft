@@ -20,6 +20,6 @@ export function periodOf(hours: string | null): Period {
 }
 
 /** What the tab reads of the control plane for a period it keeps: every minute of it, the one in progress included. */
-export function metricsRead(name: string, hours: string | null): { name: string; minutes: string } {
-  return { name, minutes: String(periodOf(hours).hours * 60) };
+export function metricsRead(name: string, period: Period): { name: string; minutes: string } {
+  return { name, minutes: String(period.hours * 60) };
 }

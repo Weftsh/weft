@@ -4,6 +4,7 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use weft_application::RawReport;
 use weft_domain::TeamId;
 
 use super::router;
@@ -47,6 +48,49 @@ async fn a_project_taken_down_has_no_routes_and_no_deploys_and_says_why_until_it
     assert_eq!(status, StatusCode::ACCEPTED);
 }
 
+/// Deleted, it would be made again under its name in a minute, with nothing against it; and what it was reported for
+/// is the operator's to close, whether the app is there or not.
+#[tokio::test]
+async fn a_project_taken_down_is_not_its_teams_to_delete_and_its_reports_outlive_it() {
+    let state = state();
+    let app = router(state.clone());
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    authed(&app, Method::POST, TAKEDOWN, Some(json!({"reason": "Phishing"}))).await;
+    let (status, refused) = authed(&app, Method::DELETE, "/v1/projects/shop", None).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")));
+    let why = refused["message"].as_str().unwrap();
+    assert!(why.ends_with("It can be deleted once the operator has put it back."), "{why}");
+    let (_, listed) = authed(&app, Method::GET, "/v1/abuse", None).await;
+    assert_eq!(listed["taken_down"][0]["project"], "shop", "still down: {listed}");
+    authed(&app, Method::DELETE, TAKEDOWN, None).await;
+    let raw = RawReport {
+        address: "https://shop-1757ems0.weft.test/login",
+        reason: "phishing",
+        details: "It asked for my card",
+        contact: None,
+    };
+    state.abuse_reports().report(raw).await.unwrap();
+    let (status, gone) = authed(&app, Method::DELETE, "/v1/projects/shop", None).await;
+    assert_eq!(status, StatusCode::OK, "{gone}");
+    let (_, listed) = authed(&app, Method::GET, "/v1/abuse", None).await;
+    let report = &listed["reports"][0];
+    assert_eq!((&report["project"], &report["deleted"]), (&json!("shop"), &json!(true)), "{listed}");
+}
+
+/// As the CLI and MCP send what the operator pasted: one segment of the path, its slashes escaped.
+#[tokio::test]
+async fn takes_down_the_project_an_escaped_address_or_team_and_name_says() {
+    let (app, _) = project_with_builds(&[("main", true)]).await;
+    let team = TeamId::first();
+    for said in ["https%3A%2F%2Fshop-1757ems0.weft.test%2Flogin%3Fa%3Db", &format!("{team}%2Fshop")] {
+        let path = format!("/v1/abuse/takedowns/{said}");
+        let (status, down) = authed(&app, Method::POST, &path, Some(json!({"reason": "Phishing"}))).await;
+        assert_eq!((status, &down["project"]), (StatusCode::OK, &json!("shop")), "{said}: {down}");
+        let (status, back) = authed(&app, Method::DELETE, &path, None).await;
+        assert_eq!((status, back), (StatusCode::OK, json!({"project": "shop"})), "{said}");
+    }
+}
+
 #[tokio::test]
 async fn says_what_it_cannot_do_with_the_code_a_script_branches_on() {
     let (app, _) = project_with_builds(&[]).await;
@@ -70,7 +114,8 @@ async fn refuses_every_abuse_operation_to_a_member_an_agent_token_and_the_server
     let agent = made["token"].as_str().unwrap().to_owned();
     let team = TeamId::first();
     let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
-    let member = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let member =
+        state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token;
     let operations = [
         (Method::GET, "/v1/abuse", None),
         (Method::POST, TAKEDOWN, Some(json!({"reason": "Phishing"}))),

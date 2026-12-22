@@ -21,7 +21,7 @@ interface Cloud {
   readonly firewall_tags?: readonly string[];
 }
 
-// A token the stand-in takes, fresh each run; one that starts with `bad` it refuses.
+// A token the stand-in takes, fresh each run; one that starts with `bad-` it refuses.
 let token = "";
 let newServer = "";
 
@@ -110,6 +110,19 @@ Then("the region field suggests {string}", async ({ page }, region: string) => {
 
 Then("the cloud form refuses, saying {string}", async ({ page }, words: string) => {
   await expect(cloudForm(page).getByRole("alert")).toContainText(words);
+});
+
+Then("the cloud form refuses a token that does not see the server", async ({ page }) => {
+  await expect(cloudForm(page).getByRole("alert")).toContainText(`this token does not see ${newServer}`);
+});
+
+When("I connect it all the same, leaving those servers", async ({ page }) => {
+  await page.getByRole("button", { name: "Connect all the same, leaving those servers" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog.getByText(/billed by Hetzner until you remove it there/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Connect and leave them" })).toBeDisabled();
+  await dialog.getByLabel("Type hetzner to confirm").fill("hetzner");
+  await dialog.getByRole("button", { name: "Connect and leave them" }).click();
 });
 
 const account = (page: Page, provider: string) =>

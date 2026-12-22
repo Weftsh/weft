@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// `edge.enable`'s input: the connected account whose servers hold the address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EnableEdge {
     pub cloud: String,
 }
@@ -23,12 +24,17 @@ pub struct EdgeView {
     pub standby: Option<String>,
     /// When it was turned on, in milliseconds since the epoch.
     pub since: u64,
-    /// When it was turned off, if it was: names point at their servers again from then.
+    /// When it was turned off, if it was: names point at their servers again from the next pass over them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ending: Option<u64>,
-    /// When the address is given back to the provider, once it was turned off.
+    /// When the address is given back to the provider, once it was turned off and no name leads there: absent until the
+    /// last of Weft's names has left it, which its DNS provider being out of reach puts off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub given_back_at: Option<u64>,
+    /// `edge.disable`'s: each custom domain that may be pointed at the address by an A record made by hand, with the
+    /// record it needs now. The provider gives the address to another customer once it is given back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repoint: Vec<crate::DomainView>,
 }
 
 /// `edge.show`'s answer: the team's edge, absent while edge mode is off.

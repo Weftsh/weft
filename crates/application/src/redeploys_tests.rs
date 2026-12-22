@@ -8,6 +8,7 @@ use weft_testkit::block_on;
 
 use super::*;
 use crate::builds::BuildPolicy;
+use crate::free_gate::Unbilled;
 
 #[derive(Default)]
 struct World {
@@ -19,7 +20,9 @@ struct World {
 }
 
 impl World {
-    fn builds(&self) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock> {
+    fn builds(
+        &self,
+    ) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock, Unbilled> {
         Builds {
             jobs: &self.jobs,
             deployments: &self.deployments,
@@ -27,6 +30,7 @@ impl World {
             ids: &self.ids,
             clock: &self.clock,
             policy: BuildPolicy::default(),
+            gate: Unbilled,
         }
     }
 
@@ -34,7 +38,7 @@ impl World {
     fn deployed(&self, branch: &str, commit: &str) -> Revision {
         let (revision, _) = block_on(self.builds().deploy(&project(), branch, None)).unwrap();
         let server = ServerId::parse("s1").unwrap();
-        let job = block_on(self.builds().claim(&server, &TeamId::first(), |_| true)).unwrap().unwrap();
+        let job = block_on(self.builds().claim(&server, &TeamId::first(), &[project().id])).unwrap().unwrap();
         let built = Some(commit.to_owned());
         block_on(self.builds().report(&job.id, &server, BuildEnd::Ready, Vec::new(), built, None)).unwrap();
         self.clock.advance(Duration::from_secs(60));

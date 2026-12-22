@@ -5,16 +5,163 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Control plane
+
+- **If you run more than one control plane on one database**, stop the old ones before the first of this release starts, or
+  restart the new ones once the last old one is gone. Beside an older one, a new control plane may otherwise go on moving
+  servers to the release before (decision 0069). One control plane, restarted as usual, needs nothing.
+- Two changes to who may open a project's previews made at the same moment are both kept, as are two to when it freezes or
+  how it builds. The second undid the first: of two people taken off at once, one could still open them.
+- The control plane no longer copies all its settings several times for each request it answers.
+- One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
+  piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
+  nothing is closed. An upload that keeps moving works as before, however long it takes.
+
+### Deploys and previews
+
+- A production build that finished as the control plane stopped goes live once it is back, even with its server gone
+  (decision 0040).
+- A server's first preview has its screenshot, however long Chrome's image takes to fetch.
+- A repository whose Dockerfile, `package.json` or other file Weft reads is a link out of it fails its deploy and names the
+  file. It was taken for one that is not there, and a repository with such a Dockerfile served as a site (decision 0221).
+- A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
+  (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
+  `outputDirectory`, `.` for the project's own (decision 0206). The same goes for a `platform.json` whose crons run a
+  command and that names no process: its files were served to anyone. A site beside such a cron names its folder too.
+- `./dist`, `/dist`, `dist/` and `src/../dist` are one output directory, as on Vercel. One outside the project (`../dist`)
+  stops the deploy and says why (decision 0098).
+- A build output whose `functions/` holds a link back to a folder above it fails its deploy with that reason, and holds
+  up no other build (decision 0023).
+- An image `url` over 3,072 characters answers 400, as in Next.js, and a `remotePatterns` host or path over 256 characters
+  stops the deploy, as on Vercel. Patterns with several `**` are matched in one pass (decision 0026).
+- A cron schedule with a very large step (`5/4294967295`) runs at the one minute it names, and at no other.
+- A preview of a branch with a two-character name (`qa`, `v2`) gets HTTPS where each preview has a certificate of its
+  own: its address is now `qa-<six characters>--<project>-<scope>`, and the one it had still answers (decision 0195).
+- Crons run again as soon as a server's clock that was ahead is set right, and the project's logs say how far ahead it
+  was; before, none ran until the time had passed the wrong one (decision 0012).
+- A script slipped into one of the control plane's own pages never runs, and no browser or proxy keeps an answer that
+  may hold a secret.
+- `WEFT_SECRET_KEY` makes the same keys whether its letters are capitals or not. If yours was written in capitals, deploy
+  each project that takes background jobs once more, its app holds a key made from them; and do not go back to the
+  release before, which refuses the servers installed and the apps built since (decision 0176).
+- What one team is waiting for, a cloud or Stripe, no longer holds up every other team. A request that cannot be served
+  within ten seconds says that Weft is unavailable rather than hanging.
+- A project has at most a hundred deploys and commands waiting or running. One more is refused and says so, and a push
+  past it is skipped with an entry in the activity log (decision 0184).
+- A server that asks for work many times at once costs the control plane no more than one that asks once.
+- A preview's sign-in page and the report form answer as fast however many projects there are.
+- `weft abuse takedown` and `weft abuse restore` take an app's address, or its team and name (`team_acme/shop`), or its
+  id. A name alone is refused, with whose they are, once two teams have it (decision 0089).
+- `weft abuse` shows what the first and the latest to report an app wrote and where to answer them, not the first alone.
+- Deleting a project leaves none of its deployments, variables, domains or keys behind, and a new project of its name takes
+  none of them; the control plane keeps its name and when it went, and the operator's reports of it. One the operator has
+  taken down is deleted only once it is put back (decision 0193).
+
+### Hosted plan
+
+- `weft billing checkout --promo-code <code>` starts the plan with a promotion code from the terminal, as the
+  dashboard's Plan tab does. A code Stripe does not have is refused, and the link given before still works.
+- A referral's credit no longer writes over a plan paid for at the same moment, and a checkout opened with a promotion
+  code closes the payment link given before it, so a team cannot pay for two plans. A mistyped code closes nothing.
+- What Stripe says of a plan is taken only when all of it is there. An answer that leaves out its price, its status or
+  what is paid for changes nothing: the plan stays as it was, the control plane's log names what was missing, and
+  Stripe is asked again. Before, some gaps read as a plan that had lapsed, or as a price that was the plan's.
+- Two servers are free without a card, however many are added at the same moment: before, servers connected or made in
+  a cloud at once could each find room for one and all stay. A team that has more keeps every one.
+- A plan that ended or changed at Stripe is found out even when Stripe's word of it never arrives: as someone opens the
+  plan, as the team asks to pay, and once its month is over. Before, such a team stayed on a plan that was no more, and
+  was told it had one when it wanted to pay again.
+- The person who referred a team is credited when that team first pays, whichever of Stripe's messages about the payment
+  comes first. Before, the credit was usually missed until the next month's invoice, or for good. Operators: your
+  Stripe endpoint must send `invoice.paid`; the control plane names the events it needs as it starts.
+- A referral credits what the referred team's first invoice collected, at most the plan's month of $5: a friend who pays
+  in full still earns their referrer a free month, one who paid $1 with a code earns them $1. The dashboard's Referrals
+  tab and `weft referrals` say what was earned in dollars.
+- A team can pay again when Stripe no longer has the customer or the plan kept of it (deleted in Stripe's dashboard, or
+  an operator who moved from test keys to live ones), once its plan is off. Before, every try was refused.
+- One app at a time is free without a card, and that is now held to however the deploys arrive: of several asked for before any is live
+  (a push to a repository three projects build), the first to go live is the free one, and the others end saying they
+  need a card, in `weft deployments` and the activity log. Deleting that app makes room for another, as before.
+  Everything a team has live stays live, and a team on the plan notices nothing.
+- Many of a team's deploys ending at the same moment no longer keep the control plane from answering other teams. They
+  end one after another, and a server whose turn is far off reports its deploy again by itself. A person who opens a
+  checkout at such a moment is told to try again.
+
+### Dashboard
+
+- The Feedback dialog takes the keyboard as it opens and gives it back as it closes.
+- Long webhook URLs wrap inside the one-time secret panel and Remove/Rotate confirm dialogs on a phone, with
+  no sideways scroll.
+- The red button of a dialog that asks before something goes keeps a long name inside the dialog, on as many lines as
+  it takes: it ran out over the dialog's edge, on a desktop as well as a phone.
+- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
+  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
+- An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
+  choosing the code that runs, spending money, removing something and changing production. It still deploys
+  previews and sets variables (decision 0042).
+- A link to the dashboard can no longer write a notice in Weft's name, and a very long line in a build's log
+  no longer stops its page.
+
+### Releases
+
+- Installing a release again over a server whose agent had just taken it by itself no longer waits 200 seconds and then
+  restarts its router, which turned away the visitors of that moment. It met a self-hosted Weft being upgraded with
+  `self-host.sh` where packages took a while to fetch, as on a first upgrade on Ubuntu 24.04 (decision 0175).
+- A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
+  finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
+  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI is added afterward
+  with signed sums of its own, `SHA256SUMS.macos`, so no file a server fetches is ever replaced; until then
+  `install.sh` on a Mac says that its build is on its way. Intel Mac CLI builds are not shipped.
+
+### Teams and sign-in
+
+- A member is their GitHub account, not the login they were added by. Whoever takes a login somebody gave up is no
+  longer let in as them, and a member who renames their account stays on their teams, listed under the new login, with
+  their tokens. `user:<login>` in a project's access policy is the first account that opens the project under it.
+- On a control plane open to sign-up, someone removed from a team they started no longer comes back onto it as they next
+  sign in: they start another. The last member of a team started that way cannot be removed, nor can two members who
+  remove each other at the same moment leave it with nobody.
+- The page that signs the CLI in, and every other that acts for a signed-in browser, takes only what this control plane's
+  own pages send.
+- Removing a member forgets the tokens they made, for good: adding the same login again brings none of them back.
+- Signing in, to the dashboard or to a preview, never leads on to another site, whatever a link holds as the page to go
+  back to.
+- What someone on no team does is no longer counted, nor their referral credited, as the operator's own team's.
+- On a control plane open to sign-up, adding someone to your team asks them first: they say yes, or start a team of their
+  own, on a page that says who asked and who is on the team, as they sign in or at `/v1/auth/join`. `weft members add`
+  prints where, `weft members list` says who has not answered, and `weft whoami` names the team you act for. Where only
+  members let people in, someone added is on the team at once, as before.
+- A preview is told only the organisations and teams its project's access policy names, no longer every one its visitor is
+  in. When a policy comes to name another, whoever it keeps out is sent through sign-in once more, which finds out.
+- A control plane on HTTPS signs nobody in to a preview served over plain HTTP, except on `localhost`. Set
+  `WEFT_ROUTER_SCHEME=https` on a router behind something that does TLS for it; until then its visitors are asked to go on
+  over HTTPS as they sign in.
+- The activity log says when someone joins a team that asked them, and when an installation of the GitHub App is
+  connected.
+- `weft login` no longer leaves a working token in your browser's history. The browser takes back a code that works
+  once, for a minute, and only for the `weft login` that asked, and the token goes straight to the CLI. Update `weft`
+  to have it: an older one still signs in, the old way, for one more release (decision 0013).
+
 ### Marketplace
 
+- weft.sh/marketplace is one list to read: what an app needs, and the services for it, a line each. It says once that
+  none can be installed yet, where each of the twenty-one had a badge and a button of its own. The search and the
+  category menu are gone from it: the whole list is a screen and a half, laid out by category.
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
-  Self-Hosted Neon (Postgres 16) is listed as **Coming soon** until the agent runtime and live BYO-S3
-  `pg_dump`/`pg_restore` land in Phase 2; this release ships the catalog, Postgres schema, API/CLI/MCP/SDK/
-  dashboard, and BYO-S3 backup **config** contracts. Coming Soon entries (auth, cache, object storage,
-  billing, **Svix** for webhooks, analytics, errors/uptime, search, jobs, realtime utilities, and
-  self-hosted Actions runners) are listed for the roadmap and cannot be provisioned yet (decision 0214).
+  Self-Hosted Neon (Postgres 16) is listed as **Coming soon** until your servers can run it and back it up;
+  this release ships the catalog, and the API, CLI, MCP tools and dashboard page it will be used through. Coming
+  Soon entries (auth, cache, object storage, billing, **Svix** for webhooks, analytics, errors/uptime, search,
+  jobs, realtime utilities, and self-hosted Actions runners) are listed for the roadmap and cannot be provisioned
+  yet (decision 0214).
+- What linking a service does to a project is settled before the first can be provisioned (decision 0214): a link never
+  takes the place of a variable the project has, and says what to do instead; it reaches production alone unless told
+  otherwise, as a preview would share production's data; unlinking and deleting take away only what the service itself
+  wrote; and each deploys again what it changed, or says what it would change with `--dry-run`.
+- **Marketplace** is in the dashboard's main nav, all four of its links on a phone too. Its page has your team's services
+  first, then the catalog, a line each, and says that none of it can be installed yet and what to do until then.
+  A service's backups can be read again once shown, so one just asked for can be restored without loading the page anew.
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
-  catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
+  catalog (held JSON, drift-checked in CI).
 
 ### Docs
 
@@ -23,12 +170,38 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   where they surface (dashboard, CLI, MCP via `servers.list`), and a clear boundary that you own your
   server's security — not 0-day protection, EDR, or managed security.
 
+- The [threat model](docs/threat-model.md) names the tests that try each attack it lists. Eight of its rows named one
+  that tried something near it, and now name one that tries the attack itself: a preview's build given a variable
+  production alone has, a cloud account's token copied to another team, and a preview's cookies and bypass token
+  reaching the app are the three nothing had tried.
+### Your own bucket
+
+- A server runs, or builds from, only what the control plane sealed. What servers keep in your bucket to be used again (a
+  deploy's build, the cache the next build starts from, an app's image and page caches) now carries the control plane's
+  signature, which it gives only to a server that runs or built that app. Anything else there is left alone: the deploy
+  is built from its commit, or a build starts with an empty cache, and the deployment's log says why. The builds of live
+  apps are sent again once, sealed, and each project's next build starts from nothing once. A live app that wrote files of
+  its own into its build is the exception: that is no longer the build that was deployed, so it is not sent again, and
+  another server builds the app from its commit until its next deploy, and one deployed from a folder, which has no
+  commit, stays on its server until then (decision 0227).
+- Of a Next.js app's `.next/server`, only the pages it rendered go to the bucket and come back, never its code.
+- An app started on another server finds every page and image it had cached. They come back several at a time, and two
+  that both had to make the same folder lost one of them, to be rendered again.
+- A server's agent removes, as it starts, the archives an agent stopped mid-way left behind, up to 5 GB each, which
+  nothing removed before; and it reads nothing in your bucket past the most it may be, 5 GB for a build or a build cache.
+  One that packs to more is not sent, and the log says so.
+- `weft servers remove` and `weft servers destroy` (the dashboard and MCP too) name the bucket's key the server was handed,
+  and what to do if you no longer trust the server: that key works until you replace it. A new row in
+  [a secret has leaked](docs/self-hosting.md#a-secret-has-leaked) lists everything such a server may hold.
+
 ### Marketing site
 
 - Wave 2 interactive developer micro-tools under **/tools**: Railway / Render / Heroku bill calculator
   (`/tools/paas-bill-calculator`), `docker-compose.yml` → Weft converter (`/tools/compose-to-weft`), client-side
   `.env` / secrets linter with no upload (`/tools/env-linter`), and cron & healthcheck builder
   (`/tools/cron-healthcheck`). Listed on `/tools` with the existing calculators.
+- The header keeps to one row on a laptop: its button dropped onto a second where the fonts arrived late. Starter and
+  Server hygiene are in the footer and at /docs.
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
 - New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on
@@ -39,6 +212,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - VPS sizing calculator at `/tools/vps-size`: framework, productions, previews, bandwidth and managed DB →
   recommended DigitalOcean droplet, Weft hosted cost, and a downloadable stack card. Keyless
   `POST /api/tools/vps-size` (decision 0211).
+- What you type into weft.sh's tools never goes with an analytics event: the domain checker keeps a domain
+  in its address's fragment, which analytics leaves out, and a link shared before still opens the domain it
+  names (decision 0211).
+- The guide and the agent skill have a browser trade a preview's bypass token for that preview's cookie, in
+  one request to the preview alone. The header they advised went to every host the page loaded from
+  (decision 0009).
 - Custom-domain / SSL / CAA readiness at `/tools/domain-check`: the DNS and CAA records Weft expects, as advice
   only — never probes your host. Keyless `POST /api/tools/domain-check` (decision 0211).
 - Next.js standalone Dockerfile generator at `/tools/nextjs-dockerfile`: multi-stage Dockerfile plus
@@ -47,8 +226,126 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `/llms.txt` documents every keyless tool API; PostHog events tag `source: agent-api | web-widget` and
   `user_agent`.
 
+### CLI
+
+- `weft login` finishes when the browser comes back, though it, or another program on the machine, holds another
+  connection open to it.
+- `weft env set` takes a value that starts with a dash, such as a private key, and no error of `weft env` prints what
+  was typed: it used to refuse such a value and show it whole. A misspelt flag is still refused.
+- A file written by `weft env pull`, or mailed by an encrypted export, is safe to `source`: the shell used to run what
+  a value has in backticks, cut it short at an `&` and read `\n` for a line break. Next.js and Vite read a value with a
+  `$` in it as before. They no longer add a backslash before a `"` or a `\` in a value with no `$` or `'`, and now do
+  before a backtick in one that has either. A value with an `&` is now in quotes, and one of several lines on several,
+  which a reader that takes each line as it stands, such as `docker run --env-file`, sees.
+- `weft deploy --folder` packs only what is in the folder: nothing behind a link that leads out of it, and nothing
+  `.gitignore` leaves out where git cannot read the checkout, which it now refuses with git's own words instead of
+  packing every file. `weft link`, `weft dev` and `weft deploy --folder` run no program a folder's git settings name.
+- `weft login` and `weft logout` say when your saved tokens cannot be read, and leave the file as it is, instead of
+  taking it for an empty one and losing the tokens in it.
+- `weft link` and `weft blobs get` never write through a link a repository put in the way of the file they write.
+- `weft dev` runs nothing that a teammate's setting names before your app starts: preview variables that steer the
+  programs on your machine (`NODE_OPTIONS`, `BASH_ENV`, `npm_config_*` and the like) are left out and named, and
+  `--allow-env NAME` gives the app one. A dev command set on the project, not in the repository, is shown and runs once
+  you say so with `--accept-command`; it is remembered until it changes.
+
 ### Platform
 
+- **Claude on the web can read your projects** ([decision 0241](docs/decisions/0241-mcp-from-the-web-to-read.md)). Add your
+  control plane's MCP address there as a connector: a page says that claude.ai asks, and lets it read every project or
+  those you tick. It sees deployments, build logs, logs, metrics and uptime, can change nothing, and is never shown a
+  variable. An agent there can find out why a deploy failed.
+- Any MCP client you sign in can be let in to read alone. `weft tokens list` and the dashboard say what each may do.
+- **Signing in at `mcp.weft.sh` works.** An MCP client told to connect there was sent to sign in for another address, and
+  refused to; only `app.weft.sh/v1/mcp` worked.
+- MCP clients of the newest revision, 2026-07-28, work with Weft, beside every one that worked before
+  ([decision 0238](docs/decisions/0238-mcp-newest-revision.md)).
+  - One that can ask you does, before a tool deletes, replaces or hands something out, and shows you what it was given.
+  - One that can open a page sends you to the dashboard for a secret, so that no chat holds it.
+  - One that can wait is told how a deploy or a command stands until it ends.
+  - It can show your deployments, your servers and the calculators as pages in the chat, and read playbooks for deploying
+    a repository and for moving here from Vercel, Railway or Coolify.
+- A server a release behind its control plane keeps to a project's access policy when it names somebody in a way that
+  server does not know: that name lets nobody in, and changes nothing for the others the policy names. One that the
+  control plane itself does not know is shown as it is kept, and `weft access deny` takes it off in those words.
+- One project, server or setting whose stored record a release cannot read costs itself alone, and never the lists it is in.
+  It is left out and named in the control plane's log, once; one that guards something (a firewall, an access policy, a
+  takedown) stays shut. A firewall with a rule the release cannot read shows two rules in its place, blocking `0.0.0.0/0`
+  and `::/0`, and refuses everyone. The rule itself is lost with the first change made to that firewall there: take the
+  two blocks away and set the rule again.
+- A project whose root directory a release cannot read builds nothing until it is set again, from its repository or from a
+  folder (`weft deploy --folder`): each deploy fails naming it, before anything is fetched.
+- A project's root directory is kept without the spaces and slashes at its ends however they are mixed (`web /` is `web`),
+  and one that leaves the repository written that way (`.. /`) is refused.
+- A cloud account with more servers than one page of its provider's list holds is read whole. A server on a
+  later page was taken for one never made, so Weft made another in its place while its owner went on paying
+  for both.
+- One function's mistake no longer stops a project's others: a function that answers after its time limit, or leaves a
+  failed promise behind, fails alone and is named in the logs. After an exception nobody caught, requests under way get
+  their answers before the functions start again. From each project's next deploy (decision 0067).
+- An upload that does not arrive whole is that request's failure alone, for an app served by Bun with functions in `api/`
+  beside it too. From each project's next deploy (decision 0136).
+- A function's streamed answer is made as its visitor takes it, so a slow phone no longer fills the project's memory. When
+  they leave, one that answers with a `Response` still goes on to its end, but no longer for ever: an event stream nobody
+  reads is stopped at the function's `maxDuration`, or after 5 minutes where it has none. `"supportsCancellation": true` in vercel.json's `functions`, as on
+  Vercel, stops it as they leave. `request.signal` aborts then. From each project's next deploy (decision 0023).
+- A page whose function fails half way through is cut off, and never kept: before, it ended like a whole one, so the router
+  could answer every visitor with half a prerendered page. From each project's next deploy (decision 0148).
+- `request.url` always names your app's own host, whatever path a visitor sends, so a link or an origin check made from it
+  is your app's. From each project's next deploy (decision 0023).
+- A function given to Bun beside others on Node cuts its answer off when its Bun stops half way, where the visitor waited
+  for the rest for ever. From each project's next deploy (decision 0159).
+- What visitors send your functions no longer fills the memory they all share: the bodies being read may hold a quarter of
+  it between them. **A function that reads a body of more than 112 MB whole, or 56 in a preview, now needs its project to
+  say so**: in `platform.json`, `"functions": { "api/upload.ts": { "maxBodySize": 200 } }`, in MB. A larger one is answered
+  413, and one that comes while others hold the room 503, with a word to try again; small requests still get through, and
+  one whose end is a long time coming gives way to those that need its room (408). A body taken as a stream is not
+  counted, and `maxBodySize` may also raise Vercel's 4.5 MB for a function with its helpers. From each project's next
+  deploy (decision 0233).
+- A visitor answered early by a function on Bun beside others on Node, while still sending, reads that answer: now and then
+  they got a 502 in its place. From each project's next deploy (decision 0159).
+- A deploy that asks for something its server's agent is too old to know (a Dockerfile path before 0.1.2, a worker-only
+  project before 0.1.9) fails and says to update the server, where it left that out and could serve the source as files.
+- `weft servers list` and `weft agents rollout` say when a server's router runs another release than its agent: a router
+  that could not move to a new release served on by the old one, and the server read as updated.
+- A server whose agent is older than its control plane no longer goes offline for good over a routing table it
+  cannot read: its apps serve on as they were, and it is still told of the release that reads it and moves to it
+  by itself. One new word in the table costs the app it is about, and never every app on the server.
+- A project has at most 100 bypass tokens, 750 share links that have not run out and 200 names in its access policy.
+  One more is refused, saying what to do; a project that has more keeps them. An agent token for previews can now
+  revoke a bypass token that opens previews alone, so a script can clear up the ones it made.
+- Connecting a cloud account again with a token that does not see the servers Weft made there, or the edge address,
+  is refused: a token of another account made Weft forget servers that went on being billed. `weft clouds connect
+  --leave-servers`, or Connect all the same under the refusal in the dashboard, connects it for an account that is
+  really gone (decision 0171).
+- Every cloud account a team has connected is looked after, not only the one its autoscaler works in: a server whose
+  making was cut short is settled, and one retired is destroyed, whichever account it is in and whether or not that
+  account's autoscaler is on.
+- A provider that will not destroy a server no longer stops the autoscaler: it goes on adding servers and looking after
+  the others, says once why that one still stands, and mails it to the team's alert addresses, once however its answers
+  change.
+- The autoscaler gives up on no server in a cloud account set to `dry-run` (`weft clouds scaling <provider> dry-run`).
+  It says which one it would have given up on and destroyed, and that the server is billed until you destroy it. A
+  server you removed is still destroyed there.
+- `weft edge enable` turns edge mode on only once the provider has routed the address to a server. When it will not, the
+  command says why, the address is given back, and your apps stay where they were; before, every name went to an address
+  that led nowhere. A server in a region the address cannot be routed to neither holds it nor stands by.
+- An edge address that is turned off is given back to the provider only once Weft's names have left it, even where the
+  DNS provider cannot be reached for a while. `weft edge disable` and the dashboard list each custom domain whose A
+  record may still be that address, with the record to make in its place.
+- The last server carrying the edge address can be removed: it is destroyed once no other server can take the address
+  and two minutes have passed since Weft's names left it, and the next server you add is given it. It was retired,
+  billed and never destroyed until edge mode was turned off.
+- An address a cloud provider made for an edge that never came on is given back, and billed no more: when the provider's
+  answer was lost, when it did not take the address back at once, or when Weft stopped half-way. Such an address was
+  billed for ever and shown nowhere. One the provider keeps is named in the answer and mailed to your team, and so is an
+  address DigitalOcean, which names none, may have made. A Vultr key needs `network.reservedip.List` for this.
+- Disconnecting a cloud account is refused while a server is being made in it, even at that very moment. Before, a server
+  the autoscaler started just then was made, and billed, in an account whose token Weft had forgotten.
+- What a cloud account costs a month at most counts each server at its own price. After you picked a smaller size, Weft
+  counted the larger servers it still ran at the smaller one's price, and named less than you were already paying.
+- Signing in reads every organisation and team GitHub lists for you, not the first hundred, so a preview that lets in one
+  of the others opens. Weft also finds its own comment on a pull request however many comments came before it, and edits it
+  where it added another at every deploy.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)
@@ -56,27 +353,298 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   VPS sizing, Next.js Dockerfile, domain readiness)—rate-limited and tagged `source: mcp-keyless` in PostHog.
   Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
+- An MCP client that asks before a tool runs now asks before every one that lets somebody in, hands a secret
+  out or cannot be taken back: each tool says what it does (decision 0161). A token an MCP client was given
+  names that client in the token list and the activity log, so it can be revoked alone.
+- `mcp.weft.sh` answers MCP and nothing else of the control plane.
+- The activity log says when someone signs in with `weft login` or lets an MCP client in.
+- Answers that hold logs, commit messages or reports tell an agent that those words are data.
 - Each server's **Server Hygiene & Patch Status** is reported by its agent (pending Ubuntu security updates,
   `unattended-upgrades`, reboot-required, SSH password auth, firewall, TLS cert expiry, and agent/runtime
-  version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. You own your
-  server's security — these checks are informational, not 0-day protection, EDR, or managed security
-  (decision 0212).
+  version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. A server reads `ok`
+  only when its security updates, automatic upgrades, SSH passwords and firewall are all known and good; one with
+  nothing wrong and one of those not known reads `unknown` and says which. SSH is read as sshd reads its config,
+  upgrades as apt does, and update counts only while apt's own lists are fresh. You own your server's security — these
+  checks are informational, not 0-day protection, EDR, or managed security (decision 0212).
 - Custom domains no longer burn Let's Encrypt's failed-validation quota while DNS still points at another host
-  (for example Coolify during a zero-downtime cutover). `weft-router` waits until the name resolves to this
-  server or edge address before any HTTP-01 order, retries that check every 20 seconds with the observed vs
-  expected addresses recorded, and as soon as DNS flips fires the first ACME order cleanly.
-  `weft servers diagnose` (and `--json`) and project domain status show each host's TLS/ACME standing —
-  waiting on DNS, refused with the last ACME error, or active — so a `rateLimited` or "pointing elsewhere"
-  failure is visible without reading the router's stderr (decision 0210).
+  (for example Coolify during a zero-downtime cutover). `weft-router` looks the name up before each HTTP-01 order,
+  again every 20 seconds, and asks at once when it leads to this server, to the team's edge or to a server that passes
+  the challenge on here; a name that plainly leads elsewhere is asked for once an hour until then. Where DNS cannot
+  tell (a server behind NAT, a name at Cloudflare) it asks at once, then at most four times an hour, and a certificate
+  in force is renewed whatever DNS says, so a server behind NAT, a load balancer or a proxy keeps its certificates.
+  `weft servers diagnose` (and `--json`) and project domain status show each host's TLS/ACME standing (waiting on
+  DNS, refused with the last ACME error, expired, or active with why its renewal waits), so a `rateLimited` or "pointing
+  elsewhere" failure is visible without reading the router's stderr (decision 0210).
+- A domain that points elsewhere keeps saying where it points, and only the servers that run a project's app are believed
+  about its domains' certificates (decision 0210).
+- A certificate the server's full disk cannot take is served from memory and written once there is room, with no new
+  order, and a previews wildcard near its end no longer has every preview asked for every ten seconds; Let's Encrypt's
+  limits used to be spent on both (decision 0210).
+- A name whose DNS servers never answer no longer holds up the certificates of a server's other names (decision 0210).
+- A server behind NAT keeps the public address you gave it: installing Weft on it again keeps `WEFT_PUBLIC_ADDRESS` in
+  `/etc/weft/agent.env`, and `self-host.sh` hands its server's agent the `WEFT_ADDRESS` you set (decision 0050).
+- The certificate of a custom domain or preview that is gone, and its private key, leave the server once the
+  certificate has run out; until then a domain brought back is served at once (decision 0212).
+- An agent on the operator's `WEFT_AGENT_TOKEN` that names another team's server is refused what it reports for it, as
+  its claims already were (decision 0212).
+- What a server said of itself goes with it when it is removed: no patch status or certificate standing is shown for a
+  removed server, and what earlier removals left is deleted (decision 0212).
+- `weft servers destroy` never loses a server you pay for: where your cloud has not said yet whether it made the server,
+  it says so and to try again in up to ten minutes, and then finds the server and removes it; one still booting goes at
+  once, and no app is placed on it as it does; one your cloud does not show while its agent still
+  calls in is refused, with what to do; and one your cloud no longer has is refused while an app is still placed on it,
+  as any other is (decision 0038).
+- The agent copies a build for `weft run` and cron commands, and packs it for the team's bucket, through no link in it,
+  each file as it was when it was opened: an app writing to its folder meanwhile no longer leaves the kept build
+  unreadable. A build whose app holds a socket is kept now, without it, and a file with holes as what it stores. A
+  build of folders thousands deep is removed like any other (decision 0221).
+- `weft deploy --folder`: what an archive may say of one file (its name, where its link leads) is held to 8 MB, which no
+  folder the CLI packs comes near.
+- A project's root directory, output directory or Dockerfile that is a link out of the repository fails its deploy and
+  says so. A link that stays in the repository is followed as before.
+- A deploy file (`vercel.json`, `package.json`, a lockfile, `.vercel/output/config.json`) larger than 32 MB fails the
+  deploy with its name.
+- `weft dev` reads its folder on macOS, where it found no `package.json` or `vercel.json` in any.
+- A Dockerfile app whose image has a link for `/etc` gets its `hosts`, `hostname` and `resolv.conf` where the link leads
+  in the image. One whose link leads out of it does not start, and says why.
+- Weft's own name server answers a malformed query with no more than was sent, and one host holds at most eight of its
+  TCP connections, a minute each, so that there is always room for others (decision 0050).
+- A name Weft publishes in an operator's DigitalOcean domain is never left behind, pointing at a server that is gone,
+  when a change is cut off half way. The operator's token needs **domain:delete** besides `domain:read` and
+  `domain:create`, or no name moves or goes (decision 0195).
+- The control plane stops, to be started again, when its name server or what tells it of other control planes' changes
+  has ended, where it went on and said it was well (decisions 0043 and 0050).
+- One busy team no longer holds up everyone's names: the operator's Cloudflare, Route 53 or DigitalOcean is asked for
+  the names Weft holds only when one of them would change, with calls to spare, and what is taken down goes first
+  (decision 0050).
+- A server that goes offline and a production that goes down are told to the team, in its activity log and by mail,
+  though the control plane or its database failed at that moment (decisions 0055 and 0074).
+- An app the reputation check takes down, and one the operator puts back, are told to the team the same way
+  (decision 0089).
+- A build that ran out of tries is always shown as failed, and a finished production build always goes live, though the
+  control plane or its database failed at that moment; builds left "Building" for ever by it before are ended too
+  (decision 0040).
+- The control plane's memory no longer grows with every custom domain anyone ever checked.
 - CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run
   50892613474).
+- The activity log no longer says that something was deleted, removed or revoked when there was nothing there to begin
+  with: that line now ends "(nothing there, not done)", as a dry run's says it was one (decision 0190).
+- A repository that commits a link where Weft reads or writes a build's files reaches nothing outside its
+  own build: the router serves a folder only from inside the build it belongs to, and an image is exported
+  to a folder of the agent's own first.
+- A Build Output API build that keeps prerender fallbacks under `functions/` but leaves no `static/`
+  directory on disk still answers those fallbacks on the first visit. The link fix had looked for
+  `functions/` through `static/`, which every such deploy names but a build may omit on disk.
+- A rewrite in `vercel.json` leads only to a path of your own app. A destination with no slash at its start is read
+  from the site's root, as Vercel reads it, with a warning on the deploy.
+- A redirect, header rule or middleware in front of a path holds for every way of writing that path, one with `..` in it
+  too, and a redirect that tidies an address never leads off your site.
+- Files are sent as they are read, so many slow downloads of a large file no longer fill a server's memory.
+- `/_vercel/image` gives an image only to a visitor your redirects, routes and middleware would give it to, and
+  answers for nothing but images.
+- A server makes a few images at a time and keeps up to a gigabyte of them. While it is busy, your own image is
+  sent at its original size, and one from another host is answered `503` for the browser to ask again.
+- The router remembers the routes and the kept pages only of the deployments an address leads to, where it kept in
+  memory those of every one it had ever served.
+- A page a function renders once for everyone (SvelteKit's, Astro's and Gatsby's ISR) is rendered from the path and
+  query it is kept by, so every visitor is sent the page of the address they asked for.
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
   plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
   open-code / source-available under FSL-1.1-ALv2.
+- An agent that cannot note its new release's trial (a full disk, a power cut) keeps running the release it has,
+  and tries again. It used to move first and note after, so a release that would not start stayed for good.
+- A repository host that stops answering no longer holds up a server's deploys. A clone is given up after ten
+  minutes, or two with nothing received, and the deploy says so; the next one goes ahead.
+- What an app prints no longer fills its server's disk. What was sent is let go of; of what was not, each process keeps
+  256 MB, as much as a project's whole log does, and a line says how much is missing past that. All of it goes when the
+  app is stopped. A server short of disk counts it when it looks for the app that is filling it.
+- An app that wakes from its snapshot goes on in its log where it was. What it had printed before it slept used to be
+  sent again each time it woke.
+- What an app prints as it crashes is sent before it is started again. The restart used to come first and clear it, so
+  the log could lack the reason.
+- Private keys, certificates and other variables of several lines are taken out of build and app logs line by line.
+  Before, only a value printed on one line was.
+- Apps freeze and wake again after an agent's listener has failed: the agent restarts itself, where it used to run on
+  with every frozen app answering an error.
+- Firewall rules, revoked share links, removed members and rollbacks to a deployment whose build the server still has
+  reach visitors within seconds while the server builds something, and an app that crashes meanwhile is started again.
+  They used to wait for the build to end.
+- A rollback to a deployment whose build the server no longer has costs no visitor an answer, and takes effect only once
+  that deployment is built again: until then, and while that build fails, visitors go on getting the deployment you
+  rolled back from, and a line in the project's log says so. Production used to be down for as long as that took.
+- An idle app freezes again after a visitor left while it was waking. One who closed the page in that moment kept
+  the app running, and its memory taken, until the server's router was next started.
+- A certificate authority that stops answering no longer holds up every other certificate on a server: each thing
+  asked of it has a minute and each check 90 seconds, then the next domain has its turn (decision 0018).
+- Reading a project's whole log no longer slows the other apps on its server. Eight may read one project's at a time,
+  the next is asked to come back in a minute, and one who takes nothing for ten minutes is let go (decision 0085).
+  `weft logs --whole` reads every server's part from the start, however long another's lines take to print or to read
+  in a pager; what waits its turn is kept in the machine's temporary folder until the command ends.
+- A server whose disk is full for a moment keeps the minutes it could not write, of metrics and of the access log,
+  and writes them once there is room, for up to 15 minutes; its apps are scaled as before meanwhile (decision 0099).
+- One address may hold 8,192 of the 65,536 connections a server's router has room for, so no one visitor can take them
+  all; a proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare and the team's own servers are not held to that (decision 0204).
+- Ten minutes after a deployment's last address is gone, its server's router lets go of what it knew of its visits
+  (when the last one was, whether the app slept) and of which of its cached pages were out of date. That grew with
+  every preview the server had ever served, and with it a report the router writes every second.
+- Revoking a share link or a bypass token, removing a member or protecting production also closes what they had open,
+  within seconds: WebSockets, streams of events, and any other answer still arriving that gave no length.
+  Before, those went on until they ended by themselves (decision 0186).
+- Apps are left running when a server cannot say for a moment what runs on it. The agent took them all for gone, and
+  stopped and started every app at once (decision 0034).
+- A token held to one project's previews reaches that and no more however its request is written: a request
+  with a field its operation does not take, one said twice or one in the wrong place is refused, and says
+  which (decision 0030). Limits on exports and feedback count each caller apart.
+- An `Idempotency-Key` stands for the whole request, its team and its query included, so a dry run's answer
+  is never given to the real request, and a rollback tried again with its key moves production once
+  (decision 0031).
+- `weft env set` with no value changes only the environments it names, each keeping its own value; `--only`
+  takes the variable out of the others.
+- An app reads its visitor's address in `x-real-ip` and `x-vercel-forwarded-for` as well as `x-forwarded-for`, and none
+  of them can be made up by the visitor. Headers only a platform or a proxy would say (`x-vercel-ip-country`,
+  `x-middleware-subrequest`, `forwarded`, `cf-connecting-ip` from anyone but Cloudflare) no longer reach an app from a
+  visitor. If a proxy of yours in front of Weft sends its own `x-forwarded-*` headers, name it in
+  `WEFT_TRUSTED_PROXIES`, or your app stops seeing them.
+- A branch's routes and middleware never see a preview's bypass token, a share link or a visitor's sign-in, so a
+  `vercel.json` cannot send one elsewhere. In a build that leaves `.vercel/output`, `x-weft-identity` goes to its
+  functions and no longer to its middleware, nor to a prerendered page unless its `allowHeader` lists it. If
+  somebody you do not trust could push a branch, replace the bypass tokens used on its previews.
+- A request that names no host, two, or something that is not one is refused with a 400, and a connection switches to a
+  WebSocket and to no other protocol.
+- A visitor with a cookie holding a letter outside ASCII is no longer sent to sign in again and again, and their app is
+  sent its cookies.
+- While an app moves between servers its crons run on one of the two, not on both; and on an edge server that is home
+  to an app spread across several, none of its cron or job calls is lost to another server.
+- A day of a project's metrics takes at most 64 MB of a server's disk, whatever a visitor sends as a request's method.
+- A team can name HTTPS endpoints that receive Standard Webhooks when a deploy starts, succeeds or fails,
+  or when a server goes offline: `weft webhooks create --url https://… --event deploy.succeeded`. The
+  signing secret is shown once, at create and when it is rotated (`weft webhooks rotate`). A private or
+  local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
+  what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
+  added or its secret is rotated, and the list afterwards has no secret (decision 0209).
+- Installing Weft on a server does nothing as root in the folder the agent's own user keeps its releases in: that user
+  lays each release out itself. A link there that leads out of the folder stops an install with "Permission denied"
+  (decision 0069).
+- On a server that runs both a control plane and an agent, the control plane's settings and keys in `/etc/weft` stay
+  with the control plane's own group. Uninstalling the agent there leaves those files as they are (decision 0205).
+- `self-host.sh` and `install.sh` check that Weft signed the release they download, and install nothing when it did
+  not. Where no `openssl` can check it, as on macOS without Homebrew's `openssl@3`, `install.sh` says so and goes by
+  the release's sums. For builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key (decision 0189).
+- A control plane built without Weft's release key says so as it starts, and warns with each server it installs that
+  the release's signature was not checked (decision 0189).
+- The `vercel.json` checker's answer stays small however long a file's names are and however many keys it has: each list
+  holds its first 200 notes and says when there are more, and the grade and the counts are still of every key. A deploy
+  lists its first 49 warnings the same way.
+
+### Apps on several servers
+
+- The autoscaler counts what a production that runs a promoted preview uses as production's. It took it for the previews'
+  own, so a server it kept busy looked idle, and its busiest app was never the one moved.
+- `weft servers drain` finishes where a project's production runs a promoted preview, and production stays up while the
+  two move: before, the drain stood still and production was not started again if it stopped (decision 0071).
+- A promoted preview of a commit is built on the server production runs on, so production no longer answers 503 after
+  promoting one. Promoting or going back in a project that never deployed production places it, so its background jobs
+  are sent to it and its crons run. A preview deployed from a folder has no commit to build again: production placed for
+  it goes on the server that built it, and where production already runs on another server, deploy the folder to
+  production in place of promoting it (decision 0036).
+- An app's release command runs once for each deployment. It had run again on every other server that built the
+  deployment again, as after a rollback (decision 0036).
+- A server that holds an app with no deployment that worked, or one that was taken down, can be drained; and an app
+  that does not start on the server it moved to no longer holds up every move after it (decision 0071).
+- One team's custom domains, moves and takedowns no longer slow another team's servers: what each server asks the
+  control plane every few seconds reads its own team's alone (decision 0162).
+- A production spread across servers no longer stops for a moment on the server that takes over when its home fails
+  just as that server asks for its routes (decision 0178).
+- A project taken down by mistake keeps its background jobs: they wait, with no attempt spent, and are delivered once it
+  is restored (decision 0089).
+- Making a busy production private, or having it taken down, frees the memory its other copies held on the team's
+  servers, which kept new apps off them (decision 0178).
+- With edge mode on, a cloud whose API hangs no longer delays the failover of teams in other clouds, which had waited for
+  it. In its own cloud, each team's next edge server is chosen and announced at once, and gets the address when the API
+  answers (decision 0086).
+
+### Projects
+
+- Deleting a project also removes the folders `weft deploy --folder` sent to the team's own bucket for it, which had stayed
+  there for good. The answer now says what does stay in the bucket: its builds, caches and files (decision 0193).
+- What a team names (a webhook, a bucket, a server, a production's own domain, a remote image) is reached only at an
+  address IANA's registries leave to the public internet: every range they keep for something else is refused, written
+  as IPv4 or inside IPv6. A webhook saved at such an address stays listed, and its deliveries say why they fail
+  (decision 0111).
+- One team's webhooks no longer wait for another's: each look sends every team's oldest first, 20 at once and up to 200
+  in a look. A delivery one release cannot read holds up no other (decision 0236).
+- A webhook is sent `deploy.failed` whichever way a deploy fails: also when its server goes quiet, its build passes the
+  time limit, or it fails on a build server. It is sent `server.offline` also when the server's apps were started on
+  another server. An event is queued once however often it is reported, under one `webhook-id`, so a receiver can tell a
+  repeat.
+- A receiver that answers 2xx is not sent the event again, however its answer ends.
+- `weft webhooks test` is refused while 1,000 deliveries wait for that webhook. A webhook's address holds at most 2,048
+  characters in its path and in its query, and no character a request cannot carry. A webhook added before
+  with any other address stays, and is listed, changed and removed as before.
+- Turning a webhook off stays, though someone changes its events or address at the same time.
+- `server.hygiene_alert` is sent when a server first needs attention, as Server Hygiene & Patch Status says it, and again
+  only after it was well. Until now it could be asked for and was never sent.
+- `backup.completed` is no longer offered to webhooks, since nothing makes a backup yet. A webhook that asked for it stays
+  as it is.
+- `weft webhooks test` sends an event the webhook asked for, where it always sent `deploy.succeeded`.
+- A project has a hundred custom domains at most, and their checks run a few at a time, so one project with a great
+  many no longer slows every other team's. A project that already has more keeps them all; it adds another once it is
+  under a hundred (decision 0098).
+- Naming an alert address again, or removing it and naming it again, mails it another confirmation link every ten
+  minutes at most and four times a day, and a team has twenty such links a day in all: past either, `weft alerts add`
+  says when to try again and exits with 9. An address that refuses mail no longer holds up other teams' alerts
+  (decision 0100).
+- Where anyone may sign up, `WEFT_GITHUB_TOKEN` comments on the pull requests of the operator's own team alone; other
+  teams' comments come from their own installation of the GitHub App. Branch names and what a build says are shown in
+  the comment as plain text, never as links, images or mentions (decisions 0032 and 0092).
+- When many servers go quiet at once, each team's failover and offline alert come as its own server is given up on
+  rather than after every other silent server's turn, and an error about one server no longer ends the pass for the rest
+  (decisions 0074 and 0177).
+- Uptime checks are made 64 of a team's productions at a time, so one team's that do not answer keep no other team's
+  from their minute. A team with more than some 320 productions down at once has each checked every other minute or so
+  until they answer (decision 0055).
+- One team's bucket or cloud account that does not answer no longer keeps other teams' stale uploads, edge addresses
+  and autoscaling waiting (decision 0096).
+- A bucket, a connected server, a git host or a certificate authority that sends without end, or never answers, no
+  longer holds up the control plane, a server's agent or the CLI: every answer is read up to a most and by a deadline,
+  and the call fails saying which. The limits to know of: a command of the CLI's ends after 30 minutes, a folder it
+  uploads included; `weft blobs put` and `get` after 12 hours; `weft logs --whole` after 6 hours, or at 512 MB of one
+  server's log. A bucket's listing ends after 100 pages or 30 seconds, and a cache a server keeps in it is waited on
+  down to 32 KB a second, 30 minutes at most. A team has 8 calls to its bucket under way in the control plane at once,
+  and a call past them waits 30 seconds for one to end (decision 0111).
+
+### Agents and servers
+
+- A server that goes back from an agent release keeps that release from its own team's servers
+  alone: every other team's servers take it as before. The release stops for everyone only when the operator halts it,
+  or when servers of two teams or more, and at least a quarter of the teams that took it, cannot run it; and never once
+  every server has had an hour with it. `weft agents rollout` and the API say which teams it is held back from
+  (`held_back`). A server that calls in and never takes the release holds a stage up for an hour at most.
+- An agent release that was halted can be started again: have the control plane name the release before, then that one.
+  Restarting the control plane alone still undoes no halt, and `weft agents halt` says both.
+- A line with a NUL byte in it, or thousands of long lines at once, no longer stops every log of the server that printed
+  it from being sent. A server sends its logs in smaller parts, remembers each as it is taken, and leaves out a part the
+  control plane refuses, with a line in the project's logs that says so; the server's whole log still has it.
+- What a server says is held to what is kept of it: an id, a reason or a warning past its length is cut, and a list past
+  its length is read as far as it goes. A server's whole log still keeps every line whole.
+- A server whose clock is wrong no longer wipes its project's metrics: what is kept is judged by the control plane's
+  clock. A minute that has not come yet, or is more than a day old, is not kept, and a log line from the future is dated
+  when it arrives. The server's agent dates what it sends by the control plane's clock, so its metrics and logs are kept
+  under the right time all the same. The dashboard's logs page opens whatever time a line has.
+- One of a team's servers can no longer take the place of another by saying it is at the same address: the server that has
+  said the address longest is believed while it calls in, and its connections are told by its own key. A new server given
+  a removed server's address takes its place once the old one has been quiet for a minute (decision 0167).
+- A server cut off while it built, whose deploy another server then finished, no longer replaces that build with its own
+  when it comes back: only the server a build ended under may report its end again.
+- `weft logs` and every other command print what an app or a server said without letting it control your terminal: text,
+  tabs and colours stay, a colour ends with its line, and codes that would move the cursor, clear the screen, change the
+  window's title or set the clipboard are left out, in a file or a pipe too. `--json` still has them, escaped.
+- A control plane that was stopped or cut off while a release was rolling out no longer takes its servers' silence for a
+  bad release: servers that went back because nobody answered them are offered it again, and the rollout goes on.
 
 ## 0.1.9 (2026-12-21)
 
@@ -317,7 +885,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
-- Active deployments and servers still provisioning show a Live Run Timeline card: collapsed with step progress and elapsed time, expandable to discrete steps (Clone → Build → Health check → Cutover & TLS, or Create droplet → Install runtime → Connect edge → Ready), live sub-status from agent `weft:progress` log lines, a retry branch that collapses to a ↻ N pill after recovery, and raw logs one click away — never a fake percentage. The API may answer an optional `timeline` on each deployment and provisioning server (decision 0194). Idle ready or online rows stay flat until Run details is opened. Unit and browser tests hold it at phone and desktop widths in light and dark.
+- Active deployments and servers still provisioning show a Live Run Timeline card: collapsed with step progress and elapsed time, expandable to discrete steps (Clone → Build → Health check → Cutover & TLS, or Create droplet → Install runtime → Connect edge → Ready), live sub-status from agent `weft:progress` log lines, a retry branch that collapses to a ↻ N pill after recovery, and raw logs one click away — never a fake percentage. The API may answer an optional `timeline` on each deployment and provisioning server (decision 0224). Idle ready or online rows stay flat until Run details is opened. Unit and browser tests hold it at phone and desktop widths in light and dark.
 - A production that is down says how long it has been down ("Down for 7m"), the same in every time zone, and the badge opens, by tap, click or keyboard, since when it has been down in the reader's own time zone and why the checks failed. The reason was only in a hover title, which a phone cannot show. Unit and browser tests hold it.
 - Destroying a server Weft made asks for its id first in a confirmation that names the exact impact: which apps it hosts and which have no other server (those go offline), that the cloud VM and its disk are permanently deleted, any edge holder or standby role, and how the cloud account's server count changes. The Destroy button is a danger action, kept apart from Diagnose and Drain on desktop and phone so it cannot be fat-fingered. Removing a BYO server and draining one name the same kind of impact before the typed confirm. Revoking an SSH key, stopping someone from opening previews, and turning share links off also ask for a typed confirm first.
 

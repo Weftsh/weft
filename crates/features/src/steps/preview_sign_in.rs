@@ -4,14 +4,11 @@
 use cucumber::{given, then, when};
 
 use super::builds::through_the_router;
+use super::sign_in::github_id;
 use crate::browser::{AtGitHub, Browser, Page};
 use crate::world::Weft;
 
 const PREVIEW: &str = "The login preview";
-
-fn github_id(login: &str) -> u64 {
-    login.bytes().fold(11, |id, b| id * 31 + u64::from(b))
-}
 
 /// The scenario's browser, made the first time: previews and production resolve to the connected server's
 /// router.

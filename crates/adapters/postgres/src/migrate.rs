@@ -3,8 +3,11 @@
 
 use sqlx::PgPool;
 
+/// Its number, its name and its SQL.
+type Migration = (i32, &'static str, &'static str);
+
 /// Every migration, in order. A new one is appended here; an applied one is never edited.
-const MIGRATIONS: &[(i32, &str, &str)] = &[
+const MIGRATIONS: &[Migration] = &[
     (1, "initial", include_str!("../migrations/0001_initial.sql")),
     (2, "env", include_str!("../migrations/0002_env.sql")),
     (3, "revision_warnings", include_str!("../migrations/0003_revision_warnings.sql")),
@@ -94,6 +97,30 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (87, "app_state_tls", include_str!("../migrations/0087_app_state_tls.sql")),
     (88, "server_hygiene", include_str!("../migrations/0088_server_hygiene.sql")),
     (89, "marketplace", include_str!("../migrations/0089_marketplace.sql")),
+    (90, "webhooks", include_str!("../migrations/0090_webhooks.sql")),
+    (91, "words_of_removed_servers", include_str!("../migrations/0091_words_of_removed_servers.sql")),
+    (92, "token_clients", include_str!("../migrations/0092_token_clients.sql")),
+    (93, "env_var_service", include_str!("../migrations/0093_env_var_service.sql")),
+    (94, "marketplace_work", include_str!("../migrations/0094_marketplace_work.sql")),
+    (95, "people_by_github_account", include_str!("../migrations/0095_people_by_github_account.sql")),
+    (96, "teams_founded", include_str!("../migrations/0096_teams_founded.sql")),
+    (97, "tokens_of_the_removed", include_str!("../migrations/0097_tokens_of_the_removed.sql")),
+    (98, "invitations", include_str!("../migrations/0098_invitations.sql")),
+    (99, "jobs_by_project", include_str!("../migrations/0099_jobs_by_project.sql")),
+    (100, "projects_by_scope", include_str!("../migrations/0100_projects_by_scope.sql")),
+    (101, "what_outlives_a_project", include_str!("../migrations/0101_what_outlives_a_project.sql")),
+    (102, "server_router_version", include_str!("../migrations/0102_server_router_version.sql")),
+    (103, "untold_builds", include_str!("../migrations/0103_untold_builds.sql")),
+    (104, "edge_region", include_str!("../migrations/0104_edge_region.sql")),
+    (105, "edge_names_left", include_str!("../migrations/0105_edge_names_left.sql")),
+    (106, "alert_confirmations", include_str!("../migrations/0106_alert_confirmations.sql")),
+    (107, "agent_rollout_teams", include_str!("../migrations/0107_agent_rollout_teams.sql")),
+    (108, "server_address_held", include_str!("../migrations/0108_server_address_held.sql")),
+    (109, "referral_award", include_str!("../migrations/0109_referral_award.sql")),
+    (110, "edge_asked", include_str!("../migrations/0110_edge_asked.sql")),
+    (111, "cloud_server_costs", include_str!("../migrations/0111_cloud_server_costs.sql")),
+    (112, "passed_over", include_str!("../migrations/0112_passed_over.sql")),
+    (113, "clients_that_read", include_str!("../migrations/0113_clients_that_read.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.
@@ -103,7 +130,20 @@ const LOCK: i64 = 0x7765_6674;
 pub(crate) const COUNT: usize = MIGRATIONS.len();
 
 pub(crate) async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
+    apply(pool, MIGRATIONS).await
+}
+
+/// The schema of the release before the migration `name`, for a test of what that migration makes of rows from then.
+#[cfg(test)]
+pub(crate) async fn migrate_before(pool: &PgPool, name: &str) {
+    let at = MIGRATIONS.iter().position(|(_, named, _)| *named == name).unwrap();
+    apply(pool, &MIGRATIONS[..at]).await.unwrap();
+}
+
+async fn apply(pool: &PgPool, migrations: &[Migration]) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    // Another control plane's migrations may take longer than a request waits for a lock.
+    sqlx::query("SET LOCAL lock_timeout = 0").execute(&mut *tx).await?;
     sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(LOCK).execute(&mut *tx).await?;
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS weft_migrations (version integer PRIMARY KEY, name text NOT NULL, \
@@ -113,7 +153,7 @@ pub(crate) async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
     .await?;
     let (applied,): (i32,) =
         sqlx::query_as("SELECT COALESCE(MAX(version), 0) FROM weft_migrations").fetch_one(&mut *tx).await?;
-    for (version, name, sql) in MIGRATIONS.iter().filter(|(v, _, _)| *v > applied) {
+    for (version, name, sql) in migrations.iter().filter(|(v, _, _)| *v > applied) {
         // Our own migrations, compiled into the binary: nothing from outside reaches this string.
         // nosemgrep: sql-built-at-run-time
         sqlx::raw_sql(sqlx::AssertSqlSafe(*sql)).execute(&mut *tx).await?;
@@ -125,6 +165,10 @@ pub(crate) async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
     }
     tx.commit().await
 }
+
+#[cfg(test)]
+#[path = "ends_tests.rs"]
+mod ends_tests;
 
 #[cfg(test)]
 mod tests {

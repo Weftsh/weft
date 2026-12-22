@@ -1,17 +1,20 @@
 //! Changes as held claims wait for them (decision 0043, `specs/tla/HeldClaim.tla`): a counter per team that
 //! moves whenever something of the team changes, here or, through the store's change feed, on another control
 //! plane. A claim subscribes to its team's counter before it reads anything, so a change made after its read
-//! always moves a counter it is watching.
+//! always moves a counter it is watching. A server's newest claim alone looks again as its team changes (`Hold`):
+//! each look reads the team's whole routing table, so a server that held a thousand would have a thousand made of
+//! every change its team can make.
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
 
 use tokio::sync::watch;
-use weft_domain::TeamId;
-use weft_ports::{ChangeFeed, ChangeFeedError, Heard};
+use tokio::time::{Instant, timeout_at};
+use weft_domain::{ServerId, TeamId};
+use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
 
 /// The change feed as the control plane holds it: whichever adapter, behind one object-safe trait.
 pub trait Announce: Send + Sync {
@@ -23,7 +26,7 @@ pub trait Announce: Send + Sync {
     fn listen(
         &self,
         heard: Arc<dyn Fn(Heard) + Send + Sync>,
-    ) -> Pin<Box<dyn Future<Output = Result<(), ChangeFeedError>> + Send + '_>>;
+    ) -> Pin<Box<dyn Future<Output = Result<Listening, ChangeFeedError>> + Send + '_>>;
 }
 
 impl<T: ChangeFeed> Announce for T {
@@ -37,7 +40,7 @@ impl<T: ChangeFeed> Announce for T {
     fn listen(
         &self,
         heard: Arc<dyn Fn(Heard) + Send + Sync>,
-    ) -> Pin<Box<dyn Future<Output = Result<(), ChangeFeedError>> + Send + '_>> {
+    ) -> Pin<Box<dyn Future<Output = Result<Listening, ChangeFeedError>> + Send + '_>> {
         Box::pin(ChangeFeed::listen(self, heard))
     }
 }
@@ -74,14 +77,63 @@ impl Counters {
     }
 }
 
-/// What a held claim waits on, and how a change is made known.
+/// What a server's agent may hold a claim for: one of each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HeldFor {
+    Work,
+    Deliveries,
+}
+
+/// The place of each server's newest claim: its sender goes as a newer one takes it, which that claim hears.
+type Places = Mutex<HashMap<(TeamId, ServerId, HeldFor), watch::Sender<()>>>;
+
+/// A held claim's wait, from when it subscribed to its team's changes until its hold runs out.
+#[derive(Debug)]
+pub struct Hold {
+    team: watch::Receiver<u64>,
+    place: watch::Receiver<()>,
+    closing: watch::Receiver<bool>,
+    until: Instant,
+}
+
+impl Hold {
+    /// Waits for something to look again for: a change of the team's, or `due`, a time before the hold runs out when
+    /// what the claim is for may be there. False once there is nothing more to wait for: the hold ran out, or a newer
+    /// claim of this server's looks in its place.
+    ///
+    /// One whose place was taken is answered only as its hold runs out. Answered at once it would be asked again at
+    /// once, and two agents with one server's key (a server copied whole) would take it from each other without end.
+    pub async fn again(self, due: Option<Instant>) -> Option<Self> {
+        let Self { mut team, mut place, mut closing, until } = self;
+        let wake = due.map_or(until, |due| due.min(until));
+        tokio::select! {
+            biased;
+            _ = place.changed() => {
+                drop(team);
+                let _ = timeout_at(until, closing.wait_for(|closing| *closing)).await;
+                None
+            }
+            woken = timeout_at(wake, team.changed()) => {
+                let look = matches!(woken, Ok(Ok(()))) || (woken.is_err() && wake < until);
+                look.then_some(Self { team, place, closing, until })
+            }
+        }
+    }
+}
+
+/// What a held claim waits on, how a change is made known, and since when claims are heard here.
 #[derive(Clone, Default)]
 pub struct Changes {
     counters: Arc<Counters>,
+    places: Arc<Places>,
     /// The other control planes on the store; `None` when this one is alone (data in memory).
     feed: Option<Arc<dyn Announce>>,
+    /// What hears them, until the control plane's loops take it (`hearing`).
+    listening: Arc<Mutex<Option<Listening>>>,
     /// Set as the control plane stops: held claims are answered, so they do not hold up the shutdown.
-    closing: Arc<AtomicBool>,
+    closing: Arc<watch::Sender<bool>>,
+    /// When the claims this control plane hears began: how long it was there to be called (decision 0069).
+    pub(crate) heard_since: Arc<Mutex<weft_domain::Listening>>,
 }
 
 impl std::fmt::Debug for Changes {
@@ -97,18 +149,34 @@ impl Changes {
         // The listener lives as long as the process: it holds the counters weakly (CLAUDE.md, "Known fixes").
         let weak: Weak<Counters> = Arc::downgrade(&counters);
         let feed: Arc<dyn Announce> = Arc::new(feed);
-        feed.listen(Arc::new(move |heard| {
-            if let Some(counters) = weak.upgrade() {
-                counters.heard(&heard);
-            }
-        }))
-        .await?;
-        Ok(Self { counters, feed: Some(feed), closing: Arc::default() })
+        let listening = feed
+            .listen(Arc::new(move |heard| {
+                if let Some(counters) = weak.upgrade() {
+                    counters.heard(&heard);
+                }
+            }))
+            .await?;
+        let listening = Arc::new(Mutex::new(Some(listening)));
+        Ok(Self { counters, places: Arc::default(), feed: Some(feed), listening, ..Self::default() })
     }
 
-    /// A team's counter, to wait on. Subscribe before reading what the wait is about.
-    pub fn subscribe(&self, team: &TeamId) -> watch::Receiver<u64> {
-        self.counters.subscribe(team)
+    /// What hears the other control planes' changes for as long as it runs, handed over once, to `Loops::of`: with it
+    /// ended, by a panic say, claims held here would hear of nothing made elsewhere until their hold ran out.
+    pub(crate) fn hearing(&self) -> Option<Listening> {
+        self.listening.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    /// The place of `server`'s newest claim, taken from any it holds already: the only way to wait on a team's
+    /// changes. Take it before reading what the wait is about.
+    pub fn hold(&self, team: &TeamId, server: &ServerId, held: HeldFor, at_most: Duration) -> Hold {
+        let (mine, place) = watch::channel(());
+        let mut places = self.places.lock().unwrap_or_else(PoisonError::into_inner);
+        // A claim answered has let go of its place: the map holds only servers with one held.
+        places.retain(|_, place| place.receiver_count() > 0);
+        places.insert((team.clone(), server.clone(), held), mine);
+        drop(places);
+        let (team, closing) = (self.counters.subscribe(team), self.closing.subscribe());
+        Hold { team, place, closing, until: Instant::now() + at_most }
     }
 
     /// The counter of every team's changes, to wait on. Subscribe before reading what the wait is about.
@@ -118,15 +186,15 @@ impl Changes {
 
     /// The control plane is stopping: every held claim is answered now, and none is held again.
     pub fn close(&self) {
-        self.closing.store(true, Ordering::SeqCst);
+        self.closing.send_replace(true);
         self.counters.heard(&Heard::Everyone);
     }
 
     pub fn closing(&self) -> bool {
-        self.closing.load(Ordering::SeqCst)
+        *self.closing.borrow()
     }
 
-    /// How many claims of `team`'s servers are held here now.
+    /// How many claims of `team`'s servers look again here at its next change.
     pub fn held(&self, team: &TeamId) -> usize {
         let teams = self.counters.teams.lock().unwrap_or_else(PoisonError::into_inner);
         teams.get(team).map_or(0, watch::Sender::receiver_count)
@@ -146,63 +214,5 @@ impl Changes {
 }
 
 #[cfg(test)]
-mod tests {
-    use weft_adapter_fakes::MemoryChangeFeed;
-
-    use super::*;
-
-    fn team(id: &str) -> TeamId {
-        TeamId::parse(id).unwrap()
-    }
-
-    #[tokio::test]
-    async fn a_change_moves_the_teams_counter_and_no_other() {
-        let changes = Changes::default();
-        let (shop, blog) = (changes.subscribe(&team("team_shop")), changes.subscribe(&team("team_blog")));
-        changes.announce(Some(&team("team_shop"))).await;
-        assert!(shop.has_changed().unwrap());
-        assert!(!blog.has_changed().unwrap());
-        changes.announce(None).await;
-        assert!(blog.has_changed().unwrap());
-    }
-
-    #[tokio::test]
-    async fn a_change_on_another_control_plane_reaches_a_claim_held_here() {
-        let store = MemoryChangeFeed::default();
-        let (here, there) =
-            (Changes::shared(store.clone()).await.unwrap(), Changes::shared(store).await.unwrap());
-        let waiting = here.subscribe(&team("team_shop"));
-        there.announce(Some(&team("team_shop"))).await;
-        assert!(waiting.has_changed().unwrap());
-    }
-
-    #[tokio::test]
-    async fn a_change_of_any_team_here_or_on_another_control_plane_moves_the_counter_of_everything() {
-        let store = MemoryChangeFeed::default();
-        let (here, there) =
-            (Changes::shared(store.clone()).await.unwrap(), Changes::shared(store).await.unwrap());
-        let mut everything = here.subscribe_all();
-        here.announce(Some(&team("team_shop"))).await;
-        assert!(everything.has_changed().unwrap(), "a team nobody waits on still moves it");
-        everything.mark_unchanged();
-        there.announce(Some(&team("team_blog"))).await;
-        assert!(everything.has_changed().unwrap(), "heard from the other control plane");
-    }
-
-    #[tokio::test]
-    async fn stopping_wakes_every_held_claim() {
-        let changes = Changes::default();
-        let waiting = changes.subscribe(&team("team_shop"));
-        changes.close();
-        assert!(waiting.has_changed().unwrap() && changes.closing());
-    }
-
-    #[tokio::test]
-    async fn forgets_a_team_once_no_claim_waits_on_it() {
-        let changes = Changes::default();
-        drop(changes.subscribe(&team("team_shop")));
-        let _blog = changes.subscribe(&team("team_blog"));
-        let teams = changes.counters.teams.lock().unwrap();
-        assert_eq!(teams.keys().cloned().collect::<Vec<_>>(), [team("team_blog")]);
-    }
-}
+#[path = "changes_tests.rs"]
+mod tests;

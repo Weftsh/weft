@@ -4,7 +4,7 @@
 //! fetches it as its checkout; once the build has ended, or the sweep finds it stale, it goes, the archive first and
 //! then the record. `specs/tla/FolderUpload.tla` holds what may happen to one at once.
 
-use weft_domain::upload::{FETCH_WITHIN, SEND_WITHIN, UNDEPLOYED_FOR};
+use weft_domain::upload::{DEPLOYED_FOR, FETCH_WITHIN, SEND_WITHIN, UNDEPLOYED_FOR};
 use weft_domain::{
     Job, Project, ProjectId, Revision, RevisionId, TeamId, Upload, UploadId, UploadPlace, UploadRefused,
 };
@@ -15,9 +15,12 @@ use weft_ports::{
 
 use crate::builds::{BuildError, Builds};
 use crate::deployments::{DeployError, check};
+use crate::free_gate::PlanGate;
 
 /// The most uploads one pass of the sweep looks at.
 pub const MOST_SWEPT: usize = 500;
+/// Of those, the most of one team's.
+pub const MOST_SWEPT_OF_A_TEAM: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UploadsError {
@@ -64,8 +67,8 @@ pub struct Uploads<'a, U: ?Sized, I: ?Sized, C: ?Sized> {
 
 impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U, I, C> {
     /// A new upload of `bytes` whose SHA-256 is `sha256` for `project`, kept where the team keeps its data: its
-    /// `bucket` when it has one, or else the control plane. Its record is kept before anything may be sent to it, so
-    /// whatever arrives has a record to be found and removed by.
+    /// `bucket` when it has one, or else the control plane, which keeps only so much of one team's at once. Its record
+    /// is kept before anything may be sent to it, so whatever arrives has a record to be found and removed by.
     pub async fn create<B: BlobStore>(
         &self,
         project: &Project,
@@ -88,12 +91,42 @@ impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U,
             deployed: None,
             created_at: now,
         };
-        self.store.create(&upload).await?;
+        if !self.store.create(&upload).await? {
+            return Err(UploadRefused::TooManyHeld.into());
+        }
         let to = match bucket {
             Some(bucket) => SendTo::Bucket(bucket.sign(SignedFor::Put, &upload.key(), SEND_WITHIN, now)),
             None => SendTo::ControlPlane { until: now.plus(SEND_WITHIN) },
         };
         Ok((upload, to))
+    }
+
+    /// `team`'s upload `id` for `project`, when the control plane may still be sent its archive: one it keeps, made
+    /// within its 15 minutes and not sent yet. Asked before a byte of an archive is read, which is as much as anyone
+    /// with a token can make the control plane do for an upload that is not theirs, or is not there.
+    pub async fn awaited(
+        &self,
+        team: &TeamId,
+        project: &ProjectId,
+        id: &UploadId,
+    ) -> Result<Upload, UploadsError> {
+        let upload = self.unsent(team, id).await?;
+        if &upload.project != project {
+            return Err(UploadRefused::NotFound(id.to_string()).into());
+        }
+        Ok(upload)
+    }
+
+    async fn unsent(&self, team: &TeamId, id: &UploadId) -> Result<Upload, UploadsError> {
+        let found = self.store.get(team, id).await?.filter(|u| u.place == UploadPlace::ControlPlane);
+        let upload = found.ok_or_else(|| UploadRefused::NotFound(id.to_string()))?;
+        if upload.arrived {
+            return Err(UploadRefused::Arrived(id.to_string()).into());
+        }
+        if self.clock.now().since(upload.created_at) >= SEND_WITHIN {
+            return Err(UploadRefused::Late(id.to_string()).into());
+        }
+        Ok(upload)
     }
 
     /// Takes `archive` as the whole of `team`'s upload `id`, one the control plane keeps: within its 15 minutes, once,
@@ -105,14 +138,7 @@ impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U,
         archive: Vec<u8>,
         digest: &str,
     ) -> Result<Upload, UploadsError> {
-        let found = self.store.get(team, id).await?.filter(|u| u.place == UploadPlace::ControlPlane);
-        let upload = found.ok_or_else(|| UploadRefused::NotFound(id.to_string()))?;
-        if upload.arrived {
-            return Err(UploadRefused::Arrived(id.to_string()).into());
-        }
-        if self.clock.now().since(upload.created_at) >= SEND_WITHIN {
-            return Err(UploadRefused::Late(id.to_string()).into());
-        }
+        let upload = self.unsent(team, id).await?;
         let length = u64::try_from(archive.len()).unwrap_or(u64::MAX);
         if length != upload.bytes || digest != upload.sha256 {
             return Err(UploadRefused::Mismatch(id.to_string()).into());
@@ -160,14 +186,15 @@ impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U,
         }
     }
 
-    /// The uploads due to go now whatever their builds are doing, oldest first: an hour after they were made if
-    /// nobody deployed them, a day if a deploy did and its build never said it ended.
+    /// The uploads due to go now whatever their builds are doing: an hour after they were made if nobody deployed
+    /// them, a day if a deploy did and its build never said it ended. Each team's oldest first, so one team's many,
+    /// or a bucket that lets go of nothing, never keep another's from being found.
     pub async fn stale(&self) -> Result<Vec<Upload>, UploadsError> {
         let now = self.clock.now();
-        let made = self
-            .store
-            .made_before(now.minus(UNDEPLOYED_FOR).plus(std::time::Duration::from_millis(1)), MOST_SWEPT);
-        Ok(made.await?.into_iter().filter(|u| u.stale(now)).collect())
+        let made_before = |kept| now.minus(kept).plus(std::time::Duration::from_millis(1));
+        let (undeployed, deployed) = (made_before(UNDEPLOYED_FOR), made_before(DEPLOYED_FOR));
+        let due = self.store.due(undeployed, deployed, MOST_SWEPT_OF_A_TEAM, MOST_SWEPT).await?;
+        Ok(due.into_iter().filter(|upload| upload.stale(now)).collect())
     }
 
     /// Removes `upload`: its object in the team's `bucket` first, then its record, with any archive the control plane
@@ -183,6 +210,20 @@ impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U,
         }
         Ok(self.store.remove(&upload.team, &upload.id).await?)
     }
+
+    /// Takes what was sent for `project`, just deleted, out of `team`'s `bucket`. The records stay for the sweep, which
+    /// looks once nothing more can arrive: the URL an archive is sent to outlives its project by minutes.
+    pub async fn empty<B: ObjectStore>(
+        &self,
+        team: &TeamId,
+        project: &ProjectId,
+        bucket: &B,
+    ) -> Result<(), UploadsError> {
+        for upload in self.store.list(team).await?.iter().filter(|u| &u.project == project) {
+            bucket.delete(&upload.key()).await?;
+        }
+        Ok(())
+    }
 }
 
 impl<
@@ -191,7 +232,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// A deploy of `branch` from the folder uploaded as `id`: the upload's record is marked with the new revision by
     /// one compare-and-set, then the build is queued as any deploy's, with no commit. Refused for an upload that is
@@ -214,6 +256,8 @@ impl<
         if upload.place == UploadPlace::Bucket && !whole_in(&upload, bucket).await? {
             return Err(UploadRefused::NotArrived(id.to_string()).into());
         }
+        // Before the upload is marked: refused here, it can still be deployed once there is room.
+        self.room_for(project).await?;
         let revision = self.deployments().next_id()?;
         let marked =
             uploads.deploy(&project.team, id, &project.id, &revision, Upload::made_since(now)).await?;

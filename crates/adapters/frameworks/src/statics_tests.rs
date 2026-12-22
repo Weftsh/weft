@@ -22,7 +22,7 @@ fn preset(dependencies: &[&str]) -> (String, String, String) {
     (
         build.framework.unwrap_or_default(),
         build.build_command.unwrap_or_default(),
-        build.output_directory.unwrap_or_default(),
+        build.output_directory.map(String::from).unwrap_or_default(),
     )
 }
 
@@ -92,7 +92,7 @@ fn builds_storybook_with_its_own_command_whatever_the_build_script_says() {
     let preset = PackageJson.detect(&MemoryFiles::new(&[("package.json", scripted)]), Some("storybook"));
     let build = preset.unwrap().unwrap().build;
     assert_eq!(build.build_command.as_deref(), Some("storybook build"));
-    assert_eq!(build.output_directory.as_deref(), Some("storybook-static"));
+    assert_eq!(build.output_directory, Some("storybook-static".into()));
     // Any other preset runs the build script.
     let docs = r#"{"scripts":{"build":"docusaurus build --out-dir build"},"devDependencies":{"@docusaurus/core":"3"}}"#;
     assert_eq!(detect(&[("package.json", docs)]).build.build_command.as_deref(), Some("npm run build"));

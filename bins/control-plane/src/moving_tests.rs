@@ -1,6 +1,6 @@
 //! Which teams the moves loop takes a turn for.
 
-use weft_domain::{EnvTarget, MoveCause, MoveId, MovePhase, ProjectId, ServerId, ServerLabel};
+use weft_domain::{EnvTarget, MoveCause, MoveId, MovePhase, ProjectId, ServerId, ServerLabel, SpreadPhase};
 
 use super::*;
 
@@ -18,6 +18,7 @@ fn server(team_id: &str, id: &str, standing: Standing) -> ServerRecord {
         memory_mb: Some(4096),
         cpus: Some(2),
         address: None,
+        held: weft_domain::Held::default(),
         standing,
         labels: ServerLabel::every(),
         updates_itself: false,
@@ -29,6 +30,7 @@ fn server(team_id: &str, id: &str, standing: Standing) -> ServerRecord {
         router_key: None,
         offline_since: None,
         bucket_away: None,
+        router_version: None,
     }
 }
 
@@ -63,7 +65,7 @@ fn spread(team_id: &str, phase: SpreadPhase) -> Spread {
 }
 
 #[test]
-fn takes_a_turn_for_each_team_moving_draining_or_with_a_spread_leaving() {
+fn takes_a_turn_for_each_team_moving_draining_or_with_a_spread() {
     let moves = [moving("team_moving", MovePhase::Booked), moving("team_moved", MovePhase::Done)];
     let fleet = [
         server("team_draining", "srv_d", Standing::Draining),
@@ -72,5 +74,5 @@ fn takes_a_turn_for_each_team_moving_draining_or_with_a_spread_leaving() {
     let spreads =
         [spread("team_leaving", SpreadPhase::Leaving), spread("team_serving", SpreadPhase::Serving)];
     let teams: Vec<String> = moving_teams(&moves, &fleet, &spreads).iter().map(ToString::to_string).collect();
-    assert_eq!(teams, ["team_draining", "team_leaving", "team_moving"]);
+    assert_eq!(teams, ["team_draining", "team_leaving", "team_moving", "team_serving"]);
 }

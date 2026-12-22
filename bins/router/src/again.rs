@@ -20,6 +20,7 @@ use tokio::time::Instant;
 use weft_domain::background_job::MAX_PAYLOAD_BYTES;
 
 use crate::firewall::ThisServer;
+use crate::names::JOB_ID;
 use crate::proxy::AppClient;
 
 /// How many times one request is sent at most: each kept connection the app closed is dropped from the pool, so a
@@ -29,9 +30,6 @@ const TRIES: usize = 4;
 /// When a connection to an app was opened, carried by each connection the router opens ([`crate::opening`]).
 #[derive(Clone, Copy)]
 pub(crate) struct OpenedAt(pub(crate) Instant);
-
-/// The header naming the background job a delivery is for, which the agent sends with each (decision 0057).
-const JOB_ID: &str = "x-weft-job-id";
 
 /// Why a request reached no answer from its app.
 #[derive(Debug, thiserror::Error)]

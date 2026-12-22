@@ -2,7 +2,7 @@
 # Enable once per clone: git config core.hooksPath .githooks
 #
 # Before a push to main, refuses while main's last finished CI run failed, so nothing else lands on a red main
-# (CLAUDE.md, "Standing instructions"). The push that fixes it, or reverts the change that broke it, says so:
+# (docs/working/rules.md, "Standing instructions"). The push that fixes it, or reverts the change that broke it, says so:
 #
 #   WEFT_FIXES_MAIN=1 git push origin HEAD:main
 #
@@ -14,13 +14,14 @@ while read -r _ _ remote_ref _; do
   if [ "$remote_ref" = refs/heads/main ]; then to_main=true; fi
 done
 $to_main || exit 0
-if ! command -v gh >/dev/null; then
-  echo "pre-push: no gh here, so main's CI was not checked" >&2
+if ! command -v gh >/dev/null || ! command -v jq >/dev/null; then
+  echo "pre-push: no gh or no jq here, so main's CI was not checked" >&2
   exit 0
 fi
-runs="repos/${WEFT_CI_REPO:-Weftsh/weft}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=20"
-if ! last=$(gh api "$runs" --jq '[.workflow_runs[] | select(.conclusion != "cancelled")] | first | select(.) |
-    "\(.conclusion) \(.head_sha[0:7]) \(.html_url)"' 2>/dev/null); then
+# This repository's own runs on main alone: a fork's branch called main is listed there too (`main-runs.sh`).
+if ! last=$("$(git rev-parse --show-toplevel)/tools/lib/main-runs.sh" list "&status=completed" 2>/dev/null |
+  jq -r 'map(select(.conclusion != "cancelled")) | first | select(.) |
+    "\(.conclusion) \(.head_sha[0:7]) \(.html_url)"'); then
   echo "pre-push: GitHub did not answer, so main's CI was not checked" >&2
   exit 0
 fi

@@ -23,8 +23,8 @@ use weft_domain::{
 use weft_ports::{ConfigError, FrameworkDetector, RepoFiles};
 
 pub use crate::backend::{
-    BESIDE, BESIDE_SCRIPT, FUNCTIONS_PRELOAD, FUNCTIONS_PRELOAD_SCRIPT, SERVER_HOST, SERVER_HOST_SCRIPT,
-    TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT,
+    ANSWERING, ANSWERING_SCRIPT, BESIDE, BESIDE_SCRIPT, FUNCTIONS_PRELOAD, FUNCTIONS_PRELOAD_SCRIPT,
+    SERVER_HOST, SERVER_HOST_SCRIPT, TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT,
 };
 use crate::framework::{Framework, Serve};
 pub use crate::gatsby::{
@@ -90,7 +90,7 @@ impl FrameworkDetector for PackageJson {
         let mut services = Vec::new();
         match plan.serve {
             Serve::Files(dir) => {
-                build.output_directory = Some(dir);
+                build.output_directory = Some(dir.into());
                 build.output_within = plan.within;
                 build.default_routes = plan.routes.map(routes::Routes::to_domain);
             }
@@ -102,12 +102,12 @@ impl FrameworkDetector for PackageJson {
                 services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
                 // Vercel's backends name `public` whatever the checkout holds (`getOutputDirName`), so a `public` the
                 // build writes is served too; with none, every request reaches the app.
-                build.output_directory = Some("public".to_owned());
+                build.output_directory = Some("public".into());
             }
             Serve::Worker(entry) => {
                 let command = backend::worker_command(&entry);
                 services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
-                build.output_directory = Some("dist/client".to_owned());
+                build.output_directory = Some("dist/client".into());
             }
             Serve::Checkout => {}
         }

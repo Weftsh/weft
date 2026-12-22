@@ -2,9 +2,11 @@
 
 use std::time::Duration;
 
-use crate::agent_token::AgentScope;
+use crate::agent_token::{AgentScope, Reach};
 use crate::app_key::AppKey;
-use crate::github::{GitHubLogin, GitHubUser};
+use crate::client_access::{ClientGrant, Readable};
+use crate::env::EnvTarget;
+use crate::github::{GitHubAccount, GitHubLogin, GitHubUser};
 use crate::ids::TeamId;
 use crate::session::SESSION_LENGTH;
 use crate::time::Timestamp;
@@ -17,11 +19,48 @@ pub fn personal_token_expires(made: Timestamp) -> Timestamp {
     made.plus(std::time::Duration::from_secs(PERSONAL_TOKEN_DAYS * 24 * 3600))
 }
 
-/// Someone on the team, by GitHub login: they may use the API, and open the team's previews.
+/// Someone on the team: they may use the API, and open the team's previews. A person is their GitHub account's id;
+/// the login is what they are shown and added by (decision 0219).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
     pub login: GitHubLogin,
+    /// GitHub's number for the account, once it has signed in: from then on nobody else is this member, whoever has
+    /// the login. `None` for a login added before its first sign-in.
+    pub github_id: Option<u64>,
     pub added_at: Timestamp,
+}
+
+impl Member {
+    pub fn is(&self, account: &GitHubAccount) -> bool {
+        account.is(self.github_id, &self.login)
+    }
+}
+
+/// A person's place on a team: which, and the login they are listed there by, which the tokens they make in it are
+/// kept under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Membership {
+    pub team: TeamId,
+    pub login: GitHubLogin,
+}
+
+/// Someone asked onto a team, where anyone may sign up: a member once they say yes, and nothing on the team, nor in what
+/// they sign in to, until then (decision 0219).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invitation {
+    pub team: TeamId,
+    pub login: GitHubLogin,
+    /// Whose it is, as a member's `github_id` says it.
+    pub github_id: Option<u64>,
+    /// Who asked them, as the activity log names them.
+    pub by: String,
+    pub at: Timestamp,
+}
+
+impl Invitation {
+    pub fn is_for(&self, account: &GitHubAccount) -> bool {
+        account.is(self.github_id, &self.login)
+    }
 }
 
 /// How long GitHub's word on someone's organisations and teams counts (decision 0072): a preview grant runs out
@@ -74,6 +113,9 @@ pub struct ApiToken {
     pub expires_at: Timestamp,
     /// What makes it an agent's; a personal token has none.
     pub agent: Option<AgentGrant>,
+    /// The MCP client a member's token was given to, and what it was let do (decisions 0161 and 0241): whoever holds it is a
+    /// program, whatever it may do of what the member can. None for `weft login`'s and for one kept before this was.
+    pub client: Option<ClientGrant>,
 }
 
 impl ApiToken {
@@ -90,6 +132,23 @@ pub struct AgentGrant {
     pub scope: AgentScope,
 }
 
+/// The program a member's request came through: an MCP client they let in, which acts as them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Through {
+    /// What the client called itself as it registered: its own claim, so it is only ever shown quoted.
+    pub client: String,
+    /// The id of the token it holds, `tok_...`, never the token: revoking it stops this program alone.
+    pub token_id: String,
+}
+
+/// As the activity log writes it after the member's login: `"Claude Code" (tok_12)`, with whatever could close the quotes or
+/// turn the line around escaped.
+impl std::fmt::Display for Through {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?} ({})", self.client, self.token_id)
+    }
+}
+
 /// Who an API request comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Caller {
@@ -103,18 +162,38 @@ pub enum Caller {
         of: Option<GitHubLogin>,
         scope: AgentScope,
     },
+    /// An MCP client a member let in to read alone (decision 0241): its token's id, the name it gave itself, who let it
+    /// in, and what of their team it reads. It is never its member: what a member may do, it may not.
+    Reader {
+        id: String,
+        client: String,
+        of: GitHubLogin,
+        reads: Readable,
+    },
     /// An app's own key (`WEFT_TOKEN`, decision 0057): its team, project and environment.
     App(AppKey),
 }
 
 impl Caller {
-    /// Whose idempotency keys a request's are: the operator's, a member's, one agent token's, or one environment's
-    /// app's.
+    /// What it reaches of a project it may act on: everything, but for an agent token and an app's key held to
+    /// previews.
+    pub fn reach(&self) -> Reach {
+        match self {
+            Self::Operator | Self::Member(_) => Reach::Production,
+            Self::Agent { scope, .. } => scope.reach,
+            Self::App(key) if key.environment == EnvTarget::Production => Reach::Production,
+            Self::Reader { .. } | Self::App(_) => Reach::Previews,
+        }
+    }
+
+    /// Who it is, across every team they act for: the operator, a member, one agent or client's token, or one environment's app.
+    /// What is one team's is kept by the team too (`IdempotencyScope`).
     pub fn identity(&self) -> String {
         match self {
             Self::Operator => "operator".to_owned(),
             Self::Member(login) => format!("member:{login}"),
             Self::Agent { id, .. } => format!("agent:{id}"),
+            Self::Reader { id, .. } => format!("reader:{id}"),
             // Its team too: two teams may each have a project of the same name.
             Self::App(key) => format!("app:{}:{}:{}", key.team, key.project, key.environment.as_str()),
         }
@@ -128,6 +207,7 @@ impl Caller {
             Self::Member(login) => login.to_string(),
             Self::Agent { id, name, of: Some(login), .. } => format!("agent token {name} ({id}) of {login}"),
             Self::Agent { id, name, of: None, .. } => format!("agent token {name} ({id}) of the operator"),
+            Self::Reader { id, client, of, .. } => format!("{client:?} ({id}), which only reads for {of}"),
             Self::App(key) => format!("{}'s app ({})", key.project, key.environment.as_str()),
         }
     }
@@ -138,6 +218,19 @@ mod tests {
     use super::*;
     use crate::env::EnvTarget;
     use crate::names::ProjectSlug;
+
+    /// The name is the client's own claim: one made to read as somebody else's token, or as the end of the line, does not.
+    #[test]
+    fn a_clients_name_cannot_pass_for_more_than_a_name() {
+        let through = |client: &str| Through { client: client.to_owned(), token_id: "tok_7".to_owned() };
+        assert_eq!(through("Claude Code").to_string(), "\"Claude Code\" (tok_7)");
+        assert_eq!(through("x\" (tok_1) of bob").to_string(), "\"x\\\" (tok_1) of bob\" (tok_7)");
+        assert_eq!(
+            through("a\u{202e}b").to_string(),
+            "\"a\\u{202e}b\" (tok_7)",
+            "no turning the line around"
+        );
+    }
 
     fn app(team: &str, project: &str, environment: EnvTarget) -> Caller {
         let (team, project) = (TeamId::parse(team).unwrap(), ProjectSlug::parse(project).unwrap());

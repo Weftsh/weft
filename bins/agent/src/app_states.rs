@@ -49,7 +49,7 @@ impl StatesSent {
 fn words(apps: &[ReportedApp]) -> BTreeMap<String, Said> {
     apps.iter()
         .map(|app| {
-            let said = (app.state.clone(), app.last_visit.is_some(), app.freeze_after_seconds);
+            let said = (app.state.to_string(), app.last_visit.is_some(), app.freeze_after_seconds);
             (Upstreams::key(&app.project, &app.revision), said)
         })
         .collect()
@@ -105,15 +105,15 @@ pub(crate) fn serving(
             freeze_after: limit.filter(|_| spec.web().is_some()).map(Duration::from_secs),
         };
         serving.push(ReportedApp {
-            project: project.to_owned(),
-            revision: revision.to_owned(),
+            project: project.into(),
+            revision: revision.into(),
             // The wire's words are `Awake`'s, with `idle` for a running app nobody has opened for a while: a stopped
             // app is `stopped`, not the `failed` it reads as (decision 0185).
             state: match app.awake {
                 Awake::Stopped => Awake::Stopped.as_str(),
                 _ => app.state(now).word(),
             }
-            .to_owned(),
+            .into(),
             last_visit: app.last_visit.map(Timestamp::as_millis),
             freeze_after_seconds: app.freeze_after.map(|after| after.as_secs()),
         });

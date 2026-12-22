@@ -1,6 +1,7 @@
 //! How many connections the control plane's pool to its Postgres database opens at most
 //! (`WEFT_DATABASE_MAX_CONNECTIONS`): 10 unless set, so a database shared with others, or reached through a
-//! connection pooler with a small pool of its own, can be given fewer.
+//! connection pooler with a small pool of its own, can be given fewer. Teams' locks are held on up to four more
+//! (`weft_adapter_postgres`'s `locks`), so that what a lock's holder reads is never waiting for those who want it.
 
 /// The pool's size when `WEFT_DATABASE_MAX_CONNECTIONS` is unset or empty.
 pub const DEFAULT_MAX_CONNECTIONS: u32 = 10;

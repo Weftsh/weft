@@ -20,7 +20,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{OutputCondition, Seen, Transform};
+use crate::{CanonicalPath, OutputCondition, Seen, Transform};
 use check::{Compiled, Matched};
 use fill::{ends, fill, filled_headers};
 
@@ -70,6 +70,12 @@ pub struct BuildOutput {
     /// project's `functions` rule's (`function_limits.rs`).
     #[serde(default)]
     pub time_limits: std::collections::BTreeMap<String, u64>,
+    /// The functions that stop as soon as their visitor leaves (`supportsCancellation`), said in the same two places.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub cancels: std::collections::BTreeSet<String>,
+    /// The bytes a request to a function may carry, for each whose project says so (decision 0233).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub body_limits: std::collections::BTreeMap<String, u64>,
     /// The functions with a `.prerender-config.json`, by path, whose answers the router keeps (decision 0148).
     #[serde(default)]
     pub prerenders: std::collections::BTreeMap<String, crate::Prerender>,
@@ -126,7 +132,8 @@ pub struct OutputResolution {
 pub struct Walk {
     next: usize,
     headers: Vec<(String, String)>,
-    current: String,
+    /// The path the routes match, in the one spelling they and the build's files are read by.
+    current: CanonicalPath,
     stopped_in: Option<usize>,
     checked: bool,
     changes: query::Changes,
@@ -170,8 +177,9 @@ impl Phase {
 /// The routes, compiled once per deployment.
 pub struct OutputRoutes {
     routes: Vec<Compiled>,
-    functions: Vec<String>,
-    overrides: Vec<FileOverride>,
+    /// Each function by the path it answers, with its name.
+    functions: Vec<(CanonicalPath, String)>,
+    overrides: Vec<found::Overridden>,
     prerenders: std::collections::BTreeMap<String, crate::Prerender>,
 }
 
@@ -202,9 +210,9 @@ impl BuildOutput {
                 }
             }
         }
-        let overrides = self.overrides.clone();
-        let prerenders = self.prerenders.clone();
-        (OutputRoutes { routes, functions: self.functions.clone(), overrides, prerenders }, skipped)
+        let functions = self.functions.iter().map(|name| (CanonicalPath::of(name), name.clone())).collect();
+        let overrides = self.overrides.iter().map(found::Overridden::of).collect();
+        (OutputRoutes { routes, functions, overrides, prerenders: self.prerenders.clone() }, skipped)
     }
 }
 
@@ -226,9 +234,9 @@ impl OutputRoutes {
     /// The function `dest` names. The root's is `index`, as `static/index.html` is the root's file: SvelteKit's Vercel
     /// adapter writes a root it renders on request as `functions/index.func` and routes `/` to `dest: "/"`.
     fn function(&self, dest: &str) -> Option<String> {
-        let path = dest.split('?').next().unwrap_or(dest).trim_start_matches('/');
-        let name = if path.is_empty() { "index" } else { path };
-        self.functions.iter().find(|f| *f == name).cloned()
+        let path = CanonicalPath::of(dest.split('?').next().unwrap_or(dest));
+        let wanted = if path.as_str() == "/" { "/index" } else { path.as_str() };
+        self.functions.iter().find(|(at, _)| at.as_str() == wanted).map(|(_, name)| name.clone())
     }
 
     /// Where `path`, asked for with `method`, ends up; `exists` says whether `static/` has a file there. A
@@ -244,7 +252,8 @@ impl OutputRoutes {
     }
 
     /// Walks the routes for `path` (with the visitor's query after a `?`, if any), asked for with `method`, until it
-    /// ends up somewhere or a route asks for the build's middleware.
+    /// ends up somewhere or a route asks for the build's middleware. However the visitor wrote it, the routes and
+    /// `exists` read it in its one spelling (`CanonicalPath`).
     pub fn begin(&self, method: &str, path: &str, exists: impl Fn(&str) -> bool) -> OutputStep {
         self.begin_seen(method, path, Seen::default(), exists)
     }
@@ -260,7 +269,7 @@ impl OutputRoutes {
         let (current, query) = path.split_once('?').map_or((path, None), |(path, query)| (path, Some(query)));
         let query = query.filter(|query| !query.is_empty()).map(str::to_owned);
         let changes = query::Changes { query, seen, ..query::Changes::default() };
-        self.walk(Walk { current: current.to_owned(), changes, ..Walk::default() }, method, &exists)
+        self.walk(Walk { current: CanonicalPath::of(current), changes, ..Walk::default() }, method, &exists)
     }
 
     /// Goes on from where the middleware was called, at the path it rewrote to if it did, whose query becomes the
@@ -274,7 +283,7 @@ impl OutputRoutes {
     ) -> OutputStep {
         if let Some(rewrite) = rewrite {
             let (path, query) = rewrite.split_once('?').map_or((rewrite, None), |(p, q)| (p, Some(q)));
-            (walk.current, walk.changes.path) = (path.to_owned(), Some(path.to_owned()));
+            (walk.current, walk.changes.path) = (CanonicalPath::of(path), Some(path.to_owned()));
             walk.changes.query = query.filter(|query| !query.is_empty()).map(str::to_owned);
         }
         self.walk(walk, method, &exists)
@@ -313,12 +322,12 @@ impl OutputRoutes {
                 return done(walk.resolved(outcome));
             }
             if let Some(dest) = &route.entry.dest {
-                let dest = fill(dest, Some(&captures), route, &route.env);
+                let dest = fill(dest, Some(&captures), route, &route.env).into_text();
                 walk.add_query(&dest);
                 if let Some(function) = self.function(&dest) {
                     return done(walk.resolved(OutputOutcome::Function(function)));
                 }
-                walk.current = dest.split('?').next().unwrap_or(&dest).to_owned();
+                walk.current = CanonicalPath::of(dest.split('?').next().unwrap_or(&dest));
                 if let Some(found) = self.found(&walk.current, exists).filter(|_| walk.checked) {
                     return done(self.hit(found, method, walk));
                 }
@@ -341,7 +350,7 @@ impl OutputRoutes {
             };
             Some((route, captures))
         })?;
-        let dest = fill(route.entry.dest.as_deref()?, Some(&captures), route, &route.env);
+        let dest = fill(route.entry.dest.as_deref()?, Some(&captures), route, &route.env).into_text();
         let file = format!("/{}", dest.split('?').next().unwrap_or(&dest).trim_start_matches('/'));
         let status = route.entry.status.unwrap_or(404);
         exists(&file).then_some(OutputOutcome::ErrorPage { file, status })

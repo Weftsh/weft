@@ -1,8 +1,8 @@
 use weft_adapter_fakes::{ManualClock, MemoryServers};
 use weft_domain::{
     AgentReport, ConnectionKey, JobId, JobKind, Lease, Move, MoveCause, MoveEvent, MoveId, MovePhase,
-    Placement, RepoRef, RevisionId, ServerConnection, ServerRecord, Spread, SpreadEvent, SpreadPhase,
-    Standing, TeamId, Timestamp,
+    NeedsPlan, Placement, RepoRef, RevisionId, ServerCap, ServerConnection, ServerRecord, Spread,
+    SpreadEvent, SpreadPhase, Standing, TeamId, Timestamp,
 };
 use weft_testkit::block_on;
 
@@ -130,6 +130,8 @@ fn leaves_an_app_alone_when_no_server_has_room_for_it() {
 /// (`Placement.tla`'s race). Everything else is the memory store's.
 struct ReadBeforeAnotherPlaced(MemoryServers);
 
+type Connected = Result<Result<(), NeedsPlan>, ServerStoreError>;
+
 impl ServerStore for ReadBeforeAnotherPlaced {
     async fn seen(
         &self,
@@ -146,8 +148,8 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
         self.0.fleet(since).await
     }
-    async fn connect(&self, c: ServerConnection) -> Result<(), ServerStoreError> {
-        self.0.connect(c).await
+    async fn connect(&self, c: ServerConnection, cap: Option<ServerCap>) -> Connected {
+        self.0.connect(c, cap).await
     }
     async fn connections(&self, team: &TeamId) -> Result<Vec<ServerConnection>, ServerStoreError> {
         self.0.connections(team).await
@@ -186,22 +188,8 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     async fn retired(&self, s: &ServerId) -> Result<bool, ServerStoreError> {
         self.0.retired(s).await
     }
-    async fn went_offline(
-        &self,
-        s: &ServerId,
-        cutoff: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        self.0.went_offline(s, cutoff).await
-    }
-    async fn failed(&self, s: &ServerId, last: Timestamp) -> Result<Option<Timestamp>, ServerStoreError> {
-        self.0.failed(s, last).await
-    }
-    async fn came_back(
-        &self,
-        s: &ServerId,
-        cutoff: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        self.0.came_back(s, cutoff).await
+    async fn team_of(&self, s: &ServerId) -> Result<Option<TeamId>, ServerStoreError> {
+        self.0.team_of(s).await
     }
     async fn bury(&self, s: &ServerId, team: &TeamId, now: Timestamp) -> Result<bool, ServerStoreError> {
         self.0.bury(s, team, now).await

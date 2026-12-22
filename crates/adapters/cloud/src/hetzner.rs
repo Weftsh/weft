@@ -3,10 +3,11 @@
 
 use serde::Deserialize;
 use serde_json::json;
-use weft_domain::MonthlyPrice;
+use weft_domain::{MachineId, MonthlyPrice};
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::{Api, blocking, hetzner_ips, named, price, read};
+use crate::pages::{Lists, NextPage};
+use crate::{Api, blocking, hetzner_ips, machine_id, named, price, read};
 
 /// The image every server starts from.
 const IMAGE: &str = "ubuntu-24.04";
@@ -53,15 +54,26 @@ struct Server {
     datacenter: Datacenter,
 }
 
-impl From<Server> for Machine {
-    fn from(server: Server) -> Self {
-        let ipv4 = server.public_net.and_then(|net| net.ipv4).map(|ip| ip.ip);
-        Self { id: server.id.to_string(), name: server.name, region: server.datacenter.location.name, ipv4 }
+impl Server {
+    fn machine(self, name: &str) -> Result<Machine, ProviderError> {
+        let ipv4 = self.public_net.and_then(|net| net.ipv4).map(|ip| ip.ip);
+        Ok(Machine {
+            id: machine_id(&self.id.to_string(), name)?,
+            name: self.name,
+            region: self.datacenter.location.name,
+            ipv4,
+        })
     }
 }
 
 pub(crate) fn message(body: &serde_json::Value) -> Option<String> {
     body.pointer("/error/message").and_then(serde_json::Value::as_str).map(str::to_owned)
+}
+
+/// `meta.pagination.next_page`: a page's number, or null after the last.
+fn next(body: &serde_json::Value) -> Result<Option<NextPage>, ProviderError> {
+    let next = body.pointer("/meta/pagination/next_page").filter(|page| !page.is_null());
+    Ok(next.map(|page| ("page", page.to_string())))
 }
 
 /// A server type's price in one location: per month, before tax (`net`) and with it (`gross`).
@@ -98,7 +110,7 @@ fn pricing(api: &Api, token: &str) -> Result<Pricing, ProviderError> {
 impl Hetzner {
     /// Hetzner's API at another address: a stand-in in tests.
     pub fn at(base: &str) -> Self {
-        Self { api: Api::at(base, "Hetzner") }
+        Self { api: Api::at(base, "Hetzner", Lists { per_page: 50, next, message }) }
     }
 }
 
@@ -111,25 +123,24 @@ impl ComputeProvider for Hetzner {
         let (api, token) = (self.api.clone(), token.to_owned());
         blocking(move || {
             let body = api.ok(api.call("POST", &token, "/v1/servers", Some(&body))?, "server", message)?;
-            Ok(read::<Server>(body.get("server").cloned().unwrap_or_default(), api.name)?.into())
+            read::<Server>(body.get("server").cloned().unwrap_or_default(), api.name)?.machine(api.name)
         })
         .await
     }
 
     async fn list(&self, token: &str, tag: &str) -> Result<Vec<Machine>, ProviderError> {
         let (api, token, path) =
-            (self.api.clone(), token.to_owned(), format!("/v1/servers?label_selector={tag}&per_page=50"));
+            (self.api.clone(), token.to_owned(), format!("/v1/servers?label_selector={tag}"));
         blocking(move || {
-            let body = api.ok(api.call("GET", &token, &path, None)?, "servers", message)?;
-            let servers: Vec<Server> = read(body.get("servers").cloned().unwrap_or_default(), api.name)?;
-            Ok(servers.into_iter().map(Machine::from).collect())
+            let servers: Vec<Server> = api.list(&token, &path, "servers")?;
+            servers.into_iter().map(|made| made.machine(api.name)).collect()
         })
         .await
     }
 
-    async fn destroy(&self, token: &str, id: &str) -> Result<(), ProviderError> {
+    async fn destroy(&self, token: &str, id: &MachineId) -> Result<(), ProviderError> {
         let (api, token, path, id) =
-            (self.api.clone(), token.to_owned(), format!("/v1/servers/{id}"), id.to_owned());
+            (self.api.clone(), token.to_owned(), format!("/v1/servers/{id}"), id.to_string());
         blocking(move || api.ok(api.call("DELETE", &token, &path, None)?, &id, message).map(|_| ())).await
     }
 

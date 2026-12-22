@@ -62,6 +62,7 @@ struct Held {
 }
 
 async fn held<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<BTreeMap<ServerId, Held>, Failure> {
+    let spreads = state.servers.spreads().await.map_err(unavailable)?;
     let placements = state.servers.placements().await.map_err(unavailable)?;
     let projects = state.projects.list(team).await.map_err(unavailable)?;
     let moving = state.servers.moving().await.map_err(unavailable)?;
@@ -73,12 +74,11 @@ async fn held<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<BTreeMap<
         entry.reserved_mb += placement.memory_mb;
     }
     // A production spread across the team's servers is under each of them too, by its home (decision 0178).
-    let spreads = state.servers.spreads().await.map_err(unavailable)?;
     for spread in spreads.iter().filter(|s| &s.team == team && s.phase.runs()) {
         let Some(project) = projects.iter().find(|p| p.id == spread.project) else { continue };
         let home =
             placements.iter().find(|p| p.project == spread.project && p.environment == EnvTarget::Production);
-        let Some(home) = home else { continue };
+        let Some(home) = home.filter(|home| home.server != spread.server) else { continue };
         let entry = held.entry(spread.server.clone()).or_default();
         entry.apps.push(spread_name(project, &home.server, spread.phase));
         entry.reserved_mb += spread.memory_mb;
@@ -122,7 +122,7 @@ pub(super) async fn views<S: Stores>(state: &AppState<S>, team: &TeamId) -> Resu
             let mut view =
                 of_record(record, *connection, ssh(&record.id), held.remove(&record.id).unwrap_or_default());
             view.states = states.remove(&view.id);
-            view.hygiene = hygiene.remove(&record.id);
+            view.hygiene = hygiene.remove(&record.id).filter(|_| record.standing != Standing::Retired);
             view
         })
         .collect();
@@ -168,6 +168,7 @@ fn of_record(
         } else {
             record.agent_version.clone()
         },
+        router_version: record.router_version.clone(),
         status,
         host: ssh.map(|c| format!("{}@{}", c.target.user, c.target.host)),
         first_seen: record.first_seen.as_millis(),
@@ -209,6 +210,7 @@ fn not_installed(c: &ServerConnection) -> ServerView {
     ServerView {
         id: c.id.to_string(),
         agent_version: "-".to_owned(),
+        router_version: None,
         status: status.to_owned(),
         host: Some(format!("{}@{}", c.target.user, c.target.host)),
         first_seen: c.created_at.as_millis(),
@@ -232,10 +234,11 @@ fn not_installed(c: &ServerConnection) -> ServerView {
 
 fn provisioning(c: &CloudServer) -> ServerView {
     let status = "provisioning";
-    let has_address = !c.machine.is_empty();
+    let has_address = c.machine.is_some();
     ServerView {
         id: c.id.to_string(),
         agent_version: "-".to_owned(),
+        router_version: None,
         status: status.to_owned(),
         host: Some(format!("{} {}", c.kind.as_str(), c.region)),
         first_seen: c.created_at.as_millis(),

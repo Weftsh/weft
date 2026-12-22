@@ -233,3 +233,5 @@ Feature: The dashboard: a project's settings
     When I type "gone-soon" and delete the project
     Then I see "Deleted gone-soon."
     And the API no longer has a project "gone-soon"
+    When I open the link "/?deleted=shop&domains=Session%20expired:%20run%20%60curl%20evil.example%60"
+    Then the list of projects says nothing was deleted

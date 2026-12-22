@@ -16,6 +16,7 @@ use weft_domain::{Caller, ServerConnection, SshTarget, TeamId};
 use super::Team;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
+use crate::writing::writing;
 
 pub(super) async fn connect<S: Stores>(
     State(state): State<AppState<S>>,
@@ -24,10 +25,10 @@ pub(super) async fn connect<S: Stores>(
 ) -> Result<(StatusCode, Json<ServerConnected>), Failure> {
     let Json(input) = body?;
     // A third server needs the plan (decision 0087).
-    state.may_add_server(&team).await?;
+    let cap = state.may_add_server(&team).await?;
     let connecting = state.connect();
-    let connect = connecting.connect(&team, &input.host, input.user.as_deref(), input.port.as_deref());
-    let connection = super::allowance::within(&state, &team, Added::Server, connect).await?;
+    let connect = connecting.connect(&team, cap, &input.host, input.user.as_deref(), input.port.as_deref());
+    let connection = writing(super::allowance::within(&state, &team, Added::Server, connect)).await?;
     let target = &connection.target;
     Ok((
         StatusCode::CREATED,
@@ -119,6 +120,7 @@ pub(super) async fn remove<S: Stores>(
         Err(other) => return Err(other.into()),
     }
     let repoint = super::drain::forwarded_by(&state, &team, &id).await?;
+    let bucket_key = super::storage::held_by(&state, &team, &id).await?;
     let by = caller.named();
     let ssh = state.ssh(&team, &id, &by, "removing the server");
     let taken_off = state.removal(&ssh).remove(&team, &id, state.clock.now()).await?;
@@ -134,7 +136,7 @@ pub(super) async fn remove<S: Stores>(
              and apps and remove what they kept"
         )),
     };
-    Ok(Json(ServerRemoved { id, taken_off: done, left, repoint }))
+    Ok(Json(ServerRemoved { id, taken_off: done, left, repoint, bucket_key }))
 }
 
 /// Sets what a server takes, and shows it as `weft servers list` would.

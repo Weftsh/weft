@@ -1,0 +1,8 @@
+id: router-thread-waits-on-a-visitor
+valid:
+  - 'async fn f() { let read = tokio::task::spawn_blocking(move || log.piece()).await; pieces.send(read).await; }'
+  - 'fn main() { runtime.block_on(serve()); }'
+invalid:
+  - 'fn read(send: &Sender<Bytes>) { if chunk.len() >= CHUNK && send.blocking_send(Bytes::from(chunk)).is_err() { return; } }'
+  - 'fn read(lines: &mut Receiver<Bytes>) { while let Some(line) = lines.blocking_recv() { } }'
+  - 'fn f() { tokio::task::spawn_blocking(move || Handle::current().block_on(send.send(chunk))); }'

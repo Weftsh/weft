@@ -15,15 +15,24 @@ struct ReservedIp {
     /// Empty while it is attached to none.
     #[serde(default)]
     instance_id: Option<String>,
+    #[serde(default)]
+    label: String,
+    ip_type: String,
+}
+
+impl ReservedIp {
+    fn address(self, name: &str) -> Result<FloatingAddress, ProviderError> {
+        Ok(FloatingAddress {
+            id: self.id,
+            address: ip(&self.subnet, name)?,
+            routed_to: self.instance_id.filter(|id| !id.is_empty()),
+            label: Some(self.label),
+        })
+    }
 }
 
 fn address(body: &serde_json::Value, name: &str) -> Result<FloatingAddress, ProviderError> {
-    let made: ReservedIp = read(body.get("reserved_ip").cloned().unwrap_or_default(), name)?;
-    Ok(FloatingAddress {
-        id: made.id,
-        address: ip(&made.subnet, name)?,
-        routed_to: made.instance_id.filter(|id| !id.is_empty()),
-    })
+    read::<ReservedIp>(body.get("reserved_ip").cloned().unwrap_or_default(), name)?.address(name)
 }
 
 /// An id as Vultr writes them (a UUID): anything else names nothing there, and is never put in a path.
@@ -41,6 +50,12 @@ pub(crate) fn create(
     let body = json!({ "region": region, "ip_type": "v4", "label": label });
     let made = api.ok(api.call("POST", token, "/v2/reserved-ips", Some(&body))?, "reserved IP", message)?;
     address(&made, api.name)
+}
+
+/// The IPv4 ones: Weft makes no other.
+pub(crate) fn list(api: &Api, token: &str) -> Result<Vec<FloatingAddress>, ProviderError> {
+    let all: Vec<ReservedIp> = api.list(token, "/v2/reserved-ips", "reserved_ips")?;
+    all.into_iter().filter(|ip| ip.ip_type == "v4").map(|ip| ip.address(api.name)).collect()
 }
 
 pub(crate) fn get(api: &Api, token: &str, id: &str) -> Result<FloatingAddress, ProviderError> {

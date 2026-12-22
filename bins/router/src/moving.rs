@@ -6,6 +6,7 @@
 //! one its agent is starting again after the server restarted (decision 0034, `replica`). What waits past the wait a
 //! wake has gets a retryable 503, never nothing.
 
+use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,12 +14,13 @@ use std::time::Duration;
 use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::response::Response;
-use weft_contracts::{HostRoute, RouteMove};
+use weft_contracts::{HostRoute, RouteMove, RoutingTable};
 
 use crate::firewall::Visitor;
+use crate::forward::Sender;
 use crate::https::Secure;
 use crate::load::{InFlight, Matched};
-use crate::proxy::{self, Via, plain as text};
+use crate::proxy::{self, plain as text};
 use crate::serve;
 use crate::state::RouterState;
 use crate::waking;
@@ -30,6 +32,17 @@ const LOOK_AGAIN: Duration = Duration::from_millis(100);
 /// leaving, or has left.
 pub(crate) fn served_here(route: &HostRoute) -> bool {
     route.moving.as_ref().is_none_or(RouteMove::serves_here)
+}
+
+/// The moves, by id, whose apps are leaving this server, as `table` says: what comes for them from it on is held
+/// (`answer`). A request matched to one before, by the table that served it here, is not: it is finished here, answered
+/// once and by the revision the move takes, as one already in flight is. Its app is in `routed` until it is sent on.
+pub(crate) fn holding(table: &RoutingTable) -> BTreeSet<String> {
+    let leaving = table.every_route().filter_map(|route| route.moving.as_ref());
+    leaving
+        .filter(|part| matches!(part, RouteMove::Leaving { .. }))
+        .map(|part| part.id().to_owned())
+        .collect()
 }
 
 /// The address of the server the app on `host` moved to, while this one forwards for it.
@@ -69,7 +82,7 @@ pub(crate) async fn answer(
                     Err(_) => {}
                 }
             }
-            Some(RouteMove::Leaving { .. } | RouteMove::Arriving { .. }) => {}
+            Some(RouteMove::Leaving { .. } | RouteMove::Arriving { .. } | RouteMove::Unknown) => {}
             _ => return (not_here(host), false),
         }
         if tokio::time::Instant::now() >= deadline {
@@ -132,11 +145,11 @@ pub(crate) fn not_started(host: &str, route: &HostRoute, browser: bool) -> Respo
     }
 }
 
-/// An authority's HTTP-01 challenge for the app on `host`, which moved to `to`: sent on there, over plain HTTP as the
-/// authority sends it, so the router there gets its certificates while the names still point here.
-pub(crate) async fn challenge(state: &RouterState, to: IpAddr, host: &str, request: Request) -> Response {
-    match state.forwarder.connect(to, host, true).await {
-        Ok(sender) => send_on(Via::Router(sender), host, request).await,
+/// An authority's HTTP-01 challenge for the app on `host`, which moved to `to`: asked there in turn, so the router there
+/// gets its certificates while the names still point here.
+pub(crate) async fn challenge(state: &RouterState, to: IpAddr, host: &str, path: &str) -> Response {
+    match crate::challenges::asked_there(state, to, host, path, false).await {
+        Ok(answer) => answer,
         Err(why) => {
             eprintln!("{host}: cannot pass a challenge on to the server it moved to: {why}");
             text(StatusCode::BAD_GATEWAY, "The server this app moved to is not answering.")
@@ -144,15 +157,15 @@ pub(crate) async fn challenge(state: &RouterState, to: IpAddr, host: &str, reque
     }
 }
 
-/// `request` sent on `via` whole, with who sent it.
-pub(crate) async fn send_on(via: Via<'_>, host: &str, request: Request) -> Response {
+/// `request` sent on `sender` whole, with who sent it.
+pub(crate) async fn send_on(sender: Sender, host: &str, request: Request) -> Response {
     let visitor = request.extensions().get::<Visitor>().map(|visitor| visitor.0);
     let secure = request.extensions().get::<Secure>().is_some();
     let path = request.uri().path_and_query().map_or_else(|| "/".to_owned(), ToString::to_string);
-    proxy::forward(via, &path, (host, secure), visitor, request, ()).await
+    proxy::to_router(sender, &path, (host, secure), visitor, request).await
 }
 
-fn not_here(host: &str) -> Response {
+pub(crate) fn not_here(host: &str) -> Response {
     text(StatusCode::NOT_FOUND, &format!("No app is deployed at {host}."))
 }
 

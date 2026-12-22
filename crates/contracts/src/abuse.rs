@@ -2,7 +2,7 @@
 //! down says on `projects get`.
 
 use serde::{Deserialize, Serialize};
-use weft_domain::abuse::{Report, Takedown};
+use weft_domain::abuse::{Report, Said, Takedown};
 
 /// `abuse.list`: the reports waiting for the operator, the most recently made first, and every project taken down.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -14,7 +14,7 @@ pub struct AbuseView {
 }
 
 /// An open report: the first one's address and words, counted again each time the same project is reported for
-/// the same reason.
+/// the same reason, with what those said.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ReportView {
     pub id: String,
@@ -32,6 +32,35 @@ pub struct ReportView {
     pub times: u32,
     pub first_at: u64,
     pub last_at: u64,
+    /// What later reports counted on this one said, the newest last: the first five of them and the latest five, each
+    /// once, and none that said what this one did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub later: Vec<SaidView>,
+    /// Its team deleted the project since: `project` is the name it had.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
+}
+
+/// What a later report of the same project for the same reason said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct SaidView {
+    pub url: String,
+    pub details: String,
+    /// Where to answer the reporter, if they gave anywhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact: Option<String>,
+    pub at: u64,
+}
+
+impl SaidView {
+    fn of(said: &Said) -> Self {
+        Self {
+            url: said.url.clone(),
+            details: said.details.clone(),
+            contact: said.contact.clone(),
+            at: said.at.as_millis(),
+        }
+    }
 }
 
 impl ReportView {
@@ -47,6 +76,8 @@ impl ReportView {
             times: report.times,
             first_at: report.first_at.as_millis(),
             last_at: report.last_at.as_millis(),
+            later: report.later.iter().map(SaidView::of).collect(),
+            deleted: report.deleted_as.is_some(),
         }
     }
 }
@@ -79,6 +110,7 @@ impl TakedownView {
 
 /// `abuse.takedown`'s body: why, which the project's team is shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TakeDown {
     pub reason: String,
 }

@@ -120,12 +120,14 @@ impl Runtime for ServiceRuntime {
         self.done(&request).map_err(|reason| RuntimeError::Limit { id: id.to_owned(), reason })
     }
 
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+    /// No answer says nothing of the containers, which outlive the service: it may only be starting again.
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
         match self.ask(&Request::Processes) {
             Ok(Answer::Processes(processes)) => {
-                processes.into_iter().map(|(id, status)| (id, status.process())).collect()
+                Ok(processes.into_iter().map(|(id, status)| (id, status.process())).collect())
             }
-            _ => Vec::new(),
+            Ok(other) => Err(RuntimeError::List { reason: unexpected(&other) }),
+            Err(reason) => Err(RuntimeError::List { reason }),
         }
     }
 
@@ -140,6 +142,15 @@ impl Runtime for ServiceRuntime {
         match self.ask(&Request::ReadOutput { id: id.to_owned(), from }) {
             Ok(Answer::Output { text, next }) => (text, next),
             _ => (String::new(), from),
+        }
+    }
+
+    /// `None` too from a service of an earlier release, which cannot read the call: what its apps print is not
+    /// counted until it is upgraded, with the agent.
+    fn output_bytes(&self, id: &str) -> Option<u64> {
+        match self.ask(&Request::OutputBytes(id.to_owned())) {
+            Ok(Answer::OutputBytes(bytes)) => bytes,
+            _ => None,
         }
     }
 

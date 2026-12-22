@@ -5,6 +5,7 @@ use std::time::Duration;
 use serde_json::Value;
 use weft_domain::{
     Cron, CronSchedule, CronTask, DeploySpec, FunctionRule, ImageSettings, MOST_RELATED, RemotePattern,
+    shown_name,
 };
 use weft_ports::ConfigError;
 
@@ -48,20 +49,28 @@ pub(crate) fn crons(value: &Value, commands: bool) -> Result<Vec<Cron>, ConfigEr
         .collect()
 }
 
-/// `maxDuration` becomes the function timeout; `memory` is ignored with a warning (autoscaling decides).
-pub(crate) fn functions(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigError> {
+/// `maxDuration` becomes the function timeout, and `supportsCancellation` stops it as its visitor leaves; `memory` is
+/// ignored with a warning (autoscaling decides). With `ours`, as platform.json reads them: `maxBodySize` too, in MB, which
+/// Vercel has no key for and stops a deploy at.
+pub(crate) fn functions(spec: &mut DeploySpec, value: &Value, ours: bool) -> Result<(), ConfigError> {
     for (pattern, settings) in object("functions", value)? {
-        let key = format!("functions.{pattern}");
-        let mut timeout = None;
+        // Shown to a length before each of its settings is named by it: a file may give one pattern thousands.
+        let key = format!("functions.{}", shown_name(pattern));
+        let mut rule = FunctionRule { pattern: pattern.clone(), ..FunctionRule::default() };
         for (name, setting) in object(&key, settings)? {
             let at = format!("{key}.{name}");
             match name.as_str() {
-                "maxDuration" => timeout = Some(Duration::from_secs(number(&at, setting)?)),
+                "maxDuration" => rule.timeout = Some(Duration::from_secs(number(&at, setting)?)),
+                "supportsCancellation" => rule.cancels = Some(boolean(&at, setting)?),
+                "maxBodySize" if ours => {
+                    rule.most_body = Some(number(&at, setting)?.saturating_mul(1024 * 1024));
+                }
+                "maxBodySize" => spec.warn(FILE, &at, "ignored: Weft reads it in platform.json alone"),
                 "memory" => spec.warn(FILE, &at, "ignored: autoscaling decides memory"),
                 _ => spec.warn(FILE, &at, "not supported by Weft; ignored"),
             }
         }
-        spec.functions.push(FunctionRule { pattern: pattern.clone(), timeout });
+        spec.functions.push(rule);
     }
     Ok(())
 }
@@ -94,6 +103,9 @@ pub(crate) fn images(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigE
     Ok(())
 }
 
+/// The longest pattern of a host or a path Vercel takes: each image request is matched against it.
+const LONGEST_PATTERN: usize = 256;
+
 /// One of `images.remotePatterns`: its host is required, and a protocol other than http or https refused.
 fn remote_pattern(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<RemotePattern, ConfigError> {
     let entry = object(at, value)?;
@@ -102,6 +114,12 @@ fn remote_pattern(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<Remo
     let protocol = text("protocol");
     if protocol.as_deref().is_some_and(|p| !["http", "https"].contains(&p.trim_end_matches(':'))) {
         return Err(invalid(&format!("{at}.protocol"), "must be http or https"));
+    }
+    for (key, value) in [("hostname", Some(&hostname)), ("pathname", text("pathname").as_ref())] {
+        if value.is_some_and(|pattern| pattern.chars().count() > LONGEST_PATTERN) {
+            let message = format!("must be at most {LONGEST_PATTERN} characters, as on Vercel");
+            return Err(invalid(&format!("{at}.{key}"), &message));
+        }
     }
     for key in
         entry.keys().filter(|k| !["protocol", "hostname", "port", "pathname", "search"].contains(&k.as_str()))

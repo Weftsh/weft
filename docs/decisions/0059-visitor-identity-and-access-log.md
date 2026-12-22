@@ -55,8 +55,8 @@ and when is it sent? What is an allow or a deny, where is the access log kept, a
   The agent sends them with the next batch of logs, the oldest ten minutes a turn, every line as the process
   `access` whatever the file says, and removes each file once the control plane has taken it, so an outage delays
   the lines and loses none; a router that restarts loses the minute in progress, as its metrics do
-  (decision 0054). At most a day of files is kept: a router whose agent is gone that long stops writing more and
-  says so.
+  (decision 0054). A minute the disk does not take is held in memory and tried again for 15 minutes (21 December
+  2026). At most a day of files is kept: a router whose agent is gone that long stops writing more and says so.
 - **Production that is not protected decides nothing**, so it logs nothing here: its requests are counted in its
   metrics and its firewall's refusals (decision 0056) answer before any sign-in.
 
@@ -65,6 +65,9 @@ and when is it sent? What is an allow or a deny, where is the access log kept, a
 - An app learns who is looking with no SDK and no call out, and a request that reached it some other way (another
   process on the server, a forged header from a visitor) carries no identity it can trust.
 - The header is per request and lasts a minute; an app that wants its own session makes one from it.
+- Changed 21 December 2026: a visitor's `Connection` header can no longer have it taken off, nor can the build's
+  middleware or transforms change it. The build's routes and middleware read a request without it, and a page kept for
+  everyone is rendered without it unless its `allowHeader` names it (decision 0223).
 - Identity for production's own users (its sign-in, not Weft's) stays the app's: Weft names only the people its
   policy let in.
 - The access log is as close to real time as the app's logs, a minute behind at most.

@@ -6,28 +6,41 @@ use weft_ports::{HygieneStore, HygieneStoreError};
 
 use crate::lock;
 
-/// Each server's last Server Hygiene & Patch Status report, with its team.
+/// Each server's last Server Hygiene & Patch Status report, with its team and since when it has needed attention.
 #[derive(Debug, Default)]
 pub struct MemoryHygiene {
-    servers: Mutex<BTreeMap<ServerId, (TeamId, ServerHygiene)>>,
+    servers: Mutex<BTreeMap<ServerId, Kept>>,
+}
+
+#[derive(Debug)]
+struct Kept {
+    team: TeamId,
+    said: ServerHygiene,
+    attention_since: Option<Timestamp>,
 }
 
 impl HygieneStore for MemoryHygiene {
-    async fn record(&self, team: &TeamId, said: ServerHygiene) -> Result<(), HygieneStoreError> {
+    async fn record(
+        &self,
+        team: &TeamId,
+        said: ServerHygiene,
+    ) -> Result<Option<Timestamp>, HygieneStoreError> {
         let mut servers = lock(&self.servers);
-        if servers.get(&said.server).is_some_and(|(_, kept)| kept.at > said.at) {
-            return Ok(());
+        let kept = servers.get(&said.server);
+        if kept.is_some_and(|kept| &kept.team != team || kept.said.at > said.at) {
+            return Ok(None);
         }
-        servers.insert(said.server.clone(), (team.clone(), said));
-        Ok(())
+        let since = said.attention_since(kept.and_then(|kept| kept.attention_since));
+        servers.insert(said.server.clone(), Kept { team: team.clone(), said, attention_since: since });
+        Ok(since)
     }
 
     async fn read(&self, team: &TeamId, since: Timestamp) -> Result<Vec<ServerHygiene>, HygieneStoreError> {
         let servers = lock(&self.servers);
         Ok(servers
             .values()
-            .filter(|(of, said)| of == team && said.at >= since)
-            .map(|(_, said)| said.clone())
+            .filter(|kept| &kept.team == team && kept.said.at >= since)
+            .map(|kept| kept.said.clone())
             .collect())
     }
 }

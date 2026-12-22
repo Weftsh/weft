@@ -4527,7 +4527,12 @@ name = "weft-adapter-acme"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
  "instant-acme",
+ "rustls",
  "serde_json",
  "tokio",
  "weft-domain",
@@ -4544,6 +4549,7 @@ dependencies = [
  "serde",
  "serde_json",
  "weft-domain",
+ "weft-folders",
  "weft-ports",
  "weft-testkit",
 ]
@@ -4687,6 +4693,7 @@ name = "weft-adapter-fs"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "weft-folders",
  "weft-ports",
  "weft-testkit",
 ]
@@ -4697,6 +4704,7 @@ version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "weft-domain",
+ "weft-os",
  "weft-ports",
  "weft-testkit",
 ]
@@ -4747,6 +4755,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "tokio",
+ "tracing",
  "weft-domain",
  "weft-ports",
  "weft-testkit",
@@ -4769,6 +4778,7 @@ name = "weft-adapter-process"
 version = "0.0.0"
 dependencies = [
  "weft-domain",
+ "weft-os",
  "weft-ports",
  "weft-testkit",
 ]
@@ -4796,6 +4806,8 @@ dependencies = [
  "serde",
  "serde_json",
  "weft-domain",
+ "weft-folders",
+ "weft-os",
  "weft-ports",
  "weft-testkit",
 ]
@@ -4942,6 +4954,8 @@ dependencies = [
  "weft-application",
  "weft-contracts",
  "weft-domain",
+ "weft-folders",
+ "weft-os",
  "weft-ports",
  "weft-testkit",
 ]
@@ -4956,8 +4970,10 @@ dependencies = [
  "weft-adapter-config-dockerfile",
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
+ "weft-adapter-crypto",
  "weft-adapter-fakes",
  "weft-adapter-frameworks",
+ "weft-adapter-fs",
  "weft-domain",
  "weft-ports",
  "weft-testkit",
@@ -5003,6 +5019,9 @@ dependencies = [
  "anyhow",
  "axum",
  "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rustix",
  "serde",
  "serde_json",
  "thiserror",
@@ -5034,6 +5053,7 @@ dependencies = [
  "weft-contracts",
  "weft-domain",
  "weft-ports",
+ "weft-testkit",
 ]
 
 [[package]]
@@ -5088,6 +5108,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-folders"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-fuzz"
 version = "0.0.0"
 dependencies = [
@@ -5100,6 +5128,7 @@ dependencies = [
  "weft-adapter-config-vercel",
  "weft-adapter-fakes",
  "weft-adapter-frameworks",
+ "weft-adapter-nameserver",
  "weft-agent",
  "weft-contracts",
  "weft-domain",
@@ -5118,6 +5147,14 @@ dependencies = [
  "hyper-util",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "weft-os"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+ "weft-testkit",
 ]
 
 [[package]]

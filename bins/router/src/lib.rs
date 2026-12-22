@@ -25,16 +25,22 @@
 //! TLS untouched, after a PROXY header naming the visitor (`proxy_v2`), and each plain request with who sent it.
 
 mod access;
+mod admitted;
 mod again;
+mod build_root;
 pub mod callers;
 mod calls;
 mod challenges;
+mod compiled;
 pub mod config;
+mod connections;
 mod cookies;
 mod crossing;
 mod dns01;
 pub mod duties;
 mod edge;
+mod entry;
+mod file_body;
 mod files;
 mod firewall;
 pub mod forward;
@@ -45,7 +51,9 @@ mod hop;
 mod hopped;
 pub mod https;
 mod identity;
+mod image_work;
 mod images;
+mod kept_images;
 mod kept_metrics;
 mod kept_minute;
 pub mod lifecycle;
@@ -54,7 +62,9 @@ mod load;
 mod meter;
 mod middleware;
 mod moving;
+mod names;
 mod opening;
+mod origin_form;
 mod output;
 mod page_body;
 mod page_cache;
@@ -66,6 +76,7 @@ mod preview;
 mod proxy;
 mod proxy_v2;
 mod remote_images;
+mod rounds;
 mod route_vars;
 mod routed;
 mod screenshots;
@@ -77,6 +88,9 @@ mod spread_on;
 mod state;
 pub mod stopping;
 pub mod tls;
+#[cfg(test)]
+#[path = "told_app_tests.rs"]
+mod told_app;
 mod transforms;
 mod turns;
 mod waking;
@@ -90,7 +104,8 @@ use std::sync::Arc;
 /// edge server writes, a URL path to the file it names, and a query's parameters as the preview and image routes read
 /// them. Everything else a visitor sends is read by hyper, rustls or the domain.
 pub mod parsers {
-    pub use crate::files::{Served, decode as decode_segment, resolve as file_for};
+    pub use crate::build_root::BuildRoot;
+    pub use crate::files::{Served, resolve as file_for};
     pub use crate::images::parameter as image_parameter;
     pub use crate::preview::query as preview_query;
     pub use crate::proxy_v2::{

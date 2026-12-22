@@ -4,19 +4,21 @@
 //! from the server that runs it, and decides the call again from its own table, as if the app had called it there.
 //! A call crosses once: one that came over the channel and does not find its app on this server goes no further.
 
+use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::extract::Request;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
 use rustls::pki_types::CertificateDer;
 use weft_adapter_crypto::ed25519_spki;
 use weft_contracts::{CallServer, Calls};
 
 use crate::calls::{Caller, Decided};
-use crate::hop::{HOP_CALLER, HOP_PROTO, HOP_VISITOR, peer_key};
-use crate::proxy::{self, Via, plain as text};
+use crate::hop::peer_key;
+use crate::names::{HOP_CALLER, HOP_PROTO, HOP_VISITOR};
+use crate::proxy::{self, plain as text};
 use crate::state::RouterState;
 
 /// The server whose router brought a call over the channel, as the key it proved itself with names it.
@@ -59,9 +61,9 @@ pub(crate) async fn send(
     request.headers_mut().remove(HOP_VISITOR);
     request.headers_mut().remove(HOP_PROTO);
     let path = request.uri().path_and_query().map_or("/", |path| path.as_str()).to_owned();
-    let asked =
-        request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or(target).to_owned();
-    proxy::forward(Via::Crossing(sender), &path, (&asked, true), None, request, ()).await
+    let asked = crate::entry::asked_host(request.headers());
+    let asked = asked.map_or_else(|| target.to_owned(), |host| host.to_string());
+    proxy::crossing(sender, &path, &asked, request).await
 }
 
 /// The server running the app served at `host`, and the key its router must prove itself with.
@@ -79,7 +81,8 @@ fn running(calls: &Calls, host: &str) -> Option<(CallServer, Vec<u8>)> {
 pub(crate) fn listening(state: &RouterState) -> Option<Arc<rustls::ServerConfig>> {
     let hop = state.forwarder.hop()?;
     let allowed: Vec<Vec<u8>> = state.fresh_table(|table| {
-        crate::peers::listed(table).filter_map(|server| ed25519_spki(&server.router_key)).collect()
+        let keys: BTreeSet<&str> = crate::peers::proven(table).map(|(_, key)| key).collect();
+        keys.into_iter().filter_map(ed25519_spki).collect()
     });
     if allowed.is_empty() {
         return None;
@@ -102,9 +105,9 @@ pub(crate) fn from(
 ) -> Option<Hopped> {
     let key = peer_key(certificates)?;
     let find = |table: &crate::firewall::Loaded| {
-        let mut listed = crate::peers::listed(table);
-        let server = listed.find(|server| ed25519_spki(&server.router_key).as_ref() == Some(&key))?;
-        Some(server.id.clone())
+        let mut proven = crate::peers::proven(table);
+        let (id, _) = proven.find(|(_, listed)| ed25519_spki(listed).as_ref() == Some(&key))?;
+        Some(id.to_owned())
     };
     // A key the table lacks is looked for again in a change another caller is reading, which may add it.
     let server = state.table(find).or_else(|| state.fresh_table(find))?;

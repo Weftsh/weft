@@ -13,6 +13,16 @@ async fn contract() -> (weft_testkit::dns::Domain<Cloudflare>, super::stand_in::
 
 weft_testkit::dns_contract!(async contract(), run);
 
+#[test]
+fn a_pass_finishes_what_a_change_cut_off_left() {
+    run(async {
+        let (domain, account) = contract().await;
+        let writes_left = |left| account.lock().unwrap().writes_left = left;
+        let held = || account.lock().unwrap().records.iter().filter(|r| r.name == "shop.weft.test").count();
+        weft_testkit::dns::a_pass_finishes_what_a_change_cut_off_left(&domain, writes_left, held).await;
+    });
+}
+
 /// The contract under a domain of its own inside the zone, as a run against a real zone has it (decision 0125).
 mod under_a_domain_deep_in_its_zone {
     use super::*;
@@ -120,6 +130,19 @@ fn reads_every_page_of_a_long_list() {
             dns.publish(&format!("app{n}.weft.test"), &at(&["198.51.100.7"])).await.unwrap();
         }
         assert_eq!(dns.published().await.unwrap().len(), 5);
+    });
+}
+
+#[test]
+fn gives_up_on_a_list_that_always_has_another_page() {
+    run(async {
+        let (dns, account) = make().await;
+        account.lock().unwrap().always_another_page = true;
+        let Err(DnsError::Unavailable(why)) = dns.published().await else {
+            panic!("a list without end is none")
+        };
+        assert_eq!(why, format!("Cloudflare listed more than {MOST_PAGES} pages of z-weft's records"));
+        assert_eq!(account.lock().unwrap().pages_asked, MOST_PAGES);
     });
 }
 
@@ -234,5 +257,48 @@ fn never_follows_a_redirect_off_its_api() {
         let dns = Cloudflare::at(&vendor.url, TOKEN, &["weft.test"]);
         assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
         vendor.assert_nothing_followed();
+    });
+}
+
+/// A control plane lists it again and again, so each call of a listing costs the provider's allowance thousands an hour.
+#[test]
+fn a_pass_lists_its_zone_once_for_the_names_and_the_challenges_both() {
+    run(async {
+        let (dns, account) = make().await;
+        for n in 1..=4 {
+            dns.publish(&format!("app{n}.weft.test"), &at(&["198.51.100.7"])).await.unwrap();
+        }
+        dns.add_challenge("_acme-challenge.weft.test", &digest('a')).await.unwrap();
+        {
+            let mut account = account.lock().unwrap();
+            (account.page_size, account.pages_asked) = (2, 0);
+        }
+        let listing = dns.listed().await.unwrap();
+        assert_eq!((listing.names.len(), listing.challenges.len()), (4, 1));
+        // Four names of an address each, and a value: five records, two a page.
+        assert_eq!((account.lock().unwrap().pages_asked, listing.calls), (3, 3));
+    });
+}
+
+#[test]
+fn says_how_long_to_wait_when_it_has_made_all_the_calls_it_may() {
+    run(async {
+        let (dns, account) = make().await;
+        account.lock().unwrap().limited = Some("300");
+        let refused = dns.listed().await;
+        assert!(
+            matches!(refused, Err(DnsError::Limited { wait: Some(wait), .. }) if wait == Duration::from_secs(300)),
+            "{refused:?}"
+        );
+    });
+}
+
+#[test]
+fn reads_no_more_of_an_answer_without_end_than_its_most() {
+    run(async {
+        let vendor = weft_testkit::endless::Endless::start();
+        let dns = Cloudflare::at(&vendor.url, TOKEN, &["weft.test"]);
+        assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
+        vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });
 }

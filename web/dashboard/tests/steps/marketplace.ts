@@ -1,15 +1,15 @@
-// Steps for the Marketplace page (decision 0214): browse the catalog while Self-Hosted Neon is Coming soon.
+// Steps for the Marketplace page (decision 0214): the team's services, then the catalog, all of it Coming soon.
 
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { test } from "./fixtures.ts";
 
-const { When, Then } = createBdd(test);
+const { Given, When, Then } = createBdd(test);
 
 function screenshotDir(): string {
   return process.env.WEFT_SCREENSHOT_DIR ?? join(tmpdir(), "weft-dashboard-screenshots");
@@ -33,22 +33,130 @@ When("I open the dashboard signed in as {string}", async ({ page }, login: strin
 });
 
 Then("the list of projects leads to the marketplace", async ({ page }) => {
-  const marketplace = page.getByRole("link", { name: "Marketplace", exact: true });
+  const marketplace = page.getByRole("main").getByRole("link", { name: "Marketplace", exact: true });
   await expect(marketplace).toHaveAttribute("href", "/marketplace/");
   await marketplace.click();
   await expect(page.getByRole("heading", { name: "Marketplace", level: 1 })).toBeVisible();
 });
 
+Then("the main nav leads to the marketplace", async ({ page }) => {
+  const marketplace = page.getByRole("navigation", { name: "Main" }).getByRole("link", {
+    name: "Marketplace",
+    exact: true,
+  });
+  await expect(marketplace).toHaveAttribute("href", "/marketplace/");
+  await marketplace.click();
+  await expect(page.getByRole("heading", { name: "Marketplace", level: 1 })).toBeVisible();
+  await expect(marketplace).toHaveAttribute("aria-current", "page");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Projects", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
+});
+
+Then("the team's services come before the catalog", async ({ page }) => {
+  await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["Your services", "Coming soon"]);
+});
+
+Then("the catalog says of {string} {string}", async ({ page }, name: string, summary: string) => {
+  const app = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true, level: 4 }) });
+  await expect(app.getByText(summary, { exact: true })).toBeVisible();
+});
+
+// With no service made and none that can be, a button, a field or a slider here would be a picture of one.
+Then("the page offers no control for what it cannot do yet", async ({ page }) => {
+  await expect(page.getByRole("main").locator("button, input, select, textarea")).toHaveCount(0);
+});
+
 Then("the marketplace page fits desktop and phone widths", async ({ page }) => {
   const dir = screenshotDir();
   mkdirSync(dir, { recursive: true });
-  for (const width of [1280, 375] as const) {
-    await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+  const navLabels = ["Projects", "Servers", "Marketplace", "Team"] as const;
+  for (const [width, height] of [
+    [1280, 800],
+    [390, 844],
+    [375, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
     await expect(page.getByRole("heading", { name: "Marketplace", level: 1 })).toBeVisible();
-    await expect(page.getByText("Self-Hosted Neon", { exact: false }).first()).toBeVisible();
     await expect(page.getByRole("heading", { name: "Coming soon", level: 2 })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+
+    const nav = page.getByRole("navigation", { name: "Main" });
+    for (const label of navLabels) {
+      await expect(nav.getByRole("link", { name: label, exact: true }), `${label} visible at ${width}px`).toBeVisible();
+    }
+    const navOverflow = await nav.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(navOverflow, `main nav internal overflow at ${width}px`).toBeLessThanOrEqual(0);
+
     await page.screenshot({ path: join(dir, `marketplace-${width}.png`), fullPage: true });
   }
+});
+
+// The API's answers for one running service, as nothing in the catalog can be installed yet: what the page does with
+// them is what these steps hold.
+let backups: { id: string; status: string }[] = [];
+
+Given("the team has the service {string} with no backup yet", async ({ page }, name: string) => {
+  backups = [];
+  const service = {
+    id: "svc_1",
+    name,
+    template: "neon",
+    status: "running",
+    server: "srv_1",
+    port: 5432,
+    projects: [],
+    has_backup_config: true,
+    detail: null,
+  };
+  const kept = (backup: { id: string; status: string }) => ({
+    ...backup,
+    service: service.id,
+    service_name: name,
+    bucket: "dumps",
+    object_key: backup.id,
+    bytes: 1,
+    created_at: Date.now(),
+    finished_at: null,
+    detail: null,
+  });
+  await page.route("**/v1/marketplace/services", (route) => route.fulfill({ json: [service] }));
+  await page.route(`**/v1/marketplace/services/${name}/backups`, (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: backups.map(kept) });
+    const asked = { id: "bkp_1", status: "pending" };
+    backups = [asked];
+    return route.fulfill({ status: 202, json: kept(asked) });
+  });
+});
+
+const serviceCard = (page: Page, name: string) => page.getByRole("region", { name });
+
+When("I back up {string}", async ({ page }, name: string) => {
+  await serviceCard(page, name).getByRole("button", { name: "Back up now" }).click();
+});
+
+When("the backup of {string} is done", async ({ page }, name: string) => {
+  await expect(serviceCard(page, name).getByRole("button", { name: "Refresh backups" })).toBeEnabled();
+  backups = backups.map((backup) => ({ ...backup, status: "complete" }));
+});
+
+When("I refresh the backups of {string}", async ({ page }, name: string) => {
+  await serviceCard(page, name).getByRole("button", { name: "Refresh backups" }).click();
+});
+
+Then("the newest backup of {string} is {string}", async ({ page }, name: string, status: string) => {
+  const newest = page
+    .getByRole("list", { name: `Backups for ${name}` })
+    .getByRole("listitem")
+    .first();
+  await expect(newest).toContainText(status);
+  await expect(newest.getByRole("button", { name: /^Restore/ })).toHaveCount(0);
+});
+
+Then("{string} can be restored from its newest backup", async ({ page }, name: string) => {
+  const newest = page
+    .getByRole("list", { name: `Backups for ${name}` })
+    .getByRole("listitem")
+    .first();
+  await expect(newest.getByRole("button", { name: /^Restore/ })).toBeEnabled();
 });

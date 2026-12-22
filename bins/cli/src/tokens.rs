@@ -67,7 +67,7 @@ pub(crate) fn listed(tokens: &[TokenView], now: u64) -> String {
     let rows: Vec<[String; 5]> = tokens
         .iter()
         .map(|t| {
-            let name = t.name.clone().unwrap_or_else(|| "(weft login)".to_owned());
+            let name = name(t).unwrap_or_else(|| "(weft login)".to_owned());
             let whose = t.owner.clone().unwrap_or_else(|| "the operator".to_owned());
             [t.id.clone(), name, reaches(t), whose, stops(t, now)]
         })
@@ -94,19 +94,46 @@ pub(crate) fn revoked(revoked: &TokenRevoked) -> String {
     }
 }
 
-/// `weft whoami` for an agent token.
-pub(crate) fn agent(who: &WhoAmI, view: &TokenView, now: u64) -> String {
-    let whose = who.login.as_deref().unwrap_or("the operator");
-    let name = view.name.as_deref().unwrap_or("a token");
-    format!("agent token {name} ({}) of {whose}: it reaches {}, {}", view.id, reaches(view), stops(view, now))
+/// What it is called: by whoever made it, or by the client it was given to. A client's name is its own claim, so it is
+/// quoted: no agent's token can be passed for with one.
+fn name(view: &TokenView) -> Option<String> {
+    let client = view.client.as_ref().map(|client| format!("{client:?} (MCP client)"));
+    view.name.clone().or(client)
 }
 
-/// `previews of shop`, `shop, production included`, or everything for a person's own token.
+/// `weft whoami` for an agent's token, or one a client was given to read alone.
+pub(crate) fn agent(who: &WhoAmI, view: &TokenView, now: u64) -> String {
+    let whose = who.login.as_deref().unwrap_or("the operator");
+    let name = name(view).unwrap_or_else(|| "a token".to_owned());
+    let kind = if view.client.is_some() { "token of" } else { "agent token" };
+    format!("{kind} {name} ({}) of {whose}: it reaches {}, {}", view.id, reaches(view), stops(view, now))
+}
+
+/// How many projects a client reads are named; the rest are counted.
+const NAMED: usize = 3;
+
+/// `previews of shop`, `shop, production included`, `shop and blog, to read alone`, or everything for a person's own token.
 fn reaches(view: &TokenView) -> String {
+    if view.access.as_deref() == Some("read") {
+        return format!("{}, to read alone", read_by(view.reads.as_deref()));
+    }
     match (view.project.as_deref(), view.reach.as_deref()) {
         (Some(project), Some("production")) => format!("{project}, production included"),
         (Some(project), _) => format!("previews of {project}"),
         _ => "everything its person may do".to_owned(),
+    }
+}
+
+/// The projects a client reads, by their names now; those of the ones it was let read that are gone are not among them.
+fn read_by(projects: Option<&[String]>) -> String {
+    let Some(projects) = projects else { return "every project".to_owned() };
+    let more = projects.len().saturating_sub(NAMED);
+    let named: Vec<&str> = projects.iter().take(NAMED).map(String::as_str).collect();
+    match (named.split_last(), more) {
+        (None, _) => "no project any more".to_owned(),
+        (Some((only, [])), 0) => (*only).to_owned(),
+        (Some((last, others)), 0) => format!("{} and {last}", others.join(", ")),
+        (Some(_), more) => format!("{} and {more} more", named.join(", ")),
     }
 }
 
@@ -118,5 +145,69 @@ fn stops(view: &TokenView, now: u64) -> String {
             days => format!("for {days} more days"),
         },
         None => "while its person is a member".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An MCP client's name is its own claim: one that calls itself what an agent's token or `weft login` is listed as is
+    /// still told apart from both.
+    #[test]
+    fn lists_a_clients_token_by_the_name_it_gave_itself_quoted() {
+        let held_by = |client: Option<&str>| TokenView {
+            id: "tok_1".to_owned(),
+            name: None,
+            owner: Some("octocat".to_owned()),
+            project: None,
+            reach: None,
+            created_at: 0,
+            expires_at: Some(86_400_000),
+            client: client.map(str::to_owned),
+            access: None,
+            reads: None,
+        };
+        let listed = listed(&[held_by(Some("Claude Code")), held_by(Some("(weft login)")), held_by(None)], 0);
+        let names: Vec<&str> = listed.lines().skip(1).filter_map(|line| line.split("  ").nth(1)).collect();
+        assert_eq!(names, ["\"Claude Code\" (MCP client)", "\"(weft login)\" (MCP client)", "(weft login)"]);
+    }
+
+    #[test]
+    fn says_what_a_client_that_only_reads_may_read() {
+        let view = |reads: Option<&[&str]>| TokenView {
+            id: "tok_1".to_owned(),
+            name: None,
+            owner: Some("octocat".to_owned()),
+            project: None,
+            reach: None,
+            created_at: 0,
+            expires_at: Some(86_400_000),
+            client: Some("Claude".to_owned()),
+            access: Some("read".to_owned()),
+            reads: reads.map(|names| names.iter().map(|name| (*name).to_owned()).collect()),
+        };
+        for (reads, said) in [
+            (None, "every project, to read alone"),
+            (Some(&["shop"][..]), "shop, to read alone"),
+            (Some(&["blog", "shop"]), "blog and shop, to read alone"),
+            (Some(&["a", "b", "c", "d", "e"]), "a, b, c and 2 more, to read alone"),
+            (Some(&[]), "no project any more, to read alone"),
+        ] {
+            assert_eq!(reaches(&view(reads)), said);
+        }
+        let who = WhoAmI {
+            login: Some("octocat".to_owned()),
+            operator: false,
+            team: None,
+            agent: None,
+            bills: false,
+            mails: false,
+        };
+        let said = agent(&who, &view(None), 0);
+        assert!(
+            said.starts_with("token of \"Claude\" (MCP client) (tok_1) of octocat: it reaches every"),
+            "{said}"
+        );
     }
 }

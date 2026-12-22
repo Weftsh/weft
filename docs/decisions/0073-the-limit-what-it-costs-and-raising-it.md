@@ -20,8 +20,15 @@ limit (decision 0025), once. Where does the price come from, what counts as near
   its limit changes, and kept with the account; it is not read again on its own. When the provider does not answer
   with one, the account is connected, or its limit changed, all the same, and the cost reads as unknown until the next
   change.
-- **The estimate is the limit times the price**: what the account costs at most if Weft runs every server it may,
-  before the provider's taxes and extras (traffic, backups) where its price leaves them out. `weft clouds connect`
+- **The estimate is what the account costs at most** if Weft runs every server it may, before the provider's taxes and
+  extras (traffic, backups) where its price leaves them out. Changed 22 December 2026: it is the servers Weft runs there,
+  each at the price kept with it as it was made, and one at the price of now for each more the limit allows; it was the
+  limit times the price of now, so a team that picked a smaller size (decision 0191) read less than it was already paying
+  for the larger servers it kept. A server of the account's own size is counted at no less than the price of now, as a
+  provider that raises a price may raise it for the servers that run. Where a server's price is not known and the account
+  no longer makes its size, the most is said to be unknown, not guessed. The control plane alone works it out, for the
+  limit and for the raise (`raised_a_month`), and the CLI and the dashboard say its number. A price read while a person
+  picks another size, or another region, is kept only for the size and the region it was asked for. `weft clouds connect`
   and `weft clouds list` say it ("up to 5 servers, about €22.55 a month at most: €4.51 each"), as does the account's
   row on the Servers page; the API gives the price in cents and its currency, and the estimate, in `clouds.list`.
 - **Near the limit is one server short of it**, with at least one running: 4 of 5, 1 of 2. At the limit is every

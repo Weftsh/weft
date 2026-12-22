@@ -1,6 +1,6 @@
 // Steps for specs/features/dashboard/programs.feature: `weft login` and an MCP client signed in from a real browser,
 // their pages' policies and all (decisions 0013, 0120 and 0161). Each program is played by a listener on this computer
-// (`program`); the token or code it is handed is checked against the API and never printed.
+// (`program`); the code it is handed is exchanged as that program does, and neither it nor the token is printed.
 
 import { createHash, randomBytes } from "node:crypto";
 
@@ -11,27 +11,33 @@ import { URL, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
-/** The state the CLI made for this sign-in, as `weft login` makes one: what it checks the answer against. */
-let made = "";
+const challengeOf = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
+
+/** What the CLI made for this sign-in, as `weft login` does: what it checks the answer against and proves its code with. */
+let made = { state: "", verifier: "" };
 
 Given("the CLI is waiting on this computer for its sign-in", async ({ program }) => {
   expect(program.heard).toEqual([]);
-  made = randomBytes(16).toString("hex");
+  made = { state: randomBytes(16).toString("hex"), verifier: randomBytes(32).toString("hex") };
 });
 
 When("I open the CLI's sign-in page and sign in with GitHub as {string}", async ({ page, program }, login: string) => {
-  await page.goto(`/v1/auth/cli?port=${program.port}&state=${made}`);
+  const { state, verifier } = made;
+  await page.goto(`/v1/auth/cli?port=${program.port}&state=${state}&challenge=${challengeOf(verifier)}`);
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Sign in the CLI" })).toBeVisible();
 });
 
-Then("the CLI is handed a token that works as octocat", async ({ program, request }) => {
+Then("the CLI exchanges the code it is handed for a token that works as octocat", async ({ program, request }) => {
   await expect.poll(() => program.heard.length, { message: "requests the CLI heard" }).toBe(1);
   const [heard] = program.heard;
-  expect(heard?.get("state"), "the state the CLI made").toBe(made);
-  const token = heard?.get("token") ?? "";
-  expect(token, "a token").not.toBe("");
+  expect(heard?.get("state"), "the state the CLI made").toBe(made.state);
+  expect(heard?.has("token"), "a token in the address the browser keeps").toBe(false);
+  const data = { code: heard?.get("code") ?? "", verifier: made.verifier };
+  const exchanged = await request.post(`${URL}/v1/auth/cli/token`, { data });
+  expect(exchanged.status(), "the exchange").toBe(200);
+  const { token } = (await exchanged.json()) as { token: string };
   const me = await request.get(`${URL}/v1/me`, { headers: { authorization: `Bearer ${token}` } });
   expect(me.status(), "GET /v1/me with the token").toBe(200);
   expect(((await me.json()) as { login?: string }).login).toBe("octocat");
@@ -60,7 +66,7 @@ Given("an MCP client is waiting on this computer for its sign-in", async ({ prog
 });
 
 When("I open the MCP client's sign-in page and sign in with GitHub as {string}", async ({ page }, login: string) => {
-  const challenge = createHash("sha256").update(client.verifier).digest("base64url");
+  const challenge = challengeOf(client.verifier);
   const asked = new URLSearchParams({
     response_type: "code",
     client_id: client.id,

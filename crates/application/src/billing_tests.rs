@@ -10,6 +10,7 @@ use weft_ports::{ActivityStore, ProjectStore};
 use weft_testkit::block_on;
 
 use super::*;
+use crate::billing_pass::{Passed, Rereads};
 use crate::billing_stripe::{Checkout, Prompt};
 use crate::deployments::Deployments;
 use weft_domain::BuildEnd;
@@ -77,12 +78,11 @@ impl World {
         block_on(self.servers.seen(&id, &self.team, &report, self.clock.now())).unwrap();
     }
 
-    /// The team's first app, built and live.
-    fn live(&self) {
+    fn project(&self, id: &str, name: &str) -> Project {
         let project = Project {
-            id: ProjectId::parse("prj_1").unwrap(),
+            id: ProjectId::parse(id).unwrap(),
             team: self.team.clone(),
-            name: weft_domain::ProjectSlug::parse("shop").unwrap(),
+            name: weft_domain::ProjectSlug::parse(name).unwrap(),
             repo: RepoRef::parse("acme/shop").unwrap(),
             root: None,
             access: weft_domain::AccessPolicy::default(),
@@ -101,6 +101,12 @@ impl World {
             created_at: Timestamp::from_millis(0),
         };
         block_on(self.projects.create(project.clone())).unwrap();
+        project
+    }
+
+    /// The team's first app, built and live.
+    fn live(&self) {
+        let project = self.project("prj_1", "shop");
         let deployments = Deployments { store: &self.deployments, ids: &self.ids, clock: &self.clock };
         let revision = block_on(deployments.start(&project, "main", None)).unwrap();
         block_on(deployments.finish(&project.id, &revision.id, BuildEnd::Ready, Vec::new(), None, None))
@@ -134,6 +140,11 @@ impl World {
         block_on(self.plan().prompt(&Prompt::Subscription(subscription))).unwrap()
     }
 
+    /// The half-minute pass, by a control plane that has just started.
+    fn pass(&self) -> Vec<(TeamId, Result<Passed, PlanError>)> {
+        block_on(self.plan().pass(&mut Rereads::default())).unwrap()
+    }
+
     fn standing(&self) -> PlanStanding {
         block_on(self.plan().billing(&self.team)).unwrap().standing
     }
@@ -161,7 +172,7 @@ fn no_card_until_the_first_app_is_live() {
 fn a_third_server_needs_the_plan_counting_those_on_their_way() {
     let world = World::new();
     world.call_in("srv_a");
-    assert_eq!(block_on(world.plan().may_add_server(&world.team)), Ok(()));
+    assert!(block_on(world.plan().may_add_server(&world.team)).is_ok());
     let target = SshTarget::parse("203.0.113.9", None, None).unwrap();
     let connection = ServerConnection {
         id: ServerId::parse("srv_b").unwrap(),
@@ -171,7 +182,7 @@ fn a_third_server_needs_the_plan_counting_those_on_their_way() {
         host_key: None,
         created_at: Timestamp::from_millis(0),
     };
-    block_on(world.servers.connect(connection)).unwrap();
+    block_on(world.servers.connect(connection, None)).unwrap().unwrap();
     let refused = block_on(world.plan().may_add_server(&world.team));
     assert_eq!(refused, Err(PlanError::NeedsPlan(NeedsPlan::ThirdServer)), "one connected, one on its way");
     assert_eq!(block_on(world.plan().connected(&world.team)), Ok(1), "only one is billed yet");
@@ -216,6 +227,52 @@ fn a_session_paid_before_its_event_arrived_is_found_at_the_next_checkout() {
     assert_eq!(world.standing(), PlanStanding::Active);
     assert_eq!(world.checkout(), Err(PlanError::AlreadyOn));
     assert_eq!(world.stripe.subscriptions_for(&world.team).len(), 1);
+}
+
+/// One person has the first link open as another asks with a promotion code: each link paid at would be a plan.
+#[test]
+fn a_promotion_code_ends_the_link_given_before_so_a_team_never_pays_twice() {
+    let world = World::new();
+    world.checkout().unwrap();
+    let first = world.session();
+    let Ok(Checkout::Pay(_)) = block_on(world.plan().checkout(&world.team, Some("FIRSTMONTH"))) else {
+        panic!("a link to pay at")
+    };
+    let second = world.session();
+    assert_ne!(second, first, "a code goes on a session as it is made");
+    world.stripe.pay(&first);
+    world.stripe.pay(&second);
+    let paid = world.stripe.subscriptions_for(&world.team);
+    assert_eq!(paid.len(), 1, "the first link is paid at no more: {paid:?}");
+    assert_eq!(paid[0].discounts.len(), 1);
+}
+
+#[test]
+fn a_mistyped_code_leaves_the_link_given_before_to_pay_at() {
+    let world = World::new();
+    world.checkout().unwrap();
+    let first = world.session();
+    let refused = block_on(world.plan().checkout(&world.team, Some("INVALID")));
+    assert!(matches!(refused, Err(PlanError::Refused(_))), "{refused:?}");
+    assert_eq!(world.session(), first);
+    world.stripe.pay(&first);
+    assert_eq!(world.checkout(), Ok(Checkout::On));
+}
+
+/// Sold twice before links were ended, or by hand at Stripe.
+#[test]
+fn a_second_plan_paid_for_is_said_to_the_team_and_replaces_nothing() {
+    let world = World::new();
+    world.checkout().unwrap();
+    world.pay();
+    let on = world.subscription();
+    let asked = world.stripe.asked_for(&world.session()).unwrap();
+    let second = block_on(world.stripe.start_checkout(&asked)).unwrap().id;
+    world.stripe.pay(&second);
+    assert_eq!(block_on(world.plan().prompt(&Prompt::Session(second))).unwrap(), None);
+    assert_eq!(world.subscription(), on);
+    let said = world.logged();
+    assert!(said.iter().any(|what| what.starts_with("a second plan is being paid for")), "{said:?}");
 }
 
 #[test]
@@ -271,15 +328,17 @@ fn a_declined_card_keeps_the_plan_on_and_a_lapsed_one_refuses_new_builds() {
 
 #[test]
 fn an_unpaid_plan_is_cancelled_before_a_new_checkout_so_a_team_never_pays_twice() {
-    let world = World::new();
-    world.checkout().unwrap();
-    world.pay();
-    let unpaid = world.subscription();
-    world.stripe_moves("unpaid");
-    world.checkout().unwrap();
-    let statuses: Vec<(String, String)> =
-        world.stripe.subscriptions_for(&world.team).into_iter().map(|s| (s.id, s.status)).collect();
-    assert_eq!(statuses, [(unpaid, "canceled".to_owned())]);
+    for may_be_paid_yet in ["unpaid", "paused"] {
+        let world = World::new();
+        world.checkout().unwrap();
+        world.pay();
+        let unpaid = world.subscription();
+        world.stripe_moves(may_be_paid_yet);
+        world.checkout().unwrap();
+        let statuses: Vec<(String, String)> =
+            world.stripe.subscriptions_for(&world.team).into_iter().map(|s| (s.id, s.status)).collect();
+        assert_eq!(statuses, [(unpaid, "canceled".to_owned())], "{may_be_paid_yet}");
+    }
 }
 
 #[test]
@@ -288,15 +347,15 @@ fn the_quantity_follows_the_servers_and_stripe_prorates() {
     world.call_in("srv_a");
     world.checkout().unwrap();
     world.pay();
-    assert_eq!(block_on(world.plan().pass()).unwrap(), [], "1 server, quantity 1");
+    assert_eq!(world.pass(), [], "1 server, quantity 1");
     world.call_in("srv_b");
     world.call_in("srv_c");
-    let set = block_on(world.plan().pass()).unwrap();
-    assert_eq!(set, [(world.team.clone(), Ok(3))]);
+    let set = world.pass();
+    assert_eq!(set, [(world.team.clone(), Ok(Passed { quantity: Some(3), moved: None }))]);
     let at_stripe = world.stripe.subscriptions_for(&world.team);
     assert_eq!(at_stripe.iter().map(|s| s.quantity).collect::<Vec<_>>(), [3]);
     assert_eq!(block_on(world.plan().show(&world.team)).unwrap().monthly.words(), "$8.00");
-    assert_eq!(block_on(world.plan().pass()).unwrap(), [], "set once");
+    assert_eq!(world.pass(), [], "set once");
 }
 
 #[test]
@@ -312,10 +371,9 @@ fn the_portal_is_for_a_team_with_a_plan() {
 fn a_checkout_is_refused_when_the_price_is_not_the_plan() {
     let world = World::new();
     world.stripe.price_is(PriceTiers {
-        currency: "usd".to_owned(),
-        interval: "month".to_owned(),
         graduated: false,
         tiers: vec![Tier { up_to: None, flat_cents: 0, unit_cents: 500 }],
+        ..PriceTiers::plan()
     });
     assert!(matches!(world.checkout(), Err(PlanError::Refused(why)) if why.contains("is not the plan")));
     assert_eq!(world.stripe.sessions_for(&world.team), []);
@@ -330,3 +388,7 @@ fn says_what_a_month_costs_in_words() {
 
 #[path = "billing_discount_tests.rs"]
 mod discounts;
+#[path = "free_gate_tests.rs"]
+mod free_gate;
+#[path = "billing_standing_tests.rs"]
+mod standing;

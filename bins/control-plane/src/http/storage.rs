@@ -9,8 +9,8 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Query, State};
 use serde::Deserialize;
 use weft_contracts::{
-    AgentBucket, AgentStorage, BucketUnanswered, ConnectStorage, ErrorCode, StoragePolicy, StorageStatus,
-    StorageView,
+    AgentBucket, AgentStorage, BucketKeyHeld, BucketUnanswered, ConnectStorage, ErrorCode, StoragePolicy,
+    StorageStatus, StorageView,
 };
 use weft_domain::{BucketPlace, BucketPolicy, ServerRecord, StorageConnection, TeamId, Timestamp};
 
@@ -91,6 +91,7 @@ pub(super) async fn disconnect<S: Stores>(
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct PolicyQuery {
     bucket: Option<String>,
     prefix: Option<String>,
@@ -111,6 +112,27 @@ pub(super) async fn policy(
     }))
 }
 
+/// The key of the team's bucket that `server` could ask for (`for_agent`) since its agent first called in, and which goes
+/// on opening the bucket wherever it was copied to (decision 0063). Read before the server is removed.
+pub(super) async fn held_by<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &str,
+) -> Result<Option<BucketKeyHeld>, Failure> {
+    let Some(connection) = state.storage(team).connection().await? else { return Ok(None) };
+    let servers = state.servers().list(team).await.map_err(unavailable)?;
+    if !servers.iter().any(|(record, _)| record.id.as_str() == server) {
+        return Ok(None);
+    }
+    let (bucket, key) = (connection.place.bucket, connection.access_key);
+    let advice = format!(
+        "{server} could read the key {key} of the bucket {bucket}, and the bucket goes on taking it. If you do not trust \
+         the server any more, make a new key with the bucket's provider, run `weft storage connect` again with it, then \
+         delete {key}"
+    );
+    Ok(Some(BucketKeyHeld { bucket, access_key_id: key, advice }))
+}
+
 /// The calling server's team's bucket, secret and all: what its agent needs to keep builds there. Only a server
 /// of that team gets it (decision 0041).
 pub(super) async fn for_agent<S: Stores>(
@@ -127,5 +149,10 @@ pub(super) async fn for_agent<S: Stores>(
             access_key_id: access.access_key,
             secret_access_key: access.secret,
         }),
+        keys: super::seals::keys(&state),
     }))
 }
+
+#[cfg(test)]
+#[path = "bucket_key_tests.rs"]
+mod bucket_key_tests;

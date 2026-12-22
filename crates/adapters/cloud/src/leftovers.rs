@@ -6,6 +6,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use weft_domain::MachineId;
 use weft_ports::{ComputeProvider, ProviderError};
 use weft_testkit::compute_provider::Made;
 
@@ -55,7 +56,7 @@ async fn sweep<P: ComputeProvider>(provider: &P, token: &str, tag: &str, made: M
     let mut servers = made.servers;
     match provider.list(token, tag).await {
         Ok(listed) => {
-            let others: Vec<String> =
+            let others: Vec<MachineId> =
                 listed.into_iter().map(|machine| machine.id).filter(|id| !servers.contains(id)).collect();
             servers.extend(others);
         }

@@ -1,6 +1,7 @@
 //! Making a project and changing its settings: where it lives, its production branch (decision 0065), and when
 //! its apps freeze (decision 0051).
 
+use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
@@ -146,6 +147,7 @@ pub(crate) const CREATE: Operation = Operation {
     path: "/v1/projects",
     cli: &["projects", "create"],
     mcp_tool: "create_project",
+    effect: Effect::ADDS.strangers(),
     summary: "Create a project that deploys a GitHub repository",
     inputs: &[
         Input {
@@ -169,6 +171,7 @@ pub(crate) const UPDATE: Operation = Operation {
     path: "/v1/projects/{name}",
     cli: &["projects", "update"],
     mcp_tool: "update_project",
+    effect: Effect::OVERWRITES.strangers(),
     summary: "Change a project's settings: where it lives, its production branch and its build settings apply from \
               its next deploy, when it freezes at once, whether auto-deploy and branch previews run, whether a \
               Dockerfile runs as a worker only, and uptime alert prefs",
@@ -203,6 +206,7 @@ pub(crate) const DELETE: Operation = Operation {
     path: "/v1/projects/{name}",
     cli: &["projects", "delete"],
     mcp_tool: "delete_project",
+    effect: Effect::OVERWRITES,
     summary: "Delete a project: its deployments, variables, domains and the rest go with it, its apps stop, and its \
               servers get their memory back; a person or the operator only, never an agent token",
     inputs: &[PROJECT],

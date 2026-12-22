@@ -3,10 +3,11 @@
 
 use serde::Deserialize;
 use serde_json::json;
-use weft_domain::MonthlyPrice;
+use weft_domain::{MachineId, MonthlyPrice};
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::{Api, blocking, named, price, read, vultr_ips};
+use crate::pages::{Lists, NextPage};
+use crate::{Api, blocking, machine_id, named, price, read, vultr_ips};
 
 /// Ubuntu 24.04 LTS x64, as Vultr numbers its images.
 const OS_ID: u32 = 2284;
@@ -33,16 +34,22 @@ struct Instance {
     main_ip: Option<String>,
 }
 
-impl From<Instance> for Machine {
-    fn from(instance: Instance) -> Self {
+impl Instance {
+    fn machine(self, name: &str) -> Result<Machine, ProviderError> {
         // Vultr says 0.0.0.0 until the address is assigned.
-        let ipv4 = instance.main_ip.filter(|ip| ip != "0.0.0.0" && !ip.is_empty());
-        Self { id: instance.id, name: instance.label, region: instance.region, ipv4 }
+        let ipv4 = self.main_ip.filter(|ip| ip != "0.0.0.0" && !ip.is_empty());
+        Ok(Machine { id: machine_id(&self.id, name)?, name: self.label, region: self.region, ipv4 })
     }
 }
 
 pub(crate) fn message(body: &serde_json::Value) -> Option<String> {
     body.get("error").and_then(serde_json::Value::as_str).map(str::to_owned)
+}
+
+/// `meta.links.next`: a cursor for the next page, empty after the last.
+fn next(body: &serde_json::Value) -> Result<Option<NextPage>, ProviderError> {
+    let next = body.pointer("/meta/links/next").and_then(serde_json::Value::as_str).unwrap_or_default();
+    Ok((!next.is_empty()).then(|| ("cursor", next.to_owned())))
 }
 
 /// Standard base64 with padding, as Vultr reads `user_data`.
@@ -79,14 +86,13 @@ struct Plan {
 
 /// `GET /v2/plans`: every plan, with its locations and price.
 fn plans(api: &Api, token: &str) -> Result<Vec<Plan>, ProviderError> {
-    let body = api.ok(api.call("GET", token, "/v2/plans?per_page=500", None)?, "plans", message)?;
-    read(body.get("plans").cloned().unwrap_or_default(), api.name)
+    api.list(token, "/v2/plans", "plans")
 }
 
 impl Vultr {
     /// Vultr's API at another address: a stand-in in tests.
     pub fn at(base: &str) -> Self {
-        Self { api: Api::at(base, "Vultr") }
+        Self { api: Api::at(base, "Vultr", Lists { per_page: 500, next, message }) }
     }
 }
 
@@ -100,26 +106,23 @@ impl ComputeProvider for Vultr {
         blocking(move || {
             let body =
                 api.ok(api.call("POST", &token, "/v2/instances", Some(&body))?, "instance", message)?;
-            Ok(read::<Instance>(body.get("instance").cloned().unwrap_or_default(), api.name)?.into())
+            read::<Instance>(body.get("instance").cloned().unwrap_or_default(), api.name)?.machine(api.name)
         })
         .await
     }
 
     async fn list(&self, token: &str, tag: &str) -> Result<Vec<Machine>, ProviderError> {
-        let (api, token, path) =
-            (self.api.clone(), token.to_owned(), format!("/v2/instances?tag={tag}&per_page=500"));
+        let (api, token, path) = (self.api.clone(), token.to_owned(), format!("/v2/instances?tag={tag}"));
         blocking(move || {
-            let body = api.ok(api.call("GET", &token, &path, None)?, "instances", message)?;
-            let instances: Vec<Instance> =
-                read(body.get("instances").cloned().unwrap_or_default(), api.name)?;
-            Ok(instances.into_iter().map(Machine::from).collect())
+            let instances: Vec<Instance> = api.list(&token, &path, "instances")?;
+            instances.into_iter().map(|made| made.machine(api.name)).collect()
         })
         .await
     }
 
-    async fn destroy(&self, token: &str, id: &str) -> Result<(), ProviderError> {
+    async fn destroy(&self, token: &str, id: &MachineId) -> Result<(), ProviderError> {
         let (api, token, path, id) =
-            (self.api.clone(), token.to_owned(), format!("/v2/instances/{id}"), id.to_owned());
+            (self.api.clone(), token.to_owned(), format!("/v2/instances/{id}"), id.to_string());
         blocking(move || api.ok(api.call("DELETE", &token, &path, None)?, &id, message).map(|_| ())).await
     }
 

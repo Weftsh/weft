@@ -12,8 +12,9 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use weft_application::BuildError;
 use weft_contracts::ErrorCode;
-use weft_ports::ActivityStore;
+use weft_ports::{ActivityStore, JobQueueError};
 
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
@@ -135,18 +136,7 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
         }
         // Auto-deploy off, or branch previews off for a non-production push: builds nothing (2xx; activity notes).
         if let Some(why) = project.push_skip_reason(branch) {
-            let entry = weft_domain::Activity {
-                team: project.team.clone(),
-                at: state.clock.now(),
-                by: "github".to_owned(),
-                what: format!("skipped a push to {branch} of {}", project.name),
-                why: why.to_owned(),
-                done: true,
-            };
-            state.activity.record(entry).await.map_err(|e| {
-                Failure::new(ErrorCode::Unavailable, format!("could not record the skipped push: {e}"))
-            })?;
-            skipped.push(json!({ "project": project.name.to_string(), "reason": why }));
+            skipped.push(skip(state, &project, branch, why).await?);
             continue;
         }
         // A team whose first app is live builds a push only on the plan (decision 0087).
@@ -155,9 +145,13 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
             continue;
         }
         let message = push.head_commit.as_ref().and_then(|c| c.message.as_deref());
-        if let Some((revision, _)) =
-            state.builds().deploy_push(&project, branch, &push.after, said.clone(), message).await?
-        {
+        let deployed = state.builds().deploy_push(&project, branch, &push.after, said.clone(), message).await;
+        // One project's queue being full is no reason to leave out the others the push reaches.
+        if let Err(BuildError::Queue(full @ JobQueueError::Full(_))) = &deployed {
+            skipped.push(skip(state, &project, branch, &full.to_string()).await?);
+            continue;
+        }
+        if let Some((revision, _)) = deployed? {
             // Its build is queued: the team's held claims look again (decision 0043).
             state.changes.announce(Some(&project.team)).await;
             state.tell_pull_requests(&project.id, branch);
@@ -174,6 +168,27 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
             (false, false) => json!({ "deployments": started, "held": held, "skipped": skipped }),
         }),
     ))
+}
+
+/// A push that builds nothing, written in the team's activity with why, as the answer to GitHub says it.
+async fn skip<S: Stores>(
+    state: &AppState<S>,
+    project: &weft_domain::Project,
+    branch: &str,
+    why: &str,
+) -> Result<Value, Failure> {
+    let entry = weft_domain::Activity {
+        team: project.team.clone(),
+        at: state.clock.now(),
+        by: "github".to_owned(),
+        what: format!("skipped a push to {branch} of {}", project.name),
+        why: why.to_owned(),
+        done: true,
+    };
+    state.activity.record(entry).await.map_err(|e| {
+        Failure::new(ErrorCode::Unavailable, format!("could not record the skipped push: {e}"))
+    })?;
+    Ok(json!({ "project": project.name.to_string(), "reason": why }))
 }
 
 #[derive(Debug, Deserialize)]

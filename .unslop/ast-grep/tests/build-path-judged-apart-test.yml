@@ -1,0 +1,9 @@
+id: build-path-judged-apart
+valid:
+  - 'fn f(root: &BuildRoot, found: &Path) -> bool { root.holds(found) }'
+  - 'fn f(checkout: &Path) -> Option<BuildRoot> { BuildRoot::new(checkout, "dist") }'
+invalid:
+  - 'fn inside(root: &Path, path: &Path) -> bool { let (Ok(root), Ok(path)) = (root.canonicalize(), path.canonicalize()) else { return false }; path.starts_with(root) }'
+  - 'fn f() { (meta.is_file() && opened.starts_with(root.canonicalize().ok()?)).then_some((file, meta)) }'
+  - 'fn f() { let real = std::fs::canonicalize(root)?; }'
+  - 'async fn f() { let real = tokio::fs::canonicalize(root).await?; }'

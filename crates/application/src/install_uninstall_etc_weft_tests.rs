@@ -1,7 +1,7 @@
-//! Multi-file `/etc/weft` tree heal after uninstall beside a control plane (decision 0205).
+//! A multi-file `/etc/weft` tree after an uninstall beside a control plane (decision 0205).
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use weft_testkit::TempDir;
@@ -42,10 +42,10 @@ fn stand_ins(bin: &Path, log: &Path) {
     }
 }
 
-/// A control-plane `/etc/weft` with subdirectories and several secret/config files keeps every
-/// entry, heals directory modes to `0750`, and strips world bits without loosening `0600` secrets.
+/// A control plane's `/etc/weft` with subdirectories and several secrets keeps every one of them, readable by whom it
+/// was; the folder itself is healed, since an uninstall before decision 0205 left it to root alone.
 #[test]
-fn heals_every_entry_in_a_multi_file_control_plane_etc_weft_tree() {
+fn heals_the_folder_and_leaves_every_file_of_the_control_planes_as_it_was() {
     let dir = TempDir::new("uninstall-etc-tree");
     let root = dir.path().join("root");
     let etc = root.join("etc/weft");
@@ -89,80 +89,17 @@ fn heals_every_entry_in_a_multi_file_control_plane_etc_weft_tree() {
     let calls: Vec<_> =
         std::fs::read_to_string(&log).unwrap().lines().map(|l| l.replace(&root_s, "")).collect();
     assert!(calls.iter().all(|c| !c.starts_with("userdel ")), "{calls:?}");
-    assert!(calls.iter().any(|c| c == "chown -R root:weft /etc/weft"), "{calls:?}");
+    // How the control plane reads its secrets is between it and whoever put them there: weft's group is the agent's and
+    // the apps', and a control plane that read them by another group no longer would.
+    let healed: Vec<_> = calls.iter().filter(|c| c.starts_with("ch")).collect();
+    assert_eq!(healed, ["chown root:weft /etc/weft", "chmod 0750 /etc/weft"], "{calls:?}");
 
     assert!(!etc.join("agent.env").exists(), "agent.env must be removed");
-    for (rel, _, _) in files {
-        let path = etc.join(rel);
-        assert!(path.is_file(), "{rel} must remain");
-    }
-    assert!(etc.join("keys").is_dir());
-    assert!(etc.join("tls").is_dir());
-
     assert_eq!(mode_of(&etc), 0o750, "top /etc/weft");
-    assert_eq!(mode_of(&etc.join("keys")), 0o750, "keys/");
-    assert_eq!(mode_of(&etc.join("tls")), 0o750, "tls/");
-
-    assert_eq!(mode_of(&etc.join("token")) & 0o077, 0, "token stays owner-only");
-    assert_eq!(mode_of(&etc.join("token")), 0o600, "token mode must not be loosened");
-    for rel in ["control-plane.env", "github-app.pem", "keys/extra.pem", "tls/server.pem"] {
-        let mode = mode_of(&etc.join(rel));
-        assert_eq!(mode & 0o007, 0, "{rel} must not be world-accessible, got {mode:o}");
+    for (rel, body, mode) in files {
+        let path = etc.join(rel);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), *body, "{rel} must remain");
+        assert_eq!(mode_of(&path), *mode, "{rel} is as it was");
     }
-}
-
-/// Paths kept under `/etc/weft` after a co-located uninstall, for the call-log assertion helpers.
-fn kept_paths(root: &Path) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-    let etc = root.join("etc/weft");
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let entry = entry.unwrap();
-            let path = entry.path();
-            out.push(path.clone());
-            if path.is_dir() {
-                walk(&path, out);
-            }
-        }
-    }
-    if etc.is_dir() {
-        paths.push(etc.clone());
-        walk(&etc, &mut paths);
-    }
-    paths
-}
-
-#[test]
-fn every_remaining_etc_weft_entry_has_a_safe_mode_after_uninstall() {
-    let dir = TempDir::new("uninstall-etc-modes");
-    let root = dir.path().join("root");
-    let etc = root.join("etc/weft");
-    std::fs::create_dir_all(etc.join("nested/deep")).unwrap();
-    std::fs::create_dir_all(root.join("etc/systemd/system")).unwrap();
-    std::fs::create_dir_all(root.join("usr/local/bin")).unwrap();
-    std::fs::write(etc.join("control-plane.env"), "WEFT_LISTEN=0.0.0.0:4700\n").unwrap();
-    std::fs::write(etc.join("github-app.pem"), "not-a-real-key\n").unwrap();
-    std::fs::write(etc.join("nested/deep/secret.pem"), "nested-not-real\n").unwrap();
-    std::fs::set_permissions(etc.join("nested/deep/secret.pem"), std::fs::Permissions::from_mode(0o644))
-        .unwrap();
-
-    let log = dir.path().join("calls");
-    stand_ins(&dir.path().join("bin"), &log);
-    let out = Command::new("/bin/sh")
-        .args(["-c", UNINSTALL])
-        .env_clear()
-        .env("PATH", dir.path().join("bin"))
-        .env("WEFT_UNINSTALL_ROOT", &root)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-
-    for path in kept_paths(&root) {
-        let mode = mode_of(&path);
-        if path.is_dir() {
-            assert_eq!(mode, 0o750, "{} mode {mode:o}", path.display());
-        } else {
-            assert_eq!(mode & 0o007, 0, "{} world bits {mode:o}", path.display());
-        }
-    }
+    assert_eq!((mode_of(&etc.join("keys")), mode_of(&etc.join("tls"))), (0o755, 0o777), "as they were");
 }

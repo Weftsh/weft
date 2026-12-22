@@ -34,3 +34,22 @@ agents, and what may a keyless domain tool never do?
 - New tools add a handler under `bins/control-plane/src/http/tools/`, a site page under `web/site/src/pages/tools/`,
   a schema imported by llms.txt, and scenarios in `specs/features/site/tools.feature`.
 - A future DNS lookup option on domain-check would need a new decision and still must never dial resolved IPs.
+
+## Changed 21 December 2026: the pages keep the promise too
+
+The control plane's events never carried a domain, but weft.sh's own did: the domain checker put what a visitor typed
+in the page's query, and its answer in a `data-` attribute, and PostHog's script sends the page's whole address with
+each event and the attributes of what is clicked. A page now keeps what a visitor typed in its address's fragment
+alone, so a link to it still works, and PostHog is told to leave fragments out of all it sends
+(`disable_capture_url_hashes`, which reaches its requests for flags and its recordings, where `before_send` does not).
+Every event then has each address in it cut to the page, its `utm_*` and a `ref` that is a word
+(`web/site/src/scripts/reported-addresses.ts`), attributes are masked, and the tools that show what was typed are
+marked `ph-no-capture`. `cargo xtask check` refuses a PostHog started without these.
+
+## Changed 21 December 2026: an answer stays small whatever was sent
+
+The checker names each key by its path, and a file may give one long name to thousands of keys: 64 KB of `vercel.json`
+was answered with 149 MB. A name is now shown to 200 characters and each list holds 200 notes, the last of which says
+that there are more; the grade and the counts are still of every key. A deploy's warnings are held the same way, to the
+50 the control plane keeps (`weft_domain::ConfigWarning`), and the deploy files' fuzz target holds both to it for any
+file (decision 0117).

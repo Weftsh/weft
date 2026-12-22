@@ -48,6 +48,9 @@ The router applies them, as follows.
 - **What it never reads.** The headers the router itself puts on a request: `x-weft-identity`, who signed in (decision
   0059), and `x-weft-function`. A visitor's own copies are taken off before the walk, and the copy the conditions read
   leaves them out besides. A visitor cannot reach a route a deploy guards with them.
+  Changed 21 December 2026: nor anything else of Weft's: its cookies, the bypass token, who called over a private
+  network. They are off the request before the walk, for a `vercel.json`'s rules as for a build output's
+  (decision 0223).
 - **What it cannot judge.** A route whose condition the router cannot read (a pattern it cannot compile, a test Vercel
   does not name, an item with no key, or a host with no value) is left out and named on the deploy: following it
   without the condition would send it requests it was never meant for. A pattern that gives up on a value (its

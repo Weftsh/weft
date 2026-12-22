@@ -4,7 +4,10 @@
 
 use weft_ports::{SealedKind, SealedValue, SealedValues};
 
-pub use crate::sealed_kinds::{Answers, BucketSecrets, CloudTokens, Kind, SshKeys, Variables};
+pub use crate::sealed_kinds::{
+    Answers, BackupSecrets, BucketSecrets, CloudTokens, Kind, ServicePasswords, SshKeys, Variables,
+    WebhookSecrets,
+};
 
 async fn every<K: Kind>(kind: &K, limit: usize) -> Vec<SealedValue> {
     let mut all: Vec<SealedValue> = Vec::new();
@@ -35,7 +38,7 @@ pub async fn gives_every_value_a_page_at_a_time<K: Kind>(kind: &K) {
     assert_eq!(sealed, (1..=5).map(|n| vec![n, 0, 255, n]).collect::<Vec<_>>(), "each value once: {all:?}");
     assert!(all.iter().all(|value| value.at.kind() == K::KIND));
     assert_eq!(every(kind, 2).await, all, "the same order every time");
-    for other in SealedKind::ALL.into_iter().filter(|other| *other != K::KIND) {
+    for other in SealedKind::ALL.into_iter().filter(|other| *other != K::KIND && !K::BESIDE.contains(other)) {
         assert!(kind.store().sealed(other, None, 10).await.unwrap().is_empty(), "{other:?}");
     }
 }
@@ -72,17 +75,33 @@ pub async fn brings_back_nothing_removed_after_the_read<K: Kind>(kind: &K) {
     );
 }
 
+/// A change to the rest of the row, by someone who read it before the secret was sealed again, leaves the secret.
+pub async fn a_metadata_update_keeps_a_resealed_ciphertext<K: Kind>(kind: &K) {
+    if !K::HAS_METADATA_UPDATE {
+        return;
+    }
+    kind.put(1, b"old").await;
+    let value = the_one(kind).await;
+    assert!(kind.store().reseal(&value, b"new").await.unwrap());
+    kind.update_metadata(1).await;
+    assert_eq!(
+        kind.read(1).await.map(|(sealed, _)| sealed),
+        Some(b"new".to_vec()),
+        "what was sealed again stays, whatever else of the row changes"
+    );
+}
+
 #[macro_export]
 macro_rules! sealed_values_contract {
     ($kind:ident; async $make:expr, $run:path) => {
         $crate::__sealed_values_cases!($kind; async $make, $run; gives_every_value_a_page_at_a_time,
             seals_again_only_what_it_read, keeps_a_write_made_after_the_read,
-            brings_back_nothing_removed_after_the_read);
+            brings_back_nothing_removed_after_the_read, a_metadata_update_keeps_a_resealed_ciphertext);
     };
     ($kind:ident; $make:expr) => {
         $crate::__sealed_values_cases!($kind; sync $make; gives_every_value_a_page_at_a_time,
             seals_again_only_what_it_read, keeps_a_write_made_after_the_read,
-            brings_back_nothing_removed_after_the_read);
+            brings_back_nothing_removed_after_the_read, a_metadata_update_keeps_a_resealed_ciphertext);
     };
 }
 
@@ -123,5 +142,8 @@ macro_rules! __paste_sealed_module {
     (SshKeys { $($cases:tt)* }) => { mod sealed_ssh_keys_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
     (CloudTokens { $($cases:tt)* }) => { mod sealed_cloud_tokens_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
     (BucketSecrets { $($cases:tt)* }) => { mod sealed_bucket_secrets_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
+    (ServicePasswords { $($cases:tt)* }) => { mod sealed_service_passwords_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
+    (BackupSecrets { $($cases:tt)* }) => { mod sealed_backup_secrets_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
     (Answers { $($cases:tt)* }) => { mod sealed_answers_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
+    (WebhookSecrets { $($cases:tt)* }) => { mod sealed_webhook_secrets_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
 }

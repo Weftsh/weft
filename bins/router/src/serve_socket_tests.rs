@@ -125,3 +125,29 @@ async fn passes_no_switch_the_visitor_did_not_ask_for() {
     assert!(answer.starts_with("http/1.1 200"), "{answer}");
     assert!(!asked.recv().await.unwrap().contains("upgrade:"), "a hop-by-hop upgrade reached the app");
 }
+
+/// An app that switches to what nobody asked for has said nothing the visitor can read, and what it sends next is no
+/// answer: the visitor is told the app does not answer, and nobody is joined to it.
+#[tokio::test]
+async fn joins_nobody_to_an_app_that_switches_to_what_it_was_not_asked_for() {
+    let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (router, _dir) = router_for(&app.local_addr().unwrap().to_string()).await;
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = app.accept().await.unwrap();
+            let websocket = head(&mut stream).await.contains("upgrade: websocket");
+            let other = if websocket { "h2c" } else { "websocket" };
+            let agreed = format!(
+                "HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\nupgrade: {other}\r\n\r\n"
+            );
+            stream.write_all(agreed.as_bytes()).await.unwrap();
+        }
+    });
+    for asked in ["connection: upgrade\r\nupgrade: websocket\r\n", ""] {
+        let mut visitor = TcpStream::connect(&router).await.unwrap();
+        let request = format!("GET / HTTP/1.1\r\nhost: chat.weft.test\r\n{asked}\r\n");
+        visitor.write_all(request.as_bytes()).await.unwrap();
+        let answer = head(&mut visitor).await;
+        assert!(answer.starts_with("http/1.1 502"), "{asked:?}: {answer}");
+    }
+}

@@ -2,17 +2,20 @@
 //! where each app listens (`<data>/upstreams.json`), both reloaded when they change, and each build's
 //! compiled routes (`<data>/builds/<project>/<revision>.deploy.json`, cached).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use weft_adapter_crypto::RandomTokens;
 use weft_contracts::{HostRoute, PreviewSignIn, Upstreams};
 use weft_domain::Timestamp;
-use weft_domain::{AccessPolicy, DeploySpec, Grantee, OutputRoutes, RouteTable, TokenScope};
+use weft_domain::{AccessPolicy, DeploySpec, Grantee, Serves, TokenScope};
 use weft_ports::{Clock, ImageFetcher, ImageOptimizer, Tokens};
 
+use crate::build_root::BuildRoot;
+pub(crate) use crate::compiled::Compiled;
+use crate::compiled::CompiledBuilds;
 use crate::files::{Served, Site};
 use crate::firewall::Loaded;
 use crate::lifecycle::{AgentLink, Lifecycle};
@@ -24,6 +27,9 @@ use crate::watched::Watched;
 mod issuing;
 #[path = "matching.rs"]
 mod matching;
+#[path = "reporting.rs"]
+mod reporting;
+pub(crate) use reporting::all_written;
 
 /// The wall clock.
 #[derive(Debug, Clone, Copy)]
@@ -36,15 +42,6 @@ impl Clock for WallClock {
     }
 }
 
-/// A build's routes, compiled once.
-#[derive(Debug)]
-pub(crate) struct Compiled {
-    pub(crate) spec: DeploySpec,
-    pub(crate) table: RouteTable,
-    /// A build that left `.vercel/output`: its own routes, which answer in place of `table`.
-    pub(crate) output: Option<OutputRoutes>,
-}
-
 pub struct RouterState {
     data_dir: PathBuf,
     pub(crate) routes: Watched<Loaded>,
@@ -52,7 +49,7 @@ pub struct RouterState {
     /// Held while a request chooses and counts its replica, and while a load report reads the upstreams' generation
     /// and the counts, so the report sees the request in flight or upstreams read after it.
     choosing: Mutex<()>,
-    compiled: Mutex<HashMap<String, Arc<Compiled>>>,
+    compiled: CompiledBuilds,
     pub(crate) client: AppClient,
     /// `http` or `https`: how visitors reach this router.
     pub(crate) scheme: String,
@@ -64,7 +61,7 @@ pub struct RouterState {
     /// HTTPS: the certificates it serves and issues; without them, plain HTTP only.
     pub(crate) certificates: Option<Arc<Certificates>>,
     /// Resizes images for `/_vercel/image`.
-    pub(crate) images: Arc<dyn ImageOptimizer>,
+    pub(crate) images: crate::image_work::ImageWork,
     /// Fetches remote images for `/_vercel/image`.
     pub(crate) fetcher: Option<Arc<dyn crate::remote_images::FetchImages>>,
     /// Requests in flight at each app's replicas, and how busy each app was (decision 0035).
@@ -86,6 +83,11 @@ pub struct RouterState {
     pub(crate) pages: crate::page_cache::PageCache,
     /// Whose turn it is for each host an edge server passes to several servers (decision 0178).
     pub(crate) turns: crate::turns::Turns,
+    pub(crate) rounds: crate::rounds::Rounds,
+    /// Who has connections open here, each address held to its part of them.
+    pub(crate) connections: crate::connections::Connections,
+    /// Who reads the projects' whole logs now (decision 0085).
+    pub(crate) whole_logs: crate::whole_log::Readers,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -106,14 +108,14 @@ impl RouterState {
             routes: Watched::default(),
             upstreams: Watched::default(),
             choosing: Mutex::default(),
-            compiled: Mutex::default(),
+            compiled: CompiledBuilds::default(),
             client: client(),
             scheme: "http".to_owned(),
             clock: Arc::new(WallClock),
             lifecycle: None,
             wake_waits: (crate::waking::PAGE_AFTER, crate::waking::HARD_LIMIT),
             certificates: None,
-            images: Arc::new(weft_adapter_images::RasterImages),
+            images: crate::image_work::ImageWork::over(weft_adapter_images::RasterImages),
             fetcher: None,
             load: Arc::default(),
             gzipped: crate::gzip::Gzipped::default(),
@@ -124,6 +126,9 @@ impl RouterState {
             forwarder: crate::forward::Forwarder::plain(80),
             pages: crate::page_cache::PageCache::default(),
             turns: crate::turns::Turns::default(),
+            rounds: crate::rounds::Rounds::default(),
+            connections: crate::connections::Connections::of_this_process(),
+            whole_logs: crate::whole_log::Readers::default(),
         }
     }
 
@@ -173,7 +178,7 @@ impl RouterState {
     /// Resizes images with `images` instead of the image crate.
     #[must_use]
     pub fn with_images(mut self, images: impl ImageOptimizer + 'static) -> Self {
-        self.images = Arc::new(images);
+        self.images = crate::image_work::ImageWork::over(images);
         self
     }
 
@@ -255,16 +260,19 @@ impl RouterState {
         self.table(|table| table.sign_in.clone())
     }
 
-    /// Whether `token` is one of the project's bypass tokens, by its digest in the newest routes.json, and
-    /// reaches production when that is what it is for.
+    /// Whether `token` is one of the project's bypass tokens, by its digest in the newest routes.json, and opens what is
+    /// asked for. One for something this router does not know, from a newer control plane, opens nothing.
     pub(crate) fn bypass_allows(&self, project: &str, token: &str, production: bool) -> bool {
         let digest = RandomTokens.digest(token);
         self.table(|table| {
             table.bypass.iter().any(|entry| {
                 entry.project == project
                     && entry.digest == digest
-                    && (!production
-                        || TokenScope::parse(&entry.scope) == Some(TokenScope::PreviewsAndProduction))
+                    && match TokenScope::parse(&entry.scope) {
+                        Some(TokenScope::PreviewsAndProduction) => true,
+                        Some(TokenScope::Previews) => !production,
+                        None => false,
+                    }
             })
         })
     }
@@ -289,104 +297,45 @@ impl RouterState {
             .any(|key| weft_adapter_crypto::Ed25519Check.verify(key, message, signature))
     }
 
-    /// The project's access policy, from the newest routes.json (decision 0019): the default when the table
-    /// names none, or names someone this router cannot read.
+    /// The project's access policy, from the newest routes.json (decision 0019): the default when the table names none.
+    /// Someone it names whom this router cannot read, a kind of a later release's, is let in by nothing, and so is
+    /// everyone else the policy does not name.
     pub(crate) fn access_of(&self, project: &str) -> AccessPolicy {
         let Some(access) = self.table(|table| table.access.iter().find(|a| a.project == project).cloned())
         else {
             return AccessPolicy::default();
         };
-        let grantees: Result<Vec<Grantee>, _> =
-            access.allowed.iter().map(|who| Grantee::parse(who)).collect();
-        // A name it cannot read lets nobody extra in: the policy is read as its team members only.
-        let policy = grantees.map_or_else(
-            |_| AccessPolicy { protect_production: access.protect_production, ..AccessPolicy::default() },
-            |grantees| AccessPolicy::from_grantees(&grantees, access.protect_production),
-        );
+        // Never the default for want of one name: that lets in the whole team, which this policy may have left out.
+        let read: Vec<Grantee> = access.allowed.iter().filter_map(|who| Grantee::parse(who).ok()).collect();
+        let policy = AccessPolicy::from_grantees(&read, access.protect_production);
         AccessPolicy { revoked_links: access.revoked_links.into_iter().collect(), ..policy }
     }
 
-    /// Writes what the router saw since the last report, for the agent (`<data>/load.json`): the newest routing
-    /// table's apps and the generation of the newest upstreams, read with the counts while `choosing` is held, so
-    /// the report is one moment for every replica chosen. Then each minute of the access log that has ended, beside it
-    /// (`<data>/access/`).
-    pub fn report_load(&self, at_ms: u64) -> std::io::Result<()> {
-        // Minutes over are kept on the server before the report lets go of them (decision 0099).
-        let now = self.clock.now().as_millis();
-        self.meter.keep_ended(&self.data_dir, now)?;
-        let (mut report, tls_hosts) = {
-            let table = self.routes.current(&self.data_dir.join("routes.json"));
-            // TLS hosts from this table, outside choosing (decision 0210); served apps only (decision 0071).
-            let tls_hosts = Self::tls_hosts_from(&table);
-            let served = table.every_route().filter(|r| crate::moving::served_here(r));
-            let routed = served.map(|r| Upstreams::key(&r.project, &r.revision)).collect();
-            self.upstreams.current(&self.data_dir.join("upstreams.json"));
-            let _choosing = self.choosing.lock().unwrap_or_else(PoisonError::into_inner);
-            let generation = self.upstreams.held().generation;
-            let mut report = self.load.report(generation, at_ms, routed);
-            report.minutes = self.meter.report(self.clock.now().as_millis());
-            if let Some(lifecycle) = &self.lifecycle {
-                report.apps = lifecycle.seen();
-            }
-            (report, tls_hosts)
-        };
-        if let Some(certificates) = &self.certificates {
-            report.tls = certificates.status(&tls_hosts, self.clock.now());
-        }
-        crate::load::write(&self.data_dir, &report)?;
-        for (minute, lines) in self.access.closed(self.clock.now().as_millis()) {
-            crate::access::write(&self.data_dir, minute, &lines)?;
-        }
-        Ok(())
-    }
-
+    /// The routes of `route`'s build, compiled once.
     pub(crate) fn compiled(&self, route: &HostRoute) -> Result<Arc<Compiled>, String> {
-        let key = format!("{}/{}", route.project, route.revision);
-        if let Some(found) = self.compiled.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
-            return Ok(Arc::clone(found));
-        }
-        let path = self.builds(route).join(format!("{}.deploy.json", route.revision));
-        let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        let spec: DeploySpec =
-            serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-        let env = crate::route_vars::read(&self.builds(route), &route.revision);
-        let table = RouteTable::compile_with(&spec, &env).map_err(|e| e.to_string())?;
-        let output = spec.output.as_ref().map(|output| {
-            let (routes, skipped) = output.compile_with(&env);
-            for route in skipped {
-                eprintln!("{key}: a route in .vercel/output/config.json is left out: {route}");
-            }
-            routes
-        });
-        let compiled = Arc::new(Compiled { spec, table, output });
-        self.compiled.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::clone(&compiled));
-        Ok(compiled)
+        self.compiled.of(&self.builds(route), route, || self.routes.held())
     }
 
-    /// The files a build serves: its output directory, or the checkout itself. An app with no output
-    /// directory serves no files: its checkout is its source code, and the app answers everything; but functions in
-    /// `api/` answer beside the checkout's files, as Vercel's do.
-    /// Both are found in the project's root directory; a root that would leave the checkout serves nothing.
+    /// The files a build serves (`Serves`); none when their folder leaves the checkout (itself or by a link).
     pub(crate) fn site(&self, route: &HostRoute, spec: &DeploySpec) -> Option<Site> {
         let checkout = self.builds(route).join(&route.revision);
-        let checkout = match spec.root().ok()? {
-            Some(root) => checkout.join(root.as_str()),
-            None => checkout,
-        };
-        let clean_urls = spec.url_style.clean_urls;
-        match &spec.build.output_directory {
-            Some(dir)
-                if Path::new(dir).components().all(|c| matches!(c, std::path::Component::Normal(_))) =>
-            {
-                Some(Site { root: checkout.join(dir), clean_urls, served: Served::Output })
-            }
+        let project = spec.root().ok()?.map(|root| PathBuf::from(root.as_str())).unwrap_or_default();
+        // Each case is spelled out: a new one is decided here, and never serves the checkout, which is source, by default.
+        let (folder, served) = match spec.serves() {
+            Serves::Output(folder) => (project.join(folder), Served::Output),
+            Serves::Checkout => (project, Served::Checkout),
             // Functions in `api/` answer only what the files do not (decision 0135).
-            _ if spec.api.is_some() => {
-                Some(Site { root: checkout, clean_urls, served: Served::CheckoutWithFunctions })
-            }
-            _ if spec.web().is_some() => None,
-            _ => Some(Site { root: checkout, clean_urls, served: Served::Checkout }),
-        }
+            Serves::CheckoutWithFunctions => (project, Served::CheckoutWithFunctions),
+            Serves::App | Serves::Nothing => return None,
+        };
+        Some(Site { root: BuildRoot::new(&checkout, folder)?, clean_urls: spec.url_style.clean_urls, served })
+    }
+
+    /// A build output's `functions/`, for prerender fallbacks: not through `static/`, which may be absent.
+    pub(crate) fn functions(&self, route: &HostRoute, spec: &DeploySpec) -> Option<BuildRoot> {
+        let checkout = self.builds(route).join(&route.revision);
+        let project = spec.root().ok()?.map(|root| PathBuf::from(root.as_str())).unwrap_or_default();
+        BuildRoot::new(&checkout, project.join(".vercel/output/functions"))
     }
 
     fn builds(&self, route: &HostRoute) -> PathBuf {
@@ -397,3 +346,7 @@ impl RouterState {
 #[cfg(test)]
 #[path = "state_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "serve_nothing_tests.rs"]
+mod nothing_tests;

@@ -3,7 +3,8 @@ Feature: Who changed what
   under who made it: the operator's token, or a member by their GitHub login. What was changed is named,
   never a variable's value. Reading changes nothing and is not written down, but for a read that hands out
   a secret: a project's variables' values, or a server's install script. A request the control plane refused
-  is written down as refused, with why, once a minute for each caller and operation (decisions 0029, 0190).
+  is written down as refused, with why, once a minute for each caller and operation, and five a minute for a
+  caller at most (decisions 0029, 0190).
 
   Background:
     Given the control plane is running

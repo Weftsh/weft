@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryAccounts, SequentialIds, TestTokens};
 use weft_domain::{GitHubLogin, Member, Timestamp, TokenError};
+use weft_ports::AccountStore as _;
 use weft_testkit::block_on;
 
 use super::*;
@@ -21,7 +22,7 @@ impl World {
             clock: ManualClock::at(1_000),
             ids: SequentialIds::default(),
         };
-        let alice = Member { login: alice(), added_at: Timestamp::from_millis(0) };
+        let alice = Member { login: alice(), github_id: None, added_at: Timestamp::from_millis(0) };
         block_on(world.store.add_member(&team(), alice)).unwrap();
         world
     }

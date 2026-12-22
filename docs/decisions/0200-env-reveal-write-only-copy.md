@@ -12,8 +12,8 @@ variables on the same team, and take a local `.env` without putting plaintext on
 
 - **Listings stay value-free.** `env.list` answers metadata only: name, environments, `updated_at`. It
   never carries plaintext. The dashboard never reveals or copies a value in the browser.
-- **Inline edit.** The Variables tab's Edit pre-fills the name and environment scopes; an empty value
-  keeps the sealed plaintext while scopes change. Values stay write-only on the page.
+- **Inline edit.** The Variables tab's Edit pre-fills the name and environment scopes; with an empty value each
+  environment ticked keeps its own, and one unticked loses it (changed below). Values stay write-only on the page.
 - **Copy within a team, server-side.** `env.copy_from` (`POST …/env/copy-from`) takes a source project on
   the **same team**, an environment, optional keys, overwrite and dry-run. Preview and result name keys
   and overwrite flags only — never values. The control plane opens sealed bytes and reseals under the
@@ -23,8 +23,8 @@ variables on the same team, and take a local `.env` without putting plaintext on
   (600 000 iterations), and **emails** the ciphertext to a confirmed team alert address. The HTTP answer
   is only `{ key, decrypt_command, sent_to_masked_email, variable_count, filename }` — never the blob,
   never plaintext. The one-time passphrase is never stored, never logged, and never emailed. No mailer
-  or no confirmed address is a clear 400/503. Export is rate-limited (twenty a minute per
-  control plane) and audit-logged.
+  or no confirmed address is a clear 400/503. Export is rate-limited (twenty a minute for
+  each team) and audit-logged.
 
 ## Why
 
@@ -36,3 +36,57 @@ variables on the same team, and take a local `.env` without putting plaintext on
 
 - A personal verified email on the member, apart from team alert addresses.
 - Attachments on `Mail` instead of a delimited base64 block in the plain-text body.
+
+## Changed 21 December 2026: a `.env` file a shell can read
+
+The mailed file and `weft env pull` each wrote values with a formatter of their own, whose quotes suited dotenv
+libraries and not a shell: `source .env` ran what a value has in backticks, cut one short at an `&` and read `\n` for a
+line break. Both now use `weft_domain::dotenv_line`, which writes a value
+
+- of plain characters as it is; an `&` is no longer one of them;
+- with none of `"`, `\`, `$` and a backtick in it, in double quotes;
+- with one of those and no `$`, no `'` and no `\` at its end, in single quotes;
+- of any other kind in double quotes, with a backslash before each of those four.
+
+A line break stays a line break inside its quotes. A value with a `$` is never in single quotes: Next.js and Vite take
+a line's quotes off, whichever they are, and then put a variable's value in for each `$` with no backslash before it,
+which would leave most of a password hash out. No line suits every reader, so what each reads is:
+
+- **A shell**, every value as it was set. A test hands generated values to `sh` and reads back the same.
+- **Next.js and Vite**, each value of the first three kinds as it was set. Of the last kind, a `$` as it was set, but
+  they keep the backslash before a `"`, a `\` or a backtick: the first two as before, the backtick because a shell would
+  run it. A `\` with an `n` or an `r` after it, two characters of such a value, is read as a backslash and a line break,
+  as before.
+- **A dotenv library that puts no variables in**, the same, but the backslash before a `$` too, as before.
+- **A reader that takes each line as it stands** (`docker run --env-file`), the quotes as part of the value, as before,
+  now of one with an `&` too, and a value of several lines in pieces.
+
+The dotenv libraries read a Windows line end inside a value as a plain one. (`@next/env` 16.5.0, Vite 8.4.1 and dotenv
+17.4.2 were each given the lines before and after, 22 December 2026.)
+
+## Changed 21 December 2026: whose value an edit keeps
+
+An edit with no value took the first value the variable had, production's, and wrote it to every environment named. So
+an edit that touched nothing replaced a preview's own value with production's; and since `env.set` for previews is open
+to a token held to previews, one request had production's value copied to where that token may read it.
+
+- **With no value given, each environment named keeps the one it has**, untouched (`unchanged` in the answer). One that
+  has none takes the other's.
+- **Production's value goes to a preview only by the hand of someone who reaches production** (`Caller::reach`): people
+  and the operator do, a token held to previews is refused (`403`), a dry run too. A value opened from the store carries
+  the environment it is for (`Opened` in `crates/application/src/env_edit.rs`) and is written for that one alone;
+  `carried_to`, the one way to another, asks who wants it.
+- **An environment unticked in the dashboard's Edit loses its value**, where it was left as it was and the page said
+  otherwise. `env.set` takes it as an input of its own, `only` (`weft env set <project> KEY "" --environment production
+  --only`), so a client that does not say it changes nothing it does not name. Taking production's away needs
+  production's reach.
+- **Only what changed is deployed again**: an environment that keeps its value is left running.
+- **The environment is not part of what a value is sealed to** (`<project>/<name>`), so the database, not the seal, says
+  which environment a row is for. Binding it would need every row sealed again before the old form could be refused;
+  until then the old form would still open, and hold nothing. It can go with the next change that seals every row again.
+- **Export is limited for each team**, twenty a minute, counted once nothing but the mail relay can refuse it, with ten
+  teams' worth for the control plane behind it (`crate::quotas`). It was one count for every team, which any one of them
+  could spend. In-app feedback and browser errors had the same, and are counted by person and by address. A `static`
+  that counts is refused by the Rust rule pack (`count-for-everybody`).
+- "A stolen session cookie alone does not yield both halves" is true since a session is no longer given `env.pull`
+  (decision 0042).

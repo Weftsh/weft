@@ -1,0 +1,19 @@
+id: cli-reads-an-error-as-nothing
+valid:
+  - 'fn read(path: &Path) -> io::Result<Credentials> { whole::read_json(path) }'
+  - |
+    fn read(path: &Path) -> io::Result<Vec<u8>> {
+        match std::fs::read(path) {
+            Err(gone) if gone.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+            read => read,
+        }
+    }
+invalid:
+  # As the saved tokens were read until 21 December 2026.
+  - |
+    fn read(env: &impl Fn(&str) -> Option<String>) -> Credentials {
+        file(env)
+            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }

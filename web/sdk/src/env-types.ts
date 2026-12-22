@@ -24,6 +24,10 @@ export interface EnvChanged {
   readonly name: string;
   readonly environments: readonly string[];
   readonly replaced?: readonly string[];
+  /** Of those set, the ones that keep the value they had. */
+  readonly unchanged?: readonly string[];
+  /** The environments whose value was taken away, as the change was for the others only. */
+  readonly removed_from?: readonly string[];
   readonly removed?: boolean;
   readonly dry_run?: boolean;
   readonly redeploys?: readonly Redeploy[];

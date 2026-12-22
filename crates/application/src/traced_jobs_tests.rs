@@ -26,6 +26,10 @@ fn at(seconds: u64) -> Timestamp {
     Timestamp::from_millis(seconds * 1_000)
 }
 
+fn shop() -> ProjectId {
+    ProjectId::parse("prj_1").unwrap()
+}
+
 fn s1() -> ServerId {
     ServerId::parse("srv_1").unwrap()
 }
@@ -57,7 +61,7 @@ fn traces_a_job_from_queued_to_succeeded_in_a_span_of_its_own() {
     let ((), events) = traced(|| {
         block_on(queue.enqueue(build("job_1", 3))).unwrap();
         block_on(queue.enqueue(build("job_2", 3))).unwrap();
-        let claimed = block_on(queue.claim(&s1(), at(5), LEASE, &|_| true)).unwrap().unwrap();
+        let claimed = block_on(queue.claim(&s1(), &[shop()], at(5), LEASE, &|_| true)).unwrap().unwrap();
         block_on(queue.finish(&claimed.id, &s1(), at(34), Ok(()))).unwrap();
     });
     let job = |message: &str| (message.to_owned(), "job_1".to_owned());
@@ -102,7 +106,7 @@ fn says_why_a_job_failed_in_its_line_and_never_in_its_event() {
     let queue = Traced(&jobs);
     let ((), events) = traced(|| {
         block_on(queue.enqueue(build("job_1", 3))).unwrap();
-        block_on(queue.claim(&s1(), at(0), LEASE, &|_| true)).unwrap();
+        block_on(queue.claim(&s1(), &[shop()], at(0), LEASE, &|_| true)).unwrap();
         let why = Err("npm run build exited with 1 in /srv/acme".to_owned());
         block_on(queue.finish(&JobId::parse("job_1").unwrap(), &s1(), at(9), why)).unwrap();
     });
@@ -122,7 +126,7 @@ fn tells_of_a_job_once_however_often_its_end_is_reported_or_looked_for() {
     let queue = Traced(&jobs);
     let ((), events) = traced(|| {
         block_on(queue.enqueue(build("job_1", 1))).unwrap();
-        block_on(queue.claim(&s1(), at(0), LEASE, &|_| true)).unwrap();
+        block_on(queue.claim(&s1(), &[shop()], at(0), LEASE, &|_| true)).unwrap();
         assert_eq!(block_on(queue.expire(at(29))).unwrap(), Vec::new(), "its lease has a second to run");
         assert_eq!(block_on(queue.expire(at(30))).unwrap().len(), 1);
         assert_eq!(block_on(queue.expire(at(31))).unwrap(), Vec::new(), "expired already");
@@ -138,6 +142,7 @@ fn tells_of_a_job_once_however_often_its_end_is_reported_or_looked_for() {
 #[test]
 fn hands_out_nothing_and_says_nothing_when_no_job_waits() {
     let jobs = MemoryJobs::default();
-    let (claimed, events) = traced(|| block_on(Traced(&jobs).claim(&s1(), at(0), LEASE, &|_| true)).unwrap());
+    let (claimed, events) =
+        traced(|| block_on(Traced(&jobs).claim(&s1(), &[shop()], at(0), LEASE, &|_| true)).unwrap());
     assert_eq!((claimed, events), (None, Vec::new()));
 }

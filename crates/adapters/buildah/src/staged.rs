@@ -1,109 +1,76 @@
-//! Where an image's filesystem is written during `buildah build`: never inside the Docker build context.
+//! Where an image's filesystem is written during `buildah build`: a folder of Weft's own, outside the checkout.
 //!
-//! The revision keeps the finished filesystem at `.weft-image/rootfs` under the checkout (decision 0077). Creating
+//! The revision keeps the finished filesystem at `.weft-image/rootfs` in its checkout (decision 0077). Creating
 //! that folder before `buildah build` would put it in the context when the context is the checkout itself, so a
-//! Dockerfile that `COPY . .` (then prettier, eslint, tsc, …) would see Weft's own files and fail. Export goes to a
-//! sibling folder first; only after the build succeeds is it moved into place.
+//! Dockerfile that `COPY . .` (then prettier, eslint, tsc, …) would see Weft's own files and fail. And the checkout is
+//! the repository's: it can commit `.weft-image`, or the `rootfs` in it, as a link to anywhere the agent's user may
+//! write, where buildah would unpack the image. So the export goes to a fresh folder beside the checkout, and only
+//! after the build succeeds is it moved into place, once whatever the repository left there is gone, a link as itself.
 
 use std::path::{Path, PathBuf};
 
+use weft_domain::ImageConfig;
+use weft_folders::remove;
 use weft_ports::ImageBuildError;
 
 /// The folder buildah exports into for this build, and how to leave the filesystem at the caller's path after.
 pub(crate) struct StagedRootfs {
-    /// Where buildah writes (`--output type=local,dest=…`).
+    /// Where buildah writes (`--output type=local,dest=…`), removed on drop where it is still there.
     export: PathBuf,
-    /// Where the caller asked for the filesystem; `None` when that is already `export`.
-    final_rootfs: Option<PathBuf>,
-    /// Parent of `export` when we made a staging directory of our own, removed after install or on drop if still
-    /// there.
-    staging_dir: Option<PathBuf>,
+    /// Where the caller asked for the filesystem.
+    rootfs: PathBuf,
 }
 
 impl StagedRootfs {
-    /// Prepares an export folder that is not inside `context`. Does not create anything under `context`.
-    pub(crate) fn prepare(context: &Path, rootfs: &Path) -> Result<Self, ImageBuildError> {
-        if !rootfs.starts_with(context) {
-            std::fs::create_dir_all(rootfs)
-                .map_err(|e| ImageBuildError::Unavailable(format!("{}: {e}", rootfs.display())))?;
-            return Ok(Self { export: rootfs.to_path_buf(), final_rootfs: None, staging_dir: None });
-        }
-        let staging_dir = staging_dir_beside(context, rootfs);
-        let export = staging_dir.join("rootfs");
-        std::fs::create_dir_all(&export)
-            .map_err(|e| ImageBuildError::Unavailable(format!("{}: {e}", export.display())))?;
-        Ok(Self { export, final_rootfs: Some(rootfs.to_path_buf()), staging_dir: Some(staging_dir) })
+    /// Prepares a fresh export folder that is not in the checkout `rootfs` goes in, touching nothing in that.
+    pub(crate) fn prepare(rootfs: &Path) -> Result<Self, ImageBuildError> {
+        let beside = checkout(rootfs).unwrap_or(rootfs);
+        let name = beside.file_name().and_then(|name| name.to_str()).unwrap_or("rootfs");
+        // Only Weft writes beside a checkout. What an agent stopped mid-build left there of this one goes first.
+        let staged = Self {
+            export: beside.with_file_name(format!(".weft-image-out-{name}")),
+            rootfs: rootfs.to_path_buf(),
+        };
+        staged
+            .export
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| remove(&staged.export))
+            .and_then(|()| std::fs::create_dir(&staged.export))
+            .map_err(|e| unavailable(&staged.export, &e))?;
+        Ok(staged)
     }
 
     pub(crate) fn path(&self) -> &Path {
         &self.export
     }
 
-    /// Moves the export into the caller's folder when it was staged outside the context.
-    pub(crate) fn install(mut self) -> Result<(), ImageBuildError> {
-        let Some(final_rootfs) = self.final_rootfs.take() else {
-            self.staging_dir = None;
-            return Ok(());
-        };
-        if let Some(parent) = final_rootfs.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| ImageBuildError::Unavailable(format!("{}: {e}", parent.display())))?;
+    /// Moves the export to the caller's path, in place of whatever is there.
+    pub(crate) fn install(self) -> Result<(), ImageBuildError> {
+        // In a checkout, `.weft-image` is made anew: what the repository has of that name is not gone into.
+        if let Some(folder) = checkout(&self.rootfs).and_then(|_| self.rootfs.parent()) {
+            remove(folder).and_then(|()| std::fs::create_dir(folder)).map_err(|e| unavailable(folder, &e))?;
         }
-        let _ = std::fs::remove_dir_all(&final_rootfs);
-        match std::fs::rename(&self.export, &final_rootfs) {
-            Ok(()) => {
-                if let Some(dir) = self.staging_dir.take() {
-                    let _ = std::fs::remove_dir_all(dir);
-                }
-                Ok(())
-            }
-            Err(_) => {
-                copy_tree(&self.export, &final_rootfs)
-                    .map_err(|e| ImageBuildError::Unavailable(format!("{}: {e}", final_rootfs.display())))?;
-                if let Some(dir) = self.staging_dir.take() {
-                    let _ = std::fs::remove_dir_all(dir);
-                } else {
-                    let _ = std::fs::remove_dir_all(&self.export);
-                }
-                Ok(())
-            }
-        }
+        remove(&self.rootfs)
+            .and_then(|()| std::fs::rename(&self.export, &self.rootfs))
+            .map_err(|e| unavailable(&self.rootfs, &e))
     }
 }
 
 impl Drop for StagedRootfs {
     fn drop(&mut self) {
-        if let Some(dir) = self.staging_dir.take() {
-            let _ = std::fs::remove_dir_all(dir);
-        }
+        let _ = remove(&self.export);
     }
 }
 
-/// A sibling of the context (same filesystem as the checkout) named so it cannot collide with a project's own
-/// files; falls back to the process temp directory when the context has no parent.
-fn staging_dir_beside(context: &Path, rootfs: &Path) -> PathBuf {
-    let tag = rootfs.file_name().and_then(|n| n.to_str()).unwrap_or("rootfs");
-    let ctx = context.file_name().and_then(|n| n.to_str()).unwrap_or("context");
-    let name = format!(".weft-image-out-{ctx}-{tag}-{}", std::process::id());
-    match context.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent.join(name),
-        _ => std::env::temp_dir().join(name),
-    }
+/// The checkout `rootfs` is the image's filesystem of; none for a folder of Weft's own.
+fn checkout(rootfs: &Path) -> Option<&Path> {
+    let folders = Path::new(ImageConfig::ROOTFS);
+    rootfs.ends_with(folders).then(|| rootfs.ancestors().nth(folders.components().count())).flatten()
 }
 
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-    if from.is_dir() {
-        std::fs::create_dir_all(to)?;
-        for entry in std::fs::read_dir(from)? {
-            let entry = entry?;
-            copy_tree(&entry.path(), &to.join(entry.file_name()))?;
-        }
-        return Ok(());
-    }
-    if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::copy(from, to).map(|_| ())
+fn unavailable(path: &Path, error: &std::io::Error) -> ImageBuildError {
+    ImageBuildError::Unavailable(format!("{}: {error}", path.display()))
 }
 
 #[cfg(test)]
@@ -111,66 +78,91 @@ mod tests {
     use super::*;
     use weft_testkit::TempDir;
 
-    #[test]
-    fn leaves_a_rootfs_outside_the_context_where_it_is() {
-        let dir = TempDir::new("staged-outside");
-        let context = dir.path().join("context");
-        let rootfs = dir.path().join("rootfs");
-        std::fs::create_dir_all(&context).unwrap();
-        let staged = StagedRootfs::prepare(&context, &rootfs).unwrap();
-        assert_eq!(staged.path(), rootfs.as_path());
-        assert!(rootfs.is_dir());
-        assert!(!context.join(".weft-image").exists());
-        staged.install().unwrap();
-        assert!(rootfs.is_dir());
+    fn names(folder: &Path) -> Vec<String> {
+        let entries = std::fs::read_dir(folder).unwrap();
+        let mut names: Vec<String> =
+            entries.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
     }
 
     #[test]
-    fn stages_beside_the_context_when_the_rootfs_would_sit_inside_it() {
-        let dir = TempDir::new("staged-inside");
-        let context = dir.path().join("checkout");
-        let rootfs = context.join(".weft-image/rootfs");
-        std::fs::create_dir_all(&context).unwrap();
-        std::fs::write(context.join("Dockerfile"), "FROM scratch\n").unwrap();
+    fn replaces_a_rootfs_of_weft_s_own_whole() {
+        let dir = TempDir::new("staged-outside");
+        let rootfs = dir.path().join("rootfs");
+        std::fs::create_dir_all(&rootfs).unwrap();
+        std::fs::write(rootfs.join("old.txt"), "the image before").unwrap();
+        let staged = StagedRootfs::prepare(&rootfs).unwrap();
+        std::fs::write(staged.path().join("app.txt"), "from the image").unwrap();
+        staged.install().unwrap();
+        assert_eq!(names(&rootfs), ["app.txt"]);
+        assert_eq!(names(dir.path()), ["rootfs"], "staging left behind");
+    }
 
-        let staged = StagedRootfs::prepare(&context, &rootfs).unwrap();
-        assert!(
-            !staged.path().starts_with(&context),
-            "export {:?} must stay out of context {:?}",
-            staged.path(),
-            context
-        );
-        assert!(
-            !context.join(".weft-image").exists(),
-            "creating the export must not put .weft-image in the build context"
-        );
+    #[test]
+    fn stages_beside_the_checkout_and_touches_nothing_in_it_until_the_build_is_done() {
+        let dir = TempDir::new("staged-inside");
+        let checkout = dir.path().join("checkout");
+        let rootfs = checkout.join(ImageConfig::ROOTFS);
+        std::fs::create_dir_all(checkout.join("app")).unwrap();
+        std::fs::write(checkout.join("app/Dockerfile"), "FROM scratch\n").unwrap();
+
+        let staged = StagedRootfs::prepare(&rootfs).unwrap();
+        assert_eq!(staged.path().parent(), Some(dir.path()), "beside the checkout, whatever the context is");
+        assert_eq!(names(&checkout), ["app"], "nothing of Weft's in the build context");
         // What buildah would write:
         std::fs::write(staged.path().join("app.txt"), "from the image").unwrap();
 
         staged.install().unwrap();
         assert_eq!(std::fs::read_to_string(rootfs.join("app.txt")).unwrap(), "from the image");
-        assert!(context.join(".weft-image/rootfs/app.txt").is_file());
-        // Staging sibling is gone once installed.
-        let leftovers: Vec<_> = std::fs::read_dir(dir.path())
-            .unwrap()
-            .filter_map(Result::ok)
-            .map(|e| e.file_name())
-            .filter(|n| n.to_string_lossy().starts_with(".weft-image-out-"))
-            .collect();
-        assert!(leftovers.is_empty(), "staging left behind: {leftovers:?}");
+        assert_eq!(names(dir.path()), ["checkout"], "staging left behind");
+    }
+
+    /// Whatever the repository has at either part of `.weft-image/rootfs`: a link, or a file.
+    #[test]
+    fn replaces_what_the_repository_left_there_and_follows_no_link() {
+        for left in [".weft-image", ".weft-image/rootfs"] {
+            let dir = TempDir::new("staged-link");
+            let (checkout, victim) = (dir.path().join("checkout"), dir.path().join("victim"));
+            std::fs::create_dir_all(victim.join("rootfs")).unwrap();
+            std::fs::write(victim.join("rootfs/kept.txt"), "another project's").unwrap();
+            let (link, rootfs) = (checkout.join(left), checkout.join(ImageConfig::ROOTFS));
+            std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(&victim, &link).unwrap();
+            StagedRootfs::prepare(&rootfs).unwrap().install().unwrap();
+            assert_eq!(
+                (names(&victim), names(&victim.join("rootfs"))),
+                (vec!["rootfs".into()], vec!["kept.txt".into()])
+            );
+            assert!(names(&rootfs).is_empty(), "{left}: the image is not where it runs from");
+            std::fs::remove_dir_all(checkout.join(".weft-image")).unwrap();
+            std::fs::write(checkout.join(".weft-image"), "a file").unwrap();
+            StagedRootfs::prepare(&rootfs).unwrap().install().unwrap();
+            assert!(rootfs.is_dir());
+        }
     }
 
     #[test]
-    fn drops_a_failed_build_staging_dir_without_touching_the_context() {
+    fn drops_a_failed_build_s_export_without_touching_the_checkout() {
         let dir = TempDir::new("staged-drop");
-        let context = dir.path().join("checkout");
-        let rootfs = context.join(".weft-image/rootfs");
-        std::fs::create_dir_all(&context).unwrap();
-        let staged = StagedRootfs::prepare(&context, &rootfs).unwrap();
-        let staging = staged.path().parent().unwrap().to_path_buf();
-        assert!(staging.is_dir());
+        let checkout = dir.path().join("checkout");
+        std::fs::create_dir_all(&checkout).unwrap();
+        let staged = StagedRootfs::prepare(&checkout.join(ImageConfig::ROOTFS)).unwrap();
+        assert!(staged.path().is_dir());
         drop(staged);
-        assert!(!staging.exists(), "a failed build must not leave the staging folder");
-        assert!(!context.join(".weft-image").exists());
+        assert_eq!(names(dir.path()), ["checkout"], "a failed build must not leave the staging folder");
+        assert!(names(&checkout).is_empty());
+    }
+
+    #[test]
+    fn takes_nothing_an_earlier_agent_left_for_the_image() {
+        let dir = TempDir::new("staged-left");
+        let rootfs = dir.path().join("checkout").join(ImageConfig::ROOTFS);
+        std::fs::create_dir_all(dir.path().join("checkout")).unwrap();
+        let left = StagedRootfs::prepare(&rootfs).unwrap();
+        std::fs::write(left.path().join("half.txt"), "of a build cut short").unwrap();
+        std::mem::forget(left);
+        let staged = StagedRootfs::prepare(&rootfs).unwrap();
+        assert!(names(staged.path()).is_empty());
     }
 }

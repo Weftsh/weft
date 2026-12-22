@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 /// An account to connect: `digitalocean`, `hetzner` or `vultr`, where to create servers, the most Weft may
 /// run there, and the token (read from the provider's own environment variable by the CLI, never a flag).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ConnectCloud {
     pub provider: String,
     pub region: String,
@@ -14,6 +15,10 @@ pub struct ConnectCloud {
     /// (2 vCPUs and about 4 GB), or the size the account already has when it is connected again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<String>,
+    /// Connecting again: keep the token even where it does not see the servers or the edge address Weft made with the
+    /// one before it. They are gone, or the caller's to remove.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leave_servers: bool,
 }
 
 impl std::fmt::Debug for ConnectCloud {
@@ -41,7 +46,8 @@ pub struct CloudView {
     /// `price_cents`' currency, ISO 4217: `USD`, `EUR`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
-    /// What the account costs a month at most, every server its limit allows, in words: `€22.55`.
+    /// What the account costs a month at most, in words: `€22.55`. The servers it runs, at what each costs, and one of
+    /// `size` for each more its limit allows; absent where one of those prices is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub most_a_month: Option<String>,
     /// How close it is to its limit: `room`, `near` (one server short of it) or `at-limit`.
@@ -50,6 +56,9 @@ pub struct CloudView {
     /// What one click raises the limit to: two more; absent at the largest limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raise_to: Option<u32>,
+    /// What the account costs a month at most once raised to `raise_to`, in words, as `most_a_month` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raised_a_month: Option<String>,
     /// The size of the servers Weft makes there, as the provider names it: the one picked, or the one Weft picks.
     #[serde(default)]
     pub size: String,
@@ -69,18 +78,21 @@ fn room() -> String {
 
 /// `clouds.limit`'s input: the most servers Weft may run in the account, as asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetLimit {
     pub max_servers: String,
 }
 
 /// `clouds.size`'s input: the size, as the provider names it; empty goes back to the size Weft picks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetSize {
     pub size: String,
 }
 
 /// `clouds.sizes`'s input: the provider, the region, and a token for the account, used for this call alone.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListSizes {
     pub provider: String,
     pub region: String,
@@ -131,6 +143,7 @@ pub struct SizesView {
 
 /// `clouds.scaling`'s input.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetScaling {
     /// `on`, `dry-run` or `off`.
     pub mode: String,
@@ -155,6 +168,9 @@ pub struct CloudServerDestroyed {
     /// Custom domains that still reached a production by this server's address, as `ServerRemoved` says.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repoint: Vec<crate::DomainView>,
+    /// The key to the team's bucket it was handed, as `ServerRemoved` says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_key: Option<crate::BucketKeyHeld>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
