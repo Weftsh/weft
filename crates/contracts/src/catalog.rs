@@ -1,6 +1,7 @@
 //! Every operation, once, as `OPERATIONS`: the control plane routes each, the CLI has a command for each,
 //! the MCP server a tool for each. Adding one here is how a new action starts.
 
+use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
     catalog_abuse, catalog_access, catalog_agents, catalog_alerts, catalog_billing, catalog_blobs,
@@ -102,6 +103,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/import/vercel",
         cli: &["import", "vercel"],
         mcp_tool: "import_from_vercel",
+        effect: Effect::OVERWRITES.outside().strangers(),
         summary: "Move a project from Vercel: its repository, root directory, build settings, variables and \
                   domains; what cannot carry over is named, and each domain's switch to Weft is walked",
         inputs: &[
@@ -138,6 +140,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects",
         cli: &["projects", "list"],
         mcp_tool: "list_projects",
+        effect: Effect::READS.strangers(),
         summary: "List the team's projects",
         inputs: &[],
     },
@@ -148,6 +151,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}",
         cli: &["projects", "get"],
         mcp_tool: "get_project",
+        effect: Effect::READS.strangers(),
         summary: "Show one project and its URL",
         inputs: &[PROJECT],
     },
@@ -160,6 +164,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/deployments",
         cli: &["deploy"],
         mcp_tool: "deploy",
+        effect: Effect::ADDS.every_time().outside().strangers(),
         summary: "Deploy a branch of a project; production's branch goes live when its build is ready, unless a newer deploy is live or production was rolled back",
         inputs: &[
             PROJECT,
@@ -191,6 +196,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/deployments",
         cli: &["deployments", "list"],
         mcp_tool: "list_deployments",
+        effect: Effect::READS.strangers(),
         summary: "List a project's deployments, newest first, with the one production serves",
         inputs: &[PROJECT],
     },
@@ -202,6 +208,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/deployments/{id}/promote",
         cli: &["promote"],
         mcp_tool: "promote_deployment",
+        effect: Effect::OVERWRITES.outside().strangers(),
         summary: "Point production at a ready deployment, without rebuilding",
         inputs: &[PROJECT, Input { name: "id", summary: "The deployment's id", required: true, flag: false }],
     },
@@ -212,6 +219,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/rollback",
         cli: &["rollback"],
         mcp_tool: "rollback",
+        effect: Effect::OVERWRITES.every_time().outside().strangers(),
         summary: "Move production back to the deployment it served before, without rebuilding; it stays there until a deployment is promoted",
         inputs: &[PROJECT],
     },
@@ -228,6 +236,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/domains",
         cli: &["domains", "add"],
         mcp_tool: "add_domain",
+        effect: Effect::ADDS.outside(),
         summary: "Add a custom domain to a project: production answers on it once its DNS points at the server",
         inputs: &[
             PROJECT,
@@ -246,6 +255,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/domains",
         cli: &["domains", "list"],
         mcp_tool: "list_domains",
+        effect: Effect::READS,
         summary: "List a project's custom domains",
         inputs: &[PROJECT],
     },
@@ -256,6 +266,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/domains/{domain}",
         cli: &["domains", "remove"],
         mcp_tool: "remove_domain",
+        effect: Effect::OVERWRITES.outside(),
         summary: "Remove a custom domain from a project; it stops answering",
         inputs: &[
             PROJECT,
@@ -269,6 +280,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/bypass-tokens",
         cli: &["bypass", "create"],
         mcp_tool: "create_bypass_token",
+        effect: Effect::OPENS.every_time(),
         summary: "Make a token that opens a project's protected previews from CI, Playwright or an agent; shown once",
         inputs: &[
             PROJECT,
@@ -287,6 +299,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/bypass-tokens",
         cli: &["bypass", "list"],
         mcp_tool: "list_bypass_tokens",
+        effect: Effect::READS,
         summary: "List a project's bypass tokens (their ids and scopes; tokens are never shown again)",
         inputs: &[PROJECT],
     },
@@ -297,6 +310,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/bypass-tokens/{id}",
         cli: &["bypass", "revoke"],
         mcp_tool: "revoke_bypass_token",
+        effect: Effect::OVERWRITES,
         summary: "Revoke a bypass token; routers refuse it from their next refresh",
         inputs: &[
             PROJECT,
