@@ -4544,6 +4544,7 @@ dependencies = [
  "serde",
  "serde_json",
  "weft-domain",
+ "weft-folders",
  "weft-ports",
  "weft-testkit",
 ]
@@ -4687,6 +4688,7 @@ name = "weft-adapter-fs"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "weft-folders",
  "weft-ports",
  "weft-testkit",
 ]
@@ -4796,6 +4798,7 @@ dependencies = [
  "serde",
  "serde_json",
  "weft-domain",
+ "weft-folders",
  "weft-ports",
  "weft-testkit",
 ]
@@ -4942,6 +4945,7 @@ dependencies = [
  "weft-application",
  "weft-contracts",
  "weft-domain",
+ "weft-folders",
  "weft-ports",
  "weft-testkit",
 ]
@@ -4959,6 +4963,7 @@ dependencies = [
  "weft-adapter-crypto",
  "weft-adapter-fakes",
  "weft-adapter-frameworks",
+ "weft-adapter-fs",
  "weft-domain",
  "weft-ports",
  "weft-testkit",
@@ -5088,6 +5093,14 @@ dependencies = [
  "weft-domain",
  "weft-ports",
  "weft-router",
+ "weft-testkit",
+]
+
+[[package]]
+name = "weft-folders"
+version = "0.0.0"
+dependencies = [
+ "rustix",
  "weft-testkit",
 ]
 

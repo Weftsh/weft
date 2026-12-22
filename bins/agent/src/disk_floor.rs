@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use weft_contracts::Upstreams;
 use weft_domain::{DiskFloor, FreeDisk, Short, Written, grew_most};
+use weft_folders::Folder;
 
 use crate::Agent;
 
@@ -244,10 +245,7 @@ fn removable_builds(data_dir: &Path, now: SystemTime) -> Vec<(SystemTime, String
 fn remove_build(data_dir: &Path, project: &str, revision: &str) -> std::io::Result<()> {
     let builds = data_dir.join("builds").join(project);
     std::fs::remove_file(builds.join(format!("{revision}.deploy.json")))?;
-    match crate::tree::remove(&builds.join(revision)) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
+    weft_folders::remove(&builds.join(revision))?;
     for file in std::fs::read_dir(&builds)?.flatten() {
         let name = file.file_name();
         let beside = name
@@ -283,7 +281,9 @@ fn written(builds: &Path, revision: &str) -> Option<Written> {
     let kept = builds.join(format!("{revision}.deploy.json"));
     let since = std::fs::metadata(kept).and_then(|file| file.modified()).ok()?;
     let mut written = Written::default();
-    crate::disk::walk(&builds.join(revision), since, MOST_ENTRIES, |_| true, |_, bytes| written.count(bytes));
+    if let Ok(build) = Folder::open(&builds.join(revision)) {
+        crate::disk::walk(&build, since, MOST_ENTRIES, |_| true, |_, bytes| written.count(bytes));
+    }
     Some(written)
 }
 

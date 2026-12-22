@@ -206,7 +206,7 @@ impl Runtime for RuncRuntime {
         if self.status(id).is_some() {
             self.halt(id).map_err(|reason| RuntimeError::Stop { id: id.to_owned(), reason })?;
         }
-        drop(std::fs::remove_dir_all(self.bundle(id)));
+        drop(weft_folders::remove(&self.bundle(id)));
         drop(std::fs::remove_file(self.record(id)));
         held_to::forget(self, id);
         Ok(())

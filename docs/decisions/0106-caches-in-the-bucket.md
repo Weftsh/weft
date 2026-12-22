@@ -39,7 +39,8 @@ rendered once more. What goes to the bucket, when, and how does it come back?
   is opened never through a link at its end and never waiting on a pipe (`O_NOFOLLOW`, `O_NONBLOCK`), and read only
   when `/proc/self/fd` names the very path it was looked for at, so nothing outside the app's folder ever reaches the
   bucket. What is put back goes through folders each looked at first, none a link, into a new file renamed into place,
-  and only at a path made of the plain names a bucket key allows.
+  and only at a path made of the plain names a bucket key allows. (Changed 21 December 2026: both go by descriptors,
+  each folder opened from the one above it, never a link: `0221-folders-someone-else-wrote.md`.)
 - **The log says what happened**: "took its caches from the team's bucket: N files" as a build starts, "keeps its cached
   images and pages in the team's bucket" the first time a revision's caches are sent, and once when sending fails,
   until it works again.

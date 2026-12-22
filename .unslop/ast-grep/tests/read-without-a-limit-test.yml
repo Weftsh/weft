@@ -1,0 +1,11 @@
+id: read-without-a-limit
+valid:
+  - 'fn f(file: File) { file.take(LARGEST).read_to_end(&mut bytes) }'
+  - 'fn f(reader: impl Read) { reader.take(bytes.saturating_add(1)).read_to_end(&mut held).map_err(|e| e.to_string()) }'
+  - 'fn f() { file.seek(SeekFrom::Start(start)).and_then(|_| (&mut file).take(CHUNK).read_to_end(&mut bytes)); }'
+  - 'fn f() { answer.body_mut().read_to_string() }'
+  - '#[cfg(test)] mod tests { fn read(mut file: File) { file.read_to_end(&mut bytes).unwrap(); } }'
+invalid:
+  - 'fn read(&self, path: &str) -> Option<Vec<u8>> { let mut bytes = Vec::new(); file.read_to_end(&mut bytes).ok()?; Some(bytes) }'
+  - 'fn f() { file.seek(SeekFrom::Start(from)).and_then(|_| file.read_to_end(&mut bytes)) }'
+  - 'fn f(mut answer: impl Read) { answer.read_to_string(&mut said)?; }'

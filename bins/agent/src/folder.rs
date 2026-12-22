@@ -5,22 +5,23 @@
 //! that directory (someone deploying `apps/web` from inside it). The build then goes on as from a clone, with no
 //! commit.
 
-use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
-use flate2::read::GzDecoder;
 use weft_contracts::FolderArchive;
 use weft_domain::{RepoRef, RepoToken, RootDirectory};
 use weft_ports::{Fetched, Source, SourceError};
 
+use crate::archive_open::Archive;
 use crate::client::Client;
 
 /// The most a folder's archive unpacks to.
 const MOST_UNPACKED: u64 = 1 << 30;
 /// The most entries it may hold.
 const MOST_ENTRIES: usize = 100_000;
+/// What the archive itself takes for one entry, at most, on average: its header, a long name's records and padding.
+const ENTRY_TAKES: u64 = 4 << 10;
 /// How long its fetch may take: 100 MB at a slow link's pace.
 pub(crate) const FETCH_WITHIN: Duration = Duration::from_secs(600);
 
@@ -136,8 +137,8 @@ fn nest<'r>(into: &Path, root: &'r RootDirectory) -> Result<Option<&'r RootDirec
         return Ok(None);
     }
     let staging = crate::archive::beside(into, "nesting");
-    let _ = crate::tree::remove(&staging);
-    let moved = std::fs::rename(into, &staging)
+    let moved = weft_folders::remove(&staging)
+        .and_then(|()| std::fs::rename(into, &staging))
         .and_then(|()| at.parent().map_or(Ok(()), std::fs::create_dir_all))
         .and_then(|()| std::fs::rename(&staging, &at));
     moved.map_err(|e| format!("could not put the folder in the project's root directory, {root}: {e}"))?;
@@ -152,19 +153,22 @@ fn within_limits(archive: &Path) -> Result<usize, String> {
 }
 
 fn within(archive: &Path, most_entries: usize, most_bytes: u64) -> Result<usize, String> {
-    let open = File::open(archive).map_err(|e| e.to_string())?;
-    let mut tar = tar::Archive::new(GzDecoder::new(BufReader::new(open)));
-    let (mut entries, mut bytes, mut files) = (0usize, 0u64, 0usize);
     let unreadable = |e: std::io::Error| format!("the folder's archive cannot be read: {e}");
-    for entry in tar.entries().map_err(unreadable)? {
-        let entry = entry.map_err(unreadable)?;
+    let mut archive = Archive::open(archive).map_err(|e| e.to_string())?;
+    let mut archived = archive.entries().map_err(unreadable)?;
+    let (mut entries, mut bytes, mut files) = (0usize, 0u64, 0usize);
+    // What it unpacks to with the names and records in it, which no file's size counts.
+    let whole = u64::try_from(most_entries).unwrap_or(u64::MAX).saturating_mul(ENTRY_TAKES);
+    let whole = whole.saturating_add(most_bytes);
+    while let Some(entry) = archived.next() {
+        let mut entry = entry.map_err(unreadable)?;
         entries += 1;
         let kind = entry.header().entry_type();
         if kind.is_gnu_sparse() {
             return Err("the folder's archive holds a sparse file, which Weft does not unpack".to_owned());
         }
         bytes = bytes.saturating_add(entry.size());
-        if entries > most_entries || bytes > most_bytes {
+        if entries > most_entries || bytes > most_bytes || archived.read() > whole {
             return Err(
                 "the folder unpacks to more than 1 GB or 100,000 files, more than a deploy from a folder may"
                     .to_owned(),
@@ -173,6 +177,7 @@ fn within(archive: &Path, most_entries: usize, most_bytes: u64) -> Result<usize,
         if kind.is_file() || kind.is_symlink() {
             files += 1;
         }
+        std::io::copy(&mut entry, &mut std::io::sink()).map_err(unreadable)?;
     }
     Ok(files)
 }

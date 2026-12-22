@@ -62,7 +62,10 @@ without being pointed at its own network?
   variables still come with its job from the control plane, sealed there; they are never put in the bucket. A bucket
   the server cannot read is passed over with a line in the app's log, and the revision is built from its commit as
   before. Unpacking writes nothing outside the build's folder: an entry that climbs out is not written, and an
-  archive whose `build` or `weft.json` is a link is refused.
+  archive whose `build` or `weft.json` is a link is refused. (Changed 21 December 2026: the app may be running in the
+  folder as it is packed, so nothing in it is reached by path (`0221-folders-someone-else-wrote.md`) and each file is
+  packed at the size it had when it was opened, whatever is written to it meanwhile; one that grew or shrank made the
+  whole archive unreadable. A file with holes is packed as what it stores, and a pipe or a socket is left out.)
 
 ## Checked
 

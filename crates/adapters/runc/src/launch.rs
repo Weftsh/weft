@@ -36,8 +36,7 @@ impl RuncRuntime {
         let rootfs = self.bundle(&spec.id).join("rootfs");
         // A network an earlier container under this id kept goes with its bundle, never left running unnamed.
         network::disconnect(&self.bundle(&spec.id));
-        std::fs::remove_dir_all(self.bundle(&spec.id))
-            .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+        weft_folders::remove(&self.bundle(&spec.id))
             .and_then(|()| std::fs::create_dir_all(&rootfs))
             // The container's `/`: one anyone may pass through, whatever the agent's umask made it.
             .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))

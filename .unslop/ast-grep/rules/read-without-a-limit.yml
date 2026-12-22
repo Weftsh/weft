@@ -1,0 +1,34 @@
+id: read-without-a-limit
+language: Rust
+severity: error
+message: A file or a stream is read whole into the agent's memory, however much there is of it
+note: |
+  What the agent reads was mostly written by a repository, a build, an app or a vendor, and the agent is outside every
+  build's and app's memory limit. Read to a limit: `weft_folders::Folder::read` or `read_to` for a file, `reader.take(most)` for anything else. A read that is already
+  bounded takes `// ast-grep-ignore: read-without-a-limit` on the line before, and what bounds it on the one before that.
+files:
+  - bins/agent/src/**/*.rs
+  - crates/folders/src/**/*.rs
+  - crates/adapters/fs/src/**/*.rs
+  - crates/adapters/runc/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: field_expression
+    all:
+      - has: { field: field, regex: ^read_to_(end|string)$ }
+      - not: { has: { field: value, any: [ { pattern: $R.take($$$) }, { has: { stopBy: end, pattern: $R.take($$$) } } ] } }
+  # With nothing to read into it is ureq's, which stops at 10 MB by itself.
+  not:
+    any:
+      - pattern: $BODY.read_to_string()
+      - inside:
+          stopBy: end
+          kind: mod_item
+          follows:
+            stopBy: { not: { kind: attribute_item } }
+            kind: attribute_item
+            regex: ^#\[cfg\(test\)\]$

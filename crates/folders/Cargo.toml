@@ -1,0 +1,20 @@
+[package]
+name = "weft-folders"
+description = "Folders a repository, a build or an app wrote, touched one way: gone into by descriptors, each folder opened from the one above it and never through a link, however deep (no recursion, a bounded number held open); removed whole whatever modes they were given, copied, handed to a user and listed so, and a file in one read to a limit, written and renamed so"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

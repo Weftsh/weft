@@ -13,10 +13,19 @@ use weft_ports::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};
 /// The configuration a deploy follows: the highest-precedence config file found, with whatever it leaves
 /// unset filled in by the project's own build settings, then by its framework's preset (the one it names, or the
 /// one detected). With no config file, the project's settings and the preset; `None` when there is none of these,
-/// and the checkout is served as it is.
+/// and the checkout is served as it is. A file too large to read is an error, never taken for one that is not there.
 pub fn resolve_deploy(
     sources: &[&dyn ConfigSource],
     detector: &dyn FrameworkDetector,
+    files: &dyn RepoFiles,
+    project: &ProjectBuild,
+) -> Result<Option<DeploySpec>, ConfigError> {
+    let resolved = resolve((sources, detector), files, project);
+    files.unread().map_or(resolved, Err)
+}
+
+fn resolve(
+    (sources, detector): (&[&dyn ConfigSource], &dyn FrameworkDetector),
     files: &dyn RepoFiles,
     project: &ProjectBuild,
 ) -> Result<Option<DeploySpec>, ConfigError> {

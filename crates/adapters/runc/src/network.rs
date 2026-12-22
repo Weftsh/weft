@@ -240,7 +240,7 @@ impl Errors {
 
 impl Drop for Errors {
     fn drop(&mut self) {
-        drop(std::fs::remove_dir_all(&self.0));
+        drop(weft_folders::remove(&self.0));
     }
 }
 
