@@ -51,6 +51,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 ### Dashboard
 ### Releases
 
+- Installing a release again over a server whose agent had just taken it by itself no longer waits 200 seconds and then
+  restarts its router, which turned away the visitors of that moment. It met a self-hosted Weft being upgraded with
+  `self-host.sh` where packages took a while to fetch, as on a first upgrade on Ubuntu 24.04 (decision 0175).
 - A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
   finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
   stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI is added afterward
