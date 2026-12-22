@@ -144,7 +144,8 @@ use. A control plane open to everyone, as the hosted one is, sets
 as its first member, and connects their own servers to it (decision 0041). Whoever a member adds there is asked first: they
 sign in, see who asked and who is on the team, and join it or start their own, at `<WEFT_PUBLIC_URL>/v1/auth/join`. The
 operator's token still adds a member at once. Without `WEFT_OPEN_SIGN_UP`, only people a member adds may act, and they are
-members at once.
+members at once. With it, `WEFT_GITHUB_TOKEN` comments on the pull requests of the operator's own team alone: every other
+team's comments come from its own installation of the GitHub App (decision 0092).
 
 Private repositories are read through Weft's GitHub App (decision 0045). Register a GitHub App with "Contents:
 read", "Metadata: read" and "Pull requests: Read and write" (decision 0092), the push, pull request and installation events sent to the same webhook URL with the

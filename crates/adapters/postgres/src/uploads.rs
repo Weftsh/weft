@@ -171,13 +171,25 @@ impl UploadStore for PgStores {
         Ok(())
     }
 
-    async fn made_before(&self, before: Timestamp, most: usize) -> Result<Vec<Upload>, UploadStoreError> {
+    async fn due(
+        &self,
+        undeployed: Timestamp,
+        deployed: Timestamp,
+        each: usize,
+        most: usize,
+    ) -> Result<Vec<Upload>, UploadStoreError> {
         let rows = sqlx::query(concat!(
             "SELECT ",
             columns!(),
-            " FROM uploads WHERE created_at < $1 ORDER BY created_at, id LIMIT $2"
+            " FROM (SELECT ",
+            columns!(),
+            ", row_number() OVER (PARTITION BY team ORDER BY created_at, id) AS turn FROM uploads \
+             WHERE (deployed IS NULL AND created_at < $1) OR (deployed IS NOT NULL AND created_at < $2)) due \
+             WHERE turn <= $3 ORDER BY turn, created_at, id LIMIT $4"
         ))
-        .bind(millis(before))
+        .bind(millis(undeployed))
+        .bind(millis(deployed))
+        .bind(i64::try_from(each).unwrap_or(i64::MAX))
         .bind(i64::try_from(most).unwrap_or(i64::MAX))
         .fetch_all(&self.pool)
         .await

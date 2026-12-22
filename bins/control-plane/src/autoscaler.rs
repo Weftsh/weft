@@ -12,6 +12,7 @@ use weft_application::Release;
 use weft_domain::{Activity, ServerRecord, Spread, Standing, TeamId, Timestamp};
 use weft_ports::{CloudStore, ServerStore, SpreadStore};
 
+use crate::side_by_side::each_team;
 use crate::state::{AppState, Stores};
 
 /// How often the pool is looked at. Not a setting: the PRD keeps one, the limit on servers.
@@ -48,8 +49,9 @@ pub async fn autoscale_once<S: Stores>(
 
 /// One look at the pool of every team with a cloud account, and of every team without one that may spread a
 /// production (`teams_to_look_at`): what each wrote, or why it could not look. One team's failure never keeps the
-/// others from their look. A look that wrote something (a server drained or added, an app's move booked, a spread
-/// made) moves where apps go: the team's held claims look again at once.
+/// others from their look, and neither does a cloud slow to answer for it: they are taken side by side. A look that
+/// wrote something (a server drained or added, an app's move booked, a spread made) moves where apps go: the team's
+/// held claims look again at once.
 pub async fn autoscale_every_team<S: Stores>(
     state: &AppState<S>,
 ) -> Vec<(TeamId, Result<Option<Activity>, String>)> {
@@ -57,15 +59,19 @@ pub async fn autoscale_every_team<S: Stores>(
         Ok(teams) => teams,
         Err(error) => return vec![(TeamId::first(), Err(error))],
     };
-    let mut done = Vec::with_capacity(teams.len());
-    for (team, cloud) in teams {
-        let outcome = autoscale_once(state, &team, cloud).await;
-        if matches!(outcome, Ok(Some(_))) {
-            state.changes.announce(Some(&team)).await;
+    let clouds: BTreeSet<TeamId> =
+        teams.iter().filter(|(_, cloud)| *cloud).map(|(team, _)| team.clone()).collect();
+    each_team(teams.into_iter().map(|(team, _)| team).collect(), |team| {
+        let (state, cloud) = (state.clone(), clouds.contains(&team));
+        async move {
+            let wrote = autoscale_once(&state, &team, cloud).await?;
+            if wrote.is_some() {
+                state.changes.announce(Some(&team)).await;
+            }
+            Ok(wrote)
         }
-        done.push((team, outcome));
-    }
-    done
+    })
+    .await
 }
 
 /// The teams `looked_at` says, from the store.

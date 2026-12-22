@@ -9,6 +9,7 @@ pub mod account;
 pub mod activity;
 pub mod address;
 pub mod agent_token;
+pub mod alert_confirmations;
 pub mod alert_fatigue;
 pub mod alert_settings;
 pub mod alerts;
@@ -96,6 +97,7 @@ mod local_env;
 pub mod local_path;
 mod lockdown;
 pub mod machine_id;
+pub mod markdown;
 pub mod marketplace;
 pub mod metric_route;
 pub mod metrics;
@@ -178,6 +180,7 @@ pub use agent_token::{
     AgentScope, DEFAULT_DAYS, MOST_DAYS, Needs, Reach, Refused, TokenError, allows, check_token_name,
     expires_at,
 };
+pub use alert_confirmations::{CONFIRMATIONS_KEPT, ConfirmationsSent};
 pub use alert_fatigue::{
     ACME_TLS_GRACE, ALERT_BURST_WINDOW, ALERT_FLAP_COOLDOWN, ALERTS_PER_BURST, DEFAULT_DOWNTIME_ALERT_DELAY,
     DEPLOY_ALERT_GRACE, MAX_DOWNTIME_ALERT_DELAY, MIN_DOWNTIME_ALERT_DELAY, OFFLINE_ALERT_AFTER,
@@ -242,7 +245,7 @@ pub use connect::{
 };
 pub use cookie_site::{HOST_PREFIX, PreviewSite, own_cookie, public_suffix, site};
 pub use cron::{CronError, CronSchedule};
-pub use custom_domain::{CustomDomain, DomainError};
+pub use custom_domain::{CustomDomain, DomainError, MOST_DOMAINS};
 pub use default_routes::{DefaultRoutes, Fallback, PathHeaders};
 pub use deploy_spec::{
     BranchRules, BuildHook, BuildSettings, Conditions, ConfigKind, Cron, CronTask, DeploySpec, FunctionRule,
@@ -309,6 +312,7 @@ pub use local_env::LocalEnv;
 pub use local_path::LocalPath;
 pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
 pub use machine_id::{MachineId, MachineIdError};
+pub use markdown::{CommentMarker, KeptComment, Markdown};
 pub use metric_route::{OTHER_ROUTES, metric_route, shortened};
 pub use metrics::{Latencies, MinuteTotals};
 pub use moves::{

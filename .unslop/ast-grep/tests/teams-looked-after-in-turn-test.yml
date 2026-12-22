@@ -1,0 +1,8 @@
+id: teams-looked-after-in-turn
+valid:
+  - 'async fn f() { each_team(teams, |team| { let state = state.clone(); async move { state.edge(&team).bring_provider(provider).await.map_err(|e| e.to_string()) } }).await }'
+  - 'async fn of_a_bucket() { let bucket = state.storage(team).open(&state.buckets).await?; for upload in uploads { state.uploads().remove(upload, bucket.as_ref()).await?; } }'
+invalid:
+  - 'pub async fn sweep() { for upload in stale { let bucket = match state.storage(&upload.team).open(&state.buckets).await { Ok(bucket) => bucket, Err(error) => { continue; } }; match state.uploads().remove(&upload, bucket.as_ref()).await { Ok(()) => removed += 1, Err(error) => {} } } }'
+  - 'pub async fn edge_every_team() { for edge in edges { let outcome = match state.provider(edge.cloud) { Some(provider) => state.edge(&edge.team).bring_provider(provider).await.map_err(|e| e.to_string()), None => Err(none) }; } }'
+  - 'pub async fn autoscale_every_team() { for (team, cloud) in teams { let outcome = autoscale_once(state, &team, cloud).await; } }'

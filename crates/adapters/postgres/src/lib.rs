@@ -92,7 +92,7 @@ impl PgStores {
         Self::connect_with_max_connections(url, Self::DEFAULT_MAX_CONNECTIONS).await
     }
 
-    /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections, and up to four
+    /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections, and up to ten
     /// more while teams' locks are held (`locks`).
     pub async fn connect_with_max_connections(url: &str, max_connections: u32) -> Result<Self, sqlx::Error> {
         let options = PgPoolOptions::new().max_connections(max_connections).acquire_timeout(GIVES_UP);

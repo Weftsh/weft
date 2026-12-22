@@ -51,6 +51,9 @@ impl MemoryActivity {
             return Err("the word could not be written".to_owned());
         }
         let mut log = lock(&self.0);
+        if log.refusing.as_ref() == Some(&word.entry.team) {
+            return Err("the fake log was told to refuse them".to_owned());
+        }
         log.entries.push(word.entry.clone());
         match &word.mail {
             Mail::None => {}

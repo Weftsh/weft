@@ -157,3 +157,15 @@ Five naive versions must break:
   does.
 - Replicas of one app across servers, and routers sending requests between servers, are Phase 4's other half. They
   are not part of this decision.
+
+## Changed 21 December 2026: quiet servers are asked side by side
+
+The pass asked each quiet server's router in turn, waiting up to ten seconds for each, and stopped at the first
+error. A team with thirty servers that had gone quiet, or thirty addresses that never answer, put five minutes before
+everyone else's failover, on a platform that promises seconds.
+
+- The quiet servers' routers are asked side by side, 256 at most at a time: one of each team's before a second of any,
+  so no team's servers wait behind another's.
+- An error in one server's failover is kept and said in the log, and the pass goes on to the next server. What had
+  already moved is announced whatever came after.
+- `offline.rs`, which tells a team its server is offline (decision 0074), goes on past one team's error the same way.

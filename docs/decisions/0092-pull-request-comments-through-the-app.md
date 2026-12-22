@@ -50,3 +50,14 @@ comment, with no token of the operator's in a customer's repositories?
 - After the switch, the comment the operator's token wrote before stays as it was, and the App writes its own: the
   App may not edit another's comment. Later updates edit the App's.
 - One more request to GitHub for each comment update (the token), at the moments decision 0032 lists.
+
+## Changed 21 December 2026: the operator's token speaks for the operator's own team alone
+
+A project names its repository, and a name is no proof that its team has a say in it. The operator's own token is for
+the teams the operator answers for, which on a control plane open to everyone (`WEFT_OPEN_SIGN_UP=1`) is not every team.
+
+- With sign-up open, the operator's token comments for the first team alone, the operator's own. Every other team's
+  comments come from its own installation of the App or not at all, and the log says so once.
+- Where only people the operator adds may act, nothing changes: every team there is the operator's.
+- The token is held by a type of its own (`OperatorsToken` in `bins/control-plane/src/pull_requests.rs`), which gives
+  it out only for a team it may speak for, so no other path can take it.

@@ -53,6 +53,7 @@ mod scopes;
 pub mod secret_keys;
 pub mod serving;
 mod shell;
+pub mod side_by_side;
 pub mod state;
 mod state_uses;
 mod state_with;

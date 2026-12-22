@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use weft_adapter_fetch::HttpProbe;
-use weft_application::{Offline, Told};
+use weft_application::{Looked, Offline, Told};
 use weft_domain::Tell;
 use weft_ports::{Clock, UptimeProbe};
 
@@ -41,12 +41,12 @@ impl<S: Stores> AppState<S> {
 pub async fn look_at_every_server<S: Stores, U: UptimeProbe>(
     state: &AppState<S>,
     probe: &U,
-) -> Result<Vec<Told>, String> {
+) -> Result<Looked, String> {
     let looked = state.offline(probe).look().await.map_err(|e| e.to_string());
-    let told = looked.as_deref().unwrap_or_default();
+    let told = looked.as_ref().map(|looked| looked.told.as_slice()).unwrap_or_default();
     let offline: Vec<_> =
         told.iter().filter(|t| t.tell == Tell::WentOffline).map(|t| t.server.clone()).collect();
-    // Whatever became of the look: one that failed at a server may have told the teams of those before it.
+    // Whatever became of the look: an outage told by a failover, or by a look whose webhooks were lost, is queued too.
     crate::hooks::servers_offline(state, &offline).await;
     for Told { server, tell, entry } in told {
         let event = match tell {
@@ -64,9 +64,12 @@ pub async fn run<S: Stores>(state: AppState<S>, probe: HttpProbe) {
     loop {
         tokio::time::sleep(EVERY).await;
         match look_at_every_server(&state, &probe).await {
-            Ok(told) => {
-                for Told { entry, .. } in told {
+            Ok(looked) => {
+                for Told { entry, .. } in looked.told {
                     eprintln!("servers: {}: {}: {}", entry.team, entry.what, entry.why);
+                }
+                for unfinished in looked.unfinished {
+                    eprintln!("servers: {unfinished}");
                 }
             }
             Err(error) => eprintln!("servers: {error}"),

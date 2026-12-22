@@ -11,6 +11,8 @@ use weft_domain::{Activity, CloudKind, TeamId};
 use weft_ports::{Clock, EdgeStore, Ids, Sealer};
 
 use crate::autoscaler::EVERY;
+use crate::side_by_side::each_team;
+use crate::side_by_side::teams_together;
 use crate::state::{AppState, Stores};
 
 /// A team's edge over this control plane's stores.
@@ -59,27 +61,28 @@ async fn choose_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Resul
     done
 }
 
+/// The most teams of one cloud whose addresses are seen to at once: each holds one of the connections kept for locks
+/// until its provider answers, and those are few (`weft_adapter_postgres`'s `locks.rs`).
+const TOGETHER: usize = 3;
+
 /// The other half, for the teams whose address is in `cloud`: the provider brought to each record, and why it could not
-/// be. One team after another: each holds a connection to the database for its edge lock until the provider answers, and
-/// the pool has ten for everything.
+/// be. `TOGETHER` teams at once, so one whose account is slow to answer for keeps the others from no look.
 async fn bring_every_team_in<S: Stores>(state: &AppState<S>, cloud: CloudKind) -> Vec<(TeamId, String)> {
     let edges = match state.servers.edges().await {
         Ok(edges) => edges,
         Err(error) => return vec![(TeamId::first(), error.to_string())],
     };
-    let mut failed = Vec::new();
-    for edge in edges.into_iter().filter(|edge| edge.cloud == cloud) {
-        let brought = match state.provider(cloud) {
-            Some(provider) => {
-                state.edge(&edge.team).bring_provider(provider).await.map_err(|e| e.to_string())
-            }
-            None => Err(format!("this control plane reaches no {} account", cloud.as_str())),
-        };
-        if let Err(why) = brought {
-            failed.push((edge.team, why));
+    let teams = edges.into_iter().filter(|edge| edge.cloud == cloud).map(|edge| edge.team).collect();
+    let brought = teams_together(TOGETHER, teams, |team| {
+        let state = state.clone();
+        async move {
+            let provider = state
+                .provider(cloud)
+                .ok_or_else(|| format!("this control plane reaches no {} account", cloud.as_str()))?;
+            state.edge(&team).bring_provider(provider).await.map_err(|e| e.to_string())
         }
-    }
-    failed
+    });
+    brought.await.into_iter().filter_map(|(team, brought)| Some((team, brought.err()?))).collect()
 }
 
 /// One look at every team's edge, both halves of it and one cloud after another, for whoever takes the loop's turn

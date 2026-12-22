@@ -24,11 +24,22 @@ pub(crate) struct Log {
     pub(crate) outbox: Vec<Outboxed>,
     /// Each alert mail sent: its team and when.
     pub(crate) mails: Vec<(TeamId, Timestamp)>,
+    /// Each confirmation mail counted: its team, its address and when, removed or not.
+    pub(crate) confirmations: Vec<(TeamId, EmailAddress, Timestamp)>,
     /// When a connection incident was last mailed, by team and key (decision 0196).
     pub(crate) incidents: Vec<(TeamId, String, Timestamp)>,
     /// Team uptime alert defaults (decision 0197).
     pub(crate) team_settings: BTreeMap<TeamId, TeamAlertSettings>,
     pub(crate) next_alert: u64,
+    /// The team whose entries a test has refused.
+    pub(crate) refusing: Option<TeamId>,
+}
+
+impl MemoryActivity {
+    /// From now on `team`'s entries cannot be written, as when a store fails part of the way through a pass.
+    pub fn refuse_for(&self, team: &TeamId) {
+        lock(&self.0).refusing = Some(team.clone());
+    }
 }
 
 /// An address a team named, with its token's digest and how long it works while it waits.
@@ -52,8 +63,12 @@ pub(crate) struct Outboxed {
 
 impl ActivityStore for MemoryActivity {
     async fn record(&self, entry: Activity) -> Result<(), ActivityStoreError> {
+        let mut log = lock(&self.0);
+        if log.refusing.as_ref() == Some(&entry.team) {
+            return Err(ActivityStoreError::Unavailable("the fake log was told to refuse them".to_owned()));
+        }
         let (what, why) = (without_nul(entry.what), without_nul(entry.why));
-        lock(&self.0).entries.push(Activity { what, why, ..entry });
+        log.entries.push(Activity { what, why, ..entry });
         Ok(())
     }
 

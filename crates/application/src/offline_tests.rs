@@ -66,28 +66,28 @@ fn tells_each_team_once_its_server_goes_offline_and_once_it_is_back() {
         clock: &clock,
         rollouts: &MemoryRollouts::default(),
     };
-    assert_eq!(block_on(offline.look()).unwrap(), [], "both online");
+    assert_eq!(block_on(offline.look()).unwrap().told, [], "both online");
     clock.advance(Duration::from_secs(150));
     call(&store, &clock, "srv_b", &theirs);
     clock.advance(Duration::from_secs(30));
-    let told = block_on(offline.look()).unwrap();
+    let told = block_on(offline.look()).unwrap().told;
     let gone =
         "srv_a went offline: its apps keep serving as they were, and deploys to it wait until it is back";
     assert_eq!(whats(&told), [(ours.to_string(), gone.to_owned())], "srv_b called 30 s ago");
     assert_eq!((told[0].server.as_str(), told[0].tell), ("srv_a", Tell::WentOffline));
     assert_eq!(told[0].entry.why, "its agent has not called for 3 minutes");
     assert_eq!((told[0].entry.by.as_str(), told[0].entry.done), (WATCHER, true));
-    assert_eq!(block_on(offline.look()).unwrap(), [], "srv_a was told already");
+    assert_eq!(block_on(offline.look()).unwrap().told, [], "srv_a was told already");
     clock.advance(Duration::from_secs(60));
-    let told = block_on(offline.look()).unwrap();
+    let told = block_on(offline.look()).unwrap().told;
     assert_eq!(whats(&told).len(), 1, "srv_b now");
     assert_eq!(told[0].entry.team, theirs, "each team hears of its own server");
     clock.advance(Duration::from_secs(480));
     call(&store, &clock, "srv_a", &ours);
-    let told = block_on(offline.look()).unwrap();
+    let told = block_on(offline.look()).unwrap().told;
     assert_eq!(whats(&told), [(ours.to_string(), "srv_a is back online after 12 minutes".to_owned())]);
     assert_eq!(told[0].tell, Tell::CameBack);
-    assert_eq!(block_on(offline.look()).unwrap(), [], "told once");
+    assert_eq!(block_on(offline.look()).unwrap().told, [], "told once");
     let log = block_on(activity.recent(&ours, 10)).unwrap();
     assert_eq!(log.len(), 2, "went offline, then back: {log:?}");
 }
@@ -107,7 +107,7 @@ fn leaves_an_offline_servers_apps_where_they_are() {
         clock: &clock,
         rollouts: &MemoryRollouts::default(),
     };
-    assert_eq!(block_on(offline.look()).unwrap().len(), 1);
+    assert_eq!(block_on(offline.look()).unwrap().told.len(), 1);
     assert_eq!(block_on(store.placements()).unwrap(), [placement], "its app stays placed on it");
     let record = &block_on(store.list(&team)).unwrap()[0];
     assert_eq!(record.standing, weft_domain::Standing::Active, "nor does it stand any differently");
@@ -125,7 +125,7 @@ fn never_tells_of_a_retired_server() {
         clock: &clock,
         rollouts: &MemoryRollouts::default(),
     };
-    assert_eq!(block_on(offline.look()).unwrap(), []);
+    assert_eq!(block_on(offline.look()).unwrap().told, []);
 }
 
 /// A server whose router does not answer either has failed (decision 0177): its team is told what became of its
@@ -146,7 +146,7 @@ fn says_what_became_of_a_failed_servers_apps() {
         clock: &clock,
         rollouts: &MemoryRollouts::default(),
     };
-    let told = block_on(offline.look()).unwrap();
+    let told = block_on(offline.look()).unwrap().told;
     let whats: Vec<(&str, &str)> = told.iter().map(|t| (t.server.as_str(), t.entry.what.as_str())).collect();
     assert_eq!(
         whats,
@@ -190,7 +190,7 @@ fn says_why_a_failed_servers_router_was_not_reached() {
         clock: &clock,
         rollouts: &MemoryRollouts::default(),
     };
-    let told = block_on(offline.look()).unwrap();
+    let told = block_on(offline.look()).unwrap().told;
     assert_eq!(
         (told[0].entry.what.as_str(), told[0].entry.why.as_str()),
         (
@@ -215,12 +215,34 @@ fn counts_a_server_with_no_address_as_one_whose_router_does_not_answer() {
         clock: &clock,
         rollouts: &MemoryRollouts::default(),
     };
-    let told = block_on(offline.look()).unwrap();
+    let told = block_on(offline.look()).unwrap().told;
     assert!(told[0].entry.what.ends_with("any apps it ran were started again on the team's other servers"));
     assert_eq!(
         told[0].entry.why,
         "its agent has not called for 2 minutes; it never said where its router is reached"
     );
+}
+
+/// One team's activity log cannot be written: the server of the team after it is still told of.
+#[test]
+fn a_team_that_cannot_be_told_keeps_no_other_team_from_hearing() {
+    let (store, activity, clock) = (MemoryServers::default(), MemoryActivity::default(), ManualClock::at(0));
+    let (ours, theirs) = (TeamId::first(), TeamId::parse("team_b").unwrap());
+    call(&store, &clock, "srv_a", &ours);
+    call(&store, &clock, "srv_b", &theirs);
+    clock.advance(Duration::from_secs(120));
+    activity.refuse_for(&ours);
+    let offline = Offline {
+        servers: &store,
+        activity: &activity,
+        probe: &answering(),
+        clock: &clock,
+        rollouts: &MemoryRollouts::default(),
+    };
+    let looked = block_on(offline.look()).unwrap();
+    assert_eq!(looked.told.len(), 1, "{looked:?}");
+    assert_eq!(looked.told[0].entry.team, theirs);
+    assert!(looked.unfinished[0].starts_with("srv_a: "), "{looked:?}");
 }
 
 /// The store keeps the change and its word both or neither, so what could not be written is told by the next look:
@@ -240,17 +262,18 @@ fn tells_at_the_next_look_what_the_store_lost_on_the_way() {
     let entries = || block_on(activity.recent(&team, 10)).unwrap().len();
     clock.advance(Duration::from_secs(120));
     activity.fail_next_word();
-    assert!(matches!(block_on(offline.look()), Err(OfflineError::Unavailable(_))));
-    assert_eq!(entries(), 0);
-    let told = block_on(offline.look()).unwrap();
+    let lost = block_on(offline.look()).unwrap();
+    assert_eq!((lost.told.len(), lost.unfinished.len(), entries()), (0, 1, 0), "{lost:?}");
+    let told = block_on(offline.look()).unwrap().told;
     assert_eq!(told.len(), 1, "it is still to be told");
     assert_eq!((told[0].tell, entries()), (Tell::WentOffline, 1));
-    assert_eq!(block_on(offline.look()).unwrap(), [], "and told once");
+    assert_eq!(block_on(offline.look()).unwrap().told, [], "and told once");
 
     call(&store, &clock, "srv_a", &team);
     activity.fail_next_word();
-    assert!(block_on(offline.look()).is_err());
-    let told = block_on(offline.look()).unwrap();
+    let lost = block_on(offline.look()).unwrap();
+    assert_eq!((lost.told.len(), lost.unfinished.len()), (0, 1), "{lost:?}");
+    let told = block_on(offline.look()).unwrap().told;
     assert_eq!(told.len(), 1, "that it is back too");
     assert_eq!((told[0].tell, entries()), (Tell::CameBack, 2));
 }

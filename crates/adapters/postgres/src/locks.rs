@@ -13,8 +13,9 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres, Transaction};
 use tokio::sync::{Mutex as Turn, OwnedMutexGuard};
 
-/// The most teams this control plane holds a lock of at once.
-const MOST_HELD: u32 = 4;
+/// The most teams this control plane holds a lock of at once: the edges of three teams in each of three clouds, whose
+/// providers may be slow (the control plane's `edge.rs`), and one more, so that billing's never waits for those.
+const MOST_HELD: u32 = 10;
 /// How long one who wants a team's lock waits for it at each of the three places it may wait: its turn here, a
 /// connection, and the lock itself, which another control plane may hold.
 const WAITS: Duration = Duration::from_secs(20);

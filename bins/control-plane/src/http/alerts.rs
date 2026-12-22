@@ -36,6 +36,7 @@ impl From<AlertsError> for Failure {
         let code = match &error {
             AlertsError::Address(_) => ErrorCode::InvalidInput,
             AlertsError::TooMany => ErrorCode::Conflict,
+            AlertsError::TooSoon(..) => ErrorCode::RateLimited,
             AlertsError::NoMail | AlertsError::NotMailed(..) | AlertsError::Store(_) => {
                 ErrorCode::Unavailable
             }

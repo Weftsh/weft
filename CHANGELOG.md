@@ -482,6 +482,22 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   address IANA's registries leave to the public internet: every range they keep for something else is refused, written
   as IPv4 or inside IPv6. A webhook saved at such an address stays listed, and its deliveries say why they fail
   (decision 0111).
+- The control plane connects to a bucket or server a team names only at an address that is truly public: private IPv4
+  addresses written inside IPv6 ones (NAT64, 6to4) and the remaining reserved ranges are refused too (decision 0111).
+- A project has a hundred custom domains at most, and their checks run a few at a time, so one project with a great
+  many no longer slows every other team's. A project that already has more keeps them all; it adds another once it is
+  under a hundred (decision 0098).
+- Naming an alert address again, or removing it and naming it again, mails it another confirmation link every ten
+  minutes at most and four times a day, and a team has twenty such links a day in all; and an address that refuses mail
+  no longer holds up other teams' alerts (decision 0100).
+- Where anyone may sign up, `WEFT_GITHUB_TOKEN` comments on the pull requests of the operator's own team alone; other
+  teams' comments come from their own installation of the GitHub App. Branch names and what a build says are shown in
+  the comment as plain text, never as links, images or mentions (decisions 0032 and 0092).
+- When many servers go quiet at once, each team's failover and offline alerts come within a pass rather than after
+  every other silent server's turn, and an error about one server no longer ends the pass for the rest (decisions 0074
+  and 0177).
+- One team's bucket or cloud account that does not answer no longer keeps other teams' stale uploads, edge addresses
+  and autoscaling waiting (decision 0096).
 
 ## 0.1.9 (2026-12-21)
 

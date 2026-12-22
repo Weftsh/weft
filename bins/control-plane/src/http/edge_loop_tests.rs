@@ -105,3 +105,25 @@ async fn a_provider_that_hangs_keeps_no_team_waiting_for_a_new_holder_and_no_oth
     .await;
     looking.abort();
 }
+
+#[tokio::test]
+async fn an_account_that_never_answers_keeps_no_other_teams_address_in_its_cloud() {
+    let plane = Plane::new();
+    let hetzner = plane.cloud(CloudKind::Hetzner);
+    let (first, servers) = plane.team("team_a", CloudKind::Hetzner).await;
+    let (beside, [_, next]) = plane.team("team_b", CloudKind::Hetzner).await;
+    hetzner.never_answer_for(&plane.state.edge(&first).get().await.unwrap().unwrap().address_id);
+    plane.clock.advance(Duration::from_secs(120));
+    for server in &servers {
+        plane.calls_in(&first, server).await;
+    }
+    plane.calls_in(&beside, &next).await;
+    let looking = tokio::spawn(crate::edge::run_every(Duration::from_millis(10), plane.state.clone()));
+    let next = Some(next);
+    until("the address beside it at its new holder", async || {
+        plane.routed_to(&beside, CloudKind::Hetzner).await == next
+    })
+    .await;
+    assert!(hetzner.keeps_someone_waiting());
+    looking.abort();
+}
