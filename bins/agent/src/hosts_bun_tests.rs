@@ -1,6 +1,7 @@
-//! The Bun beside a function host on Node (decision 0159), as it runs: what a visitor gets when that Bun stops.
+//! The hosts where Bun runs a part of a project: the Bun beside a function host on Node (decision 0159), and the functions
+//! beside a server of `Bun.serve`'s (decision 0136).
 
-use super::running_tests::{Host, engines};
+use super::running_tests::{Host, answer, engines, head, leave};
 
 const THROWS: &str = "export default (req, res) => {
       setTimeout(() => { throw new Error('nobody caught this'); }, 1);
@@ -24,5 +25,35 @@ fn a_bun_ended_by_an_exception_is_followed_by_another_at_once() {
         assert!(failed.starts_with("HTTP/1.1 500"), "{bun}: {failed}{}", host.said());
         assert_ne!(process("plain"), first, "{bun}: another Bun answers");
         assert_eq!(process("node"), node, "the functions on Node go on");
+    }
+}
+
+/// A visitor who leaves an upload half way, a phone that loses its signal say, ends their own request and nothing else:
+/// it ended the whole server, its app and every function.
+#[test]
+fn an_upload_left_half_way_leaves_the_server_and_its_functions_running() {
+    let app = "export default { fetch: () => new Response('the app') };";
+    let takes = "let [began, left] = [0, 0];
+        export const GET = () => new Response(`began ${began}, left ${left}`);
+        export const POST = async (request) => {
+          began += 1;
+          try {
+            return new Response(`took ${(await request.text()).length}`);
+          } catch {
+            left += 1;
+            return new Response('');
+          }
+        };";
+    for engine in engines() {
+        let mut host = Host::on_bun(engine, app, &[("takes", 0.0, takes)]);
+        let whole = head("POST", "/api/takes", "takes", "Content-Length: 5\r\n") + "whole";
+        assert!(answer(host.send(&whole)).contains("took 5"), "{engine}: {}", host.said());
+        let half = host.send(&(head("POST", "/api/takes", "takes", "Content-Length: 1000\r\n") + "abc"));
+        host.until("it is taken", |host| host.get("takes", "/api/takes").contains("began 2, left 0"));
+        leave(&half);
+        host.until("the function is told", |host| host.get("takes", "/api/takes").contains("left 1"));
+        leave(&host.send(&(head("POST", "/api/none", "none", "Transfer-Encoding: chunked\r\n") + "3\r\nab")));
+        assert!(host.get("", "/").contains("the app"), "{engine}: {}", host.said());
+        assert!(answer(host.send(&whole)).contains("took 5"), "{engine}: {}", host.said());
     }
 }

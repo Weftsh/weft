@@ -3,7 +3,7 @@
 //! runners have none, decision 0136), and speaks HTTP to it byte by byte.
 
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -38,6 +38,16 @@ impl Host {
         let api = Some(manifest(functions));
         let command = format!("WEFT_API=.weft/api-functions.json exec {engine} .weft/function-host.mjs");
         Self::start(&DeploySpec { api, ..serving(&command) }, functions, &[])
+    }
+
+    /// The server host over the app `app` exports, with these functions in `api/` beside it: on `bun`, or, for `node`, on a
+    /// Node that has what the hosts use of Bun (`STAND_IN`), so that what they do on Bun is tried where there is none.
+    pub(super) fn on_bun(engine: &str, app: &str, functions: &[(&str, f64, &str)]) -> Self {
+        let api_in_server = Some(manifest(functions));
+        let run = if engine == "node" { "node --import ./bun.mjs" } else { engine };
+        let command = format!("exec {run} .weft/server-host.mjs app.mjs");
+        let files = [("app.mjs", app), ("bun.mjs", STAND_IN)];
+        Self::start(&DeploySpec { api_in_server, ..serving(&command) }, functions, &files)
     }
 
     /// The function host on Node over a build output's functions, each a name, its source, and whether it is given to Bun:
@@ -163,6 +173,26 @@ pub(super) fn answer(mut visitor: TcpStream) -> String {
     // A connection the host cuts off is what some tests look for: what came first is the answer.
     let _cut_off = visitor.read_to_end(&mut bytes);
     String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// `Bun.serve` on Node: a `fetch` given each request with its body as a stream, which fails when the visitor leaves.
+const STAND_IN: &str = "import http from 'node:http';
+import { Readable } from 'node:stream';
+const serve = ({ port, hostname, fetch }) => {
+  const server = http.createServer(async (req, res) => {
+    const body = ['GET', 'HEAD'].includes(req.method) ? undefined : Readable.toWeb(req);
+    const init = { method: req.method, headers: req.headers, body, duplex: 'half' };
+    const answer = await fetch(new Request(`http://${req.headers.host}${req.url}`, init), server);
+    res.writeHead(answer.status, Object.fromEntries(answer.headers)).end(Buffer.from(await answer.arrayBuffer()));
+  });
+  return server.listen(port, hostname);
+};
+globalThis.Bun = { serve };
+";
+
+/// Closes a visitor's connection with what they sent half way.
+pub(super) fn leave(visitor: &TcpStream) {
+    visitor.shutdown(Shutdown::Both).unwrap();
 }
 
 fn serving(command: &str) -> DeploySpec {

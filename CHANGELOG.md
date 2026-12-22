@@ -76,6 +76,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - One function's mistake no longer stops a project's others: a function that answers after its time limit, or leaves a
   failed promise behind, fails alone and is named in the logs. After an exception nobody caught, requests under way get
   their answers before the functions start again. From each project's next deploy (decision 0067).
+- An upload that does not arrive whole is that request's failure alone, for an app served by Bun with functions in `api/`
+  beside it too. From each project's next deploy (decision 0136).
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)
