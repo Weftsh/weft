@@ -97,5 +97,6 @@ mod storage;
 pub(crate) mod taking;
 mod uptime;
 mod vercel_servers;
+mod webhooks;
 mod whole_logs;
 mod wildcard;

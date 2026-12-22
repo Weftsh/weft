@@ -180,6 +180,12 @@ pub(crate) fn promote(client: &Client, project: String, deployment: &str) -> Res
     client.post(&path, &serde_json::json!({})).map(|d| Done::Live(project, d))
 }
 
+pub(crate) fn rollback(client: &Client, project: String) -> Result<Done, ApiError> {
+    client
+        .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
+        .map(|d| Done::Live(project, d))
+}
+
 pub(crate) fn build_log(
     client: &Client,
     project: &str,

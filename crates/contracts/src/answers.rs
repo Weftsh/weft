@@ -20,7 +20,9 @@ use crate::{
     ReferralView, ReportDismissed, Restored, RolloutView, RouterLinks, RunOutput, RunView, SecretKeyView,
     ServerConnected, ServerDiagnosis, ServerDrained, ServerInstalled, ServerRemoved, ServerUndrained,
     ServerView, ShareLinkList, ShareLinkRevoked, ShareLinkView, SignedBlob, SizesView, StoragePolicy,
-    StorageStatus, TakedownView, TokenCreated, TokenRevoked, TokenView, UploadView, UptimeView, WhoAmI,
+    StorageStatus, TakedownView, TokenCreated, TokenRevoked, TokenView, UploadView, UptimeView,
+    WebhookCreated, WebhookDeleted, WebhookDeliveryView, WebhookSecretRotated, WebhookTested, WebhookView,
+    WhoAmI,
 };
 
 /// The JSON schemas a document's answers need, by name, as `#/components/schemas` holds them.
@@ -267,6 +269,19 @@ pub const ANSWERS: &[Answer] = &[
         id: "alerts.settings.update",
         statuses: &[200],
         body: one::<AlertSettingsView>(),
+        dry_run: None,
+    },
+    Answer { id: "webhooks.list", statuses: &[200], body: many::<WebhookView>(), dry_run: None },
+    Answer { id: "webhooks.create", statuses: &[201], body: one::<WebhookCreated>(), dry_run: None },
+    Answer { id: "webhooks.show", statuses: &[200], body: one::<WebhookView>(), dry_run: None },
+    Answer { id: "webhooks.update", statuses: &[200], body: one::<WebhookView>(), dry_run: None },
+    Answer { id: "webhooks.delete", statuses: &[200], body: one::<WebhookDeleted>(), dry_run: None },
+    Answer { id: "webhooks.rotate", statuses: &[200], body: one::<WebhookSecretRotated>(), dry_run: None },
+    Answer { id: "webhooks.test", statuses: &[200], body: one::<WebhookTested>(), dry_run: None },
+    Answer {
+        id: "webhooks.deliveries",
+        statuses: &[200],
+        body: many::<WebhookDeliveryView>(),
         dry_run: None,
     },
 ];

@@ -53,7 +53,7 @@ fn no_tool_that_answers_a_link_good_for_a_while_is_marked_read_only() {
 fn a_write_that_repeats_without_its_key_is_not_marked_idempotent() {
     let again = "create_server connect_server create_token run_command enqueue_job deploy create_bypass_token \
                  create_share_link rotate_app_key rotate_server_key rollback set_env backup_marketplace_service \
-                 restore_marketplace_service";
+                 restore_marketplace_service create_webhook rotate_webhook_secret test_webhook";
     for tool in again.split_whitespace() {
         assert!(!hints(tool).idempotent_hint, "{tool} asked twice happens twice");
     }
@@ -67,12 +67,13 @@ fn a_write_that_repeats_without_its_key_is_not_marked_idempotent() {
 fn what_cannot_be_taken_back_is_marked_destructive() {
     let takes_away = "run_command set_env copy_env_from connect_storage upload_blob rotate_app_key \
                       rotate_server_key promote_deployment rollback update_project make_private allow_addresses \
-                      set_rate_limit drain_server set_cloud_limit delete_project destroy_server unset_env";
+                      set_rate_limit drain_server set_cloud_limit delete_project destroy_server unset_env \
+                      update_webhook delete_webhook rotate_webhook_secret";
     for tool in takes_away.split_whitespace() {
         assert!(hints(tool).destructive_hint, "{tool} replaces or takes away what is there");
     }
     let lets_in = "add_member create_token create_bypass_token create_share_link allow_access connect_server \
-                   add_to_network";
+                   add_to_network create_webhook";
     for tool in lets_in.split_whitespace() {
         assert!(
             hints(tool).destructive_hint,

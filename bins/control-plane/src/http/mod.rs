@@ -40,6 +40,7 @@ mod feedback;
 mod firewall;
 mod github;
 mod github_app;
+mod hooks;
 mod hygiene;
 mod import;
 mod jobs;
@@ -197,6 +198,8 @@ mod deployment_tests;
 mod diagnose_tests;
 #[cfg(test)]
 mod disk_tests;
+#[cfg(test)]
+mod hooks_tests;
 #[cfg(test)]
 mod hygiene_tests;
 #[cfg(test)]

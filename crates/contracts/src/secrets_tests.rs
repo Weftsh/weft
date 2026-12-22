@@ -22,6 +22,8 @@ const NO_SECRET: &[(&str, &str)] = &[
     ("ServerView.ssh_key", "the public half"),
     ("StorageView.access_key_id", "the key's id, which opens nothing without its secret"),
     ("TokenCreated.token", "made by the request itself, and kept as its digest alone"),
+    ("WebhookCreated.secret", "made by the request itself, and shown this once"),
+    ("WebhookSecretRotated.secret", "made by the request itself, and shown this once"),
 ];
 
 /// Whether a field's name reads like a secret's: one of its words is a word for one.

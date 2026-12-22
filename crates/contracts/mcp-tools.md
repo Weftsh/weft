@@ -129,6 +129,14 @@ Made from `Operation::effect` in this crate's catalog: after changing one, run `
 | `remove_alert_address` | no | yes | yes | no |
 | `get_alert_settings` | yes | no | yes | no |
 | `update_alert_settings` | no | yes | yes | no |
+| `list_webhooks` | yes | no | yes | no |
+| `create_webhook` | no | yes | no | yes |
+| `get_webhook` | yes | no | yes | no |
+| `update_webhook` | no | yes | yes | yes |
+| `delete_webhook` | no | yes | yes | no |
+| `rotate_webhook_secret` | no | yes | no | no |
+| `test_webhook` | no | no | no | yes |
+| `list_webhook_deliveries` | yes | no | yes | no |
 | `vercel_savings` | yes | no | yes | no |
 | `vercel_json_check` | yes | no | yes | no |
 | `vps_size` | yes | no | yes | no |

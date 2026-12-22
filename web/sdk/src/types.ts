@@ -5,6 +5,7 @@
 
 import type { AccessAnswers } from "./access-types.ts";
 import type { AlertAddressAdded, AlertAddressRemoved, AlertAddressView, AlertSettingsView } from "./alert-types.ts";
+import type { WebhookAnswers } from "./webhook-types.ts";
 import type { AppKeyAnswers } from "./app-key-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
 import type { ReferralView } from "./referral-types.ts";
@@ -297,7 +298,7 @@ export interface StoragePolicy {
   readonly elsewhere: readonly string[];
 }
 
-interface Known extends AccessAnswers, AppKeyAnswers, MarketplaceAnswers {
+interface Known extends AccessAnswers, AppKeyAnswers, MarketplaceAnswers, WebhookAnswers {
   "projects.list": readonly Project[];
   "projects.get": Project;
   "projects.create": Project;

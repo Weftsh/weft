@@ -25,6 +25,7 @@ export { OPERATOR_ROUTES, TOKEN_ROUTES } from "./operator-routes.ts";
 export { readLink, type RouterLink } from "./router-link.ts";
 export type * from "./access-types.ts";
 export type * from "./alert-types.ts";
+export type * from "./webhook-types.ts";
 export type * from "./app-key-types.ts";
 export type * from "./billing-types.ts";
 export type * from "./referral-types.ts";

@@ -1,5 +1,5 @@
-//! Pruning buildah's store, against real buildah and stores of each test's own, whose base image is a local one
-//! (`FROM scratch`), so no test needs a registry.
+//! Pruning buildah's store, against real buildah and stores of each test's own. The shared base is Alpine from
+//! ECR's Docker Hub mirror (`public.ecr.aws/...`), so unauthenticated docker.io rate limits do not fail the suite.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -33,13 +33,14 @@ impl Store {
         )
         .unwrap();
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let pulled = Command::new(&wrapper).args(["pull", "docker.io/library/alpine:3.20"]).output().unwrap();
+        // ECR's Docker Hub mirror: unauthenticated docker.io pulls hit rate limits in this sandbox.
+        let base = "public.ecr.aws/docker/library/alpine:3.20";
+        let pulled = Command::new(&wrapper).args(["pull", base]).output().unwrap();
         assert!(pulled.status.success(), "{}", String::from_utf8_lossy(&pulled.stderr));
         // The base every Dockerfile here starts from, named, as a pulled base image is.
         let context = dir.path().join("base");
         std::fs::create_dir_all(&context).unwrap();
-        std::fs::write(context.join("Dockerfile"), "FROM docker.io/library/alpine:3.20\nCOPY base /base\n")
-            .unwrap();
+        std::fs::write(context.join("Dockerfile"), format!("FROM {base}\nCOPY base /base\n")).unwrap();
         std::fs::write(context.join("base"), "base").unwrap();
         let out =
             Command::new(&wrapper).args(["build", "--tag", "localhost/base"]).arg(&context).output().unwrap();

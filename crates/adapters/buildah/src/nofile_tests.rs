@@ -13,7 +13,7 @@ use super::{Buildah, nofile};
 
 /// Alpine base for Dockerfile `RUN` proofs: buildah builds with `--pull=false`, so cold CI runners need it
 /// in the store first (same pattern as `prune_tests`).
-const ALPINE: &str = "docker.io/library/alpine:3.20";
+const ALPINE: &str = "public.ecr.aws/docker/library/alpine:3.20";
 
 /// buildah through a wrapper that records every argv, against a store of its own.
 struct Recording {
