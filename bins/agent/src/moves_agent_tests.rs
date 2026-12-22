@@ -27,11 +27,13 @@ fn part(data: &TempDir, moving: &Value) {
 
 /// The router beside the agent, saying now which apps it may still send a request to.
 fn router_sends_to(data: &TempDir, routed: &[&str]) {
-    let load = RouterLoad {
-        at: NOW,
-        routed: routed.iter().map(|key| (*key).to_owned()).collect::<BTreeSet<_>>(),
-        ..RouterLoad::default()
-    };
+    router_holds(data, routed, &[]);
+}
+
+/// The same, and the moves it holds requests for.
+fn router_holds(data: &TempDir, routed: &[&str], moves: &[&str]) {
+    let named = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<BTreeSet<_>>();
+    let load = RouterLoad { at: NOW, routed: named(routed), holding: named(moves), ..RouterLoad::default() };
     std::fs::write(data.path().join("load.json"), serde_json::to_vec(&load).unwrap()).unwrap();
 }
 
@@ -99,6 +101,51 @@ fn says_nothing_stopped_while_the_router_says_nothing() {
     part(&data, &json!({"part": "leaving", "id": "mov_1"}));
     let _ = agent.run_once();
     assert_eq!(said(&agent), [], "no word from the router: it may still send to it");
+}
+
+/// Production and the preview it was promoted from, one revision, with each one's part here.
+fn promoted(data: &TempDir, production: &Value, preview: &Value) {
+    let route = |host: &str, environment: &str, moving: &Value| {
+        json!({"host": host, "project": "prj_1", "revision": "rev_1", "environment": environment,
+               "moving": moving})
+    };
+    let routes = [
+        route("shop.weft.test", "production", production),
+        route("idea--shop.preview.test", "preview", preview),
+    ];
+    std::fs::write(data.path().join("routes.json"), json!({ "routes": routes }).to_string()).unwrap();
+}
+
+/// What a promoted preview's drain did until 22 December 2026: with the previews leaving, production's worker was
+/// stopped and its web process left dead once it crashed, and the move waited for a router that never let go.
+#[test]
+fn keeps_running_what_production_and_a_leaving_preview_share_and_says_the_preview_let_go_of() {
+    let data = TempDir::new("agent-move-shared");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = agent(&data, &runtime);
+    let _ = agent.run_once();
+    let leaving = json!({"part": "leaving", "id": "mov_1"});
+    for (production, preview) in [(&Value::Null, &leaving), (&leaving, &Value::Null)] {
+        promoted(&data, production, preview);
+        router_holds(&data, &[SHOP], &[]);
+        let _ = agent.run_once();
+        assert!(worker_runs(&runtime), "the other still runs it here");
+        assert_eq!(said(&agent), [], "the router has not said it holds the move's requests");
+        router_holds(&data, &[SHOP], &["mov_1"]);
+        assert_eq!(said(&agent), [("mov_1".to_owned(), MoveReached::Stopped)]);
+        runtime.stop("prj_1.rev_1.worker").unwrap();
+        let _ = agent.run_once();
+        assert!(worker_runs(&runtime), "ended meanwhile, it is started again");
+    }
+    // The other leaves too: now it is stopped, and said to be once the router sends it nothing.
+    let gone = json!({"part": "forwarding", "id": "mov_1", "to": "203.0.113.2"});
+    promoted(&data, &json!({"part": "leaving", "id": "mov_2"}), &gone);
+    router_holds(&data, &[SHOP], &["mov_2"]);
+    let _ = agent.run_once();
+    assert!(!worker_runs(&runtime), "nothing here runs it any more");
+    assert_eq!(said(&agent), [], "a request may be on its way to it yet");
+    router_holds(&data, &[], &["mov_2"]);
+    assert_eq!(said(&agent), [("mov_2".to_owned(), MoveReached::Stopped)]);
 }
 
 /// Makes shop's build here a static site: files the router serves, and no process to run.

@@ -238,3 +238,7 @@ mod tests {
 #[cfg(test)]
 #[path = "lifecycle_conformance.rs"]
 mod conformance;
+
+#[cfg(test)]
+#[path = "lifecycle_conformance.rs"]
+mod conformance;

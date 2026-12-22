@@ -145,3 +145,7 @@ mod tests {
 #[cfg(test)]
 #[path = "wake_conformance.rs"]
 mod conformance;
+
+#[cfg(test)]
+#[path = "wake_conformance.rs"]
+mod conformance;

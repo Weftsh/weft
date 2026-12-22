@@ -203,7 +203,7 @@ fn stops_the_app_whose_output_grew_most_as_one_that_writes_files() {
     runtime.print("prj_2.rev_2.worker", &"tick\n".repeat(1_000));
     agent.look_at_disk();
     assert!(agent.apps.is_stopped("prj_2", "rev_2"), "what it prints is on the same disk");
-    assert_eq!(agent.apps.running_apps().into_iter().collect::<Vec<_>>(), ["prj_1/rev_1"]);
+    assert_eq!(agent.apps.running_apps().unwrap().into_iter().collect::<Vec<_>>(), ["prj_1/rev_1"]);
 }
 
 #[test]

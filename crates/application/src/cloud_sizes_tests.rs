@@ -127,7 +127,8 @@ fn connecting_again_keeps_the_size_picked_while_it_waited() {
     };
     let offered = block_on(world.clouds().offered(&world.cloud, CloudKind::Hetzner, &asked)).unwrap();
     block_on(world.clouds().set_size(&world.cloud, CloudKind::Hetzner, "cx32")).unwrap();
-    let connected = world.clouds().connect_as(&world.cloud, CloudKind::Hetzner, &asked, offered, None);
+    let clouds = world.clouds();
+    let connected = clouds.connect_as(&world.cloud, CloudKind::Hetzner, &asked, offered, None);
     assert_eq!(block_on(connected).unwrap().size(), "cx32");
     assert_eq!(world.stored_size().as_deref(), Some("cx32"));
 }

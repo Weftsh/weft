@@ -186,7 +186,7 @@ fn builds_no_folder_for_a_project_whose_root_directory_nobody_can_read() {
         log: None,
         pushed: false,
         production: true,
-        release: true,
+        release: weft_application::ReleaseCommand::First,
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
