@@ -23,6 +23,9 @@ use crate::page_body::{self, Read};
 use crate::page_cache::{self, Answer, PageCache, Turn};
 use crate::serve::Target;
 
+/// Where a build output keeps its functions, and their fallbacks beside them, in the project's root directory.
+const FUNCTIONS: &str = ".vercel/output/functions";
+
 /// The header that says how an answer was found.
 pub(crate) const CACHE_HEADER: &str = "x-vercel-cache";
 
@@ -164,7 +167,9 @@ fn page(
 /// the build output's functions.
 async fn fallback(target: &Target<'_>, page: &Page) -> Option<Answer> {
     let named = page.prerender.fallback.as_deref()?;
-    let functions = target.site?.root.beside("functions")?;
+    // Asked for itself, never by way of what the build serves: one that is all functions has no `static` beside them.
+    let compiled = target.state.compiled(target.route).ok()?;
+    let functions = target.state.built(target.route, &compiled.spec, FUNCTIONS)?;
     let body = functions.read(&functions.path().join(named)).await?;
     let route = target.route;
     let deploy = target.state.data_dir().join("builds").join(&route.project);

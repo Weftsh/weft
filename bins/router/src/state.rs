@@ -369,21 +369,24 @@ impl RouterState {
     /// `api/` answer beside the checkout's files, as Vercel's do.
     /// Both are found in the project's root directory; one that leaves the checkout, itself or by a link, serves nothing.
     pub(crate) fn site(&self, route: &HostRoute, spec: &DeploySpec) -> Option<Site> {
-        let checkout = self.builds(route).join(&route.revision);
-        let project = spec.root().ok()?.map(|root| PathBuf::from(root.as_str())).unwrap_or_default();
-        let clean_urls = spec.url_style.clean_urls;
         let (folder, served) = match &spec.build.output_directory {
             Some(dir)
                 if Path::new(dir).components().all(|c| matches!(c, std::path::Component::Normal(_))) =>
             {
-                (project.join(dir), Served::Output)
+                (dir.as_str(), Served::Output)
             }
             // Functions in `api/` answer only what the files do not (decision 0135).
-            _ if spec.api.is_some() => (project, Served::CheckoutWithFunctions),
+            _ if spec.api.is_some() => ("", Served::CheckoutWithFunctions),
             _ if spec.web().is_some() => return None,
-            _ => (project, Served::Checkout),
+            _ => ("", Served::Checkout),
         };
-        Some(Site { root: BuildRoot::new(&checkout, folder)?, clean_urls, served })
+        Some(Site { root: self.built(route, spec, folder)?, clean_urls: spec.url_style.clean_urls, served })
+    }
+
+    /// The folder `named` in the project's root directory, of the build `route` names; `None` when it has none.
+    pub(crate) fn built(&self, route: &HostRoute, spec: &DeploySpec, named: &str) -> Option<BuildRoot> {
+        let project = spec.root().ok()?.map(|root| PathBuf::from(root.as_str())).unwrap_or_default();
+        BuildRoot::new(&self.builds(route).join(&route.revision), project.join(named))
     }
 
     fn builds(&self, route: &HostRoute) -> PathBuf {
