@@ -100,8 +100,8 @@
 }
 
 .mkt-badge.status-available {
-  border-color: #4f5534;
-  color: #4f5534;
+  border-color: var(--olive-ink);
+  color: var(--olive-ink);
 }
 
 .mkt-badge.status-coming_soon {
