@@ -228,7 +228,8 @@ NotFound(p, t, s) ==
     /\ UNCHANGED <<machine, boots, record, called, apps, late, pc, crashes>>
 
 \* ServerStore::stand, compare-and-sets. A person's removal drains a reservation too, once it is settled that no list
-\* has it and its agent is quiet (`retire_unlisted`).
+\* has it and its agent is quiet (`retire_unlisted`). It drains and retires in one step (ServerStore::drain_and_retire),
+\* which is Drain and then Retire here with nothing between them, or neither.
 Drain(p, s) ==
     /\ pc[p] = Free /\ record[s] = "active"
     /\ row[s] = "made" \/ (row[s] = "reserved" /\ Settled(s) /\ machine[s] = "gone")

@@ -251,6 +251,7 @@ where
             to: Standing::Draining,
             keep_one_active: true,
         },
+        PoolStep::Retire { server: &srv_3, drain: false },
     ];
     for step in &steps {
         let (before, told) = (seen(store).await, said(log).await);
@@ -261,7 +262,7 @@ where
         assert!(store.step(log, *step, &|_| vec![word(9, "told")]).await.unwrap().is_some(), "{step:?}");
         assert_ne!(seen(store).await, before, "{step:?}");
     }
-    assert_eq!(said(log).await, ["told"; 11]);
+    assert_eq!(said(log).await, ["told"; 12]);
 }
 
 #[macro_export]

@@ -34,6 +34,12 @@ impl Pool<'_> {
             PoolStep::Stand { server, from, to, keep_one_active } => {
                 when(self.stand(server, from, to, keep_one_active), Stepped::default())
             }
+            PoolStep::Retire { server, drain } => {
+                if drain {
+                    self.stand(server, Standing::Active, Standing::Draining, false);
+                }
+                when(self.retire(server), Stepped::default())
+            }
             PoolStep::Drain { server, keep_one_active, first } => {
                 if !self.stand(server, Standing::Active, Standing::Draining, keep_one_active) {
                     return None;
@@ -83,6 +89,18 @@ impl Pool<'_> {
             self.drain(server);
         }
         true
+    }
+
+    fn retire(&mut self, server: &ServerId) -> bool {
+        let runs = self.placements.values().any(|p| &p.server == server)
+            || self.spreads.values().any(|s| &s.server == server)
+            || self.moves.values().any(|m| m.phase.in_flight() && m.touches(server));
+        let draining = |s: &&mut ServerRecord| s.standing == Standing::Draining;
+        let Some(record) = self.servers.get_mut(server).filter(draining) else { return false };
+        if !runs {
+            record.standing = Standing::Retired;
+        }
+        !runs
     }
 
     /// What a drain does to the spreads on `server`: a starting one ends at once, a serving one leaves.

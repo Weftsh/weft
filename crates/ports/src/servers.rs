@@ -47,6 +47,9 @@ pub enum ServerStoreError {
 ///   and that no move in flight leaves or takes (`MoveStore`), to retired. Each says whether it did. A `stand` from
 ///   active to draining ends the server's spreads in the same step (`SpreadStore`): a starting one at once, a serving
 ///   one by leaving. An agent's call (`seen`) never changes a server's standing.
+/// - `drain_and_retire` is a person's removal: a server that stands active is drained and retired in one step, and one
+///   that drains already is retired. Where `retire` would not, neither is done: it stands as it stood, and its spreads
+///   are as they were.
 /// - `bury` gives up on a server whose agent never called in (`specs/tla/ServerLifecycle.tla`): it writes a
 ///   record for it, retired and its team's, only if there is none, and says whether it did. An agent that calls in first keeps
 ///   its server; one that calls in after finds it retired, and nothing is placed on it.
@@ -125,6 +128,11 @@ pub trait ServerStore: Send + Sync {
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn retire(&self, server: &ServerId) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn drain_and_retire(
+        &self,
+        server: &ServerId,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn bury(
         &self,

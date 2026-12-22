@@ -16,6 +16,8 @@ use crate::{MoveStore, ServerStore, ServerStoreError, SpreadStore, Word};
 pub enum PoolStep<'a> {
     /// `ServerStore::stand`.
     Stand { server: &'a ServerId, from: Standing, to: Standing, keep_one_active: bool },
+    /// `ServerStore::retire`, or `ServerStore::drain_and_retire` with `drain`.
+    Retire { server: &'a ServerId, drain: bool },
     /// `server` drains, as it stood active, and `first` is booked off it if it may be: whether it was is
     /// `Stepped::booked`.
     Drain { server: &'a ServerId, keep_one_active: bool, first: Option<&'a Move> },

@@ -197,21 +197,11 @@ impl ServerStore for MemoryServers {
     }
 
     async fn retire(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let placements = lock(&self.2);
-        let moves = lock(&self.3);
-        let spreads = lock(&self.7);
-        let Some(record) = servers.get_mut(server) else { return Ok(false) };
-        let moving: Vec<Move> = moves.values().cloned().collect();
-        if record.standing != Standing::Draining
-            || placements.values().any(|p| &p.server == server)
-            || spreads.values().any(|s| &s.server == server)
-            || moving.iter().any(|m| m.phase.in_flight() && m.touches(server))
-        {
-            return Ok(false);
-        }
-        record.standing = Standing::Retired;
-        Ok(true)
+        Ok(self.untold(PoolStep::Retire { server, drain: false })?.is_some())
+    }
+
+    async fn drain_and_retire(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
+        Ok(self.untold(PoolStep::Retire { server, drain: true })?.is_some())
     }
 
     async fn bury(&self, server: &ServerId, team: &TeamId, now: Timestamp) -> Result<bool, ServerStoreError> {

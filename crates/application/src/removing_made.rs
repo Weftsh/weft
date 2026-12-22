@@ -70,7 +70,7 @@ where
 
     async fn retire(&self, record: &ServerRecord) -> Result<(), AutoscaleError> {
         retire_empty(self.servers, record).await.map_err(|kept| match kept {
-            Kept::RunsApps(apps) => AutoscaleError::RunsApps { server: record.id.to_string(), apps },
+            Kept::RunsApps(still) => AutoscaleError::RunsApps(still),
             Kept::Store(error) => AutoscaleError::Servers(error),
         })
     }

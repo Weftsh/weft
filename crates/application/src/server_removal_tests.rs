@@ -1,8 +1,9 @@
 use weft_adapter_fakes::{FakeServers, ManualClock, MemoryServers, SequentialIds, TestSealer, TestSshKeys};
 use weft_domain::{
-    AgentReport, EnvTarget, Placement, ProjectId, ServerConnection, Standing, TeamId, Timestamp,
+    AgentReport, EnvTarget, Move, MoveCause, MoveId, MovePhase, Placement, ProjectId, ServerConnection,
+    Spread, SpreadEvent, SpreadPhase, Standing, TeamId, Timestamp,
 };
-use weft_ports::ServerStore;
+use weft_ports::{MoveStore, ServerStore, SpreadStore};
 use weft_testkit::block_on;
 
 use super::*;
@@ -50,6 +51,44 @@ fn ran(world: &World) -> Vec<String> {
 
 fn retired(world: &World) -> bool {
     block_on(world.store.retired(&world.connection.id)).unwrap()
+}
+
+fn standing(world: &World) -> Standing {
+    let records = block_on(world.store.list(&TeamId::first())).unwrap();
+    records.iter().find(|r| r.id == world.connection.id).unwrap().standing
+}
+
+/// shop's production at home on srv_home, another of the team's servers, with 512 MB.
+fn shop_at_home(world: &World) -> Placement {
+    let home = ServerId::parse("srv_home").unwrap();
+    let report = AgentReport::new("0.1.0", Some(2048));
+    block_on(world.store.seen(&home, &TeamId::first(), &report, Timestamp::from_millis(10))).unwrap();
+    let placement = Placement {
+        project: ProjectId::parse("shop").unwrap(),
+        environment: EnvTarget::Production,
+        server: home,
+        memory_mb: 512,
+        placed_at: Timestamp::from_millis(15),
+    };
+    block_on(world.store.place(placement)).unwrap().unwrap()
+}
+
+/// shop's production spread from its home to the server, then taken on by each of `events`.
+fn spread_here(world: &World, events: &[SpreadEvent]) {
+    let shop = shop_at_home(world);
+    let spread = Spread {
+        team: TeamId::first(),
+        project: shop.project.clone(),
+        server: world.connection.id.clone(),
+        memory_mb: shop.memory_mb,
+        phase: SpreadPhase::Starting,
+        made_at: Timestamp::from_millis(16),
+        left_at: None,
+    };
+    assert!(block_on(world.store.spread(spread, Timestamp::from_millis(0))).unwrap());
+    for event in events {
+        assert!(block_on(world.store.advance_spread(&shop.project, &world.connection.id, *event)).unwrap());
+    }
 }
 
 fn still_connected(world: &World) -> bool {
@@ -104,7 +143,8 @@ fn keeps_a_server_an_app_is_placed_on_as_it_stood_and_runs_nothing_there() {
     };
     block_on(world.store.place(placement)).unwrap();
     let refused = remove(&world).unwrap_err();
-    assert_eq!(refused, RemoveError::RunsApps { server: world.connection.id.to_string(), apps: 1 });
+    let still = StillRuns { server: world.connection.id.clone(), apps: 1, draining: false };
+    assert_eq!(refused, RemoveError::RunsApps(still));
     assert!(refused.to_string().contains("runs 1 app(s)"), "{refused}");
     let standing = block_on(world.store.list(&TeamId::first())).unwrap()[0].standing;
     assert_eq!(standing, Standing::Active, "put back as it stood");
@@ -179,4 +219,71 @@ fn removes_a_server_whose_key_was_revoked_and_says_weft_could_not_take_itself_of
     assert_eq!(taken, TakenOff::Not("Weft holds no SSH key for it since it was revoked".to_owned()));
     assert!(ran(&world).is_empty());
     assert!(retired(&world) && !still_connected(&world));
+}
+
+#[test]
+fn a_server_that_serves_a_production_beside_its_home_goes_on_serving_it_until_it_is_drained() {
+    let world = world((0, "Weft is off this server"));
+    called_in(&world);
+    spread_here(&world, &[SpreadEvent::Serve]);
+    let serving = block_on(world.store.spreads()).unwrap();
+    let id = world.connection.id.clone();
+    let refused = remove(&world).unwrap_err().to_string();
+    assert_eq!(block_on(world.store.spreads()).unwrap(), serving, "a removal refused ends nothing");
+    assert_eq!(standing(&world), Standing::Active);
+    assert_eq!(
+        refused,
+        format!(
+            "{id} still runs 1 app(s): drain it first with `weft servers drain {id}`, which moves them to the team's \
+             other servers"
+        )
+    );
+
+    assert!(block_on(world.store.stand(&id, Standing::Active, Standing::Draining, false)).unwrap());
+    let refused = remove(&world).unwrap_err().to_string();
+    assert_eq!(refused, format!("{id} still runs 1 app(s), which are leaving it: try again once they have"));
+    assert_eq!(standing(&world), Standing::Draining, "its drain goes on");
+    assert!(ran(&world).is_empty() && still_connected(&world));
+
+    let shop = ProjectId::parse("shop").unwrap();
+    assert!(block_on(world.store.names_left(&shop, &id, Timestamp::from_millis(30))).unwrap());
+    assert!(block_on(world.store.advance_spread(&shop, &id, SpreadEvent::Gone)).unwrap());
+    assert_eq!(remove(&world), Ok(TakenOff::Done));
+}
+
+#[test]
+fn a_production_that_only_starts_on_a_server_does_not_keep_it() {
+    let world = world((0, "Weft is off this server"));
+    called_in(&world);
+    spread_here(&world, &[]);
+    assert_eq!(remove(&world), Ok(TakenOff::Done));
+    assert!(block_on(world.store.spreads()).unwrap().is_empty(), "ended with the server, before it served");
+}
+
+#[test]
+fn an_app_on_its_way_to_a_server_keeps_it_and_goes_on_its_way() {
+    let world = world((0, "Weft is off this server"));
+    called_in(&world);
+    let shop = shop_at_home(&world);
+    let at = Timestamp::from_millis(17);
+    let booking = Move {
+        id: MoveId::parse("mov_1").unwrap(),
+        team: TeamId::first(),
+        project: shop.project,
+        environment: shop.environment,
+        from: shop.server,
+        to: world.connection.id.clone(),
+        memory_mb: shop.memory_mb,
+        phase: MovePhase::Booked,
+        cause: MoveCause::Drain,
+        booked_at: at,
+        changed_at: at,
+        names_at: None,
+        why: None,
+    };
+    assert!(block_on(world.store.book(booking.clone())).unwrap());
+    let refused = remove(&world).unwrap_err().to_string();
+    assert!(refused.contains("still runs 1 app(s)"), "{refused}");
+    assert_eq!(standing(&world), Standing::Active);
+    assert_eq!(block_on(world.store.moving()).unwrap(), [booking]);
 }

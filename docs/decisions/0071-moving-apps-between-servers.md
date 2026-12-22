@@ -147,11 +147,11 @@ to say when or why. The autoscaler reads there when it last acted, so it also ac
 
 A step nobody is told of stays as it was: an agent's report, the names of a move seen to have moved, a spread that serves.
 Still written after the change: a server made or destroyed, which happens at its provider and not in the database; which
-servers hold a team's edge address (decision 0086); and a server removed, told by the API's own log (decision 0029).
+servers hold a team's edge address (decision 0086); and a server removed, told by the API's own log (decision 0029), where
+a removal refused changes nothing there is to tell (decision 0063, changed the same day).
 
 `weft_testkit::tells_of_the_pool_contract!` holds every store to it: each step, with a word that cannot be written, leaves
 the pool as it was. The rule `pool-changed-untold` refuses in `crates/application` each of these steps taken by the stores'
-own methods, a move advanced by an event held in a variable among them, since that may be any. Four places take one and
-say why: an agent's report; the steps on the way of a move whose end is told; the end of a spread that ran nothing, since
-its project was made private or taken down, which is what the log says; and a server's removal (decision 0063), told once
-it is done.
+own methods, a move advanced by an event held in a variable among them, since that may be any. Three places take one and
+say why: an agent's report; the steps on the way of a move whose end is told; and the end of a spread that ran nothing,
+since its project was made private or taken down, which is what the log says.

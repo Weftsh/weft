@@ -26,6 +26,7 @@ use crate::moving::{MoveError, Moving};
 use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
 use crate::server_install::Release;
+use crate::server_removal::StillRuns;
 
 /// Who the autoscaler is in the activity log.
 pub const AUTOSCALER: &str = "autoscaler";
@@ -50,11 +51,8 @@ pub enum AutoscaleError {
     Metrics(#[from] MetricStoreError),
     #[error(transparent)]
     Deployments(#[from] DeploymentStoreError),
-    #[error(
-        "{server} still runs {apps} app(s): drain it first with `weft servers drain {server}`, which moves them to \
-         the team's other servers"
-    )]
-    RunsApps { server: String, apps: usize },
+    #[error(transparent)]
+    RunsApps(StillRuns),
 }
 
 #[derive(Debug)]

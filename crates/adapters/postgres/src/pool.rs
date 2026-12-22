@@ -157,8 +157,9 @@ const SAID: &[&str] = &[
     "DELETE FROM server_hygiene WHERE server = $1 AND team = $2",
 ];
 
-pub(crate) async fn retire(stores: &PgStores, server: &ServerId) -> Result<bool, ServerStoreError> {
-    let mut tx = locked(stores).await?;
+/// Retires `server`, if it drains and no app is placed, spread or moving there, in a transaction that holds the pool's
+/// lock.
+pub(crate) async fn retire(tx: &mut Tx, server: &ServerId) -> Result<bool, ServerStoreError> {
     let (hosting,): (bool,) = sqlx::query_as(concat!(
         "SELECT EXISTS (SELECT 1 FROM placements WHERE server = $1) \
          OR EXISTS (SELECT 1 FROM spreads WHERE server = $1) OR EXISTS (SELECT 1 FROM moves WHERE ",
@@ -166,28 +167,27 @@ pub(crate) async fn retire(stores: &PgStores, server: &ServerId) -> Result<bool,
         " AND (from_server = $1 OR to_server = $1))"
     ))
     .bind(server.as_str())
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(unavailable)?;
-    let allowed = !hosting && standing_of(&mut tx, server).await? == Some(Standing::Draining);
-    if allowed {
-        let team: String =
-            sqlx::query_scalar("UPDATE servers SET standing = 'retired' WHERE id = $1 RETURNING team")
-                .bind(server.as_str())
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(unavailable)?;
-        for forget in SAID {
-            sqlx::query(*forget)
-                .bind(server.as_str())
-                .bind(&team)
-                .execute(&mut *tx)
-                .await
-                .map_err(unavailable)?;
-        }
+    if hosting || standing_of(tx, server).await? != Some(Standing::Draining) {
+        return Ok(false);
     }
-    tx.commit().await.map_err(unavailable)?;
-    Ok(allowed)
+    let team: String =
+        sqlx::query_scalar("UPDATE servers SET standing = 'retired' WHERE id = $1 RETURNING team")
+            .bind(server.as_str())
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(unavailable)?;
+    for forget in SAID {
+        sqlx::query(*forget)
+            .bind(server.as_str())
+            .bind(&team)
+            .execute(&mut **tx)
+            .await
+            .map_err(unavailable)?;
+    }
+    Ok(true)
 }
 
 pub(crate) async fn placements(stores: &PgStores) -> Result<Vec<Placement>, ServerStoreError> {
