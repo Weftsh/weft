@@ -1,0 +1,34 @@
+id: entry-written-apart
+valid:
+  - |
+    async fn takes_down() { activity.take_down(self.activity, &takedown, &Word::mailed(entry)).await?; }
+  - |
+    async fn turns_on() { self.servers.start_edge(self.activity, &edge, &Word::said(entry)).await?; }
+  - |
+    async fn moves_a_plan() { self.store.move_plan(self.activity, lock, &billing, &Word::said(entry)).await?; }
+  - |
+    async fn keeps_a_check() { self.uptime.record(self.activity, &project, check, None).await?; }
+  - |
+    async fn keeps_metrics() { state.metrics.record(&server, minutes).await?; }
+invalid:
+  - |
+    async fn takes_down() { if self.abuse.take_down(&takedown).await? { self.activity.record_alert(entry).await?; } }
+  - |
+    async fn turns_on() { self.servers.start_edge(&edge).await?; self.activity.record(entry.clone()).await?; }
+  - |
+    async fn moves_a_domain() {
+        self.store.move_to(&domain, &held.project, &project.id).await?;
+        self.activity.record(left).await.map_err(|e| DomainError::Unavailable(e.to_string()))?;
+    }
+  - |
+    async fn moves_a_plan() {
+        self.store.save_billing(lock, &billing).await?;
+        self.activity
+            .record(entry)
+            .await
+            .map_err(unavailable)?;
+    }
+  - |
+    async fn over_http() { state.projects.delete(&project).await?; state.activity.record(entry).await?; }
+  - |
+    async fn by_hand(activity: &impl ActivityStore) { store.forget(&id).await?; activity.record(entry).await?; }

@@ -368,6 +368,7 @@ where
             why,
             done: true,
         };
+        // ast-grep-ignore: entry-written-apart (a drain asked for again: nothing changed)
         Ok(self.activity.record(entry).await?)
     }
 }

@@ -1,0 +1,23 @@
+id: entry-written-apart
+language: Rust
+severity: error
+message: An entry of the team's activity log is written apart from the change it tells of
+note: |
+  Made first and told after, a change whose entry could not be written stood with nothing to say when, by whom or why: a
+  store that failed between the two, or a control plane that stopped (decisions 0071, 0086, 0087, 0089 and 0182, changed
+  22 December 2026). Hand the store the change and its `Word` together: a method of a `TellsOf...` trait
+  (`crates/ports/src/tells.rs`, `tells_of_the_pool.rs`), which writes both or neither and has a contract case that fails
+  the word. An entry of what is no change in the store (a provider did it, a person was refused, nothing was done) takes
+  `// ast-grep-ignore: entry-written-apart` on the line before, saying which.
+files:
+  - crates/application/src/**/*.rs
+  - bins/control-plane/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests.rs"
+rule:
+  any:
+    - pattern: $ON.activity.record($ENTRY)
+    - pattern: $ON.activity.record_alert($ENTRY)
+    - pattern: activity.record($ENTRY)
+    - pattern: activity.record_alert($ENTRY)

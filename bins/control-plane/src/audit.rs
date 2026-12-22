@@ -98,6 +98,7 @@ pub(crate) async fn on_a_page<S: Stores>(
 }
 
 async fn record<S: Stores>(state: &AppState<S>, entry: Activity) {
+    // ast-grep-ignore: entry-written-apart (written once the request is answered, decision 0190)
     if let Err(error) = state.activity.record(entry).await {
         eprintln!("audit trail: {error}");
     }

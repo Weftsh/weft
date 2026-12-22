@@ -163,3 +163,11 @@ the pool as it was. The rule `pool-changed-untold` refuses in `crates/applicatio
 own methods, a move advanced by an event held in a variable among them, since that may be any. Three places take one and
 say why: an agent's report; the steps on the way of a move whose end is told; and the end of a spread that ran nothing,
 since its project was made private or taken down, which is what the log says.
+
+The rule `entry-written-apart` refuses any other entry written by itself in `crates/application` and the control plane,
+so that the next change with an entry is written as these are; what it lets by says why on the line before. There an entry
+stays apart from what it tells of, because no transaction holds both: what a provider did (a server made or destroyed, an
+address given back or not routed, a second plan paid for at Stripe), an SSH session on a server, whose beginning is
+written first and which is not begun without it (decision 0016), what the store did not do (a push skipped, a deploy or a
+push held for a card, a build that failed on its server, a drain asked for again), and the API's own trail of what each
+request did, written once it is answered (decision 0190).

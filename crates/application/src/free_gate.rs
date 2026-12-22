@@ -155,6 +155,7 @@ where
             why: why.to_string(),
             done: false,
         };
+        // ast-grep-ignore: entry-written-apart (the deployment that ended says why itself: this points at it)
         self.activity.record(entry).await.map_err(unavailable)
     }
 }

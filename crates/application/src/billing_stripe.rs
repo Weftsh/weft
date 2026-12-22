@@ -273,6 +273,7 @@ where
             why: format!("Stripe says subscription {} is {} beside {on}", other.id, other.status),
             done: false,
         };
+        // ast-grep-ignore: entry-written-apart (paid at Stripe: nothing here changed, and Stripe says it again)
         self.activity.record(entry).await.map_err(unavailable)
     }
 

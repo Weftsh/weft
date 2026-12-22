@@ -73,5 +73,6 @@ pub(super) async fn failed<S: Stores>(
         ),
         done: true,
     };
+    // ast-grep-ignore: entry-written-apart (a build failed on its server: the list of deployments says it too)
     state.activity.record(entry).await.map_err(unavailable)
 }

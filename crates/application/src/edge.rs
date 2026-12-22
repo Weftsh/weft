@@ -259,6 +259,7 @@ where
             return Ok(None);
         }
         let entry = Activity { done: false, ..self.entry(what, why) };
+        // ast-grep-ignore: entry-written-apart (the provider would not: said at the next look otherwise)
         self.activity.record_alert(entry.clone()).await.map_err(ActivityStoreError::from)?;
         Ok(Some(entry))
     }

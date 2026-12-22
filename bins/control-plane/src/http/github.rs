@@ -185,6 +185,7 @@ async fn skip<S: Stores>(
         why: why.to_owned(),
         done: true,
     };
+    // ast-grep-ignore: entry-written-apart (a push that does nothing: GitHub is told if it is not written)
     state.activity.record(entry).await.map_err(|e| {
         Failure::new(ErrorCode::Unavailable, format!("could not record the skipped push: {e}"))
     })?;

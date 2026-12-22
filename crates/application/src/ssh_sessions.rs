@@ -57,6 +57,7 @@ where
         let session = format!("an SSH session on {} {}", self.server, purpose(command, stdin, &target.user));
         let begun = format!("began {session}, as {} with {with}", signed_in_as(target));
         let why = format!("while {}", self.asked);
+        // ast-grep-ignore: entry-written-apart (written before the session, which is not begun without it)
         self.activity.record(self.entry(begun, why, true)).await.map_err(|error| {
             RemoteError::Failed(format!(
                 "nothing was run on {}: the audit trail could not take the session ({error})",
@@ -67,8 +68,9 @@ where
         let (how, done) = ended(&result);
         // The session is in the trail from its beginning; how it went, should the trail refuse it now, is still in
         // what the caller is told.
-        let _ =
-            self.activity.record(self.entry(format!("ended {session}: {how}"), String::new(), done)).await;
+        let over = self.entry(format!("ended {session}: {how}"), String::new(), done);
+        // ast-grep-ignore: entry-written-apart (the session was on another machine, and is over)
+        let _ = self.activity.record(over).await;
         result
     }
 }

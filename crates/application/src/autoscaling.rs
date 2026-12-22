@@ -303,8 +303,10 @@ where
             done,
         };
         if alert {
+            // ast-grep-ignore: entry-written-apart (done at the cloud's provider, or not done: see `step`)
             self.activity.record_alert(entry.clone()).await.map_err(ActivityStoreError::from)?;
         } else {
+            // ast-grep-ignore: entry-written-apart (as above: a change of the pool goes through `Moving::take`)
             self.activity.record(entry.clone()).await?;
         }
         Ok(entry)

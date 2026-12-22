@@ -175,6 +175,7 @@ where
     async fn say_given_back(&self, asked: &EdgeAsked, address: IpAddr) -> Result<Activity, EdgeError> {
         let (what, why) = asked.given_back(address);
         let entry = self.entry(what, why);
+        // ast-grep-ignore: entry-written-apart (done at the provider, which no store can undo)
         self.activity.record(entry.clone()).await?;
         Ok(entry)
     }
@@ -182,6 +183,7 @@ where
     /// `words` in the activity log, and mailed to whoever has the team's alerts.
     async fn alert(&self, (what, why): (String, String)) -> Result<Activity, EdgeError> {
         let entry = Activity { done: false, ..self.entry(what, why) };
+        // ast-grep-ignore: entry-written-apart (about an address at the provider: nothing here changed)
         self.activity.record_alert(entry.clone()).await.map_err(ActivityStoreError::from)?;
         Ok(entry)
     }

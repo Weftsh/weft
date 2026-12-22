@@ -306,6 +306,7 @@ impl<S: Stores> AppState<S> {
             why: why.to_string(),
             done: false,
         };
+        // ast-grep-ignore: entry-written-apart (a push held back builds nothing: GitHub is told if not written)
         self.activity.record(entry).await.map_err(|e| PlanError::Unavailable(e.to_string()))?;
         Ok(Some(why))
     }
