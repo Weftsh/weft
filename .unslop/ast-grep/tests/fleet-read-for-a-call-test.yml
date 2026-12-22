@@ -1,0 +1,13 @@
+id: fleet-read-for-a-call
+valid:
+  - 'async fn f() { let owner = state.servers.team_of(&named).await; }'
+  - 'async fn f() { let ours = state.servers.list(&team).await; }'
+  - 'fn f(record: &Record) -> bool { record.fleet == 1 }'
+invalid:
+  # As it was: every hygiene report and every word on apps sent with the operator's token read them all.
+  - |
+    async fn speaking_for(&self, state: &AppState<S>, named: &str) -> Result<ServerId, Failure> {
+        let everyones = state.servers.fleet(Timestamp::from_millis(0)).await.map_err(unavailable)?;
+        Ok(named)
+    }
+  - 'async fn f() { ServerStore::list(&store, &team).await; store.fleet(since).await; }'

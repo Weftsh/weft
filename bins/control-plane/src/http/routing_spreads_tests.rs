@@ -4,7 +4,9 @@ use std::collections::BTreeSet;
 use std::net::IpAddr;
 
 use weft_contracts::{HostRoute, RouteEnvironment, RouteMove};
-use weft_domain::{AgentReport, Awake, EnvTarget, Placement, ProjectId, ServerApp, ServerId, Spread, TeamId};
+use weft_domain::{
+    AgentReport, Awake, EnvTarget, Placement, ProjectId, ServerApp, ServerId, ServerTls, Spread, TeamId,
+};
 
 use super::*;
 
@@ -62,7 +64,7 @@ fn said(server: &str, revisions: &[&str]) -> ServerApps {
             freeze_after: None,
         })
         .collect();
-    ServerApps { server: id(server), at: Timestamp::from_millis(NOW), apps, tls: Vec::new() }
+    ServerApps { server: id(server), at: Timestamp::from_millis(NOW), apps, tls: ServerTls::default() }
 }
 
 fn route(host: &str, revision: &str, environment: RouteEnvironment) -> HostRoute {

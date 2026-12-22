@@ -58,6 +58,9 @@ pub(crate) fn text(d: &ServerDiagnosis) -> String {
             away.why
         ));
     }
+    if let Some(hygiene) = &s.hygiene {
+        lines.push(format!("Server Hygiene & Patch Status is {}: {}.", hygiene.standing, hygiene.summary));
+    }
     lines.extend(tls_lines(&d.tls));
     if d.activity.is_empty() {
         lines.push("No recent activity names it.".to_owned());
