@@ -22,6 +22,8 @@ const RULES = [
   [/\b[0-9a-f]{40,64}\b/g, "<hash>"],
   // Ids: a prefix, then what is made up for each.
   [/\b(dep|rev|prj|job|bgj|srv|run|shl|byp|tok|bpt|up|upl|upd|req|net|usr|ses|evt|mov|rpt|rep|acc|cld|del|crn|img|abr|abuse|key|team|ins|msg|wmc|req|ntw|dom|cert|fbk|fb|pat|agt|atk|apt|whook)_(?!(?:default|browser|dev|a|b|c)\b)(?:[a-z0-9]{16}|(?=[a-z0-9]*\d)[a-z0-9]{8,})\b/g, "$1_<id>"],
+  // Stripe's stand-in counts what it makes, an event's among them.
+  [/\b(cs|cus|sub|evt|bps|in|si|di|cbt)_test_\d+\b/g, "$1_test_<n>"],
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "<uuid>"],
   // The eight characters of a project's id in its free host (decision 0195): seven digits and an `s` are no time.
   [/-[a-z0-9]{8}(?=\.(?:preview\.)?weft\.localhost)/g, "-<scope>"],
