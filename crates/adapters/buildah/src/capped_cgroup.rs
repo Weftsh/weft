@@ -19,9 +19,12 @@ pub(crate) const AGENT_SUBGROUP: &str = "agent";
 /// Controllers a build's limits need.
 pub(crate) const CONTROLLERS: [&str; 3] = ["cpu", "memory", "pids"];
 
-/// What a build is held to: each file of its cgroup and what is written to it. Every controller above has a limit no
+/// A file of a build's cgroup, and what is written to it.
+type Limit = (&'static str, fn(&Caps) -> String);
+
+/// What a build is held to. Every controller above has a limit no
 /// build passes (`.max`), so one that forks or allocates without end is stopped at its own expense, not the server's.
-pub(crate) const LIMITS: [(&str, fn(&Caps) -> String); 5] = [
+pub(crate) const LIMITS: [Limit; 5] = [
     ("cpu.max", |caps| format!("{} {PERIOD_US}", quota_us(caps))),
     ("cpu.weight", |_| BUILD_WEIGHT.to_string()),
     ("memory.high", |caps| caps.memory_high_bytes.to_string()),
