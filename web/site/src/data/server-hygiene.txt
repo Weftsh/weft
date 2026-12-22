@@ -2,7 +2,7 @@
 # time (22 December 2026). Captured, never edited: run it again to change it.
 $ weft --json servers list | jq '.[].hygiene | select(.standing == "attention") | del(.cve_summary)'
 {
-  "checked_at": 1797948398471,
+  "checked_at": 1797973966088,
   "standing": "attention",
   "summary": "2 security updates, reboot required",
   "security_updates_pending": 2,
@@ -11,7 +11,7 @@ $ weft --json servers list | jq '.[].hygiene | select(.standing == "attention") 
   "unattended_upgrades": "active",
   "ssh_password_auth": false,
   "firewall_active": true,
-  "agent_version": "0.0.0",
-  "target_version": "0.0.0",
+  "agent_version": "0.1.11",
+  "target_version": "0.1.11",
   "version_drift": false
 }

@@ -18,10 +18,10 @@ export interface PlannedApp {
 /** Each line is from docs/decisions/0214: what it does not decide is not said here. */
 export const PLANNED: Record<string, PlannedApp> = {
   neon: {
-    title: "Self-Hosted Neon: planned, not built yet · Weft",
+    title: "Self-Hosted Neon: planned, not here yet · Weft",
     description:
-      "Postgres 16 on a server you own, its address set in your project and its dumps in your own bucket. Decided, and not built yet.",
-    lead: "Postgres on a server you own, its address set in your project and its dumps in your own bucket. That is the plan: none of it is built, and nothing on this page can be installed yet.",
+      "Postgres 16 on a server you own, its address set in your project and its dumps in your own bucket. It cannot be installed yet.",
+    lead: "Postgres on a server you own, its address set in your project and its dumps in your own bucket. That is the plan: it cannot be installed yet.",
     plan: [
       {
         what: "The database",

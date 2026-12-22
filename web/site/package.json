@@ -1,7 +1,7 @@
 {
   "name": "@weft/site",
   "private": true,
-  "description": "weft.sh: the marketing site, pricing and move pages, keyless micro-tool widgets (Vercel savings, vercel.json check, VPS sizing, domain/CAA, Next.js Dockerfile, Deployed with Weft badge; their /api/tools/* JSON APIs are weft-control-plane, proxied by Caddy), the guides in docs/ rendered at /docs, and the docs agents read (llms.txt)",
+  "description": "weft.sh: the marketing site, pricing and move pages, micro-tool widgets (Vercel savings, vercel.json check, VPS sizing, domain/CAA, Next.js Dockerfile, Deployed with Weft badge, their keyless /api/tools/* JSON APIs weft-control-plane's, proxied by Caddy; and four that work in the browser alone: a bill beside Railway, Render and Heroku, compose file to projects, .env check, cron schedules), the guides in docs/ rendered at /docs, and the docs agents read (llms.txt)",
   "type": "module",
   "scripts": {
     "dev": "astro dev",

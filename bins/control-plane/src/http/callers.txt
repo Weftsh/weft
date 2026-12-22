@@ -7,7 +7,8 @@
 # Who may: `anyone` (any token or browser of a team member or an agent), `previews` (an agent's token for this project
 # and up), `production` (an agent's token that reaches production and up), `blog's production` (the same, for blog),
 # `the app` (its production's own key, and `production`), `people` (a member, by token or browser, and the operator),
-# `members` (a member alone), `operator` alone. `, no browser` leaves out a signed-in browser.
+# `members` (a member alone), `operator` alone. `, no browser` leaves out a signed-in browser. `, a reader` adds an MCP
+# client let in to read every project, and `, readers` one let read blog alone as well (decision 0241).
 # Answers: a status, whose error code follows from it, and `field=true` where the status does not say whether anything
 # was done; `, then` is for whoever asks the same after the first. The other team's `own` answer is about itself alone.
 # What it says: `$new` is a name nothing has yet, `$shop_live` and its like what the world named itself.
@@ -41,9 +42,10 @@ billing.checkout | people | 200 | own 200 | {}
 billing.portal | people | 200 | 409 | {}
 
 # Projects
-projects.list | people | 200 | own 200 | {}
+projects.list | people, readers | 200 | own 200 | {}
 projects.create | people | 201 | own 201 | {"name":"$new","repo":"octo/$new"}
-projects.get | previews | 200 | 404 | {"name":"acme-shop"}
+projects.get | previews, a reader | 200 | 404 | {"name":"acme-shop"}
+projects.get | blog's production, readers | 200 | 404 | {"name":"acme-blog"}
 projects.update | production | 200 | 404 | {"name":"acme-shop","freeze_previews":"never"}
 import.vercel | people | 200 | own 200 | {"vercel_project":"storefront","vercel_token":"vercel-token","name":"$new"}
 github.repositories | people | 200 | own 200 | {}
@@ -77,9 +79,11 @@ env.unset | production | 200 removed=true | 404 | {"name":"acme-shop","key":"ONE
 env.unset | production | 200 removed=true, then 200 removed=false | 404 | {"name":"acme-shop","key":"DATABASE_URL"}
 
 # Deployments
-deployments.list | previews | 200 | 404 | {"name":"acme-shop"}
-deployments.logs | previews | 200 | 404 | {"name":"acme-shop","id":"$shop_live"}
-deployments.logs | previews | 404 | 404 | {"name":"acme-shop","id":"$blog_live"}
+deployments.list | previews, a reader | 200 | 404 | {"name":"acme-shop"}
+deployments.logs | previews, a reader | 200 | 404 | {"name":"acme-shop","id":"$shop_live"}
+deployments.logs | blog's production, readers | 200 | 404 | {"name":"acme-blog","id":"$blog_live"}
+deployments.logs | blog's production, readers | 404 | 404 | {"name":"acme-blog","id":"$shop_live"}
+deployments.logs | previews, a reader | 404 | 404 | {"name":"acme-shop","id":"$blog_live"}
 deployments.create | previews | 202 | 404 | {"name":"acme-shop","branch":"feature"}
 deployments.create | production | 202 | 404 | {"name":"acme-shop","branch":"main"}
 deployments.create | production | 202 | 404 | {"name":"acme-shop"}
@@ -93,12 +97,13 @@ projects.rollback | production | 200, then 409 | 404 | {"name":"acme-shop"}
 uploads.create | previews | 201 | 404 | {"name":"acme-shop","bytes":"3","sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
 
 # What a project's visitors, logs and jobs are read by
-logs.get | previews | 200 | 404 | {"name":"acme-shop"}
+logs.get | previews, a reader | 200 | 404 | {"name":"acme-shop"}
+logs.get | blog's production, readers | 200 | 404 | {"name":"acme-blog"}
 logs.whole | previews | 200 | 404 | {"name":"acme-shop"}
-metrics.get | previews | 200 | 404 | {"name":"acme-shop"}
-metrics.get | previews | 404 | 404 | {"name":"acme-shop","deployment":"$blog_live"}
+metrics.get | previews, a reader | 200 | 404 | {"name":"acme-shop"}
+metrics.get | previews, a reader | 404 | 404 | {"name":"acme-shop","deployment":"$blog_live"}
 metrics.full | previews | 200 | 404 | {"name":"acme-shop"}
-uptime.get | previews | 200 | 404 | {"name":"acme-shop"}
+uptime.get | previews, a reader | 200 | 404 | {"name":"acme-shop"}
 runs.create | production | 200 | 404 | {"name":"acme-shop","command":"ls"}
 runs.create | production | 200 | 404 | {"name":"acme-shop","command":"ls","deployment":"$shop_live"}
 runs.create | previews | 200 | 404 | {"name":"acme-shop","command":"ls","deployment":"$shop_preview"}
@@ -124,7 +129,9 @@ bypass.create | previews | 201 | 404 | {"name":"acme-shop"}
 bypass.create | previews | 201 | 404 | {"name":"acme-shop","scope":"previews"}
 bypass.create | production | 201 | 404 | {"name":"acme-shop","scope":"previews-and-production"}
 bypass.revoke | production | 200 revoked=false | 404 | {"name":"acme-shop","id":"$blog_bypass"}
-bypass.revoke | production | 200 revoked=true, then 200 revoked=false | 404 | {"name":"acme-shop","id":"$shop_bypass"}
+# Whoever may make a token for previews may take one back; one that opens production takes a token that reaches it.
+bypass.revoke | production | 200 revoked=true, then 200 revoked=false | 404 | {"name":"acme-shop","id":"$shop_live_bypass"}
+bypass.revoke | previews | 200 revoked=true, then 200 revoked=false | 404 | {"name":"acme-shop","id":"$shop_bypass"}
 share.create | production | 201 | 404 | {"name":"acme-shop","branch":"feature"}
 share_links.list | previews | 200 | 404 | {"name":"acme-shop"}
 share_links.revoke | production | 404 | 404 | {"name":"acme-shop","id":"$blog_share"}

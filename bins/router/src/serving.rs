@@ -16,6 +16,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tower::ServiceExt;
 
+use crate::connections::{Counted, let_in};
 use crate::state::RouterState;
 use crate::stopping::{DRAIN, Stop};
 
@@ -48,7 +49,7 @@ pub fn raise_open_files() {
 /// Accepts plain HTTP connections on `listener` until `stop` is asked for, then lets the listener go and returns once
 /// every connection it took has closed.
 pub async fn serve_until(listener: TcpListener, state: Arc<RouterState>, mut stop: Stop) {
-    let app = crate::router(state);
+    let app = crate::router(Arc::clone(&state));
     let mut connections = tokio::task::JoinSet::new();
     loop {
         let accepted = tokio::select! {
@@ -57,13 +58,14 @@ pub async fn serve_until(listener: TcpListener, state: Arc<RouterState>, mut sto
         };
         while connections.try_join_next().is_some() {}
         let Some((stream, visitor)) = taken(accepted).await else { continue };
+        let Some(place) = let_in(&state, visitor.ip()) else { continue };
         let (app, stop) = (app.clone(), stop.clone());
         connections.spawn(async move {
             let service = hyper::service::service_fn(move |mut request: hyper::Request<Incoming>| {
                 request.extensions_mut().insert(ConnectInfo::<SocketAddr>(visitor));
                 app.clone().oneshot(request.map(Body::new))
             });
-            connection(stream, service, stop).await;
+            connection(Counted::new(stream, place), service, stop).await;
         });
     }
     drop(listener);

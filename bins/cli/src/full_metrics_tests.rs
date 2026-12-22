@@ -54,14 +54,14 @@ fn answer(requests: u64, server_errors: u64, slowest_micros: u64) -> FullMetrics
     }
 }
 
-fn body(metrics: &FullMetrics) -> Box<dyn Read> {
+fn body(metrics: &FullMetrics) -> Box<dyn Read + Send> {
     Box::new(Cursor::new(serde_json::to_vec(metrics).unwrap()))
 }
 
 #[test]
 fn adds_up_each_servers_answer_for_the_period_asked() {
     let asked = std::cell::RefCell::new(Vec::new());
-    let open = |url: &str| -> Result<Box<dyn Read>, String> {
+    let open = |url: &str| -> Result<Box<dyn Read + Send>, String> {
         asked.borrow_mut().push(url.to_owned());
         Ok(body(&if url.contains("srv_a") { answer(4, 1, 1_400_000) } else { answer(2, 0, 900) }))
     };
@@ -82,7 +82,7 @@ fn adds_up_each_servers_answer_for_the_period_asked() {
 
 #[test]
 fn prints_what_the_servers_that_answered_have_and_names_those_that_did_not() {
-    let open = |url: &str| -> Result<Box<dyn Read>, String> {
+    let open = |url: &str| -> Result<Box<dyn Read + Send>, String> {
         if url.contains("srv_a") {
             Ok(body(&answer(3, 0, 10)))
         } else {
@@ -98,7 +98,8 @@ fn prints_what_the_servers_that_answered_have_and_names_those_that_did_not() {
 
 #[test]
 fn says_nothing_was_counted_only_when_a_server_was_read() {
-    let open = |_: &str| -> Result<Box<dyn Read>, String> { Err("its router answered 404".to_owned()) };
+    let open =
+        |_: &str| -> Result<Box<dyn Read + Send>, String> { Err("its router answered 404".to_owned()) };
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let read = full("shop", links(&["srv_a"]), 60, false, &open, &mut out, &mut err);
     assert_eq!(read.unwrap_err().code, ErrorCode::Unavailable);
@@ -108,7 +109,7 @@ fn says_nothing_was_counted_only_when_a_server_was_read() {
 
 #[test]
 fn prints_the_links_and_what_they_answered_as_json() {
-    let open = |_: &str| -> Result<Box<dyn Read>, String> { Ok(body(&answer(1, 0, 10))) };
+    let open = |_: &str| -> Result<Box<dyn Read + Send>, String> { Ok(body(&answer(1, 0, 10))) };
     let (mut out, mut err) = (Vec::new(), Vec::new());
     full("shop", links(&["srv_a"]), 60, true, &open, &mut out, &mut err).unwrap();
     let printed: serde_json::Value = serde_json::from_slice(&out).unwrap();
@@ -118,7 +119,7 @@ fn prints_the_links_and_what_they_answered_as_json() {
 
 #[test]
 fn says_when_no_server_routes_the_project_or_nothing_was_counted() {
-    let open = |_: &str| -> Result<Box<dyn Read>, String> { panic!("no link to read") };
+    let open = |_: &str| -> Result<Box<dyn Read + Send>, String> { panic!("no link to read") };
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let read = full("shop", links(&[]), 60, false, &open, &mut out, &mut err);
     assert_eq!(read.unwrap_err().code, ErrorCode::NotFound);

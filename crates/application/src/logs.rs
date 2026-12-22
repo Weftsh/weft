@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use weft_domain::{PLAIN_VARIABLES, ProjectId, RevisionId, SiteProgram};
+use weft_domain::{PLAIN_VARIABLES, ProjectId, RevisionId, SiteProgram, Text, Timestamp};
 use weft_ports::{KEPT_BUILD_LINES, LogLine, LogStore, LogStoreError, NewLogLine};
 
 /// Values shorter than this are not redacted: a variable set to `1` or `true` would blank half the log.
@@ -83,22 +83,22 @@ pub struct Logs<'a, S> {
 }
 
 impl<S: LogStore> Logs<'_, S> {
-    /// Keeps what an agent sent, each line cut to `MAX_LINE_LEN`.
-    pub async fn record(&self, project: &ProjectId, lines: Vec<NewLogLine>) -> Result<(), LogsError> {
+    /// Keeps what an agent sent at `now`, each line cut to `MAX_LINE_LEN`, and none from a time yet to come.
+    pub async fn record(
+        &self,
+        project: &ProjectId,
+        lines: Vec<NewLogLine>,
+        now: Timestamp,
+    ) -> Result<(), LogsError> {
         if lines.len() > MAX_LINES_PER_BATCH {
             return Err(LogsError::TooMany);
         }
         let lines = lines
             .into_iter()
-            .map(|mut line| {
-                if line.text.len() > MAX_LINE_LEN {
-                    let mut cut = MAX_LINE_LEN;
-                    while !line.text.is_char_boundary(cut) {
-                        cut -= 1;
-                    }
-                    line.text.truncate(cut);
-                }
-                line
+            .map(|line| NewLogLine {
+                text: Text::<MAX_LINE_LEN>::from(line.text).into(),
+                at: Timestamp::told(line.at.as_millis(), now),
+                ..line
             })
             .collect();
         Ok(self.store.append(project, lines).await?)
@@ -172,6 +172,9 @@ mod tests {
     use weft_testkit::block_on;
 
     use super::*;
+
+    /// 14:03 on 2 December 2026.
+    const NOW: Timestamp = Timestamp::from_millis(1_796_220_185_123);
 
     #[test]
     fn redacts_every_value_longest_first_and_leaves_short_ones() {
@@ -269,7 +272,7 @@ mod tests {
         let line = |process: &str, text: &str| NewLogLine {
             revision: "rev_1".to_owned(),
             process: process.to_owned(),
-            at: weft_domain::Timestamp::from_millis(1),
+            at: Timestamp::from_millis(1),
             text: text.to_owned(),
         };
         let mut lines: Vec<_> = (0..1500).map(|n| line("web", &format!("GET /{n}"))).collect();
@@ -277,7 +280,7 @@ mod tests {
         lines.push(line("run:run_1", "done"));
         lines.push(line("web", "GET /last"));
         for batch in lines.chunks(MAX_LINES_PER_BATCH) {
-            block_on(logs.record(&shop, batch.to_vec())).unwrap();
+            block_on(logs.record(&shop, batch.to_vec(), NOW)).unwrap();
         }
         let (read, next) = block_on(logs.of_process(&shop, "run:run_1", 0, 100)).unwrap();
         let texts: Vec<_> = read.iter().map(|l| l.text.as_str()).collect();
@@ -300,11 +303,25 @@ mod tests {
         let logs = Logs { store: &store };
         let shop = ProjectId::parse("prj_shop").unwrap();
         let long = weft_testkit::log_store::line(&"é".repeat(MAX_LINE_LEN), 1);
-        block_on(logs.record(&shop, vec![long])).unwrap();
+        block_on(logs.record(&shop, vec![long], NOW)).unwrap();
         let kept = block_on(logs.read(&shop, None, 10)).unwrap();
         assert!(kept[0].text.len() <= MAX_LINE_LEN && kept[0].text.chars().all(|c| c == 'é'));
         let flood = (0..=MAX_LINES_PER_BATCH).map(|n| weft_testkit::log_store::line("x", n as u64)).collect();
-        assert_eq!(block_on(logs.record(&shop, flood)), Err(LogsError::TooMany));
+        assert_eq!(block_on(logs.record(&shop, flood, NOW)), Err(LogsError::TooMany));
+    }
+
+    #[test]
+    fn keeps_a_line_from_a_time_yet_to_come_as_printed_now() {
+        let store = MemoryLogs::default();
+        let logs = Logs { store: &store };
+        let shop = ProjectId::parse("prj_shop").unwrap();
+        // Past what a browser's Date holds, whose `toISOString` throws.
+        let ahead = weft_testkit::log_store::line("hello", 8_640_000_000_000_001);
+        let earlier = weft_testkit::log_store::line("sent once back online", 1_796_133_785_123);
+        block_on(logs.record(&shop, vec![ahead, earlier], NOW)).unwrap();
+        let kept = block_on(logs.read(&shop, None, 10)).unwrap();
+        let times: Vec<_> = kept.iter().map(|line| line.at.as_millis()).collect();
+        assert_eq!(times, [NOW.as_millis(), 1_796_133_785_123]);
     }
 
     #[test]
@@ -317,7 +334,7 @@ mod tests {
             let batch = (start..start + MAX_LINES_PER_BATCH)
                 .map(|n| weft_testkit::log_store::build_line("rev_1", &format!("line {n}"), n as u64))
                 .collect();
-            block_on(logs.record(&shop, batch)).unwrap();
+            block_on(logs.record(&shop, batch, NOW)).unwrap();
         }
         let all = block_on(logs.build_log(&shop, &revision, None, None)).unwrap();
         assert_eq!(all.len(), KEPT_BUILD_LINES, "more than a stream's read, in one");

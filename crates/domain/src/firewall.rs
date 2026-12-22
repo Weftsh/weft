@@ -120,6 +120,14 @@ pub struct Firewall {
 }
 
 impl Firewall {
+    /// Refuses every address, whatever else it holds: what stands for a rule this release cannot read, which may block
+    /// somebody. It is two rules like any other, so a person sees them, and takes them away once the rules are right.
+    pub fn close(&mut self) {
+        let every = IpNet::EVERY.map(|net| IpRule { net, action: IpAction::Block });
+        self.rules.retain(|rule| !IpNet::EVERY.contains(&rule.net));
+        self.rules.extend(every);
+    }
+
     /// Whether `ip` may reach the project: no block covers it, and, when any address is allowed, an allow does.
     pub fn admits(&self, ip: IpAddr) -> bool {
         let covering = |action| self.rules.iter().any(|r| r.action == action && r.net.contains(ip));

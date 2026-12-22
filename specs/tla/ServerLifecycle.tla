@@ -23,21 +23,27 @@
 (* no list shows it then and its agent goes quiet, its reservation settled *)
 (* or not and apps placed on it or not.                                    *)
 (*                                                                         *)
-(* Each team has an account of its own, with its own limit (decision      *)
-(* 0041), and the autoscaler's pass for a team lists that account's        *)
-(* machines and acts with its token on that team's servers alone.          *)
+(* Each team has accounts of its own, each with its own limit and its own  *)
+(* mode (decisions 0021, 0025, 0041), and the autoscaler's pass for a team *)
+(* lists each account's machines and acts with its token on that team's    *)
+(* servers in it alone. It adds servers in one account, but settles and    *)
+(* finishes what stands in every one, whatever its mode; only where the    *)
+(* mode is on does it give up on a server by itself.                       *)
 (*                                                                         *)
 (* Variant "forget" frees the reservation when the provider's answer is    *)
 (* lost. "nodeadline" never gives up on a server that does not call in.    *)
 (* "unfenced" gives up on one without the tombstone. "noreconcile" never   *)
 (* lists the provider's machines. "crossteam" settles and destroys every   *)
-(* team's servers against the one account its pass lists. "byhand" is a    *)
-(* person's removal as it was: from what it read, a server with no record  *)
-(* is destroyed with no tombstone, and a reservation with no machine id is *)
-(* asked away at the provider, which knows none by no name, and forgotten. *)
-(* "quiet" is a person's removal that forgets a reservation in no list by  *)
-(* that alone, though its agent had called in and an app is placed on it.  *)
-(* "kept" keeps such a reservation for its record, even once retired.      *)
+(* team's servers against the one account its pass lists. "oneaccount"     *)
+(* looks only at the account it adds servers in: the team's first whose    *)
+(* mode is not off. "anymode" gives up on servers in a dry run too.        *)
+(* "byhand" is a person's removal as it was: from what it read, a server   *)
+(* with no record is destroyed with no tombstone, and a reservation with   *)
+(* no machine id is asked away at the provider, which knows none by no     *)
+(* name, and forgotten. "quiet" is a person's removal that forgets a       *)
+(* reservation in no list by that alone, though its agent had called in    *)
+(* and an app is placed on it. "kept" keeps such a reservation for its     *)
+(* record, even once retired.                                              *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -47,7 +53,11 @@ CONSTANTS
     Max,        \* the account's limit
     MaxCrashes, \* control-plane crashes in one behaviour, at most
     TeamOf,     \* TeamOf[s]: the team that reserves s, in whose account its machine is made
-    Variant     \* "safe", "forget", "nodeadline", "unfenced", "noreconcile", "crossteam", "byhand", "quiet" or "kept"
+    AccountOf,  \* AccountOf[s]: that account, one of TeamOf[s]'s
+    AccountsOf, \* AccountsOf[t]: team t's accounts, numbered in the order they are read
+    Modes,      \* the modes a team may set an account to: "on", "dry-run" and "off", or fewer
+    Variant     \* "safe", "forget", "nodeadline", "unfenced", "noreconcile", "crossteam", "oneaccount", "anymode",
+                \* "byhand", "quiet" or "kept"
 
 VARIABLES
     row,        \* row[s]: the control plane's record of s: "none", "reserved" (no machine id) or "made"
@@ -58,17 +68,28 @@ VARIABLES
     apps,       \* apps[s]: an app is placed on s
     late,       \* late[s]: s's boot deadline passed before its agent called in
     pc,         \* pc[p]: what plane p is part-way through, on which server, and with which team's token
-    crashes     \* crashes so far
+    crashes,    \* crashes so far
+    mode        \* mode[a]: how the autoscaler treats account a, as its team set it
 
-vars == <<row, machine, boots, record, called, apps, late, pc, crashes>>
+steps == <<row, machine, boots, record, called, apps, late, pc, crashes>>
+vars == <<steps, mode>>
 
 Teams == {TeamOf[s] : s \in Ids}
 Free == [op |-> "idle", s |-> "none", t |-> "none"]
 At(op, s, t) == [op |-> op, s |-> s, t |-> t]
 Ops == {"idle", "create", "record", "release", "destroy", "forget"}
 
-\* The servers team t's pass acts on: its own, or in "crossteam" every team's.
-Mine(t, s) == Variant = "crossteam" \/ TeamOf[s] = t
+Accounts == UNION {AccountsOf[t] : t \in Teams}
+
+\* The account team t's pass adds servers in: the first whose mode is not off.
+Scaled(t, a) ==
+    LET on == {b \in AccountsOf[t] : mode[b] # "off"}
+    IN a \in on /\ \A b \in on : a <= b
+\* The servers team t's pass acts on: its own, whichever account they are in; in "crossteam" every team's; in
+\* "oneaccount" those of the account it adds servers in.
+Mine(t, s) ==
+    \/ Variant = "crossteam"
+    \/ TeamOf[s] = t /\ (Variant = "oneaccount" => Scaled(t, AccountOf[s]))
 \* What the provider lists in team t's account.
 Listed(t, s) == machine[s] = "running" /\ TeamOf[s] = t
 
@@ -110,8 +131,10 @@ TypeOK ==
     /\ late \in [Ids -> BOOLEAN]
     /\ pc \in [Planes -> [op : Ops, s : Ids \cup {"none"}, t : Teams \cup {"none"}]]
     /\ crashes \in 0..MaxCrashes
+    /\ mode \in [Accounts -> Modes]
 
 Init ==
+    /\ mode \in [Accounts -> Modes]
     /\ row = [s \in Ids |-> "none"]
     /\ machine = [s \in Ids |-> "none"]
     /\ boots = [s \in Ids |-> FALSE]
@@ -127,11 +150,11 @@ Settled(s) == \A q \in Planes : ~(pc[q].s = s /\ pc[q].op \in {"create", "record
 
 (* ---- Making a server ---- *)
 
-\* CloudStore::reserve: a compare-and-set against the team's account's limit, before the provider is asked.
+\* CloudStore::reserve: a compare-and-set against the account's limit, before the provider is asked.
 Reserve(p, s) ==
     /\ pc[p] = Free
     /\ row[s] = "none" /\ machine[s] = "none" /\ record[s] = "none"
-    /\ Cardinality({u \in Ids : row[u] # "none" /\ TeamOf[u] = TeamOf[s]}) < Max
+    /\ Cardinality({u \in Ids : row[u] # "none" /\ AccountOf[u] = AccountOf[s]}) < Max
     /\ row' = [row EXCEPT ![s] = "reserved"]
     /\ pc' = [pc EXCEPT ![p] = At("create", s, TeamOf[s])]
     /\ UNCHANGED <<machine, boots, record, called, apps, late, crashes>>
@@ -247,9 +270,11 @@ Retire(p, s) ==
     /\ UNCHANGED <<row, machine, boots, called, apps, late, pc, crashes>>
 
 \* Giving up on a server whose agent never called in: a tombstone record, retired, written only if there is no
-\* record (ServerStore::bury). "unfenced" goes straight to destroying it, from what it read.
+\* record (ServerStore::bury), and only where the account's mode lets Weft remove servers by itself: elsewhere it says
+\* that the server is billed, and a person removes it. "unfenced" goes straight to destroying it, from what it read.
 Lost(p, t, s) ==
     /\ pc[p] = Free /\ Mine(t, s) /\ row[s] = "made" /\ late[s] /\ ~called[s]
+    /\ mode[AccountOf[s]] = "on" \/ Variant = "anymode"
     /\ IF Variant = "unfenced"
          THEN /\ pc' = [pc EXCEPT ![p] = At("destroy", s, t)]
               /\ UNCHANGED record
@@ -309,24 +334,26 @@ Crash(p) ==
     /\ crashes' = crashes + 1
     /\ UNCHANGED <<row, machine, boots, record, called, apps, late>>
 
+\* The mode is what the team set it to; what a pass does in each is what is modelled, not the setting of it.
 Next ==
-    \/ \E p \in Planes :
-        \/ Create(p) \/ Record(p) \/ Release(p) \/ Destroy(p) \/ Forget(p) \/ Crash(p)
-        \/ \E s \in Ids :
-            \/ Reserve(p, s) \/ Drain(p, s) \/ Undrain(p, s) \/ Retire(p, s) \/ RemoveByHand(p, s)
-            \/ ForgetQuiet(p, s)
-            \/ \E t \in Teams : Found(p, t, s) \/ NotFound(p, t, s) \/ Lost(p, t, s) \/ StartDestroy(p, t, s)
-    \/ \E s \in Ids : CallIn(s) \/ Place(s) \/ Leave(s) \/ Late(s) \/ Vanish(s)
+    /\ UNCHANGED mode
+    /\ \/ \E p \in Planes :
+           \/ Create(p) \/ Record(p) \/ Release(p) \/ Destroy(p) \/ Forget(p) \/ Crash(p)
+           \/ \E s \in Ids :
+               \/ Reserve(p, s) \/ Drain(p, s) \/ Undrain(p, s) \/ Retire(p, s) \/ RemoveByHand(p, s)
+               \/ ForgetQuiet(p, s)
+               \/ \E t \in Teams : Found(p, t, s) \/ NotFound(p, t, s) \/ Lost(p, t, s) \/ StartDestroy(p, t, s)
+       \/ \E s \in Ids : CallIn(s) \/ Place(s) \/ Leave(s) \/ Late(s) \/ Vanish(s)
 
 \* What the control planes and the provider always get round to; the customer's apps and people do as they like.
 Fairness ==
     /\ \A p \in Planes :
-        /\ WF_vars(Create(p)) /\ WF_vars(Record(p)) /\ WF_vars(Release(p))
-        /\ WF_vars(Destroy(p)) /\ WF_vars(Forget(p))
+        /\ WF_steps(Create(p)) /\ WF_steps(Record(p)) /\ WF_steps(Release(p))
+        /\ WF_steps(Destroy(p)) /\ WF_steps(Forget(p))
     \* Every pass looks at every server: one team's churn never keeps another's servers from being settled.
     /\ \A s \in Ids :
-        WF_vars(\E p \in Planes, t \in Teams : Found(p, t, s) \/ NotFound(p, t, s) \/ Lost(p, t, s) \/ StartDestroy(p, t, s))
-    /\ \A s \in Ids : WF_vars(Late(s)) /\ WF_vars(CallIn(s))
+        WF_steps(\E p \in Planes, t \in Teams : Found(p, t, s) \/ NotFound(p, t, s) \/ Lost(p, t, s) \/ StartDestroy(p, t, s))
+    /\ \A s \in Ids : WF_steps(Late(s)) /\ WF_steps(CallIn(s))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -334,8 +361,8 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 (* What must hold.                                                         *)
 (***************************************************************************)
 
-\* No team pays for more machines than the limit it set.
-NeverOverMax == \A t \in Teams : Cardinality({s \in Ids : TeamOf[s] = t /\ machine[s] = "running"}) <= Max
+\* No team pays for more machines in an account than the limit it set there.
+NeverOverMax == \A a \in Accounts : Cardinality({s \in Ids : AccountOf[s] = a /\ machine[s] = "running"}) <= Max
 
 \* A running machine is always one the control plane keeps a row for: it never forgets one still billed.
 NoneForgottenRunning == \A s \in Ids : machine[s] = "running" => row[s] # "none"
@@ -355,8 +382,13 @@ EveryMachineManaged == \A s \in Ids : (machine[s] = "running") ~> (row[s] = "mad
 
 \* A machine whose agent never calls in is removed in the end: no dead server billed for ever, and none holding
 \* the autoscaler in "a server is booting" for ever.
-NoDeadServerForever == \A s \in Ids : (machine[s] = "running" /\ ~boots[s]) ~> (machine[s] = "gone")
+NoDeadServerForever ==
+    \A s \in Ids : (machine[s] = "running" /\ ~boots[s] /\ mode[AccountOf[s]] = "on") ~> (machine[s] = "gone")
 
-\* A retired server gives its place under the limit back in the end, wherever its machine went.
+\* A retired server gives its place under the limit back in the end, whichever account it is in, whatever that account's
+\* mode is now and wherever its machine went: what was retired is destroyed first (`NoneForgottenRunning`).
 EveryPlaceGivenBack == \A s \in Ids : record[s] = "retired" ~> row[s] = "none"
+
+\* In an account in a dry run, or whose scaling is off, no pass gives up on a server.
+OnlyPeopleGiveUp == [][\A p \in Planes, t \in Teams, s \in Ids : Lost(p, t, s) => mode[AccountOf[s]] = "on"]_vars
 =============================================================================

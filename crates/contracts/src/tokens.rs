@@ -43,6 +43,13 @@ pub struct TokenView {
     /// `weft login`'s own and for an agent's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<String>,
+    /// For a client's: `full`, all that its member can do, or `read`, projects, deployments, logs and metrics alone
+    /// (decision 0241).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<String>,
+    /// For a client let in to read chosen projects alone: those there still are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads: Option<Vec<String>>,
 }
 
 /// The answer to `tokens.create`: the token, shown this once, and what it is.

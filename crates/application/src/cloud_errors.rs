@@ -1,6 +1,6 @@
 //! Why a cloud account or a server Weft makes in one was refused, in the words a person reads.
 
-use weft_domain::{LARGEST_LIMIT, raised};
+use weft_domain::{EdgeRecord, LARGEST_LIMIT, NeedsPlan, raised};
 use weft_ports::{CloudStoreError, ProviderError};
 
 use crate::install::UnsafeSetting;
@@ -21,6 +21,16 @@ pub enum CloudError {
     /// calls need. Says what to make in its place (decision 0171).
     #[error("{kind} refused the token: {said}. {needs}")]
     TokenRefused { kind: &'static str, said: String, needs: &'static str },
+    /// The token opens another account, or another Hetzner project, than the one Weft's servers stand in: kept, it
+    /// would have each of them called gone and billed on.
+    #[error(
+        "this token does not see {}, which Weft made in {kind} with the token before it: it opens another account or \
+         project. Connect with a token of that one. Where they are gone from it, or yours to remove there, connect all \
+         the same (`weft clouds connect --leave-servers`): Weft cannot remove them then, and any that still runs is \
+         billed until you do",
+        listed(.unseen)
+    )]
+    AnotherAccount { kind: &'static str, unseen: Vec<String> },
     #[error("max servers must be a number from 1 to {LARGEST_LIMIT}, not `{0}`")]
     InvalidLimit(String),
     #[error(
@@ -28,17 +38,17 @@ pub enum CloudError {
          {}`", raised(*.limit)
     )]
     AtLimit { kind: &'static str, limit: u32 },
+    #[error(transparent)]
+    NeedsPlan(#[from] NeedsPlan),
     #[error("{kind} runs {running} of Weft's servers: set at least {running}, or remove servers first")]
     BelowServers { kind: &'static str, running: u32 },
     #[error("{0} still runs servers Weft made: destroy them first with `weft servers destroy <id>`")]
     HasServers(&'static str),
     #[error("no server {0} that Weft created in a cloud")]
     NoSuchServer(String),
-    #[error(
-        "{server} carries the edge address {address}: the next look at the edge, within a minute, hands it to \
-         another server, and {server} can be destroyed then"
-    )]
-    InEdge { server: String, address: core::net::IpAddr },
+    /// `when`: what comes first (`lets_go`).
+    #[error("{server} carries the edge address {address}: {when}, and {server} can be destroyed then")]
+    InEdge { server: String, address: core::net::IpAddr, when: String },
     #[error("{kind} holds the edge address {address}, which only its token gives back: {}", holding(.until.as_deref()))]
     HoldsEdge { kind: &'static str, address: core::net::IpAddr, until: Option<String> },
     #[error(transparent)]
@@ -74,6 +84,15 @@ impl From<CloudStoreError> for CloudError {
     }
 }
 
+/// Names in a row: `srv_a, srv_b and the edge address 192.0.2.9`.
+pub(crate) fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 /// Where a provider offers Weft's size: `it has fsn1, hel1 and nbg1`.
 fn offered_in(regions: &[String]) -> String {
     match regions {
@@ -92,10 +111,24 @@ fn sizes_there(sizes: &[String]) -> String {
     }
 }
 
+/// When a server that carries `edge`'s address lets it go.
+pub(crate) fn lets_go(edge: &EdgeRecord) -> String {
+    match edge.given_back_when() {
+        Some(when) => format!("edge mode is off and it is given back {when}"),
+        None if edge.holder.is_some() => {
+            "the next look at the edge, within a minute, takes it off this server".to_owned()
+        }
+        None => {
+            let when = edge.leads_nobody_when();
+            format!("no other server can take it, so this one waits until resolvers have let it go, {when}")
+        }
+    }
+}
+
 /// What to do before disconnecting an account that holds the edge address: turn edge mode off, or wait until `until`.
 fn holding(until: Option<&str>) -> String {
     match until {
-        Some(at) => format!("it is given back at {at}, and the account can be disconnected then"),
+        Some(when) => format!("it is given back {when}, and the account can be disconnected then"),
         None => "turn edge mode off with `weft edge disable` first, and disconnect it once the address is given back, \
                  two minutes later"
             .to_owned(),

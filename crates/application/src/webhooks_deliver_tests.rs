@@ -37,6 +37,7 @@ fn emit_queues_one_delivery_per_listening_endpoint() {
         block_on(world.webhooks().emit(
             &team("team_a"),
             WebhookEventType::DeploySucceeded,
+            "rev_1",
             r#"{"project":"shop"}"#
         ))
         .unwrap(),
@@ -49,7 +50,8 @@ fn emit_queues_one_delivery_per_listening_endpoint() {
     assert!(block_on(world.webhooks().deliveries(&team("team_a"), &other.endpoint.id)).unwrap().is_empty());
     assert!(block_on(world.webhooks().deliveries(&team("team_a"), &quiet.endpoint.id)).unwrap().is_empty());
     assert_eq!(
-        block_on(world.webhooks().emit(&team("team_b"), WebhookEventType::DeploySucceeded, "{}")).unwrap(),
+        block_on(world.webhooks().emit(&team("team_b"), WebhookEventType::DeploySucceeded, "rev_1", "{}"))
+            .unwrap(),
         0
     );
 }
@@ -119,12 +121,13 @@ fn a_delivery_gives_up_after_a_day() {
 }
 
 #[test]
-fn a_removed_endpoint_gives_up_and_a_private_answer_is_retried() {
+fn a_removed_endpoint_is_sent_nothing_and_a_private_answer_is_retried() {
     let world = World::at(WHEN);
     let shown = create(&world, "https://hooks.example.com/weft");
-    block_on(world.webhooks().emit(&team("team_a"), WebhookEventType::DeploySucceeded, "{}")).unwrap();
+    block_on(world.webhooks().emit(&team("team_a"), WebhookEventType::DeploySucceeded, "rev_1", "{}"))
+        .unwrap();
     assert!(block_on(world.webhooks().delete(&team("team_a"), &shown.endpoint.id)).unwrap());
-    assert_eq!(block_on(world.webhooks().deliver()).unwrap().gave_up, 1);
+    assert_eq!(block_on(world.webhooks().deliver()).unwrap(), DeliveryPass::default());
     assert!(world.poster.posts().is_empty());
 
     let shown = create(&world, "https://hooks.example.com/again");
@@ -198,7 +201,8 @@ fn secret_context_names_the_team_and_endpoint() {
 fn a_disabled_endpoint_gives_up_queued_deliveries() {
     let world = World::at(WHEN);
     let shown = create(&world, "https://hooks.example.com/weft");
-    block_on(world.webhooks().emit(&team("team_a"), WebhookEventType::DeploySucceeded, "{}")).unwrap();
+    block_on(world.webhooks().emit(&team("team_a"), WebhookEventType::DeploySucceeded, "rev_1", "{}"))
+        .unwrap();
     block_on(world.webhooks().update(&team("team_a"), &shown.endpoint.id, None, None, Some(false))).unwrap();
     let pass = block_on(world.webhooks().deliver()).unwrap();
     assert_eq!(pass.gave_up, 1);
@@ -216,7 +220,8 @@ fn deliver_posts_several_endpoints_at_once() {
         create(&world, &format!("https://hooks.example.com/{n}"));
     }
     assert_eq!(
-        block_on(world.webhooks().emit(&team("team_a"), WebhookEventType::DeploySucceeded, "{}")).unwrap(),
+        block_on(world.webhooks().emit(&team("team_a"), WebhookEventType::DeploySucceeded, "rev_1", "{}"))
+            .unwrap(),
         3
     );
     let pass = block_on(world.webhooks().deliver()).unwrap();
@@ -235,13 +240,9 @@ fn a_metadata_update_keeps_a_rotated_secret_and_created_at() {
     let id = shown.endpoint.id.clone();
     let created_at = shown.endpoint.created_at;
     let rotated = block_on(world.webhooks().rotate_secret(&team("team_a"), &id)).unwrap();
-    let mut stale = block_on(world.webhooks().get(&team("team_a"), &id)).unwrap().unwrap();
-    // Stale read as before rotate: wrong secret bytes, and an older created_at a buggy UPDATE would write.
-    stale.sealed_secret = shown.endpoint.sealed_secret.clone();
-    stale.created_at = created_at.plus(Duration::from_secs(99));
-    stale.url = weft_domain::WebhookUrl::parse("https://hooks.example.com/next").unwrap();
-    stale.updated_at = world.clock.now();
-    assert!(block_on(world.store.update(&stale)).unwrap());
+    let next = Some("https://hooks.example.com/next");
+    world.clock.advance(Duration::from_secs(99));
+    block_on(world.webhooks().update(&team("team_a"), &id, next, None, None)).unwrap();
     let kept = block_on(world.webhooks().get(&team("team_a"), &id)).unwrap().unwrap();
     assert_eq!(kept.url.to_url(), "https://hooks.example.com/next");
     assert_eq!(kept.created_at, created_at);

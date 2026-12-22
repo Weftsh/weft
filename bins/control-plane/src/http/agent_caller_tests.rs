@@ -184,6 +184,11 @@ async fn a_removed_servers_key_reaches_nothing() {
             (Method::POST, "/v1/agent/claim", Some(json!({"server": server}))),
             (Method::GET, "/v1/agent/routes", None),
             (Method::GET, "/v1/agent/storage", None),
+            (
+                Method::POST,
+                "/v1/agent/seals",
+                Some(json!({"server": server, "object": "", "sha256": "", "bytes": 0})),
+            ),
             (Method::POST, "/v1/agent/logs", Some(json!({"server": server, "lines": []}))),
             (Method::POST, "/v1/agent/deliveries/claim", Some(json!({"server": server}))),
         ] {

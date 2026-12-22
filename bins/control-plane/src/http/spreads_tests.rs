@@ -16,7 +16,7 @@ use weft_adapter_fakes::ManualClock;
 use weft_domain::{
     AccessPolicy, AgentReport, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, failover,
 };
-use weft_ports::{Clock, MoveStore, ProjectStore, ServerStore, SpreadStore};
+use weft_ports::{Clock, MoveStore, ServerStore, SpreadStore};
 
 use super::router;
 use super::routing_table::challenges_passed_tests::passed_among;
@@ -305,7 +305,7 @@ async fn the_loop_ends_a_spread_made_as_its_production_became_private() {
     let plane = plane().await;
     let project = ProjectId::parse(&plane.project).unwrap();
     let private = AccessPolicy { private: true, ..AccessPolicy::default() };
-    assert!(plane.state.projects.set_access(&project, &private).await.unwrap());
+    assert!(weft_testkit::with_access(&*plane.state.projects, &project, &private).await.unwrap());
     plane.spread().await;
     let turns = crate::moving::step_every_team(&plane.state).await;
     assert_eq!(turns, [(TeamId::first(), Ok(true))]);

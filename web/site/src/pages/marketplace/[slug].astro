@@ -26,9 +26,8 @@ const said = MARKETPLACE.app;
 <Base page={page}>
   <section class="wrap hero" aria-labelledby="app-title">
     <div class="hero-head">
-      <p class="mkt-badges">
-        <span class="mkt-badge">{app.category_label}</span>
-        <span class={`mkt-badge status-${app.status}`}>{app.status_label}</span>
+      <p class="tool-eyebrow">
+        <a href={PAGES.marketplace.path}>{said.list}</a> · {app.category_label}
       </p>
       <h1 id="app-title">{app.name}</h1>
     </div>
@@ -37,9 +36,6 @@ const said = MARKETPLACE.app;
         <p class="lead">{page.lead}</p>
         <div class="cta-row">
           <Cta position="hero" variant="large" icon />
-          <a class="secondary" href={PAGES.marketplace.path} data-cta="marketplace" data-position="hero">
-            {said.back}
-          </a>
         </div>
         <p class="price-line">{NO_CARD}</p>
       </div>

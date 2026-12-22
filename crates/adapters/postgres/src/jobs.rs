@@ -8,11 +8,11 @@ use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 use weft_domain::{
     Job, JobId, JobKind, JobState, Lease, MOST_WAITING_JOBS, ProjectId, Rebuild, RepoRef, RevisionId,
-    RootDirectory, RunCommand, ServerId, Timestamp,
+    RunCommand, ServerId, Timestamp,
 };
 use weft_ports::{JobQueue, JobQueueError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns a job is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
@@ -58,13 +58,14 @@ fn count(row: &PgRow, column: &str) -> Result<u32, JobQueueError> {
 fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
     let text = |column: &str| -> Result<String, JobQueueError> { row.try_get(column).map_err(unavailable) };
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("jobs", e));
+    let holder: Option<String> = row.try_get("holder").map_err(unavailable)?;
+    let holder = holder.as_deref().map(ServerId::parse).transpose().map_err(|e| bad(&e))?;
     let state = match text("state")?.as_str() {
         "queued" => JobState::Queued,
         "leased" => {
-            let holder: Option<String> = row.try_get("holder").map_err(unavailable)?;
             let until: Option<i64> = row.try_get("lease_until").map_err(unavailable)?;
             JobState::Leased {
-                server: ServerId::parse(&holder.unwrap_or_default()).map_err(|e| bad(&e))?,
+                server: holder.clone().ok_or_else(|| bad(&"a lease with no holder"))?,
                 until: timestamp(until.unwrap_or(0)),
             }
         }
@@ -86,10 +87,9 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
             .map_err(|e| bad(&e))?,
             branch: text("branch")?,
             commit: row.try_get("commit_sha").map_err(unavailable)?,
-            root: RootDirectory::parse(
-                &row.try_get::<Option<String>, _>("root_directory").map_err(unavailable)?.unwrap_or_default(),
-            )
-            .map_err(|e| bad(&e))?,
+            root: crate::projects_fields::root(
+                row.try_get::<Option<String>, _>("root_directory").map_err(unavailable)?.as_deref(),
+            ),
             pushed: row.try_get("pushed").map_err(unavailable)?,
             again: again(row)?,
             ahead: row.try_get("ahead").map_err(unavailable)?,
@@ -113,6 +113,8 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
         id: JobId::parse(&text("id")?).map_err(|e| bad(&e))?,
         kind,
         lease: Lease {
+            // Kept once the job has ended (the release before this one cleared it).
+            ended_by: holder.filter(|_| matches!(state, JobState::Succeeded | JobState::Failed { .. })),
             state,
             attempts: count(row, "attempts")?,
             max_attempts: count(row, "max_attempts")?,
@@ -123,28 +125,16 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
     })
 }
 
-/// The job in `row`, one of many: one that does not read back is said and passed over, so that it holds up only
-/// itself, never every other job read with it.
-fn readable(row: &PgRow) -> Option<Job> {
-    read_job(row)
-        .inspect_err(|error| {
-            let id: String = row.try_get("id").unwrap_or_default();
-            tracing::error!(job = %id, %error, "a job in the queue cannot be read: passed over");
-        })
-        .ok()
-}
-
 /// Writes a job's lease back, inside the transaction that read it. A deploy's build that has ended is untold from now on
 /// (`jobs_told.rs`).
 async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job, now: Timestamp) -> Result<(), JobQueueError> {
     let untold = job.kind.is_deploy() && job.lease.outcome().is_some();
+    let ended_by = job.lease.ended_by.as_ref();
     let (state, holder, until, reason) = match &job.lease.state {
         JobState::Queued => ("queued", None, None, None),
-        JobState::Leased { server, until } => {
-            ("leased", Some(server.to_string()), Some(millis(*until)), None)
-        }
-        JobState::Succeeded => ("succeeded", None, None, None),
-        JobState::Failed { reason } => ("failed", None, None, Some(reason.clone())),
+        JobState::Leased { server, until } => ("leased", Some(server), Some(millis(*until)), None),
+        JobState::Succeeded => ("succeeded", ended_by, None, None),
+        JobState::Failed { reason } => ("failed", ended_by, None, Some(reason.clone())),
     };
     sqlx::query(
         "UPDATE jobs SET state = $2, holder = $3, lease_until = $4, reason = $5, attempts = $6, renewals = $7, \
@@ -152,7 +142,7 @@ async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job, now: Timestamp) ->
     )
     .bind(job.id.as_str())
     .bind(state)
-    .bind(holder)
+    .bind(holder.map(ServerId::as_str))
     .bind(until)
     .bind(reason)
     .bind(number(job.lease.attempts))
@@ -286,7 +276,7 @@ impl JobQueue for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        Ok(rows.iter().filter_map(readable).filter(|job| job.lease.claimable(now)).collect())
+        Ok(readable(&rows, read_job).into_iter().filter(|job| job.lease.claimable(now)).collect())
     }
 
     async fn renew(
@@ -321,8 +311,7 @@ impl JobQueue for PgStores {
         .await
         .map_err(unavailable)?;
         let mut expired = Vec::new();
-        for row in &rows {
-            let Some(mut candidate) = readable(row) else { continue };
+        for mut candidate in readable(&rows, read_job) {
             if candidate.lease.expire(now) {
                 write(&mut tx, &candidate, now).await?;
                 expired.push(candidate);
@@ -342,6 +331,10 @@ impl JobQueue for PgStores {
 
     async fn told(&self, id: &JobId) -> Result<(), JobQueueError> {
         self.job_told(id).await
+    }
+
+    async fn build_again(&self, id: &JobId, now: Timestamp) -> Result<Job, JobQueueError> {
+        self.change(id, now, |job| Ok(job.lease.again()?)).await
     }
 
     async fn get(&self, id: &JobId) -> Result<Option<Job>, JobQueueError> {

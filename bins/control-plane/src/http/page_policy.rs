@@ -20,10 +20,10 @@ use crate::state::{AppState, Stores};
 /// nothing, and never in a frame.
 pub(super) const NOT_A_PAGE: &str = "default-src 'none'; frame-ancestors 'none'";
 
-/// The policy of a page the control plane writes with `style`: that style, its forms sent here and to `forms_to`, and
-/// nothing else.
-pub(super) fn written(style: &str, forms_to: Option<&str>) -> HeaderValue {
-    let forms_to = forms_to.map(|origin| format!(" {origin}")).unwrap_or_default();
+/// The policy of a page the control plane writes with `style`: that style, its forms sent here and on to `forms_to`,
+/// and nothing else.
+pub(super) fn written(style: &str, forms_to: &[String]) -> HeaderValue {
+    let forms_to: String = forms_to.iter().map(|origin| format!(" {origin}")).collect();
     let style = weft_adapter_crypto::csp_hash(style);
     let policy = format!(
         "default-src 'none'; style-src '{style}'; img-src 'self'; base-uri 'none'; form-action 'self'{forms_to}; \

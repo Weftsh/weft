@@ -1,0 +1,21 @@
+id: provider-answer-dropped
+language: Rust
+severity: error
+message: What a cloud provider answered to a create, a removal or a routing is dropped, so what it goes on billing is forgotten
+note: |
+  A machine or an address the provider did not take back is billed until it is, and nobody reads of it. Match on the
+  answer: `Ok` and `NotFound` are gone; keep the rest where a later pass looks for it (`EdgeStore::ask_address`, a
+  `cloud_servers` row) and name the machine or the address, and the provider, to whoever pays for it.
+files:
+  - crates/application/src/**/*.rs
+  - bins/control-plane/src/**/*.rs
+ignores:
+  - '**/*_tests.rs'
+rule:
+  any:
+    - pattern: let _ = $PROVIDER.$CALL($$$ARGS).await;
+    - pattern: let _ = $PROVIDER.$CALL($$$ARGS).await.$WITH($$$MORE);
+    - pattern: $PROVIDER.$CALL($$$ARGS).await.ok()
+    - pattern: drop($PROVIDER.$CALL($$$ARGS).await)
+constraints:
+  CALL: { regex: '^(create|destroy|create_address|route_address|delete_address)$' }

@@ -104,7 +104,7 @@ pub struct Certificates {
     dns: Arc<dyn HostDns>,
     /// How long one name may take to look up.
     lookup_limit: Duration,
-    loaded: RwLock<HashMap<String, Loaded>>,
+    loaded: RwLock<HashMap<String, Loaded>>, // ast-grep-ignore: shared-map-only-grows -- tls_run_out.rs
     challenges: Mutex<HashMap<String, String>>,
     pending: Pending,
     reached: RwLock<ReachedAt>,

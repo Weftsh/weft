@@ -1,6 +1,9 @@
 //! What a team is told of its apps and servers, by mail (`alerts`) and to an address of its own (`webhooks`): their names,
 //! which the crate exports with the rest of its own (`lib.rs`).
 
+pub use crate::alert_confirmations::{
+    CONFIRMATION_COOLDOWN, CONFIRMATIONS_BY_TEAM, CONFIRMATIONS_KEPT, ConfirmationWait, ConfirmationsSent,
+};
 pub use crate::alert_fatigue::{
     ACME_TLS_GRACE, ALERT_BURST_WINDOW, ALERT_FLAP_COOLDOWN, ALERTS_PER_BURST, DEFAULT_DOWNTIME_ALERT_DELAY,
     DEPLOY_ALERT_GRACE, MAX_DOWNTIME_ALERT_DELAY, MIN_DOWNTIME_ALERT_DELAY, OFFLINE_ALERT_AFTER,
@@ -15,8 +18,8 @@ pub use crate::alerts::{
     EmailAddressError, GIVE_UP_AFTER, MOST_ALERT_ADDRESSES, Mail, alert_mail, confirmation_mail, retry_in,
 };
 pub use crate::webhook_events::{
-    MOST_WEBHOOKS, WEBHOOK_DELIVERIES_KEPT, WEBHOOK_GIVE_UP_AFTER, WEBHOOK_LEASE, WEBHOOK_POST_WITHIN,
-    WebhookEventType, webhook_retry_after,
+    MOST_WEBHOOK_DELIVERIES_WAITING, MOST_WEBHOOKS, WEBHOOK_DELIVERIES_KEPT, WEBHOOK_GIVE_UP_AFTER,
+    WEBHOOK_LEASE, WEBHOOK_POST_WITHIN, WebhookEventRefused, WebhookEventType, webhook_retry_after,
 };
 pub use crate::webhook_sign::{
     WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, msg_id_fits, signed_content,
@@ -24,6 +27,6 @@ pub use crate::webhook_sign::{
 };
 pub use crate::webhook_url::{WebhookUrl, WebhookUrlError};
 pub use crate::webhooks::{
-    WebhookDelivery, WebhookDeliveryEnd, WebhookDeliveryStatus, WebhookEndpoint, WebhookEndpointId,
-    event_payload,
+    WebhookChange, WebhookDelivery, WebhookDeliveryEnd, WebhookDeliveryStatus, WebhookEndpoint,
+    WebhookEndpointId, event_payload,
 };

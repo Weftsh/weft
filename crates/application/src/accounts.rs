@@ -4,8 +4,9 @@
 
 use weft_domain::oauth::McpClient;
 use weft_domain::{
-    ApiToken, Caller, GitHubAccount, GitHubLogin, GitHubUser, Invitation, LoginError, Member, Membership,
-    ProjectId, SESSION_LENGTH, SignedIn, TeamId, Timestamp, TokenError, TooNew, personal_token_expires,
+    ApiToken, Caller, ClientAccess, ClientGrant, GitHubAccount, GitHubLogin, GitHubUser, Invitation,
+    LoginError, Member, Membership, ProjectId, SESSION_LENGTH, SignedIn, TeamId, Timestamp, TokenError,
+    TooNew, personal_token_expires,
 };
 use weft_ports::{AccountStoreError, Clock, Ids, InvitationStore, Removal, Tokens};
 
@@ -223,15 +224,16 @@ impl<S: InvitationStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized>
         team: &TeamId,
         account: &GitHubAccount,
         client: &McpClient,
+        access: ClientAccess,
     ) -> Result<Issued, AccountError> {
-        self.issue(team, account, Some(client.name.clone())).await
+        self.issue(team, account, Some(ClientGrant { name: client.name.clone(), access })).await
     }
 
     async fn issue(
         &self,
         team: &TeamId,
         account: &GitHubAccount,
-        client: Option<String>,
+        client: Option<ClientGrant>,
     ) -> Result<Issued, AccountError> {
         let members = self.store.members(team).await?;
         let Some(member) = members.into_iter().find(|m| m.is(account)) else {

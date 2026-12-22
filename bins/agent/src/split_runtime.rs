@@ -125,7 +125,7 @@ impl SplitRuntime {
         if let Some(other) = was.filter(|was| *was != side) {
             let running = self
                 .on(other)
-                .processes()
+                .processes()?
                 .into_iter()
                 .any(|(id, status)| id == spec.id && status == ProcessStatus::Running);
             if running {
@@ -158,10 +158,11 @@ impl Runtime for SplitRuntime {
         self.of(id).limit(id, limits)
     }
 
-    /// Both runtimes' processes, sorted by id, each noted as the one that runs it.
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
-        let own = self.own.processes();
-        let service = self.service.processes();
+    /// Both runtimes' processes, sorted by id, each noted as the one that runs it; an error when either cannot tell
+    /// of its own, which the other's say nothing of.
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
+        let own = self.own.processes()?;
+        let service = self.service.processes()?;
         let mut sides = self.sides();
         let mut all = BTreeMap::new();
         for (side, processes) in [(Side::Own, own), (Side::Service, service)] {
@@ -170,7 +171,7 @@ impl Runtime for SplitRuntime {
                 all.insert(id, status);
             }
         }
-        all.into_iter().collect()
+        Ok(all.into_iter().collect())
     }
 
     fn output_tail(&self, id: &str) -> String {

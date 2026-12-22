@@ -32,6 +32,7 @@ weft_testkit::edge_store_contract!(async fresh(), run);
 weft_testkit::challenge_store_contract!(async fresh(), run);
 weft_testkit::billing_store_contract!(async fresh(), run);
 weft_testkit::allowance_store_contract!(async fresh(), run);
+weft_testkit::referral_store_contract!(async fresh(), run);
 weft_testkit::abuse_store_contract!(async fresh(), run);
 weft_testkit::env_store_contract!(async fresh(), run);
 weft_testkit::log_store_contract!(async fresh(), run);
@@ -68,3 +69,6 @@ weft_testkit::sealed_values_contract!(BackupSecrets; async fresh(), run);
 weft_testkit::sealed_values_contract!(Answers; async fresh(), run);
 weft_testkit::webhook_store_contract!(async fresh(), run);
 weft_testkit::sealed_values_contract!(WebhookSecrets; async fresh(), run);
+
+#[path = "tests_webhooks.rs"]
+mod webhooks;

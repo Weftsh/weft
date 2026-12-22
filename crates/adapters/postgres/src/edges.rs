@@ -6,27 +6,40 @@
 
 use core::net::IpAddr;
 
-use weft_domain::{CloudKind, EdgeRecord, ServerId, TeamId, Timestamp};
+use weft_domain::{CloudKind, EdgeAsked, EdgeRecord, ServerId, TeamId, Timestamp};
 use weft_ports::{EdgeStore, EdgeWritten, ServerStoreError};
 
 use crate::locks::PgLock;
 use crate::pool::locked;
 use crate::servers::unavailable;
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns an edge is read from, in `EdgeRow`'s order.
 macro_rules! edge_columns {
     () => {
-        "team, cloud, address_id, address, holder, standby, revision, since, ending"
+        "team, cloud, address_id, address, region, holder, standby, revision, since, ending, \
+         names_left"
     };
 }
 
-type EdgeRow = (String, String, String, String, Option<String>, Option<String>, i64, i64, Option<i64>);
+type EdgeRow = (
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    i64,
+    i64,
+    Option<i64>,
+    Option<i64>,
+);
 
 type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
 fn edge(
-    (team, cloud, address_id, address, holder, standby, revision, since, ending): EdgeRow,
+    (team, cloud, address_id, address, region, holder, standby, revision, since, ending, names_left): EdgeRow,
 ) -> Result<EdgeRecord, ServerStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("edges", e));
     let server = |id: Option<String>| id.map(|id| ServerId::parse(&id).map_err(|e| bad(&e))).transpose();
@@ -35,11 +48,33 @@ fn edge(
         cloud: CloudKind::parse(&cloud).map_err(|e| bad(&e))?,
         address_id,
         address: address.parse::<IpAddr>().map_err(|e| bad(&e))?,
+        region,
         holder: server(holder)?,
         standby: server(standby)?,
         revision: u64::try_from(revision).map_err(|e| bad(&e))?,
         since: timestamp(since),
         ending: ending.map(timestamp),
+        names_left: names_left.map(timestamp),
+    })
+}
+
+/// What was asked of a provider, as its row holds it: team, label, cloud, when, the addresses held before, and the
+/// address's id, itself and whether the team was told.
+type AskedRow = (String, String, String, i64, Vec<String>, Option<String>, Option<String>, bool);
+
+fn asked(
+    (team, label, cloud, at, before, id, address, told): AskedRow,
+) -> Result<EdgeAsked, ServerStoreError> {
+    let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("edge_asked", e));
+    let address = address.map(|address| address.parse::<IpAddr>().map_err(|e| bad(&e))).transpose()?;
+    Ok(EdgeAsked {
+        team: TeamId::parse(&team).map_err(|e| bad(&e))?,
+        cloud: CloudKind::parse(&cloud).map_err(|e| bad(&e))?,
+        label,
+        at: timestamp(at),
+        before,
+        made: id.zip(address),
+        told,
     })
 }
 
@@ -89,7 +124,7 @@ impl EdgeStore for PgStores {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.into_iter().map(edge).collect()
+        Ok(readable(rows, edge))
     }
 
     async fn start_edge(&self, record: &EdgeRecord) -> Result<EdgeWritten, ServerStoreError> {
@@ -108,8 +143,8 @@ impl EdgeStore for PgStores {
             return refused(tx, EdgeWritten::NotActive(id)).await;
         }
         let row: EdgeRow = sqlx::query_as(concat!(
-            "INSERT INTO edges (team, cloud, address_id, address, holder, standby, revision, since, ending) \
-             VALUES ($1, $2, $3, $4, $5, $6, 1, $7, NULL) RETURNING ",
+            "INSERT INTO edges (team, cloud, address_id, address, holder, standby, revision, since, ending, \
+             region) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, NULL, $8) RETURNING ",
             edge_columns!()
         ))
         .bind(record.team.as_str())
@@ -119,6 +154,7 @@ impl EdgeStore for PgStores {
         .bind(record.holder.as_ref().map(ServerId::as_str))
         .bind(record.standby.as_ref().map(ServerId::as_str))
         .bind(millis(record.since))
+        .bind(record.region.as_deref())
         .fetch_one(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -148,7 +184,8 @@ impl EdgeStore for PgStores {
         }
         let standby = standby.filter(|s| Some(*s) != holder);
         let row: EdgeRow = sqlx::query_as(concat!(
-            "UPDATE edges SET holder = $2, standby = $3, revision = revision + 1 WHERE team = $1 RETURNING ",
+            "UPDATE edges SET holder = $2, standby = $3, names_left = NULL, revision = revision + 1 \
+             WHERE team = $1 RETURNING ",
             edge_columns!()
         ))
         .bind(team.as_str())
@@ -168,7 +205,8 @@ impl EdgeStore for PgStores {
         when: Timestamp,
     ) -> Result<EdgeWritten, ServerStoreError> {
         let row: Option<EdgeRow> = sqlx::query_as(concat!(
-            "UPDATE edges SET ending = $3, revision = revision + 1 WHERE team = $1 AND revision = $2 RETURNING ",
+            "UPDATE edges SET ending = $3, names_left = NULL, revision = revision + 1 \
+             WHERE team = $1 AND revision = $2 RETURNING ",
             edge_columns!()
         ))
         .bind(team.as_str())
@@ -180,6 +218,34 @@ impl EdgeStore for PgStores {
         row.map_or(Ok(EdgeWritten::Stale), |row| edge(row).map(EdgeWritten::Done))
     }
 
+    async fn edge_names_left(&self, edge: &EdgeRecord, when: Timestamp) -> Result<bool, ServerStoreError> {
+        let left = sqlx::query(
+            "UPDATE edges SET names_left = $4 WHERE team = $1 AND address_id = $2 AND revision = $3 AND \
+             (ending IS NOT NULL OR holder IS NULL) AND names_left IS NULL",
+        )
+        .bind(edge.team.as_str())
+        .bind(&edge.address_id)
+        .bind(revision(edge.revision))
+        .bind(millis(when))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(left.rows_affected() > 0)
+    }
+
+    async fn edge_made_in(&self, edge: &EdgeRecord, region: &str) -> Result<bool, ServerStoreError> {
+        let kept = sqlx::query(
+            "UPDATE edges SET region = $3 WHERE team = $1 AND address_id = $2 AND region IS NULL",
+        )
+        .bind(edge.team.as_str())
+        .bind(&edge.address_id)
+        .bind(region)
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(kept.rows_affected() > 0)
+    }
+
     async fn forget_edge(&self, team: &TeamId, at: u64) -> Result<bool, ServerStoreError> {
         let gone = sqlx::query("DELETE FROM edges WHERE team = $1 AND revision = $2")
             .bind(team.as_str())
@@ -188,6 +254,48 @@ impl EdgeStore for PgStores {
             .await
             .map_err(unavailable)?;
         Ok(gone.rows_affected() > 0)
+    }
+
+    async fn ask_address(&self, asked: &EdgeAsked) -> Result<(), ServerStoreError> {
+        let made = asked.made.as_ref();
+        sqlx::query(
+            "INSERT INTO edge_asked (team, label, cloud, asked_at, held_before, address_id, address, told) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (team, label) DO UPDATE SET \
+             address_id = EXCLUDED.address_id, address = EXCLUDED.address, told = EXCLUDED.told",
+        )
+        .bind(asked.team.as_str())
+        .bind(&asked.label)
+        .bind(asked.cloud.as_str())
+        .bind(millis(asked.at))
+        .bind(&asked.before)
+        .bind(made.map(|(id, _)| id))
+        .bind(made.map(|(_, address)| address.to_string()))
+        .bind(asked.told)
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn addresses_asked(&self) -> Result<Vec<EdgeAsked>, ServerStoreError> {
+        let rows: Vec<AskedRow> = sqlx::query_as(
+            "SELECT team, label, cloud, asked_at, held_before, address_id, address, told FROM edge_asked \
+             ORDER BY team, label",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(readable(rows, asked))
+    }
+
+    async fn address_settled(&self, asked: &EdgeAsked) -> Result<(), ServerStoreError> {
+        sqlx::query("DELETE FROM edge_asked WHERE team = $1 AND label = $2")
+            .bind(asked.team.as_str())
+            .bind(&asked.label)
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
     }
 
     async fn lock_edge(&self, team: &TeamId) -> Result<PgLock, ServerStoreError> {

@@ -1,61 +1,33 @@
 ---
 import Base from "../../layouts/Base.astro";
-import Cta from "../../components/Cta.astro";
 import FinalCta from "../../components/FinalCta.astro";
-import Transcript from "../../components/Transcript.astro";
 import { NO_CARD, PAGES, TOOLS } from "../../content";
-import oneCall from "../../data/one-call.txt?raw";
-import "../../styles/home.css";
 ---
 
 <Base page={PAGES.tools}>
-  <section class="wrap hero" aria-labelledby="tools-title">
-    <div class="hero-head">
-      <p class="eyebrow">No key, no account</p>
-      <h1 id="tools-title">Small tools. Real answers.</h1>
-    </div>
-    <div class="hero-body">
-      <div class="hero-copy">
-        <p class="lead">
-          Small, keyless utilities for people and agents. Each tool has a page and a JSON API documented in{" "}
-          <a class="link" href="/llms.txt">
-            llms.txt
-          </a>
-          .
-        </p>
-        <div class="cta-row">
-          <Cta position="hero" variant="large" icon />
-          <a class="secondary" href="#list" data-cta="tools-list" data-position="hero">
-            See the tools →
-          </a>
+  <section class="wrap page-head" aria-labelledby="tools-title">
+    <h1 id="tools-title">Tools</h1>
+    <p class="lead">
+      Small, keyless utilities for people and agents. Most have a page and a JSON API documented in{" "}
+      <a href="/llms.txt">llms.txt</a>; the rest work in your browser alone.
+    </p>
+  </section>
+
+  <section class="wrap tools-list" aria-label="Available tools">
+    {TOOLS.map((tool) => (
+      <article class="tool-row">
+        <div>
+          <h2>
+            <a href={tool.href}>{tool.title}</a>
+          </h2>
+          <p>{tool.body}</p>
         </div>
-        <p class="price-line">{NO_CARD}</p>
-      </div>
-      <Transcript title="One call, and what a month costs" captured={oneCall} marked={/\$44 \/ month/} />
-    </div>
+        <p class="tool-api">{tool.api ? <code>{tool.api}</code> : "In your browser alone"}</p>
+      </article>
+    ))}
   </section>
 
-  <section id="list" class="section-band" aria-label="Available tools">
-    <div class="wrap section reveal">
-      <div class="tools-list">
-        {TOOLS.map((tool) => (
-          <article class="tool-row">
-            <div>
-              <h2>
-                <a href={tool.href}>{tool.title}</a>
-              </h2>
-              <p>{tool.body}</p>
-            </div>
-            <p class="tool-api">
-              <code>{tool.api}</code>
-            </p>
-          </article>
-        ))}
-      </div>
-    </div>
-  </section>
-
-  <FinalCta title="Ready to run it on your own box?" note={NO_CARD} />
+  <FinalCta title="Ship on servers you own" note={NO_CARD} />
 </Base>
 
 <style>
@@ -63,6 +35,7 @@ import "../../styles/home.css";
     display: flex;
     flex-direction: column;
     gap: 0;
+    padding-bottom: 72px;
   }
 
   .tool-row {
@@ -70,7 +43,7 @@ import "../../styles/home.css";
     grid-template-columns: 1fr auto;
     gap: 24px;
     align-items: end;
-    padding: 32px 0;
+    padding: 28px 0;
     border-top: 1px solid var(--rule);
   }
 
@@ -79,7 +52,7 @@ import "../../styles/home.css";
   }
 
   .tool-row h2 {
-    font: 500 24px/1.25 var(--sans);
+    font: 500 22px/1.25 var(--sans);
     letter-spacing: 0;
   }
 

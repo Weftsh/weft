@@ -1,0 +1,32 @@
+id: fan-out-without-a-most
+language: Rust
+severity: error
+message: The control plane starts something for each of many with no most, so one team's many take what every team shares
+note: |
+  Each task holds a socket, a thread or a database connection, and how many there are is up to whoever made the things
+  walked (a project's domains, a team's servers). Do them through `crate::side_by_side::side_by_side`, which takes turns
+  (`TeamTurns` where a team's are apart from everyone's) and gives the answers in order (decisions 0098 and 0111).
+files:
+  - bins/control-plane/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests.rs"
+  - bins/control-plane/src/side_by_side.rs
+  # The process's own loops, one of each, held for as long as it runs.
+  - bins/control-plane/src/loops.rs
+  # A task for each connection taken: as many as the process may have files open, each let go of within its limits.
+  - bins/control-plane/src/serving.rs
+rule:
+  any:
+    - pattern: tokio::task::JoinSet::new()
+    - pattern: JoinSet::new()
+    - all:
+        - any:
+            - pattern: tokio::spawn($$$WORK)
+            - pattern: tokio::task::spawn($$$WORK)
+        - inside:
+            stopBy: end
+            any:
+              - kind: for_expression
+              - kind: closure_expression
+                inside: { kind: arguments, inside: { kind: call_expression, regex: '^[\s\S]*\.(map|for_each|filter_map|flat_map)\(' } }

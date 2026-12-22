@@ -141,7 +141,8 @@ where
         let schedule = input.schedule.as_deref().map(str::trim).filter(|schedule| !schedule.is_empty());
         let schedule = schedule.map(CronSchedule::parse).transpose()?;
         let (access_key, secret) = (input.access_key.trim(), input.secret.trim());
-        let bucket = buckets.open(&place, access_key, secret).map_err(MarketplaceError::Unaddressable)?;
+        let bucket =
+            buckets.open(team, &place, access_key, secret).map_err(MarketplaceError::Unaddressable)?;
         check_storage(&bucket, self.clock).await?;
         let context = backup_secret_context(&service.id, team, &place, access_key);
         let sealed_secret = self.sealer.seal(secret, &context);

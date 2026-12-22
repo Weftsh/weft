@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use weft_domain::{RepoRef, RepoToken};
+use weft_domain::{KeptComment, RepoRef, RepoToken};
 use weft_ports::{PullRequestError, PullRequests};
 
 use crate::lock;
@@ -82,8 +82,7 @@ impl PullRequests for FakePullRequests {
         &self,
         repo: &RepoRef,
         number: u64,
-        marker: &str,
-        body: &str,
+        comment: &KeptComment,
     ) -> Result<(), PullRequestError> {
         let mut pulls = lock(&self.pulls);
         let me = &self.holder;
@@ -91,9 +90,9 @@ impl PullRequests for FakePullRequests {
             .get_mut(&number)
             .filter(|pull| pull.repo.eq_ignore_ascii_case(&repo.to_string()))
             .ok_or_else(|| PullRequestError::Refused(format!("{repo} has no pull request #{number}")))?;
-        match pull.comments.iter_mut().find(|(who, text)| who == me && text.contains(marker)) {
-            Some((_, text)) => body.clone_into(text),
-            None => pull.comments.push((me.clone(), body.to_owned())),
+        match pull.comments.iter_mut().find(|(who, text)| who == me && comment.is_in(text)) {
+            Some((_, text)) => comment.body().clone_into(text),
+            None => pull.comments.push((me.clone(), comment.body().to_owned())),
         }
         Ok(())
     }

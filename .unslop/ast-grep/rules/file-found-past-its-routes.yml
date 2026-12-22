@@ -1,0 +1,21 @@
+id: file-found-past-its-routes
+language: Rust
+severity: error
+message: The router finds a build's file without asking the build's routes, which may keep it from this visitor
+note: |
+  A build's redirects, statuses and middleware stand in front of its files. A route of the router's own that finds the
+  file itself shows it to whoever they turn away, as `/_vercel/image` did. Ask the build as the visitor would, through
+  `routed::answer` (with `OnlyFiles` for a file and nothing of the app's: bins/router/src/images.rs).
+files:
+  - bins/router/src/**/*.rs
+ignores:
+  - bins/router/src/**/*_tests.rs
+  - bins/router/src/files.rs
+  - bins/router/src/routed.rs
+  - bins/router/src/output.rs
+  - bins/router/src/serve.rs
+rule:
+  any:
+    - pattern: $SITE.resolve($PATH)
+    - pattern: Site::resolve($SITE, $PATH)
+    - pattern: files::resolve($$$)

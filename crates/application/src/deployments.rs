@@ -216,19 +216,34 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         })
     }
 
-    /// Points production at `revision`, and returns it. Nothing is rebuilt.
+    /// Points production at `revision`, and returns it. Nothing is rebuilt. The builds of production that stand ready
+    /// and are newer are passed over: one whose promotion is still to be made, its report or its control plane lost on
+    /// the way, does not take production from it later.
     pub async fn promote(&self, project: &ProjectId, revision: &RevisionId) -> Result<Revision, DeployError> {
         let found = self.find(project, revision).await?;
         for _ in 0..ATTEMPTS {
             let mut alias = self.store.alias(project).await?;
             let read = alias.version();
             alias.promote(revision, found.status, read)?;
+            let alias = alias.passing_over(self.ready_after(project, revision).await?);
             match self.store.save_alias(project, &alias, read).await {
                 Err(DeploymentStoreError::Conflict) => continue,
                 other => return other.map(|()| found).map_err(Into::into),
             }
         }
         Err(DeployError::Busy)
+    }
+
+    /// The builds of production that stand ready and were deployed after `revision`, newest first.
+    async fn ready_after(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<Vec<RevisionId>, DeployError> {
+        let newer = self.store.revisions(project).await?.into_iter().take_while(|r| &r.id != revision);
+        let ready =
+            |r: &Revision| r.status == RevisionStatus::Ready && r.environment == EnvTarget::Production;
+        Ok(newer.filter(ready).map(|r| r.id).collect())
     }
 
     /// Moves production back to the revision it served before, and returns it, read before the move: once production

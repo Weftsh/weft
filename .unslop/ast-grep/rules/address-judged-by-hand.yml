@@ -1,0 +1,18 @@
+id: address-judged-by-hand
+language: Rust
+severity: error
+message: An address is judged private by the standard library's lists, which miss most of what is not public
+note: |
+  `is_private`, `is_link_local` and the like know a few IPv4 blocks each, and nothing of an IPv4 address carried in an
+  IPv6 one, which a network may translate back (64:ff9b::a9fe:a9fe is a cloud's metadata service).
+  `weft_domain::is_public` is the one judge, held to IANA's registries by a table (decision 0111).
+  The rule knows a method by its name alone: a type of ours with one of these names (whether a project is private, say)
+  takes `// ast-grep-ignore: address-judged-by-hand` on the line before, with why.
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests.rs"
+rule:
+  pattern: $IP.$JUDGE()
+constraints:
+  JUDGE:
+    regex: ^(is_private|is_link_local|is_unique_local|is_unicast_link_local|is_shared|is_global|is_benchmarking|is_documentation)$

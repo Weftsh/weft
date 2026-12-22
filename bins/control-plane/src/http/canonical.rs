@@ -36,7 +36,7 @@ pub(crate) async fn verified_domains<S: Stores>(
             continue;
         }
         let (host, reached) = records.production(project, now).await.map_err(unavailable)?;
-        let statuses = checks.statuses(&own, &host, &reached, now, false).await;
+        let statuses = checks.statuses(&project.team, &own, &host, &reached, now, false).await;
         let verified = own.iter().zip(&statuses).map(|(domain, status)| (domain, status.verified()));
         if let Some(domain) = canonical_domain(verified) {
             found.insert(project.id.clone(), domain.to_owned());

@@ -129,6 +129,9 @@ pub struct HygieneBody {
     pub version_drift: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cve_summary: Option<CveSummary>,
+    /// Since when the server has needed attention ([`ServerHygiene::attention_since`]): the store's to fill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attention_since: Option<Timestamp>,
 }
 
 impl From<&ServerHygiene> for HygieneBody {
@@ -146,6 +149,7 @@ impl From<&ServerHygiene> for HygieneBody {
             target_version: h.target_version.clone(),
             version_drift: h.version_drift,
             cve_summary: h.cve_summary.clone(),
+            attention_since: None,
         }
     }
 }
@@ -222,6 +226,17 @@ impl ServerHygiene {
             (false, _) => HygieneStanding::Attention,
             (true, true) => HygieneStanding::Ok,
             (true, false) => HygieneStanding::Unknown,
+        }
+    }
+
+    /// Since when the server has needed attention, `before` being what its last report left: from the first report that
+    /// found something to the next that is `ok`. One that could not read a check settles nothing either way.
+    #[must_use]
+    pub fn attention_since(&self, before: Option<Timestamp>) -> Option<Timestamp> {
+        match self.standing() {
+            HygieneStanding::Attention => before.or(Some(self.at)),
+            HygieneStanding::Unknown => before,
+            HygieneStanding::Ok => None,
         }
     }
 

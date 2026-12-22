@@ -12,7 +12,8 @@ impl World {
     fn lost(&self) -> String {
         self.connect("2").unwrap();
         self.cloud.lose_next_answer();
-        block_on(self.clouds().create_server(&self.cloud, CloudKind::Hetzner, &test_release())).unwrap_err();
+        block_on(self.clouds().create_server(&self.cloud, CloudKind::Hetzner, &test_release(), None))
+            .unwrap_err();
         self.clock.advance(weft_domain::RESERVATION_SETTLES);
         block_on(self.cloud.list("provider-token", "weft")).unwrap().remove(0).name
     }

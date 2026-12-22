@@ -138,6 +138,19 @@ impl Oci {
         Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
     }
 
+    /// `list` as a runtime starts, asked again a few times: nothing is made until what runs already is known.
+    pub(crate) fn list_at_start(&self) -> Result<BTreeMap<String, String>, String> {
+        let mut listed = self.list();
+        for _ in 0..4 {
+            if listed.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            listed = self.list();
+        }
+        listed.map_err(|why| format!("cannot tell which containers there are already: {why}"))
+    }
+
     /// Every container it knows in its state, with its status (`running`, `stopped`, `created`, `paused`).
     pub(crate) fn list(&self) -> Result<BTreeMap<String, String>, String> {
         let json = self.call(&["list", "--format", "json"])?;

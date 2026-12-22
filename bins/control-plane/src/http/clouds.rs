@@ -7,6 +7,7 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use weft_application::AccountAsked;
 use weft_contracts::{
     ActivityView, CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud,
     ErrorCode, SetLimit, SetScaling,
@@ -48,9 +49,10 @@ fn view(account: &CloudAccount, servers: &[CloudServer]) -> CloudView {
         scaling: account.scaling.as_str().to_owned(),
         price_cents: account.price.as_ref().map(|p| p.cents),
         currency: account.price.as_ref().map(|p| p.currency.clone()),
-        most_a_month: account.most_a_month().map(|p| p.words()),
+        most_a_month: account.most_a_month(servers, account.max_servers).map(|p| p.words()),
         headroom: Headroom::of(kept, account.max_servers).as_str().to_owned(),
         raise_to: account.raised(),
+        raised_a_month: account.raised().and_then(|to| account.most_a_month(servers, to)).map(|p| p.words()),
         size: account.size().to_owned(),
         firewall_tags,
     }
@@ -127,10 +129,15 @@ pub(super) async fn connect<S: Stores>(
 ) -> Result<(StatusCode, Json<CloudView>), Failure> {
     let Json(input) = body?;
     let (kind, provider) = kind_and_provider(&state, &input.provider)?;
-    state
-        .clouds(&team)
-        .connect_sized(provider, kind, &input.region, &input.max_servers, &input.token, input.size.as_deref())
-        .await?;
+    let asked = AccountAsked {
+        region: &input.region,
+        max_servers: &input.max_servers,
+        token: &input.token,
+        size: input.size.as_deref(),
+        leave_servers: input.leave_servers,
+    };
+    // Through the edge, whose address the token has to see (decision 0086).
+    state.edge(&team).connect(provider, kind, &asked).await?;
     Ok((StatusCode::CREATED, Json(account_view(&state, &team, kind).await?)))
 }
 
@@ -147,9 +154,9 @@ pub(super) async fn disconnect<S: Stores>(
     Team(team): Team,
     Path(provider): Path<String>,
 ) -> Result<Json<CloudDisconnected>, Failure> {
-    let (kind, _) = kind_and_provider(&state, &provider)?;
+    let (kind, cloud) = kind_and_provider(&state, &provider)?;
     // Through the edge, which refuses while the account holds its address (decision 0086).
-    state.edge(&team).disconnect(kind).await?;
+    state.edge(&team).disconnect(cloud, kind).await?;
     Ok(Json(CloudDisconnected { provider: kind.as_str().to_owned() }))
 }
 
@@ -162,9 +169,9 @@ pub(super) async fn create_server<S: Stores>(
     let clouds = state.clouds(&team);
     clouds.connected(kind).await?;
     // A third server needs the plan (decision 0087).
-    state.may_add_server(&team).await?;
+    let cap = state.may_add_server(&team).await?;
     let release = release(&state, &team);
-    let create = clouds.create_server(cloud, kind, &release);
+    let create = clouds.create_server(cloud, kind, &release, cap);
     let (server, machine) = writing(super::allowance::within(&state, &team, Added::Server, create)).await?;
     Ok((
         StatusCode::CREATED,
@@ -186,8 +193,9 @@ pub(super) async fn destroy_server<S: Stores>(
     let server = state.clouds(&team).server(&id).await?;
     let (_, cloud) = kind_and_provider(&state, server.kind.as_str())?;
     let repoint = super::drain::forwarded_by(&state, &team, server.id.as_str()).await?;
+    let bucket_key = super::storage::held_by(&state, &team, server.id.as_str()).await?;
     // Drained and retired first, as the autoscaler does: refused while an app is placed on it.
     state.autoscaling(&team).remove(cloud, &server).await?;
     let (id, provider) = (server.id.to_string(), server.kind.as_str().to_owned());
-    Ok(Json(CloudServerDestroyed { id, provider, repoint }))
+    Ok(Json(CloudServerDestroyed { id, provider, repoint, bucket_key }))
 }

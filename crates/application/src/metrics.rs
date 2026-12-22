@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use weft_domain::{MinuteTotals, ProjectId, RevisionId, Timestamp};
-use weft_ports::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
+use weft_ports::{
+    KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError, kept_metric_minutes,
+};
 
 /// The most rows one agent call may send: a minute of a busy server's apps.
 pub const MAX_ROWS_PER_BATCH: usize = 1_000;
@@ -34,14 +36,26 @@ pub struct Metrics<'a, S> {
 }
 
 impl<S: MetricStore> Metrics<'_, S> {
-    /// Keeps what an agent sent, each row put at the start of its minute.
-    pub async fn record(&self, project: &ProjectId, rows: Vec<MetricRow>) -> Result<(), MetricsError> {
+    /// Keeps what an agent sent, each row put at the start of its minute, and says how many: a row from more than a day
+    /// ago, or from a server whose clock is ahead, is not kept (`kept_metric_minutes`).
+    pub async fn record(
+        &self,
+        project: &ProjectId,
+        rows: Vec<MetricRow>,
+        now: Timestamp,
+    ) -> Result<usize, MetricsError> {
         if rows.len() > MAX_ROWS_PER_BATCH {
             return Err(MetricsError::TooMany);
         }
-        let rows =
-            rows.into_iter().map(|row| MetricRow { minute: row.minute - row.minute % MINUTE_MS, ..row });
-        Ok(self.store.record(project, rows.collect()).await?)
+        let window = kept_metric_minutes(now);
+        let rows: Vec<MetricRow> = rows
+            .into_iter()
+            .map(|row| MetricRow { minute: row.minute - row.minute % MINUTE_MS, ..row })
+            .filter(|row| window.contains(&row.minute))
+            .collect();
+        let kept = rows.len();
+        self.store.record(project, rows, now).await?;
+        Ok(kept)
     }
 
     /// The project's last `minutes` minutes (`DEFAULT_MINUTES` unless said, at most a day) up to and including
@@ -57,7 +71,11 @@ impl<S: MetricStore> Metrics<'_, S> {
         let minutes = minutes.unwrap_or(DEFAULT_MINUTES).clamp(1, KEPT_METRIC_MINUTES);
         let current = now.as_millis() - now.as_millis() % MINUTE_MS;
         let since = current.saturating_sub((minutes - 1) * MINUTE_MS);
-        let rows = self.store.read(project, revision.map(RevisionId::as_str), since).await?;
+        let mut rows = self.store.read(project, revision.map(RevisionId::as_str), since).await?;
+        // One dated ahead, which an older release kept, goes as the project's next minute comes: until then it is no
+        // minute anyone asked for.
+        let window = kept_metric_minutes(now);
+        rows.retain(|row| window.contains(&row.minute));
         Ok(by_minute(rows))
     }
 }

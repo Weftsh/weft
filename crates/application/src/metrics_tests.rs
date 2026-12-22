@@ -7,6 +7,10 @@ const MINUTE: u64 = MINUTE_MS;
 /// 14:00 on some day, in milliseconds.
 const TWO: u64 = 29_413_440 * MINUTE;
 
+fn at(ms: u64) -> Timestamp {
+    Timestamp::from_millis(ms)
+}
+
 fn project() -> ProjectId {
     ProjectId::parse("prj_shop").unwrap()
 }
@@ -36,9 +40,9 @@ fn reads_each_minute_summed_across_deployments_and_servers() {
         row("rev_2", "srv_a", TWO, 5, 9_000),
         row("rev_1", "srv_b", TWO + MINUTE, 2, 1_000),
     ];
-    block_on(metrics.record(&project(), rows)).unwrap();
-    let read = block_on(metrics.read(&project(), None, None, Timestamp::from_millis(TWO + MINUTE + 30_000)))
-        .unwrap();
+    let now = Timestamp::from_millis(TWO + MINUTE + 30_000);
+    block_on(metrics.record(&project(), rows, now)).unwrap();
+    let read = block_on(metrics.read(&project(), None, None, now)).unwrap();
     let seen: Vec<_> =
         read.iter().map(|m| (m.at, m.totals.requests, m.totals.p95_us, m.totals.memory_mb)).collect();
     assert_eq!(seen, [(TWO, 15, 9_000, Some(100)), (TWO + MINUTE, 2, 1_000, Some(50))]);
@@ -48,9 +52,11 @@ fn reads_each_minute_summed_across_deployments_and_servers() {
 fn reads_one_deployment_alone() {
     let store = MemoryMetrics::default();
     let metrics = Metrics { store: &store };
-    block_on(
-        metrics.record(&project(), vec![row("rev_1", "srv_a", TWO, 10, 1), row("rev_2", "srv_a", TWO, 5, 1)]),
-    )
+    block_on(metrics.record(
+        &project(),
+        vec![row("rev_1", "srv_a", TWO, 10, 1), row("rev_2", "srv_a", TWO, 5, 1)],
+        at(TWO),
+    ))
     .unwrap();
     let rev_2 = RevisionId::parse("rev_2").unwrap();
     let read = block_on(metrics.read(&project(), Some(&rev_2), None, Timestamp::from_millis(TWO))).unwrap();
@@ -65,7 +71,8 @@ fn reads_the_last_hour_unless_asked_for_more_and_never_more_than_a_day() {
     let rows =
         [now, now - 59 * MINUTE, now - 60 * MINUTE, now - (24 * 60 - 1) * MINUTE, now - 30 * 60 * MINUTE];
     let rows = rows.iter().map(|at| row("rev_1", "srv_a", *at, 1, 1)).collect();
-    block_on(metrics.record(&project(), rows)).unwrap();
+    let kept = block_on(metrics.record(&project(), rows, at(now))).unwrap();
+    assert_eq!(kept, 4, "none from more than a day ago");
     let count = |minutes| {
         block_on(metrics.read(&project(), None, minutes, Timestamp::from_millis(now))).unwrap().len()
     };
@@ -79,10 +86,26 @@ fn reads_the_last_hour_unless_asked_for_more_and_never_more_than_a_day() {
 fn keeps_a_row_at_the_start_of_its_minute() {
     let store = MemoryMetrics::default();
     let metrics = Metrics { store: &store };
-    block_on(metrics.record(&project(), vec![row("rev_1", "srv_a", TWO + 17_250, 3, 1)])).unwrap();
-    block_on(metrics.record(&project(), vec![row("rev_1", "srv_a", TWO + 41_000, 4, 1)])).unwrap();
+    block_on(metrics.record(&project(), vec![row("rev_1", "srv_a", TWO + 17_250, 3, 1)], at(TWO + 17_250)))
+        .unwrap();
+    block_on(metrics.record(&project(), vec![row("rev_1", "srv_a", TWO + 41_000, 4, 1)], at(TWO + 41_000)))
+        .unwrap();
     let read = block_on(metrics.read(&project(), None, None, Timestamp::from_millis(TWO))).unwrap();
     assert_eq!(read.iter().map(|m| (m.at, m.totals.requests)).collect::<Vec<_>>(), [(TWO, 4)]);
+}
+
+#[test]
+fn shows_no_minute_an_older_release_kept_from_the_future() {
+    let store = MemoryMetrics::default();
+    let year = TWO + 366 * 24 * 60 * MINUTE;
+    let rows = vec![row("rev_1", "srv_a", TWO, 3, 1), row("rev_1", "srv_a", year, 9, 1)];
+    // As it stood then, both were in the store: the newest decided what was kept.
+    for row in rows {
+        let then = at(row.minute);
+        block_on(MetricStore::record(&store, &project(), vec![row], then)).unwrap();
+    }
+    let read = block_on(Metrics { store: &store }.read(&project(), None, None, at(TWO))).unwrap();
+    assert!(read.is_empty(), "{read:?}");
 }
 
 #[test]
@@ -91,5 +114,5 @@ fn refuses_more_minutes_than_one_batch_may_send() {
     let metrics = Metrics { store: &store };
     let rows =
         (0..=MAX_ROWS_PER_BATCH as u64).map(|n| row("rev_1", "srv_a", TWO + n * MINUTE, 1, 1)).collect();
-    assert_eq!(block_on(metrics.record(&project(), rows)), Err(MetricsError::TooMany));
+    assert_eq!(block_on(metrics.record(&project(), rows, at(TWO))), Err(MetricsError::TooMany));
 }

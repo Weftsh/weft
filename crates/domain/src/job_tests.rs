@@ -67,6 +67,23 @@ fn never_reopens_a_finished_job() {
     assert_eq!(job.finish(&server("s1"), at(2), Err("late".into())), Err(LeaseError::Finished));
 }
 
+/// An agent cut off past its lease comes back after another finished the job: its report of the same outcome is no retry.
+#[test]
+fn tells_only_the_server_that_finished_a_job_that_it_is_finished() {
+    let mut job = Lease::new(3, 10);
+    job.claim(&server("s1"), at(0), LEASE).unwrap();
+    job.claim(&server("s2"), at(31), LEASE).unwrap();
+    job.finish(&server("s2"), at(40), Ok(())).unwrap();
+    assert_eq!(job.finish(&server("s1"), at(41), Ok(())), Err(LeaseError::NotHolder));
+    assert_eq!(job.finish(&server("s2"), at(41), Ok(())), Err(LeaseError::Finished), "a retry");
+    job.ended_by = None;
+    assert_eq!(
+        job.finish(&server("s2"), at(42), Ok(())),
+        Err(LeaseError::NotHolder),
+        "finished before it was kept"
+    );
+}
+
 #[test]
 fn stops_renewing_a_job_that_runs_too_long() {
     let mut job = Lease::new(3, 2);
@@ -240,6 +257,28 @@ fn says_how_a_job_ended_in_a_word_and_nothing_before_it_ends() {
 }
 
 #[test]
+fn puts_a_job_back_only_when_it_succeeded_and_may_be_tried_again() {
+    let mut job = Lease::new(2, 10);
+    assert_eq!(job.again(), Err(LeaseError::NotClaimable), "waiting already");
+    job.claim(&server("s1"), at(0), LEASE).unwrap();
+    assert_eq!(job.again(), Err(LeaseError::NotClaimable), "running");
+    job.finish(&server("s1"), at(1), Ok(())).unwrap();
+    job.again().unwrap();
+    assert_eq!((&job.state, &job.ended_by), (&JobState::Queued, &None), "what it made is nobody's to keep");
+    assert_eq!(
+        job.finish(&server("s1"), at(2), Ok(())),
+        Err(LeaseError::NotHolder),
+        "its report is too late"
+    );
+    job.claim(&server("s2"), at(3), LEASE).unwrap();
+    assert_eq!(job.attempts, 2);
+    job.finish(&server("s2"), at(4), Ok(())).unwrap();
+    job.again().unwrap();
+    assert_eq!(job.state, JobState::Failed { reason: REPORT_LOST.to_owned() });
+    assert_eq!(job.again(), Err(LeaseError::NotClaimable), "failed");
+}
+
+#[test]
 fn never_hands_a_run_whose_server_went_quiet_to_another() {
     let mut job = Lease::new(crate::RUN_ATTEMPTS, 10);
     job.claim(&server("s1"), at(0), LEASE).unwrap();
@@ -250,4 +289,31 @@ fn never_hands_a_run_whose_server_went_quiet_to_another() {
     );
     assert!(job.expire(at(31)));
     assert!(matches!(job.state, JobState::Failed { .. }));
+}
+
+#[test]
+fn a_job_is_its_servers_while_it_holds_it_and_for_a_day_once_it_succeeded() {
+    let id = JobId::parse("run_1").unwrap();
+    let kind = JobKind::Run {
+        run: id.clone(),
+        project: crate::ProjectId::parse("prj_1").unwrap(),
+        revision: crate::RevisionId::parse("rev_1").unwrap(),
+        environment: crate::EnvTarget::Preview,
+        command: crate::RunCommand::parse("node migrate.js").unwrap(),
+        server: server("s1"),
+    };
+    let mut job = Job { id, kind, lease: Lease::new(2, 10), created_at: at(0) };
+    assert!(!job.is_by(&server("s1"), at(0)), "handed to nobody yet");
+    job.lease.claim(&server("s1"), at(0), LEASE).unwrap();
+    assert!(job.is_by(&server("s1"), at(29)));
+    assert!(!job.is_by(&server("s2"), at(29)));
+    assert!(!job.is_by(&server("s1"), at(30)), "its lease ran out");
+    job.lease.claim(&server("s2"), at(31), LEASE).unwrap();
+    let mut failed = job.clone();
+    failed.lease.finish(&server("s2"), at(40), Err("no".into())).unwrap();
+    assert!(!failed.is_by(&server("s2"), at(41)));
+    job.lease.finish(&server("s2"), at(40), Ok(())).unwrap();
+    assert!(job.is_by(&server("s2"), at(100)));
+    assert!(!job.is_by(&server("s1"), at(100)), "it lost the job before it was done");
+    assert!(!job.is_by(&server("s2"), at(24 * 60 * 60)));
 }

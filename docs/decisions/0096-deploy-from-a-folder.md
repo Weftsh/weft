@@ -77,12 +77,12 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
 - Without a bucket, the archive passes through the control plane and is held there for minutes. A hosted operator
   who wants none of a team's code on its side asks teams to connect a bucket first.
 - A deployment from a folder has no commit, so it is never built again from source on another server (decision
-  0036): with a bucket its build is kept there and any server takes it (decision 0046); without one it lives on the
-  server that built it, and moving its app to another server needs the folder deployed again.
+  0036): it lives on the server that built it, and moving its app to another server needs the folder deployed again.
+  With a bucket its build is kept there (decision 0046), and any server is to take it from there: see the amendment.
 - No incremental uploads: each deploy sends the whole archive, as `git push` of a new repository would. Uploading only
   what changed (Vercel hashes each file) is later.
 
-Amended 22 December 2026: what is said above of a bucket, that any server takes such a build, is not so yet. A build is
+Amended 22 December 2026: that any server takes such a build from the bucket is not so yet. A build is
 taken from the bucket only inside a build job, and a server that lacks a deployment is given one only where the
 deployment has a commit to build again (decision 0036), so a deployment made from a folder runs only on the server it
 was first deployed on, with a bucket or without one. That is a gap, not the intent: a server is to be told to take such
@@ -122,3 +122,16 @@ Three ways a folder from someone else could turn `weft deploy --folder` against 
 - **A failing git packed what `.gitignore` leaves out.** Where git could not read the checkout (an owner it does not
   trust, a broken `.git`, no git installed), the folder was packed as one outside git, secrets it ignores included. In a
   checkout, that is now refused with git's own words. A folder outside any checkout is packed as before.
+
+## Changed 21 December 2026: the sweep takes a turn for each team
+
+The sweep read every upload made in the last hour, of every team, and removed the stale ones one after another, so each
+team's waited for the bucket of the team before it.
+
+- **Only what is due is read** (`UploadStore::due`): 500 a pass, 50 of one team's at most, each team's oldest first,
+  a turn for each team.
+- **The control plane's own copies go first, then each team's bucket beside the others'**, 32 teams at once, with 20
+  seconds for all a pass asks of one bucket. What did not go is found again at the next pass.
+- The passes over each team's edge and autoscaler, which waited on one team's cloud before they came to the next, go
+  side by side the same way (`bins/control-plane/src/side_by_side.rs`; ast-grep's `teams-looked-after-in-turn` holds
+  it).

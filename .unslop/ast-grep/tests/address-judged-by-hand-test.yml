@@ -1,0 +1,8 @@
+id: address-judged-by-hand
+valid:
+  - 'fn f(ip: IpAddr) -> bool { weft_domain::is_public(ip) }'
+  - 'fn f(ip: IpAddr) -> bool { ip.is_loopback() }'
+invalid:
+  - 'fn f(ip: Ipv4Addr) -> bool { !(ip.is_loopback() || ip.is_private()) }'
+  - 'fn f(ip: Ipv4Addr) -> bool { ip.is_link_local() }'
+  - 'fn f(ip: Ipv6Addr) -> bool { ip.is_unique_local() || ip.is_loopback() }'

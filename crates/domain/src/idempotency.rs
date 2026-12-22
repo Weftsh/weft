@@ -18,7 +18,9 @@ impl IdempotencyScope {
         Self(match caller {
             Caller::Member(_) => format!("{team}/{}", caller.identity()),
             // One team's alone already: the operator's, a token's, or an app's, which names its team.
-            Caller::Operator | Caller::Agent { .. } | Caller::App(_) => caller.identity(),
+            Caller::Operator | Caller::Agent { .. } | Caller::Reader { .. } | Caller::App(_) => {
+                caller.identity()
+            }
         })
     }
 
@@ -30,6 +32,11 @@ impl IdempotencyScope {
     /// The codes `weft login` signs in with (decision 0013), used once in the same way.
     pub fn used_cli_codes() -> Self {
         Self("cli-code".to_owned())
+    }
+
+    /// What a person said yes to of an MCP client's (decision 0238), each yes used once in the same way.
+    pub fn used_confirms() -> Self {
+        Self("mcp-yes".to_owned())
     }
 
     pub fn as_str(&self) -> &str {
@@ -65,6 +72,8 @@ mod tests {
         assert_ne!(of("team_a", &ada), of("team_a", &bob));
         assert_ne!(of("team_a", &ada), of("team_a", &Caller::Operator));
         assert_ne!(IdempotencyScope::used_codes(), IdempotencyScope::used_cli_codes());
+        assert_ne!(IdempotencyScope::used_codes(), IdempotencyScope::used_confirms());
+        assert_ne!(IdempotencyScope::used_cli_codes(), IdempotencyScope::used_confirms());
     }
 
     #[test]

@@ -19,7 +19,7 @@ use weft_testkit::TempDir;
 
 use crate::{RouterState, router};
 
-const TOKEN: &str = "a-bypass-token-of-at-least-32-characters";
+pub(super) const TOKEN: &str = "a-bypass-token-of-at-least-32-characters";
 
 /// Stands in for the function host: counts its renders, takes 200 ms over each, and says which it was.
 #[derive(Default)]
@@ -28,7 +28,7 @@ pub(super) struct Host {
     /// The status it answers with; none set, 200.
     status: AtomicU16,
     /// What each render was asked: its method, path and headers.
-    asked: Mutex<Vec<(String, String, HeaderMap)>>,
+    pub(super) asked: Mutex<Vec<(String, String, HeaderMap)>>,
 }
 
 pub(super) async fn host() -> (String, Arc<Host>) {
@@ -173,7 +173,7 @@ pub(super) fn expiring(seconds: u64) -> Prerender {
     Prerender { expiration: Some(seconds), ..Prerender::default() }
 }
 
-fn digest(token: &str) -> String {
+pub(super) fn digest(token: &str) -> String {
     use weft_ports::Tokens;
     weft_adapter_crypto::RandomTokens.digest(token).trim_start_matches("sha256:").to_owned()
 }

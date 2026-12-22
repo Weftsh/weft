@@ -1,7 +1,5 @@
 // Tools scenarios (specs/features/site/tools.feature): calculator + vercel.json checker APIs and UIs.
 
-import { readFileSync } from "node:fs";
-
 import { expect } from "@playwright/test";
 
 import { DESKTOP, PHONE, Then, When, state } from "./common";
@@ -71,15 +69,6 @@ Then("the form shows seats {int} and bandwidth {int}", async ({ page }, seats: n
   await expect(page.locator('input[name="monthly_bandwidth_gb"]')).toHaveValue(String(bandwidth));
 });
 
-// The page showed a call answered with $29 a month, of which the managed database's $15 had gone missing.
-Then("the call it shows is answered as it shows it", async ({ request }) => {
-  const shown = readFileSync(new URL("../../src/data/one-call.txt", import.meta.url), "utf8");
-  const body = /-d '([^']+)'/.exec(shown)?.[1];
-  const answer = shown.slice(shown.indexOf("\n{\n"));
-  const said = await request.post("/api/tools/vps-size", { data: JSON.parse(body ?? "") });
-  expect((await said.json()).stack).toEqual(JSON.parse(answer));
-});
-
 Then("the comparison shows monthly savings", async ({ page }) => {
   await expect(page.locator("#calc-savings")).toBeVisible();
   const text = await page.locator("#savings-monthly").innerText();
@@ -144,6 +133,10 @@ Then("the page links to {string}", async ({ page }, href: string) => {
 
 Then("the page mentions {string}", async ({ page }, text: string) => {
   await expect(page.getByText(text)).toBeVisible();
+});
+
+Then("{int} tools have no API and say {string}", async ({ page }, count: number, said: string) => {
+  await expect(page.locator(".tool-api").getByText(said, { exact: true })).toHaveCount(count);
 });
 
 Then("it documents {string}", async ({}, snippet: string) => {

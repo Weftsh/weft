@@ -23,6 +23,7 @@ pub struct RolloutView {
     /// `canary`, `early` or `all`; none before any server has been moved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
+    /// Whether no server takes it any more and those that did go back.
     #[serde(default)]
     pub halted: bool,
     /// Why it halted: the kill switch, or what the first unhealthy server said.
@@ -36,6 +37,10 @@ pub struct RolloutView {
     pub waiting: Option<String>,
     /// How many servers the rollout moves, those that took it included.
     pub moving: usize,
+    /// The teams it is held back from, as one of a team's servers took it and was unhealthy: that team's servers go
+    /// back, and no other's do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_back: Vec<String>,
     /// Each server that took the release.
     #[serde(default)]
     pub took: Vec<TookView>,
@@ -51,6 +56,9 @@ pub struct RolloutView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TookView {
     pub server: String,
+    /// The team it is (a control plane before this one does not say).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
     /// The version it ran before, and goes back to.
     pub previous: String,
     /// When it took it, in seconds since the epoch.

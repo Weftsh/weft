@@ -12,6 +12,7 @@ use weft_contracts::{
     LOCAL_KEY_FILE, SMOKE_COOKIE, SMOKE_GRANT_PARAM, SMOKE_GRANT_PURPOSE, SMOKE_GRANT_SECONDS,
     smoke_grant_holds,
 };
+use weft_domain::CanonicalPath;
 use weft_ports::MessageAuth;
 
 use crate::cookies::{self, cookie, own};
@@ -69,8 +70,10 @@ fn keep(state: &RouterState, request: &Request, grant: &str) -> Response {
         .split('&')
         .filter(|pair| !pair.is_empty() && pair.split('=').next() != Some(SMOKE_GRANT_PARAM))
         .collect();
-    let to =
-        if rest.is_empty() { uri.path().to_owned() } else { format!("{}?{}", uri.path(), rest.join("&")) };
+    // The path in its one spelling, which is always one on this host.
+    let path = CanonicalPath::of(uri.path());
+    let path = path.as_str();
+    let to = if rest.is_empty() { path.to_owned() } else { format!("{path}?{}", rest.join("&")) };
     let secure = if state.scheme == "https" { "; Secure" } else { "" };
     let cookie = format!(
         "{}={grant}; Path=/; Max-Age={SMOKE_GRANT_SECONDS}; HttpOnly; SameSite=Lax{secure}",

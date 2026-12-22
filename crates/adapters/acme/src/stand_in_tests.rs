@@ -62,6 +62,8 @@ struct StandIn {
     board: Arc<ChallengeBoard>,
     /// The kinds of challenge it offers to prove a name.
     offers: &'static [&'static str],
+    /// Where it takes a request and never answers it, by the start of its path.
+    silent_at: Locked<Option<&'static str>>,
     books: Locked<Books>,
 }
 
@@ -87,7 +89,8 @@ fn decoded(part: &Value) -> Option<Value> {
 
 impl StandIn {
     fn new(board: &Arc<ChallengeBoard>, offers: &'static [&'static str]) -> Arc<Self> {
-        Arc::new(Self { board: Arc::clone(board), offers, books: Locked::default() })
+        let board = Arc::clone(board);
+        Arc::new(Self { board, offers, silent_at: Locked::default(), books: Locked::default() })
     }
 
     fn nonce(&self) -> String {
@@ -273,6 +276,10 @@ impl HttpClient for Client {
             let body = axum::body::to_bytes(Body::new(body), usize::MAX)
                 .await
                 .map_err(|e| Error::Other(e.into()))?;
+            let silent_at = *stand_in.silent_at.lock().unwrap();
+            if silent_at.is_some_and(|start| asked.uri.path().starts_with(start)) {
+                std::future::pending::<()>().await;
+            }
             let (status, headers, answer) = stand_in.answer(&asked.method, &asked.uri.to_string(), &body);
             let mut response = Response::builder().status(status).header("Replay-Nonce", stand_in.nonce());
             for (name, value) in headers {

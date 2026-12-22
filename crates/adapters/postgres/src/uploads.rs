@@ -8,7 +8,7 @@ use weft_domain::upload::{MOST_HELD, MOST_HELD_BYTES, SEND_WITHIN};
 use weft_domain::{ProjectId, RevisionId, TeamId, Timestamp, Upload, UploadId, UploadPlace};
 use weft_ports::{UploadStore, UploadStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns an upload is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
@@ -171,18 +171,30 @@ impl UploadStore for PgStores {
         Ok(())
     }
 
-    async fn made_before(&self, before: Timestamp, most: usize) -> Result<Vec<Upload>, UploadStoreError> {
+    async fn due(
+        &self,
+        undeployed: Timestamp,
+        deployed: Timestamp,
+        each: usize,
+        most: usize,
+    ) -> Result<Vec<Upload>, UploadStoreError> {
         let rows = sqlx::query(concat!(
             "SELECT ",
             columns!(),
-            " FROM uploads WHERE created_at < $1 ORDER BY created_at, id LIMIT $2"
+            " FROM (SELECT ",
+            columns!(),
+            ", row_number() OVER (PARTITION BY team ORDER BY created_at, id) AS turn FROM uploads \
+             WHERE (deployed IS NULL AND created_at < $1) OR (deployed IS NOT NULL AND created_at < $2)) due \
+             WHERE turn <= $3 ORDER BY turn, created_at, id LIMIT $4"
         ))
-        .bind(millis(before))
+        .bind(millis(undeployed))
+        .bind(millis(deployed))
+        .bind(i64::try_from(each).unwrap_or(i64::MAX))
         .bind(i64::try_from(most).unwrap_or(i64::MAX))
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.iter().map(read).collect()
+        Ok(readable(&rows, read))
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<Upload>, UploadStoreError> {
@@ -195,6 +207,6 @@ impl UploadStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.iter().map(read).collect()
+        Ok(readable(&rows, read))
     }
 }

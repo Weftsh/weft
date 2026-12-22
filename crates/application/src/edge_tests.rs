@@ -23,6 +23,25 @@ struct World {
 impl World {
     /// A Hetzner account with a server Weft made there for each of `memory`, each called in with that much.
     fn new(memory: &[u64]) -> Self {
+        let world = Self::empty(FakeCloud::for_token("provider-token"));
+        for memory_mb in memory {
+            world.add("fra1", *memory_mb);
+        }
+        world
+    }
+
+    /// A server Weft makes in `region`, which is the account's from then on, called in with `memory_mb`.
+    fn add(&self, region: &str, memory_mb: u64) -> ServerId {
+        let edge = self.edge();
+        let clouds = edge.cloud();
+        block_on(clouds.connect(&self.cloud, CloudKind::Hetzner, region, "5", "provider-token")).unwrap();
+        let (made, _) =
+            block_on(clouds.create_server(&self.cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
+        self.call_in(&made.id, memory_mb, true);
+        made.id
+    }
+
+    fn empty(cloud: FakeCloud) -> Self {
         let world = Self {
             team: TeamId::first(),
             servers: MemoryServers::default(),
@@ -31,16 +50,11 @@ impl World {
             sealer: TestSealer::default(),
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),
-            cloud: FakeCloud::for_token("provider-token"),
+            cloud,
         };
         let edge = world.edge();
         let clouds = edge.cloud();
         block_on(clouds.connect(&world.cloud, CloudKind::Hetzner, "fra1", "5", "provider-token")).unwrap();
-        for memory_mb in memory {
-            let (made, _) =
-                block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
-            world.call_in(&made.id, *memory_mb, true);
-        }
         world
     }
 
@@ -55,12 +69,22 @@ impl World {
             sealer: &self.sealer,
             ids: &self.ids,
             clock: &self.clock,
+            published: false,
         }
     }
 
     fn call_in(&self, server: &ServerId, memory_mb: u64, edge_ready: bool) {
         let report = AgentReport { edge_ready, ..AgentReport::new("0.1.0", Some(memory_mb)) };
         block_on(self.servers.seen(server, &self.team, &report, self.clock.now())).unwrap();
+    }
+
+    /// Destroyed as `Clouds::destroy_server` is everywhere: under the edge's lock, where the edge lets it go.
+    fn destroy(&self, server: &CloudServer) -> Result<(), CloudError> {
+        let edge = self.edge();
+        let clouds = edge.cloud();
+        let destroy = clouds.destroy_server(&self.cloud, server);
+        let now = self.clock.now();
+        block_on(guarded(&self.servers, &self.cloud, "provider-token", server, now, destroy)).map(|_| ())
     }
 
     fn made(&self) -> Vec<CloudServer> {
@@ -86,8 +110,8 @@ impl World {
 
     /// Both halves of a look, as the loop takes them.
     fn pass(&self) -> Vec<Activity> {
-        let told = block_on(self.edge().choose_servers()).unwrap();
-        block_on(self.edge().bring_provider(&self.cloud)).unwrap();
+        let mut told = block_on(self.edge().choose_servers()).unwrap();
+        told.extend(block_on(self.edge().bring_provider(&self.cloud)).unwrap());
         told
     }
 
@@ -116,10 +140,13 @@ fn turns_on_with_the_two_roomiest_servers_and_routes_the_address_to_the_first() 
 fn refuses_to_turn_on_with_no_servers_that_may_hold_it() {
     let world = World::new(&[4096]);
     world.call_in(&world.id(0), 4096, false);
-    assert_eq!(world.enable(), Err(EdgeError::TooFew { kind: "hetzner" }));
     assert_eq!(
         world.enable().unwrap_err().to_string(),
-        "edge mode needs at least one of your servers in hetzner that is online and takes production: none are"
+        format!(
+            "edge mode needs at least one of your servers in hetzner that is online and takes production: none \
+             are: {} cannot add the address to itself",
+            world.id(0)
+        )
     );
     assert!(world.cloud.addresses().is_empty(), "nothing was asked of the provider");
     let unconnected = block_on(world.edge().enable(&world.cloud, CloudKind::DigitalOcean));
@@ -139,7 +166,7 @@ fn turns_on_with_one_server_and_automatically_assigns_standby_when_a_second_join
     assert!(world.pass().is_empty(), "nothing changed while still one server");
 
     let (two, _) =
-        block_on(world.edge().cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release()))
+        block_on(world.edge().cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None))
             .unwrap();
     world.call_in(&two.id, 8192, true);
     let told = world.pass();
@@ -183,13 +210,16 @@ fn a_pass_hands_the_address_to_the_standby_when_the_holder_goes_offline_and_says
 #[test]
 fn a_pass_routes_the_address_again_where_the_provider_lost_it() {
     let world = World::new(&[8192, 4096]);
-    world.cloud.set_routing_down(true);
     world.enable().unwrap();
-    assert_eq!(world.routed_to(), None, "the provider refused to route it");
+    world.cloud.fail_routing(Some(ProviderError::Unavailable("the request timed out".to_owned())));
+    world.clock.advance(Duration::from_secs(120));
+    world.call_in(&world.id(1), 4096, true);
+    block_on(world.edge().choose_servers()).unwrap();
     assert!(block_on(world.edge().bring_provider(&world.cloud)).is_err());
-    world.cloud.set_routing_down(false);
+    assert_eq!(world.routed_to(), Some(world.id(0)), "the provider could not be reached to move it");
+    world.cloud.fail_routing(None);
     world.pass();
-    assert_eq!(world.routed_to(), Some(world.id(0)));
+    assert_eq!(world.routed_to(), Some(world.id(1)));
 }
 
 #[test]
@@ -199,7 +229,7 @@ fn turning_off_points_names_back_and_gives_the_address_back_two_ttls_later() {
     let ended = block_on(world.edge().disable()).unwrap();
     assert_eq!(ended.ending, Some(world.clock.now()));
     let at = ended.given_back_at().unwrap();
-    assert_eq!(world.enable(), Err(EdgeError::TurningOff { address, at: at.iso8601() }));
+    assert_eq!(world.enable(), Err(EdgeError::TurningOff { address, when: format!("at {}", at.iso8601()) }));
     assert_eq!(block_on(world.edge().disable()).unwrap(), ended, "turned off already");
     world.clock.advance(Duration::from_secs(119));
     world.pass();
@@ -214,25 +244,60 @@ fn turning_off_points_names_back_and_gives_the_address_back_two_ttls_later() {
     world.enable().unwrap();
 }
 
+/// The publisher out of reach (its token ran out, say): the names stay at the address, which was given back all the same
+/// two minutes later, for the provider's next customer to answer for them.
+#[test]
+fn an_address_weft_still_publishes_is_not_given_back() {
+    let world = World::new(&[8192, 4096]);
+    let edge = || Edge { published: true, ..world.edge() };
+    world.enable().unwrap();
+    let ended = block_on(edge().disable()).unwrap();
+    assert_eq!((ended.names_left, ended.given_back_at()), (None, None));
+    let again = world.enable().unwrap_err().to_string();
+    assert!(
+        again.contains("is given back two minutes after the last of Weft's names has left it"),
+        "{again}"
+    );
+    let look = |seconds| {
+        world.clock.advance(Duration::from_secs(seconds));
+        block_on(edge().bring_provider(&world.cloud)).unwrap();
+        world.cloud.addresses().len()
+    };
+    assert_eq!(look(3_600), 1, "the names are at it still");
+    let left = world.servers.edge_names_left(&ended, world.clock.now());
+    assert!(block_on(left).unwrap());
+    assert_eq!(look(119), 1, "resolvers may still hold it");
+    assert_eq!(look(1), 0, "given back, and billed no more");
+}
+
 #[test]
 fn a_server_the_edge_names_is_not_destroyed_until_a_pass_hands_it_on() {
     let world = World::new(&[8192, 4096, 2048]);
     world.enable().unwrap();
     let holder = world.made().into_iter().next().unwrap();
     assert!(block_on(world.servers.stand(&holder.id, Standing::Active, Standing::Draining, false)).unwrap());
-    let edge = world.edge();
-    let clouds = edge.cloud();
-    let destroy = clouds.destroy_server(&world.cloud, &holder);
-    let refused = block_on(guarded(&world.servers, &world.cloud, "provider-token", &holder, destroy));
+    let refused = world.destroy(&holder);
     assert!(matches!(refused, Err(CloudError::InEdge { .. })), "{refused:?}");
     let said = refused.unwrap_err().to_string();
     assert!(said.ends_with(&format!("and {} can be destroyed then", holder.id)), "{said}");
     assert_eq!(world.made().len(), 3, "still there");
     world.pass();
     assert_eq!(world.pair(), (Some(world.id(1)), Some(world.id(2))));
-    let destroy = clouds.destroy_server(&world.cloud, &holder);
-    block_on(guarded(&world.servers, &world.cloud, "provider-token", &holder, destroy)).unwrap();
+    world.destroy(&holder).unwrap();
     assert_eq!(world.made().len(), 2);
+}
+
+#[test]
+fn a_server_still_carrying_an_address_turned_off_is_destroyed_once_it_is_given_back() {
+    let world = World::new(&[8192, 4096]);
+    world.enable().unwrap();
+    let at = block_on(world.edge().disable()).unwrap().given_back_when().unwrap();
+    let holder = world.made().remove(0);
+    let refused = world.destroy(&holder).unwrap_err().to_string();
+    assert!(refused.contains(&format!("edge mode is off and it is given back {at}, and")), "{refused}");
+    world.clock.advance(Duration::from_secs(120));
+    world.pass();
+    world.destroy(&holder).unwrap();
 }
 
 #[test]
@@ -243,7 +308,7 @@ fn an_account_holding_the_edge_address_is_not_disconnected_until_it_is_given_bac
     for made in world.made() {
         assert!(block_on(world.clouds.forget(&world.team, &made.id)).unwrap());
     }
-    let disconnect = || block_on(world.edge().disconnect(CloudKind::Hetzner));
+    let disconnect = || block_on(world.edge().disconnect(&world.cloud, CloudKind::Hetzner));
     assert_eq!(disconnect(), Err(CloudError::HoldsEdge { kind: "hetzner", address, until: None }));
     assert_eq!(
         disconnect().unwrap_err().to_string(),
@@ -262,7 +327,7 @@ fn an_account_holding_the_edge_address_is_not_disconnected_until_it_is_given_bac
     world.pass();
     assert!(world.cloud.addresses().is_empty(), "given back with the account's token");
     disconnect().unwrap();
-    let other = block_on(world.edge().disconnect(CloudKind::DigitalOcean));
+    let other = block_on(world.edge().disconnect(&world.cloud, CloudKind::DigitalOcean));
     assert!(matches!(other, Err(CloudError::NotConnected(_))), "{other:?}");
 }
 
@@ -277,7 +342,19 @@ fn sorts_servers_by_room_after_what_their_apps_set_aside() {
         placed_at: world.clock.now(),
     };
     block_on(world.servers.place(placement)).unwrap();
-    let sorted = block_on(world.edge().sorted(CloudKind::Hetzner)).unwrap();
+    let sorted = block_on(world.edge().sorted(CloudKind::Hetzner, Some("fra1"), None)).unwrap();
     assert_eq!(sorted.fit, [world.id(1), world.id(2), world.id(0)]);
     assert!(sorted.unfit.is_empty());
 }
+
+#[path = "edge_asked_tests.rs"]
+mod asked;
+
+#[path = "cloud_tokens_tests.rs"]
+mod cloud_tokens;
+
+#[path = "edge_last_server_tests.rs"]
+mod last_server;
+
+#[path = "edge_routing_tests.rs"]
+mod routing;

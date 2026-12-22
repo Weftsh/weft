@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use weft_domain::RECORD_TTL_SECONDS;
-use weft_ports::{Allowance, Dns, DnsError, DnsListing};
+use weft_ports::{Allowance, Dns, DnsError, DnsListing, MOST_PAGES};
 
 use api::{Api, Call, IDENTICAL_RECORD, NO_SUCH_RECORD, blocking};
 use challenges::Challenge;
@@ -211,8 +211,7 @@ impl Inner {
         name: Option<&str>,
     ) -> Result<Vec<Value>, DnsError> {
         let mut records = Vec::new();
-        let mut page = 1_u64;
-        loop {
+        for page in 1..=MOST_PAGES {
             let at = page.to_string();
             let mut query = vec![("comment.startswith", mark), ("per_page", PAGE), ("page", at.as_str())];
             query.extend(kind.map(|kind| ("type", kind)));
@@ -222,8 +221,10 @@ impl Inner {
             if page >= answer.pages {
                 return Ok(records);
             }
-            page += 1;
         }
+        Err(DnsError::Unavailable(format!(
+            "Cloudflare listed more than {MOST_PAGES} pages of {zone}'s records"
+        )))
     }
 }
 

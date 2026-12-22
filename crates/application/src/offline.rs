@@ -11,6 +11,8 @@
 //! Alert mails wait for sustained quiet and respect planned upgrades, flap cooldown and edge coalescing (decision
 //! 0196): the activity log still marks offline after a minute.
 
+use core::future::Future;
+
 use weft_domain::failover::Unanswered;
 use weft_domain::{
     Activity, OFFLINE_AFTER, OfflineApps, Placement, ServerId, ServerRecord, Tell, Timestamp, came_back,
@@ -22,7 +24,8 @@ use weft_ports::{
 };
 
 use crate::connection_alerts::{self, ConnectionAlertError};
-use crate::failover::ask_router;
+use crate::failover::{MOST_ASKED, a_turn_each, ask_router};
+use crate::together::together;
 
 /// Who an offline server's entry in the activity log is from.
 pub const WATCHER: &str = "weft";
@@ -59,6 +62,14 @@ pub struct Told {
     pub entry: Activity,
 }
 
+/// What one look came to.
+#[derive(Debug, Default)]
+pub struct Looked {
+    pub told: Vec<Told>,
+    /// Each server whose team could not be told just now, and why: the others were all the same.
+    pub unfinished: Vec<String>,
+}
+
 #[derive(Debug)]
 pub struct Offline<'a, S, A, U: ?Sized, C: ?Sized, R: ?Sized> {
     pub servers: &'a S,
@@ -78,61 +89,86 @@ where
     C: Clock + ?Sized,
     R: RolloutStore + ?Sized,
 {
-    /// One look at every server that is not retired: what each team was told, as written to its activity log.
-    pub async fn look(&self) -> Result<Vec<Told>, OfflineError> {
+    /// One look at every server that is not retired: what each team was told, as written to its activity log. The
+    /// routers of those gone offline are asked side by side, and each one's team is told, and `each` done with what it
+    /// was, as its answer comes: no team waits for another's silent servers to be given up on.
+    pub async fn look<G: Future<Output = Told>>(
+        &self,
+        each: impl Fn(Told) -> G,
+    ) -> Result<Looked, OfflineError> {
         let now = self.clock.now();
-        let mut told = Vec::new();
-        for server in self.servers.fleet(Timestamp::from_millis(0)).await? {
-            let Some(tell) = server.to_tell(now) else { continue };
-            if let Some(entry) = self.tell(&server, tell, now).await? {
-                told.push(Told { server: server.id, tell, entry });
+        let fleet = self.servers.fleet(Timestamp::from_millis(0)).await?;
+        let of = |wanted: Tell| fleet.iter().filter(move |s| s.to_tell(now) == Some(wanted));
+        // One that is back is asked nothing, so those come first. Each ask is made before any is waited on: a closure
+        // over a borrowed server, held across the wait, is not `Send`.
+        let asks: Vec<_> = of(Tell::CameBack)
+            .map(|server| (server, Tell::CameBack))
+            .chain(a_turn_each(of(Tell::WentOffline)).into_iter().map(|server| (server, Tell::WentOffline)))
+            .map(|(server, tell)| async move {
+                match tell {
+                    Tell::WentOffline => (server, Some(ask_router(self.probe, server).await)),
+                    Tell::CameBack => (server, None),
+                }
+            })
+            .collect();
+        let each = &each;
+        let told = together(MOST_ASKED, asks, |(server, answered)| async move {
+            let (tell, entry) = match answered {
+                Some(answered) => (Tell::WentOffline, self.offline(server, answered, now).await),
+                None => (Tell::CameBack, self.back(server, now).await),
+            };
+            match entry {
+                Ok(Some(entry)) => Ok(Some(each(Told { server: server.id.clone(), tell, entry }).await)),
+                Ok(None) => Ok(None),
+                Err(error) => Err(format!("{}: {error}", server.id)),
+            }
+        });
+        let mut looked = Looked::default();
+        for came_to in told.await {
+            match came_to {
+                Ok(told) => looked.told.extend(told),
+                Err(unfinished) => looked.unfinished.push(unfinished),
             }
         }
-        Ok(told)
+        Ok(looked)
     }
 
-    /// What `server`'s team is told now, if the store makes the change: none when nothing changed, or another
-    /// control plane told them first. The word is made ready first and kept with the change, both or neither: a store
-    /// that fails on the way leaves the server as it was, for the next look to tell of. The alert mail is deferred or
-    /// skipped per decision 0196.
-    async fn tell(
+    /// What `server`'s team is told of it going offline, if the store makes the change: none when nothing changed, or
+    /// another control plane told them first. The word is made ready first and kept with the change, both or neither: a
+    /// store that fails on the way leaves the server as it was, for the next look to tell of. The alert mail is deferred
+    /// or skipped per decision 0196.
+    async fn offline(
         &self,
         server: &ServerRecord,
-        tell: Tell,
+        answered: Result<(), Unanswered>,
         now: Timestamp,
     ) -> Result<Option<Activity>, OfflineError> {
+        // Read before its team is told, so that what the entry says of its apps is never what failed to be read.
+        let apps = match answered {
+            Ok(()) => OfflineApps::Serving,
+            Err(unanswered) => not_reached(&self.servers.placements().await?, &server.id, unanswered),
+        };
         let (servers, activity, rollouts) = (self.servers, self.activity, self.rollouts);
-        match tell {
-            Tell::WentOffline => {
-                let last = server.last_seen;
-                let (what, why) = went_offline(&server.id, last, now, self.apps_of(server).await?);
-                let entry = entry(server, now, what, why);
-                let mail =
-                    connection_alerts::offline_mail(activity, servers, rollouts, server, &entry, last, now)
-                        .await?;
-                let word = Word { entry, mail };
-                let told = servers.went_offline(activity, &server.id, last, &word).await?;
-                Ok(told.then_some(word.entry))
-            }
-            Tell::CameBack => {
-                let Some(since) = server.offline_since else { return Ok(None) };
-                let (what, why) = came_back(&server.id, since, now);
-                let entry = entry(server, now, what, why);
-                let mail =
-                    connection_alerts::recovery_mail(servers, rollouts, server, &entry, since, now).await?;
-                let word = Word { entry, mail };
-                let cutoff = now.minus(OFFLINE_AFTER);
-                let told = servers.came_back(activity, &server.id, since, cutoff, &word).await?;
-                Ok(told.then_some(word.entry))
-            }
-        }
+        let last = server.last_seen;
+        let (what, why) = went_offline(&server.id, last, now, apps);
+        let entry = entry(server, now, what, why);
+        let mail =
+            connection_alerts::offline_mail(activity, servers, rollouts, server, &entry, last, now).await?;
+        let word = Word { entry, mail };
+        let told = servers.went_offline(activity, &server.id, last, &word).await?;
+        Ok(told.then_some(word.entry))
     }
 
-    /// What became of `server`'s apps, now that it is offline: read before its team is told, so that what the entry
-    /// says is never what failed to be read.
-    async fn apps_of(&self, server: &ServerRecord) -> Result<OfflineApps, OfflineError> {
-        let Err(unanswered) = ask_router(self.probe, server).await else { return Ok(OfflineApps::Serving) };
-        Ok(not_reached(&self.servers.placements().await?, &server.id, unanswered))
+    /// The same, of it coming back.
+    async fn back(&self, server: &ServerRecord, now: Timestamp) -> Result<Option<Activity>, OfflineError> {
+        let Some(since) = server.offline_since else { return Ok(None) };
+        let (servers, activity, rollouts) = (self.servers, self.activity, self.rollouts);
+        let (what, why) = came_back(&server.id, since, now);
+        let entry = entry(server, now, what, why);
+        let mail = connection_alerts::recovery_mail(servers, rollouts, server, &entry, since, now).await?;
+        let word = Word { entry, mail };
+        let told = servers.came_back(activity, &server.id, since, now.minus(OFFLINE_AFTER), &word).await?;
+        Ok(told.then_some(word.entry))
     }
 }
 

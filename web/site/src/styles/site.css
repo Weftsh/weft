@@ -140,9 +140,9 @@ a {
 
 .site-header {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px 20px;
+  gap: 14px 26px;
   padding-top: 22px;
   padding-bottom: 22px;
 }
@@ -151,7 +151,6 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  flex: none;
   color: var(--ink);
   font: 400 27px/1 var(--serif);
   letter-spacing: -0.01em;
@@ -160,16 +159,10 @@ a {
 
 .nav {
   display: flex;
-  flex-wrap: nowrap;
   align-items: center;
-  gap: 16px;
+  gap: 26px;
   margin-left: auto;
-  font-size: 14.5px;
-  white-space: nowrap;
-}
-
-.site-header > .cta {
-  flex: none;
+  font-size: 15px;
 }
 
 .nav a {
@@ -492,12 +485,7 @@ a {
   font-style: italic;
 }
 
-/* Header needs ~930px for logo + nav + CTA; wrap before that so 861–930 never overflow. */
-@media (max-width: 980px) {
-  .site-header {
-    flex-wrap: wrap;
-  }
-
+@media (max-width: 860px) {
   .site-header > .cta {
     order: 1;
     margin-left: auto;
@@ -507,16 +495,12 @@ a {
     order: 2;
     width: 100%;
     margin-left: 0;
-    flex-wrap: wrap;
-    white-space: normal;
-    gap: 14px 18px;
+    gap: 22px;
     padding-top: 12px;
     border-top: 1px solid var(--rule);
     font-size: 14.5px;
   }
-}
 
-@media (max-width: 860px) {
   .plans {
     grid-template-columns: 1fr;
   }

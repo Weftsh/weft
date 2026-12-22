@@ -42,7 +42,8 @@ its own, and what does the control plane do with that?
     and the corner case decision 0180 allowed, an old agent's request sealing a new install whose answer was lost, no
     longer locks anyone out.
 - **The agent learns the control plane's clock** from each answer's `Date` header, and signs with that time when its
-  own clock is more than a minute out, so a server whose clock is wrong is never refused for it.
+  own clock is more than a minute out, so a server whose clock is wrong is never refused for it. The minutes and log
+  lines it sends are dated by it too (decision 0054).
 - **Modelled first** (`specs/tla/CallKey.tla`): installs made one after another with a new pair or the old one kept,
   answers lost, requests from before an install served after it, a server installed before call keys whose agent takes
   a release that signs, and a thief holding every install key made and the server's own key, but not the agent's

@@ -24,7 +24,7 @@ fn world() -> World {
     let (store, keys, sealer) = (MemoryServers::default(), TestSshKeys::default(), TestSealer::default());
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(5));
     let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
-    let connection = block_on(connect.connect(&TeamId::first(), HOST, Some("deploy"), None)).unwrap();
+    let connection = block_on(connect.connect(&TeamId::first(), None, HOST, Some("deploy"), None)).unwrap();
     let servers = FakeServers::default();
     servers.add(HOST, |_command, _stdin| (0, Vec::new(), Vec::new()));
     servers.authorize(HOST, "deploy", OWN);

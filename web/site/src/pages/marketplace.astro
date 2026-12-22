@@ -1,29 +1,16 @@
 ---
 import Base from "../layouts/Base.astro";
-import Cta from "../components/Cta.astro";
 import FinalCta from "../components/FinalCta.astro";
 import MarketplaceNeon from "../components/MarketplaceNeon.astro";
 import { NO_CARD, SITE } from "../content";
 import { MARKETPLACE, MARKETPLACE_PAGE } from "../content-marketplace";
 import { marketplaceAppPage } from "../content-marketplace-details";
 import { catalog, categoriesOf } from "../data/marketplace";
-import "../styles/home.css";
 import "../styles/marketplace.css";
 
 const apps = catalog.apps;
-const categories = categoriesOf(apps);
-const searchBlob = (app: (typeof apps)[number]) =>
-  [
-    app.name,
-    app.summary,
-    app.category_label,
-    app.status_label,
-    ...app.highlights,
-    ...app.exports.map((e) => `${e.name} ${e.summary}`),
-    ...app.config.map((c) => `${c.key} ${c.summary}`),
-  ]
-    .join(" ")
-    .toLowerCase();
+// What an app needs, and what there is for it: the list has one line for each need, so nothing on it has to say its own.
+const needs = categoriesOf(apps).map((need) => ({ ...need, apps: apps.filter((app) => app.category === need.id) }));
 
 const jsonLd = {
   "@context": "https://schema.org",
@@ -49,115 +36,47 @@ const jsonLd = {
 <Base page={MARKETPLACE_PAGE}>
   {/* nosemgrep: astro-set-html -- build-time JSON-LD from domain-held catalog, < escaped */}
   <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />
-  <section class="wrap hero" aria-labelledby="marketplace-title">
-    <div class="hero-head">
-      <p class="eyebrow">{MARKETPLACE.eyebrow}</p>
+  <section class="wrap mkt-head" aria-labelledby="marketplace-title">
+    <div class="mkt-lead">
       <h1 id="marketplace-title">{MARKETPLACE.headline}</h1>
+      <p class="lead">{MARKETPLACE.lead}</p>
+      <p class="mkt-soon">{MARKETPLACE.soon}</p>
     </div>
-    <div class="hero-body">
-      <div class="hero-copy">
-        <p class="lead">{MARKETPLACE.lead}</p>
-        <div class="cta-row">
-          <Cta position="hero" variant="large" icon />
-          <a class="secondary" href="#catalog" data-cta="marketplace-catalog" data-position="hero">
-            {MARKETPLACE.catalogLink}
-          </a>
-        </div>
-        <p class="price-line">{NO_CARD}</p>
-      </div>
-      <MarketplaceNeon />
-    </div>
+    <MarketplaceNeon />
   </section>
 
-  <section id="catalog" class="section-band" aria-labelledby="catalog-title">
-    <div class="wrap section reveal">
-      <div class="mkt-intro">
-        <h2 id="catalog-title">{MARKETPLACE.catalogTitle}</h2>
-        <p class="lead">{MARKETPLACE.catalogLead}</p>
-      </div>
-
-      <div data-marketplace aria-label="Marketplace catalog">
-        <div class="mkt-filters">
-          <div class="mkt-field">
-            <label for="marketplace-search">{MARKETPLACE.searchLabel}</label>
-            <input
-              id="marketplace-search"
-              type="search"
-              name="q"
-              autocomplete="off"
-              enterkeyhint="search"
-              placeholder={MARKETPLACE.searchPlaceholder}
-              data-marketplace-search
-            />
-          </div>
-          <div class="mkt-field">
-            <label for="marketplace-category">{MARKETPLACE.categoryLabel}</label>
-            <select id="marketplace-category" name="category" data-marketplace-category>
-              <option value="">{MARKETPLACE.categoryAll}</option>
-              {categories.map((cat) => (
-                <option value={cat.id}>{cat.label}</option>
-              ))}
-            </select>
-          </div>
+  <div class="section-band">
+    <div class="wrap mkt">
+      {needs.map((need) => (
+        <div class="mkt-need" data-marketplace-need>
+          <h2>{need.label}</h2>
+          <ul role="list">
+            {need.apps.map((app) => (
+              <li class="mkt-app" id={app.id} data-marketplace-app>
+                <h3>
+                  {marketplaceAppPage(app) ? (
+                    <a class="link" href={`${MARKETPLACE_PAGE.path}/${app.id}`}>
+                      {app.name}
+                    </a>
+                  ) : (
+                    app.name
+                  )}
+                </h3>
+                <p>{app.summary}</p>
+              </li>
+            ))}
+          </ul>
         </div>
+      ))}
 
-        <div class="mkt-meta">
-          <p data-marketplace-count aria-live="polite">
-            {apps.length} apps
-          </p>
-        </div>
-
-        <p class="mkt-empty" data-marketplace-empty hidden>
-          {MARKETPLACE.empty}
-        </p>
-
-        <div class="mkt-grid">
-          {apps.map((app) => {
-            const page = marketplaceAppPage(app);
-            return (
-              <article
-                class="mkt-card"
-                id={app.id}
-                data-marketplace-app
-                data-category={app.category}
-                data-status={app.status}
-                data-search={searchBlob(app)}
-                aria-labelledby={`app-${app.id}`}
-              >
-                <div class="mkt-top">
-                  <h3 id={`app-${app.id}`}>{app.name}</h3>
-                  <div class="mkt-badges">
-                    <span class="mkt-badge">{app.category_label}</span>
-                    <span class={`mkt-badge status-${app.status}`}>{app.status_label}</span>
-                  </div>
-                </div>
-                <p class="mkt-summary">{app.summary}</p>
-                {app.exports.length > 0 && (
-                  <p class="mkt-wiring">
-                    <span>{MARKETPLACE.exportsLabel}:</span>{" "}
-                    {app.exports.map((exp) => (
-                      <code title={exp.summary}>{exp.name}</code>
-                    ))}
-                  </p>
-                )}
-                {page && (
-                  <a class="link" href={page.path} data-cta="marketplace-app" data-position={app.id}>
-                    {`${page.available ? MARKETPLACE.app.more : MARKETPLACE.app.morePlanned} ${app.name} →`}
-                  </a>
-                )}
-              </article>
-            );
-          })}
-        </div>
-      </div>
+      <p class="mkt-ask">
+        {MARKETPLACE.ask}{" "}
+        <a class="link" href={MARKETPLACE.askHref} data-cta="marketplace-ask" data-position="list">
+          {MARKETPLACE.askLink}
+        </a>
+      </p>
     </div>
-  </section>
-
-  <p class="wrap mkt-note">{MARKETPLACE.openCode}</p>
+  </div>
 
   <FinalCta title={MARKETPLACE.finalTitle} note={NO_CARD} />
-
-  <script>
-    import "../scripts/marketplace.ts";
-  </script>
 </Base>

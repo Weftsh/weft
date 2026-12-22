@@ -42,32 +42,6 @@ pub async fn adds_a_new_server_on_its_first_call(store: &impl ServerStore) {
     assert_eq!(all[0].team, ours());
 }
 
-/// A server is the team's whose agent first called for it: another team's agent naming it changes nothing and
-/// is told so, never sees it, and cannot label it.
-pub async fn keeps_each_server_its_teams_and_refuses_another_teams_agent(store: &impl ServerStore) {
-    let at = Timestamp::from_millis;
-    assert!(
-        store.seen(&server("srv_1"), &ours(), &AgentReport::new("0.1.0", Some(2048)), at(5)).await.unwrap()
-    );
-    assert!(
-        !store
-            .seen(&server("srv_1"), &team("team_b"), &AgentReport::new("6.6.6", None), at(9))
-            .await
-            .unwrap()
-    );
-    let record = store.list(&ours()).await.unwrap().remove(0);
-    assert_eq!((record.agent_version.as_str(), record.last_seen.as_millis()), ("0.1.0", 5), "unchanged");
-    assert!(store.list(&team("team_b")).await.unwrap().is_empty());
-    let previews = ServerLabel::parse_set("preview").unwrap();
-    assert!(!store.label(&team("team_b"), &server("srv_1"), previews).await.unwrap());
-    assert!(
-        store.seen(&server("srv_2"), &team("team_b"), &AgentReport::new("0.1.0", None), at(6)).await.unwrap()
-    );
-    let theirs: Vec<String> =
-        store.list(&team("team_b")).await.unwrap().iter().map(|r| r.id.to_string()).collect();
-    assert_eq!(theirs, ["srv_2"]);
-}
-
 pub async fn keeps_the_first_contact_and_updates_the_rest(store: &impl ServerStore) {
     let report = AgentReport { cpus: Some(4), ..AgentReport::new("0.1.0", Some(2048)) };
     store.seen(&server("srv_1"), &ours(), &report, Timestamp::from_millis(5)).await.unwrap();
@@ -338,6 +312,7 @@ macro_rules! server_store_contract {
                 lists_every_teams_servers_that_called_in_lately,
                 keeps_connections_until_asked_for,
                 forgets_a_connection_for_its_own_team_alone,
+                connects_no_server_past_what_its_team_may_hold,
                 pins_the_host_key_a_server_first_presented,
                 swaps_a_key_only_from_the_one_it_holds,
                 rotates_revokes_and_makes_a_key_anew_by_compare_and_set,
@@ -351,6 +326,7 @@ macro_rules! server_store_contract {
                 says_whose_each_server_is,
                 keeps_a_servers_labels_through_its_agents_calls,
                 keeps_when_the_bucket_stopped_answering_a_server_until_its_agent_stops_saying_so,
+                takes_text_whatever_a_program_put_in_it, keeps_since_when_a_server_says_where_it_is,
                 keeps_whether_its_agent_takes_spreads_as_it_said_last);
         }
     };
@@ -366,6 +342,7 @@ macro_rules! server_store_contract {
                 lists_every_teams_servers_that_called_in_lately,
                 keeps_connections_until_asked_for,
                 forgets_a_connection_for_its_own_team_alone,
+                connects_no_server_past_what_its_team_may_hold,
                 pins_the_host_key_a_server_first_presented,
                 swaps_a_key_only_from_the_one_it_holds,
                 rotates_revokes_and_makes_a_key_anew_by_compare_and_set,
@@ -379,6 +356,7 @@ macro_rules! server_store_contract {
                 says_whose_each_server_is,
                 keeps_a_servers_labels_through_its_agents_calls,
                 keeps_when_the_bucket_stopped_answering_a_server_until_its_agent_stops_saying_so,
+                takes_text_whatever_a_program_put_in_it, keeps_since_when_a_server_says_where_it_is,
                 keeps_whether_its_agent_takes_spreads_as_it_said_last);
         }
     };

@@ -121,7 +121,7 @@ impl JobQueue for MemoryJobs {
         let jobs = lock(&self.0);
         let mut untold = lock(&self.1);
         let mut handed = Vec::new();
-        for job in jobs.iter().filter(|job| matches!(job.lease.state, JobState::Failed { .. })) {
+        for job in jobs.iter() {
             if handed.len() == 100 {
                 break;
             }
@@ -140,6 +140,18 @@ impl JobQueue for MemoryJobs {
     async fn told(&self, id: &JobId) -> Result<(), JobQueueError> {
         lock(&self.1).remove(id);
         Ok(())
+    }
+
+    async fn build_again(&self, id: &JobId, now: Timestamp) -> Result<Job, JobQueueError> {
+        let mut jobs = lock(&self.0);
+        let job =
+            jobs.iter_mut().find(|j| &j.id == id).ok_or_else(|| JobQueueError::UnknownJob(id.clone()))?;
+        job.lease.again()?;
+        lock(&self.1).remove(id);
+        if !pending(&&*job) {
+            self.ended(job, now);
+        }
+        Ok(job.clone())
     }
 
     async fn get(&self, id: &JobId) -> Result<Option<Job>, JobQueueError> {

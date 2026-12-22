@@ -108,6 +108,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::site_prose::shape(root));
     problems.extend(crate::site_copy::shape(root, &files));
     problems.extend(crate::licence_words::shape(root, &files));
+    problems.extend(crate::agent_reading::shape(root, &files));
     problems.extend(crate::site_buttons::shape(root, &files));
     problems.extend(crate::cursor_paths::shape(root, &files));
     problems.extend(crate::mcp_hop::shape(root, &files));

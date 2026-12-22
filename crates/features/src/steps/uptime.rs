@@ -35,11 +35,15 @@ async fn a_minute_later(world: &mut Weft) {
 async fn the_apps_process_dies(world: &mut Weft) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
-    let run = world.agent_data.as_ref().expect("no server is connected").path().join("run");
+    kill_all_of(&project.id, world.agent_data.as_ref().expect("no server is connected").path());
+}
+
+/// Kills every process of `project`'s that the server with its data in `data` runs.
+pub(super) fn kill_all_of(project: &weft_domain::ProjectId, data: &std::path::Path) {
     let mut killed = 0;
-    for entry in std::fs::read_dir(&run).unwrap().flatten() {
+    for entry in std::fs::read_dir(data.join("run")).unwrap().flatten() {
         let name = entry.file_name().into_string().unwrap_or_default();
-        if !(name.starts_with(&format!("{}.", project.id)) && name.ends_with(".pid")) {
+        if !(name.starts_with(&format!("{project}.")) && name.ends_with(".pid")) {
             continue;
         }
         let record = std::fs::read_to_string(entry.path()).unwrap();
@@ -48,7 +52,7 @@ async fn the_apps_process_dies(world: &mut Weft) {
         assert!(status.unwrap().success(), "could not kill {name}");
         killed += 1;
     }
-    assert!(killed > 0, "the server runs no process for shop");
+    assert!(killed > 0, "the server runs no process for {project}");
 }
 
 #[then(regex = r#"^`weft activity` says (once|twice) "([^"]+)"$"#)]

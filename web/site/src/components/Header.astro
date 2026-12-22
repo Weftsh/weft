@@ -20,11 +20,7 @@ const here = (href: string) => href === current || (href.startsWith("/") && curr
   </a>
   <nav class="nav" aria-label="Main">
     {NAV.map((item) => (
-      <a
-        href={item.href}
-        title={"title" in item ? item.title : undefined}
-        aria-current={here(item.href) ? "page" : undefined}
-      >
+      <a href={item.href} aria-current={here(item.href) ? "page" : undefined}>
         {item.label}
       </a>
     ))}

@@ -118,6 +118,24 @@ fn holds_a_rollback_until_a_person_promotes_something() {
     assert_eq!(alias.current(), Some(&rev(4)));
 }
 
+#[test]
+fn leaves_a_person_the_builds_they_passed_over() {
+    let mut alias = promoted(&[1, 2, 3]);
+    let finished = |alias: &mut ProductionAlias, n| {
+        alias.promote_finished(&rev(n), RevisionStatus::Ready, true, alias.version())
+    };
+    alias.promote(&rev(1), RevisionStatus::Ready, alias.version()).unwrap();
+    let mut alias = alias.passing_over([rev(3), rev(2)]);
+    assert_eq!(finished(&mut alias, 3), Ok(false), "it stood ready as they chose an older one");
+    assert_eq!(finished(&mut alias, 4), Ok(true), "a build that finishes afterwards goes live");
+    assert_eq!(finished(&mut alias, 2), Ok(false), "and changes nothing of what they passed over");
+    alias.promote(&rev(3), RevisionStatus::Ready, alias.version()).unwrap();
+    assert!(alias.passed_over().is_empty(), "a promotion is of its own moment");
+    let many = alias.passing_over((0..200).map(rev));
+    assert_eq!(many.passed_over().len(), MOST_PASSED_OVER);
+    assert_eq!(many.passed_over().first(), Some(&rev(0)), "the newest are kept");
+}
+
 #[derive(Debug, Clone)]
 enum Op {
     Promote(u32, bool),

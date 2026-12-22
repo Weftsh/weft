@@ -69,6 +69,15 @@ pub(super) async fn whoami<S: Stores>(
             let agent = tokens.iter().find(|token| token.id == id).map(super::tokens::view);
             WhoAmI { login: of.map(|login| login.to_string()), agent, ..on }
         }
+        // As the list shows it too: a client let in to read alone, which is not the member who let it in.
+        Caller::Reader { id, of, .. } => {
+            let tokens = state.accounts().tokens(&team).await?;
+            let agent = match tokens.iter().find(|token| token.id == id) {
+                Some(token) => Some(super::tokens::view_with_names(&state, &team, token).await?),
+                None => None,
+            };
+            WhoAmI { login: Some(of.to_string()), agent, ..on }
+        }
         // Held off before it gets here; said again so no change there can make an app's key say it is someone.
         Caller::App(_) => {
             return Err(Failure::new(ErrorCode::Forbidden, weft_domain::AppRefused::NotForApps.to_string()));

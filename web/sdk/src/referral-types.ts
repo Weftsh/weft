@@ -8,4 +8,6 @@ export interface ReferralView {
   readonly signed_up: number;
   readonly converted: number;
   readonly free_months: number;
+  /** The credit earned, in cents: what each converted referral first paid, up to one month at the plan's base price. */
+  readonly earned_cents: number;
 }
