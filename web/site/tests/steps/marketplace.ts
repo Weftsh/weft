@@ -32,36 +32,44 @@ When("they search the marketplace for {string}", async ({ page }, query: string)
   await page.getByLabel("Search apps").fill(query);
 });
 
-When("they clear the marketplace search and choose category {string}", async ({ page }, label: string) => {
-  await page.getByLabel("Search apps").fill("");
-  await page.getByLabel("Category").selectOption({ label });
-});
-
-Then("the marketplace shows every catalog app from the held JSON", async ({ page }) => {
+Then("the marketplace shows every catalog app from the held JSON, under the need it answers", async ({ page }) => {
   const ids = await page
     .locator("[data-marketplace-app]")
     .evaluateAll((nodes) => nodes.map((n) => (n as HTMLElement).id));
   expect(ids).toEqual(catalog.apps.map((app) => app.id));
   for (const app of catalog.apps) {
-    await expect(page.locator(`#${app.id}`)).toContainText(app.name);
-    await expect(page.locator(`#${app.id}`)).toContainText(app.summary);
+    const need = page.getByRole("region", { name: app.category_label, exact: true });
+    await expect(need.locator(`#${app.id}`)).toContainText(app.name);
+    await expect(need.locator(`#${app.id}`)).toContainText(app.summary);
   }
 });
 
-Then("each listed app shows its category badge and availability status", async ({ page }) => {
-  for (const app of catalog.apps) {
-    const card = page.locator(`#${app.id}`);
-    await expect(card.locator(".mkt-badge").filter({ hasText: app.category_label })).toBeVisible();
-    await expect(card.locator(".mkt-badge").filter({ hasText: app.status_label })).toBeVisible();
-  }
+Then("it says once that none can be installed yet, and gives none a button", async ({ page }) => {
+  expect(catalog.apps.filter((app) => app.status === "available")).toEqual([]);
+  await expect(page.getByText("None can be installed yet")).toHaveCount(1);
+  await expect(page.locator("main").getByText("Coming soon")).toHaveCount(0);
+  await expect(page.locator("[data-marketplace-app]").locator("a, button")).toHaveCount(0);
 });
 
-Then("Self-Hosted Neon is Coming soon with BYO-S3 backup highlight and no provision command", async ({ page }) => {
-  const neon = page.locator("#neon");
-  await expect(neon).toContainText("Coming soon");
-  await expect(neon).not.toContainText("weft marketplace provision");
-  await expect(neon).toContainText("BYO-S3 backup & one-click restore");
-  await expect(neon).toContainText("DATABASE_URL");
+Then("Postgres is said to be first, with its backups in the visitor's own bucket", async ({ page }) => {
+  await expect(page.getByText("Postgres comes first")).toBeVisible();
+  await expect(page.locator("#neon")).toContainText("backed up to your own bucket");
+  await expect(page.getByRole("img", { name: /Dashed, as planned and not built: a Postgres 16/ })).toBeVisible();
+});
+
+/** The list's height, shared out over its apps, the names of their needs included. */
+async function heightAnApp(page: Page): Promise<number> {
+  const needs = page.locator("[data-marketplace-need]");
+  const heights = await needs.evaluateAll((all) => all.map((need) => need.getBoundingClientRect().height));
+  return heights.reduce((sum, height) => sum + height, 0) / catalog.apps.length;
+}
+
+Then("each app takes a line of the list and not a screen of it", async ({ page }) => {
+  expect(await heightAnApp(page)).toBeLessThanOrEqual(64);
+});
+
+Then("each app takes a few lines of the list and not a screen of it", async ({ page }) => {
+  expect(await heightAnApp(page)).toBeLessThanOrEqual(130);
 });
 
 Then("only apps matching {string} stay visible", async ({ page }, query: string) => {
@@ -88,6 +96,19 @@ Then("only apps matching {string} stay visible", async ({ page }, query: string)
 Then("only Cache & Queues apps stay visible", async ({ page }) => {
   const expected = catalog.apps.filter((app) => app.category === "cache_queues").map((app) => app.id);
   expect(await visibleAppIds(page)).toEqual(expected);
+  await expect(page.locator("[data-marketplace-need]:not([hidden]) h2")).toHaveText(["Cache & Queues"]);
+});
+
+Then("no app stays visible, and the page says that nothing matches", async ({ page }) => {
+  expect(await visibleAppIds(page)).toEqual([]);
+  await expect(page.locator("[data-marketplace-need]:not([hidden])")).toHaveCount(0);
+  await expect(page.locator("[data-marketplace-empty]")).toBeVisible();
+  await expect(page.locator("[data-marketplace-count]")).toHaveText("0 apps");
+});
+
+Then("every app is back", async ({ page }) => {
+  expect(await visibleAppIds(page)).toEqual(catalog.apps.map((app) => app.id));
+  await expect(page.locator("[data-marketplace-empty]")).toBeHidden();
 });
 
 Then("the marketplace fits without scrolling sideways", async ({ page }) => {

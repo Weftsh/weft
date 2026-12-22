@@ -88,6 +88,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketplace
 
+- weft.sh/marketplace is one list to read: what an app needs, and the apps for it, a line each. It says once that none
+  can be installed yet, where each of the twenty-one had a badge and a button of its own.
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
   Self-Hosted Neon (Postgres 16) is listed as **Coming soon** until your servers can run it and back it up;
   this release ships the catalog, and the API, CLI, MCP tools and dashboard page it will be used through. Coming
