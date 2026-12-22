@@ -64,23 +64,24 @@ impl<
         environment: EnvTarget,
         server: &ServerId,
     ) -> Result<bool, BuildError> {
-        let placed = self
-            .servers
-            .placements_of(std::slice::from_ref(&project.id))
-            .await?
-            .iter()
-            .any(|p| p.project == project.id && p.environment == environment && &p.server == server);
-        if placed {
-            return Ok(true);
+        // Where it spreads and where it moves to are read before where it is placed: a failover or a move's switch makes
+        // either its home in one step, and one that lands between the reads is then seen as the one or the other.
+        // A production spread to `server` runs its web processes there: that server builds it too.
+        if environment == EnvTarget::Production {
+            let spreads = self.servers.spreads_of(std::slice::from_ref(&project.id)).await?;
+            if spreads.iter().any(|s| &s.server == server && s.phase.runs()) {
+                return Ok(true);
+            }
         }
         let arriving = self.servers.moving().await?.iter().any(|m| {
             m.phase.holds_room() && m.project == project.id && m.environment == environment && &m.to == server
         });
-        if arriving || environment != EnvTarget::Production {
-            return Ok(arriving);
+        if arriving {
+            return Ok(true);
         }
-        // A production spread to `server` runs its web processes there: that server builds it too.
-        let spreads = self.servers.spreads_of(std::slice::from_ref(&project.id)).await?;
-        Ok(spreads.iter().any(|s| &s.server == server && s.phase.runs()))
+        let placed = self.servers.placements_of(std::slice::from_ref(&project.id)).await?;
+        Ok(placed
+            .iter()
+            .any(|p| p.project == project.id && p.environment == environment && &p.server == server))
     }
 }

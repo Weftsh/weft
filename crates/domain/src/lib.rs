@@ -80,6 +80,7 @@ pub mod github_ids;
 pub mod glob;
 pub mod grantee;
 pub mod held;
+mod host_checks;
 pub mod host_tls;
 pub mod hostname;
 pub mod hygiene;
@@ -271,20 +272,11 @@ pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused
 pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError, MAX_GRANTEES};
 pub use held::{Held, holder_of_address, holder_of_key};
+pub use host_checks::*;
 pub use host_tls::{HostTls, SaidTls, ServerTls, TlsTrouble, TlsWhy};
 pub use hostname::{
     AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host, routed_as,
 };
-pub use hygiene::{
-    CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneCheck, HygieneStanding, ServerHygiene,
-    TLS_ATTENTION_DAYS, UnattendedStanding,
-};
-pub use hygiene_apt::{apt_reads, apt_upgrades_itself};
-pub use hygiene_parse::{
-    HostFile, apt_check, cert_days_left, nft_has_table, reboot_required, ufw_active, unattended_standing,
-    updates_available,
-};
-pub use hygiene_sshd::sshd_takes_passwords;
 pub use idempotency::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{
     BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId,

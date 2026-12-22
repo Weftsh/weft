@@ -6,6 +6,7 @@ mod abuse;
 mod access;
 mod agent;
 mod agent_caller;
+mod agent_report;
 mod agent_updates;
 mod alerts;
 mod allowance;
@@ -37,6 +38,7 @@ mod edge;
 mod env;
 mod env_export;
 mod failure;
+mod failure_servers;
 mod feedback;
 mod firewall;
 mod github;
@@ -90,7 +92,7 @@ pub(crate) mod tools;
 mod uploads;
 mod uptime;
 
-pub(crate) use self::agent::deploy_over;
+pub(crate) use self::agent_report::deploy_over;
 pub(crate) use self::auth::BySession;
 pub(crate) use self::failure::Failure;
 #[cfg(test)]

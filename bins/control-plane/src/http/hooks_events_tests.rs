@@ -268,8 +268,8 @@ async fn an_alert_lost_on_the_way_is_made_up_for_by_the_next_report() {
 /// Where each event a webhook may ask for is raised: the file, and the call in it.
 const RAISED: [(WebhookEventType, &str, &str); 5] = [
     (WebhookEventType::DeployStarted, include_str!("agent.rs"), "hooks::deploy_started("),
-    (WebhookEventType::DeploySucceeded, include_str!("agent.rs"), "hooks::deploys_ended("),
-    (WebhookEventType::DeployFailed, include_str!("agent.rs"), "hooks::deploys_ended("),
+    (WebhookEventType::DeploySucceeded, include_str!("agent_report.rs"), "hooks::deploys_ended("),
+    (WebhookEventType::DeployFailed, include_str!("agent_report.rs"), "hooks::deploys_ended("),
     (WebhookEventType::ServerOffline, include_str!("../offline.rs"), "hooks::servers_offline("),
     (WebhookEventType::ServerHygieneAlert, include_str!("hygiene.rs"), "hooks::server_needs_attention("),
 ];

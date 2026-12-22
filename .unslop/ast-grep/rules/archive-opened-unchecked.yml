@@ -13,6 +13,7 @@ files:
 ignores:
   - bins/agent/src/**/*_tests.rs
   - bins/agent/src/archive.rs
+  - bins/agent/src/archive_open.rs
   - bins/agent/src/folder.rs
   - bins/agent/src/release_check.rs
 rule:
@@ -20,4 +21,4 @@ rule:
   has:
     field: function
     kind: scoped_identifier
-    regex: '(^|::)(Archive|(Gz|MultiGz|Zlib|Deflate)Decoder)::new$|(^|::)unpack_upload$'
+    regex: '(^|::)(Archive|(Gz|MultiGz|Zlib|Deflate)Decoder)::new$|(^|::)Archive::open$|(^|::)unpack_upload$'

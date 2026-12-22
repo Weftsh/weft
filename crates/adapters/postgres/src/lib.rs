@@ -17,6 +17,7 @@ mod challenges;
 mod changes;
 mod clouds;
 mod deployments;
+mod deployments_row;
 mod disk_writes;
 mod domains;
 mod edges;

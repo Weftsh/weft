@@ -7,3 +7,4 @@ invalid:
   - 'fn f(archive: &Path) { let mut tar = Archive::new(File::open(archive)?); }'
   - 'fn f(archive: &Path) { let bytes = flate2::read::MultiGzDecoder::new(File::open(archive)?); }'
   - 'fn f(archive: &Path, folder: &Path) { crate::archive::unpack_upload(archive, folder)?; }'
+  - 'fn f(archive: &Path, folder: &Path) { crate::archive_open::Archive::open(archive)?.unpack(folder, true)?; }'
