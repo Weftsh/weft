@@ -2,7 +2,8 @@
 //! function that takes a `Request`, one that takes Node's own, and one with Vercel's helpers.
 
 use std::io::Write;
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpStream};
+use std::time::Duration;
 
 use super::running_tests::{Host, answer, engines, head, leave};
 
@@ -180,6 +181,42 @@ fn a_body_waits_its_turn_while_others_hold_the_room_and_a_small_one_does_not() {
             host.until("it is gone", |host| host.get(name, "/").contains("here 0."));
             let again = post(&host, name, "", 13 * MB, true);
             assert!(again.contains(&format!("read {}.", 13 * MB)), "{engine}, {name}: {again}");
+        }
+    }
+}
+
+/// One visitor who sends all but the end of many bodies, and waits, closes the app to nobody: theirs give way, one by
+/// one, to those that need the room, where a body that has come whole is its function's for as long as it takes. Time
+/// goes fifty times as fast for the host.
+#[test]
+fn a_body_whose_end_never_comes_gives_way_to_those_that_need_the_room() {
+    let hurried = "const now = performance.now.bind(performance);
+        performance.now = () => now() * 50;
+        export const GET = () => new Response('here');";
+    for engine in engines() {
+        let mut host = small(engine, &[("hurried", 0.0, hurried)]);
+        assert!(host.get("hurried", "/").contains("here"));
+        for (name, ..) in WHOLE {
+            let stalled: Vec<_> = (0..16).map(|_| begin(&host, name, "", MB, MB - 1, true)).collect();
+            let all = format!("here {}.", 16 * (MB - 1));
+            host.until("they hold all the room", |host| host.get(name, "/").contains(&all));
+            std::thread::sleep(Duration::from_millis(300));
+            let small = post(&host, name, "", 1_000, true);
+            assert!(small.contains("read 1000."), "{engine}, {name}: {small}{}", host.said());
+            let large = post(&host, name, "", 13 * MB, true);
+            assert!(large.contains(&format!("read {}.", 13 * MB)), "{engine}, {name}: {large}");
+            let mut stalled = stalled.into_iter();
+            assert!(answer(stalled.next().unwrap()).starts_with("HTTP/1.1 408"), "{engine}, {name}");
+            stalled.for_each(|visitor| drop(visitor.shutdown(Shutdown::Both)));
+            host.until("they are gone", |host| host.get(name, "/").contains("here 0."));
+
+            let whole = begin(&host, name, "?waits", 13 * MB, 13 * MB, true);
+            host.until("it has come whole", |host| host.get(name, "/").contains("held 1,"));
+            std::thread::sleep(Duration::from_millis(300));
+            let refused = post(&host, name, "", 2 * MB, true);
+            assert!(refused.starts_with("HTTP/1.1 503"), "{engine}, {name}: {refused}");
+            host.get(name, "/?go");
+            assert!(answer(whole).contains(&format!("read {}.", 13 * MB)), "{engine}, {name}");
         }
     }
 }

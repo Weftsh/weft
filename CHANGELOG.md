@@ -113,7 +113,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - What visitors send your functions no longer fills the memory they all share: the bodies being read may hold a quarter of
   it between them. **A function that reads a body of more than 112 MB whole, or 56 in a preview, now needs its project to
   say so**: in `platform.json`, `"functions": { "api/upload.ts": { "maxBodySize": 200 } }`, in MB. A larger one is answered
-  413, and one that comes while others hold the room 503, with a word to try again; small requests still get through. A
+  413, and one that comes while others hold the room 503, with a word to try again; small requests still get through, and one whose
+  end is a long time coming gives way to them (408). A
   body taken as a stream is not counted, and `maxBodySize` may also raise Vercel's 4.5 MB for a function with its helpers.
   From each project's next deploy (decision 0233).
 - A visitor answered early by a function on Bun beside others on Node, while still sending, reads that answer: now and then

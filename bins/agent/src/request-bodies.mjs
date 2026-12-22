@@ -13,8 +13,13 @@ const MB = 1024 * 1024;
 const SMALL = MB;
 /** How long a refused visitor may go on sending, for them to read why, before their connection is closed. */
 const READ_WHY_MS = 1_000;
+/** A body still coming has fallen behind once it has sent nothing for five seconds, or, those apart, has come slower than
+ * this on the whole. */
+const [QUIET_MS, SLOWEST] = [5_000, 256 * 1024];
 /** Bytes held now: of every request's body, and of those that are not small. */
 let [held, large] = [0, 0];
+/** The bodies that hold them. */
+const bodies = new Set();
 
 /** The bytes of memory this process may use: its container's, which the agent may raise while it runs, or the machine's. */
 function memory() {
@@ -30,13 +35,17 @@ function memory() {
 }
 
 /** Counts the body of `req`, for the function `name`, until its answer has gone and `done` is called, and answers for the
- * function once it carries more than there is room for: 503 when others hold the room, 413 when it could never fit.
+ * function once it carries more than there is room for: 503 when others hold the room, 413 when it could never fit; and
+ * 408 when one that needs the room comes while the rest of this one is a long time coming, so that nobody holds it by
+ * sending all but the end.
  * `most` is the bytes its project says one may carry (`maxBodySize`), in place of what fits, or undefined; `ends` when
  * its time is up, by `performance.now()`, if it has a limit. */
 export function holdBody(name, req, res, most, ends) {
   // `carried` in all, `share` of it held: nothing, for a body taken as a stream.
   let [carried, share, room] = [0, 0, 0];
   let [streamed, whole, refused, closed, returned, over] = [false, false, false, false, false, false];
+  // When it began to come, and when some of it last did.
+  let [began, last] = [undefined, 0];
   const { socket } = req;
   let later;
   const hold = (bytes) => {
@@ -44,6 +53,8 @@ export function holdBody(name, req, res, most, ends) {
     held += bytes - share;
     large += (bytes > SMALL ? bytes : 0) - (share > SMALL ? share : 0);
     share = bytes;
+    if (share) bodies.add(me);
+    else bodies.delete(me);
   };
   const free = () => {
     hold(0);
@@ -61,20 +72,33 @@ export function holdBody(name, req, res, most, ends) {
 
   /** The most one body may be. */
   const one = () => most ?? (room * 7) / 8;
+  /** Whether there is room for this one to hold `all`. */
+  const fits = (all) => {
+    const [others, othersLarge] = [held - share, large - (share > SMALL ? share : 0)];
+    // An eighth is for small ones alone, and one its project makes room for goes once no other large one is there.
+    if (all <= SMALL) return others + all <= room || others - othersLarge + all <= room / 8;
+    return (others + all <= room && othersLarge + all <= (room * 7) / 8) || (othersLarge === 0 && all <= most);
+  };
   /** The status to refuse `more` bytes with, or 0 once they are counted. */
   const count = (more) => {
     carried += more;
+    last = performance.now();
+    began ??= last;
     room ||= memory() / 4;
     if (carried > most) return 413;
     if (streamed) return 0;
     const all = share + more;
-    const [others, othersLarge] = [held - share, large - (share > SMALL ? share : 0)];
-    let fits = others + all <= room;
-    // An eighth is for small ones alone, and one its project makes room for goes once no other large one is there.
-    if (all <= SMALL) fits ||= others - othersLarge + all <= room / 8;
-    else fits = (fits && othersLarge + all <= (room * 7) / 8) || (othersLarge === 0 && all <= most);
-    if (fits) hold(all);
-    return fits ? 0 : all > one() ? 413 : 503;
+    if (all > one()) return 413;
+    if (!fits(all)) {
+      const behind = [...bodies].filter((body) => body !== me && body.behind());
+      for (const body of behind.sort((a, b) => b.share() - a.share())) {
+        body.giveUp();
+        if (fits(all)) break;
+      }
+    }
+    if (!fits(all)) return 503;
+    hold(all);
+    return 0;
   };
 
   /** Tells the function at once that the rest will not come, as Node does when a visitor leaves half way, and leaves the
@@ -94,11 +118,28 @@ export function holdBody(name, req, res, most, ends) {
       const said = `${Math.floor((one() / MB) * 10) / 10} MB`;
       console.error(`function ${name}: refused a request that carries more than ${said} (maxBodySize in platform.json says another limit)`);
       answerFor(res, 413, `This request carries more than the ${said} its function takes.\n`);
+    } else if (status === 408) {
+      console.error(`function ${name}: gave up on a request whose body was a long time coming, for one that needs the room`);
+      answerFor(res, 408, 'The rest of this request was a long time coming, and others need the room it holds.\n');
     } else {
       console.error(`function ${name}: refused a request while others hold the memory there is for what they carry`);
       answerFor(res, 503, 'This app is taking all it can hold. Try again in a moment.\n', { 'retry-after': '5' });
     }
     cutOff();
+  };
+
+  const me = {
+    share: () => share,
+    /** Whether the rest of it is a long time coming. One that has come whole is its function's, however long it takes. */
+    behind: () => {
+      const now = performance.now();
+      const slow = carried < (SLOWEST * (now - began - QUIET_MS)) / 1_000;
+      return !req.complete && !refused && (slow || now - last > QUIET_MS);
+    },
+    giveUp: () => {
+      free();
+      refuse(408);
+    },
   };
 
   const push = req.push;

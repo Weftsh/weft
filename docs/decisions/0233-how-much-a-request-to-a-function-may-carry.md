@@ -22,6 +22,12 @@ MB today?
 - **A body that could never fit is answered 413; one that comes while others hold the room, 503 with `Retry-After`.**
   Its function is told at once that the rest will not come, as Node tells it of a visitor who leaves half way, and
   what it had is given back.
+- **A body whose end is a long time coming gives way.** Room held by what has come of a body, and never more of it, would
+  let one visitor close the app to everyone's requests by sending all but the end of many. So when one comes that there
+  is no room for, the bodies that have fallen behind go first, the largest first, until there is: those that sent
+  nothing for five seconds, or, those apart, came slower than 256 KB a second on the whole. Each is answered 408 and
+  its function told. With room for all, none is hurried, however slow its visitor; and one that has come whole is its
+  function's for as long as it takes.
 - **Bytes are counted as they arrive**, by the host that runs the function (`request-bodies.mjs`), never by the length
   a visitor says. The host reads its container's limit each time, as the agent raises it for a preview made
   production. A share is given back once the function has returned and its answer has gone; five minutes after its
@@ -40,6 +46,9 @@ MB today?
 
 - Refused now and not before, from a project's next deploy: a body over 112 MB (56 in a preview) that its function
   reads whole; and a large one that comes while others hold the room, which the visitor sends again.
+- Whoever can send an app some 25 MB a second without end can still keep others' bodies out of it, as they could fill its
+  network: its firewall's addresses and rate limit (decision 0160) are for them. A visitor on a slow line may be asked to
+  send again while an app is that busy, and so may one whose function is slow to take what they send.
 - The host cannot tell a function that keeps every piece from one that lets each go, so one that takes Node's request
   by its `data` events or in a `for await` loop, as some upload parsers and frameworks' adapters do, is counted as
   holding it all. A project whose uploads are larger says `maxBodySize`, or takes them by `pipe`.
