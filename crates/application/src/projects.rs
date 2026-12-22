@@ -142,13 +142,6 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
         Ok(self.store.by_id(id).await?)
     }
 
-    /// The project at a name, whichever team's it is. Prefer [`Self::at_scope`] for a free host: two teams may
-    /// share a name (decision 0195).
-    pub async fn at_name(&self, name: &str) -> Result<Option<Project>, ProjectError> {
-        let Ok(slug) = ProjectSlug::parse(name) else { return Ok(None) };
-        Ok(self.store.named(&slug).await?)
-    }
-
     /// The project whose free-host scope is `scope`, whichever team's it is (decision 0195).
     pub async fn at_scope(&self, scope: &str) -> Result<Option<Project>, ProjectError> {
         if !weft_domain::is_project_scope(scope) {

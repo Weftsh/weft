@@ -76,8 +76,7 @@ pub async fn finds_each_teams_project_by_scope(store: &impl ProjectStore) {
     assert_ne!(scope_a, scope_b);
     assert_eq!(store.by_scope(&scope_a).await.unwrap(), Some(shop.clone()));
     assert_eq!(store.by_scope(&scope_b).await.unwrap(), Some(theirs));
-    assert_eq!(store.named(&slug("shop")).await.unwrap().map(|p| p.id), Some(shop.id.clone()));
-    assert_eq!(store.named(&slug("blog")).await.unwrap(), None);
+    assert_eq!(store.by_scope("zzzzzzzz").await.unwrap(), None);
     assert_eq!(store.by_id(&shop.id).await.unwrap(), Some(shop));
     assert_eq!(store.by_id(&ProjectId::parse("prj_3").unwrap()).await.unwrap(), None);
 }

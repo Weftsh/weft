@@ -18,7 +18,7 @@ use std::path::Path;
 use crate::migrations;
 
 #[path = "team_sql_parse.rs"]
-mod parse;
+pub(crate) mod parse;
 #[path = "team_sql_rust.rs"]
 pub(crate) mod rust;
 

@@ -5394,7 +5394,7 @@
         "operationId": "abuse.restore",
         "parameters": [
           {
-            "description": "The project's name",
+            "description": "The project: its address, its team and name (`team_acme/shop`), its id, or its name while one team alone has it",
             "in": "path",
             "name": "project",
             "required": true,
@@ -5446,7 +5446,7 @@
         "operationId": "abuse.takedown",
         "parameters": [
           {
-            "description": "The project's name",
+            "description": "The project: its address, its team and name (`team_acme/shop`), its id, or its name while one team alone has it",
             "in": "path",
             "name": "project",
             "required": true,

@@ -1,0 +1,18 @@
+id: every-row-for-a-request
+valid:
+  - |
+    async fn project_of(state: &State, host: &CustomDomain) -> Option<Project> {
+        let id = state.custom_domains.holder(host).await.ok()??;
+        state.projects().by_id(&id).await.ok()?
+    }
+  - |
+    fn whole(rows: &[Row]) -> bool {
+        rows.iter().all(|row| row.is_whole())
+    }
+invalid:
+  - |
+    async fn project_of(state: &State, host: &str) -> Option<Project> {
+        let domains = state.custom_domains.all().await.ok()?;
+        let (_, id) = domains.into_iter().find(|(domain, _)| domain.to_string() == host)?;
+        state.projects().by_id(&id).await.ok()?
+    }

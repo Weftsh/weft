@@ -48,6 +48,10 @@ impl DomainStore for MemoryDomains {
         Ok(true)
     }
 
+    async fn holder(&self, domain: &CustomDomain) -> Result<Option<ProjectId>, DomainStoreError> {
+        Ok(lock(&self.owners).get(domain).cloned())
+    }
+
     async fn list(&self, project: &ProjectId) -> Result<Vec<CustomDomain>, DomainStoreError> {
         self.reached()?;
         Ok(lock(&self.owners).iter().filter(|(_, p)| *p == project).map(|(d, _)| d.clone()).collect())

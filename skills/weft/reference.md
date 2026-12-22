@@ -20,7 +20,7 @@ Take a project down: its names leave DNS and its servers stop serving and runnin
 
 | Input | | What it is |
 | --- | --- | --- |
-| `project` | required | The project's name |
+| `project` | required | The project: its address, its team and name (`team_acme/shop`), its id, or its name while one team alone has it |
 | `reason` | required | Why, in words its team is shown: "Phishing for a bank's customers" |
 
 ## `weft abuse restore`
@@ -33,7 +33,7 @@ Put a project taken down back: its names and routes return, and the reputation c
 
 | Input | | What it is |
 | --- | --- | --- |
-| `project` | required | The project's name |
+| `project` | required | The project: its address, its team and name (`team_acme/shop`), its id, or its name while one team alone has it |
 
 ## `weft abuse dismiss`
 
