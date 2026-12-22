@@ -6,7 +6,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -19,7 +19,7 @@ use weft_domain::{AlertAddress, EmailAddress, TeamAlertSettings};
 
 use super::Team;
 use super::failure::Failure;
-use super::pages::{escape, form_field, page};
+use super::pages::{Page, escape, form_field, page};
 use crate::analytics::removal;
 use crate::state::{AppState, Stores};
 
@@ -182,7 +182,6 @@ fn unavailable(error: &AlertsError) -> Response {
 }
 
 /// A page nobody keeps and that sends its address, which holds the link's token, nowhere.
-fn private(html: String) -> Response {
-    ([(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer")], Html(html))
-        .into_response()
+fn private(page: Page) -> Response {
+    ([(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer")], page).into_response()
 }

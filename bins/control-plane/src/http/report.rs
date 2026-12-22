@@ -8,7 +8,7 @@
 use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::json;
 use weft_application::{AbuseError, RawReport};
@@ -49,7 +49,7 @@ pub(super) async fn form<S: Stores>(
         details: String::new(),
         contact: None,
     };
-    Html(page("Report an app", &form_body(&blank, None))).into_response()
+    page("Report an app", &form_body(&blank, None)).into_response()
 }
 
 /// `POST /report`: a form's fields, or JSON from a program, which is answered in JSON.
@@ -81,16 +81,15 @@ pub(super) async fn send<S: Stores>(
     let sent =
         Sent { address: field("address"), reason: field("reason"), details: field("details"), contact };
     match take(&state, &sent).await {
-        Ok(()) => Html(page("Thank you", THANKS)).into_response(),
+        Ok(()) => page("Thank you", THANKS).into_response(),
         Err(error @ AbuseError::Unavailable(_)) => {
             let body = format!("<p>{}. Try again in a minute.</p>", escape(&error.to_string()));
-            (StatusCode::SERVICE_UNAVAILABLE, Html(page("Not sent", &body))).into_response()
+            (StatusCode::SERVICE_UNAVAILABLE, page("Not sent", &body)).into_response()
         }
-        Err(error) => (
-            StatusCode::BAD_REQUEST,
-            Html(page("Report an app", &form_body(&sent, Some(&error.to_string())))),
-        )
-            .into_response(),
+        Err(error) => {
+            (StatusCode::BAD_REQUEST, page("Report an app", &form_body(&sent, Some(&error.to_string()))))
+                .into_response()
+        }
     }
 }
 
