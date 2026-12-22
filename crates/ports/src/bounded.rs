@@ -43,6 +43,39 @@ pub fn copy_at_most(from: impl Read, to: &mut impl Write, most: u64) -> Result<u
     if moved > most { Err(Unread::TooLong(most)) } else { Ok(moved) }
 }
 
+/// `from` for a reader that shows what it holds as it comes, and so cannot be handed it whole: past `most` bytes a read
+/// fails, saying so. `Read::take` would end there instead, as if that were all there was.
+pub fn at_most<R: Read>(from: R, most: u64) -> AtMost<R> {
+    AtMost { from, most, left: most }
+}
+
+/// What [`at_most`] makes.
+#[derive(Debug)]
+pub struct AtMost<R> {
+    from: R,
+    most: u64,
+    left: u64,
+}
+
+impl<R: Read> Read for AtMost<R> {
+    fn read(&mut self, into: &mut [u8]) -> Result<usize, Error> {
+        if into.is_empty() {
+            return Ok(0);
+        }
+        if self.left == 0 {
+            // Whether it ends here is known only by asking for one more.
+            return match self.from.read(&mut [0])? {
+                0 => Ok(0),
+                _ => Err(Error::other(Unread::TooLong(self.most))),
+            };
+        }
+        let room = usize::try_from(self.left).unwrap_or(usize::MAX).min(into.len());
+        let read = self.from.read(into.get_mut(..room).unwrap_or_default())?;
+        self.left = self.left.saturating_sub(read as u64);
+        Ok(read)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,6 +107,19 @@ mod tests {
         let mut endless = Endless(0);
         assert!(matches!(read_at_most(&mut endless, 1000), Err(Unread::TooLong(1000))));
         assert_eq!(endless.0, 1001);
+    }
+
+    #[test]
+    fn a_reader_with_a_most_ends_where_its_sender_does_and_fails_past_it() {
+        let mut all = String::new();
+        at_most(&b"hello"[..], 5).read_to_string(&mut all).unwrap();
+        assert_eq!(all, "hello");
+        let mut said = Vec::new();
+        let error = at_most(&b"hello!"[..], 5).read_to_end(&mut said).unwrap_err();
+        assert_eq!(
+            (said.as_slice(), error.to_string().as_str()),
+            (&b"hello"[..], "it sent more than the 5 bytes it may")
+        );
     }
 
     #[test]

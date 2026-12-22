@@ -45,6 +45,12 @@ fn stream(answer: Response<Body>) -> Box<dyn Read> {
     Box::new(answer.into_body().into_reader())
 }
 
+// `weft logs --whole`, as it was: past the most the log ended as if that were all of it.
+fn stream_cut_in_silence(answer: Response<Body>) -> Box<dyn Read> {
+    // ruleid: body-read-without-a-most
+    Box::new(answer.into_body().into_reader().take(MOST_OF_A_SERVER))
+}
+
 async fn hyper(answer: Response<Incoming>) -> Result<Bytes, Error> {
     // ruleid: body-read-without-a-most
     let whole = answer.into_body().collect().await?;
@@ -78,7 +84,7 @@ fn file_with_a_most(mut answer: Response<Body>, file: &mut File) -> Result<u64, 
 
 fn stream_with_a_most(answer: Response<Body>) -> Box<dyn Read> {
     // ok: body-read-without-a-most
-    Box::new(answer.into_body().into_reader().take(MOST_OF_A_SERVER))
+    Box::new(at_most(answer.into_body().into_reader(), MOST_OF_A_SERVER))
 }
 
 async fn hyper_with_a_most(answer: Response<Incoming>) -> Result<Bytes, Error> {
