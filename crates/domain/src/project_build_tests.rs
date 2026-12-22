@@ -129,6 +129,13 @@ fn refuses_invalid_or_traversing_dockerfile_paths() {
             "{bad:?}"
         );
     }
+    // buildah puts these through the C preprocessor, whose `#include` reads the server's files into the log.
+    for template in ["Dockerfile.in", "deploy/Containerfile.in", ".in"] {
+        assert_eq!(
+            build.set(BuildSetting::Dockerfile, template),
+            Err(ProjectBuildError::DockerfileTemplate(template.to_owned())),
+        );
+    }
     assert!(build.set(BuildSetting::Dockerfile, &"a".repeat(MOST_DOCKERFILE_CHARS + 1)).is_err());
     assert!(build.is_empty());
 }
