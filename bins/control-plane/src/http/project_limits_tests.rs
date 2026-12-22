@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use weft_domain::{Grantee, MAX_GRANTEES, MAX_SHARE_LINKS, Project, TeamId};
+use weft_domain::{AccessPolicy, Grantee, MAX_GRANTEES, MAX_SHARE_LINKS, Project, TeamId};
 
 use super::tests::{State, authed, state};
 
@@ -25,13 +25,15 @@ async fn one_more_name_than_a_policy_may_hold_is_a_conflict_until_one_is_taken_o
     let state = state();
     let app = super::router(state.clone());
     shop_of(&state, &app).await;
-    let full = state.projects().change_access(&TeamId::first(), "shop", |policy| {
+    let projects = state.projects();
+    let fill = |policy: &mut AccessPolicy| {
         // `team-members`, which a project starts with, is one of them.
         for n in 1..MAX_GRANTEES {
             policy.allow(&Grantee::User(format!("person-{n}")));
         }
-    });
-    assert_eq!(full.await.unwrap().access.grantees().len(), MAX_GRANTEES);
+    };
+    let full = projects.change_access(&TeamId::first(), "shop", fill).await.unwrap();
+    assert_eq!(full.access.grantees().len(), MAX_GRANTEES);
     let (status, refused) = access(&app, "allow", "user:one-more").await;
     assert_eq!((status, &refused["code"]), (StatusCode::CONFLICT, &json!("conflict")), "{refused}");
     assert!(refused["message"].as_str().unwrap().contains("`weft access deny`"), "{refused}");
