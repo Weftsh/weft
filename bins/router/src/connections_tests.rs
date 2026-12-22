@@ -43,8 +43,8 @@ fn an_office_behind_one_address_is_let_in_and_one_address_never_has_them_all() {
     let connections = Connections::within(65_536);
     let office: Vec<Place> = (0..7_000).map_while(|_| connections.one_more(ip("203.0.113.7"))).collect();
     assert_eq!(office.len(), 7_000);
-    let rest = (0..65_536).map_while(|_| connections.one_more(ip("203.0.113.7"))).count();
-    assert!(office.len() + rest <= 65_536 / 4, "each takes a file, and one more to the app");
+    let rest: Vec<Place> = (0..65_536).map_while(|_| connections.one_more(ip("203.0.113.7"))).collect();
+    assert!(office.len() + rest.len() <= 65_536 / 4, "each takes a file, and one more to the app");
 }
 
 #[test]
