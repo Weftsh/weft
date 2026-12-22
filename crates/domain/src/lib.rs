@@ -44,6 +44,7 @@ pub mod cloudflare;
 pub mod commit_note;
 mod condition_check;
 pub mod connect;
+pub mod container_network;
 pub mod cookie_site;
 pub mod cron;
 pub mod custom_domain;
@@ -212,7 +213,7 @@ pub use blob::{
 };
 pub use bucket::{BucketError, BucketPlace, DEFAULT_PREFIX, StorageConnection, check_bucket_keys};
 pub use bucket_policy::BucketPolicy;
-pub use build_headroom::{cpu_quota_percent, memory_high_bytes};
+pub use build_headroom::{cpu_quota_percent, memory_high_bytes, memory_max_bytes};
 pub use build_output::{
     BuildOutput, FileOverride, OutputOutcome, OutputResolution, OutputRoute, OutputRoutes, OutputStep,
     RouteEntry, Walk,

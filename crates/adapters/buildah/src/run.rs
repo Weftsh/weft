@@ -3,9 +3,9 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 /// How much of the end of what buildah printed a failure carries.
 const TAIL_BYTES: u64 = 4096;
@@ -17,37 +17,43 @@ pub(crate) struct Outcome {
     pub(crate) tail: String,
 }
 
-/// Runs `command`, its output and errors both added to `output` (or to a file of its own, removed afterwards)
-/// after a line naming it as `label`. At `timeout` it is stopped, with everything it started.
+/// Where what is printed goes.
+pub(crate) struct Printed<'a> {
+    /// The build's log, which the program behind the wall opens for itself (`wall.sh`).
+    pub(crate) log: &'a Path,
+    /// What the wall has to say for itself, which is no part of the build.
+    pub(crate) errors: &'a Path,
+}
+
+/// Runs `command`, whose program adds to the log, after a line naming it as `label`. At `timeout` it is stopped, with
+/// everything it started: its process group, and what `stop` stops, which is where something that left that group is
+/// found.
 pub(crate) fn run(
     mut command: Command,
     label: &str,
     timeout: Duration,
-    output: Option<&Path>,
+    printed: &Printed<'_>,
+    stop: &dyn Fn(),
 ) -> std::io::Result<Outcome> {
-    let scratch = output
-        .is_none()
-        .then(|| std::env::temp_dir().join(format!("weft-buildah-{}-{}.log", std::process::id(), nanos())));
-    let path: PathBuf = output.map_or_else(|| scratch.clone().unwrap_or_default(), Path::to_path_buf);
-    let mut log = File::options().create(true).append(true).open(&path)?;
+    let mut log = File::options().create(true).append(true).open(printed.log)?;
     log.write_all(format!("$ {label}\n").as_bytes())?;
     let start = log.metadata()?.len();
-    command.stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log.try_clone()?).process_group(0);
-    let outcome = command.spawn().and_then(|mut child| {
-        let (status, timed_out) = wait(&mut child, timeout)?;
-        Ok(Outcome {
-            succeeded: !timed_out && status.is_some_and(|s| s.success()),
-            timed_out,
-            tail: tail(&path, start),
-        })
-    });
-    if let Some(scratch) = scratch {
-        let _ = std::fs::remove_file(scratch);
-    }
-    outcome
+    let errors = File::create(printed.errors)?;
+    command.stdin(Stdio::null()).stdout(errors.try_clone()?).stderr(errors).process_group(0);
+    let mut child = command.spawn()?;
+    let (status, timed_out) = wait(&mut child, timeout, stop)?;
+    Ok(Outcome {
+        succeeded: !timed_out && status.is_some_and(|s| s.success()),
+        timed_out,
+        tail: tail(printed.log, start),
+    })
 }
 
-fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<(Option<ExitStatus>, bool)> {
+fn wait(
+    child: &mut Child,
+    timeout: Duration,
+    stop: &dyn Fn(),
+) -> std::io::Result<(Option<ExitStatus>, bool)> {
     let started = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
@@ -57,13 +63,14 @@ fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<(Option<ExitSta
             // `kill -KILL -<pgid>` stops buildah and every process it started, with no `unsafe` code.
             let group = format!("-{}", child.id());
             let killed = Command::new("kill").args(["-KILL", "--", &group]).status();
+            stop();
             if !killed.is_ok_and(|status| status.success()) {
                 child.kill()?;
             }
             child.wait()?;
             return Ok((None, true));
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -77,9 +84,4 @@ fn tail(path: &Path, start: u64) -> String {
         return String::new();
     }
     String::from_utf8_lossy(&bytes).trim().to_owned()
-}
-
-/// A number that differs between two calls, for a scratch name.
-pub(crate) fn nanos() -> u128 {
-    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos())
 }

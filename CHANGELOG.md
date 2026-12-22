@@ -102,6 +102,22 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   VPS sizing, Next.js Dockerfile, domain readiness)—rate-limited and tagged `source: mcp-keyless` in PostHog.
   Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
+- A Dockerfile's build has a network and a view of the disk of its own (decision 0220): like an app, it reaches the
+  internet and not the server's own ports, its other apps or its cloud's metadata service. A project's production and its
+  previews each keep their own layers and `RUN --mount=type=cache` folders on the server, so a branch cannot change what
+  production's next build starts from. Each project's first build after the upgrade starts with nothing cached, once.
+- A project's Dockerfile path may not end in `.in`, a name buildah puts through a preprocessor first; the setting says so
+  when it is refused.
+- A Dockerfile's build can no longer take a server down: it is stopped past a hard memory limit or 4,096 processes, its
+  `RUN` steps are held to the CPU and memory limits buildah already was, and at its time limit, or when the agent
+  restarts, all of it stops, background processes too (decision 0194).
+- No app, build or one-off command reaches the metadata service of any cloud Weft knows: Azure's, Alibaba Cloud's, and
+  the IPv6 ones of Oracle Cloud, Akamai, Scaleway, Hetzner and OpenStack are refused as AWS's and Google's were (decision
+  0179). A firewall in each app's and build's own network refuses them all, not its routes alone, which a program could
+  step around. Running apps are held to it as the agent upgrades, with no restart. And on a server whose kernel has no
+  IPv6, a pasta from 2025 or later makes an app's network, where it refused to.
+- The newer pasta an agent installs on a server (decision 0202) is downloaded to a folder made for it alone, closed to
+  the server's other users.
 - An MCP client that asks before a tool runs now asks before every one that lets somebody in, hands a secret
   out or cannot be taken back: each tool says what it does (decision 0161). A token an MCP client was given
   names that client in the token list and the activity log, so it can be revoked alone.

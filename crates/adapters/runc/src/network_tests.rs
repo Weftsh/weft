@@ -106,40 +106,60 @@ pub(crate) fn reaches_only_its_own_port(fixture: &Fixture) {
 }
 
 /// Tries each `host:port` it is given (an IPv6 host in brackets) and says, a line each, `reached` or the error the
-/// connection ended with; then `done`.
+/// connection ended with; then, as `bound` and the target, what became of a datagram from a socket bound to the
+/// network's interface, for which routes that refuse an address count for nothing; then `done`.
 pub(crate) const ASK: &str = "\
 import errno, socket, sys
-for target in sys.argv[1:]:
-    host, _, port = target.rpartition(':')
+targets = [(t, t.rpartition(':')[0].strip('[]'), int(t.rpartition(':')[2])) for t in sys.argv[1:]]
+for target, host, port in targets:
     try:
-        socket.create_connection((host.strip('[]'), int(port)), timeout=3).close()
+        socket.create_connection((host, port), timeout=3).close()
         print(target, 'reached', flush=True)
     except OSError as error:
         print(target, errno.errorcode.get(error.errno, 'timeout'), flush=True)
+interface = next(name for _, name in socket.if_nameindex() if name != 'lo')
+for target, host, port in targets:
+    try:
+        family = socket.AF_INET6 if ':' in host else socket.AF_INET
+        with socket.socket(family, socket.SOCK_DGRAM) as bound:
+            bound.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode())
+            bound.sendto(b'', (host, port))
+        print('bound', target, 'sent', flush=True)
+    except OSError as error:
+        print('bound', target, errno.errorcode.get(error.errno, 'timeout'), flush=True)
 print('done', flush=True)
 ";
 
-/// Where a cloud's metadata service answers, with the user data a server Weft made was given (its agent's key) and,
-/// on a server someone brought, whatever the instance may do in its cloud: link-local addresses (every cloud's at
-/// `169.254.169.254`, AWS's DNS, its containers' and the far end of the range beside it), and the IPv6 addresses AWS's
-/// and Google's answer at.
-pub(crate) const METADATA: [&str; 6] = [
-    "169.254.169.254:80",
-    "169.254.169.253:53",
-    "169.254.170.2:80",
-    "169.254.0.1:80",
-    "[fd00:ec2::254]:80",
-    "[fd20:ce::254]:80",
-];
+/// Where a cloud's metadata service answers (`169.254.169.254`, in most) and the first address of every range a
+/// container's network is to refuse (`container_network::REFUSED`), so an address in the table that nothing refuses
+/// fails here.
+pub(crate) fn metadata() -> Vec<String> {
+    let (four, six) = weft_domain::container_network::refused_routes();
+    let first = |range: &String| range.split('/').next().unwrap().to_owned();
+    let four = four.iter().map(|range| format!("{}:80", first(range)));
+    let six = six.iter().map(|range| format!("[{}]:80", first(range)));
+    ["169.254.169.254:80".to_owned(), "169.254.169.253:53".to_owned()]
+        .into_iter()
+        .chain(four)
+        .chain(six)
+        .collect()
+}
 
-/// Each of `METADATA`, as a probe said it: refused by the container's own network (`EACCES`, a route that prohibits
-/// it), so nothing leaves for it, whatever answers there on the server's side. An IPv6 address, on a kernel with no
-/// IPv6 (this cloud sandbox's), is out of reach before any route: no IPv6 socket can be made.
+/// Each of `metadata`, as a probe said it: refused by the container's own network, so nothing leaves for it, whatever
+/// answers there on the server's side. By its routes (`EACCES`; an IPv6 link-local address is no address without its
+/// interface, `EINVAL`), and by its firewall where a socket is bound to the interface (`EPERM`). On a kernel with no
+/// IPv6 (this cloud sandbox's) no IPv6 socket can be made.
 pub(crate) fn refused_every_metadata_address(output: &str) {
     let six = Path::new("/proc/net/if_inet6").exists();
-    for target in METADATA {
-        let refused = if target.starts_with('[') && !six { "EAFNOSUPPORT" } else { "EACCES" };
-        assert_eq!(came_to(output, target).as_deref(), Some(refused), "{target}:\n{output}");
+    for target in &metadata() {
+        let (asked, bound) = match target {
+            target if target.starts_with('[') && !six => ("EAFNOSUPPORT", "EAFNOSUPPORT"),
+            target if target.starts_with("[fe80:") => ("EINVAL", "EPERM"),
+            _ => ("EACCES", "EPERM"),
+        };
+        assert_eq!(came_to(output, target).as_deref(), Some(asked), "{target}:\n{output}");
+        let target = format!("bound {target}");
+        assert_eq!(came_to(output, &target).as_deref(), Some(bound), "{target}:\n{output}");
     }
 }
 
@@ -155,32 +175,10 @@ pub(crate) fn reaches_no_metadata_service(fixture: &Fixture) {
     let app = build(fixture, "rev_1");
     std::fs::write(app.join("ask.py"), ASK).unwrap();
     let id = "prj_1.rev_1.worker";
-    runtime.start(&spec(id, &format!("exec python3 ask.py {}", METADATA.join(" ")), &app)).unwrap();
+    runtime.start(&spec(id, &format!("exec python3 ask.py {}", metadata().join(" ")), &app)).unwrap();
     eventually(|| runtime.read_output(id, 0).0.contains("done"));
     refused_every_metadata_address(&runtime.read_output(id, 0).0);
     runtime.stop(id).unwrap();
-}
-
-/// The routes refuse every link-local address but the network's own four, each once: none left out, none refused twice,
-/// and the network's own (`169.254.1.0/30`: pasta's DNS at `.1`, the container at `.2`) never; each range narrower than
-/// the network's, so the route to the network stays; and AWS's and Google's IPv6 metadata addresses beside them.
-#[test]
-fn refuses_every_link_local_address_but_the_networks_own() {
-    let netmask: u32 = crate::isolation::NETMASK.parse().unwrap();
-    let ranges: Vec<(u32, u32)> = refusing!()
-        .split_whitespace()
-        .filter_map(|word| word.split_once('/'))
-        .filter(|(address, _)| address.starts_with("169.254."))
-        .map(|(address, prefix)| (u32::from(address.parse::<Ipv4Addr>().unwrap()), prefix.parse().unwrap()))
-        .collect();
-    assert!(ranges.iter().all(|(_, prefix)| *prefix > netmask), "{ranges:?}");
-    for address in u32::from(Ipv4Addr::new(169, 254, 0, 0))..=u32::from(Ipv4Addr::new(169, 254, 255, 255)) {
-        let refused_by =
-            ranges.iter().filter(|(start, prefix)| address >> (32 - prefix) == start >> (32 - prefix));
-        let own = address >> 2 == u32::from(Ipv4Addr::new(169, 254, 1, 0)) >> 2;
-        assert_eq!(refused_by.count(), usize::from(!own), "{}", Ipv4Addr::from(address));
-    }
-    assert!(refusing!().contains(" fd00:ec2::254 fd20:ce::254 "));
 }
 
 /// Asks the metadata service again and again, and says each time what became of it, as `ASK` says it.
@@ -202,6 +200,17 @@ fn refuses_a_clouds_metadata_service_to_an_app_it_takes_over() {
     refuses_metadata_to_what_it_takes_over(&mut fixture(), |dir, cgroups| RuncRuntime::new(dir, cgroups));
 }
 
+/// Makes the network `holder` holds what an earlier agent's was: nothing refused in it.
+pub(crate) fn refuses_nothing_as_before(holder: u32) {
+    let table = weft_domain::container_network::REFUSED_TABLE;
+    let undone = format!("nft delete table inet {table} && ip route flush type prohibit");
+    let done = std::process::Command::new("nsenter")
+        .args(["--target", &holder.to_string(), "--net", "sh", "-c", &undone])
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+}
+
 /// The app in `fixture` asks the metadata service again and again while its network refuses nothing, as an earlier
 /// agent's did; then the runtime `next` makes takes it over, and it is refused.
 pub(crate) fn refuses_metadata_to_what_it_takes_over(
@@ -213,13 +222,8 @@ pub(crate) fn refuses_metadata_to_what_it_takes_over(
     let id = "prj_1.rev_1.worker";
     fixture.runtime().start(&spec(id, "exec python3 ask.py", &app)).unwrap();
     let kept = std::fs::read_to_string(fixture.runtime().bundle(id).join("holder.pid")).unwrap();
-    let holder = crate::procs::Proc::read(&kept).unwrap().pid.to_string();
-    // As an earlier agent's network was: nothing refused.
-    let flushed = std::process::Command::new("nsenter")
-        .args(["--target", &holder, "--net", "ip", "route", "flush", "type", "prohibit"])
-        .output()
-        .unwrap();
-    assert!(flushed.status.success(), "{}", String::from_utf8_lossy(&flushed.stderr));
+    let holder = crate::procs::Proc::read(&kept).unwrap().pid;
+    refuses_nothing_as_before(holder);
     let last_said = |runtime: &RuncRuntime, since: u64| {
         runtime.read_output(id, since).0.lines().last().map(str::to_owned)
     };

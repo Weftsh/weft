@@ -26,6 +26,13 @@ fn user_config_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|home| PathBuf::from(home).join(".config"))
 }
 
+/// The folders of the agent user's own buildah reads: how each registry is reached, and who signs in to it as whom.
+pub(crate) fn settings() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
+    let folders = [user_config_dir().map(|dir| dir.join("containers")), home.map(|dir| dir.join(".docker"))];
+    folders.into_iter().flatten().filter_map(|dir| dir.canonicalize().ok()).collect()
+}
+
 fn has_unqualified_search(path: &Path) -> bool {
     std::fs::read_to_string(path).is_ok_and(|content| content.contains("unqualified-search-registries"))
 }

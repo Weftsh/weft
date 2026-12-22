@@ -2,6 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use weft_domain::ImageConfig;
+use weft_domain::build_cache::ImageCache;
 
 /// An image to build from a Dockerfile (decision 0077), and where its filesystem goes.
 #[derive(Debug, Clone, Copy)]
@@ -13,6 +14,9 @@ pub struct ImageBuild<'a> {
     /// The image's name in the builder's own store, the same for every build of a project, so the next build
     /// reuses the layers this one made.
     pub tag: &'a str,
+    /// Whose layers and cache mounts it starts from and leaves for the next one: a build reads and changes nothing
+    /// that one with another left, by any name or path.
+    pub cache: ImageCache<'a>,
     /// Build arguments: the project's build variables. As with Docker, only the `ARG`s the Dockerfile declares
     /// see them.
     pub args: &'a [(String, String)],

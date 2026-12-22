@@ -1,0 +1,44 @@
+id: shared-temp-folder
+language: Rust
+severity: error
+message: The server's shared temporary folder is used directly, where another user can take a name first
+note: |
+  Every user on a server writes in `/tmp`: a file or folder made there under a name that can be guessed may already be
+  someone else's, or a link to somewhere else. Make a folder with `weft_os::PrivateDir`, which nobody else can foresee
+  or open, and put the file in it; what must stay between runs (a lock, a cache) goes in the agent's data folder. Tests
+  use `weft_testkit::TempDir`.
+rule:
+  any:
+    - pattern: std::env::temp_dir()
+    - pattern: env::temp_dir()
+    - pattern: temp_dir()
+    # A name spelled out under it: `create_dir_all("/tmp/weft-x")`, `Path::new("/var/tmp/x")`, `format!("/tmp/{id}")`.
+    - kind: string_content
+      regex: ^/(var/)?tmp/.
+  not:
+    any:
+      - inside:
+          stopBy: end
+          kind: mod_item
+          follows:
+            stopBy: { not: { kind: attribute_item } }
+            kind: attribute_item
+            regex: ^#\[cfg\(test\)\]$
+      - inside:
+          stopBy: end
+          kind: function_item
+          follows:
+            stopBy: { not: { kind: attribute_item } }
+            kind: attribute_item
+            regex: ^#\[(cfg\(test\)|(tokio::)?test\b)
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests.rs"
+  - "**/tests/**"
+  - "crates/os/src/private_dir.rs"
+  - "crates/testkit/**"
+  - "crates/features/**"
+  - "crates/fuzz/**"
+  - "fuzz/**"
+  - "crates/adapters/fakes/**"
+  - "xtask/**"

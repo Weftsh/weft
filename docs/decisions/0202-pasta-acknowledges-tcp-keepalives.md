@@ -61,3 +61,7 @@ including servers already provisioned, through the normal agent upgrade path?
 - By hand on an Ubuntu 24.04 server that still had `0.0~git20240220`: the same keep-alive probe dropped at
   ~11–16 s; after the pinned `0.0~git20260120` package and a restart of the app's pasta, the same probe stayed
   open past 30 s.
+
+Changed 21 December 2026: the package an agent run by root downloads to upgrade pasta goes to a folder made for it alone,
+its name random and closed to everyone else (`weft_os::PrivateDir`), where it went to one in
+`/tmp` named for the process.

@@ -1,0 +1,136 @@
+//! What buildah is handed of a build, and what the next one finds of it.
+
+use std::os::unix::fs::PermissionsExt;
+
+use super::super::testing::{Own, SHOP, With};
+use super::*;
+use weft_domain::build_cache::{CacheKind, ImageCache};
+
+/// A project's variables the Dockerfile does not declare as ARG are not handed to buildah, so its warning
+/// "one or more build args were not consumed: [...]" never names a secret variable in the build log; the
+/// ones it declares still reach the build.
+#[test]
+fn keeps_undeclared_secret_variables_out_of_the_build_and_its_log() {
+    let own = Own::new("args");
+    let text = "FROM scratch\nARG GREETING=unset\nENV GREETING=$GREETING\n";
+    let args = [("GREETING", "hello"), ("SECRET_KEY", "s3cr3t"), ("DATABASE_URL", "p")]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()));
+    let checkout = own.checkout("shop", &[("Dockerfile", text)]);
+    let built = own.build_as(&checkout, With { args: &args, ..With::default() });
+    let (config, text) = (built.config.unwrap(), built.log);
+    assert!(!text.contains("not consumed"), "{text}");
+    assert!(!text.contains("SECRET_KEY") && !text.contains("DATABASE_URL"), "{text}");
+    let env = |key: &str| config.env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+    assert_eq!(env("GREETING"), Some("hello"), "a declared ARG reaches the build: {:?}", config.env);
+}
+
+#[test]
+fn hands_build_arguments_over_in_a_file_only_its_user_can_read() {
+    let args = [("TOKEN", "s3cr3t"), ("MULTI", "two\nlines"), ("A=B", "c")]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()));
+    let own = private().unwrap();
+    let path = own.join("args");
+    write_args(&path, &args).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "TOKEN=s3cr3t\n");
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode(&path), mode(own.path())), (0o600, 0o700));
+    drop(own);
+    assert!(!path.exists(), "removed once the build is done");
+}
+
+/// buildah puts a Dockerfile whose name ends in `.in` through the C preprocessor, and `#include` reads any file of the
+/// server's the agent can.
+#[test]
+fn reads_no_file_of_the_servers_into_a_dockerfile_whatever_it_is_called() {
+    let own = Own::new("include");
+    let key = own.dir.path().join("agent-key");
+    std::fs::write(&key, "s3cr3t").unwrap();
+    let text = format!("FROM scratch\n#include \"{}\"\nCOPY hello /hello\n", key.display());
+    let checkout = own.checkout("shop", &[("Dockerfile.in", &text), ("hello", "hi")]);
+    let built = own.build_as(&checkout, With { dockerfile: "Dockerfile.in", ..With::default() });
+    assert!(!built.log.contains("s3cr3t"), "{}", built.log);
+    assert_eq!(built.file("hello"), "hi", "a comment, as in any Dockerfile");
+}
+
+/// What buildah cannot make out in a Dockerfile it prints in the build's log.
+#[test]
+fn reads_no_file_a_link_in_the_repository_leads_to() {
+    let own = Own::new("link");
+    let key = own.dir.path().join("agent-key");
+    std::fs::write(&key, "s3cr3t").unwrap();
+    let checkout = own.checkout("shop", &[("real", "FROM scratch\nCOPY real /real\n")]);
+    std::os::unix::fs::symlink(&key, checkout.join("Dockerfile")).unwrap();
+    let built = own.build(&checkout);
+    assert!(matches!(&built.config, Err(ImageBuildError::Failed(why)) if why.contains("link")), "{built:?}");
+    assert!(!built.log.contains("s3cr3t"));
+    // One to a file of the project's is as good as the file.
+    std::fs::remove_file(checkout.join("Dockerfile")).unwrap();
+    std::os::unix::fs::symlink("real", checkout.join("Dockerfile")).unwrap();
+    assert!(own.build(&checkout).file("real").contains("FROM scratch"));
+}
+
+#[test]
+fn leaves_out_what_the_dockerfiles_own_ignore_file_names() {
+    let own = Own::new("ignore");
+    let files = [
+        ("web.Dockerfile", "FROM scratch\nCOPY . /srv/\n"),
+        ("web.Dockerfile.dockerignore", "secret\n"),
+        (".dockerignore", "app\n"),
+        ("app", "app"),
+        ("secret", "s3cr3t"),
+    ];
+    let checkout = own.checkout("shop", &files);
+    let built = own.build_as(&checkout, With { dockerfile: "web.Dockerfile", ..With::default() });
+    assert_eq!(built.file("srv/app"), "app");
+    assert!(!built.rootfs.join("srv/secret").exists(), "{}", built.log);
+    let built = own.build(&own.checkout("shop", &[("Dockerfile", "FROM scratch\nCOPY . /srv/\n")]));
+    assert!(!built.rootfs.join("srv/app").exists(), "the folder's own, where the Dockerfile has none");
+}
+
+/// What a project's build keeps is there for its next one, layers and cache mounts alike, and for no other's: any
+/// branch's Dockerfile could otherwise leave what production's next image is made of.
+#[test]
+fn starts_from_what_builds_like_it_left_and_nothing_another_did() {
+    let own = Own::new("caches").with_base();
+    let step = |note: &str| {
+        format!(
+            "FROM localhost/base\nRUN --mount=type=cache,target=/npm \\\n\
+             \x20 if [ -e /npm/left ]; then read -r l </npm/left; fi; echo ${{l:-nothing}} >/found; echo {note} >/npm/left\n"
+        )
+    };
+    let previews = ImageCache::Project("prj_shop", CacheKind::Previews);
+    let other = ImageCache::Project("prj_other", CacheKind::Production);
+    let found = |note: &str, cache: ImageCache<'_>| {
+        let checkout = own.checkout("shop", &[("Dockerfile", &step(note))]);
+        own.build_as(&checkout, With { cache, ..With::default() }).file("found").trim().to_owned()
+    };
+    assert_eq!(found("a-previews", previews), "nothing");
+    assert_eq!(found("productions", SHOP), "nothing", "a preview's cache reached production");
+    assert_eq!(found("anothers", other), "nothing", "a project's cache reached another's");
+    assert_eq!(found("productions-second", SHOP), "productions", "its own is warm");
+    let again = own.build(&own.checkout("shop", &[("Dockerfile", &step("productions-second"))]));
+    assert!(again.log.contains("Using cache"), "{}", again.log);
+}
+
+/// A base image is pulled once for the server, by the registry's word for it alone.
+#[test]
+fn marks_a_base_image_it_pulled_and_leaves_one_it_could_not_to_the_build() {
+    let own = Own::wrapped(
+        "bases",
+        "case \"$*\" in --root*' pull --retry 0 '*) exit $(cat \"${0%/*}/pull\");; esac",
+    );
+    let answer = |status: &str| std::fs::write(own.dir.path().join("pull"), status).unwrap();
+    let log = own.dir.path().join("log");
+    let pulled = own.data().join("image-builds/base/pulled/ghcr.io+acme+base:1");
+    let pull = || own.buildah.pull("ghcr.io/acme/base:1", Duration::from_secs(60), &log).unwrap();
+    answer("1");
+    pull();
+    assert!(!pulled.exists());
+    answer("0");
+    pull();
+    assert!(pulled.exists());
+    let lines = std::fs::read_to_string(&log).unwrap();
+    pull();
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), lines, "not asked for again");
+    assert_eq!(lines.matches("$ buildah pull ghcr.io/acme/base:1").count(), 2, "{lines}");
+}

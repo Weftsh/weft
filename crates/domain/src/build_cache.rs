@@ -40,6 +40,30 @@ impl CacheKind {
     }
 }
 
+/// Whose builds from a Dockerfile share what the image builder keeps between them: the layers a build starts from, the
+/// folders its steps mount as caches, and the images it can name. A build with another reads none of it and changes
+/// none of it, so a preview's Dockerfile, from any branch, never leaves anything in production's next image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageCache<'a> {
+    /// A project's, by its id: its production's builds, or its previews'.
+    Project(&'a str, CacheKind),
+    /// The images Weft builds for itself on a server from references it pins (decisions 0084 and 0158).
+    Weft,
+}
+
+impl ImageCache<'_> {
+    /// The name of the folder it is kept in, no two the same; none for an id that is no folder's name.
+    pub fn folder(self) -> Option<String> {
+        match self {
+            Self::Weft => Some("weft".to_owned()),
+            Self::Project(id, kind) => {
+                let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+                (!id.is_empty() && id.chars().all(plain)).then(|| format!("{id}.{}", kind.name()))
+            }
+        }
+    }
+}
+
 /// The folders, inside the project's directory, where a framework caches its work between builds: put back before
 /// the commands run and kept again once they succeed. `framework` is the preset's id (`nextjs`). They are those of
 /// each preset's `cachePattern` in Vercel's frameworks list (decision 0155), Jekyll's and Middleman's the gems Bundler
@@ -69,6 +93,18 @@ mod tests {
     fn keeps_production_and_previews_apart() {
         assert_eq!(CacheKind::of(true).name(), "production");
         assert_eq!(CacheKind::of(false).name(), "previews");
+    }
+
+    #[test]
+    fn keeps_every_projects_images_and_each_kinds_apart() {
+        use CacheKind::{Previews, Production};
+        let of = |id, kind| ImageCache::Project(id, kind).folder();
+        assert_eq!(of("prj_shop", Production).as_deref(), Some("prj_shop.production"));
+        assert_eq!(of("prj_shop", Previews).as_deref(), Some("prj_shop.previews"));
+        assert_eq!(ImageCache::Weft.folder().as_deref(), Some("weft"), "no project's: theirs all hold a dot");
+        for id in ["", "..", "a/b", "../prj_other", "prj.shop"] {
+            assert_eq!(of(id, Production), None, "{id}");
+        }
     }
 
     #[test]

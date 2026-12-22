@@ -116,10 +116,11 @@ fn setting(config: &Config) -> &'static str {
 
 /// What builds an app from its Dockerfile (decision 0077): buildah, where it is installed. The agent says which as
 /// it starts, since a Dockerfile's build fails without it.
-pub(crate) fn images() -> Option<Box<dyn ImageBuilder>> {
-    let buildah = Buildah::default();
+pub(crate) fn images(data: &Path) -> Option<Box<dyn ImageBuilder>> {
+    let buildah = Buildah::new(data);
     if buildah.available() {
         eprintln!("Dockerfiles are built with buildah");
+        buildah.stop_leftovers();
         Some(Box::new(buildah))
     } else {
         eprintln!("Dockerfiles cannot be built here: buildah is not installed (Weft's install puts it in)");
