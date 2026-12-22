@@ -35,7 +35,7 @@ async fn what_an_agent_asks_every_few_seconds_reads_no_other_teams_rows() {
     let apps = json!([{"project": "prj_1", "revision": plane.revision, "state": "running"}]);
     for (path, body) in [
         ("/v1/agent/claim", json!({"server": "srv_2", "address": "203.0.113.2"})),
-        ("/v1/agent/deliveries/claim", json!({"server": "srv_2"})),
+        ("/v1/agent/deliveries/claim", json!({"server": "srv_2", "most": 8})),
         ("/v1/agent/apps", json!({"server": "srv_2", "apps": apps})),
     ] {
         let (status, answer) = agent(&plane.app, path, body).await;

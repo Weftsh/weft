@@ -277,12 +277,7 @@ where
         // Read again: a move cancelled above stopped its drain, and books nothing more.
         let records = self.servers.list(self.team).await?;
         for draining in records.iter().filter(|r| r.standing == Standing::Draining) {
-            let cause = self.cause_of(&draining.id).await?;
-            match self.next(&draining.id, cause, cause.as_str()).await {
-                Ok(booked) => changed |= booked.is_some(),
-                Err(MoveError::FitsNowhere { .. } | MoveError::Pinned { .. }) => changed = true,
-                Err(other) => return Err(other),
-            }
+            changed |= self.drain_on(&draining.id).await?;
         }
         Ok(changed)
     }
@@ -343,7 +338,7 @@ where
 
     /// Who began the drain of `server`: the newest move booked off it, over or not, since a drain books its first
     /// move as it begins; a person, if none was.
-    async fn cause_of(&self, server: &ServerId) -> Result<MoveCause, MoveError> {
+    pub(crate) async fn cause_of(&self, server: &ServerId) -> Result<MoveCause, MoveError> {
         Ok(self.servers.moves_off(server).await?.first().map_or(MoveCause::Drain, |m| m.cause))
     }
 
