@@ -1,6 +1,9 @@
 //! A new token for an account: kept only where it opens the one Weft's servers and edge address stand in, as each
 //! would otherwise be called gone on the provider's "no such server" and go on being billed where it stands.
 
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
+
 use weft_adapter_fakes::CloudAccounts;
 
 use super::*;
@@ -88,6 +91,29 @@ fn refuses_a_token_that_does_not_see_the_edge_address() {
     let refused = world.connect_again(&other, &asked("other-token"));
     assert_eq!(refused, unseen(&["the edge address 95.217.0.50"]), "it would be billed for ever");
     assert_eq!(world.token_kept(), "provider-token");
+}
+
+/// What an account asked for wrongly is told waits for nothing of the team's, nor does it keep anything of it waiting.
+#[test]
+fn says_what_is_wrong_with_an_account_without_the_teams_edge_lock() {
+    let world = World::new(&[]);
+    let held = block_on(world.servers.lock_edge(&world.team)).unwrap();
+    let edge = world.edge();
+    let told = |asked: AccountAsked<'_>| {
+        let connect = pin!(edge.connect(&world.cloud, CloudKind::Hetzner, &asked));
+        connect.poll(&mut Context::from_waker(Waker::noop())).map(|connected| connected.map(|_| ()))
+    };
+    let right = asked("provider-token");
+    let limit = told(AccountAsked { max_servers: "0", ..right });
+    assert!(matches!(limit, Poll::Ready(Err(CloudError::InvalidLimit(_)))), "{limit:?}");
+    let region = told(AccountAsked { region: "not a region", ..right });
+    assert!(matches!(region, Poll::Ready(Err(CloudError::InvalidRegion(_)))), "{region:?}");
+    let size = told(AccountAsked { size: Some("cx 22"), ..right });
+    assert!(matches!(size, Poll::Ready(Err(CloudError::InvalidSize(_)))), "{size:?}");
+    let token = told(asked("nobody's"));
+    assert!(matches!(token, Poll::Ready(Err(CloudError::TokenRefused { .. }))), "{token:?}");
+    assert_eq!(told(right), Poll::Pending, "one that is right is kept under the lock alone");
+    block_on(world.servers.unlock_edge(held));
 }
 
 /// The day a token runs out, on which a person connects again with a new one of the same account.

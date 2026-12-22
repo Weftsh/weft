@@ -62,7 +62,8 @@ impl World {
     fn connect(&self, region: &str, size: Option<&str>) -> Result<weft_domain::CloudAccount, CloudError> {
         let token = "provider-token";
         let asked = AccountAsked { region, max_servers: "3", token, size, leave_servers: false };
-        block_on(self.clouds().connect_as(&self.cloud, CloudKind::Hetzner, &asked, None))
+        let offered = block_on(self.clouds().offered(&self.cloud, CloudKind::Hetzner, &asked))?;
+        block_on(self.clouds().connect_as(&self.cloud, CloudKind::Hetzner, &asked, offered, None))
     }
 
     fn stored_size(&self) -> Option<String> {
@@ -110,6 +111,25 @@ fn connecting_again_keeps_the_size_unless_another_is_asked() {
     assert_eq!(world.connect("fra1", None).unwrap().size(), "cx32", "a new token keeps the size");
     assert_eq!(world.connect("fra1", Some("cx22")).unwrap().size(), "cx22");
     assert_eq!(world.stored_size(), Some("cx22".to_owned()));
+}
+
+/// What the provider offers is read before the team's edge lock is waited for, so another request may come between.
+#[test]
+fn connecting_again_keeps_the_size_picked_while_it_waited() {
+    let world = world();
+    world.connect("fra1", None).unwrap();
+    let asked = AccountAsked {
+        region: "fra1",
+        max_servers: "3",
+        token: "provider-token",
+        size: None,
+        leave_servers: false,
+    };
+    let offered = block_on(world.clouds().offered(&world.cloud, CloudKind::Hetzner, &asked)).unwrap();
+    block_on(world.clouds().set_size(&world.cloud, CloudKind::Hetzner, "cx32")).unwrap();
+    let connected = world.clouds().connect_as(&world.cloud, CloudKind::Hetzner, &asked, offered, None);
+    assert_eq!(block_on(connected).unwrap().size(), "cx32");
+    assert_eq!(world.stored_size().as_deref(), Some("cx32"));
 }
 
 #[test]
