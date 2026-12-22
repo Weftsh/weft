@@ -72,7 +72,9 @@ pub mod grantee;
 pub mod host_tls;
 pub mod hostname;
 pub mod hygiene;
+pub mod hygiene_apt;
 pub mod hygiene_parse;
+pub mod hygiene_sshd;
 pub mod idempotency;
 pub mod ids;
 pub mod image_config;
@@ -91,6 +93,7 @@ pub mod negotiation;
 pub mod network;
 pub mod never_served;
 pub mod oauth;
+pub mod one_line;
 pub mod output_conditions;
 pub mod output_within;
 pub mod placement;
@@ -253,18 +256,20 @@ pub use github::{GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError};
-pub use host_tls::HostTls;
+pub use host_tls::{HostTls, SaidTls, ServerTls, TlsTrouble, TlsWhy};
 pub use hostname::{
     AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host,
 };
 pub use hygiene::{
-    CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneStanding, ServerHygiene,
+    CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneCheck, HygieneStanding, ServerHygiene,
     TLS_ATTENTION_DAYS, UnattendedStanding,
 };
+pub use hygiene_apt::{apt_reads, apt_upgrades_itself};
 pub use hygiene_parse::{
-    apt_check, cert_days_left, nft_has_table, reboot_required, sshd_password_auth, ufw_active,
-    unattended_periodic, unattended_standing, updates_available,
+    HostFile, apt_check, cert_days_left, nft_has_table, reboot_required, ufw_active, unattended_standing,
+    updates_available,
 };
+pub use hygiene_sshd::sshd_takes_passwords;
 pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{
     BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId, TeamId,
@@ -291,6 +296,7 @@ pub use names::{
     project_scope,
 };
 pub use never_served::never_served;
+pub use one_line::{Cut, OneLine, SaidReason, SaidVersion, cut_to};
 pub use output_conditions::{ConditionField, ConditionValue, OutputCondition, Seen};
 pub use output_within::OutputWithin;
 pub use placement::{

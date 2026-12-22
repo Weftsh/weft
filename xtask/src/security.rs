@@ -3,8 +3,11 @@
 
 use std::path::Path;
 
+mod agent_words;
 mod browser_tells;
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
-    browser_tells::shape(root, files)
+    let mut problems = agent_words::shape(root, files);
+    problems.extend(browser_tells::shape(root, files));
+    problems
 }

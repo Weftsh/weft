@@ -42,7 +42,7 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
     let cpus = world.processors.iter().find(|(id, _)| id == server).map(|(_, cpus)| *cpus);
     let hello = AgentHello {
         server: server.to_owned(),
-        version: Some("0.1.0".to_owned()),
+        version: Some("0.1.0".into()),
         memory_mb,
         cpus,
         address: None,

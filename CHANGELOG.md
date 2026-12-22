@@ -80,9 +80,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
 - Each server's **Server Hygiene & Patch Status** is reported by its agent (pending Ubuntu security updates,
   `unattended-upgrades`, reboot-required, SSH password auth, firewall, TLS cert expiry, and agent/runtime
-  version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. You own your
-  server's security — these checks are informational, not 0-day protection, EDR, or managed security
-  (decision 0212).
+  version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. A server reads `ok`
+  only when its security updates, automatic upgrades, SSH passwords and firewall are all known and good; one with
+  nothing wrong and one of those not known reads `unknown` and says which. SSH is read as sshd reads its config,
+  upgrades as apt does, and update counts only while apt's own lists are fresh. You own your server's security — these
+  checks are informational, not 0-day protection, EDR, or managed security (decision 0212).
 - Custom domains no longer burn Let's Encrypt's failed-validation quota while DNS still points at another host
   (for example Coolify during a zero-downtime cutover). `weft-router` waits until the name resolves to this
   server or edge address before any HTTP-01 order, retries that check every 20 seconds with the observed vs
@@ -90,6 +92,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   `weft servers diagnose` (and `--json`) and project domain status show each host's TLS/ACME standing —
   waiting on DNS, refused with the last ACME error, or active — so a `rateLimited` or "pointing elsewhere"
   failure is visible without reading the router's stderr (decision 0210).
+- The certificate of a custom domain or preview that is gone, and its private key, leave the server once the
+  certificate has run out; until then a domain brought back is served at once (decision 0212).
+- An agent on the operator's `WEFT_AGENT_TOKEN` that names another team's server is refused what it reports for it, as
+  its claims already were (decision 0212).
+- What a server said of itself goes with it when it is removed: no patch status or certificate standing is shown for a
+  removed server, and what earlier removals left is deleted (decision 0212).
 - CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run

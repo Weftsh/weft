@@ -79,3 +79,16 @@ fn leaves_out_the_places_it_names_none_of_on_the_wire() {
     let back: DiskWrites = serde_json::from_value(serde_json::json!({"files": 1, "bytes": 2})).unwrap();
     assert!(back.places.is_empty());
 }
+
+/// The names are of files an app made on a server that is the customer's, and a person reads them in a terminal.
+#[test]
+fn holds_the_places_a_server_says_to_a_few_lines() {
+    let said: Vec<String> = (0..40).rev().map(|n| format!("p{n:02}\u{1b}[2K{}", "x".repeat(9_000))).collect();
+    let read: DiskWrites =
+        serde_json::from_value(serde_json::json!({"files": 40, "bytes": 1, "places": said})).unwrap();
+    assert_eq!(read.places.len(), MOST_PLACES);
+    assert!(read.places[0].starts_with("p00 [2Kx") && read.places[0].len() == 512, "{:.40}", read.places[0]);
+    let honest = counted(&[("data/caf\u{e9} menu/a.png", 1), ("db.sqlite3", 2)]);
+    let back: DiskWrites = serde_json::from_value(serde_json::to_value(&honest).unwrap()).unwrap();
+    assert_eq!(back, honest);
+}

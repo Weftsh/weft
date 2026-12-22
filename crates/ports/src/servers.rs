@@ -51,6 +51,8 @@ pub enum ServerStoreError {
 ///   team had such a server; an agent's call never changes its labels either.
 /// - `retired` says whether a server is retired (removed, destroyed or buried): its key reaches nothing from then
 ///   on. A server with no record is not.
+/// - `team_of` says whose a server is: the team whose agent first called for it or that buried it, retired or not,
+///   and `None` for one with no record. It reads that server's record alone.
 /// - `went_offline`, `failed` and `came_back` are compare-and-sets on what a server's team was last told of it
 ///   (decisions 0074 and 0177, `specs/tla/ServerOffline.tla`), each judged as the store holds the server then, not
 ///   as the caller read it. `went_offline` keeps the last call as `offline_since` only if the team was told nothing
@@ -158,6 +160,11 @@ pub trait ServerStore: Send + Sync {
     }
 
     fn retired(&self, server: &ServerId) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn team_of(
+        &self,
+        server: &ServerId,
+    ) -> impl Future<Output = Result<Option<TeamId>, ServerStoreError>> + Send;
 
     fn went_offline(
         &self,
