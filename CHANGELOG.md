@@ -30,6 +30,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   was; before, none ran until the time had passed the wrong one (decision 0012).
 - A script slipped into one of the control plane's own pages never runs, and no browser or proxy keeps an answer that
   may hold a secret.
+- `WEFT_SECRET_KEY` makes the same keys whether its letters are capitals or not. If yours was written in capitals, deploy
+  each project that takes background jobs once more, its app holds a key made from them; and do not go back to the
+  release before, which refuses the servers installed and the apps built since (decision 0176).
 
 ### Dashboard
 ### Releases
