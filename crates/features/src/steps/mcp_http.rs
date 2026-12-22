@@ -20,17 +20,19 @@ pub(crate) struct McpClient {
     code: Option<String>,
     error: Option<String>,
     exchanged: Option<(u16, Value)>,
-    token: Option<String>,
+    pub(super) token: Option<String>,
+    /// What it was answered last in MCP's newest revision.
+    pub(super) newest: Value,
     /// What `/v1/mcp` or the registration answered last: its status, its `WWW-Authenticate`, its body.
     answered: Option<(u16, String, Value)>,
     page: Option<Page>,
 }
 
-fn api(world: &Weft) -> String {
+pub(super) fn api(world: &Weft) -> String {
     world.api.clone().expect("the control plane is not running")
 }
 
-fn client(world: &mut Weft) -> &mut McpClient {
+pub(super) fn client(world: &mut Weft) -> &mut McpClient {
     world.mcp.get_or_insert_with(Box::default)
 }
 
@@ -319,82 +321,4 @@ async fn told_to_sign_in_again(world: &mut Weft) {
     let (status, challenge, _) = mcp(world, Some(token), &hello()).await;
     assert_eq!(status, 401);
     assert!(challenge.starts_with("Bearer error=\"invalid_token\""), "{challenge}");
-}
-
-#[when("the MCP client calls server/discover")]
-async fn calls_discover(world: &mut Weft) {
-    let token = client(world).token.clone().expect("the client has no token");
-    let answered =
-        mcp(world, Some(token), &json!({"jsonrpc": "2.0", "id": 10, "method": "server/discover"})).await;
-    client(world).answered = Some(answered);
-}
-
-#[then(expr = "discover lists protocol {string} and {string}")]
-fn discover_lists(world: &mut Weft, modern: String, legacy: String) {
-    let (status, _, body) = client(world).answered.clone().expect("no discover");
-    assert_eq!(status, 200, "{body}");
-    let versions = body["result"]["supportedVersions"].as_array().expect("supportedVersions");
-    assert!(versions.iter().any(|v| v == &modern), "{body}");
-    assert!(versions.iter().any(|v| v == &legacy), "{body}");
-}
-
-#[when(expr = "the MCP client initializes with protocol {string}")]
-async fn initializes_with(world: &mut Weft, version: String) {
-    let token = client(world).token.clone().expect("the client has no token");
-    let asked = json!({"jsonrpc": "2.0", "id": 11, "method": "initialize",
-        "params": {"protocolVersion": version, "capabilities": {}, "clientInfo": {"name": "scenario", "version": "1"}}});
-    let answered = mcp(world, Some(token), &asked).await;
-    client(world).answered = Some(answered);
-}
-
-#[then(expr = "initialize answers with protocol {string}")]
-fn initialize_answers(world: &mut Weft, version: String) {
-    let (status, _, body) = client(world).answered.clone().expect("no initialize");
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(body["result"]["protocolVersion"], version, "{body}");
-}
-
-#[when("the MCP client lists resources")]
-async fn lists_resources(world: &mut Weft) {
-    let token = client(world).token.clone().expect("the client has no token");
-    let answered =
-        mcp(world, Some(token), &json!({"jsonrpc": "2.0", "id": 12, "method": "resources/list"})).await;
-    client(world).answered = Some(answered);
-}
-
-#[then(expr = "resources include {string}")]
-fn resources_include(world: &mut Weft, uri: String) {
-    let (status, _, body) = client(world).answered.clone().expect("no resources/list");
-    assert_eq!(status, 200, "{body}");
-    let resources = body["result"]["resources"].as_array().expect("resources");
-    assert!(resources.iter().any(|r| r["uri"] == uri), "{body}");
-}
-
-#[then("resources include a skill URI")]
-fn resources_include_skill(world: &mut Weft) {
-    let (_, _, body) = client(world).answered.clone().expect("no resources/list");
-    let resources = body["result"]["resources"].as_array().expect("resources");
-    assert!(
-        resources.iter().any(|r| r["uri"].as_str().unwrap_or_default().starts_with("skill://")),
-        "{body}"
-    );
-}
-
-#[when(expr = "the MCP client gets skill {string}")]
-async fn gets_skill(world: &mut Weft, uri: String) {
-    let token = client(world).token.clone().expect("the client has no token");
-    let answered = mcp(
-        world,
-        Some(token),
-        &json!({"jsonrpc": "2.0", "id": 13, "method": "skills/get", "params": {"uri": uri}}),
-    )
-    .await;
-    client(world).answered = Some(answered);
-}
-
-#[then(expr = "the skill is named {string}")]
-fn skill_named(world: &mut Weft, name: String) {
-    let (status, _, body) = client(world).answered.clone().expect("no skills/get");
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(body["result"]["skill"]["frontmatter"]["name"], name, "{body}");
 }

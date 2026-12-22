@@ -1,10 +1,10 @@
-//! Build an HTTP request from an MCP tool's arguments, and validate tool inputs.
+//! A tool's call as a request to the API: how it is made of the tool's arguments, and what is wrong with them first.
 
 use serde_json::{Map, Value, json};
 
 use crate::idempotency::IDEMPOTENCY_KEY_ARGUMENT;
 use crate::keyless_mcp;
-use crate::{Method, Operation};
+use crate::{Input, Method, Operation};
 
 /// One operation as an HTTP request: its method, its path with the query, its body, and its idempotency key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,32 +58,31 @@ pub fn segment(value: &str) -> String {
 }
 
 /// Whether `op` changes something, and so takes an idempotency key.
-#[must_use]
-pub fn writes(op: &Operation) -> bool {
+pub(crate) fn writes(op: &Operation) -> bool {
     op.method != Method::Get
 }
 
-/// Validate operation tool arguments; `Err` is a CallToolResult with `isError: true`.
-pub fn check_inputs(
+pub(crate) fn check_inputs(
     name: &str,
-    inputs: &[crate::Input],
+    inputs: &[Input],
     takes_key: bool,
     arguments: &Map<String, Value>,
 ) -> Result<(), Value> {
-    check_inputs_allowing_deferred(name, inputs, takes_key, arguments, &[])
+    check_inputs_but(&[], name, inputs, takes_key, arguments)
 }
 
-/// Like `check_inputs`, but required names in `deferred` may be absent (filled later by elicitation).
-pub fn check_inputs_allowing_deferred(
+/// The same, where the inputs `asked` for of a person may be left out.
+pub(crate) fn check_inputs_but(
+    asked: &[&str],
     name: &str,
-    inputs: &[crate::Input],
+    inputs: &[Input],
     takes_key: bool,
     arguments: &Map<String, Value>,
-    deferred: &[&str],
 ) -> Result<(), Value> {
-    if let Some(missing) = inputs.iter().find(|i| {
-        i.required && !deferred.contains(&i.name) && !arguments.get(i.name).is_some_and(Value::is_string)
-    }) {
+    let missing = |i: &&Input| {
+        i.required && !asked.contains(&i.name) && !arguments.get(i.name).is_some_and(Value::is_string)
+    };
+    if let Some(missing) = inputs.iter().find(missing) {
         return Err(tool_error(&format!("`{}` is required: {}", missing.name, missing.summary)));
     }
     let known = |k: &str| inputs.iter().any(|i| i.name == k) || (takes_key && k == IDEMPOTENCY_KEY_ARGUMENT);
@@ -98,8 +97,7 @@ pub fn check_inputs_allowing_deferred(
     Ok(())
 }
 
-/// Validate keyless tool arguments.
-pub fn check_keyless_inputs(
+pub(crate) fn check_keyless_inputs(
     tool: &keyless_mcp::KeylessTool,
     arguments: &Map<String, Value>,
 ) -> Result<(), Value> {
@@ -113,8 +111,6 @@ pub fn check_keyless_inputs(
     Ok(())
 }
 
-/// CallToolResult error envelope.
-#[must_use]
-pub fn tool_error(message: &str) -> Value {
+pub(crate) fn tool_error(message: &str) -> Value {
     json!({ "content": [{ "type": "text", "text": message }], "isError": true })
 }

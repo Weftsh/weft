@@ -70,3 +70,8 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
   (keyless) with one health check and clear read vs write classification.
 - Self-hosters leave `WEFT_MCP_URL` unset and use `WEFT_PUBLIC_URL` paths only.
 - Adding a keyless tool means one `/api/tools/*` handler and one row in `KEYLESS_TOOLS`.
+
+## Changed 22 December 2026: the calculators have a page each
+
+Three of the keyless tools name a page that a chat with MCP Apps can show their answer on, and the endpoint serves those
+pages and Weft's skills to a client of the newest revision (decision 0238). It still needs no token and changes nothing.

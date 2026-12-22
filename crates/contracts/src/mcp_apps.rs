@@ -1,174 +1,154 @@
-//! MCP Apps (`ui://`) interactive HTML resources for Weft calculators and live status views.
-//! Served over `resources/list` / `resources/read` with `text/html;profile=mcp-app` and restrictive CSP.
+//! The pages a chat can show in place of a tool's plain answer (MCP Apps, `ui://`): the calculators' where nobody has
+//! signed in, and what a team's deployments and servers are doing where somebody has. Each is one document with nothing
+//! outside it. What a tool answered may hold what anybody wrote, so a page puts it down as text alone, and its own policy
+//! runs none but its own two scripts, by their sums, whatever the chat that shows it lets through (decision 0238).
 
 use serde_json::{Value, json};
 
-/// MIME type hosts expect for MCP App HTML.
-pub const MCP_APP_MIME: &str = "text/html;profile=mcp-app";
+use crate::mcp::Surface;
 
-/// One interactive UI resource.
+/// The type a chat knows such a page by.
+pub const MIME: &str = "text/html;profile=mcp-app";
+
+/// One page.
 #[derive(Debug, Clone, Copy)]
-pub struct UiApp {
+pub struct Page {
     pub uri: &'static str,
     pub name: &'static str,
     pub summary: &'static str,
+    /// The tools whose answers it draws.
+    pub draws: &'static [&'static str],
     pub html: &'static str,
 }
 
-/// Every UI app this server publishes.
-pub const UI_APPS: &[UiApp] = &[
-    UiApp {
+/// A whole page: its title, its own part and its own script, whose sum is beside it. A test holds the sums to the files.
+macro_rules! page {
+    ($title:literal, $body:literal, $script:literal, $sum:literal) => {
+        concat!(
+            "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n",
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; ",
+            "style-src 'sha256-nNGhPEHhn06IEYxcKHkc9M0c4VqPL+Vq2se7NOltxj0='; ",
+            "script-src 'sha256-NP0GNeY/1Dct2RxqfPfFKvSUGpS+cQQ3TMKK1beUfic=' 'sha256-",
+            $sum,
+            "'; connect-src 'none'; form-action 'none'; base-uri 'none'\">\n",
+            "<title>",
+            $title,
+            "</title>\n<style>",
+            include_str!("mcp_apps/page.css"),
+            "</style>\n</head>\n<body>\n<main>\n",
+            include_str!($body),
+            "</main>\n<script>",
+            include_str!("mcp_apps/bridge.js"),
+            "</script>\n<script>",
+            include_str!($script),
+            "</script>\n</body>\n</html>\n"
+        )
+    };
+}
+
+/// The calculators', which answer anyone.
+const FOR_ANYONE: &[Page] = &[
+    Page {
         uri: "ui://weft/vercel-savings.html",
         name: "vercel-savings",
-        summary: "Interactive Vercel Pro vs Weft + droplet savings calculator",
-        html: include_str!("mcp_apps/vercel_savings.html"),
+        summary: "What a month on Vercel Pro costs, beside Weft and its server",
+        draws: &["vercel_savings"],
+        html: page!(
+            "What you would save",
+            "mcp_apps/vercel_savings.html",
+            "mcp_apps/vercel_savings.js",
+            "l9H//ey03RewdXvEQD+BLjeqMqxxgAWG8Si+atwz4x0="
+        ),
     },
-    UiApp {
+    Page {
         uri: "ui://weft/vps-size.html",
         name: "vps-size",
-        summary: "Interactive VPS sizing calculator",
-        html: include_str!("mcp_apps/vps_size.html"),
+        summary: "How big a server a team's apps need, and what it costs",
+        draws: &["vps_size"],
+        html: page!(
+            "How big a server",
+            "mcp_apps/vps_size.html",
+            "mcp_apps/vps_size.js",
+            "FykAmoPBkT/KaMWOP5J34srSmnNBNyzDV4we3FvgCQI="
+        ),
     },
-    UiApp {
+    Page {
         uri: "ui://weft/domain-check.html",
         name: "domain-check",
-        summary: "Interactive custom-domain / CAA readiness checker",
-        html: include_str!("mcp_apps/domain_check.html"),
-    },
-    UiApp {
-        uri: "ui://weft/deploy-status.html",
-        name: "deploy-status",
-        summary: "Live deploy and build status view",
-        html: include_str!("mcp_apps/deploy_status.html"),
-    },
-    UiApp {
-        uri: "ui://weft/server-status.html",
-        name: "server-status",
-        summary: "Live server status and hygiene view",
-        html: include_str!("mcp_apps/server_status.html"),
+        summary: "The DNS records a domain needs before it reaches an app",
+        draws: &["domain_check"],
+        html: page!(
+            "What a domain needs",
+            "mcp_apps/domain_check.html",
+            "mcp_apps/domain_check.js",
+            "Zw99C8iTEgvSsFyajDZntY4CbW1BcGOGp6DZjefRGhk="
+        ),
     },
 ];
 
-/// Looks up a UI app by URI.
-#[must_use]
-pub fn find(uri: &str) -> Option<&'static UiApp> {
-    UI_APPS.iter().find(|app| app.uri == uri)
+/// What a team's own apps and servers are doing.
+const FOR_A_TEAM: &[Page] = &[
+    Page {
+        uri: "ui://weft/deploy-status.html",
+        name: "deploy-status",
+        summary: "What a project's deployments are doing",
+        draws: &["deploy", "list_deployments", "promote_deployment", "rollback"],
+        html: page!(
+            "Deployments",
+            "mcp_apps/deploy_status.html",
+            "mcp_apps/deploy_status.js",
+            "mRFv38z+pnMxgTisSdQwIrdqdeESnsVl7MSTBw69QDg="
+        ),
+    },
+    Page {
+        uri: "ui://weft/server-status.html",
+        name: "server-status",
+        summary: "What a team's servers are doing",
+        draws: &["list_servers"],
+        html: page!(
+            "Servers",
+            "mcp_apps/server_status.html",
+            "mcp_apps/server_status.js",
+            "SwHv4AQlam7MCY8rBt2z2CoUroXBxpCDVO0lhhm+WTE="
+        ),
+    },
+];
+
+/// The pages `surface` has: none draws a tool that is not offered beside it.
+pub(crate) fn on(surface: Surface) -> impl Iterator<Item = &'static Page> {
+    let pages = if surface == Surface::Keyless { FOR_ANYONE } else { FOR_A_TEAM };
+    pages.iter()
 }
 
-/// As an MCP resource list entry (with UI metadata and CSP hygiene).
-#[must_use]
-pub fn as_resource(app: &UiApp) -> Value {
+pub(crate) fn at(uri: &str, surface: Surface) -> Option<&'static Page> {
+    on(surface).find(|page| page.uri == uri)
+}
+
+/// The page that draws what `tool` answers.
+pub(crate) fn drawing(tool: &str, surface: Surface) -> Option<&'static Page> {
+    on(surface).find(|page| page.draws.contains(&tool))
+}
+
+/// What a page asks of the chat that shows it: to reach nothing.
+fn nothing_outside() -> Value {
+    json!({ "ui": { "csp": { "connectDomains": [], "resourceDomains": [] }, "prefersBorder": false } })
+}
+
+pub(crate) fn as_resource(page: &Page) -> Value {
     json!({
-        "uri": app.uri,
-        "name": app.name,
-        "description": app.summary,
-        "mimeType": MCP_APP_MIME,
-        "_meta": {
-            "ui": {
-                "csp": {
-                    "resourceDomains": [],
-                    "connectDomains": [],
-                    "frameDomains": [],
-                    "baseUriDomains": ["'self'"]
-                }
-            }
-        }
+        "uri": page.uri,
+        "name": page.name,
+        "description": page.summary,
+        "mimeType": MIME,
+        "_meta": nothing_outside()
     })
 }
 
-/// `resources/read` contents for a UI app.
-#[must_use]
-pub fn read_contents(app: &UiApp) -> Value {
-    json!({
-        "resultType": "complete",
-        "contents": [{
-            "uri": app.uri,
-            "mimeType": MCP_APP_MIME,
-            "text": app.html,
-            "_meta": {
-                "ui": {
-                    "csp": {
-                        "resourceDomains": [],
-                        "connectDomains": [],
-                        "frameDomains": [],
-                        "baseUriDomains": ["'self'"]
-                    }
-                }
-            }
-        }],
-        "ttlMs": 300_000,
-        "cacheScope": "public"
-    })
-}
-
-/// Tool `_meta.ui.resourceUri` linking a keyless calculator tool to its MCP App.
-#[must_use]
-pub fn tool_ui_meta(uri: &str) -> Value {
-    json!({ "ui": { "resourceUri": uri } })
-}
-
-/// URI for a keyless tool name, when one exists.
-#[must_use]
-pub fn uri_for_keyless(tool: &str) -> Option<&'static str> {
-    match tool {
-        "vercel_savings" => Some("ui://weft/vercel-savings.html"),
-        "vps_size" => Some("ui://weft/vps-size.html"),
-        "domain_check" => Some("ui://weft/domain-check.html"),
-        _ => None,
-    }
-}
-
-/// URI for a long-running operation's status view.
-#[must_use]
-pub fn uri_for_operation(op_id: &str) -> Option<&'static str> {
-    match op_id {
-        "deployments.create" | "deployments.list" | "deployments.promote" => {
-            Some("ui://weft/deploy-status.html")
-        }
-        "servers.list" | "servers.create" | "servers.diagnose" | "servers.connect" => {
-            Some("ui://weft/server-status.html")
-        }
-        _ => None,
-    }
+pub(crate) fn contents(page: &Page) -> Value {
+    json!({ "uri": page.uri, "mimeType": MIME, "text": page.html, "_meta": nothing_outside() })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_app_is_html_with_csp() {
-        let banned = ["#f8fafc", "#0f172a", "#cbd5e1", "#7c3aed", "#0d9488", "#0369a1", "#059669", "#b45309"];
-        for app in UI_APPS {
-            assert!(app.html.contains("<!DOCTYPE html>") || app.html.contains("<html"), "{}", app.uri);
-            assert!(
-                app.html.contains("Content-Security-Policy") || app.html.contains("sandbox"),
-                "{}",
-                app.uri
-            );
-            assert!(
-                app.html.contains(r#"name="viewport""#) && app.html.contains("width=device-width"),
-                "{} missing viewport meta",
-                app.uri
-            );
-            assert!(app.html.contains("box-sizing: border-box"), "{} missing box-sizing", app.uri);
-            assert!(
-                app.html.contains("#f4f1ea") && app.html.contains("#1f1e1b") && app.html.contains("#d6cebd"),
-                "{} missing Weft design tokens",
-                app.uri
-            );
-            for hex in banned {
-                assert!(!app.html.contains(hex), "{} still uses off-system color {hex}", app.uri);
-            }
-            let resource = as_resource(app);
-            assert_eq!(resource["mimeType"], MCP_APP_MIME);
-            assert!(resource["_meta"]["ui"]["csp"].is_object());
-        }
-    }
-
-    #[test]
-    fn keyless_tools_link_to_apps() {
-        assert_eq!(uri_for_keyless("vercel_savings"), Some("ui://weft/vercel-savings.html"));
-        assert_eq!(uri_for_keyless("whoami"), None);
-    }
-}
+#[path = "mcp_apps_tests.rs"]
+mod tests;

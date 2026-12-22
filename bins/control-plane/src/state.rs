@@ -142,6 +142,8 @@ pub struct AppState<S: Stores> {
     pub domain_proofs: Arc<dyn MessageAuth>,
     /// Makes the fingerprints idempotency keys are kept with, of requests that may hold a secret (decision 0031).
     pub fingerprints: Arc<dyn MessageAuth>,
+    /// Signs what an MCP client is given to bring back: the state of a question, and a task's name (decision 0238).
+    pub mcp_states: Arc<dyn MessageAuth>,
     /// The keys `WEFT_SECRET_KEY` and the key beside it while it changes derive (decision 0176), which the sealer, the
     /// signer and the keys of servers and apps stand in; `None` without a secret key.
     pub secret_keys: Option<Arc<crate::secret_keys::SecretKeys>>,
@@ -161,8 +163,6 @@ pub struct AppState<S: Stores> {
     pub(crate) challenges_published: Arc<tokio::sync::watch::Sender<weft_domain::Challenges>>,
     /// The apps failed servers hold for want of a server, as the last failover pass left them (decision 0177).
     pub(crate) stranded: Arc<crate::stranded::Stranded>,
-    /// MCP async tasks for this control-plane process, scoped by team and caller.
-    pub(crate) mcp_tasks: crate::http::mcp_tasks_store::TaskStore,
 }
 
 impl<S: Stores> AppState<S> {
@@ -245,6 +245,7 @@ impl<S: Stores> AppState<S> {
             app_keys: Arc::new(HmacSha256::ephemeral()),
             domain_proofs: Arc::new(HmacSha256::ephemeral()),
             fingerprints: Arc::new(HmacSha256::ephemeral()),
+            mcp_states: Arc::new(HmacSha256::ephemeral()),
             secret_keys: None,
             build_policy: BuildPolicy::default(),
             changes: crate::changes::Changes::default(),
@@ -253,7 +254,6 @@ impl<S: Stores> AppState<S> {
             preview_wildcard: config.preview_wildcard,
             challenges_published: Arc::new(tokio::sync::watch::Sender::new(weft_domain::Challenges::new())),
             stranded: Arc::default(),
-            mcp_tasks: crate::http::mcp_tasks_store::TaskStore::default(),
         }
     }
 }
@@ -331,6 +331,7 @@ impl<S: Stores> Clone for AppState<S> {
             app_keys: Arc::clone(&self.app_keys),
             domain_proofs: Arc::clone(&self.domain_proofs),
             fingerprints: Arc::clone(&self.fingerprints),
+            mcp_states: Arc::clone(&self.mcp_states),
             secret_keys: self.secret_keys.clone(),
             build_policy: self.build_policy,
             changes: self.changes.clone(),
@@ -339,7 +340,6 @@ impl<S: Stores> Clone for AppState<S> {
             preview_wildcard: self.preview_wildcard,
             challenges_published: Arc::clone(&self.challenges_published),
             stranded: Arc::clone(&self.stranded),
-            mcp_tasks: self.mcp_tasks.clone(),
         }
     }
 }

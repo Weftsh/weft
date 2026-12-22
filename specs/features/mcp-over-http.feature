@@ -57,19 +57,22 @@ Feature: MCP from the control plane, signed in in the browser
     When I run `weft members remove octocat`
     Then the MCP client is told to sign in again
 
-  Scenario: Modern clients discover 2026-07-28 while legacy initialize keeps working
+  Scenario: A client of MCP's newest revision and one of before use the same address
     When octocat lets the MCP client in from the browser
     And the MCP client exchanges its code
-    When the MCP client calls server/discover
-    Then discover lists protocol "2026-07-28" and "2025-11-25"
-    When the MCP client initializes with protocol "2025-11-25"
-    Then initialize answers with protocol "2025-11-25"
+    And the MCP client of the newest revision asks what is offered
+    Then it is told of "2026-07-28" and "2025-11-25"
+    And it reads the page "ui://weft/deploy-status.html" and the skill "skill://deploy-to-weft/SKILL.md"
+    And the MCP client's "whoami" tool says "octocat"
 
-  Scenario: Resources, skills and ui apps are listed for a signed-in client
+  Scenario: The person is asked before their agent deletes a project
     When octocat lets the MCP client in from the browser
     And the MCP client exchanges its code
-    When the MCP client lists resources
-    Then resources include "ui://weft/vercel-savings.html"
-    And resources include a skill URI
-    When the MCP client gets skill "skill://deploy-to-weft/SKILL.md"
-    Then the skill is named "deploy-to-weft"
+    And the MCP client calls its "create_project" tool for "shop" from "acme/shop"
+    And the MCP client of the newest revision asks to delete "shop"
+    Then its person is asked, and told it is "shop"
+    When the person says no
+    Then `weft projects list` shows "shop"
+    When the MCP client of the newest revision asks to delete "shop"
+    And the person says yes
+    Then `weft projects list` does not show "shop"

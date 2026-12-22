@@ -58,6 +58,7 @@ pub(crate) mod late;
 mod local_dev;
 mod logs;
 pub(crate) mod mcp_http;
+mod mcp_newest;
 mod metrics;
 mod moves;
 pub(crate) mod names;

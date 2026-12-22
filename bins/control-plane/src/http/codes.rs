@@ -21,6 +21,8 @@ pub(super) struct Codes {
 
 pub(super) const MCP: Codes = Codes { context: "mcp-authorization-code", used: IdempotencyScope::used_codes };
 pub(super) const CLI: Codes = Codes { context: "cli-sign-in-code", used: IdempotencyScope::used_cli_codes };
+/// What a person's yes to an MCP client's question is good for once (decision 0238).
+pub(super) const CONFIRMS: Codes = Codes { context: "mcp-yes", used: IdempotencyScope::used_confirms };
 
 impl Codes {
     /// The code as the browser carries it: what it was given for, sealed, in base64url.
@@ -52,5 +54,18 @@ impl Codes {
         if let Err(error) = kept.finish(&(self.used)(), nonce, status.as_u16(), "exchanged", false).await {
             eprintln!("{}: its use could not be kept: {error}", self.context);
         }
+    }
+
+    /// Takes it and keeps at once that it was used, whatever comes of what it was for: false for one taken before.
+    pub(super) async fn use_up<S: Stores>(
+        &self,
+        state: &AppState<S>,
+        nonce: &str,
+    ) -> Result<bool, IdempotencyError> {
+        let first = self.take(state, nonce).await?;
+        if first {
+            self.taken(state, nonce, StatusCode::OK).await;
+        }
+        Ok(first)
     }
 }

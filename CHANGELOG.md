@@ -175,13 +175,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
-- **`mcp.weft.sh` speaks MCP `2026-07-28`** while keeping older `initialize` clients working: `server/discover`
-  advertises modern + legacy protocol versions; per-call `_meta` client capabilities drive **elicitation**
-  (form confirmations for destructive tools and region/size choices; URL mode for secrets and billing so
-  values never pass through chat), **tasks** (`tasks/get` / `tasks/result` / `tasks/cancel`) for long-running
-  deploys and provisioning, **`ui://` MCP Apps** for calculators and live status, and **skills over MCP**
-  (deploy-to-weft, migrate from Vercel/Railway/Coolify, weft-starter). Clients that omit the new capabilities
-  keep the previous tool behaviour.
+- MCP clients of the newest revision, 2026-07-28, work with Weft, beside every one that worked before
+  ([decision 0238](docs/decisions/0238-mcp-newest-revision.md)).
+  - One that can ask you does, before a tool deletes, replaces or hands something out, and shows you what it was given.
+  - One that can open a page sends you to the dashboard for a secret, so that no chat holds it.
+  - One that can wait is told how a deploy or a command stands until it ends.
+  - It can show your deployments, your servers and the calculators as pages in the chat, and read playbooks for deploying
+    a repository and for moving here from Vercel, Railway or Coolify.
 - A cloud account with more servers than one page of its provider's list holds is read whole. A server on a
   later page was taken for one never made, so Weft made another in its place while its owner went on paying
   for both.

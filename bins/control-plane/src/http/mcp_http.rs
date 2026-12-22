@@ -1,7 +1,8 @@
-//! MCP over Streamable HTTP: authenticated `/v1/mcp` (every contract operation; 401 on connect for OAuth 2.1
-//! discovery) and unauthenticated `/v1/mcp/keyless` (stateless calculators). Dual-era: legacy `initialize`
-//! clients keep working; modern clients use `server/discover` (`2026-07-28`) with elicitation, tasks, skills,
-//! and `ui://` apps.
+//! MCP over Streamable HTTP (decisions 0161 and 0213): authenticated `/v1/mcp` (every contract operation;
+//! 401 on connect for OAuth 2.1 discovery) and unauthenticated `/v1/mcp/keyless` (stateless calculators).
+//! Authenticated calls go through this control plane's API in process; keyless calls POST to `/api/tools/*`
+//! with PostHog `source: mcp-keyless`, forwarding the caller's IP and User-Agent for rate limits. A client of MCP's
+//! newest revision may be asked first, or given a task, in `mcp_calls` (decision 0238).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -13,28 +14,28 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method as HttpMethod, Statu
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::post;
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use tower::ServiceExt;
 use weft_contracts::keyless_mcp::KeylessTool;
-use weft_contracts::mcp::{self, PROTOCOL_VERSIONS, Step, Surface, TaskMethod, ToolCall};
-use weft_contracts::mcp_tasks;
+use weft_contracts::mcp::{self, Headers, PROTOCOL_VERSIONS, Step, Surface};
 use weft_contracts::{ApiError, ErrorCode, IDEMPOTENCY_KEY_HEADER, Method, Operation};
-use weft_domain::{Caller, TeamId};
 
 use super::Failure;
 use super::auth::{bearer, by_token, from_here, unauthorized};
-use super::mcp_http_elicit::{apply_elicited_fields, maybe_elicit};
-use super::mcp_tasks_store::TaskOwner;
+use super::mcp_calls;
+use super::mcp_signed::Asker;
 use super::oauth::{MCP_KEYLESS_PATH, MCP_PATH, resource_metadata_for};
 use super::tools::{AddressRate, LARGEST_BODY, largest_body};
 use crate::state::{AppState, Stores};
 
+/// The largest answer of the API a tool call reads: a project's whole log page is the longest.
 const LARGEST_ANSWER: usize = 16 << 20;
 /// The largest answer of a keyless tool a call passes on: many times any tool's own. An answer is read, written out again
 /// and escaped into the call's, so a larger one costs several times its size, for anyone who asks.
 const LARGEST_KEYLESS_ANSWER: usize = 1 << 20;
 /// The header a client names the MCP version it speaks in, after `initialize`.
 const PROTOCOL_HEADER: &str = "mcp-protocol-version";
+/// How keyless tools tag PostHog and the JSON body (`X-Weft-Tool-Source`).
 const MCP_KEYLESS_SOURCE: &str = "mcp-keyless";
 
 /// The largest message a signed-in client sends: a call with the longest variable or job payload there is (64 KB), six
@@ -67,6 +68,7 @@ async fn message_of(request: Request) -> Result<String, Response> {
     String::from_request(request, &()).await.map_err(IntoResponse::into_response)
 }
 
+/// 401, with where a client reads how to sign in (RFC 9728), and `invalid_token` when it sent one that did not work.
 fn sign_in_first<S: Stores>(state: &AppState<S>, headers: &HeaderMap, sent_one: bool) -> Response {
     let error = if sent_one { "error=\"invalid_token\", " } else { "" };
     let challenge = format!("Bearer {error}resource_metadata=\"{}\"", resource_metadata_for(state, headers));
@@ -98,13 +100,39 @@ fn origin_allowed<S: Stores>(state: &AppState<S>, headers: &HeaderMap) -> bool {
     state.mcp_url.as_deref().is_some_and(|url| from_here(headers, url))
 }
 
-fn protocol_ok(headers: &HeaderMap) -> Result<(), Response> {
-    let version = headers.get(PROTOCOL_HEADER).map(|v| v.to_str().unwrap_or_default());
-    if version.is_some_and(|v| !PROTOCOL_VERSIONS.contains(&v)) {
-        let why = format!("this control plane speaks MCP {}", PROTOCOL_VERSIONS.join(", "));
-        return Err(Failure::new(ErrorCode::InvalidInput, why).into_response());
+/// What a message's headers say of it, as MCP's newest revision has them say it. One that is not text says something no
+/// body does.
+fn said_in(headers: &HeaderMap) -> Headers<'_> {
+    let said = |name: &str| headers.get(name).map(|value| value.to_str().unwrap_or_default());
+    Headers { version: said(PROTOCOL_HEADER), method: said("mcp-method"), name: said("mcp-name") }
+}
+
+/// 400 for a version this control plane does not speak, in the words a client of before the newest is answered.
+fn unspoken() -> Response {
+    let why = format!("this control plane speaks MCP {}", PROTOCOL_VERSIONS.join(", "));
+    Failure::new(ErrorCode::InvalidInput, why).into_response()
+}
+
+/// Reads a message for `surface`, or refuses it before there is anything to do for it.
+async fn read<S: Stores>(state: &AppState<S>, surface: Surface, request: Request) -> Result<Step, Response> {
+    let headers = &request.headers().clone();
+    let said = said_in(headers);
+    let body = match message_of(request).await {
+        Ok(body) => body,
+        Err(_) if said.name_no_version_served() => return Err(unspoken()),
+        Err(refused) => return Err(refused),
+    };
+    let dashboard = state.dashboard.is_some().then_some(state.public_url.as_str());
+    match mcp::step_over_http(&body, surface, &said, dashboard) {
+        Step::Answer(answer) => Err(Json(answer).into_response()),
+        Step::Refused(refused) => {
+            let status = StatusCode::from_u16(refused.status).unwrap_or(StatusCode::BAD_REQUEST);
+            Err((status, Json(refused.answer)).into_response())
+        }
+        Step::UnknownVersion => Err(unspoken()),
+        Step::Notification => Err(StatusCode::ACCEPTED.into_response()),
+        asked => Ok(asked),
     }
-    Ok(())
 }
 
 async fn serve_auth<S: Stores>(state: &AppState<S>, api: Router, request: Request) -> Response {
@@ -115,32 +143,21 @@ async fn serve_auth<S: Stores>(state: &AppState<S>, api: Router, request: Reques
     let Some(token) = bearer(headers) else {
         return sign_in_first(state, headers, false);
     };
-    let (team, caller) = match by_token(state, token).await {
-        Ok(held) => (held.team, held.caller),
-        Err(refused) => {
-            return if refused.status() == StatusCode::UNAUTHORIZED {
-                sign_in_first(state, headers, true)
-            } else {
-                refused
-            };
+    let holder = match by_token(state, token).await {
+        Ok(holder) => holder,
+        Err(refused) if refused.status() == StatusCode::UNAUTHORIZED => {
+            return sign_in_first(state, headers, true);
         }
-    };
-    if let Err(response) = protocol_ok(headers) {
-        return response;
-    }
-    let owner = task_owner(&team, &caller);
-    let body = match message_of(request).await {
-        Ok(body) => body,
         Err(refused) => return refused,
     };
-    match mcp::step_on(&body, Surface::Http) {
-        Step::Answer(answer) => Json(answer).into_response(),
-        Step::Notification => StatusCode::ACCEPTED.into_response(),
-        Step::Call(call) => Json(run_tool_call(state, api, token, owner, call).await).into_response(),
-        Step::Task(task) => Json(run_task(state, &owner, task)).into_response(),
-        Step::Keyless(_) => {
+    let asker = Asker { team: &holder.team, caller: &holder.caller, token };
+    match read(state, Surface::Http, request).await {
+        Ok(Step::Call(call)) => Json(mcp_calls::answer(state, api, &asker, call).await).into_response(),
+        Ok(Step::Task(task)) => Json(mcp_calls::task(state, api, &asker, task).await).into_response(),
+        Ok(_) => {
             Failure::new(ErrorCode::InvalidInput, "keyless tools are at /v1/mcp/keyless").into_response()
         }
+        Err(answered) => answered,
     }
 }
 
@@ -154,123 +171,21 @@ async fn serve_keyless<S: Stores>(
     if !origin_allowed(state, headers) {
         return Failure::new(ErrorCode::Forbidden, "MCP is not served to other sites' pages").into_response();
     }
-    if let Err(response) = protocol_ok(headers) {
-        return response;
-    }
     if let Some(wait) = rate.wait(headers) {
-        return too_many(wait);
+        return if said_in(headers).name_no_version_served() { unspoken() } else { too_many(wait) };
     }
-    let body = match message_of(request).await {
-        Ok(body) => body,
-        Err(refused) => return refused,
-    };
-    match mcp::step_on(&body, Surface::Keyless) {
-        Step::Answer(answer) => Json(answer).into_response(),
-        Step::Notification => StatusCode::ACCEPTED.into_response(),
-        Step::Call(_) | Step::Task(_) => sign_in_first(state, headers, false),
-        Step::Keyless(call) => {
+    match read(state, Surface::Keyless, request).await {
+        Ok(Step::Keyless(call)) => {
             let outcome = perform_keyless(tools, headers, call.tool, &call.arguments).await;
             Json(call.finish(outcome)).into_response()
         }
+        Ok(_) => sign_in_first(state, headers, false),
+        Err(answered) => answered,
     }
 }
 
-fn task_owner(team: &TeamId, caller: &Caller) -> TaskOwner {
-    TaskOwner { team: team.to_string(), caller: caller.identity() }
-}
-
-async fn run_tool_call<S: Stores>(
-    state: &AppState<S>,
-    api: Router,
-    token: &str,
-    owner: TaskOwner,
-    mut call: ToolCall,
-) -> Value {
-    if let Some(elicited) = maybe_elicit(state, &owner, &call) {
-        return call.reply(elicited);
-    }
-    if let Err(error) = apply_elicited_fields(&mut call) {
-        return call.reply(error);
-    }
-    if mcp_tasks::is_long_running(call.op) && call.capabilities.tasks {
-        return spawn_task(state, api, token, owner, call).await;
-    }
-    let outcome = perform(api, token, call.op, &call.arguments).await;
-    call.finish(outcome)
-}
-
-async fn spawn_task<S: Stores>(
-    state: &AppState<S>,
-    api: Router,
-    token: &str,
-    owner: TaskOwner,
-    call: ToolCall,
-) -> Value {
-    let store = state.mcp_tasks.clone();
-    let created = match store.create(&owner, &format!("Running {}", call.op.mcp_tool), state.tokens.as_ref())
-    {
-        Ok(created) => created,
-        Err(why) => return call.fail(-32029, &why),
-    };
-    let task_id = match created.get("taskId") {
-        Some(Value::String(id)) => id.clone(),
-        _ => return call.fail(-32603, "task store did not return a taskId"),
-    };
-    let op = call.op;
-    let arguments = call.arguments.clone();
-    let token = token.to_owned();
-    let reply = call.reply(created);
-    let handle = tokio::spawn({
-        let store = store.clone();
-        let task_id = task_id.clone();
-        async move {
-            let outcome = perform(api, &token, op, &arguments).await;
-            match outcome {
-                Ok(value) => {
-                    let result = json!({
-                        "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default() }],
-                        "isError": false
-                    });
-                    store.complete(&task_id, result);
-                }
-                Err(error) => {
-                    store.fail(&task_id, &error.message);
-                }
-            }
-        }
-    });
-    store.track(&task_id, handle);
-    reply
-}
-
-fn run_task<S: Stores>(state: &AppState<S>, owner: &TaskOwner, task: mcp::TaskCall) -> Value {
-    let store = &state.mcp_tasks;
-    let task_id = task.task_id.clone();
-    match task.method {
-        TaskMethod::Get => match store.get(owner, &task_id) {
-            Some(result) => task.reply(result),
-            None => task.fail(-32602, &format!("unknown task: {task_id}")),
-        },
-        TaskMethod::Result => match store.result_only(owner, &task_id) {
-            Some(Ok(result)) => task.reply(result),
-            Some(Err(error)) => json!({ "jsonrpc": "2.0", "id": task.id, "error": error }),
-            None => task.fail(-32602, &format!("unknown task: {task_id}")),
-        },
-        TaskMethod::Cancel => match store.cancel(owner, &task_id) {
-            Some(_) => task.reply(mcp_tasks::ack()),
-            None => task.fail(-32602, &format!("unknown task: {task_id}")),
-        },
-        TaskMethod::Update => {
-            if store.get(owner, &task_id).is_none() {
-                return task.fail(-32602, &format!("unknown task: {task_id}"));
-            }
-            let _ = task.input_responses;
-            task.reply(mcp_tasks::ack())
-        }
-    }
-}
-
-async fn perform(
+/// `op` with `arguments`, asked of the API in process with the caller's token, as the CLI asks it over HTTP.
+pub(super) async fn perform(
     api: Router,
     token: &str,
     op: &Operation,
@@ -304,6 +219,7 @@ async fn perform(
     read_api_answer(response).await
 }
 
+/// A keyless tool: POST its `/api/tools/*` path, forwarding client IP and User-Agent for rate limits.
 async fn perform_keyless(
     tools: Router,
     headers: &HeaderMap,
@@ -377,7 +293,7 @@ fn seconds(wait: u64) -> String {
     if wait == 1 { "1 second".to_owned() } else { format!("{wait} seconds") }
 }
 
-async fn read_api_answer(response: Response) -> Result<Value, ApiError> {
+pub(super) async fn read_api_answer(response: Response) -> Result<Value, ApiError> {
     let unexpected = |why: String| ApiError::new(ErrorCode::Internal, why);
     let status = response.status();
     let bytes = to_bytes(response.into_body(), LARGEST_ANSWER)
@@ -391,6 +307,8 @@ async fn read_api_answer(response: Response) -> Result<Value, ApiError> {
                 .map_err(|error| unexpected(format!("the answer is not JSON: {error}")))
         };
     }
+    // API routes answer `{ code, message }`; keyless `/api/tools/*` answer `{ error, fields? }` (and
+    // `{ error, code: "rate_limited" }` on 429). Prefer ApiError, then the tools envelope, else internal.
     if let Ok(error) = serde_json::from_slice::<ApiError>(&bytes) {
         return Err(error);
     }
@@ -398,6 +316,7 @@ async fn read_api_answer(response: Response) -> Result<Value, ApiError> {
         .unwrap_or_else(|| unexpected(format!("the control plane answered {status}"))))
 }
 
+/// `/api/tools/*` error body → ApiError: 400 is invalid_input, 429 is rate_limited, with field details kept.
 fn tools_error(status: StatusCode, bytes: &[u8]) -> Option<ApiError> {
     let value: Value = serde_json::from_slice(bytes).ok()?;
     let error = value.get("error")?.as_str()?;
@@ -427,5 +346,5 @@ fn tools_error(status: StatusCode, bytes: &[u8]) -> Option<ApiError> {
 mod tests;
 
 #[cfg(test)]
-#[path = "mcp_http_wave2_tests.rs"]
-mod wave2_tests;
+#[path = "mcp_newest_http_tests.rs"]
+pub(in crate::http) mod newest_tests;

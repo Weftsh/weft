@@ -1,312 +1,258 @@
-//! MCP elicitation helpers: form and URL modes via Multi Round-Trip Requests (`input_required`).
-//! Destructive tools ask for a form confirmation; secrets and billing use URL mode so values never
-//! pass through chat. Clients without elicitation get a plain-text fallback, never a hard failure.
-//! `requestState` is minted and verified by the control plane (HMAC + expiry + bound args).
+//! What a person is asked before a tool is called in their name, of a client that says it can ask them (MCP's
+//! elicitation, inside an `input_required` answer). Three things, and no other: whether a tool that cannot be taken back
+//! may run, with what it was given; a choice that is theirs, where the call leaves it out; and, for a secret the call
+//! leaves out, that they give it on the dashboard's own page, so that no chat ever holds it.
+//!
+//! It is a courtesy between a person and the program that acts for them, never what keeps anyone out: a client that
+//! cannot ask is not asked, and what a token may do is the API's to say (decision 0238).
 
 use serde_json::{Map, Value, json};
 
-use crate::mcp_annotations;
-use crate::mcp_capabilities::ClientCapabilities;
-use crate::{OPERATIONS, Operation};
+use crate::mcp_revision::{Capabilities, marked};
+use crate::mcp_words::quoted;
+use crate::secrets::is_secret;
+use crate::{Input, Operation};
 
-/// Key used in `inputRequests` / `inputResponses` for a destructive confirmation form.
-pub const CONFIRM_KEY: &str = "confirm";
-/// Key used for URL-mode elicitation (secrets / billing).
-pub const URL_KEY: &str = "open_url";
+/// The form's place among what a client is asked for, and in what it sends back.
+const FORM: &str = "confirm";
+/// The page's.
+const PAGE: &str = "open_page";
+/// Why the same is asked twice.
+const AGAIN: &str =
+    "Your last answer came too late, was used already, or was for another call, so you are asked again.";
+/// The form's own field: whether to go on.
+const YES: &str = "confirm";
 
-/// Why a tool call needs elicitation before it may proceed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ElicitKind {
-    /// Mid-call confirmation for a destructive write (form mode).
-    DestructiveConfirm,
-    /// Structured choice (region / size) before creating infrastructure (form mode).
-    ConfigChoice,
-    /// Sensitive value or billing sign-off (URL mode).
-    SensitiveUrl,
+/// The inputs that are a person's to choose, where a call leaves them out: where their servers run, and how many of them
+/// they pay for at most. Neither is a secret, which no form may ask for.
+const CHOICES: &[(&str, &[&str])] = &[("clouds.connect", &["region", "max_servers"])];
+
+/// Where on the dashboard a secret is given, in place of an input of its operation.
+struct SecretPage {
+    op: &'static str,
+    secret: &'static str,
+    /// Its path and query, where `{name}` stands for the project's.
+    path: &'static str,
+    /// What the person does there.
+    there: &'static str,
+    /// The tool that says whether they have.
+    then: &'static str,
 }
 
-/// Whether `op` should elicit before running, and which kind.
-#[must_use]
-pub fn kind_for(op: &Operation) -> Option<ElicitKind> {
-    if mcp_annotations::for_operation(op).destructive_hint {
-        return Some(ElicitKind::DestructiveConfirm);
-    }
-    // Only `clouds.connect` elicits region: `servers.create` takes provider alone (region lives on the cloud).
-    match op.id {
-        "clouds.connect" => Some(ElicitKind::ConfigChoice),
-        "env.set" | "billing.checkout" | "billing.portal" => Some(ElicitKind::SensitiveUrl),
-        _ => None,
-    }
+const SECRET_PAGES: &[SecretPage] = &[
+    SecretPage {
+        op: "env.set",
+        secret: "value",
+        path: "/project/?name={name}&tab=variables",
+        there: "set the variable",
+        then: "list_env",
+    },
+    SecretPage {
+        op: "clouds.connect",
+        secret: "token",
+        path: "/servers/",
+        there: "connect the cloud account",
+        then: "list_clouds",
+    },
+    SecretPage {
+        op: "storage.connect",
+        secret: "secret_access_key",
+        path: "/team/?tab=storage",
+        there: "connect the bucket",
+        then: "show_storage",
+    },
+    SecretPage {
+        op: "import.vercel",
+        secret: "vercel_token",
+        path: "/",
+        there: "import the project from Vercel",
+        then: "list_projects",
+    },
+];
+
+/// What a call waits on a person for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ask {
+    /// To fill in a form: whether to go on, and what they choose.
+    Form { message: String, choices: Vec<&'static Input>, confirm: bool },
+    /// To give a secret on a page of the dashboard. The call itself is then never made.
+    Page { message: String, url: String, then: &'static str },
 }
 
-/// Looks up an operation by MCP tool name.
-#[must_use]
-pub fn operation_named(name: &str) -> Option<&'static Operation> {
-    OPERATIONS.iter().find(|op| op.mcp_tool == name)
+/// What a person said to what they were asked.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Said {
+    /// Yes, with what they chose. It counts only beside a `requestState` of this server's own, made for this call.
+    Yes(Map<String, Value>),
+    No,
+    /// Nothing yet, or nothing that answers it: they are asked.
+    Nothing,
 }
 
-/// Required inputs that elicitation may supply later when the client declares form mode.
-#[must_use]
-pub fn deferred_required(op: &Operation, caps: &ClientCapabilities) -> &'static [&'static str] {
-    if !caps.elicitation_form {
-        return &[];
-    }
-    match op.id {
-        "clouds.connect" => &["region"],
-        _ => &[],
-    }
-}
-
-/// Argument keys elicitation is allowed to merge into the call after accept.
-#[must_use]
-pub fn allowed_elicited_keys(op: &Operation) -> &'static [&'static str] {
-    match op.id {
-        "clouds.connect" => &["region", "size"],
-        _ => &[],
-    }
-}
-
-/// An `input_required` result asking for a form confirmation of a destructive action.
-#[must_use]
-pub fn destructive_confirm(tool: &str, summary: &str, request_state: &str) -> Value {
-    let schema = json!({
-        "type": "object",
-        "properties": {
-            "confirm": {
-                "type": "boolean",
-                "title": "Confirm",
-                "description": format!("Set true to confirm: {summary}")
-            }
-        },
-        "required": ["confirm"]
-    });
-    let request = form_request(
-        &format!("Confirm destructive action `{tool}`: {summary}. Set Confirm to continue."),
-        &schema,
-    );
-    input_required(CONFIRM_KEY, &request, request_state)
-}
-
-/// An `input_required` form for region / server size before provisioning.
-#[must_use]
-pub fn config_choice(
-    _tool: &str,
-    message: &str,
-    field: &str,
-    choices: &[&str],
-    request_state: &str,
-) -> Value {
-    let schema = json!({
-        "type": "object",
-        "properties": {
-            field: {
-                "type": "string",
-                "title": field,
-                "description": message,
-                "enum": choices
-            }
-        },
-        "required": [field]
-    });
-    let request = form_request(message, &schema);
-    input_required(CONFIRM_KEY, &request, request_state)
-}
-
-/// An `input_required` URL elicitation so secrets / billing never pass through chat.
-#[must_use]
-pub fn sensitive_url(tool: &str, message: &str, url: &str, request_state: &str) -> Value {
-    let _ = tool;
-    let request = json!({
-        "method": "elicitation/create",
-        "params": {
-            "mode": "url",
-            "message": message,
-            "url": url
+impl Ask {
+    /// What to ask before `op` is called with `arguments`, of a client that can do what `client` says; `None` to go on.
+    /// `dashboard` is where a person's browser reaches it, where one is served.
+    pub(crate) fn before(
+        op: &'static Operation,
+        arguments: &Map<String, Value>,
+        client: Capabilities,
+        dashboard: Option<&str>,
+    ) -> Option<Self> {
+        if client.url
+            && let Some(dashboard) = dashboard
+            && let Some(page) = secret_page(op, arguments)
+        {
+            let url = page_url(dashboard, page.path, arguments)?;
+            let message = format!(
+                "Weft asks you to {} on its own page, so that no secret goes through this chat.{}",
+                page.there,
+                with(op, arguments)
+            );
+            return Some(Self::Page { message, url, then: page.then });
         }
-    });
-    input_required(URL_KEY, &request, request_state)
-}
-
-/// Plain-text fallback when the client has no elicitation capability.
-#[must_use]
-pub fn fallback_message(kind: ElicitKind, tool: &str) -> String {
-    match kind {
-        ElicitKind::DestructiveConfirm => format!(
-            "Refusing `{tool}` without confirmation: this client does not support MCP elicitation. \
-             Call again from a client that declares elicitation (form), or confirm in the dashboard / CLI."
-        ),
-        ElicitKind::ConfigChoice => format!(
-            "`{tool}` needs a region or size choice. Pass the arguments explicitly, or use a client \
-             with MCP elicitation (form)."
-        ),
-        ElicitKind::SensitiveUrl => format!(
-            "`{tool}` needs a sensitive value or billing sign-off. Open the dashboard / CLI, or use a \
-             client with MCP elicitation (url) so secrets never pass through chat."
-        ),
-    }
-}
-
-/// Destructive confirmation: action accept AND `content.confirm === true` (never mere presence).
-#[must_use]
-pub fn accepted_destructive(responses: Option<&Map<String, Value>>) -> bool {
-    let Some(entry) = responses.and_then(|r| r.get(CONFIRM_KEY)) else {
-        return false;
-    };
-    if entry.get("action").and_then(Value::as_str) != Some("accept") {
-        return false;
-    }
-    entry.pointer("/content/confirm") == Some(&Value::Bool(true))
-}
-
-/// Config-choice form: action accept with a non-empty content object (region/size).
-#[must_use]
-pub fn accepted_config(responses: Option<&Map<String, Value>>) -> bool {
-    let Some(entry) = responses.and_then(|r| r.get(CONFIRM_KEY)) else {
-        return false;
-    };
-    if entry.get("action").and_then(Value::as_str) != Some("accept") {
-        return false;
-    }
-    entry.get("content").and_then(Value::as_object).is_some_and(|o| !o.is_empty())
-}
-
-/// Whether the URL elicitation was accepted (user consented to open the link).
-#[must_use]
-pub fn accepted_url(responses: Option<&Map<String, Value>>) -> bool {
-    responses.and_then(|r| r.get(URL_KEY)).and_then(|e| e.get("action")).and_then(Value::as_str)
-        == Some("accept")
-}
-
-/// Claims JSON the control plane HMAC-signs into `requestState`.
-/// Bound to tool, purpose, args, expiry, and the owning team + caller so another tenant cannot replay.
-#[must_use]
-pub fn state_claims(
-    tool: &str,
-    purpose: &str,
-    bound: &Value,
-    exp_unix: u64,
-    team: &str,
-    caller: &str,
-) -> Value {
-    json!({
-        "tool": tool,
-        "purpose": purpose,
-        "bound": bound,
-        "exp": exp_unix,
-        "team": team,
-        "caller": caller
-    })
-}
-
-/// Purpose string for each elicit kind.
-#[must_use]
-pub fn purpose_of(kind: ElicitKind) -> &'static str {
-    match kind {
-        ElicitKind::DestructiveConfirm => "destructive",
-        ElicitKind::ConfigChoice => "config",
-        ElicitKind::SensitiveUrl => "url",
-    }
-}
-
-fn form_request(message: &str, requested_schema: &Value) -> Value {
-    json!({
-        "method": "elicitation/create",
-        "params": {
-            "mode": "form",
-            "message": message,
-            "requestedSchema": requested_schema
+        if !client.form {
+            return None;
         }
-    })
+        let choices = choices_left(op, arguments);
+        let tried = arguments.get("dry_run") == Some(&Value::Bool(true));
+        let confirm = op.effect.does.for_good() && !tried;
+        if !confirm && choices.is_empty() {
+            return None;
+        }
+        let message = format!(
+            "Weft asks before `{}` is called for you. {}.{}",
+            op.mcp_tool,
+            op.summary,
+            with(op, arguments)
+        );
+        Some(Self::Form { message, choices, confirm })
+    }
+
+    /// The inputs a call may leave out, as this asks for them.
+    pub(crate) fn may_leave_out(&self, op: &'static Operation) -> Vec<&'static str> {
+        match self {
+            Self::Form { choices, .. } => choices.iter().map(|input| input.name).collect(),
+            Self::Page { .. } => op.inputs.iter().map(|input| input.name).collect(),
+        }
+    }
+
+    /// The answer that asks, with the state its client sends back; `again` where what they said before was of no use.
+    pub(crate) fn as_result(&self, state: Option<&str>, again: bool) -> Value {
+        let (key, params) = match self {
+            Self::Form { message, choices, confirm } => {
+                let message = if again { format!("{AGAIN} {message}") } else { message.clone() };
+                (FORM, form(&message, choices, *confirm))
+            }
+            Self::Page { message, url, .. } => {
+                (PAGE, json!({ "mode": "url", "message": message, "url": url }))
+            }
+        };
+        let mut requests = Map::new();
+        requests.insert(key.to_owned(), json!({ "method": "elicitation/create", "params": params }));
+        let mut result = json!({ "inputRequests": requests });
+        if let (Some(state), Some(fields)) = (state, result.as_object_mut()) {
+            fields.insert("requestState".to_owned(), Value::from(state));
+        }
+        marked(result, "input_required")
+    }
+
+    /// What the person said, as their client passes it on.
+    pub fn said(&self, responses: Option<&Map<String, Value>>) -> Said {
+        let key = if matches!(self, Self::Form { .. }) { FORM } else { PAGE };
+        let Some(response) = responses.and_then(|responses| responses.get(key)) else {
+            return Said::Nothing;
+        };
+        match response.get("action").and_then(Value::as_str) {
+            Some("accept") => {}
+            Some("decline" | "cancel") => return Said::No,
+            _ => return Said::Nothing,
+        }
+        let Self::Form { choices, confirm, .. } = self else { return Said::Yes(Map::new()) };
+        let content = response.get("content");
+        let field = |name: &str| content.and_then(|content| content.get(name));
+        if *confirm {
+            match field(YES) {
+                Some(Value::Bool(true)) => {}
+                Some(Value::Bool(false)) => return Said::No,
+                _ => return Said::Nothing,
+            }
+        }
+        let mut chosen = Map::new();
+        for input in choices {
+            match field(input.name).and_then(Value::as_str) {
+                Some(value) if !value.trim().is_empty() => {
+                    chosen.insert(input.name.to_owned(), Value::from(value.trim()));
+                }
+                _ => return Said::Nothing,
+            }
+        }
+        Said::Yes(chosen)
+    }
 }
 
-fn input_required(key: &str, request: &Value, request_state: &str) -> Value {
+fn secret_page(op: &Operation, arguments: &Map<String, Value>) -> Option<&'static SecretPage> {
+    SECRET_PAGES.iter().find(|page| page.op == op.id && !arguments.contains_key(page.secret))
+}
+
+/// `path` on the dashboard, with the project's name in it as a query takes it; `None` where the call names none.
+fn page_url(dashboard: &str, path: &str, arguments: &Map<String, Value>) -> Option<String> {
+    let dashboard = dashboard.trim_end_matches('/');
+    if !path.contains("{name}") {
+        return Some(format!("{dashboard}{path}"));
+    }
+    let name = arguments.get("name").and_then(Value::as_str)?;
+    Some(format!("{dashboard}{}", path.replace("{name}", &crate::mcp_request::segment(name))))
+}
+
+fn choices_left(op: &'static Operation, arguments: &Map<String, Value>) -> Vec<&'static Input> {
+    let theirs = CHOICES.iter().find(|(id, _)| *id == op.id).map_or(&[][..], |(_, names)| names);
+    op.inputs
+        .iter()
+        .filter(|input| theirs.contains(&input.name) && !arguments.contains_key(input.name))
+        .collect()
+}
+
+/// What the call was given, a line each, for the person to read before they say yes: never a secret.
+fn with(op: &Operation, arguments: &Map<String, Value>) -> String {
+    let mut lines = String::new();
+    for input in op.inputs {
+        let Some(value) = arguments.get(input.name) else { continue };
+        let shown = match value {
+            _ if is_secret(op.id, input.name) => "(a secret, not shown)".to_owned(),
+            Value::String(text) => quoted(text),
+            other => quoted(&other.to_string()),
+        };
+        lines.push_str(&format!("\n{}: {shown}", input.name));
+    }
+    if lines.is_empty() { lines } else { format!(" It is given:{lines}") }
+}
+
+fn form(message: &str, choices: &[&'static Input], confirm: bool) -> Value {
+    let mut properties = Map::new();
+    let mut required = Vec::new();
+    for input in choices {
+        let field =
+            json!({ "type": "string", "title": input.name, "description": input.summary, "minLength": 1 });
+        properties.insert(input.name.to_owned(), field);
+        required.push(input.name);
+    }
+    if confirm {
+        let field = json!({
+            "type": "boolean",
+            "title": "Yes, do this",
+            "description": "Nothing is done until this is on",
+            "default": false
+        });
+        properties.insert(YES.to_owned(), field);
+        required.push(YES);
+    }
     json!({
-        "resultType": "input_required",
-        "inputRequests": { key: request },
-        "requestState": request_state
+        "mode": "form",
+        "message": message,
+        "requestedSchema": { "type": "object", "properties": properties, "required": required }
     })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::mcp_capabilities::ClientCapabilities;
-
-    #[test]
-    fn delete_project_is_destructive_confirm() {
-        let op = operation_named("delete_project").expect("delete_project");
-        assert_eq!(kind_for(op), Some(ElicitKind::DestructiveConfirm));
-    }
-
-    #[test]
-    fn remove_server_and_disconnect_cloud_are_destructive() {
-        assert_eq!(kind_for(operation_named("remove_server").unwrap()), Some(ElicitKind::DestructiveConfirm));
-        assert_eq!(
-            kind_for(operation_named("disconnect_cloud").unwrap()),
-            Some(ElicitKind::DestructiveConfirm)
-        );
-    }
-
-    #[test]
-    fn set_env_uses_url_mode() {
-        let op = operation_named("set_env").expect("set_env");
-        assert_eq!(kind_for(op), Some(ElicitKind::SensitiveUrl));
-    }
-
-    #[test]
-    fn connect_cloud_is_config_choice_create_server_is_not() {
-        assert_eq!(kind_for(operation_named("connect_cloud").unwrap()), Some(ElicitKind::ConfigChoice));
-        assert_eq!(kind_for(operation_named("create_server").unwrap()), None);
-    }
-
-    #[test]
-    fn whoami_needs_no_elicitation() {
-        let op = operation_named("whoami").expect("whoami");
-        assert_eq!(kind_for(op), None);
-    }
-
-    #[test]
-    fn destructive_requires_confirm_true() {
-        let ok = json!({ "confirm": { "action": "accept", "content": { "confirm": true } } });
-        assert!(accepted_destructive(ok.as_object()));
-        let no = json!({ "confirm": { "action": "accept", "content": { "confirm": false } } });
-        assert!(!accepted_destructive(no.as_object()));
-        let missing = json!({ "confirm": { "action": "accept", "content": {} } });
-        assert!(!accepted_destructive(missing.as_object()));
-        let wrong_type = json!({ "confirm": { "action": "accept", "content": { "confirm": "yes" } } });
-        assert!(!accepted_destructive(wrong_type.as_object()));
-        let declined = json!({ "confirm": { "action": "decline" } });
-        assert!(!accepted_destructive(declined.as_object()));
-        for tool in ["delete_project", "remove_server", "disconnect_cloud"] {
-            assert_eq!(kind_for(operation_named(tool).unwrap()), Some(ElicitKind::DestructiveConfirm));
-            assert!(!accepted_destructive(no.as_object()), "{tool} must reject confirm:false");
-            assert!(!accepted_destructive(missing.as_object()), "{tool} must reject missing confirm");
-            assert!(!accepted_destructive(wrong_type.as_object()), "{tool} must reject non-bool confirm");
-        }
-    }
-
-    #[test]
-    fn destructive_schema_requires_confirm() {
-        let asked = destructive_confirm("delete_project", "delete shop", "state");
-        let required = &asked["inputRequests"]["confirm"]["params"]["requestedSchema"]["required"];
-        assert_eq!(required, &json!(["confirm"]));
-    }
-
-    #[test]
-    fn config_accept_reads_content_object() {
-        let responses = json!({
-            "confirm": { "action": "accept", "content": { "region": "nbg1" } }
-        });
-        assert!(accepted_config(responses.as_object()));
-        assert!(!accepted_destructive(responses.as_object()));
-    }
-
-    #[test]
-    fn deferred_region_only_with_form_caps() {
-        let op = operation_named("connect_cloud").unwrap();
-        let with_form = ClientCapabilities { elicitation_form: true, ..ClientCapabilities::default() };
-        assert_eq!(deferred_required(op, &with_form), &["region"]);
-        let legacy = ClientCapabilities::default();
-        assert!(deferred_required(op, &legacy).is_empty());
-    }
-}
+#[path = "mcp_elicitation_tests.rs"]
+mod tests;
