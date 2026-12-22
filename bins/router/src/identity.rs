@@ -1,14 +1,14 @@
-//! Telling the app who opened it (decision 0059): every request on its way to a build loses any `x-weft-identity`
-//! the visitor sent, and one the router let in by GitHub sign-in gains the one it signs with the server's own key,
-//! naming that person for this host for a minute. A call one app makes to another inside a private network (decision
-//! 0167) loses any `x-weft-caller` it sent and gains the one the server signs, naming the deployment that called.
+//! Telling the app who opened it (decision 0059): a request the router let in by GitHub sign-in gains the
+//! `x-weft-identity` it signs with the server's own key, naming that person for this host for a minute; and a call one
+//! app makes to another inside a private network (decision 0167) gains the `x-weft-caller` the server signs, naming the
+//! deployment that called. Any the visitor or the app that called wrote is taken off first (`admitted`).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::HeaderValue;
 use weft_adapter_crypto::IdentityKey;
-use weft_contracts::{CALLER_HEADER, CallerClaims, IDENTITY_HEADER, IDENTITY_KEY_FILE, VisitorClaims};
+use weft_contracts::{CallerClaims, IDENTITY_KEY_FILE, VisitorClaims};
 use weft_ports::Signer as _;
 
 use crate::state::RouterState;
@@ -36,19 +36,12 @@ impl Identities {
     }
 }
 
-/// Takes off whatever identity or caller the visitor sent, and for `person`, let in by GitHub sign-in at `host`, puts
-/// on the one the server signs.
-pub(crate) fn tell_app(state: &RouterState, host: &str, person: Option<&str>, headers: &mut HeaderMap) {
-    headers.remove(IDENTITY_HEADER);
-    headers.remove(CALLER_HEADER);
-    headers.remove(crate::hop::HOP_CALLER);
-    let Some(login) = person else { return };
-    let Some(key) = state.identities.key(state.data_dir()) else { return };
+/// The identity header for `login`, let in by GitHub sign-in at `host`, signed with the server's key; none while the
+/// key cannot be read.
+pub(crate) fn person(state: &RouterState, host: &str, login: &str) -> Option<HeaderValue> {
+    let key = state.identities.key(state.data_dir())?;
     let claims = VisitorClaims::github(login, host, state.clock.now().as_millis());
-    let token = claims.encode(key.kid(), |signed| key.sign(signed));
-    if let Ok(value) = HeaderValue::try_from(token) {
-        headers.insert(IDENTITY_HEADER, value);
-    }
+    HeaderValue::try_from(claims.encode(key.kid(), |signed| key.sign(signed))).ok()
 }
 
 /// The caller header for `claims`, signed with the server's key; none while the key cannot be read, when the app is

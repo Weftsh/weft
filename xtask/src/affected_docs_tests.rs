@@ -70,38 +70,46 @@ fn checks_the_site_again_when_a_guide_it_renders_changes_and_lighthouse_skips_ot
     }
     let plan = plan_for(&files(&["docs/e2e.md", "docs/decisions/0104-docs-on-weft-sh.md"]), &workspace());
     assert_eq!(
-        plan.site,
-        Some(Pages::Only(BTreeSet::new())),
-        "other docs still run the site gate (licence copy) but move no Lighthouse page"
+        plan.site, None,
+        "no page of the site is made from these, and the static checks read their words"
     );
 }
 
+/// PR #78 said in a decision what the site must not, in a change that ran no check of it (decision 0213's first words).
+/// Every run starts with the static checks, so a decision's words are read whether or not the site is built.
 #[test]
-fn a_change_to_docs_decisions_triggers_the_site_gate() {
-    let plan = plan_for(&files(&["docs/decisions/0213-mcp-weft-sh-keyless-and-directory.md"]), &workspace());
-    assert!(
-        plan.site.is_some(),
-        "docs/decisions is copy the site's licence gate reads; skipping site lets OSI wording land"
+fn the_static_checks_read_the_words_of_every_doc_and_ci_runs_for_each() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for doc in [
+        "docs/decisions/0213-mcp-weft-sh-keyless-and-directory.md",
+        "docs/mcp-directory-submissions.md",
+        "docs/e2e.md",
+    ] {
+        assert!(root.join(doc).exists(), "{doc}");
+        assert!(crate::licence_words::read(doc), "{doc} is copy the licence check must read");
+        let plan = plan_for(&files(&[doc]), &workspace());
+        assert_eq!((plan.site, plan.rust), (None, crates(&[])), "{doc} needs neither a browser nor a build");
+    }
+    let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("read ci.yml");
+    assert_eq!(
+        ci.matches("- \"docs/**\"").count(),
+        2,
+        "a push and a pull request that touch only docs start CI"
     );
-    assert_eq!(plan.site, Some(Pages::Only(BTreeSet::new())), "a decision alone moves no Lighthouse page");
-    assert_eq!(plan.rust, crates(&[]));
-    assert!(!plan.dashboard && !plan.app_sdk && !plan.web_lint);
+    assert!(!ci.contains("!docs/"), "no doc is left out of what starts CI");
 }
 
 #[test]
-fn checks_the_site_again_for_licence_copy_outside_rendered_guides() {
-    for path in ["CONTRIBUTING.md", "CLAUDE.md", "ROADMAP.md", "web/dashboard/src/reveal.tsx"] {
-        let plan = plan_for(&files(&[path]), &workspace());
-        assert_eq!(
-            plan.site,
-            Some(Pages::Only(BTreeSet::new())),
-            "{path}: licence copy the site gate reads; Lighthouse judges no page"
-        );
+fn copy_that_is_no_page_of_the_site_is_read_by_the_static_checks_and_starts_no_browser() {
+    for path in ["CONTRIBUTING.md", "CLAUDE.md", "ROADMAP.md"] {
+        assert!(crate::licence_words::read(path), "{path}");
+        assert_eq!(plan_for(&files(&[path]), &workspace()).site, None, "{path} is no page of weft.sh");
     }
     let dashboard_src = plan_for(&files(&["web/dashboard/src/reveal.tsx"]), &workspace());
+    assert!(crate::licence_words::read("web/dashboard/src/reveal.tsx"));
     assert!(
-        dashboard_src.dashboard && dashboard_src.web_lint,
-        "dashboard src still reaches the dashboard gate"
+        dashboard_src.dashboard && dashboard_src.web_lint && dashboard_src.site.is_none(),
+        "the dashboard's own gates run for its code, and the site's do not"
     );
 }
 
@@ -250,8 +258,10 @@ fn ci_workflow_paths(text: &str) -> (Vec<String>, Vec<String>) {
     (push, pull)
 }
 
+/// The site's scenario and the static checks read the same copy, and CI starts for every piece of it, so no word is
+/// changed that neither reads (#99).
 #[test]
-fn every_licence_copy_path_triggers_the_site_gate_and_is_in_ci_paths() {
+fn every_licence_copy_path_is_read_by_the_static_checks_and_is_in_ci_paths() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let licence = std::fs::read_to_string(root.join("web/site/tests/steps/licence.ts"))
         .expect("read web/site/tests/steps/licence.ts");
@@ -261,56 +271,34 @@ fn every_licence_copy_path_triggers_the_site_gate_and_is_in_ci_paths() {
         copy_dirs.len() >= 4 && copy_files.len() >= 4,
         "expected COPY_DIRS and COPY_FILES from licence.ts, got dirs={copy_dirs:?} files={copy_files:?}"
     );
-
-    let mut samples = copy_files.clone();
-    samples.extend(copy_dirs.iter().map(|dir| licence_sample(dir)));
-    for path in &samples {
-        let plan = plan_for(&files(&[path.as_str()]), &workspace());
-        assert!(
-            plan.site.is_some(),
-            "{path} is in licence.ts COPY_DIRS/COPY_FILES but does not trigger the site gate"
-        );
+    let kinds = licence.split_once("const COPY_EXT = /\\.(").and_then(|(_, after)| after.split_once(')'));
+    let kinds: Vec<&str> = kinds.expect("COPY_EXT in licence.ts").0.split('|').collect();
+    assert!(kinds.contains(&"md") && kinds.contains(&"tsx"), "{kinds:?}");
+    for dir in &copy_dirs {
+        for kind in &kinds {
+            let path = format!("{dir}/a/example.{kind}");
+            assert!(
+                crate::licence_words::read(&path),
+                "{path} is copy in licence.ts, unread by licence_words.rs"
+            );
+        }
     }
 
-    for path in [
-        "web/dashboard/src/example.md",
-        "CONTRIBUTING.md",
-        "CLAUDE.md",
-        "ROADMAP.md",
-        "docs/e2e.md",
-        "docs/decisions/example.md",
-        "skills/weft/example.md",
-    ] {
-        let plan = plan_for(&files(&[path]), &workspace());
-        assert_eq!(
-            plan.site,
-            Some(Pages::Only(BTreeSet::new())),
-            "{path}: non-rendered licence copy must skip Lighthouse"
-        );
+    let mut samples = copy_files;
+    samples.extend(copy_dirs.iter().map(|dir| licence_sample(dir)));
+    for path in &samples {
+        assert!(crate::licence_words::read(path), "{path} is copy in licence.ts, unread by licence_words.rs");
     }
 
     let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("read ci.yml");
     let (push, pull) = ci_workflow_paths(&ci);
     assert_eq!(push, pull, "push.paths and pull_request.paths must stay identical");
     assert!(!push.is_empty(), "ci.yml paths lists were empty");
+    // Every COPY_DIRS tree can hold `.md` (`COPY_EXT`); each must stay re-included after `!**/*.md`.
     for path in &samples {
         assert!(
             ci_paths_include(&push, path),
-            "{path} is licence copy but excluded by ci.yml paths {push:?}"
-        );
-    }
-    // Every COPY_DIRS tree can hold `.md` (`COPY_EXT`); each must stay re-included after `!**/*.md`.
-    for dir in &copy_dirs {
-        let md = licence_sample(dir);
-        assert!(
-            ci_paths_include(&push, &md),
-            "{md} under a licence COPY_DIRS entry is excluded by ci.yml paths {push:?}"
-        );
-    }
-    for file in &copy_files {
-        assert!(
-            ci_paths_include(&push, file),
-            "{file} is in COPY_FILES but excluded by ci.yml paths (often `!**/*.md` without a re-include)"
+            "{path} is licence copy but excluded by ci.yml paths {push:?} (often `!**/*.md` without a re-include)"
         );
     }
 }

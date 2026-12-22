@@ -47,8 +47,12 @@ export interface Server {
 /** `HygieneView`: Server Hygiene & Patch Status on a server (decision 0212). */
 export interface Hygiene {
   readonly checked_at: number;
-  /** `ok`, `attention`, or `unknown`. */
+  /** `attention`, `ok` (every check it rests on was answered, and answered well) or `unknown`. */
   readonly standing: string;
+  /** The checks nobody could read, by the name of their field here; left out when there are none. */
+  readonly unknown?: readonly string[];
+  /** The report in one line: what needs attention, then what is not known. */
+  readonly summary: string;
   readonly security_updates_pending?: number;
   readonly updates_pending?: number;
   readonly reboot_required: boolean;
@@ -56,6 +60,7 @@ export interface Hygiene {
   readonly unattended_upgrades: string;
   /** `true` when SSH password authentication is enabled. */
   readonly ssh_password_auth?: boolean;
+  /** Whether a firewall is configured, by its files; not whether its rules are loaded. */
   readonly firewall_active?: boolean;
   readonly tls_cert_expires_in_days?: number;
   readonly agent_version?: string;

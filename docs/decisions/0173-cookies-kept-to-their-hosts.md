@@ -30,6 +30,8 @@ keeps these apart where the domains cannot be?
     sibling, app or preview can set or replace one, whatever the domains.
   - A Weft program reads only that name. A plain `weft_preview` a sibling set is never read.
   - The router still removes both forms from what it passes to an app.
+    Changed 21 December 2026: the router and the control plane find a cookie among bytes. Another cookie that is not
+    ASCII, which any page may set, no longer hides every one beside it, from Weft or from the app.
   - Over plain HTTP, where a browser refuses the prefix, the names stay as they were. That is a development set-up,
     and its cookies are not `Secure` either.
   - The verifier's cookie, `weft_pending`, moves from `Path=/.weft` to `Path=/`, as the prefix requires.
