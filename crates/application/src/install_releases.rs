@@ -20,8 +20,18 @@ cat <&3 > "$partial/weft-agent"
 cat <&4 > "$partial/weft-router"
 chmod 0755 "$partial/weft-agent" "$partial/weft-router"
 was="$(readlink "$releases/current" || true)"
-rm -rf "$releases/{version}"
-mv "$partial" "$releases/{version}"
+# The agent may have taken this release already, told of it while this install fetched its packages, and the router
+# moved to it: whole and the same, it stays, as a router whose program is replaced is one that never moves to it.
+whole() {
+  [ ! -L "$releases/{version}" ] && [ ! -L "$releases/{version}/$1" ] && [ -x "$releases/{version}/$1" ] &&
+    cmp -s "$partial/$1" "$releases/{version}/$1"
+}
+if whole weft-agent && whole weft-router; then
+  rm -rf "$partial"
+else
+  rm -rf "$releases/{version}"
+  mv "$partial" "$releases/{version}"
+fi
 if [ -n "$was" ] && [ "$was" != "{version}" ]; then
   ln -sfn -- "$was" "$releases/.previous.new"
   mv -Tf "$releases/.previous.new" "$releases/previous"
