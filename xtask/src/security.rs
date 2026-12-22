@@ -1,24 +1,10 @@
 //! Static checks each made for one hole a review found, so the hole cannot come back: each check has a file of its own
-//! and its reason there. `cargo xtask check` runs them all through [`shape`].
+//! in `security/` and its reason there. `cargo xtask check` runs them all through `shape`, which `build.rs` writes from
+//! the files that are there, so a check is added by adding its file and nothing else.
 
 use std::path::Path;
 
-mod agent_words;
-mod body_limits;
-mod browser_tells;
-mod threat_model;
-mod unit_files;
-
-pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
-    // Read once for every check.
-    let code = code(root, files);
-    let mut problems = agent_words::shape(root, files);
-    problems.extend(body_limits::shape(&code));
-    problems.extend(browser_tells::shape(root, files));
-    problems.extend(threat_model::shape(root, files));
-    problems.extend(unit_files::shape(&code));
-    problems
-}
+include!(concat!(env!("OUT_DIR"), "/checks.rs"));
 
 /// A file of what ships: its path, and its text with its comments and what only tests build blanked, so a check reads
 /// code alone and its line numbers are the file's.
@@ -79,6 +65,24 @@ fn line_of(text: &str, at: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The build finds the checks: this holds that it found them, and that each is asked.
+    #[test]
+    fn asks_every_check_that_is_there_once() {
+        let written = include_str!(concat!(env!("OUT_DIR"), "/checks.rs"));
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src/security");
+        let mut checks = 0;
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if std::fs::read_to_string(&path).unwrap().contains("fn shape(") {
+                let check = path.file_stem().unwrap().to_str().unwrap();
+                let asked = format!("problems.extend({check}::shape(");
+                assert_eq!(written.matches(&asked).count(), 1, "{check} is not asked once: {written}");
+                checks += 1;
+            }
+        }
+        assert!(checks > 2, "{written}");
+    }
 
     #[test]
     fn reads_the_code_after_a_test_module_and_none_of_the_tests() {
