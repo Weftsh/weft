@@ -49,7 +49,14 @@ async function look(login, width, height, lines) {
 }
 await step("someone asked onto the team reads who asks and who is on it, says yes, and has the team's first page", async () => {
   const page = await person();
-  await signIn(page, "da-mem");
+  await signIn(page, "da-mem", { before: async () => {
+    // Left unanswered, the dashboard shows nothing of any team, and the way back to who asked.
+    await page.goto(`${CP}/`);
+    await page.getByRole("link", { name: "See who asked" }).waitFor();
+    lacks(await words(page), "gallery", "the page of someone who has not said yes");
+    await shot(page, "asked-unanswered");
+    await page.getByRole("link", { name: "See who asked" }).click();
+  } });
   includes(await words(page), "gallery", "their first page");
   await page.context().close();
 });

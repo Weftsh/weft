@@ -49,8 +49,8 @@ export async function github(page, login) {
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
 }
-/** Signs in to the dashboard as `login`. */
-export async function signIn(page, login, at = "http://127.0.0.1:4700/") {
+/** Signs in to the dashboard as `login`, who does `before` ahead of saying yes to a team that asked them. */
+export async function signIn(page, login, { at = "http://127.0.0.1:4700/", before } = {}) {
   await page.goto(at);
   await page.getByRole("link", { name: /Continue with GitHub/ }).first().click();
   await github(page, login);
@@ -65,6 +65,7 @@ export async function signIn(page, login, at = "http://127.0.0.1:4700/") {
       await shot(page, `asked-${login}-${width}`);
     }
     await page.setViewportSize(was);
+    await before?.();
     await joins.click();
     await out.waitFor();
   }
