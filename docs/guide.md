@@ -494,7 +494,7 @@ weft env set hello DATABASE_URL x --dry-run        # what it would replace and d
 weft env set hello SIGNING_KEY "-----BEGIN ..."    # a value may start with a dash; no error prints it back
 weft env set hello DATABASE_URL "" --environment production --only   # keep production's value, remove previews'
 weft env list hello                                # names and environments, never values
-weft env pull hello --environment preview > .env   # a dotenv library or a shell reads it
+weft env pull hello --environment preview > .env   # for Next.js, Vite or a shell to read
 ```
 
 With an empty value, each environment named keeps the value it has, and one that has none takes the other's (a token held

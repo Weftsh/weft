@@ -40,10 +40,28 @@ variables on the same team, and take a local `.env` without putting plaintext on
 ## Changed 21 December 2026: a `.env` file a shell can read
 
 The mailed file and `weft env pull` each wrote values with a formatter of their own, whose quotes suited dotenv
-libraries and not a shell: `source .env` ran a value's backticks and `$(...)`, and split one at `&`. Both now use
-`weft_domain::dotenv_line`: a value of plain characters as it is, one with nothing special in it in double quotes, any
-other in single quotes, and one with a single quote of its own in double quotes with what a shell reads escaped. A line
-break stays a line break inside its quotes. A test hands generated values to `sh` and reads back the same.
+libraries and not a shell: `source .env` ran what a value has in backticks, cut one short at an `&` and read `\n` for a
+line break. Both now use `weft_domain::dotenv_line`, which writes a value
+
+- of plain characters as it is; an `&` is no longer one of them;
+- with none of `"`, `\`, `$` and a backtick in it, in double quotes;
+- with one of those and no `$`, no `'` and no `\` at its end, in single quotes;
+- of any other kind in double quotes, with a backslash before each of those four.
+
+A line break stays a line break inside its quotes. A value with a `$` is never in single quotes: Next.js and Vite take
+a line's quotes off, whichever they are, and then put a variable's value in for each `$` with no backslash before it,
+which would leave most of a password hash out. No line suits every reader, so what each reads is:
+
+- **A shell**, every value as it was set. A test hands generated values to `sh` and reads back the same.
+- **Next.js and Vite**, each value of the first three kinds as it was set. Of the last kind, a `$` as it was set, but
+  they keep the backslash before a `"`, a `\` or a backtick: the first two as before, the backtick because a shell would
+  run it.
+- **A dotenv library that puts no variables in**, the same, but the backslash before a `$` too, as before.
+- **A reader that takes each line as it stands** (`docker run --env-file`), the quotes as part of the value, as before,
+  now of one with an `&` too, and a value of several lines in pieces.
+
+The dotenv libraries read a Windows line end inside a value as a plain one. (`@next/env` 16.5.0, Vite 8.4.1 and dotenv
+17.4.2 were each given the lines before and after, 22 December 2026.)
 
 ## Changed 21 December 2026: whose value an edit keeps
 

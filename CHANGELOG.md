@@ -94,8 +94,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - `weft env set` takes a value that starts with a dash, such as a private key, and no error of `weft env` prints what
   was typed: it used to refuse such a value and show it whole. A misspelt flag is still refused.
-- A file written by `weft env pull`, or mailed by an encrypted export, is safe to `source`: a value with a backtick, a
-  `$(...)` or an `&` in it is quoted, where the shell used to run it or cut it short. Dotenv libraries read it as before.
+- A file written by `weft env pull`, or mailed by an encrypted export, is safe to `source`: the shell used to run what
+  a value has in backticks, cut it short at an `&` and read `\n` for a line break. Next.js and Vite read a value with a
+  `$` in it as before. They no longer add a backslash before a `"` or a `\` in a value with no `$` or `'`, and now do
+  before a backtick in one that has either. A value with an `&` is now in quotes, and one of several lines on several,
+  which a reader that takes each line as it stands, such as `docker run --env-file`, sees.
 - `weft deploy --folder` packs only what is in the folder: nothing behind a link that leads out of it, and nothing
   `.gitignore` leaves out where git cannot read the checkout, which it now refuses with git's own words instead of
   packing every file. `weft link`, `weft dev` and `weft deploy --folder` run no program a folder's git settings name.

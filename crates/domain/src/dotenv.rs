@@ -1,10 +1,10 @@
 //! One line of a `.env` file, as `weft env pull` prints it and an encrypted export mails it. Two kinds of reader take
 //! the file: dotenv libraries, and a shell (`set -a; . ./.env`), which runs what a value holds unless it is quoted. So
-//! a value is quoted wherever a shell would read it as anything but itself.
+//! a value is quoted wherever a shell would read it as anything but itself. What each reader gets is in decision 0200.
 
 /// `NAME=value`: bare where both kinds of reader take it as it stands, in double quotes where it holds nothing they
 /// treat apart there, in single quotes where it does, and in double quotes with each of those escaped where it holds a
-/// single quote as well. A line end is written as it is, which both read.
+/// `$` or a single quote as well. A line end is written as it is, which both read.
 pub fn dotenv_line(name: &str, value: &str) -> String {
     let special = |c: char| matches!(c, '"' | '\\' | '$' | '`');
     let bare = value.chars().all(|c| c.is_ascii_alphanumeric() || "_-./:@%+,=?".contains(c));
@@ -14,8 +14,9 @@ pub fn dotenv_line(name: &str, value: &str) -> String {
     if !value.contains(special) {
         return format!("{name}=\"{value}\"");
     }
-    // Some libraries take a backslash before the closing quote for an escape of it.
-    if !value.contains('\'') && !value.ends_with('\\') {
+    // Next.js and Vite put a variable's value in for a `$` in single quotes too, unless a backslash is before it. And
+    // some libraries take a backslash before the closing quote for an escape of it.
+    if !value.contains(['$', '\'']) && !value.ends_with('\\') {
         return format!("{name}='{value}'");
     }
     let mut line = format!("{name}=\"");
@@ -47,10 +48,24 @@ mod tests {
             ("hello world", "V=\"hello world\""),
             ("it's", "V=\"it's\""),
             ("two\nlines", "V=\"two\nlines\""),
-            (r#"{"a": "$HOME"}"#, r#"V='{"a": "$HOME"}'"#),
+            (r#"{"a": 1}"#, r#"V='{"a": 1}'"#),
+            (r"C:\dir", r"V='C:\dir'"),
             ("`id`", "V='`id`'"),
             (r"C:\", r#"V="C:\\""#),
             ("it's `$x`", r#"V="it's \`\$x\`""#),
+        ] {
+            assert_eq!(dotenv_line("V", value), line);
+        }
+    }
+
+    /// Next.js and Vite take a line's quotes off, whichever they are, and then put a variable's value in for each `$`
+    /// with no backslash before it.
+    #[test]
+    fn leaves_no_dollar_sign_for_next_or_vite_to_put_a_variable_in_for() {
+        for (value, line) in [
+            ("$2b$10$abcDEF", r#"V="\$2b\$10\$abcDEF""#),
+            ("pa$$word", r#"V="pa\$\$word""#),
+            (r#"{"a": "$HOME"}"#, r#"V="{\"a\": \"\$HOME\"}""#),
         ] {
             assert_eq!(dotenv_line("V", value), line);
         }
@@ -98,6 +113,9 @@ mod tests {
         fn a_shell_that_reads_the_lines_holds_each_value_as_it_was_set(
             values in prop::collection::vec("([ -~]|[`$\"'\\\\\n\r\t&;|<>()#~*!]|[^\\x00]){0,24}", 100)
         ) {
+            for line in values.iter().map(|value| dotenv_line("V", value)) {
+                prop_assert!(line.match_indices('$').all(|(at, _)| line[..at].ends_with('\\')), "{line:?}");
+            }
             prop_assert_eq!(sourced(&values), values);
         }
     }
