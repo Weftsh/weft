@@ -1,6 +1,7 @@
 # 0096: A deploy from a folder: packed by the CLI, uploaded where the team keeps its data, built like a clone
 
-Date: 2026-12-06. Status: accepted.
+Date: 2026-12-06. Status: accepted. Changed 21 December 2026: what a team's folders may take of the control plane is
+bounded, and an archive is looked up before any of it is read (see the end).
 
 ## Question
 
@@ -80,3 +81,23 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
   server that built it, and moving its app to another server needs the folder deployed again.
 - No incremental uploads: each deploy sends the whole archive, as `git push` of a new repository would. Uploading only
   what changed (Vercel hashes each file) is later.
+
+## Changed 21 December 2026: what folders may take of the control plane
+
+The review of this date found that the control plane read up to 100 MB of any archive before it looked the upload up,
+and kept as many archives of a team with no bucket as it cared to send: any token could fill the memory, or the
+database, that every team shares.
+
+- **Looked up first.** The project, and the upload with what it still waits for, are found before a byte of the
+  archive is read. A `Content-Length` that is not the upload's size is refused unread, and one that lies is refused at
+  the first byte past its size.
+- **A share for each team.** The control plane keeps at most 20 folders of one team at once, and 500 MB of them,
+  counted in the statement that keeps the record, under a lock of the team's, so uploads asked for at once never pass
+  it together. A record whose 15 minutes ran out with nothing sent counts for nothing. `uploads.create` answers a
+  409 that says to wait for the team's builds, or to connect a bucket, which has no such limit.
+- **Room in memory.** An archive is whole in memory as it is checked and stored, and as it is handed to the server
+  that builds it. All of them together take 400 MB at most, and one team's 200 MB; another waits its turn unread, up to
+  a minute, then is told to come back (503). An answer keeps its room until its last byte has left.
+- **The next route.** `cargo xtask check` lists every place a program of Weft's raises axum's limit on a request's body
+  or reads one whole, with who may call it and what bounds it (`xtask/src/security/body_limits.rs`): a new one fails
+  the check until it is listed.
