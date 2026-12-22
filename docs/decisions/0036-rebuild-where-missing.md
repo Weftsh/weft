@@ -59,7 +59,9 @@ whose build the disk floor had removed; and for good where the build failed.
   when the agent holds no claim that would say so: it then reads the rules every two seconds, and changes no app.
 - **It moves over as a deploy does.** The new build's web processes start and answer first, as many replicas as serve
   production then; the table names them; and the older deployment's processes are let go of by the router and stopped.
-  Its workers stop before the new one's start, so two deployments' workers never run at once as production's.
+  Its workers stop before the new one's start, so two deployments' workers never run at once as production's. The crons
+  called are those of the deployment that table names: the new one's build is there a moment before, while its job's end
+  is told, and its calls would reach the older one.
 - **A build that fails is said.** The agent tells the control plane which deployment it serves in the other's place and
   why the build failed, with what it says of its apps (decision 0097). `weft deployments list` and the dashboard say it
   on the deployment production points at, `weft promote` says where to look, and the activity log has a line for the

@@ -213,13 +213,20 @@ impl Agent {
     pub(crate) fn fetch_routes(&self) -> Result<(RoutingTable, Option<String>, Vec<Wait>), ApiError> {
         let (mut table, etag) = self.client.routes()?;
         let waits = self.last_routes().map_or_else(Vec::new, |last| {
-            let built = |project: &str, revision: &str| self.built(project, revision);
-            let servable = |project: &str, revision: &str| {
-                self.built(project, revision) && !self.apps.is_stopped(project, revision)
-            };
-            stand_in(&mut table, &last, built, servable)
+            stand_in(&mut table, &last, |p, r| self.built(p, r), |p, r| self.servable(p, r))
         });
         Ok((table, etag, waits))
+    }
+
+    /// The control plane's table as this server serves it now, whose crons are to run: which productions are here is
+    /// the newest table's word, and each is the revision the router's table names, until that table names another. A
+    /// build may be here before then: until its job's end is told, or while another job is worked on.
+    pub(crate) fn routes_as_served(&self) -> Result<RoutingTable, ApiError> {
+        let (mut table, _) = self.client.routes()?;
+        if let Some(last) = self.last_routes() {
+            stand_in(&mut table, &last, |_, _| false, |p, r| self.servable(p, r));
+        }
+        Ok(table)
     }
 
     /// Whether `revision`'s build is here, and not still being started. Its ids are checked before they become a path.
@@ -228,6 +235,11 @@ impl Agent {
             && RevisionId::parse(revision).is_ok()
             && !self.standing_in.building(&Upstreams::key(project, revision))
             && self.deploy_spec(project, revision).is_file()
+    }
+
+    /// Whether this server can go on serving `revision`: its build is here, and the disk floor did not stop it.
+    fn servable(&self, project: &str, revision: &str) -> bool {
+        self.built(project, revision) && !self.apps.is_stopped(project, revision)
     }
 
     fn deploy_spec(&self, project: &str, revision: &str) -> std::path::PathBuf {

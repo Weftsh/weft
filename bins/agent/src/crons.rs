@@ -185,13 +185,14 @@ impl crate::Agent {
     /// Calls the crons whose time came round since the last check, for the production builds on this
     /// server (`crons`), and runs the commands of those that run one (`cron_commands`). The calls and runs are on
     /// threads of their own; their handles are returned so a caller can wait for them, and the agent's loop lets
-    /// them run. Routes come fresh from the control plane alone: while it cannot be reached, this server's
+    /// them run. They are the crons of the revision visitors get, not of one promoted since (`routes_as_served`).
+    /// Routes come fresh from the control plane alone: while it cannot be reached, this server's
     /// production may have been started on another (decision 0177), so nothing is called and the watermark stays,
     /// and the first check that fetches a table calls each cron the minutes missed were due, once: late, never twice.
     pub fn run_crons(&self) -> Vec<std::thread::JoinHandle<()>> {
         let now = self.apps.now();
         let Some(window) = self.crons.window(now) else { return Vec::new() };
-        let Ok((table, _, _)) = self.fetch_routes() else { return Vec::new() };
+        let Ok(table) = self.routes_as_served() else { return Vec::new() };
         let set_right = self.crons.set_right(&table, now);
         let due = match self.crons.take(&table, window) {
             Ok(due) => due,

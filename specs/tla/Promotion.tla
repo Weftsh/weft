@@ -28,7 +28,10 @@
 (*   OldRules = TRUE  a server waiting for a build keeps the table before  *)
 (*                    whole, its rules with it;                            *)
 (*   Workers = TRUE   a build starts its workers as it ends, while those   *)
-(*                    of the deployment served meanwhile still run.        *)
+(*                    of the deployment served meanwhile still run;        *)
+(*   Early = TRUE     a server calls the crons of what the newest table    *)
+(*                    names once its build is there, while it still serves *)
+(*                    the deployment before.                               *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -41,7 +44,8 @@ CONSTANTS
     Unplaced,
     AtOnce,
     OldRules,
-    Workers
+    Workers,
+    Early
 
 VARIABLES
     live,      \* what production serves: "made-production", "made-preview", or None
@@ -199,6 +203,14 @@ NewestRules == \A s \in Servers : by[s] = read[s]
 
 \* Two deployments' workers never run at once as production's on a server.
 OneDeploymentWorks == \A s \in Servers : Cardinality(working[s]) <= 1
+
+\* The deployment whose crons s calls: a cron is due at any moment, also between two of its reads of the table.
+CronsOf(s) == IF Early \/ s \notin built[serves[s]] THEN Standing(s) ELSE serves[s]
+
+\* A server calls the crons of the deployment it serves production with, and of no other.
+CronsOfWhatIsServed ==
+    \A s \in Servers :
+        (ServesHere(s) /\ serves[s] # None /\ s \in built[serves[s]]) => CronsOf(s) = serves[s]
 
 \* A server that serves production never comes to answer that it is not ready while it goes on being production's:
 \* what it served before is still built there.

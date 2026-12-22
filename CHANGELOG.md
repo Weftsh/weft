@@ -17,6 +17,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   same holds for a rollback to a deployment whose build the server has removed: visitors go on getting the deployment you
   rolled back from until that build is made again. If the build fails, production stays on the deployment before, and
   `weft deployments list`, the dashboard and the activity log say so and why (decision 0036).
+- After a promote or a rollback, crons are the new deployment's from the moment visitors get it, and the older one's until
+  then. They could be called some time before, and reach the older one (decision 0036).
 - A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
   (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
   `outputDirectory`, `.` for the project's own (decision 0206).
