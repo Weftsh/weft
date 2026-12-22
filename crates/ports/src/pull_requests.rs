@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use weft_domain::{RepoRef, RepoToken};
+use weft_domain::{KeptComment, RepoRef, RepoToken};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PullRequestError {
@@ -15,11 +15,11 @@ pub enum PullRequestError {
 /// The open pull requests of a repository, and this platform's one comment on each.
 ///
 /// - `open_for` lists the numbers of the open pull requests whose head is `branch` of `repo` itself.
-/// - `upsert_comment` leaves exactly one comment holding `marker` on the pull request: it edits the first
-///   such comment if there is one, and adds `body` as a new comment otherwise. Others' comments are untouched.
-///   `body` must contain `marker`.
+/// - `upsert_comment` leaves exactly one such comment on the pull request: it edits the first that `is_in` finds it
+///   in, and adds a new one otherwise. Others' comments are untouched. It takes no text but a `KeptComment`'s, whose
+///   words are Weft's own: nothing a server, a repository or a branch says is read as markup.
 /// - `holding` is the same code host acting as whoever holds `token` (decision 0092): its comments are theirs,
-///   and the comment it edits is the first holding `marker` that the code host lets them edit.
+///   and the comment it edits is the first its own that the code host lets them edit.
 pub trait PullRequests: Send + Sync {
     fn open_for(
         &self,
@@ -31,8 +31,7 @@ pub trait PullRequests: Send + Sync {
         &self,
         repo: &RepoRef,
         number: u64,
-        marker: &str,
-        body: &str,
+        comment: &KeptComment,
     ) -> impl Future<Output = Result<(), PullRequestError>> + Send;
 
     #[must_use]
@@ -55,10 +54,9 @@ impl<T: PullRequests> PullRequests for std::sync::Arc<T> {
         &self,
         repo: &RepoRef,
         number: u64,
-        marker: &str,
-        body: &str,
+        comment: &KeptComment,
     ) -> impl Future<Output = Result<(), PullRequestError>> + Send {
-        (**self).upsert_comment(repo, number, marker, body)
+        (**self).upsert_comment(repo, number, comment)
     }
 
     fn holding(&self, token: &RepoToken) -> Self {

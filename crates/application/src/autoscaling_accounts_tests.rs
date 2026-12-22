@@ -59,7 +59,7 @@ fn looks_after_the_servers_of_every_account_however_each_is_scaled() {
 
         // Its answer was lost, and the provider made it all the same.
         other.lose_next_answer();
-        block_on(clouds.create_server(&other, kind, &test_release())).unwrap_err();
+        block_on(clouds.create_server(&other, kind, &test_release(), None)).unwrap_err();
         assert_eq!(look(), vec![], "{kind:?} {mode:?}: the answer may still be on its way");
         world.clock.advance(RESERVATION_SETTLES);
         let made = rows().remove(0);
@@ -86,7 +86,7 @@ fn looks_after_the_servers_of_every_account_however_each_is_scaled() {
         assert_eq!((billed(), rows()), (0, vec![]), "{kind:?} {mode:?}: nothing is billed any more");
 
         // A server a person retired, whose provider could not be reached just then.
-        let (left, _) = block_on(clouds.create_server(&other, kind, &test_release())).unwrap();
+        let (left, _) = block_on(clouds.create_server(&other, kind, &test_release(), None)).unwrap();
         let report = AgentReport::new("0.1.0", Some(4096));
         block_on(world.servers.seen(&left.id, &world.team, &report, world.clock.now())).unwrap();
         world.retire(&left.id);
@@ -170,7 +170,7 @@ fn an_account_that_cannot_be_read_keeps_no_other_waiting() {
     let clouds = autoscaling.cloud();
     block_on(clouds.connect(&other, CloudKind::Vultr, "fra1", "3", "provider-token")).unwrap();
     other.lose_next_answer();
-    block_on(clouds.create_server(&other, CloudKind::Vultr, &test_release())).unwrap_err();
+    block_on(clouds.create_server(&other, CloudKind::Vultr, &test_release(), None)).unwrap_err();
     other.renew_token("another");
     world.clock.advance(RESERVATION_SETTLES);
     world.own_calls_in(200);
@@ -188,7 +188,7 @@ fn a_dry_run_destroys_nothing_and_goes_on_saying_what_it_would_do() {
     world.confirm_an_address();
     let autoscaling = world.autoscaling();
     let (made, _) =
-        block_on(autoscaling.cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release()))
+        block_on(autoscaling.cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None))
             .unwrap();
     assert_eq!(world.tick(), None, "booting: the autoscaler waits for it");
     world.clock.advance(BOOT_DEADLINE);
@@ -214,7 +214,7 @@ fn gives_up_on_a_server_whose_agent_never_calls_in_then_destroys_it() {
     let autoscaling = world.autoscaling();
     let clouds = autoscaling.cloud();
     let (made, _) =
-        block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+        block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
     assert_eq!(world.tick(), None, "booting: the autoscaler waits for it");
     world.clock.advance(weft_domain::BOOT_DEADLINE);
     let given_up = world.tick().expect("it acts");
@@ -236,7 +236,7 @@ fn keeps_a_server_whose_agent_calls_in_however_late() {
     let autoscaling = world.autoscaling();
     let clouds = autoscaling.cloud();
     let (made, _) =
-        block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+        block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
     world.clock.advance(weft_domain::BOOT_DEADLINE);
     block_on(world.servers.seen(
         &made.id,

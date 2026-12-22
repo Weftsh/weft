@@ -7,6 +7,7 @@ use weft_domain::CloudKind;
 use weft_ports::{ComputeProvider, GitHubSignIn, Importer, MessageAuth, PullRequests, RemoteShell, Signer};
 
 use crate::cloud::Cloud;
+use crate::own_macs::OwnMacs;
 use crate::shell::Shell;
 use crate::state::{AppState, Stores};
 
@@ -25,8 +26,7 @@ impl<S: Stores> AppState<S> {
         self.sealer = Arc::clone(&keys.sealer) as Arc<dyn weft_ports::Sealer>;
         self.server_keys = Arc::clone(&keys.server_keys) as Arc<dyn MessageAuth>;
         self.app_keys = Arc::clone(&keys.app_keys) as Arc<dyn MessageAuth>;
-        self.domain_proofs = Arc::clone(&keys.domain_proofs) as Arc<dyn MessageAuth>;
-        self.fingerprints = Arc::clone(&keys.fingerprints) as Arc<dyn MessageAuth>;
+        self.macs = OwnMacs::of(&keys);
         self.signer = Arc::clone(&keys.signer) as Arc<dyn Signer>;
         self.secret_keys = Some(Arc::new(keys));
         self
@@ -71,7 +71,7 @@ impl<S: Stores> AppState<S> {
     /// (decision 0032).
     #[must_use]
     pub fn with_pull_requests(mut self, pull_requests: impl PullRequests + 'static) -> Self {
-        self.pull_requests = Some(Arc::new(pull_requests));
+        self.pull_requests = Some(crate::pull_requests::OperatorsToken::new(pull_requests));
         self
     }
 

@@ -79,21 +79,28 @@ pub(crate) fn changed(view: &CloudView, changed: Changed) -> String {
     }
 }
 
-/// `up to 5 servers, about €22.55 a month at most: €4.51 each`, or that the provider did not say (decision 0073).
-/// `there` follows the servers: ` there`, or nothing.
+/// `up to 5 servers, about €22.55 a month at most: €4.51 each`, or that the provider did not say (decision 0073). Where
+/// it runs servers that cost something else, that price is a new one's alone. `there` follows the servers: ` there`, or
+/// nothing.
 fn up_to(view: &CloudView, there: &str) -> String {
     let servers = if view.max_servers == 1 {
         format!("1 server{there}")
     } else {
         format!("up to {} servers{there}", view.max_servers)
     };
-    match price(view) {
-        Some(each) => format!(
-            "{servers}, about {} a month at most: {} each",
-            each.times(view.max_servers).words(),
-            each.words()
-        ),
-        None => format!("{servers}; {} did not say what one costs a month", view.provider),
+    match (price(view), &view.most_a_month) {
+        (Some(each), Some(most)) => {
+            let alike = each.times(view.max_servers).words() == *most;
+            let each_of = if alike { "each" } else { "for each new one" };
+            format!("{servers}, about {most} a month at most: {} {each_of}", each.words())
+        }
+        (Some(each), None) => {
+            format!(
+                "{servers}, {} a month for each new one; what those it runs cost is not known",
+                each.words()
+            )
+        }
+        (None, _) => format!("{servers}; {} did not say what one costs a month", view.provider),
     }
 }
 
@@ -157,18 +164,25 @@ pub(crate) fn remove(client: &Client, id: &str) -> Result<Done, ApiError> {
 }
 
 pub(crate) fn removed(gone: &weft_contracts::ServerRemoved) -> String {
+    let (id, held) = (&gone.id, bucket_key(gone.bucket_key.as_ref()));
     let said = match (&gone.left, gone.taken_off) {
         // Its key's line, last, so it copies whole.
-        (Some(left), true) => format!("Removed {} and took Weft off it.\n{left}", gone.id),
-        (Some(left), false) => format!("Removed {}: its agent is answered no more.\n{left}.", gone.id),
-        (None, true) => format!("Removed {} and took Weft off it.", gone.id),
-        (None, false) => format!("Removed {}.", gone.id),
+        (Some(left), true) => format!("Removed {id} and took Weft off it.{held}\n{left}"),
+        (Some(left), false) => format!("Removed {id}: its agent is answered no more.\n{left}.{held}"),
+        (None, true) => format!("Removed {id} and took Weft off it.{held}"),
+        (None, false) => format!("Removed {id}.{held}"),
     };
-    with_repoint(said, &gone.id, &gone.repoint)
+    with_repoint(said, id, &gone.repoint)
 }
 
 pub(crate) fn destroyed(gone: &weft_contracts::CloudServerDestroyed) -> String {
-    with_repoint(format!("Destroyed {} in {}.", gone.id, gone.provider), &gone.id, &gone.repoint)
+    let held = bucket_key(gone.bucket_key.as_ref());
+    with_repoint(format!("Destroyed {} in {}.{held}", gone.id, gone.provider), &gone.id, &gone.repoint)
+}
+
+/// A line on the bucket's key a server that left was handed, and what to do about it (decision 0063).
+fn bucket_key(held: Option<&weft_contracts::BucketKeyHeld>) -> String {
+    held.map(|held| format!("\n{}.", held.advice)).unwrap_or_default()
 }
 
 /// `said`, then each custom domain that still pointed at the server `id`, which forwarded it until now, with the
@@ -307,4 +321,45 @@ pub(crate) fn sizes(view: &SizesView) -> String {
         view.provider
     ));
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(most_a_month: Option<&str>, price_cents: Option<u64>) -> CloudView {
+        serde_json::from_value(serde_json::json!({
+            "provider": "hetzner",
+            "region": "fsn1",
+            "max_servers": 3,
+            "servers": ["srv_1", "srv_2"],
+            "price_cents": price_cents,
+            "currency": price_cents.map(|_| "EUR"),
+            "most_a_month": most_a_month,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn says_what_an_account_costs_at_most_as_the_control_plane_works_it_out() {
+        let limited = |view: &CloudView| changed(view, Changed::Limit);
+        assert_eq!(
+            limited(&view(Some("€13.53"), Some(451))),
+            "hetzner may now run up to 3 servers, about €13.53 a month at most: €4.51 each."
+        );
+        // Two it runs were made of a larger size, at €16.49: they are billed at that whatever the next one costs.
+        assert_eq!(
+            limited(&view(Some("€37.49"), Some(451))),
+            "hetzner may now run up to 3 servers, about €37.49 a month at most: €4.51 for each new one."
+        );
+        assert_eq!(
+            limited(&view(None, Some(451))),
+            "hetzner may now run up to 3 servers, €4.51 a month for each new one; what those it runs cost is not known."
+        );
+        assert_eq!(
+            limited(&view(None, None)),
+            "hetzner may now run up to 3 servers; hetzner did not say what one costs a month."
+        );
+        assert!(listed(&[view(Some("€37.49"), Some(451))]).contains("€37.49"));
+    }
 }

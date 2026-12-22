@@ -38,7 +38,7 @@ fn table(routes: &[Value]) -> RoutingTable {
 }
 
 fn said(table: &RoutingTable, here: &Has) -> Vec<(String, MoveReached)> {
-    reports(table, here).into_iter().map(|r| (r.id, r.reached)).collect()
+    reports(table, here).into_iter().map(|r| (r.id.into(), r.reached)).collect()
 }
 
 #[test]

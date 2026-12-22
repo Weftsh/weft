@@ -10,12 +10,12 @@
 use weft_domain::autoscale::decide;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Job, MoveCause,
-    NeedsPlan, Placement, Pool, Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerId,
+    NeedsPlan, Placement, Pool, Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, ServerId,
     ServerRecord, Standing, TeamId, Timestamp, explain,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
-    DeploymentStoreError, DomainStore, DomainStoreError, EdgeStore, Ids, JobQueue, JobQueueError,
+    DeploymentStoreError, DomainStore, DomainStoreError, EdgeStore, Ids, JobQueue, JobQueueError, Machine,
     MetricStore, MetricStoreError, MoveStore, ProjectStore, ProjectStoreError, Sealer, ServerStore,
     ServerStoreError, SpreadStore,
 };
@@ -26,7 +26,7 @@ use crate::moving::{MoveError, Moving};
 use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
 use crate::server_install::Release;
-use crate::server_upkeep::{Looked, destroyed};
+use crate::server_upkeep::{LookedAfter, destroyed};
 
 /// Who the autoscaler is in the activity log.
 pub const AUTOSCALER: &str = "autoscaler";
@@ -80,8 +80,9 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
     pub ids: &'a I,
     pub clock: &'a C,
     pub policy: ScalingPolicy,
-    /// Whether the team's plan lets it add a server (decision 0087): always, on a control plane that does not bill.
-    pub plan: Result<(), NeedsPlan>,
+    /// Whether the team's plan lets it add a server (decision 0087), and the most it may hold if no plan is on, which
+    /// the store counts again as it keeps one: always and any number, on a control plane that does not bill.
+    pub plan: Result<Option<ServerCap>, NeedsPlan>,
     /// The apps failed servers hold for want of a server fit for them, as the last failover pass left them (decision
     /// 0177): waiting for a server, as a waiting build is.
     pub stranded: &'a [Placement],
@@ -125,11 +126,11 @@ where
         &self,
         provider_for: impl Fn(CloudKind) -> Option<&'p P>,
         release: &Release<'_>,
-    ) -> Result<Looked, AutoscaleError> {
+    ) -> Result<LookedAfter, AutoscaleError> {
         let accounts = self.clouds.accounts(self.team).await.map_err(CloudError::from)?;
         if accounts.is_empty() {
             let wrote = self.tick_spreading().await?.into_iter().collect();
-            return Ok(Looked { wrote, failed: Vec::new() });
+            return Ok(LookedAfter { wrote, failed: Vec::new() });
         }
         let made = self.clouds.servers(self.team).await.map_err(CloudError::from)?;
         let records = self.servers.list(self.team).await?;
@@ -206,17 +207,16 @@ where
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
             Scaling::Hold(_) => None,
             Scaling::Spread { .. } | Scaling::EndSpread { .. } => self.spread_act(decision, pool).await?,
-            // Written once, as a hold at the limit is: the next entry about it is the one that adds the server.
-            Scaling::ScaleOut if self.plan.is_err() => {
-                let why = self.plan.as_ref().err().map(ToString::to_string).unwrap_or_default();
-                Some((format!("held back from adding a server in {kind}: {why}"), false))
-            }
-            Scaling::ScaleOut => match self.cloud().create_server(provider, account.kind, release).await {
+            Scaling::ScaleOut => match self.scale_out(account.kind, provider, release).await {
                 Ok((server, _)) => {
                     let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);
                     Some((account.added(server.id.as_str(), kept), true))
                 }
                 Err(CloudError::AtLimit { .. }) => None,
+                // Written once, as a hold at the limit is: the next entry about it is the one that adds the server.
+                Err(CloudError::NeedsPlan(why)) => {
+                    Some((format!("held back from adding a server in {kind}: {why}"), false))
+                }
                 Err(error) => Some((format!("could not add a server in {kind}: {error}"), false)),
             },
             Scaling::Drain(id) if pool.servers.iter().any(|s| &s.id == id && s.apps > 0) => {
@@ -245,6 +245,16 @@ where
                 Some((if gone { destroyed(server) } else { format!("retired {id}, to remove it") }, true))
             }
         })
+    }
+
+    /// One server more, within the team's plan as it stood at the start of the look and, counted as it is kept, now.
+    async fn scale_out<P: ComputeProvider>(
+        &self,
+        kind: CloudKind,
+        provider: &P,
+        release: &Release<'_>,
+    ) -> Result<(CloudServer, Machine), CloudError> {
+        self.cloud().create_server(provider, kind, release, self.plan?).await
     }
 
     /// Drains `id`, moving its apps to the team's other servers one at a time (decision 0071): what it did, or

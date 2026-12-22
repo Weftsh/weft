@@ -26,6 +26,17 @@ what, and how is it never sent twice, or to someone who did not ask?
   a token that is not one is answered 404 without being shown back. Up to 10 addresses a team; `weft alerts`
   lists them, each confirmed or waiting, and `weft alerts remove` stops one at once. An address is 254 characters at
   most with nothing in it a mail header could be split on.
+  Changed 21 December 2026: that one mail is counted, because the address it goes to has agreed to nothing and the
+  caller only typed it. A team has it mailed at most every ten minutes and four times a day, has twenty addresses
+  mailed a day in all, and an address is mailed sixteen a day whoever asks, past each team's first of the day
+  (`weft_domain::ConfirmationsSent`). That first goes out whatever other teams have sent there (22 December 2026):
+  held to the count they share, a few teams could have kept the address's own from ever confirming it, a day at a
+  time. What is left is that every team there is may have one mail a day sent to an address; what bounds that is how
+  many teams a person may make (0088). The counts are a table of their own (`alert_confirmations`), so removing the
+  address forgets none, taken under a lock per team and per address, so calls side by side count each other. A mail
+  the relay could not be handed is not counted; one it turned away is. The refusal says how long to wait, that the
+  address was mailed lately only to a team that had it mailed, and never that another team named it.
+  `mail-sent-uncounted` holds every other mail to saying what counts it.
 - **From an outbox written with the entry.** The entry that tells the team and its alert are written in one
   transaction, so an alert exists exactly when the team was told in the log, once, whichever control plane told it.
   Every control plane looks for alerts to send every half minute, each claimed under a ten-minute lease with a
@@ -35,6 +46,8 @@ what, and how is it never sent twice, or to someone who did not ask?
   claim's marks only while it still holds that claim. A send that fails is tried again after 1, 2, 4 minutes and so
   on up to an hour, and given up a day after the alert was raised. An alert that ends (sent, held, given up) leaves
   the outbox; the log keeps its entry.
+  Changed 21 December 2026: one team's alert that cannot be seen through, a digest its address refuses included, no
+  longer ends the pass: it is said in the log and the next team's alert is mailed (`mail-failure-ends-the-pass`).
 - **At most 30 alert mails a team in an hour**: past it an alert is marked held, not sent, and stays in the log.
   A server flapping between offline and back is the case it is for. Debounce, coalescing, planned-upgrade
   suppression, flap cooldown and first-deploy ACME grace (decision 0196) cut that case further before the cap.

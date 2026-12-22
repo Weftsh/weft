@@ -121,7 +121,7 @@ impl Hold {
     }
 }
 
-/// What a held claim waits on, and how a change is made known.
+/// What a held claim waits on, how a change is made known, and since when claims are heard here.
 #[derive(Clone, Default)]
 pub struct Changes {
     counters: Arc<Counters>,
@@ -132,6 +132,8 @@ pub struct Changes {
     listening: Arc<Mutex<Option<Listening>>>,
     /// Set as the control plane stops: held claims are answered, so they do not hold up the shutdown.
     closing: Arc<watch::Sender<bool>>,
+    /// When the claims this control plane hears began: how long it was there to be called (decision 0069).
+    pub(crate) heard_since: Arc<Mutex<weft_domain::Listening>>,
 }
 
 impl std::fmt::Debug for Changes {
@@ -155,7 +157,7 @@ impl Changes {
             }))
             .await?;
         let listening = Arc::new(Mutex::new(Some(listening)));
-        Ok(Self { counters, places: Arc::default(), feed: Some(feed), listening, closing: Arc::default() })
+        Ok(Self { counters, places: Arc::default(), feed: Some(feed), listening, ..Self::default() })
     }
 
     /// What hears the other control planes' changes for as long as it runs, handed over once, to `Loops::of`: with it

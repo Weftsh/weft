@@ -1,12 +1,13 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    AgentReport, ConnectionKey, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord,
-    SshTarget, Standing, TeamId, Timestamp,
+    AgentReport, ConnectionKey, NeedsPlan, Placement, ProjectId, ServerCap, ServerConnection, ServerId,
+    ServerLabel, ServerRecord, SshTarget, Standing, TeamId, Timestamp, without_nul,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::pool::megabytes;
+use crate::server_cap::one_more;
 use crate::server_rows::{ServerRow, record, server_columns};
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
@@ -45,7 +46,8 @@ fn connection(
 
 impl ServerStore for PgStores {
     /// One upsert: a known server is updated only if it is the same team's, so another team's agent changes
-    /// nothing and is told so. When its bucket went away is kept from the row while the call says it still is.
+    /// nothing and is told so. When its bucket went away is kept from the row while the call says it still is,
+    /// and since when it says its address and its router's key as `Held::after` has it.
     async fn seen(
         &self,
         server: &ServerId,
@@ -56,9 +58,11 @@ impl ServerStore for PgStores {
         let done = sqlx::query(
             "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself, \
              router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes, takes_spreads, bucket_away_since, \
-             bucket_away_why, router_version) \
+             bucket_away_why, address_held, address_since, router_key_held, router_key_since, router_version) \
              VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $15, \
-             CASE WHEN $14::text IS NULL THEN NULL ELSE $4 END, $14, $16) \
+             CASE WHEN $14::text IS NULL THEN NULL ELSE $4 END, $14, \
+             $6, CASE WHEN $6::text IS NULL THEN NULL ELSE $4 END, \
+             $12, CASE WHEN $12::text IS NULL THEN NULL ELSE $4 END, $16) \
              ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
              last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, cpus = EXCLUDED.cpus, \
              address = EXCLUDED.address, \
@@ -68,12 +72,24 @@ impl ServerStore for PgStores {
              takes_spreads = EXCLUDED.takes_spreads, \
              bucket_away_since = CASE WHEN EXCLUDED.bucket_away_why IS NULL THEN NULL \
              ELSE COALESCE(servers.bucket_away_since, EXCLUDED.bucket_away_since) END, \
-             bucket_away_why = EXCLUDED.bucket_away_why, router_version = EXCLUDED.router_version \
+             bucket_away_why = EXCLUDED.bucket_away_why, router_version = EXCLUDED.router_version, \
+             address_since = CASE \
+             WHEN EXCLUDED.address IS NULL OR EXCLUDED.address = servers.address_held THEN servers.address_since \
+             WHEN servers.address_held IS NULL AND EXCLUDED.address = servers.address THEN servers.last_seen \
+             ELSE EXCLUDED.last_seen END, \
+             address_held = COALESCE(EXCLUDED.address, servers.address_held), \
+             router_key_since = CASE \
+             WHEN EXCLUDED.router_key IS NULL OR EXCLUDED.router_key = servers.router_key_held \
+             THEN servers.router_key_since \
+             WHEN servers.router_key_held IS NULL AND EXCLUDED.router_key = servers.router_key \
+             THEN servers.last_seen \
+             ELSE EXCLUDED.last_seen END, \
+             router_key_held = COALESCE(EXCLUDED.router_key, servers.router_key_held) \
              WHERE servers.team = EXCLUDED.team",
         )
         .bind(server.as_str())
         .bind(team.as_str())
-        .bind(&report.agent_version)
+        .bind(without_nul(report.agent_version.as_str()))
         .bind(millis(now))
         .bind(report.memory_mb.map(megabytes))
         .bind(report.address.map(|a| a.to_string()))
@@ -84,7 +100,7 @@ impl ServerStore for PgStores {
         .bind(report.builds_ahead)
         .bind(&report.router_key)
         .bind(report.plain_processes)
-        .bind(&report.bucket_away)
+        .bind(report.bucket_away.clone().map(without_nul))
         .bind(report.takes_spreads)
         .bind(&report.router_version)
         .execute(&self.pool)
@@ -138,7 +154,17 @@ impl ServerStore for PgStores {
         team.map(|team| TeamId::parse(&team).map_err(|e| unavailable(corrupt("servers", e)))).transpose()
     }
 
-    async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
+    async fn connect(
+        &self,
+        connection: ServerConnection,
+        cap: Option<ServerCap>,
+    ) -> Result<Result<(), NeedsPlan>, ServerStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let room = one_more(&mut tx, &connection.team, cap).await.map_err(unavailable)?;
+        if room.is_err() {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(room);
+        }
         sqlx::query(concat!(
             "INSERT INTO server_connections (",
             connection_columns!(),
@@ -153,10 +179,11 @@ impl ServerStore for PgStores {
         .bind(connection.key.as_ref().map(|key| &key.sealed_key))
         .bind(&connection.host_key)
         .bind(millis(connection.created_at))
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        tx.commit().await.map_err(unavailable)?;
+        Ok(Ok(()))
     }
 
     async fn connections(&self, team: &TeamId) -> Result<Vec<ServerConnection>, ServerStoreError> {
@@ -292,3 +319,7 @@ impl ServerStore for PgStores {
         crate::pool::placements_of(self, projects).await
     }
 }
+
+#[cfg(test)]
+#[path = "servers_tests.rs"]
+mod tests;

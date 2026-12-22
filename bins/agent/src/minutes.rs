@@ -65,12 +65,7 @@ impl Apps {
         changed
             .filter_map(|((minute, app), totals)| {
                 let (project, revision) = app.split_once('/')?;
-                Some(AgentMinute {
-                    project: project.to_owned(),
-                    revision: revision.to_owned(),
-                    minute,
-                    totals,
-                })
+                Some(AgentMinute { project: project.into(), revision: revision.into(), minute, totals })
             })
             .collect()
     }

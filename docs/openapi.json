@@ -502,6 +502,28 @@
         ],
         "type": "object"
       },
+      "BucketKeyHeld": {
+        "description": "The key of the team's bucket, which a server that leaves was handed and Weft cannot take back (decision 0063): the\nbucket takes it from anywhere until someone deletes it there.",
+        "properties": {
+          "access_key_id": {
+            "description": "Which key it is, never its secret.",
+            "type": "string"
+          },
+          "advice": {
+            "description": "What to do about it where the server is no longer trusted, for a person to read.",
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "access_key_id",
+          "advice"
+        ],
+        "type": "object"
+      },
       "BucketNamed": {
         "description": "A team's bucket, by where it is alone.",
         "properties": {
@@ -730,6 +752,17 @@
       },
       "CloudServerDestroyed": {
         "properties": {
+          "bucket_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BucketKeyHeld",
+                "description": "The key to the team's bucket it was handed, as `ServerRemoved` says."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -780,7 +813,7 @@
             "type": "integer"
           },
           "most_a_month": {
-            "description": "What the account costs a month at most, every server its limit allows, in words: `€22.55`.",
+            "description": "What the account costs a month at most, in words: `€22.55`. The servers it runs, at what each costs, and one of\n`size` for each more its limit allows; absent where one of those prices is not known.",
             "type": [
               "string",
               "null"
@@ -804,6 +837,13 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "raised_a_month": {
+            "description": "What the account costs a month at most once raised to `raise_to`, in words, as `most_a_month` is.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -3079,13 +3119,19 @@
             "type": "string"
           },
           "converted": {
-            "description": "Those whose first paid invoice credited a free month.",
+            "description": "Those whose first paid invoice credited this person.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "earned_cents": {
+            "description": "The credit earned, in cents: for each converted referral what their first paid invoice collected, up to one\nmonth at the plan's base price.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "free_months": {
-            "description": "Free months earned (one per converted referral).",
+            "description": "Whole months at the plan's base price that the credit earned comes to.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -3234,6 +3280,7 @@
             "type": "array"
           },
           "halted": {
+            "description": "Whether no server takes it any more and those that did go back.",
             "type": "boolean"
           },
           "halted_because": {
@@ -3242,6 +3289,13 @@
               "string",
               "null"
             ]
+          },
+          "held_back": {
+            "description": "The teams it is held back from, as one of a team's servers took it and was unhealthy: that team's servers go\nback, and no other's do.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "moving": {
             "description": "How many servers the rollout moves, those that took it included.",
@@ -3855,6 +3909,17 @@
       "ServerRemoved": {
         "description": "A server removed from its team (decision 0063): its key reaches nothing now, and Weft holds no way into it.",
         "properties": {
+          "bucket_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BucketKeyHeld",
+                "description": "The key to the team's bucket it was handed, which still opens it. None where the team has no bucket, or the\nserver's agent never called in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -4905,6 +4970,13 @@
           },
           "server": {
             "type": "string"
+          },
+          "team": {
+            "description": "The team it is (a control plane before this one does not say).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -6034,7 +6106,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link",
+        "summary": "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link; with a promotion code, a new one, and the link before closes",
         "tags": [
           "billing"
         ],

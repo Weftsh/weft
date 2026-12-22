@@ -17,6 +17,7 @@ pub mod app_key;
 pub mod app_states;
 pub mod billing;
 mod blobs;
+pub mod bounded;
 pub mod bypass;
 pub mod caller;
 pub mod catalog;
@@ -71,6 +72,14 @@ pub mod logs;
 pub mod marketplace;
 pub mod mcp;
 pub mod mcp_annotations;
+pub mod mcp_apps;
+pub mod mcp_elicitation;
+mod mcp_newest;
+mod mcp_request;
+pub mod mcp_revision;
+pub mod mcp_skills;
+pub mod mcp_tasks;
+mod mcp_words;
 pub mod members;
 pub mod metrics;
 pub mod moves;
@@ -80,10 +89,12 @@ pub mod operations;
 pub mod preview;
 pub mod projects;
 pub mod referrals;
+mod router_files;
 pub mod router_grant;
 pub mod routing_limits;
 pub mod runs;
 mod schemas;
+pub mod seals;
 pub mod secret_key;
 pub mod secrets;
 mod server_views;
@@ -114,7 +125,7 @@ pub use agent::{
 };
 pub use agent_calls::{
     CALLERS_FILE, CALLERS_HELD_FILE, CallNetwork, CallProject, CallServer, CallerPort, CallerPorts, Calls,
-    InternalApp, ROUTER_KEY_FILE,
+    ForwardingServer, InternalApp, ROUTER_KEY_FILE,
 };
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
@@ -130,6 +141,7 @@ pub use billing::{BillingView, CheckoutLink, PortalLink};
 pub use blobs::{
     BlobList, BlobListQuery, BlobPathQuery, BlobRemoved, BlobUrlQuery, BlobView, SignedBlob, UploadBlob,
 };
+pub use bounded::{Batch, First, LONGEST_LINE, List, MOST_AT_ONCE, Text};
 pub use bypass::{
     BYPASS_COOKIE, BYPASS_HEADER, BypassCreated, BypassDigest, BypassList, BypassRevoked, BypassView,
     CreateBypass, SET_BYPASS_COOKIE_HEADER,
@@ -170,7 +182,7 @@ pub use identity::{
 };
 pub use import::{ImportReport, ImportVercel};
 pub use jobs::{EnqueueJob, JobList, JobView, LastDeliveryView};
-pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineView, LogView};
+pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineView, LogView, SentLine};
 pub use marketplace::{
     DeleteMarketplaceService, LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView,
     MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
@@ -191,8 +203,8 @@ pub use routing_limits::LARGE_TABLE;
 pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};
 pub use secret_key::{DeploymentOnKeyBefore, SealedValues, SecretKeyView, ServerOnKeyBefore};
 pub use server_views::{
-    ConnectServer, InstallScript, InstallServer, KeyRevoked, KeyRotated, LabelServer, ServerConnected,
-    ServerInstalled, ServerRemoved, ServerView,
+    BucketKeyHeld, ConnectServer, InstallScript, InstallServer, KeyRevoked, KeyRotated, LabelServer,
+    ServerConnected, ServerInstalled, ServerRemoved, ServerView,
 };
 pub use share::{
     CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkList,

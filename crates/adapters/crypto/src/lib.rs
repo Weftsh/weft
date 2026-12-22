@@ -25,7 +25,7 @@ mod tokens;
 mod webhooks;
 
 pub use crate::call_key::CallKey;
-pub use crate::digest::{csp_hash, pkce_challenge, sha256_hex};
+pub use crate::digest::{csp_hash, pkce_challenge, sha256_hex, sha256_of};
 pub use crate::ed25519::{Ed25519Check, Ed25519Signer};
 pub use crate::hmac::HmacSha256;
 pub use crate::identity::IdentityKey;

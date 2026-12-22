@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use weft_contracts::{ErrorCode, RouterLink, RouterLinks};
 
-use super::{merge, open, whole_log};
+use super::{merge, open, open_at_most, whole_log};
 
 fn body(text: &str) -> BufReader<Box<dyn Read>> {
     BufReader::new(Box::new(Cursor::new(text.as_bytes().to_vec())))
@@ -149,6 +149,24 @@ fn reads_a_link_through_another_address_with_its_host_when_told_to() {
     let asked = asked.join().unwrap().to_ascii_lowercase();
     assert!(asked.starts_with("get /.weft/logs?grant=g.s http/1.1\r\n"), "{asked}");
     assert!(asked.contains("\r\nhost: shop.weft.test\r\n"), "{asked}");
+}
+
+/// Cut there in silence, the log would read as one that ends there, and a script would take it for the whole of it.
+#[test]
+fn a_log_longer_than_its_most_is_a_failure_that_says_so() {
+    let (via, _) = one_answer(
+        "HTTP/1.1 200 OK\r\ncontent-length: 54\r\nconnection: close\r\n\r\n\
+         2026-12-02T14:00:01Z web a\n2026-12-02T14:00:02Z web b\n",
+    );
+    let open = |url: &str| open_at_most(url, Some(&via), 27);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let read = whole_log("shop", links(&["srv_a"]), false, &open, &mut out, &mut err);
+    assert_eq!(String::from_utf8(out).unwrap(), "2026-12-02T14:00:01Z web a\n");
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        "srv_a: the log broke off: it sent more than the 27 bytes it may\n"
+    );
+    assert_eq!(read.unwrap_err().code, ErrorCode::Unavailable);
 }
 
 #[test]

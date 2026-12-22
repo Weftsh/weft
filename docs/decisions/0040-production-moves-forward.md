@@ -30,12 +30,31 @@ rollback. Until now every ready build of the production branch was promoted as i
   between two of them left the rest undone for good: a build that ran out of tries read "Building" for ever, with every
   other that ran out in the same look, and a production build kept ready never went live, its server's repeated report
   taken as done. The queue now holds a deploy's build as untold from the write that ends it until its deployment and
-  production stand as it left them (`JobQueue::told`, `jobs.untold_since`). While it is held, a repeated report finishes
-  what the first left, and one that failed is handed out again a minute later to whichever control plane looks. Once it
-  is told, a repeated report changes nothing (but for a build the release before this ended without marking it, its
-  deployment still building: that one is ended), so an answer lost on its way never takes production back from where a
-  person has put it since; a promote made while a build is still untold, the store failing between, gives way to that
-  build as it would have had the store not failed. One build that cannot be ended holds up no other, and no server's claim.
+  production stand as it left them and its team's webhooks are told (`JobQueue::told`, `jobs.untold_since`; decision
+  0236). While it is held, a repeated report finishes what the first left, and it is handed out again a minute later to
+  whichever control plane looks. Once it is told, a repeated report changes nothing (but for a build the release before
+  this ended without marking it, its deployment still building: that one is ended), so an answer lost on its way never
+  takes production back from where a person has put it since. One build that cannot be ended holds up no other, and no
+  server's claim.
+- **Nobody need report twice** (Changed 22 December 2026). The queue handed out the builds that failed alone, and counted
+  on the server of one that succeeded to report it again. The agent never did, and a server may be gone by then, so a
+  production build kept ready as its control plane stopped went live only once somebody deployed or promoted. Now:
+  - The agent keeps a report that got no answer (the control plane out of reach, or failing) and sends it again with
+    every turn, before it claims anything more, for as long as it takes; the rest of its work goes on meanwhile, and what
+    follows a report is done once it is taken. An answer that refuses the report ends it. An agent that stops lets go of
+    it: nothing is kept for the next one, since the queue does not wait for a server that may be gone.
+  - The queue hands out a build that succeeded as it does one that failed. Where its deployment is ready, production moves
+    as its report would have moved it, under the same rules, and its team is told.
+  - Where its deployment is not, the queue knows that the build succeeded and nothing more. Its warnings, its commit's
+    words, what it runs (the Node release, the processes), and even whether it was built or skipped by the project's rules
+    were in the report alone. So it is never called ready: **it is built again**, as one whose server went quiet is, and
+    once it has had its tries it fails, and says to deploy it again. The other way, ready with what is known, would send
+    visitors to a deploy that was skipped and has no build, or that nobody can say how to run.
+- **A person who promotes an older deployment passes over the newer ones that stand ready** (Changed 22 December 2026).
+  A promotion made a minute late, or by a report sent again an hour later, would otherwise take production from the
+  deployment they had just chosen, since a build is newer than it. The alias keeps which builds were passed over
+  (`aliases.passed_over`, the newest 50): none of them goes live by itself, and a person may promote any. A build that
+  finishes afterwards goes live as before.
 - **A person's promote and rollback are unchanged**: any ready deployment, older or newer, without rebuilding.
 
 ## Why
@@ -53,4 +72,6 @@ never moves it to an older one; after a rollback only a person moves it; and lef
 deploy that built. `must-fail-naive` is the code before this decision, `must-fail-nopin` checks "newer" but
 lets builds override a rollback, and `must-fail-stale` judges "newer" against an earlier read.
 `DeploysReportsMC`'s `must-fail-once` takes a repeated report as done though production never moved (the code before 21 December
-2026), and `must-fail-again` promotes on every repeated report, over a person's own promotion.
+2026), and `must-fail-again` promotes on every repeated report, over a person's own promotion. With its server gone too,
+`must-fail-reports` waits for a report nobody sends (the code before 22 December 2026), `must-fail-guess` calls a build
+ready that the queue alone knows of, and `must-fail-gives-way` lets a late promotion pass a person's own.

@@ -76,7 +76,11 @@ fn a_project_with_a_setting_nobody_can_read_stops_no_other_and_can_be_set_right(
         assert!(!shop.access.team_members, "and nobody else is let in");
 
         assert!(stores.set_root(&shop.id, None).await.unwrap());
-        assert!(stores.set_build(&shop.id, &whole.build).await.unwrap());
+        let mut anew = |settings: &mut weft_ports::Settings| {
+            settings.build = whole.build.clone();
+            true
+        };
+        assert!(stores.change_settings(&shop.id, &mut anew).await.unwrap().is_some());
         let right = stores.by_id(&shop.id).await.unwrap().unwrap();
         assert_eq!((right.root, right.build), (None, whole.build));
     });

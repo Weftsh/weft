@@ -197,9 +197,15 @@ fn a_body_whose_end_never_comes_gives_way_to_those_that_need_the_room() {
         let mut host = small(engine, &[("hurried", 0.0, hurried)]);
         assert!(host.get("hurried", "/").contains("here"));
         for (name, ..) in WHOLE {
-            let stalled: Vec<_> = (0..16).map(|_| begin(&host, name, "", MB, MB - 1, true)).collect();
-            let all = format!("here {}.", 16 * (MB - 1));
-            host.until("they hold all the room", |host| host.get(name, "/").contains(&all));
+            // One after another: those that came first give way first, and three may stay.
+            let stalled: Vec<_> = (1..=16)
+                .map(|nth| {
+                    let visitor = begin(&host, name, "", MB, MB - 1, true);
+                    let here = format!("here {}.", nth * (MB - 1));
+                    host.until("it holds its part of the room", |host| host.get(name, "/").contains(&here));
+                    visitor
+                })
+                .collect();
             std::thread::sleep(Duration::from_millis(300));
             let small = post(&host, name, "", 1_000, true);
             assert!(small.contains("read 1000."), "{engine}, {name}: {small}{}", host.said());

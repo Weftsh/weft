@@ -1,7 +1,7 @@
 //! Percent-encoding as RFC 3986 reads it: `%` and two hexadecimal digits stand for one byte, and nothing else does.
-//! One reader for every place the router decodes what a visitor wrote, so a path, an image's URL and where sign-in
-//! sends someone back are read alike (the fuzz targets found three readers that each took `%+2` or a lone `%E` for a
-//! byte).
+//! One reader for every parameter the router decodes, so an image's URL and where sign-in sends someone back are read
+//! alike (the fuzz targets found three readers that each took `%+2` or a lone `%E` for a byte). A path is read by the
+//! domain's `CanonicalPath`, with the routes in front of it.
 
 /// What a `%` that is not followed by two hexadecimal digits means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,9 +12,9 @@ pub(crate) enum Malformed {
     Keep,
 }
 
-/// `text` decoded: each `%` and two hexadecimal digits as their byte, `+` as a space when `plus_is_space` (a query's
-/// form encoding), and the result as UTF-8; `None` when it is not UTF-8, or a `%` is malformed and refused.
-pub(crate) fn decode(text: &str, plus_is_space: bool, malformed: Malformed) -> Option<String> {
+/// `text` decoded: each `%` and two hexadecimal digits as their byte, `+` as a space (a query's form encoding), and
+/// the result as UTF-8; `None` when it is not UTF-8, or a `%` is malformed and refused.
+fn decode(text: &str, malformed: Malformed) -> Option<String> {
     let mut out = Vec::with_capacity(text.len());
     let mut rest = text.as_bytes();
     while let Some((&byte, after)) = rest.split_first() {
@@ -25,7 +25,7 @@ pub(crate) fn decode(text: &str, plus_is_space: bool, malformed: Malformed) -> O
                 continue;
             }
             (b'%', None) if malformed == Malformed::Refuse => return None,
-            (b'+', _) if plus_is_space => out.push(b' '),
+            (b'+', _) => out.push(b' '),
             (other, _) => out.push(other),
         }
         rest = after;
@@ -36,7 +36,7 @@ pub(crate) fn decode(text: &str, plus_is_space: bool, malformed: Malformed) -> O
 /// The first parameter `name` in `uri`'s query, decoded as a form's: `+` a space.
 pub(crate) fn parameter(uri: &axum::http::Uri, name: &str, malformed: Malformed) -> Option<String> {
     let raw = uri.query()?.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))?;
-    decode(raw, true, malformed)
+    decode(raw, malformed)
 }
 
 /// The byte two hexadecimal digits at the start of `bytes` stand for.
@@ -52,17 +52,6 @@ mod tests {
 
     fn query(text: &str) -> Uri {
         Uri::try_from(format!("/x?{text}")).unwrap()
-    }
-
-    #[test]
-    fn a_path_segment_with_a_malformed_escape_names_no_file() {
-        assert_eq!(crate::files::decode("a%20b"), Some("a b".to_owned()));
-        assert_eq!(crate::files::decode("%2e%2E"), Some("..".to_owned()));
-        // Found by the url_path fuzz target: `+2` is not two hexadecimal digits, whatever Rust's parser makes of it.
-        assert_eq!(crate::files::decode("%+2"), None);
-        assert_eq!(crate::files::decode("%-1"), None);
-        assert_eq!(crate::files::decode("a%2"), None);
-        assert_eq!(crate::files::decode("%zz"), None);
     }
 
     #[test]

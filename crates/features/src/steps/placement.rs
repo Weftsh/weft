@@ -41,20 +41,20 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
     let memory_mb = world.other_servers.iter().find(|(id, _)| id == server).map(|(_, mb)| *mb);
     let cpus = world.processors.iter().find(|(id, _)| id == server).map(|(_, cpus)| *cpus);
     let hello = AgentHello {
-        server: server.to_owned(),
+        server: server.into(),
         version: Some("0.1.0".into()),
         memory_mb,
         cpus,
         address: None,
         folder: None,
-        missing: Vec::new(),
+        missing: Vec::new().into(),
         wait_seconds: None,
         routes: None,
         updates_itself: false,
         router_down: false,
         edge_ready: false,
         went_back: None,
-        moves: Vec::new(),
+        moves: Vec::new().into(),
         runs: false,
         builds_ahead: world.build_servers.iter().any(|id| id == server),
         spreads: false,
@@ -67,6 +67,16 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
     let body =
         agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap()));
     serde_json::from_str(&body.await).unwrap()
+}
+
+/// One server's agent asks for work until there is none, and reports each build as made.
+#[when("a server builds the deploys it is given")]
+async fn builds_what_it_is_given(world: &mut Weft) {
+    world.other_servers.push(("srv_1".to_owned(), 2048));
+    while let Some(job) = ask_for_work(world, "srv_1").await.job {
+        let done = serde_json::json!({"server": "srv_1", "succeeded": true});
+        agent_call(world, "POST", format!("/v1/agent/jobs/{}/report", job.id), Some(done)).await;
+    }
 }
 
 #[given(expr = "another server, {word}, with {int} MB calls in")]

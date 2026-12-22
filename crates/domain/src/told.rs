@@ -1,6 +1,9 @@
 //! What a team is told of its apps and servers, by mail (`alerts`) and to an address of its own (`webhooks`): their names,
 //! which the crate exports with the rest of its own (`lib.rs`).
 
+pub use crate::alert_confirmations::{
+    CONFIRMATION_COOLDOWN, CONFIRMATIONS_BY_TEAM, CONFIRMATIONS_KEPT, ConfirmationWait, ConfirmationsSent,
+};
 pub use crate::alert_fatigue::{
     ACME_TLS_GRACE, ALERT_BURST_WINDOW, ALERT_FLAP_COOLDOWN, ALERTS_PER_BURST, DEFAULT_DOWNTIME_ALERT_DELAY,
     DEPLOY_ALERT_GRACE, MAX_DOWNTIME_ALERT_DELAY, MIN_DOWNTIME_ALERT_DELAY, OFFLINE_ALERT_AFTER,

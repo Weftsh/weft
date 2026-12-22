@@ -1,0 +1,6 @@
+id: mail-failure-ends-the-pass
+valid:
+  - 'async fn f() { for address in to { match mailer.send(&mail).await { Ok(()) => sent += 1, Err(error) => failed.push(error) } } }'
+  - 'async fn f() { mailer.send(&mail).await?; }'
+invalid:
+  - 'async fn f() { for address in to { mailer.send(&alert_mail(&entry, &address, self.public_url)).await.map_err(|error| AlertsError::NotMailed(address.clone(), error))?; delivered.mails += 1; } }'

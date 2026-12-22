@@ -69,7 +69,8 @@ fn view(lines: Vec<LogLine>, after: Option<u64>) -> LogView {
 }
 
 /// Keeps a batch of lines from an agent, grouped by project. Lines for a project that is not its team's are
-/// not kept (decision 0041), and the answer counts only the lines that were.
+/// not kept (decision 0041), and the answer counts only the lines that were: a batch is never refused for one of them,
+/// since its agent would send it again.
 pub(super) async fn record<S: Stores>(
     State(state): State<AppState<S>>,
     Extension(agent): Extension<AgentCaller>,
@@ -80,20 +81,19 @@ pub(super) async fn record<S: Stores>(
     let mut count = 0;
     let mut by_project: BTreeMap<String, Vec<NewLogLine>> = BTreeMap::new();
     for line in batch.lines {
-        by_project.entry(line.project).or_default().push(NewLogLine {
-            revision: line.revision,
-            process: line.process,
+        by_project.entry(line.project.into()).or_default().push(NewLogLine {
+            revision: line.revision.into(),
+            process: line.process.into(),
             at: Timestamp::from_millis(line.at),
-            text: line.text,
+            text: line.text.into(),
         });
     }
-    let ours = state.projects().list(&agent.team).await?;
+    let (ours, now) = (state.projects().list(&agent.team).await?, state.clock.now());
     for (project, lines) in by_project {
-        let project =
-            ProjectId::parse(&project).map_err(|e| Failure::new(ErrorCode::InvalidInput, e.to_string()))?;
-        if ours.iter().any(|p| p.id == project) {
+        let project = ProjectId::parse(&project).ok().filter(|id| ours.iter().any(|p| p.id == *id));
+        if let Some(project) = project {
             count += lines.len();
-            state.logs().record(&project, lines).await?;
+            state.logs().record(&project, lines, now).await?;
         }
     }
     Ok(Json(serde_json::json!({ "kept": count })))

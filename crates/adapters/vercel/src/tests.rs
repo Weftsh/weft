@@ -95,3 +95,12 @@ fn never_follows_a_redirect_off_its_api() {
         vendor.assert_nothing_followed();
     });
 }
+
+#[test]
+fn reads_no_more_of_an_answer_without_end_than_its_most() {
+    run(async {
+        let vendor = weft_testkit::endless::Endless::start();
+        assert!(VercelApi::at(&vendor.url).read("the-teams-token", None, "shop").await.is_err());
+        vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
+    });
+}

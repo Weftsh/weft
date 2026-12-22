@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use weft_ports::DnsError;
+use weft_ports::{DnsError, MOST_ANSWER, text_at_most};
 
 use crate::sigv4::{self, Credentials, Request, encode};
 use crate::xml::{self, Element};
@@ -111,7 +111,8 @@ impl Api {
         };
         let mut response = sent.map_err(|e| DnsError::Unavailable(format!("Route 53: {e}")))?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER)
+            .map_err(|e| DnsError::Unavailable(format!("Route 53: {e}")))?;
         let answer = xml::parse(&text);
         match (status, answer) {
             (200..=299, Ok(answer)) => Ok(Ok(answer)),

@@ -7,7 +7,10 @@ use std::collections::BTreeSet;
 
 use weft_contracts::{CallNetwork, CallProject, CallServer, Calls, InternalApp, RouteEnvironment};
 use weft_domain::network::Network;
-use weft_domain::{EnvTarget, OurDomains, Placement, Project, ProjectId, ServerRecord, app_names};
+use weft_domain::{
+    EnvTarget, OurDomains, Placement, Project, ProjectId, ServerRecord, Timestamp, app_names,
+    holder_of_address,
+};
 use weft_ports::Routed;
 
 /// The calls section of a team's table, from its projects (with what each routes, in the same order), where their
@@ -18,7 +21,7 @@ pub(super) fn calls(
     routed: &[Routed],
     placements: &[Placement],
     networks: &[Network],
-    servers: &[ServerRecord],
+    (servers, now): (&[ServerRecord], Timestamp),
     ours: OurDomains<'_>,
 ) -> Option<Calls> {
     if networks.is_empty() {
@@ -47,26 +50,30 @@ pub(super) fn calls(
             .map(|project| CallProject { id: project.id.to_string(), name: project.name.to_string() })
             .collect(),
         networks,
-        servers: reached(servers, &apps),
+        servers: reached(servers, &apps, now),
         apps,
     })
 }
 
 /// The servers `apps` run on whose agents have said where their router is and the key it proves itself with: a call
-/// from another of the team's servers reaches those alone.
-fn reached(servers: &[ServerRecord], apps: &[InternalApp]) -> Vec<CallServer> {
+/// from another of the team's servers reaches those alone. Two that say one address (each in a private network of its
+/// own, say) are both here, as each proves who calls by its own key, the server that is there first, which is the one
+/// a router finds by the address; and neither where that one has no key to be found.
+fn reached(servers: &[ServerRecord], apps: &[InternalApp], now: Timestamp) -> Vec<CallServer> {
     let running: BTreeSet<&str> = apps.iter().filter_map(|app| app.server.as_deref()).collect();
-    servers
+    let mut found: Vec<(bool, CallServer)> = servers
         .iter()
         .filter(|server| running.contains(server.id.as_str()))
         .filter_map(|server| {
-            Some(CallServer {
-                id: server.id.to_string(),
-                address: server.address?,
-                router_key: server.router_key.clone()?,
-            })
+            let address = server.address?;
+            let there = holder_of_address(address, servers, now).unwrap_or(server);
+            there.own_router_key(servers, now)?;
+            let router_key = server.own_router_key(servers, now)?.to_owned();
+            Some((there.id != server.id, CallServer { id: server.id.to_string(), address, router_key }))
         })
-        .collect()
+        .collect();
+    found.sort_by_key(|(elsewhere, _)| *elsewhere);
+    found.into_iter().map(|(_, server)| server).collect()
 }
 
 /// A project's apps: production's, and each branch's newest ready build, once each. Production's build also answers

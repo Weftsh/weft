@@ -117,7 +117,7 @@ impl<S: ServerStore + SealedValues> Kind for SshKeys<'_, S> {
                     host_key: None,
                     created_at: Timestamp::from_millis(7),
                 };
-                self.0.connect(connection).await.unwrap();
+                self.0.connect(connection, None).await.unwrap().unwrap();
             }
         }
     }

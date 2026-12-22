@@ -60,3 +60,13 @@ fn never_follows_a_redirect_off_its_host_and_so_never_hands_the_key_there() {
         assert!(!why.contains("the-operators-own-key"), "{why}");
     });
 }
+
+#[test]
+fn reads_no_more_of_an_answer_without_end_than_its_most() {
+    run(async {
+        let vendor = weft_testkit::endless::Endless::start();
+        let answer = WebRisk::at(&vendor.url, "a-key").listed("https://shop.weft.test/").await;
+        assert!(answer.is_err(), "{answer:?}");
+        vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
+    });
+}

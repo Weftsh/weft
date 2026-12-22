@@ -36,7 +36,7 @@ impl World {
         let clouds = edge.cloud();
         block_on(clouds.connect(&self.cloud, CloudKind::Hetzner, region, "5", "provider-token")).unwrap();
         let (made, _) =
-            block_on(clouds.create_server(&self.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+            block_on(clouds.create_server(&self.cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
         self.call_in(&made.id, memory_mb, true);
         made.id
     }
@@ -166,7 +166,7 @@ fn turns_on_with_one_server_and_automatically_assigns_standby_when_a_second_join
     assert!(world.pass().is_empty(), "nothing changed while still one server");
 
     let (two, _) =
-        block_on(world.edge().cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release()))
+        block_on(world.edge().cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None))
             .unwrap();
     world.call_in(&two.id, 8192, true);
     let told = world.pass();
@@ -308,7 +308,7 @@ fn an_account_holding_the_edge_address_is_not_disconnected_until_it_is_given_bac
     for made in world.made() {
         assert!(block_on(world.clouds.forget(&world.team, &made.id)).unwrap());
     }
-    let disconnect = || block_on(world.edge().disconnect(CloudKind::Hetzner));
+    let disconnect = || block_on(world.edge().disconnect(&world.cloud, CloudKind::Hetzner));
     assert_eq!(disconnect(), Err(CloudError::HoldsEdge { kind: "hetzner", address, until: None }));
     assert_eq!(
         disconnect().unwrap_err().to_string(),
@@ -327,7 +327,7 @@ fn an_account_holding_the_edge_address_is_not_disconnected_until_it_is_given_bac
     world.pass();
     assert!(world.cloud.addresses().is_empty(), "given back with the account's token");
     disconnect().unwrap();
-    let other = block_on(world.edge().disconnect(CloudKind::DigitalOcean));
+    let other = block_on(world.edge().disconnect(&world.cloud, CloudKind::DigitalOcean));
     assert!(matches!(other, Err(CloudError::NotConnected(_))), "{other:?}");
 }
 
@@ -346,6 +346,9 @@ fn sorts_servers_by_room_after_what_their_apps_set_aside() {
     assert_eq!(sorted.fit, [world.id(1), world.id(2), world.id(0)]);
     assert!(sorted.unfit.is_empty());
 }
+
+#[path = "edge_asked_tests.rs"]
+mod asked;
 
 #[path = "cloud_tokens_tests.rs"]
 mod cloud_tokens;

@@ -5,15 +5,16 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
 use std::time::Duration;
 
-use weft_application::{BuildError, MoveStep};
-use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, MoveReached, Report};
+use weft_application::{BuildError, Ended, MoveStep};
+use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, MoveReached};
 use weft_domain::{
-    BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId,
-    RevisionStatus, ServerId, TeamId, previous_commit,
+    BuildEnd, DeployUrls, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId, ServerId, TeamId,
+    previous_commit,
 };
-use weft_ports::{JobQueue, JobQueueError, ServerStore};
+use weft_ports::{JobQueueError, ServerStore};
 
 use super::agent_caller::AgentCaller;
+use super::agent_report::move_failed;
 use super::failure::Failure;
 use super::routing_table;
 use crate::changes::HeldFor;
@@ -38,7 +39,7 @@ pub(super) async fn claim<S: Stores>(
     heartbeat(&state, &agent.team, &server, &hello).await?;
     take_moves(&state, &agent.team, &server, &hello).await?;
     // Moving the agent comes before any work: it is told with no job, so it is idle when it acts (decision 0069).
-    if let Some(update) = super::agent_updates::update_for(&state, &server, &hello).await {
+    if let Some(update) = super::agent_updates::update_for(&state, &agent.team, &server, &hello).await {
         return Ok(Json(Claimed { job: None, changed: false, update: Some(update) }));
     }
     rebuild_missing(&state, &agent.team, &server, &hello).await?;
@@ -80,7 +81,7 @@ async fn only_a_release<S: Stores>(
     tracing::warn!(%server, %team, version = hello.version.as_deref(), %why, "an agent did not take its routing table");
     // A server is the team's whose agent first called for it, which a heartbeat checks.
     let ours = state.servers.list(team).await.map_err(unavailable)?.iter().any(|record| &record.id == server);
-    let update = if ours { super::agent_updates::update_for(state, server, hello).await } else { None };
+    let update = if ours { super::agent_updates::update_for(state, team, server, hello).await } else { None };
     Ok(Claimed { job: None, changed: false, update })
 }
 
@@ -100,7 +101,7 @@ async fn claim_one<S: Stores>(
         state.projects().list(team).await?.into_iter().map(|p| (p.id.clone(), p)).collect();
     let ids: Vec<_> = projects.keys().cloned().collect();
     let claim = state.builds().claim_for(server, team, bucket, &ids, hello.runs).await?;
-    crate::hooks::deploys_ended(state, claim.ended).await;
+    crate::hooks::found_ended(state, claim.ended).await;
     if claim.queued_ahead {
         state.changes.announce(Some(team)).await;
     }
@@ -171,7 +172,7 @@ async fn refused<S: Stores>(
     let failed = BuildEnd::Failed(why.clone());
     let revision = state.builds().report(&job.id, server, failed, Vec::new(), None, None).await?;
     if job.kind.is_deploy() || job.kind.is_ahead() {
-        crate::hooks::deploy_ended(state, &revision).await;
+        crate::hooks::deploys_ended(state, Ended::of(job, revision.clone())).await;
     }
     move_failed(state, team, server, &job.id, &revision, &why).await?;
     Ok(None)
@@ -212,7 +213,7 @@ async fn rebuild_missing<S: Stores>(
     let Some(folder) = hello.folder.as_deref().filter(|_| !hello.missing.is_empty()) else { return Ok(()) };
     let projects = state.projects().list(team).await?;
     for missing in hello.missing.iter().take(weft_application::rebuilds::MOST_AT_ONCE) {
-        let project = projects.iter().find(|p| p.id.as_str() == missing.project);
+        let project = projects.iter().find(|p| p.id.as_str() == missing.project.as_str());
         let revision = weft_domain::RevisionId::parse(&missing.revision);
         if let (Some(project), Ok(revision)) = (project, revision) {
             state.builds().rebuild(&projects, project, &revision, server, folder).await?;
@@ -296,102 +297,10 @@ pub(super) async fn renew<S: Stores>(
     Ok(Json(serde_json::json!({ "renewed": true })))
 }
 
-pub(super) async fn report<S: Stores>(
-    State(state): State<AppState<S>>,
-    Extension(agent): Extension<AgentCaller>,
-    Path(id): Path<String>,
-    body: Result<Json<Report>, JsonRejection>,
-) -> Result<Json<serde_json::Value>, Failure> {
-    let Json(report) = body?;
-    let (job, server) = (job(&id)?, agent.as_server(&report.server)?);
-    // A run's report says how its command ended, and changes no deployment (decision 0083).
-    let found = state.jobs.get(&job).await.map_err(unavailable)?;
-    if found.as_ref().is_some_and(|found| found.kind.is_run()) {
-        return super::runs::report(&state, &job, &server, report).await;
-    }
-    // A prebuild that failed ends its deploy, whose own job may never be reported (decision 0094).
-    let deploy = found.is_some_and(|found| found.kind.is_deploy() || found.kind.is_ahead());
-    // What skipped it wins over `succeeded`, which an agent sets false beside it for older control planes.
-    let end = match (report.skipped, report.succeeded) {
-        (Some(why), _) => BuildEnd::Skipped(why.chars().take(500).collect()),
-        (None, true) => BuildEnd::Ready,
-        (None, false) => BuildEnd::Failed(report.detail.unwrap_or_else(|| "the build failed".into())),
-    };
-    // A report is small: a misbehaving agent cannot fill the store with warnings.
-    let warnings: Vec<String> =
-        report.warnings.into_iter().take(MAX_WARNINGS).map(|w| w.chars().take(500).collect()).collect();
-    let failed = match &end {
-        BuildEnd::Failed(why) => Some(why.clone()),
-        BuildEnd::Ready | BuildEnd::Skipped(_) => None,
-    };
-    let revision =
-        state.builds().report(&job, &server, end, warnings, report.commit, report.commit_message).await?;
-    if deploy {
-        crate::hooks::deploy_ended(&state, &revision).await;
-    }
-    // What a ready build runs, for a person to see (decision 0080): the report was its lease holder's, or refused.
-    if let Some(running) = report.running {
-        state.deployments().describe(&revision.project, &revision.id, running).await?;
-    }
-    if let Some(why) = failed {
-        move_failed(&state, &agent.team, &server, &job, &revision, &why).await?;
-    }
-    // A deploy's folder goes once its build has ended (decision 0096); a prebuild's report ends nothing.
-    if revision.status != RevisionStatus::Building {
-        super::uploads::ended(&state, &agent.team, &revision.project, &revision.id).await;
-    }
-    // A build that went live moves routing tables: the team's held claims look again (decision 0043).
-    state.changes.announce(Some(&agent.team)).await;
-    state.tell_pull_requests(&revision.project, &revision.branch);
-    if revision.status == RevisionStatus::Ready && revision.environment == EnvTarget::Production {
-        live_url_event(&state, &agent.team, &revision).await;
-    }
-    Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
-}
-
-/// A rebuild of `revision` that failed on a server an app it runs as was moving to is that move's stage failing
-/// (decision 0071): the move is cancelled and the app stays where it was.
-async fn move_failed<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-    server: &ServerId,
-    job: &JobId,
-    revision: &weft_domain::Revision,
-    why: &str,
-) -> Result<(), Failure> {
-    let Some(job) = state.jobs.get(job).await.map_err(unavailable)? else { return Ok(()) };
-    let JobKind::Build { project, again: Some(again), .. } = &job.kind else { return Ok(()) };
-    let apps = state.deployments().runs_as(revision).await?;
-    if &again.server == server && state.moving(team).stage_failed(server, project, &apps, why).await? {
-        state.changes.announce(Some(team)).await;
-    }
-    Ok(())
-}
-
-/// The funnel's last step (decision 0028): production went live, the project's first time or again.
-async fn live_url_event<S: Stores>(state: &AppState<S>, team: &TeamId, revision: &weft_domain::Revision) {
-    if state.analytics.is_none() {
-        return;
-    }
-    let Ok(list) = state.deployments().list(&revision.project).await else { return };
-    let live = |r: &&weft_domain::Revision| {
-        r.environment == EnvTarget::Production && r.status == RevisionStatus::Ready
-    };
-    let first = list.revisions.iter().filter(live).count() == 1;
-    let properties = std::collections::BTreeMap::from([
-        ("project".to_owned(), revision.project.to_string()),
-        ("first".to_owned(), first.to_string()),
-    ]);
-    state.capture(team, weft_domain::funnel::LIVE_URL, properties);
-}
-
-/// The most warnings one build records.
-const MAX_WARNINGS: usize = 50;
-
 pub(super) fn unavailable(error: impl std::fmt::Display) -> Failure {
     Failure::new(ErrorCode::Unavailable, error.to_string())
 }
 
-fn job(id: &str) -> Result<JobId, Failure> {
+pub(super) fn job(id: &str) -> Result<JobId, Failure> {
     JobId::parse(id).map_err(|_| Failure::new(ErrorCode::NotFound, format!("no job {id}")))
 }

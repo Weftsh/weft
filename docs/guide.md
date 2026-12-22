@@ -37,7 +37,10 @@ time, and a server that presents another later is sent nothing. `weft servers in
 root@<host> bash` does the same by hand. `weft servers remove <id>` takes a server back out of the team: refused while
 an app runs on it, it takes Weft off the server over SSH with the `weft-uninstall` every install leaves there, forgets
 the server's SSH key and refuses its agent's key from then on; a server it cannot reach is removed all the same, and
-the answer says to run `sudo weft-uninstall` there (decision 0063). `weft servers rotate-key <id>` replaces the key
+the answer says to run `sudo weft-uninstall` there (decision 0063). Where the team has a bucket, the answer also names
+the bucket's key the server was handed, which goes on working: if you no longer trust the server, make a new key and
+connect the bucket again with it ([a secret has leaked](self-hosting.md#a-secret-has-leaked)).
+`weft servers rotate-key <id>` replaces the key
 Weft holds for a server: the new one goes on and is checked before the old one comes off, so Weft is never locked out,
 and the server's other keys are left as they were. `weft servers revoke-key <id>` forgets it and takes it off the
 server; the agent carries on over its own connection, and rotating afterwards makes a key to add by hand. A server that
@@ -149,8 +152,8 @@ and a refused region is answered with the regions it does have. Give Weft the na
   project, so a project of its own keeps Weft out of everything else.
 - **Vultr**: an API key of an organization user kept for Weft, whose policy allows `compute.instance.Create`,
   `compute.instance.Read`, `compute.instance.List`, `compute.instance.Delete` and `account.plan.List`, and for an
-  edge address `network.reservedip.Create`, `Read`, `Update` and `Delete`. Give it an expiration date, and connect
-  again with a new key before it runs out.
+  edge address `network.reservedip.Create`, `Read`, `List`, `Update` and `Delete`. Give it an expiration date, and
+  connect again with a new key before it runs out.
 
 ### Scaling
 
@@ -247,7 +250,8 @@ say (decision 0068). Every open pull request gets one comment with its preview's
 edited as builds finish (decision 0032): written by the team's installation of Weft's GitHub App ([self-hosting](self-hosting.md#github-sign-in-the-github-app-and-webhooks)) with a token
 for that one repository (decision 0092), or, for a repository no installation of the team covers, with
 `WEFT_GITHUB_TOKEN` when the control plane has it (a fine-grained token with "Pull requests: write" on the
-repositories). Once a preview is routed, the server that built it requests its front page
+repositories; where anyone may sign up, it comments for the operator's own team alone).
+Once a preview is routed, the server that built it requests its front page
 through its router and takes a screenshot of it in headless Chrome, and the comment shows both; the deployment
 keeps how it answered (decision 0084). `WEFT_SCREENSHOT_IMAGE` on the agent names another Chrome image, or none
 when empty.
@@ -402,7 +406,8 @@ destination says none of its parameters hands them on in its query (`/blog/:slug
 `/post.html?slug=hello`), and the visitor's query goes over the destination's (decision 0153). A rewrite's or redirect's
 `env` lists the project's variables its destination fills where it says `$NAME` (`"destination": "$API_ORIGIN/:path*"`,
 `"env": ["API_ORIGIN"]`), each environment's own value; a name it does not list is left as written, and the router is
-given only the variables some route lists (decision 0154).
+given only the variables some route lists (decision 0154). A rewrite's destination is a path of the app's own, from its
+root (`/docs/intro`): one written any other way (`index.html`) is read from there too, with a warning.
 
 A build that leaves `.vercel/output` (Vercel's Build Output API v3, which SvelteKit's `adapter-vercel` and
 `adapter-auto` write, Astro's `@astrojs/vercel`, and Nitro and Nuxt when their config names Vercel's preset) is
@@ -425,7 +430,7 @@ has none (decision 0023). Then, or as soon as they leave where the function's `f
 `"supportsCancellation": true`, `request.signal` aborts and the stream is cancelled. A function with a `.prerender-config.json` (SvelteKit's, Astro's
 and Nuxt's ISR,
 Gatsby's deferred pages) has its answers kept by the router, as Vercel keeps them (decision 0148): a page is rendered
-once (each page of a route by the query its route adds, as SvelteKit's `?__pathname=`), answered again until its
+once for each path and query it is asked by (SvelteKit's routes add a `?__pathname=`), answered again until its
 `expiration`, and rendered again behind the stale page after that, one render at a time; its `bypassToken` skips the cache as a `__prerender_bypass` cookie and renders the page again now as an
 `x-prerender-revalidate` header; every answer says how it was found in `x-vercel-cache` (`HIT`, `STALE`, `MISS`,
 `PRERENDER`, `BYPASS`, `REVALIDATED`). The kept pages go to the team's bucket with its other caches. A route's
@@ -577,7 +582,8 @@ stands as a visitor finds it (decision 0098): waiting for its record, pointing s
 here with its certificate not served yet, live, or through Cloudflare (see [Firewall and rate limits](#firewall-and-rate-limits)). The control plane asks DNS as a visitor's machine does (the first
 nameserver in `/etc/resolv.conf`, or `WEFT_DOMAIN_RESOLVER`, such as `1.1.1.1:53`), then asks HTTPS of production's
 own address with the domain's name (port 443, or `WEFT_DOMAIN_HTTPS_PORT`), never of an address the domain's owner
-chose. A domain belongs to one project, and the platform's own domains are never a project's to claim.
+chose. A domain belongs to one project, and the platform's own domains are never a project's to claim. A project has a
+hundred at most.
 
 A domain one of your team's projects has is moved by removing it there first. When a project of another team has
 added your domain, adding it is refused with the record that proves it is yours: TXT at `_weft.<domain>`, holding
@@ -721,7 +727,8 @@ plane that shares a machine or a private network with its servers sends every ch
 
 Alerts reach a team by email once the control plane has an SMTP relay ([self-hosting](self-hosting.md#alerts-by-email)):
 `weft alerts add ops@example.com`, or the Team page's Alerts tab, and the address is used once someone presses Confirm in
-the mail sent there. Without a relay, alerts are in the activity log (`weft activity`).
+the mail sent there (named again, it is mailed another every ten minutes at most, and four a day). Without a relay,
+alerts are in the activity log (`weft activity`).
 
 ## Commands, crons, jobs and files
 
@@ -788,10 +795,13 @@ outside Weft with a person's or an agent's token.
 ## Images
 
 A `vercel.json` with `images` gets Vercel's image optimisation from the router (decision 0022):
-`/_vercel/image?url=/photo.png&w=640&q=75` answers the deployment's own image resized to one of its `sizes`, in
-WebP for browsers that take it, kept so each is made once. Images from the hosts its `remotePatterns` or
-`domains` allow are fetched once per deploy and optimised the same way, never from a private or local address
-whatever the patterns say (decision 0026).
+`/_vercel/image?url=/photo.png&w=640&q=75` answers the deployment's own image resized to one of its `sizes`, in WebP
+for browsers that take it, kept so each is made once. An image your redirects or middleware keep from a visitor is
+kept from them here too. Images from the hosts its `remotePatterns` or `domains` allow are fetched once per deploy
+and optimised the same way, never from a private or local address whatever the patterns say (decision 0026).
+A server makes a few images at a time, so a rush of them never takes its apps' processors or memory: past ten
+seconds' wait, your own image is sent as large as it is, and one from another host is answered `503` for the browser
+to ask again. It keeps a gigabyte of them, the oldest let go first.
 
 ## Firewall and rate limits
 
@@ -872,7 +882,9 @@ weft storage show                                       # the place and the key'
 ```
 
 Each server then keeps every build it makes in the bucket, and a server that lacks one (a new disk, an app moved
-to it) takes it from there instead of building again; variables stay with the control plane. The apps' image and page
+to it) takes it from there instead of building again; variables stay with the control plane. A server runs, or builds
+from, only what the control plane sealed for the app's own servers: anything else it finds there it leaves, says so in
+the deployment's log, and builds the commit again. The apps' image and page
 caches go there too, once a minute (the router's optimised images, and Next.js's optimised images, fetch cache and the
 pages it renders again), and come back with the build, so an image is made once and a page rendered again before a
 move is the page served after it (decision 0106). A control plane checks
@@ -916,7 +928,16 @@ computer it listens on, may act as you. Allow it and the client is handed a toke
 your other tokens by the client's name, which stops working the moment you leave the team; `weft activity` says when you
 let it in, and names it beside you in every change it makes. It can do all that you can: for an agent that needs one
 project, make an agent token (`weft tokens create`) and have the client send it instead, as a client that cannot sign in
-does (CI, say): `Authorization: Bearer <token>`. Or run `weft mcp` as a stdio MCP server, with
+does (CI, say): `Authorization: Bearer <token>`.
+
+A client that speaks MCP's newest revision (2026-07-28) gets more at the same address (decision 0238). Where it can put
+a question to you, it asks before a call that cannot be taken back, such as deleting a project, and shows what the call
+was given. A secret the call leaves out, a variable's value for one, is asked for on the dashboard and not in the chat.
+`deploy` and `run_command` can answer with a task the client asks after while the build or the command goes on, and a
+chat that shows MCP Apps can show your deployments and your servers. The questions are a help to you and hold no agent
+back, as its client answers them in your name: what an agent may do is its token's.
+
+Or run `weft mcp` as a stdio MCP server, with
 `WEFT_API_URL` and `WEFT_TOKEN` in its environment, for a client that starts commands. The agent skill in
 `skills/weft/SKILL.md` (copy the folder into `.claude/skills/` in a project, or `~/.claude/skills/`) teaches
 an agent the loop: deploy a branch, wait for it, read why it failed, fix, redeploy, and test the preview with

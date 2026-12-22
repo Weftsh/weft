@@ -17,6 +17,11 @@ macro_rules! address_calls {
             blocking(move || $module::create(&api, &token, &region, &label)).await
         }
 
+        async fn addresses(&self, token: &str) -> Result<Vec<weft_ports::FloatingAddress>, ProviderError> {
+            let (api, token) = (self.api.clone(), token.to_owned());
+            blocking(move || $module::list(&api, &token)).await
+        }
+
         async fn address(&self, token: &str, id: &str) -> Result<weft_ports::FloatingAddress, ProviderError> {
             let (api, token, id) = (self.api.clone(), token.to_owned(), id.to_owned());
             blocking(move || $module::get(&api, &token, &id)).await
@@ -48,7 +53,7 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use weft_domain::{MachineId, MonthlyPrice};
-use weft_ports::ProviderError;
+use weft_ports::{MOST_ANSWER, ProviderError, text_at_most};
 
 pub use digitalocean::{API as DIGITALOCEAN_API, DigitalOcean};
 pub use hetzner::{API as HETZNER_API, Hetzner};
@@ -110,7 +115,8 @@ impl Api {
         }
         .map_err(unreachable)?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER)
+            .map_err(|e| ProviderError::Unavailable(format!("{}: {e}", self.name)))?;
         let body = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
         Ok(Answer { status, body })
     }

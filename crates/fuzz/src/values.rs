@@ -3,8 +3,9 @@
 //! schedules a request or a deploy file carries, and the progress lines a build's own commands may print.
 
 use weft_domain::{
-    CronSchedule, CustomDomain, ImageSettings, IpNet, MAX_PROGRESS_LINE, NodeAsk, PathPattern, PreviewLabel,
-    Range, RemoteUrl, RequestHost, Timestamp, Version, fill, image_request, parse_progress_line,
+    CanonicalPath, CronSchedule, CustomDomain, ImageSettings, IpNet, MAX_PROGRESS_LINE, NodeAsk, PathPattern,
+    PreviewLabel, Range, RemoteUrl, RequestHost, Timestamp, Version, fill, image_request,
+    parse_progress_line,
 };
 
 /// A pattern, a path and a destination, split at NUL bytes: a pattern reads or is refused, a path matches it or not,
@@ -16,7 +17,7 @@ pub fn route_pattern(data: &[u8]) {
         (parts.next().unwrap_or_default(), parts.next().unwrap_or("/"), parts.next().unwrap_or("/$1"));
     let Ok(compiled) = PathPattern::parse(pattern) else { return };
     assert_eq!(compiled.source(), pattern);
-    if let Some(captures) = compiled.captures(path) {
+    if let Some(captures) = compiled.captures(&CanonicalPath::of(path)) {
         let _ = fill(destination, &captures);
     }
 }

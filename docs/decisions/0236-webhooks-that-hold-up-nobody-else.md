@@ -28,6 +28,13 @@ arrive though the control plane is told of it twice, or by some way other than a
 - **Every way a deploy ends is told**: its report, its time limit, its variables not opening, its prebuild failing, and
   its server quiet on every attempt, which the outbox's own loop looks for too, so that a team whose only server is gone
   still hears of it.
+- **A build that ended is held until its team is told.** The queue lets go of a deploy's build once its deployment's end
+  is kept and its event is queued, whichever way it ended (decision 0040). A control plane that stops anywhere before
+  that, or a store that fails, leaves it to the next look, a minute later, and the event's one name makes it one event.
+- **A deploy refused is no deploy, and raises no event.** One that loses the race for the last place in its project's
+  queue is refused as one that finds the queue full: whoever asked is told in the answer, with why. It never started for
+  anyone listening, no `deploy.started` having been sent, and `deploy.failed` is for a deploy that did. The row it leaves
+  says it failed, and nothing was built.
 - **A server's outage is read from the store**, not passed on by whoever told the team. A failover tells a team its server
   is gone before any look at the servers does, and a control plane may stop between telling the team and queueing the
   event. So after each look, and each failover that told a team, `server.offline` is queued for every server the store
@@ -58,7 +65,7 @@ arrive though the control plane is told of it twice, or by some way other than a
 ## What is left
 
 - A deploy's event is queued after its end is kept, not in the same transaction: a control plane that stops between the
-  two, or a store that fails there, loses the event unless the agent's report is sent again.
+  two, or a store that fails there, sends it a minute late.
 - An outage over before a look could queue its event is not told, as when the store fails for just that long.
 - An endpoint sent more than 100 other deliveries while an event is still asked for again may be sent that event again,
   under the same `webhook-id`: the row that says it was queued has been forgotten. `server.offline` is asked for again

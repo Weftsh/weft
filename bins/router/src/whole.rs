@@ -2,7 +2,7 @@
 //! other write uses, then renamed into place. Two writes sharing one temporary name renamed each other's, or one
 //! half-written, which a cache would then hand out for as long as it kept it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Writes `bytes` to `path`, making its folder if need be: a reader finds the file as it was or as it is now, never
@@ -21,12 +21,6 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&temp);
     }
     written
-}
-
-/// [`write`], off the threads that answer requests; whether the file was kept.
-pub(crate) async fn keep(path: PathBuf, bytes: &[u8]) -> bool {
-    let bytes = bytes.to_vec();
-    matches!(tokio::task::spawn_blocking(move || write(&path, &bytes)).await, Ok(Ok(())))
 }
 
 #[cfg(test)]

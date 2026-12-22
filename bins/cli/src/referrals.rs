@@ -2,6 +2,7 @@
 
 use clap::{Args, Subcommand};
 use weft_contracts::{ApiError, ReferralView};
+use weft_domain::MonthlyPrice;
 
 use crate::Done;
 use crate::client::Client;
@@ -37,8 +38,10 @@ pub(crate) fn json(done: &ReferralsDone) -> serde_json::Result<String> {
 
 pub(crate) fn text(done: &ReferralsDone) -> String {
     let view = &done.0;
+    let earned = MonthlyPrice { cents: view.earned_cents, currency: "USD".to_owned() }.words();
+    let earned = if view.earned_cents == 0 { String::new() } else { format!(" ({earned} in credit)") };
     format!(
-        "Link: {}\nCode: {}\n{} signed up\n{} paid\n{} free months",
+        "Link: {}\nCode: {}\n{} signed up\n{} paid\n{} free months{earned}",
         view.link, view.code, view.signed_up, view.converted, view.free_months
     )
 }
@@ -55,10 +58,11 @@ mod tests {
             signed_up: 2,
             converted: 1,
             free_months: 1,
+            earned_cents: 600,
         });
         assert_eq!(
             text(&done),
-            "Link: https://weft.sh/r/abcdefghjk\nCode: abcdefghjk\n2 signed up\n1 paid\n1 free months"
+            "Link: https://weft.sh/r/abcdefghjk\nCode: abcdefghjk\n2 signed up\n1 paid\n1 free months ($6.00 in credit)"
         );
     }
 }

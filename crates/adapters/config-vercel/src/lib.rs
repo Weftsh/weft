@@ -67,6 +67,7 @@ pub(crate) fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(
         "framework" => build.framework = Some(string(key, value)?.unwrap_or_else(|| "other".to_owned())),
         "rewrites" => {
             spec.rewrites = routes::rewrites(value)?;
+            routes::rewrites_said(spec, FILE);
             route_env::rules_said(spec, FILE);
         }
         "redirects" => {

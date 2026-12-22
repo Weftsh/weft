@@ -46,6 +46,6 @@ Feature: The dashboard: the size of the servers Weft makes in a cloud account
     Then I see "hetzner now makes servers of cx42 from now on, €17.49 a month each; those already made keep their size."
     And the API says hetzner makes servers of "cx42"
     And hetzner's account says "cx42"
-    And hetzner's account says "1 of at most 2 servers running · up to €34.98 a month"
+    And hetzner's account says "1 of at most 2 servers running · up to €22.00 a month"
     When I reload the servers
     Then hetzner's account says "cx42"

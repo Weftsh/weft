@@ -20,7 +20,9 @@ Keep this file short. When a bullet gains a gate, delete the prose here and poin
 
 ## How a pull request is reviewed
 
-By a separate agent, on every pull request, before it merges (said 22 December 2026):
+On GitHub, on every pull request, before it merges: the review there is waited for unless the maintainer directly says
+otherwise. An agent of the author's own may read it first, by the same rules, and does not stand in for it (both said 22
+December 2026).
 
 - It is given the pull request, its tree and this file, and not the author's opinion: the description is a claim to check.
 - It reads the whole change and the code around it, in this order: does each fix close its hole on every path, and open

@@ -195,7 +195,9 @@ async fn deployment_environment<S: Stores>(
 ) -> Option<EnvTarget> {
     let id = weft_domain::RevisionId::parse(deployment?).ok()?;
     let project = state.projects().get(team, name).await.ok()?;
-    state.deployments().get(&project.id, &id).await.ok().flatten().map(|revision| revision.environment)
+    let found = state.deployments().get(&project.id, &id).await.ok().flatten();
+    // ast-grep-ignore: app-by-what-a-deploy-was-made-as -- a command runs with the variables it was made with, no others.
+    found.map(|revision| revision.environment)
 }
 
 /// What the bypass token a request names by `id` opens, when it names one this project has.

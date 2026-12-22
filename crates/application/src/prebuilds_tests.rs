@@ -10,6 +10,7 @@ use weft_testkit::block_on;
 
 use crate::Claim;
 use crate::builds::{BuildPolicy, Builds};
+use crate::free_gate::Unbilled;
 
 /// The app's server (`srv_app`, labelled `prod` and `preview`) and the build server (`srv_build`, labelled `build`).
 struct World {
@@ -74,7 +75,9 @@ impl World {
         block_on(self.servers.label(&TeamId::first(), &server(id), labels)).unwrap();
     }
 
-    fn builds(&self) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock> {
+    fn builds(
+        &self,
+    ) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock, Unbilled> {
         Builds {
             jobs: &self.jobs,
             deployments: &self.deployments,
@@ -82,6 +85,7 @@ impl World {
             ids: &self.ids,
             clock: &self.clock,
             policy: POLICY,
+            gate: Unbilled,
         }
     }
 
@@ -178,6 +182,9 @@ fn a_build_server_that_goes_quiet_is_tried_again_then_the_deploy_fails() {
     let told =
         asked.ended.0.iter().all(|ended| ended.id == revision && ended.status == RevisionStatus::Failed);
     assert!(told && !asked.ended.0.is_empty(), "whoever asked is told what failed: {:?}", asked.ended);
+    world.wait(60);
+    let again = block_on(world.builds().expire()).unwrap().0;
+    assert!(again.iter().any(|ended| ended.id == revision), "and held until its team is: {again:?}");
     let found = world.revision(&revision);
     assert_eq!(found.status, RevisionStatus::Failed);
     assert_eq!(found.failure.as_deref(), Some("the build server stopped responding on every attempt"));
@@ -245,3 +252,6 @@ fn the_apps_server_never_builds_a_revision_whose_prebuild_failed_even_before_the
     assert_eq!(found.status, RevisionStatus::Failed);
     assert_eq!(found.failure.as_deref(), Some("built on srv_build: no package.json"));
 }
+
+#[path = "sealing_tests.rs"]
+mod sealing;
