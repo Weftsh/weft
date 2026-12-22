@@ -1,7 +1,8 @@
 // Signing in on the way to somewhere, in a browser that holds each page to its policy: from a terminal, by this `weft`
 // and by an older one, and from a preview of a team that has asked the person onto it.
 import fs from "node:fs";
-import { area, ask, check, CP, deploy, done, equal, git, hostOf, includes, lacks, notHere, push, quietly, repo, run, step, W, weft, write } from "../lib.mjs";
+import net from "node:net";
+import { area, ask, check, CP, deploy, done, equal, git, hostOf, includes, lacks, notHere, push, quietly, repo, run, sleep, step, W, weft, write } from "../lib.mjs";
 import { chromium, close, github, person, settled, shot, sideways, words } from "../browser.mjs";
 import { RELEASES } from "../machine.mjs";
 import { newcomer, server, terminal } from "../team.mjs";
@@ -36,6 +37,28 @@ await step("weft login in a browser: the button is pressed, the tab says it may 
   equal(page.met, [], "what the browser refused, or met");
   includes((await weft("whoami", { token: "", as: "si-oona", env: { WEFT_CONFIG_DIR: cli.config }, code: 0 })).out, "si-oona");
 });
+await step("weft login hears the browser past a connection to its port that says nothing, and keeps nothing when it is stopped", async () => {
+  const cli = await terminal("si-oona");
+  const port = Number(new URL(cli.url).searchParams.get("port"));
+  const silent = net.connect(port, "127.0.0.1");
+  silent.on("error", () => {});
+  await new Promise((yes) => silent.once("connect", yes));
+  const page = await person();
+  await page.goto(cli.url);
+  await github(page, "si-oona");
+  await page.getByRole("button", { name: "Sign the CLI in" }).click();
+  const how = await Promise.race([cli.ended, sleep(20_000).then(() => "still waiting")]);
+  silent.destroy();
+  cli.end();
+  equal(how, 0, "how weft login ended, or stood after twenty seconds");
+  check(cli.token(), "the terminal has no token");
+  // Somebody closes the terminal in place of going to the page.
+  const left = await terminal("si-oona");
+  await sleep(1000);
+  left.end();
+  await left.ended;
+  equal(left.token(), undefined, "a token of a sign-in nobody finished");
+}, { timeout: 60_000, known: "weft login reads one connection at a time, so one that says nothing keeps the browser from it (#164)" });
 await step("nothing the browser's history keeps of it signs anybody in", async () => {
   const last = new URL(back.been.at(-1));
   write(`the last address it was at holds: ${[...last.searchParams.keys()].join(", ")}`);
