@@ -43,7 +43,7 @@ fn endpoint(
     Ok(WebhookEndpoint {
         id: WebhookEndpointId::parse(&id).map_err(|e| bad(ENDPOINT, e))?,
         team: TeamId::parse(&team).map_err(|e| bad(ENDPOINT, e))?,
-        url: WebhookUrl::parse(&url).map_err(|e| bad(ENDPOINT, e))?,
+        url: WebhookUrl::saved(&url).map_err(|e| bad(ENDPOINT, e))?,
         events,
         enabled,
         sealed_secret,

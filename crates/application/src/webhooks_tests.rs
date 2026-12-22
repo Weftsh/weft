@@ -99,6 +99,25 @@ fn refuses_a_private_or_non_https_url() {
     assert!(block_on(world.webhooks().list(&team("team_a"))).unwrap().is_empty());
 }
 
+/// Blocks kept for benchmarking and for protocols, and IPv6 forms that carry an IPv4 address in them: as a webhook is
+/// added, and as one is changed. A name that leads to one is refused where it is sent to (`weft-adapter-fetch`).
+#[test]
+fn refuses_an_address_kept_for_something_else_as_it_is_added_and_as_it_is_changed() {
+    let world = World::at(WHEN);
+    let team = team("team_a");
+    let webhooks = world.webhooks();
+    let kept = create(&world, "https://hooks.example.com/weft").endpoint.id;
+    for host in ["198.18.0.1", "192.0.0.192", "[64:ff9b::a9fe:a9fe]", "[2002:7f00:1::]"] {
+        let url = format!("https://{host}/hook");
+        let added = webhooks.create(&team, &url, &[WebhookEventType::DeployFailed], true);
+        assert!(matches!(block_on(added), Err(WebhooksError::Url(_))), "{url} was added");
+        let changed = webhooks.update(&team, &kept, Some(&url), None, None);
+        assert!(matches!(block_on(changed), Err(WebhooksError::Url(_))), "{url} was taken as a change");
+    }
+    let listed = block_on(webhooks.list(&team)).unwrap();
+    assert_eq!(listed.iter().map(|w| w.url.to_url()).collect::<Vec<_>>(), ["https://hooks.example.com/weft"]);
+}
+
 #[test]
 fn a_team_holds_at_most_twenty_webhooks() {
     let world = World::at(WHEN);
