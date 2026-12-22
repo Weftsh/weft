@@ -1,9 +1,9 @@
-//! What the deploy tells the hosted control plane (`.github/deploy/control-plane.conf`, a drop-in of its systemd unit):
+//! What the deploy tells the hosted control plane (`.github/deploy/control-plane.public.env`, read by its unit last):
 //! public settings alone, each named here, and no name a client connects to that Caddy does not serve.
 
 use std::path::Path;
 
-pub(super) const CONF: &str = ".github/deploy/control-plane.conf";
+pub(super) const CONF: &str = ".github/deploy/control-plane.public.env";
 const CADDYFILE: &str = ".github/deploy/Caddyfile";
 
 /// The settings that may stand in a public repository. A secret is set on the server, in `/etc/weft/control-plane.env`.
@@ -18,13 +18,13 @@ pub(super) fn shape(root: &Path) -> Vec<String> {
     }
 }
 
-/// Every line that is not `[Service]`, a comment or a public setting; and a URL on a host Caddy has no site for.
+/// Every line that is not a comment or a public setting; and a URL on a host Caddy has no site for.
 pub(super) fn problems(conf: &str, caddyfile: &str) -> Vec<String> {
     let lines = (1..).zip(conf.lines().map(str::trim));
     lines
-        .filter(|(_, line)| !(line.is_empty() || line.starts_with('#') || *line == "[Service]"))
+        .filter(|(_, line)| !(line.is_empty() || line.starts_with('#')))
         .filter_map(|(at, line)| {
-            let set = line.strip_prefix("Environment=").and_then(|set| set.split_once('='));
+            let set = line.split_once('=');
             let why = match set.filter(|(name, _)| PUBLIC.contains(name)) {
                 None => "only a public setting named in xtask/src/deploy_scripts_settings.rs may stand here: a secret goes \
                          in /etc/weft/control-plane.env on the server",

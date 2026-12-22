@@ -106,7 +106,7 @@ impl Sandbox {
         Self::build(label, true, false)
     }
 
-    /// One whose deploy holds a `control-plane.conf`.
+    /// One whose deploy holds a `control-plane.public.env`.
     pub(super) fn with_settings(label: &str) -> Self {
         Self::build(label, false, true)
     }
@@ -121,7 +121,7 @@ impl Sandbox {
         let keep = root.join("state/previous");
         let record = root.join("state/deployed");
         let caddyfile = live.join("etc/caddy/Caddyfile");
-        let settings = live.join("etc/systemd/system/weft-control-plane.service.d/deploy.conf");
+        let settings = live.join("etc/systemd/system/weft-control-plane.service.d/deploy.env");
         let shim_bin = root.join("shims");
         let caddy_log = root.join("caddy.log");
         let systemctl_log = root.join("systemctl.log");
@@ -242,7 +242,7 @@ fn pack_deploy_tgz(root: &Path, stage: &Path, with_caddy: bool, with_settings: b
         std::fs::write(pkg.join("Caddyfile"), "new-caddy\n").expect("new caddy");
     }
     if with_settings {
-        std::fs::write(pkg.join("control-plane.conf"), "new-settings\n").expect("new settings");
+        std::fs::write(pkg.join("control-plane.public.env"), "new-settings\n").expect("new settings");
     }
     let tar_status = Command::new("tar")
         .args([
