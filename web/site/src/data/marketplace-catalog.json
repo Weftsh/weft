@@ -33,7 +33,7 @@
       "recommended": true,
       "status": "coming_soon",
       "status_label": "Coming soon",
-      "summary": "Postgres on your server with auto-wired DATABASE_URL and BYO-S3 backup & one-click restore"
+      "summary": "Postgres 16, backed up to your own bucket and restored in one click"
     },
     {
       "backup": {

@@ -4,7 +4,7 @@
 use weft_domain::{ServerId, Timestamp};
 use weft_ports::{ChallengeStore, ServerStoreError, StoredChallenge};
 
-use crate::PgStores;
+use crate::{PgStores, corrupt, readable};
 
 fn unavailable(error: impl std::fmt::Display) -> ServerStoreError {
     ServerStoreError::Unavailable(error.to_string())
@@ -67,15 +67,13 @@ impl ChallengeStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter()
-            .map(|(server, name, value, until)| {
-                Ok(StoredChallenge {
-                    server: ServerId::parse(&server).map_err(unavailable)?,
-                    name,
-                    value,
-                    until: Timestamp::from_millis(u64::try_from(until).unwrap_or(0)),
-                })
+        Ok(readable(rows, |(server, name, value, until)| {
+            Ok::<_, String>(StoredChallenge {
+                server: ServerId::parse(&server).map_err(|e| corrupt("challenges", e))?,
+                name,
+                value,
+                until: Timestamp::from_millis(u64::try_from(until).unwrap_or(0)),
             })
-            .collect()
+        }))
     }
 }

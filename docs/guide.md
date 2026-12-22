@@ -117,8 +117,11 @@ To let Weft create servers in your own cloud account instead (decision 0021):
 `DIGITALOCEAN_TOKEN`, `vultr` with `VULTR_API_KEY`; the token can also be piped in), then
 `weft servers create hetzner`. The server installs Weft on its first boot with cloud-init, no SSH, and shows as
 `provisioning` until its agent calls; `weft servers destroy <id>` removes it. Weft never runs more than the
-account's limit, and lists and removes only servers it made. Unless you pick another, Weft makes servers of 2 vCPUs and about 4 GB (`cx22` on Hetzner,
-`s-2vcpu-4gb` on DigitalOcean, `vc2-2c-4gb` on Vultr). To pick another size, see what the provider offers in the
+account's limit, and lists and removes only servers it made. When the token is about to run out, connect again with a
+new one of the same account (on Hetzner, the same project): one that does not see the servers Weft made there is
+refused, as Weft would take them for gone while you are billed for them. If they are gone, or you will remove them
+yourself, add `--leave-servers` (in the dashboard, Connect all the same). Unless you pick another, Weft makes servers
+of 2 vCPUs and about 4 GB (`cx22` on Hetzner, `s-2vcpu-4gb` on DigitalOcean, `vc2-2c-4gb` on Vultr). To pick another size, see what the provider offers in the
 region with `weft clouds sizes-for hetzner --region fsn1` (with the token, before connecting) or
 `weft clouds sizes hetzner` (once connected), and connect with `--size <size>`, or change a connected account's with
 `weft clouds size hetzner <size>`: the servers made after are of it, and those already made keep theirs. On the
@@ -179,7 +182,8 @@ there once it has called in. Some server always keeps room for one more producti
 headroom rather than on a booting server. Agents say how many processors they have (`WEFT_CPUS` on the agent says
 otherwise). `weft activity` says what it did and why, with the
 figures, beside every change people made, under who made it (decision 0029). `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to
-you). When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers
+you). In either, a server whose agent never calls in is not removed for you: `weft activity` and a mail say that it is
+billed, and how to remove it. When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers
 first, one at a time (decision 0071), unless one fits nowhere or is a production that a custom domain reaches by
 that server's address, which only you can point elsewhere; then it is kept, and `weft activity` says why. `weft
 servers drain <server>` moves a server's apps off by hand (`weft servers undrain` stops it, letting the move under
@@ -224,7 +228,8 @@ a PROXY header naming the visitor, so that app's firewall and access log see who
 servers (above) is passed to each server serving it in turn, connection by connection, and an edge server that runs it
 answers its own turns. `weft edge` says who
 holds it; `weft edge disable` points every name back at its own server and gives the address back two minutes
-later, and the account cannot be disconnected until it has. The Servers page in the dashboard does the same.
+later, and the account cannot be disconnected until it has. The provider then gives that address to another customer, so
+`weft edge disable` lists each custom domain whose A record may be it, with the record to make instead. The Servers page in the dashboard does the same.
 
 ## Deploying
 
@@ -264,8 +269,8 @@ starts, such as `NODE_OPTIONS`, are left out and named: `weft dev --allow-env NO
 team's bucket by a URL the control plane signs, or, for a team with no bucket, to the control plane, which holds it
 only until its build has ended, and at most 20 folders of a team at once (500 MB of them); the server that builds it
 checks it against what was packed before unpacking it. Add `--branch feature/login` for a preview, or `--dry-run` to
-see what it would deploy and send nothing. A folder deploy has no commit, so it is never built again from source on
-another server: with a bucket its build is kept there, as every build is.
+see what it would deploy and send nothing. A folder deploy has no commit to build again, so for now only the server it
+was first deployed on runs it, with a bucket or without.
 
 ### Going back
 
@@ -607,7 +612,8 @@ bypass token (decision 0009): `weft bypass create hello` prints one, once; send 
 `x-weft-protection-bypass` header of requests to the preview, and nowhere else. For a browser, send it once with
 `x-weft-set-bypass-cookie: true` and open pages with the cookie that comes back (Playwright: one
 `context.request.get` with both headers); never set it in Playwright's `extraHTTPHeaders`, which send it to every
-host a page loads from. Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS: a control plane reached over HTTPS
+host a page loads from. A project has a hundred at most: a script that makes one for each run revokes it at its end
+(`weft bypass revoke`). Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS: a control plane reached over HTTPS
 signs nobody in to a preview served over plain HTTP, except on `localhost` and names under it.
 
 Each project says who else may open its previews (decision 0019): `weft access allow shop org:acme` (or
@@ -619,7 +625,8 @@ routers check it on every request. For a reviewer without GitHub, `weft access a
 out; denying `share-links` stops every link at once (decision 0020). `weft share` names the new link's id;
 `weft share-links list shop` shows each link that has not run out (its branch, who made it, until when, and who
 revoked it), the project's logs name the link each visitor came in by, and `weft share-links revoke shop shl_…` stops
-that one alone, within seconds, in browsers that already opened it too (decision 0186). In the dashboard, Manage
+that one alone, within seconds, in browsers that already opened it too (decision 0186). What they have open is closed
+with it: a WebSocket, a stream of events, or any answer still arriving that gave no length. In the dashboard, Manage
 beside Share links on the project's Access tab lists the same links, revokes one once its id is typed, and makes new
 ones.
 
@@ -680,13 +687,14 @@ kept with its deployment, the newest 2,000 lines of each of a project's 50 newes
 the dashboard, which follows a build while it runs.
 
 The control plane keeps a project's newest 5,000 lines and each build's 2,000; its servers keep all of them, 14 days
-and 256 MB a project on each (decision 0085). Lines an app prints faster than they are sent, or while the control plane
-is away, wait on the server, 256 MB of them for each process: past that the oldest go, and a line in the log says how
-much. `weft logs shop --whole` reads every line from each server that routes one of the project's apps, through a link
-the control plane signs for five minutes, and prints them merged by time, so `| grep` works as on one machine; `--json`
-prints the links, MCP's `get_whole_log` gives them to agents, and the dashboard's Logs tab opens them in a tab of their
-own. Each server's router answers its own part, at `/.weft/logs?grant=…` on a host it routes, to that link alone. Where
-a server's names do not resolve to it yet, `WEFT_LINKS_VIA=http://203.0.113.9:8080` has the CLI read each link through
+and 256 MB a project on each (decision 0085). Lines an app prints faster than they are sent, or while the control
+plane is away, wait on the server, 256 MB of them for each process: past that the oldest go, and a line in the log
+says how much. `weft logs shop --whole` reads every line from each server that routes one of the project's apps,
+through a link the control plane signs for five minutes, and prints them merged by time, so `| grep` works as on one
+machine; what waits its turn is kept in your machine's temporary folder until the command ends; `--json` prints the
+links, MCP's `get_whole_log` gives them to agents, and the dashboard's Logs tab opens them in a tab of their own. Each
+server's router answers its own part, at `/.weft/logs?grant=…` on a host it routes, to that link alone. Where a
+server's names do not resolve to it yet, `WEFT_LINKS_VIA=http://203.0.113.9:8080` has the CLI read each link through
 that address, with the link's host as its `Host`.
 
 What each app did is counted by the minute where it runs (decision 0054): the router counts every request by how
@@ -794,6 +802,10 @@ remove shop <range>` takes a rule away and `weft firewall show shop` shows them.
 over the limit 429 with `Retry-After`, before sign-in, routes or a wake. The visitor is the connection's address;
 a router behind a proxy names it with `WEFT_TRUSTED_PROXIES=10.0.0.0/8` (ranges, comma-separated) to read the
 proxy's `X-Forwarded-For`. The server's own crons pass with a key the agent keeps beside the builds.
+
+One address may also hold 8,192 connections to a server open at once, a WebSocket among them, so nobody uses up what
+every visitor needs; the next is closed (decision 0204). A proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare and the team's
+other servers are not held to it.
 
 Behind Cloudflare's proxy, `weft firewall cloudflare shop on` serves the project's custom domains to Cloudflare's
 addresses alone (anyone else gets 403) and believes Cloudflare's `CF-Connecting-IP` about who each visitor is, so the

@@ -290,6 +290,15 @@ fn fails_when_the_root_directory_is_not_in_the_repository() {
 }
 
 #[test]
+fn fails_naming_a_root_directory_nobody_can_read_before_anything_is_fetched() {
+    let root = RootDirectory::unreadable(".. ");
+    // Nothing answers for this source, so a fetch says so in place of the reason.
+    let source = FixtureSource::new("acme/other", &[]);
+    let why = build_in(&source, &ScriptedRunner::default(), Some(&root)).result.unwrap_err();
+    assert!(why.starts_with("the project's root directory (cannot be read: ..) "), "{why}");
+}
+
+#[test]
 fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
     let config = r#"{"buildCommand": "vite build", "crons": [{"path": "/api/tick", "schedule": "0 * * * *"}],
         "redirects": [{"source": "/a", "destination": "/b"}],

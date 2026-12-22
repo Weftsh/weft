@@ -17,16 +17,6 @@ use crate::builds::{BuildError, Builds};
 /// Why a prebuild nobody needs any more is closed without being built.
 const NOT_NEEDED: &str = "its app's server took the deploy's job first: nothing was built ahead";
 
-/// A claim: the job handed out, if any, with what became of its prebuild (decision 0094).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Claim {
-    pub job: Option<Job>,
-    /// Whether it queued a prebuild.
-    pub queued_ahead: bool,
-    /// Whether a build server built the job's deploy already, its release command run.
-    pub built_ahead: bool,
-}
-
 /// What the server asking for work makes of the prebuilds of the team's deploys, as it asks.
 #[derive(Debug, Default)]
 pub(crate) struct Ahead {
@@ -117,12 +107,13 @@ impl<
 
     /// What a job just claimed by `server` comes to: itself to hand out, or nothing when it was closed with no work: a
     /// prebuild nobody needs, a deploy whose prebuild failed (which fails its deployment with why), or a deploy whose
-    /// deployment ended already (its prebuild skipped it).
+    /// deployment ended already (its prebuild skipped it). A deployment it fails joins `ended`.
     pub(crate) async fn settle(
         &self,
         server: &ServerId,
         job: Job,
         ahead: &Ahead,
+        ended: &mut crate::Ended,
     ) -> Result<Option<Job>, BuildError> {
         if job.kind.is_ahead() && !ahead.waiting.contains(job.kind.revision()) {
             self.close(server, &job, Err(NOT_NEEDED.to_owned())).await?;
@@ -132,7 +123,8 @@ impl<
             return Ok(Some(job));
         }
         if let Some(why) = ahead.failed.get(&job.id) {
-            self.report(&job.id, server, BuildEnd::Failed(why.clone()), Vec::new(), None, None).await?;
+            let failed = BuildEnd::Failed(why.clone());
+            ended.0.push(self.report(&job.id, server, failed, Vec::new(), None, None).await?);
             return Ok(None);
         }
         let (project, revision) = (job.kind.app().0, job.kind.revision());

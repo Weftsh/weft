@@ -45,6 +45,12 @@ production's server was refused the build for ever: production answered 503 unti
 preview in a project that never built production places production: with the previews, whose server has the build, if it
 fits there, else where a production deploy would go. `specs/tla/Promotion.tla` models both.
 
+One case waits for the server's own release: production moving off a server that its previews, which run the same
+revision, stay on. An agent up to 0.1.11 takes both for one app, and would hold production's visitors for a stop that never
+comes. While such a server (or a router on it of such a release) is the one left, the target is not given the build, so
+production goes on answering where it is and the move is called off at its deadline. A later release parts the two
+(decision 0071), and the move goes on.
+
 Changed 22 December 2026: a preview deployed from a folder has no commit, so no server is asked to build it again, with
 a bucket or without one. Promoted where production is placed nowhere, it takes production to the previews' server, which
 has its build, whatever that server is labelled for and however full it is; it could be placed where a production deploy

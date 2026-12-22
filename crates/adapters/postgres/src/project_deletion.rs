@@ -38,7 +38,7 @@ pub(crate) const BY_ID: &[&str] = &[
     "DELETE FROM disk_writes WHERE project = ANY($1)",
     // One in the team's bucket is found by its record alone, so that stays, as nobody's deploy, for the uploads' sweep.
     "DELETE FROM uploads WHERE project = ANY($1) AND place = 'control-plane'",
-    "UPDATE uploads SET deployed = NULL WHERE project = ANY($1)",
+    "UPDATE uploads SET deployed = NULL WHERE project = ANY($1) AND deployed IS NOT NULL",
     "DELETE FROM app_states WHERE project = ANY($1)",
     "DELETE FROM network_projects WHERE project = ANY($1)",
     "DELETE FROM spreads WHERE project = ANY($1)",

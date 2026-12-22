@@ -1,13 +1,14 @@
 use std::time::Duration;
 
 use weft_domain::{
-    TeamId, Timestamp, WebhookDeliveryEnd, WebhookDeliveryStatus, WebhookEndpoint, WebhookEndpointId,
-    WebhookEventType, WebhookUrl,
+    TeamId, Timestamp, WebhookChange, WebhookDeliveryEnd, WebhookDeliveryStatus, WebhookEndpoint,
+    WebhookEndpointId, WebhookEventType, WebhookUrl,
 };
-use weft_ports::{SealedKind, SealedValues, WebhookPostError, WebhookPoster, WebhookStore};
+use weft_ports::{SealedKind, SealedValues, WebhookMessage, WebhookPostError, WebhookPoster, WebhookStore};
 use weft_testkit::block_on;
 
-use super::{MemoryWebhookPoster, MemoryWebhooks};
+use super::MemoryWebhooks;
+use crate::MemoryWebhookPoster;
 
 fn team(n: u8) -> TeamId {
     TeamId::parse(&format!("team_{n}")).unwrap()
@@ -27,29 +28,25 @@ fn endpoint(n: u8, sealed: &[u8]) -> WebhookEndpoint {
     }
 }
 
+fn queue(
+    store: &MemoryWebhooks,
+    endpoint: &WebhookEndpointId,
+    event: WebhookEventType,
+    msg_id: &str,
+    due: Timestamp,
+) {
+    let message = WebhookMessage { event, msg_id, payload: "{}", due };
+    block_on(store.enqueue(&team(1), endpoint, &message, 300)).unwrap();
+}
+
 #[test]
 fn claim_takes_the_oldest_due_and_end_keeps_only_that_try() {
     let store = MemoryWebhooks::default();
     let now = Timestamp::from_millis(5_000);
     let later = now.plus(Duration::from_secs(30));
-    block_on(store.enqueue(
-        &team(1),
-        &endpoint(1, b"a").id,
-        WebhookEventType::DeployFailed,
-        "msg_b",
-        "{}",
-        later,
-    ))
-    .unwrap();
-    block_on(store.enqueue(
-        &team(1),
-        &endpoint(1, b"a").id,
-        WebhookEventType::DeploySucceeded,
-        "msg_a",
-        "{}",
-        now,
-    ))
-    .unwrap();
+    block_on(store.create(&endpoint(1, b"a"))).unwrap();
+    queue(&store, &endpoint(1, b"a").id, WebhookEventType::DeployFailed, "msg_b", later);
+    queue(&store, &endpoint(1, b"a").id, WebhookEventType::DeploySucceeded, "msg_a", now);
     let claimed = block_on(store.claim(now, Duration::from_secs(60), 1)).unwrap();
     assert_eq!(claimed.len(), 1);
     assert_eq!(claimed.first().unwrap().msg_id, "msg_a");
@@ -124,7 +121,7 @@ fn debug_shows_no_sealed_bytes() {
 }
 
 #[test]
-fn update_keeps_a_secret_rotated_after_the_stale_read() {
+fn a_change_keeps_a_secret_rotated_before_it() {
     let store = MemoryWebhooks::default();
     let mut hook = endpoint(1, b"sealed-old");
     hook.created_at = Timestamp::from_millis(10);
@@ -132,17 +129,28 @@ fn update_keeps_a_secret_rotated_after_the_stale_read() {
     assert!(
         block_on(store.set_secret(&team(1), &hook.id, b"sealed-new", Timestamp::from_millis(20))).unwrap()
     );
-    let mut stale = hook.clone();
-    stale.url = WebhookUrl::parse("https://hooks.example.com/next").unwrap();
-    stale.sealed_secret = b"sealed-old".to_vec();
-    stale.created_at = Timestamp::from_millis(99);
-    stale.updated_at = Timestamp::from_millis(30);
-    assert!(block_on(store.update(&stale)).unwrap());
+    let url = Some(WebhookUrl::parse("https://hooks.example.com/next").unwrap());
+    let change = WebhookChange { url, ..WebhookChange::default() };
+    assert!(
+        block_on(store.change(&team(1), &hook.id, &change, Timestamp::from_millis(30))).unwrap().is_some()
+    );
     let kept = block_on(store.get(&team(1), &hook.id)).unwrap().unwrap();
     assert_eq!(kept.sealed_secret, b"sealed-new");
     assert_eq!(kept.created_at, Timestamp::from_millis(10));
     assert_eq!(kept.url.to_url(), "https://hooks.example.com/next");
     assert_eq!(kept.updated_at, Timestamp::from_millis(30));
+}
+
+/// What the application's tests read for a row another release wrote.
+#[test]
+fn an_endpoint_made_unreadable_is_in_no_list_and_refused_alone() {
+    let store = MemoryWebhooks::default();
+    let hook = endpoint(1, b"a");
+    block_on(store.create(&hook)).unwrap();
+    store.make_unreadable(&hook.id);
+    assert!(block_on(store.list(&team(1))).unwrap().is_empty());
+    assert!(block_on(store.listening(&team(1), WebhookEventType::DeploySucceeded)).unwrap().is_empty());
+    assert!(block_on(store.get(&team(1), &hook.id)).is_err());
 }
 
 #[test]
@@ -152,15 +160,7 @@ fn end_prunes_deliveries_past_the_kept_limit() {
     block_on(store.create(&hook)).unwrap();
     let now = Timestamp::from_millis(1_000);
     for n in 0..(weft_domain::WEBHOOK_DELIVERIES_KEPT + 5) {
-        block_on(store.enqueue(
-            &team(1),
-            &hook.id,
-            WebhookEventType::DeploySucceeded,
-            &format!("msg_{n}"),
-            "{}",
-            now,
-        ))
-        .unwrap();
+        queue(&store, &hook.id, WebhookEventType::DeploySucceeded, &format!("msg_{n}"), now);
     }
     for _ in 0..(weft_domain::WEBHOOK_DELIVERIES_KEPT + 5) {
         let claimed = block_on(store.claim(now, Duration::from_secs(30), 1)).unwrap();

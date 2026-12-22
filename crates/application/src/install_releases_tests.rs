@@ -1,7 +1,7 @@
 //! Laying the release out below `/var/lib/weft`, a folder the weft user owns: what stands there is whatever that user,
 //! or an app that got hold of it, last put there, so root itself touches nothing in it.
 
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -121,4 +121,58 @@ fn lays_the_release_out_for_the_agent_to_move_keeping_the_one_before() {
         .collect();
     names.sort();
     assert_eq!(names, ["0.0.9", "0.1.0", "current", "previous"], "nothing half-made is left");
+}
+
+fn inode(path: &Path) -> u64 {
+    std::fs::symlink_metadata(path).unwrap().ino()
+}
+
+/// The agent takes the release the control plane names while an install of it is still fetching packages, and the router
+/// follows at once: replaced, that router's program is a removed one, which the wait for it never finds.
+#[test]
+fn leaves_a_release_that_is_there_already_as_it_is_for_the_router_that_runs_it() {
+    let dir = TempDir::new("releases");
+    let releases = dir.path().join("releases");
+    install_release(&releases, "agent 0.1.0");
+    let router = releases.join("0.1.0/weft-router");
+    let was = inode(&router);
+    symlink("0.0.9", releases.join(".link")).unwrap();
+    std::fs::rename(releases.join(".link"), releases.join("current")).unwrap();
+    install_release(&releases, "agent 0.1.0");
+    assert_eq!(inode(&router), was, "the program the router runs was replaced by its like");
+    assert_eq!(points(&releases, "current").as_deref(), Some("0.1.0"), "and it is the one installed");
+    assert_eq!(points(&releases, "previous").as_deref(), Some("0.0.9"));
+    assert!(!releases.join(".0.1.0.partial").exists(), "nothing half-made is left");
+}
+
+#[test]
+fn replaces_a_release_that_is_not_whole_or_only_a_link() {
+    let dir = TempDir::new("releases");
+    let releases = dir.path().join("releases");
+    install_release(&releases, "agent 0.1.0");
+    let router = releases.join("0.1.0/weft-router");
+    std::fs::set_permissions(&router, std::fs::Permissions::from_mode(0o644)).unwrap();
+    install_release(&releases, "agent 0.1.0");
+    assert_eq!(mode(&router), 0o755, "one that cannot start is put right");
+
+    std::fs::remove_file(&router).unwrap();
+    install_release(&releases, "agent 0.1.0");
+    assert_eq!(std::fs::read_to_string(&router).unwrap(), "router");
+
+    std::fs::remove_file(&router).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo").args(["-m", "755"]).arg(&router).status().unwrap().success()
+    );
+    install_release(&releases, "agent 0.1.0");
+    assert_eq!(
+        std::fs::read_to_string(&router).unwrap(),
+        "router",
+        "never waits for a pipe to say something"
+    );
+
+    std::fs::rename(releases.join("0.1.0"), releases.join("elsewhere")).unwrap();
+    symlink("elsewhere", releases.join("0.1.0")).unwrap();
+    install_release(&releases, "agent 0.1.0");
+    let kind = std::fs::symlink_metadata(releases.join("0.1.0")).unwrap().file_type();
+    assert!(kind.is_dir(), "the release's own folder, never a link's");
 }

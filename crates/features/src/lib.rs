@@ -40,6 +40,13 @@ mod run {
 
     use crate::world::Weft;
 
+    /// What this process holds in memory, as Linux counts it (`VmRSS`); nothing elsewhere.
+    fn memory_held_mb() -> u64 {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let held = status.lines().find_map(|line| line.strip_prefix("VmRSS:"));
+        held.and_then(|held| held.split_whitespace().next()?.parse::<u64>().ok()).unwrap_or(0) / 1024
+    }
+
     #[test]
     fn every_user_promise_in_specs_features_holds() {
         let features = concat!(env!("CARGO_MANIFEST_DIR"), "/../../specs/features");
@@ -66,6 +73,12 @@ mod run {
             summary.failed_steps(),
             summary.parsing_errors(),
             summary.hook_errors()
+        );
+        let held = memory_held_mb();
+        assert!(
+            held < 2_048,
+            "the scenarios held {held} MB at their end, 900 once: what one leaves behind is there for every later one, \
+             and starting a process costs what its parent holds, so steps run out of time that never did before"
         );
         // A scenario's servers go with it, their loops and their folders. Every scenario runs on this one runtime,
         // so a loop nothing stopped kept writing into a folder its scenario had removed, and made it again. An

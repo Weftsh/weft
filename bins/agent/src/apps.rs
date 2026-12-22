@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -42,6 +43,8 @@ mod env_files;
 mod filled;
 #[path = "freezing.rs"]
 mod freezing;
+#[path = "last_words.rs"]
+mod last_words;
 #[path = "limits.rs"]
 mod limits;
 #[path = "minutes.rs"]
@@ -82,7 +85,9 @@ pub(crate) struct Apps {
     /// Those of them the runtime does not list as running, left out of what the router is sent (`down`).
     down: Mutex<BTreeSet<String>>,
     /// How far each process's output has been sent to the control plane.
-    sent: Mutex<shipping::Sent>,
+    sent: Mutex<BTreeMap<String, u64>>,
+    /// Which output of each process's that is of.
+    outputs: last_words::Outputs,
     clock: Box<dyn Clock + Send + Sync>,
     /// Processes that crashed lately: when each last started, how many crashes in a row, and when it may
     /// start again.
@@ -110,6 +115,8 @@ pub(crate) struct Apps {
     held: Held,
     /// The builds whose logs are being sent.
     pub(crate) build_logs: build_logs::BuildLogs,
+    /// Whether the runtime could not tell what runs when it was last asked (`listed`).
+    unlisted: AtomicBool,
     /// What each app did by the minute, and what of it was sent (decision 0054).
     minutes: Mutex<minutes::Ledger>,
     /// Keeps apps.json, one save at a time.
@@ -147,7 +154,8 @@ impl Apps {
             start_timeout,
             listening: Mutex::new(remembered.listening),
             down: Mutex::default(),
-            sent: Mutex::new(shipping::Sent::up_to(remembered.sent)),
+            sent: Mutex::new(remembered.sent),
+            outputs: last_words::Outputs::default(),
             replicas: Mutex::new(remembered.replicas),
             retiring: Mutex::default(),
             published: Mutex::default(),
@@ -157,6 +165,7 @@ impl Apps {
             crashes: Mutex::default(),
             notes: Notes::default(),
             build_logs: build_logs::BuildLogs::default(),
+            unlisted: AtomicBool::new(false),
             minutes: Mutex::default(),
             keeper: remembered::Keeper::default(),
             held_back: Mutex::default(),
@@ -290,7 +299,8 @@ impl Apps {
             wanted_processes(specs.iter().map(|(p, r, spec)| (*p, *r, spec)), |p, r| self.replicas_of(p, r));
         // A spread's crons, workers and jobs run at its home (decision 0178).
         spreads::web_alone(&mut wanted, &spread_here(table));
-        let actual = self.runtime.processes();
+        // Not told what runs, nothing is taken for gone: each app runs on, and is sent to, as it was.
+        let Some(actual) = self.listed() else { return problems };
         // What went is no longer sent to, while it starts again below.
         if self.follow_running(&actual)
             && let Err(reason) = self.write_upstreams()
@@ -346,20 +356,11 @@ impl Apps {
     fn remember(&self) {
         let snapshot = || remembered::Remembered {
             listening: self.listening().clone(),
-            sent: self.sent.lock().unwrap_or_else(PoisonError::into_inner).reached.clone(),
+            sent: self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             replicas: self.replica_states().clone(),
         };
         if let Err(reason) = self.keeper.save(&self.data_dir, snapshot) {
             eprintln!("{reason}");
-        }
-    }
-
-    fn stop(&self, id: &str) {
-        self.listening().remove(id);
-        self.down().remove(id);
-        self.retiring_now().remove(id);
-        if let Err(error) = self.runtime.stop(id) {
-            eprintln!("{error}");
         }
     }
 

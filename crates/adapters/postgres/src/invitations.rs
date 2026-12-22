@@ -5,7 +5,7 @@ use weft_domain::{GitHubAccount, Invitation, Membership, TeamId, Timestamp};
 use weft_ports::{AccountStoreError, InvitationStore};
 
 use crate::accounts::{login, unavailable};
-use crate::{PgStores, corrupt, members, millis, timestamp};
+use crate::{PgStores, corrupt, members, millis, readable, timestamp};
 
 type Result<T> = std::result::Result<T, AccountStoreError>;
 /// Its team, login, account, who asked and when.
@@ -47,7 +47,7 @@ impl InvitationStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(invitation).collect()
+        Ok(readable(rows, invitation))
     }
 
     async fn invited(&self, account: &GitHubAccount) -> Result<Vec<Invitation>> {
@@ -64,7 +64,7 @@ impl InvitationStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(invitation).collect()
+        Ok(readable(rows, invitation))
     }
 
     async fn accept(

@@ -192,6 +192,8 @@ mod production_branch_tests;
 #[cfg(test)]
 mod abuse_tests;
 #[cfg(test)]
+mod access_tests;
+#[cfg(test)]
 mod agent_updates_tests;
 #[cfg(test)]
 mod app_states_tests;
@@ -207,6 +209,8 @@ mod deployment_tests;
 mod diagnose_tests;
 #[cfg(test)]
 mod disk_tests;
+#[cfg(test)]
+mod hooks_events_tests;
 #[cfg(test)]
 mod hooks_tests;
 #[cfg(test)]

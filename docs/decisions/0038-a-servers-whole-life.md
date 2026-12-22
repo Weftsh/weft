@@ -44,7 +44,13 @@ planes at once. Against the code as it was, it found three faults:
   (`ServerStore::bury`): a retired record, written only if no record exists. An agent that calls in first keeps
   its server. One that calls in after finds itself retired, and nothing is placed on it. The next pass destroys
   it, through the same path as any retired server. Destroying without the tombstone could remove a server that
-  had just called in and taken an app (`must-fail-unfenced`).
+  had just called in and taken an app (`must-fail-unfenced`). Changed 21 December 2026: only where the account's
+  scaling is `on` (`must-fail-anymode` does it in a dry run). Elsewhere the log and a mail say that it is billed and
+  how to remove it, and it no longer counts as booting, so it holds up nothing else a dry run would say.
+- **Every pass tends every account the team connected**, whatever its mode (changed 21 December 2026): lost answers
+  settled, retired servers destroyed. It looked only at the account it adds servers in, so a machine in a second
+  account, or in one whose scaling is off, could be billed for ever (`ServerLifecycleAccountsMC`,
+  `must-fail-oneaccount`). What one provider refuses keeps nothing else waiting.
 
 Changed 21 December 2026: a person's removal (`weft servers destroy`) skipped both of these. It destroyed a server that
 had not called in with no tombstone, so an agent calling in at that moment could be given an app on a machine about to

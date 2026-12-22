@@ -25,6 +25,9 @@ use crate::watched::Watched;
 mod issuing;
 #[path = "matching.rs"]
 mod matching;
+#[path = "reporting.rs"]
+mod reporting;
+pub(crate) use reporting::all_written;
 
 /// The wall clock.
 #[derive(Debug, Clone, Copy)]
@@ -87,6 +90,11 @@ pub struct RouterState {
     pub(crate) pages: crate::page_cache::PageCache,
     /// Whose turn it is for each host an edge server passes to several servers (decision 0178).
     pub(crate) turns: crate::turns::Turns,
+    pub(crate) rounds: crate::rounds::Rounds,
+    /// Who has connections open here, each address held to its part of them.
+    pub(crate) connections: crate::connections::Connections,
+    /// Who reads the projects' whole logs now (decision 0085).
+    pub(crate) whole_logs: crate::whole_log::Readers,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -125,6 +133,9 @@ impl RouterState {
             forwarder: crate::forward::Forwarder::plain(80),
             pages: crate::page_cache::PageCache::default(),
             turns: crate::turns::Turns::default(),
+            rounds: crate::rounds::Rounds::default(),
+            connections: crate::connections::Connections::of_this_process(),
+            whole_logs: crate::whole_log::Readers::default(),
         }
     }
 
@@ -256,16 +267,19 @@ impl RouterState {
         self.table(|table| table.sign_in.clone())
     }
 
-    /// Whether `token` is one of the project's bypass tokens, by its digest in the newest routes.json, and
-    /// reaches production when that is what it is for.
+    /// Whether `token` is one of the project's bypass tokens, by its digest in the newest routes.json, and opens what is
+    /// asked for. One for something this router does not know, from a newer control plane, opens nothing.
     pub(crate) fn bypass_allows(&self, project: &str, token: &str, production: bool) -> bool {
         let digest = RandomTokens.digest(token);
         self.table(|table| {
             table.bypass.iter().any(|entry| {
                 entry.project == project
                     && entry.digest == digest
-                    && (!production
-                        || TokenScope::parse(&entry.scope) == Some(TokenScope::PreviewsAndProduction))
+                    && match TokenScope::parse(&entry.scope) {
+                        Some(TokenScope::PreviewsAndProduction) => true,
+                        Some(TokenScope::Previews) => !production,
+                        None => false,
+                    }
             })
         })
     }
@@ -290,55 +304,18 @@ impl RouterState {
             .any(|key| weft_adapter_crypto::Ed25519Check.verify(key, message, signature))
     }
 
-    /// The project's access policy, from the newest routes.json (decision 0019): the default when the table
-    /// names none, or names someone this router cannot read.
+    /// The project's access policy, from the newest routes.json (decision 0019): the default when the table names none.
+    /// Someone it names whom this router cannot read, a kind of a later release's, is let in by nothing, and so is
+    /// everyone else the policy does not name.
     pub(crate) fn access_of(&self, project: &str) -> AccessPolicy {
         let Some(access) = self.table(|table| table.access.iter().find(|a| a.project == project).cloned())
         else {
             return AccessPolicy::default();
         };
-        let grantees: Result<Vec<Grantee>, _> =
-            access.allowed.iter().map(|who| Grantee::parse(who)).collect();
-        // A name it cannot read lets nobody extra in: the policy is read as its team members only.
-        let policy = grantees.map_or_else(
-            |_| AccessPolicy { protect_production: access.protect_production, ..AccessPolicy::default() },
-            |grantees| AccessPolicy::from_grantees(&grantees, access.protect_production),
-        );
+        // Never the default for want of one name: that lets in the whole team, which this policy may have left out.
+        let read: Vec<Grantee> = access.allowed.iter().filter_map(|who| Grantee::parse(who).ok()).collect();
+        let policy = AccessPolicy::from_grantees(&read, access.protect_production);
         AccessPolicy { revoked_links: access.revoked_links.into_iter().collect(), ..policy }
-    }
-
-    /// Writes what the router saw since the last report, for the agent (`<data>/load.json`): the newest routing
-    /// table's apps and the generation of the newest upstreams, read with the counts while `choosing` is held, so
-    /// the report is one moment for every replica chosen. Then each minute of the access log that has ended, beside it
-    /// (`<data>/access/`).
-    pub fn report_load(&self, at_ms: u64) -> std::io::Result<()> {
-        // Minutes over are kept on the server before the report lets go of them (decision 0099).
-        let now = self.clock.now().as_millis();
-        self.meter.keep_ended(&self.data_dir, now)?;
-        let (mut report, tls_hosts) = {
-            let table = self.routes.current(&self.data_dir.join("routes.json"));
-            // TLS hosts from this table, outside choosing (decision 0210); served apps only (decision 0071).
-            let tls_hosts = Self::tls_hosts_from(&table);
-            let served = table.every_route().filter(|r| crate::moving::served_here(r));
-            let routed = served.map(|r| Upstreams::key(&r.project, &r.revision)).collect();
-            self.upstreams.current(&self.data_dir.join("upstreams.json"));
-            let _choosing = self.choosing.lock().unwrap_or_else(PoisonError::into_inner);
-            let generation = self.upstreams.held().generation;
-            let mut report = self.load.report(generation, at_ms, routed);
-            report.minutes = self.meter.report(self.clock.now().as_millis());
-            if let Some(lifecycle) = &self.lifecycle {
-                report.apps = lifecycle.seen();
-            }
-            (report, tls_hosts)
-        };
-        if let Some(certificates) = &self.certificates {
-            report.tls = certificates.status(&tls_hosts, self.clock.now());
-        }
-        crate::load::write(&self.data_dir, &report)?;
-        for (minute, lines) in self.access.closed(self.clock.now().as_millis()) {
-            crate::access::write(&self.data_dir, minute, &lines)?;
-        }
-        Ok(())
     }
 
     pub(crate) fn compiled(&self, route: &HostRoute) -> Result<Arc<Compiled>, String> {

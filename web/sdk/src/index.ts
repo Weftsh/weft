@@ -23,6 +23,7 @@ export {
 } from "./operations.ts";
 export { OPERATOR_ROUTES, TOKEN_ROUTES } from "./operator-routes.ts";
 export { readLink, type RouterLink } from "./router-link.ts";
+export { WEBHOOK_EVENTS } from "./webhook-events.ts";
 export type * from "./access-types.ts";
 export type * from "./alert-types.ts";
 export type * from "./webhook-types.ts";

@@ -5,16 +5,13 @@ use std::io;
 use std::net::IpAddr;
 use std::sync::Arc;
 
-use http_body_util::{BodyExt, Full, Limited};
+use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper_util::client::legacy::Client;
 use weft_domain::WEBHOOK_POST_WITHIN;
 use weft_ports::{WebhookPostError, WebhookPoster};
 
 use crate::{Connector, allowed, client, refused_as_private};
-
-/// How much of an answer's body is read and discarded, so a chatty receiver cannot hold the connection.
-const BODY_LIMIT: usize = 64 * 1024;
 
 /// POSTs a signed webhook body, connecting only to public addresses (and any a test trusts).
 #[derive(Debug, Clone)]
@@ -43,8 +40,16 @@ fn host_of(url: &str) -> Result<String, WebhookPostError> {
     Ok(host.trim_matches(|c| c == '[' || c == ']').to_owned())
 }
 
+/// Whether the name was not found at all: hyper's connector says so of whatever its resolver answers.
+fn unresolved(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |error| error.source())
+        .any(|error| error.to_string().contains("dns error"))
+}
+
+/// A name found at private addresses alone and one found nowhere read the same: the team that named it reads why, and
+/// which names the control plane's own network has is not theirs to learn.
 fn classify(error: &hyper_util::client::legacy::Error) -> WebhookPostError {
-    if refused_as_private(error) {
+    if refused_as_private(error) || unresolved(error) {
         return WebhookPostError::Private;
     }
     let text = error.to_string();
@@ -75,13 +80,9 @@ impl WebhookPoster for HttpWebhooks {
             .map_err(|error| WebhookPostError::Failed(error.to_string()))?;
         let posted = async {
             let response = self.client.request(request).await.map_err(|error| classify(&error))?;
-            // Status first: a chatty 2xx body past BODY_LIMIT must not become a Failed retry.
+            // The status is the whole answer, and its body is let go of unread: a receiver that took the event and then
+            // sent its body slowly, or not to its end, was sent the event again for a day.
             let status = response.status().as_u16();
-            match Limited::new(response.into_body(), BODY_LIMIT).collect().await {
-                Ok(_) => {}
-                Err(error) if error.is::<http_body_util::LengthLimitError>() => {}
-                Err(error) => return Err(WebhookPostError::Failed(error.to_string())),
-            }
             if (200..300).contains(&status) { Ok(status) } else { Err(WebhookPostError::Http(status)) }
         };
         match tokio::time::timeout(WEBHOOK_POST_WITHIN, posted).await {

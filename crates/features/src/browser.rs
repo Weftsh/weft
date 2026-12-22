@@ -39,14 +39,14 @@ struct Answer {
     body: String,
     /// The page's `Refresh`, by which it goes on by itself.
     refresh: Option<String>,
-    policy: String,
+    csp: String,
 }
 
 /// A form sent from a page, until the browser shows the next one.
 struct Form {
     page: String,
     /// The page's Content-Security-Policy.
-    policy: String,
+    csp: String,
     /// What the form sends, until it has.
     fields: Option<String>,
 }
@@ -55,7 +55,7 @@ impl Form {
     /// Fails where a browser would stay on the page and say nothing: it holds a form's redirects to `form-action`, as it
     /// holds the form's own address, all the way to the next page it shows.
     fn may_go_on_to(&self, to: &str) {
-        let allowed = self.policy.split(';').find_map(|part| part.trim().strip_prefix("form-action "));
+        let allowed = self.csp.split(';').find_map(|part| part.trim().strip_prefix("form-action "));
         let Some(allowed) = allowed else { return };
         let (here, there) = (origin(&self.page), origin(to));
         let may = allowed.split(' ').any(|source| match source {
@@ -228,9 +228,9 @@ impl Browser {
         self.keep_cookies(url, &response);
         let said = |name: &str| response.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
         let (location, refresh) = (said("location"), said("refresh"));
-        let policy = said("content-security-policy").unwrap_or_default();
+        let csp = said("content-security-policy").unwrap_or_default();
         let body = response.body_mut().read_to_string().unwrap_or_default();
-        Answer { status: response.status().as_u16(), location, body, refresh, policy }
+        Answer { status: response.status().as_u16(), location, body, refresh, csp }
     }
 
     /// Opens `url` and follows where it leads, signing in at GitHub as `person` and confirming the CLI's
@@ -254,7 +254,7 @@ impl Browser {
             }
             let sent = form.as_ref().and_then(|form| form.fields.as_deref());
             let method = if sent.is_some() { "POST" } else { "GET" };
-            let Answer { status, location, body, refresh, policy } = self.send(method, &url, sent);
+            let Answer { status, location, body, refresh, csp } = self.send(method, &url, sent);
             if let Some(location) = location.filter(|_| (300..400).contains(&status)) {
                 let next = absolute(&url, &location);
                 if let Some(form) = &mut form {
@@ -277,7 +277,7 @@ impl Browser {
             }
             if let Some((to, fields)) = self.pressed(status, &body) {
                 let to = absolute(&url, to);
-                let pressed = Form { page: url, policy, fields: Some(fields) };
+                let pressed = Form { page: url, csp, fields: Some(fields) };
                 pressed.may_go_on_to(&to);
                 (url, form) = (to, Some(pressed));
                 continue;

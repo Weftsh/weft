@@ -241,8 +241,10 @@ export interface Edge {
   /** The server that takes it when the holder stops. */
   readonly standby?: string;
   readonly since: number;
-  /** When it was turned off: names point at their servers again from then. */
+  /** When it was turned off: names point at their servers again from the next pass over them. */
   readonly ending?: number;
-  /** When the address is given back to the provider, once it was turned off. */
+  /** When the address is given back to the provider: absent until the last of Weft's names has left it. */
   readonly given_back_at?: number;
+  /** `edge.disable`'s: each custom domain whose A record may still be the address, with the record it needs now. */
+  readonly repoint?: readonly Domain[];
 }

@@ -7,6 +7,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Control plane
 
+- The control plane no longer copies all its settings several times for each request it answers.
 - One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
   piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
   nothing is closed. An upload that keeps moving works as before, however long it takes.
@@ -63,6 +64,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Releases
 
+- Installing a release again over a server whose agent had just taken it by itself no longer waits 200 seconds and then
+  restarts its router, which turned away the visitors of that moment. It met a self-hosted Weft being upgraded with
+  `self-host.sh` where packages took a while to fetch, as on a first upgrade on Ubuntu 24.04 (decision 0175).
 - A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
   finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
   stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI is added afterward
@@ -100,6 +104,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketplace
 
+- weft.sh/marketplace is one list to read: what an app needs, and the services for it, a line each. It says once that
+  none can be installed yet, where each of the twenty-one had a badge and a button of its own. The search and the
+  category menu are gone from it: the whole list is a screen and a half, laid out by category.
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
   Self-Hosted Neon (Postgres 16) is listed as **Coming soon** until your servers can run it and back it up;
   this release ships the catalog, and the API, CLI, MCP tools and dashboard page it will be used through. Coming
@@ -182,6 +189,18 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   - One that can wait is told how a deploy or a command stands until it ends.
   - It can show your deployments, your servers and the calculators as pages in the chat, and read playbooks for deploying
     a repository and for moving here from Vercel, Railway or Coolify.
+- A server a release behind its control plane keeps to a project's access policy when it names somebody in a way that
+  server does not know: that name lets nobody in, and changes nothing for the others the policy names. One that the
+  control plane itself does not know is shown as it is kept, and `weft access deny` takes it off in those words.
+- One project, server or setting whose stored record a release cannot read costs itself alone, and never the lists it is in.
+  It is left out and named in the control plane's log, once; one that guards something (a firewall, an access policy, a
+  takedown) stays shut. A firewall with a rule the release cannot read shows two rules in its place, blocking `0.0.0.0/0`
+  and `::/0`, and refuses everyone. The rule itself is lost with the first change made to that firewall there: take the
+  two blocks away and set the rule again.
+- A project whose root directory a release cannot read builds nothing until it is set again, from its repository or from a
+  folder (`weft deploy --folder`): each deploy fails naming it, before anything is fetched.
+- A project's root directory is kept without the spaces and slashes at its ends however they are mixed (`web /` is `web`),
+  and one that leaves the repository written that way (`.. /`) is refused.
 - A cloud account with more servers than one page of its provider's list holds is read whole. A server on a
   later page was taken for one never made, so Weft made another in its place while its owner went on paying
   for both.
@@ -216,6 +235,31 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A server whose agent is older than its control plane no longer goes offline for good over a routing table it
   cannot read: its apps serve on as they were, and it is still told of the release that reads it and moves to it
   by itself. One new word in the table costs the app it is about, and never every app on the server.
+- A project has at most 100 bypass tokens, 750 share links that have not run out and 200 names in its access policy.
+  One more is refused, saying what to do; a project that has more keeps them. An agent token for previews can now
+  revoke a bypass token that opens previews alone, so a script can clear up the ones it made.
+- Connecting a cloud account again with a token that does not see the servers Weft made there, or the edge address,
+  is refused: a token of another account made Weft forget servers that went on being billed. `weft clouds connect
+  --leave-servers`, or Connect all the same under the refusal in the dashboard, connects it for an account that is
+  really gone (decision 0171).
+- Every cloud account a team has connected is looked after, not only the one its autoscaler works in: a server whose
+  making was cut short is settled, and one retired is destroyed, whichever account it is in and whether or not that
+  account's autoscaler is on.
+- A provider that will not destroy a server no longer stops the autoscaler: it goes on adding servers and looking after
+  the others, says once why that one still stands, and mails it to the team's alert addresses, once however its answers
+  change.
+- The autoscaler gives up on no server in a cloud account set to `dry-run` (`weft clouds scaling <provider> dry-run`).
+  It says which one it would have given up on and destroyed, and that the server is billed until you destroy it. A
+  server you removed is still destroyed there.
+- `weft edge enable` turns edge mode on only once the provider has routed the address to a server. When it will not, the
+  command says why, the address is given back, and your apps stay where they were; before, every name went to an address
+  that led nowhere. A server in a region the address cannot be routed to neither holds it nor stands by.
+- An edge address that is turned off is given back to the provider only once Weft's names have left it, even where the
+  DNS provider cannot be reached for a while. `weft edge disable` and the dashboard list each custom domain whose A
+  record may still be that address, with the record to make in its place.
+- The last server carrying the edge address can be removed: it is destroyed once no other server can take the address
+  and two minutes have passed since Weft's names left it, and the next server you add is given it. It was retired,
+  billed and never destroyed until edge mode was turned off.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)
@@ -333,6 +377,26 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A rollback to a deployment whose build the server no longer has costs no visitor an answer, and takes effect only once
   that deployment is built again: until then, and while that build fails, visitors go on getting the deployment you
   rolled back from, and a line in the project's log says so. Production used to be down for as long as that took.
+- An idle app freezes again after a visitor left while it was waking. One who closed the page in that moment kept
+  the app running, and its memory taken, until the server's router was next started.
+- A certificate authority that stops answering no longer holds up every other certificate on a server: each thing
+  asked of it has a minute and each check 90 seconds, then the next domain has its turn (decision 0018).
+- Reading a project's whole log no longer slows the other apps on its server. Eight may read one project's at a time,
+  the next is asked to come back in a minute, and one who takes nothing for ten minutes is let go (decision 0085).
+  `weft logs --whole` reads every server's part from the start, however long another's lines take to print or to read
+  in a pager; what waits its turn is kept in the machine's temporary folder until the command ends.
+- A server whose disk is full for a moment keeps the minutes it could not write, of metrics and of the access log,
+  and writes them once there is room, for up to 15 minutes; its apps are scaled as before meanwhile (decision 0099).
+- One address may hold 8,192 of the 65,536 connections a server's router has room for, so no one visitor can take them
+  all; a proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare and the team's own servers are not held to that (decision 0204).
+- Ten minutes after a deployment's last address is gone, its server's router lets go of what it knew of its visits
+  (when the last one was, whether the app slept) and of which of its cached pages were out of date. That grew with
+  every preview the server had ever served, and with it a report the router writes every second.
+- Revoking a share link or a bypass token, removing a member or protecting production also closes what they had open,
+  within seconds: WebSockets, streams of events, and any other answer still arriving that gave no length.
+  Before, those went on until they ended by themselves (decision 0186).
+- Apps are left running when a server cannot say for a moment what runs on it. The agent took them all for gone, and
+  stopped and started every app at once (decision 0034).
 - A token held to one project's previews reaches that and no more however its request is written: a request
   with a field its operation does not take, one said twice or one in the wrong place is refused, and says
   which (decision 0030). Limits on exports and feedback count each caller apart.
@@ -379,6 +443,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
+- `weft servers drain` finishes where a project's production runs a promoted preview, and production stays up while the
+  two move: before, the drain stood still and production was not started again if it stopped (decision 0071).
 - A promoted preview of a commit is built on the server production runs on, so production no longer answers 503 after
   promoting one. Promoting or going back in a project that never deployed production places it, so its background jobs
   are sent to it and its crons run. A preview deployed from a folder has no commit to build again: production placed for
@@ -404,6 +470,26 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - Deleting a project also removes the folders `weft deploy --folder` sent to the team's own bucket for it, which had stayed
   there for good. The answer now says what does stay in the bucket: its builds, caches and files (decision 0193).
+- What a team names (a webhook, a bucket, a server, a production's own domain, a remote image) is reached only at an
+  address IANA's registries leave to the public internet: every range they keep for something else is refused, written
+  as IPv4 or inside IPv6. A webhook saved at such an address stays listed, and its deliveries say why they fail
+  (decision 0111).
+- One team's webhooks no longer wait for another's: each look sends every team's oldest first, 20 at once and up to 200
+  in a look. A delivery one release cannot read holds up no other (decision 0236).
+- A webhook is sent `deploy.failed` whichever way a deploy fails: also when its server goes quiet, its build passes the
+  time limit, or it fails on a build server. It is sent `server.offline` also when the server's apps were started on
+  another server. An event is queued once however often it is reported, under one `webhook-id`, so a receiver can tell a
+  repeat.
+- A receiver that answers 2xx is not sent the event again, however its answer ends.
+- `weft webhooks test` is refused while 1,000 deliveries wait for that webhook. A webhook's address holds at most 2,048
+  characters in its path and in its query, and no character a request cannot carry. A webhook added before
+  with any other address stays, and is listed, changed and removed as before.
+- Turning a webhook off stays, though someone changes its events or address at the same time.
+- `server.hygiene_alert` is sent when a server first needs attention, as Server Hygiene & Patch Status says it, and again
+  only after it was well. Until now it could be asked for and was never sent.
+- `backup.completed` is no longer offered to webhooks, since nothing makes a backup yet. A webhook that asked for it stays
+  as it is.
+- `weft webhooks test` sends an event the webhook asked for, where it always sent `deploy.succeeded`.
 
 ## 0.1.9 (2026-12-21)
 

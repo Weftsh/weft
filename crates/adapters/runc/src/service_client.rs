@@ -120,12 +120,14 @@ impl Runtime for ServiceRuntime {
         self.done(&request).map_err(|reason| RuntimeError::Limit { id: id.to_owned(), reason })
     }
 
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+    /// No answer says nothing of the containers, which outlive the service: it may only be starting again.
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
         match self.ask(&Request::Processes) {
             Ok(Answer::Processes(processes)) => {
-                processes.into_iter().map(|(id, status)| (id, status.process())).collect()
+                Ok(processes.into_iter().map(|(id, status)| (id, status.process())).collect())
             }
-            _ => Vec::new(),
+            Ok(other) => Err(RuntimeError::List { reason: unexpected(&other) }),
+            Err(reason) => Err(RuntimeError::List { reason }),
         }
     }
 
