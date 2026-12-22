@@ -5,11 +5,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.11 (2026-12-22)
+
 ### Control plane
 
 - One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
   piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
   nothing is closed. An upload that keeps moving works as before, however long it takes.
+
 ### Deploys and previews
 
 - A server's first preview has its screenshot, however long Chrome's image takes to fetch.
@@ -48,14 +51,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   none of them; the control plane keeps its name and when it went, and the operator's reports of it. One the operator has
   taken down is deleted only once it is put back (decision 0193).
 
-### Dashboard
 ### Releases
 
-- A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
-  finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
-  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI is added afterward
-  with signed sums of its own, `SHA256SUMS.macos`, so no file a server fetches is ever replaced; until then
-  `install.sh` on a Mac says that its build is on its way. Intel Mac CLI builds are not shipped.
+- The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI is added to a release with signed sums of its own,
+  `SHA256SUMS.macos`, so no file a server fetches is ever replaced; until then `install.sh` on a Mac says that its build
+  is on its way (decision 0216).
 
 ### Teams and sign-in
 
@@ -88,69 +88,23 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketplace
 
-- Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
-  Self-Hosted Neon (Postgres 16) is listed as **Coming soon** until your servers can run it and back it up;
-  this release ships the catalog, and the API, CLI, MCP tools and dashboard page it will be used through. Coming
-  Soon entries (auth, cache, object storage, billing, **Svix** for webhooks, analytics, errors/uptime, search,
-  jobs, realtime utilities, and self-hosted Actions runners) are listed for the roadmap and cannot be provisioned
-  yet (decision 0214).
 - What linking a service does to a project is settled before the first can be provisioned (decision 0214): a link never
   takes the place of a variable the project has, and says what to do instead; it reaches production alone unless told
   otherwise, as a preview would share production's data; unlinking and deleting take away only what the service itself
   wrote; and each deploys again what it changed, or says what it would change with `--dry-run`.
-- Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
-  catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
 
 ### Dashboard
 
 - The Feedback dialog takes the keyboard as it opens and gives it back as it closes.
 - Long webhook URLs wrap inside the one-time secret panel and Remove/Rotate confirm dialogs on a phone, with
   no sideways scroll.
-- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
-  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
-- An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
-  choosing the code that runs, spending money, removing something and changing production. It still deploys
-  previews and sets variables (decision 0042).
-- A link to the dashboard can no longer write a notice in Weft's name, and a very long line in a build's log
-  no longer stops its page.
 
 ### Docs
-
-- weft.sh has a **Server Hygiene & Patch Status** page at `/server-hygiene`: the seven read-only, file-only
-  host probes (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift),
-  where they surface (dashboard, CLI, MCP via `servers.list`), and a clear boundary that you own your
-  server's security — not 0-day protection, EDR, or managed security.
 
 - The [threat model](docs/threat-model.md) names the tests that try each attack it lists. Eight of its rows named one
   that tried something near it, and now name one that tries the attack itself: a preview's build given a variable
   production alone has, a cloud account's token copied to another team, and a preview's cookies and bypass token
   reaching the app are the three nothing had tried.
-
-### Marketing site
-
-- Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
-  refuse `` `inline code` `` left in copy (use real `<code>` instead).
-- New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on
-  nginx ports 80/8080, Hono API, BullMQ `worker_only`), seven bounded packages, architecture gates, Marketplace
-  env vars, a `weft login` / `projects create` / `deploy` quick start, and the pre-wired GitHub Actions → Weft
-  deploy workflow. Linked from the nav, footer, docs, move-from-vercel and `llms.txt`. The starter is
-  MIT-licensed; Weft Deploy remains open-code / source-available under FSL-1.1-ALv2.
-- VPS sizing calculator at `/tools/vps-size`: framework, productions, previews, bandwidth and managed DB →
-  recommended DigitalOcean droplet, Weft hosted cost, and a downloadable stack card. Keyless
-  `POST /api/tools/vps-size` (decision 0211).
-- What you type into weft.sh's tools never goes with an analytics event: the domain checker keeps a domain
-  in its address's fragment, which analytics leaves out, and a link shared before still opens the domain it
-  names (decision 0211).
-- The guide and the agent skill have a browser trade a preview's bypass token for that preview's cookie, in
-  one request to the preview alone. The header they advised went to every host the page loaded from
-  (decision 0009).
-- Custom-domain / SSL / CAA readiness at `/tools/domain-check`: the DNS and CAA records Weft expects, as advice
-  only — never probes your host. Keyless `POST /api/tools/domain-check` (decision 0211).
-- Next.js standalone Dockerfile generator at `/tools/nextjs-dockerfile`: multi-stage Dockerfile plus
-  `next.config` snippet. Keyless `POST /api/tools/nextjs-dockerfile` (decision 0211).
-- Deployed with Weft badge at `/badge.svg` and `/tools/badge` (Markdown and HTML copy helpers).
-- `/llms.txt` documents every keyless tool API; PostHog events tag `source: agent-api | web-widget` and
-  `user_agent`.
 
 ### CLI
 
@@ -159,9 +113,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
-- A cloud account with more servers than one page of its provider's list holds is read whole. A server on a
-  later page was taken for one never made, so Weft made another in its place while its owner went on paying
-  for both.
 - One function's mistake no longer stops a project's others: a function that answers after its time limit, or leaves a
   failed promise behind, fails alone and is named in the logs. After an exception nobody caught, requests under way get
   their answers before the functions start again. From each project's next deploy (decision 0067).
@@ -193,29 +144,17 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A server whose agent is older than its control plane no longer goes offline for good over a routing table it
   cannot read: its apps serve on as they were, and it is still told of the release that reads it and moves to it
   by itself. One new word in the table costs the app it is about, and never every app on the server.
-- Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
-  `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
-- **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)
-  with MCP tool annotations, plus **keyless tools** at `/v1/mcp/keyless` (Vercel savings, `vercel.json` check,
-  VPS sizing, Next.js Dockerfile, domain readiness)—rate-limited and tagged `source: mcp-keyless` in PostHog.
-  Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
-  Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
 - An MCP client that asks before a tool runs now asks before every one that lets somebody in, hands a secret
   out or cannot be taken back: each tool says what it does (decision 0161). A token an MCP client was given
   names that client in the token list and the activity log, so it can be revoked alone.
 - `mcp.weft.sh` answers MCP and nothing else of the control plane.
 - The activity log says when someone signs in with `weft login` or lets an MCP client in.
 - Answers that hold logs, commit messages or reports tell an agent that those words are data.
-- Each server's **Server Hygiene & Patch Status** is reported by its agent (pending Ubuntu security updates,
-  `unattended-upgrades`, reboot-required, SSH password auth, firewall, TLS cert expiry, and agent/runtime
-  version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. A server reads `ok`
-  only when its security updates, automatic upgrades, SSH passwords and firewall are all known and good; one with
+- A server's **Server Hygiene & Patch Status** reads `ok` only when its security updates, automatic upgrades, SSH passwords and firewall are all known and good; one with
   nothing wrong and one of those not known reads `unknown` and says which. SSH is read as sshd reads its config,
   upgrades as apt does, and update counts only while apt's own lists are fresh. You own your server's security — these
   checks are informational, not 0-day protection, EDR, or managed security (decision 0212).
-- Custom domains no longer burn Let's Encrypt's failed-validation quota while DNS still points at another host
-  (for example Coolify during a zero-downtime cutover). `weft-router` looks the name up before each HTTP-01 order,
-  again every 20 seconds, and asks at once when it leads to this server, to the team's edge or to a server that passes
+- `weft-router` looks a custom domain's name up before each HTTP-01 order, again every 20 seconds, and asks at once when it leads to this server, to the team's edge or to a server that passes
   the challenge on here; a name that plainly leads elsewhere is asked for once an hour until then. Where DNS cannot
   tell (a server behind NAT, a name at Cloudflare) it asks at once, then at most four times an hour, and a certificate
   in force is renewed whatever DNS says, so a server behind NAT, a load balancer or a proxy keeps its certificates.
@@ -272,23 +211,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   control plane or its database failed at that moment; builds left "Building" for ever by it before are ended too
   (decision 0040).
 - The control plane's memory no longer grows with every custom domain anyone ever checked.
-- CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
-  budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
-  checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run
-  50892613474).
 - The activity log no longer says that something was deleted, removed or revoked when there was nothing there to begin
   with: that line now ends "(nothing there, not done)", as a dry run's says it was one (decision 0190).
-- A repository that commits a link where Weft reads or writes a build's files reaches nothing outside its
-  own build: the router serves a folder only from inside the build it belongs to, and an image is exported
-  to a folder of the agent's own first.
-- A Build Output API build that keeps prerender fallbacks under `functions/` but leaves no `static/`
-  directory on disk still answers those fallbacks on the first visit. The link fix had looked for
-  `functions/` through `static/`, which every such deploy names but a build may omit on disk.
-- CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
-  marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
-  binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
-  plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
-  open-code / source-available under FSL-1.1-ALv2.
 - A token held to one project's previews reaches that and no more however its request is written: a request
   with a field its operation does not take, one said twice or one in the wrong place is refused, and says
   which (decision 0030). Limits on exports and feedback count each caller apart.
@@ -313,12 +237,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - While an app moves between servers its crons run on one of the two, not on both; and on an edge server that is home
   to an app spread across several, none of its cron or job calls is lost to another server.
 - A day of a project's metrics takes at most 64 MB of a server's disk, whatever a visitor sends as a request's method.
-- A team can name HTTPS endpoints that receive Standard Webhooks when a deploy starts, succeeds or fails,
-  or when a server goes offline: `weft webhooks create --url https://… --event deploy.succeeded`. The
-  signing secret is shown once, at create and when it is rotated (`weft webhooks rotate`). A private or
-  local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
-  what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
-  added or its secret is rotated, and the list afterwards has no secret (decision 0209).
 - Installing Weft on a server does nothing as root in the folder the agent's own user keeps its releases in: that user
   lays each release out itself. A link there that leads out of the folder stops an install with "Permission denied"
   (decision 0069).
@@ -329,6 +247,115 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   the release's sums. For builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key (decision 0189).
 - A control plane built without Weft's release key says so as it starts, and warns with each server it installs that
   the release's signature was not checked (decision 0189).
+
+## 0.1.10 (2026-12-21)
+
+### Releases
+
+- A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
+  finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
+  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI attaches afterward
+  with the same `SHA256SUMS` re-signed and every Linux digest unchanged; Intel Mac CLI builds are not shipped.
+
+### Marketplace
+
+- Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
+  Self-Hosted Neon (Postgres 16) is listed as **Coming soon** until your servers can run it and back it up;
+  this release ships the catalog, and the API, CLI, MCP tools and dashboard page it will be used through. Coming
+  Soon entries (auth, cache, object storage, billing, **Svix** for webhooks, analytics, errors/uptime, search,
+  jobs, realtime utilities, and self-hosted Actions runners) are listed for the roadmap and cannot be provisioned
+  yet (decision 0214).
+- Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
+  catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
+
+### Dashboard
+
+- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
+  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
+- An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
+  choosing the code that runs, spending money, removing something and changing production. It still deploys
+  previews and sets variables (decision 0042).
+- A link to the dashboard can no longer write a notice in Weft's name, and a very long line in a build's log
+  no longer stops its page.
+
+### Docs
+
+- weft.sh has a **Server Hygiene & Patch Status** page at `/server-hygiene`: the seven read-only, file-only
+  host probes (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift),
+  where they surface (dashboard, CLI, MCP via `servers.list`), and a clear boundary that you own your
+  server's security — not 0-day protection, EDR, or managed security.
+
+### Marketing site
+
+- Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
+  refuse `` `inline code` `` left in copy (use real `<code>` instead).
+- New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on
+  nginx ports 80/8080, Hono API, BullMQ `worker_only`), seven bounded packages, architecture gates, Marketplace
+  env vars, a `weft login` / `projects create` / `deploy` quick start, and the pre-wired GitHub Actions → Weft
+  deploy workflow. Linked from the nav, footer, docs, move-from-vercel and `llms.txt`. The starter is
+  MIT-licensed; Weft Deploy remains open-code / source-available under FSL-1.1-ALv2.
+- VPS sizing calculator at `/tools/vps-size`: framework, productions, previews, bandwidth and managed DB →
+  recommended DigitalOcean droplet, Weft hosted cost, and a downloadable stack card. Keyless
+  `POST /api/tools/vps-size` (decision 0211).
+- What you type into weft.sh's tools never goes with an analytics event: the domain checker keeps a domain
+  in its address's fragment, which analytics leaves out, and a link shared before still opens the domain it
+  names (decision 0211).
+- The guide and the agent skill have a browser trade a preview's bypass token for that preview's cookie, in
+  one request to the preview alone. The header they advised went to every host the page loaded from
+  (decision 0009).
+- Custom-domain / SSL / CAA readiness at `/tools/domain-check`: the DNS and CAA records Weft expects, as advice
+  only — never probes your host. Keyless `POST /api/tools/domain-check` (decision 0211).
+- Next.js standalone Dockerfile generator at `/tools/nextjs-dockerfile`: multi-stage Dockerfile plus
+  `next.config` snippet. Keyless `POST /api/tools/nextjs-dockerfile` (decision 0211).
+- Deployed with Weft badge at `/badge.svg` and `/tools/badge` (Markdown and HTML copy helpers).
+- `/llms.txt` documents every keyless tool API; PostHog events tag `source: agent-api | web-widget` and
+  `user_agent`.
+
+### Platform
+
+- A cloud account with more servers than one page of its provider's list holds is read whole. A server on a
+  later page was taken for one never made, so Weft made another in its place while its owner went on paying
+  for both.
+- Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
+  `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
+- **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)
+  with MCP tool annotations, plus **keyless tools** at `/v1/mcp/keyless` (Vercel savings, `vercel.json` check,
+  VPS sizing, Next.js Dockerfile, domain readiness)—rate-limited and tagged `source: mcp-keyless` in PostHog.
+  Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
+  Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
+- Each server's **Server Hygiene & Patch Status** is reported by its agent (pending Ubuntu security updates,
+  `unattended-upgrades`, reboot-required, SSH password auth, firewall, TLS cert expiry, and agent/runtime
+  version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. You own your
+  server's security — these checks are informational, not 0-day protection, EDR, or managed security
+  (decision 0212).
+- Custom domains no longer burn Let's Encrypt's failed-validation quota while DNS still points at another host
+  (for example Coolify during a zero-downtime cutover). `weft-router` waits until the name resolves to this
+  server or edge address before any HTTP-01 order, retries that check every 20 seconds with the observed vs
+  expected addresses recorded, and as soon as DNS flips fires the first ACME order cleanly.
+  `weft servers diagnose` (and `--json`) and project domain status show each host's TLS/ACME standing —
+  waiting on DNS, refused with the last ACME error, or active — so a `rateLimited` or "pointing elsewhere"
+  failure is visible without reading the router's stderr (decision 0210).
+- CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
+  budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
+  checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run
+  50892613474).
+- A repository that commits a link where Weft reads or writes a build's files reaches nothing outside its
+  own build: the router serves a folder only from inside the build it belongs to, and an image is exported
+  to a folder of the agent's own first.
+- A Build Output API build that keeps prerender fallbacks under `functions/` but leaves no `static/`
+  directory on disk still answers those fallbacks on the first visit. The link fix had looked for
+  `functions/` through `static/`, which every such deploy names but a build may omit on disk.
+- CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
+  marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
+  binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
+  plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
+  open-code / source-available under FSL-1.1-ALv2.
+- A team can name HTTPS endpoints that receive Standard Webhooks when a deploy starts, succeeds or fails,
+  or when a server goes offline: `weft webhooks create --url https://… --event deploy.succeeded`. The
+  signing secret is shown once, at create and when it is rotated (`weft webhooks rotate`). A private or
+  local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
+  what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
+  added or its secret is rotated, and the list afterwards has no secret (decision 0209).
 
 ## 0.1.9 (2026-12-21)
 
