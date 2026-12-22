@@ -5,12 +5,16 @@
 
 use std::time::Duration;
 
+use sqlx::{Postgres, Transaction};
 use weft_domain::{
     Activity, Alert, AlertAddress, AlertEnd, EmailAddress, MOST_ALERT_ADDRESSES, TeamId, Timestamp,
 };
 use weft_ports::{AddedAddress, AlertStore, AlertStoreError};
 
 use crate::{PgStores, corrupt, millis, timestamp};
+
+#[path = "alert_confirmations.rs"]
+mod alert_confirmations;
 
 /// How long each mail is kept for `mails_since`.
 const MAILS_KEPT: Duration = Duration::from_secs(24 * 60 * 60);
@@ -21,6 +25,16 @@ fn unavailable(error: impl std::fmt::Display) -> AlertStoreError {
 
 fn unreadable(table: &str, what: impl std::fmt::Display) -> AlertStoreError {
     unavailable(corrupt(table, what))
+}
+
+/// How many addresses `team` names.
+async fn names(tx: &mut Transaction<'static, Postgres>, team: &TeamId) -> Result<usize, AlertStoreError> {
+    let (named,): (i64,) = sqlx::query_as("SELECT count(*) FROM alert_addresses WHERE team = $1")
+        .bind(team.as_str())
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(unavailable)?;
+    Ok(usize::try_from(named).unwrap_or(usize::MAX))
 }
 
 impl AlertStore for PgStores {
@@ -45,48 +59,46 @@ impl AlertStore for PgStores {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(unavailable)?;
-        let added = match named {
-            Some((Some(_),)) => AddedAddress::AlreadyConfirmed,
-            Some((None,)) => {
-                sqlx::query(
-                    "UPDATE alert_addresses SET token_digest = $3, token_until = $4 WHERE team = $1 AND address = $2",
-                )
-                .bind(team.as_str())
-                .bind(address.as_str())
-                .bind(digest)
-                .bind(millis(until))
-                .execute(&mut *tx)
-                .await
-                .map_err(unavailable)?;
-                AddedAddress::Waiting
-            }
-            None => {
-                let (named,): (i64,) = sqlx::query_as("SELECT count(*) FROM alert_addresses WHERE team = $1")
-                    .bind(team.as_str())
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(unavailable)?;
-                if usize::try_from(named).unwrap_or(usize::MAX) >= MOST_ALERT_ADDRESSES {
-                    AddedAddress::TooMany
-                } else {
-                    sqlx::query(
-                        "INSERT INTO alert_addresses (team, address, added_at, token_digest, token_until) \
-                         VALUES ($1, $2, $3, $4, $5)",
-                    )
-                    .bind(team.as_str())
-                    .bind(address.as_str())
-                    .bind(millis(at))
-                    .bind(digest)
-                    .bind(millis(until))
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(unavailable)?;
-                    AddedAddress::Waiting
-                }
-            }
+        let refused = match named {
+            Some((Some(_),)) => Some(AddedAddress::AlreadyConfirmed),
+            None if names(&mut tx, team).await? >= MOST_ALERT_ADDRESSES => Some(AddedAddress::TooMany),
+            _ => alert_confirmations::count(&mut tx, team, address, at).await?.map(AddedAddress::TooSoon),
         };
+        if let Some(refused) = refused {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(refused);
+        }
+        sqlx::query(
+            "INSERT INTO alert_addresses (team, address, added_at, token_digest, token_until) \
+             VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (team, address) DO UPDATE SET token_digest = $4, token_until = $5",
+        )
+        .bind(team.as_str())
+        .bind(address.as_str())
+        .bind(millis(at))
+        .bind(digest)
+        .bind(millis(until))
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
-        Ok(added)
+        Ok(AddedAddress::Waiting)
+    }
+
+    async fn forget_confirmation(
+        &self,
+        team: &TeamId,
+        address: &EmailAddress,
+        at: Timestamp,
+    ) -> Result<(), AlertStoreError> {
+        sqlx::query("DELETE FROM alert_confirmations WHERE team = $1 AND address = $2 AND at = $3")
+            .bind(team.as_str())
+            .bind(address.as_str())
+            .bind(millis(at))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
     }
 
     async fn waiting(

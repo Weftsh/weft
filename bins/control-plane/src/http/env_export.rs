@@ -78,6 +78,8 @@ pub(super) async fn export<S: Stores>(
              -----BEGIN WEFT ENV ENC-----\n{b64}\n-----END WEFT ENV ENC-----\n"
         ),
     };
+    // Counted above (decision 0200), and to an address that agreed.
+    // ast-grep-ignore: mail-sent-uncounted
     Mailer::send(mailer.as_ref(), &mail)
         .await
         .map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;

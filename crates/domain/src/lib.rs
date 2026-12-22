@@ -9,6 +9,7 @@ pub mod account;
 pub mod activity;
 pub mod address;
 pub mod agent_token;
+pub mod alert_confirmations;
 pub mod alert_fatigue;
 pub mod alert_settings;
 pub mod alerts;
@@ -169,6 +170,7 @@ pub use agent_token::{
     AgentScope, DEFAULT_DAYS, MOST_DAYS, Needs, Reach, Refused, TokenError, allows, check_token_name,
     expires_at,
 };
+pub use alert_confirmations::{CONFIRMATIONS_KEPT, ConfirmationsSent};
 pub use alert_fatigue::{
     ACME_TLS_GRACE, ALERT_BURST_WINDOW, ALERT_FLAP_COOLDOWN, ALERTS_PER_BURST, DEFAULT_DOWNTIME_ALERT_DELAY,
     DEPLOY_ALERT_GRACE, MAX_DOWNTIME_ALERT_DELAY, MIN_DOWNTIME_ALERT_DELAY, OFFLINE_ALERT_AFTER,

@@ -185,6 +185,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A project has a hundred custom domains at most, and their checks run a few at a time, so one project with a great
   many no longer slows every other team's. A project that already has more keeps them all; it adds another once it is
   under a hundred (decision 0098).
+- Naming an alert address again, or removing it and naming it again, mails it another confirmation link every ten
+  minutes at most and four times a day, and a team has twenty such links a day in all; and an address that refuses mail
+  no longer holds up other teams' alerts (decision 0100).
 
 ## 0.1.9 (2026-12-21)
 

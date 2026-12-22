@@ -33,6 +33,9 @@ pub enum AddedAddress {
     AlreadyConfirmed,
     /// The team already names `MOST_ALERT_ADDRESSES`, and this is not one of them.
     TooMany,
+    /// Nothing changed, a token it waits for still good: it, or the team, was mailed too often lately to be mailed
+    /// again before this time (`ConfirmationsSent`).
+    TooSoon(Timestamp),
 }
 
 /// The addresses and the outbox, kept beside the activity log so an alert is written with its entry.
@@ -40,7 +43,9 @@ pub enum AddedAddress {
 /// Addresses, each team's apart:
 /// - `add_address` names an address, waiting for the token whose digest it is given until `until`; naming one that
 ///   is waiting gives it the new token in place of its old one; one already confirmed is left as it is; a team holds
-///   `MOST_ALERT_ADDRESSES` at most.
+///   `MOST_ALERT_ADDRESSES` at most. Each that leaves an address waiting counts as one mail sent to it, whatever
+///   becomes of the address after, and none is let past what `ConfirmationsSent` allows, of two at once either.
+/// - `forget_confirmation` takes back the count of a mail that was never sent: the one `add_address` made at `at`.
 /// - `waiting` is the address a digest names while it may still be confirmed; `confirm` confirms it, once: the token
 ///   works no more after.
 /// - `remove_address` stops an address at once, its token with it; `addresses` lists a team's, oldest first.
@@ -70,6 +75,13 @@ pub trait AlertStore: Send + Sync {
         at: Timestamp,
         until: Timestamp,
     ) -> impl Future<Output = Result<AddedAddress, AlertStoreError>> + Send;
+
+    fn forget_confirmation(
+        &self,
+        team: &TeamId,
+        address: &EmailAddress,
+        at: Timestamp,
+    ) -> impl Future<Output = Result<(), AlertStoreError>> + Send;
 
     fn waiting(
         &self,

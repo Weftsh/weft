@@ -679,7 +679,8 @@ plane that shares a machine or a private network with its servers sends every ch
 
 Alerts reach a team by email once the control plane has an SMTP relay ([self-hosting](self-hosting.md#alerts-by-email)):
 `weft alerts add ops@example.com`, or the Team page's Alerts tab, and the address is used once someone presses Confirm in
-the mail sent there. Without a relay, alerts are in the activity log (`weft activity`).
+the mail sent there (named again, it is mailed another every ten minutes at most, and four a day). Without a relay,
+alerts are in the activity log (`weft activity`).
 
 ## Commands, crons, jobs and files
 

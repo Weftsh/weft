@@ -19,6 +19,8 @@ pub(crate) struct Log {
     pub(crate) outbox: Vec<Outboxed>,
     /// Each alert mail sent: its team and when.
     pub(crate) mails: Vec<(TeamId, Timestamp)>,
+    /// Each confirmation mail counted: its team, its address and when, removed or not.
+    pub(crate) confirmations: Vec<(TeamId, EmailAddress, Timestamp)>,
     /// When a connection incident was last mailed, by team and key (decision 0196).
     pub(crate) incidents: Vec<(TeamId, String, Timestamp)>,
     /// Team uptime alert defaults (decision 0197).

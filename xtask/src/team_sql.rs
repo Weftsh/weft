@@ -65,6 +65,7 @@ const SWEEPS: &[(&str, &str)] = &[
         "DELETE FROM background_jobs WHERE (state = 'done' AND settled_at <= $1 - $2) OR (state = 'dead'",
         "jobs long settled are forgotten",
     ),
+    ("DELETE FROM alert_confirmations WHERE at <= $1", "confirmation mails older than a day are forgotten"),
     (
         "UPDATE servers AS s SET offline_since = NULL FROM (SELECT id, offline_since FROM servers WHERE id = $1",
         "one server's, by the id of the row locked in its `FROM`",
