@@ -37,13 +37,17 @@ impl<S: Stores> AppState<S> {
     }
 }
 
-/// One look at every team's edge, and at every address asked of a provider that no edge holds (`Edge::settle`): what each
-/// wrote in its team's activity log, or why it could not look. One failure never keeps the others from their look. A team whose holder or standby changed is announced: its servers' routing
-/// tables say who passes its requests, and its names point back at its servers while no server holds the address.
-pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<Vec<Activity>, String>)> {
+/// What one look came to: whose edge it was, or no team's where the store itself could not be read, with what it wrote in
+/// that team's activity log or why it could not look.
+type Looked = (Option<TeamId>, Result<Vec<Activity>, String>);
+
+/// One look at every team's edge, and at every address asked of a provider that no edge holds (`Edge::settle`). One
+/// failure never keeps the others from their look. A team whose holder or standby changed is announced: its servers'
+/// routing tables say who passes its requests, and its names point back at its servers while no server holds the address.
+pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<Looked> {
     let edges = match state.servers.edges().await {
         Ok(edges) => edges,
-        Err(error) => return vec![(TeamId::first(), Err(error.to_string()))],
+        Err(error) => return vec![(None, Err(error.to_string()))],
     };
     let mut done = Vec::with_capacity(edges.len());
     for edge in edges {
@@ -54,7 +58,7 @@ pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Res
         if outcome.as_ref().is_ok_and(|told| !told.is_empty()) {
             state.changes.announce(Some(&edge.team)).await;
         }
-        done.push((edge.team, outcome));
+        done.push((Some(edge.team), outcome));
     }
     match state.servers.addresses_asked().await {
         Ok(asked) => {
@@ -64,28 +68,35 @@ pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Res
                     None => Ok(None),
                 };
                 let outcome = outcome.map(|told| told.into_iter().collect()).map_err(|e| e.to_string());
-                done.push((asked.team, outcome));
+                done.push((Some(asked.team), outcome));
             }
         }
-        Err(error) => done.push((TeamId::first(), Err(error.to_string()))),
+        Err(error) => done.push((None, Err(error.to_string()))),
     }
     done
+}
+
+/// The lines the control plane's log keeps of one look, the team named where it was one's.
+fn said(whose: Option<&TeamId>, outcome: &Result<Vec<Activity>, String>) -> Vec<String> {
+    let edge = whose.map_or_else(|| "edge".to_owned(), |team| format!("edge: {team}"));
+    match outcome {
+        Ok(told) => told.iter().map(|entry| format!("{edge}: {}: {}", entry.what, entry.why)).collect(),
+        Err(error) => vec![format!("{edge}: {error}")],
+    }
 }
 
 /// Looks at every team's edge every `EVERY` until the process stops, saying in its log what changed.
 pub async fn run<S: Stores>(state: AppState<S>) {
     loop {
         tokio::time::sleep(EVERY).await;
-        for (team, outcome) in edge_every_team(&state).await {
-            match outcome {
-                Ok(told) if told.is_empty() => {}
-                Ok(told) => {
-                    for entry in told {
-                        eprintln!("edge: {team}: {}: {}", entry.what, entry.why);
-                    }
-                }
-                Err(error) => eprintln!("edge: {team}: {error}"),
+        for (whose, outcome) in edge_every_team(&state).await {
+            for line in said(whose.as_ref(), &outcome) {
+                eprintln!("{line}");
             }
         }
     }
 }
+
+#[cfg(test)]
+#[path = "edge_tests.rs"]
+mod tests;
