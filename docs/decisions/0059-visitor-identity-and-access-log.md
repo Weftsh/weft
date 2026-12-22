@@ -55,8 +55,8 @@ and when is it sent? What is an allow or a deny, where is the access log kept, a
   The agent sends them with the next batch of logs, the oldest ten minutes a turn, every line as the process
   `access` whatever the file says, and removes each file once the control plane has taken it, so an outage delays
   the lines and loses none; a router that restarts loses the minute in progress, as its metrics do
-  (decision 0054). At most a day of files is kept: a router whose agent is gone that long stops writing more and
-  says so.
+  (decision 0054). A minute the disk does not take is held in memory and tried again for 15 minutes (21 December
+  2026). At most a day of files is kept: a router whose agent is gone that long stops writing more and says so.
 - **Production that is not protected decides nothing**, so it logs nothing here: its requests are counted in its
   metrics and its firewall's refusals (decision 0056) answer before any sign-in.
 

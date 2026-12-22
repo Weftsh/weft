@@ -25,6 +25,9 @@ const MINUTE_MS: u64 = 60_000;
 /// How many minutes before the one in progress a report carries.
 const MINUTES_BEFORE: u64 = 4;
 
+/// How long a minute the server's disk will not take is held in memory for it: past that the oldest are let go.
+const HELD_FOR: u64 = 15 * MINUTE_MS;
+
 /// How many routes a minute counts apart; the rest are counted as `(other)`.
 const MOST_ROUTES: usize = 100;
 
@@ -68,8 +71,9 @@ pub(crate) struct Meter {
     mark: u64,
     /// Held from a minute's hand-over to its line in its file, and across a read of memory and files: a minute
     /// handed over is out of memory's unkept ones before its line is written, so a read between the two found it in
-    /// neither place.
-    keeping: Mutex<()>,
+    /// neither place. In it, the minute in which the last write that failed was tried: the next is tried in the one
+    /// after, as the disk is asked once a second.
+    keeping: Mutex<Option<u64>>,
 }
 
 impl Meter {
@@ -146,15 +150,41 @@ impl Meter {
     }
 
     /// Keeps on the server, in `data_dir`, each minute that has been over for a minute at `now_ms` (decision 0099).
+    /// What cannot be written is held for the next turn, a minute later.
     pub(crate) fn keep_ended(&self, data_dir: &Path, now_ms: u64) -> std::io::Result<()> {
-        let _keeping = self.keeping.lock().unwrap_or_else(PoisonError::into_inner);
-        crate::kept_metrics::keep(data_dir, self.ended(now_ms), now_ms)
+        let mut failed_in = self.keeping.lock().unwrap_or_else(PoisonError::into_inner);
+        let minute = now_ms / MINUTE_MS;
+        if *failed_in == Some(minute) {
+            return Ok(());
+        }
+        let kept = self.keep(data_dir, self.ended(now_ms), now_ms);
+        *failed_in = kept.is_err().then_some(minute);
+        kept
     }
 
     /// Keeps on the server, in `data_dir`, every minute not yet kept, the one in progress too: the router is stopping.
     pub(crate) fn keep_all(&self, data_dir: &Path, now_ms: u64) -> std::io::Result<()> {
         let _keeping = self.keeping.lock().unwrap_or_else(PoisonError::into_inner);
-        crate::kept_metrics::keep(data_dir, self.all_unkept(), now_ms)
+        self.keep(data_dir, self.all_unkept(), now_ms)
+    }
+
+    /// Writes the minutes handed over, and takes back those the disk did not take, but for those held long enough.
+    fn keep(&self, data_dir: &Path, ended: Vec<(String, KeptMinute)>, now_ms: u64) -> std::io::Result<()> {
+        let Err(missed) = crate::kept_metrics::keep(data_dir, ended, now_ms) else { return Ok(()) };
+        let (held, let_go): (Vec<_>, Vec<_>) =
+            missed.minutes.into_iter().partition(|(_, kept)| kept.minute.saturating_add(HELD_FOR) > now_ms);
+        let mut minutes = self.minutes();
+        for (project, kept) in held {
+            let app = if kept.revision.is_empty() { project } else { format!("{project}/{}", kept.revision) };
+            if let Some(counted) = minutes.get_mut(&(kept.minute, app)) {
+                counted.kept = false;
+            }
+        }
+        if let_go.is_empty() {
+            return Err(missed.why);
+        }
+        let why = format!("{} ({} minutes held for it too long are lost)", missed.why, let_go.len());
+        Err(std::io::Error::other(why))
     }
 
     /// `project`'s minutes from `from_ms`, those kept in `data_dir` and those not yet, with no minute being kept

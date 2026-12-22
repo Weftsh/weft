@@ -107,6 +107,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   asked of it has a minute and each check 90 seconds, then the next domain has its turn (decision 0018).
 - Reading a project's whole log no longer slows the other apps on its server. Eight may read one project's at a time,
   the next is asked to come back in a minute, and one who takes nothing for ten minutes is let go (decision 0085).
+- A server whose disk is full for a moment keeps the minutes it could not write, of metrics and of the access log,
+  and writes them once there is room, for up to 15 minutes; its apps are scaled as before meanwhile (decision 0099).
 
 ## 0.1.9 (2026-12-21)
 

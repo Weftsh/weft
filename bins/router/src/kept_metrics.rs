@@ -16,32 +16,57 @@ const DAY_MS: u64 = 24 * 60 * 60_000;
 /// The most a project's minutes take on the server; its oldest days go first past it.
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Appends each of `ended` to its project's file for its day, then sweeps if a day's file was made.
-pub(crate) fn keep(data_dir: &Path, ended: Vec<(String, KeptMinute)>, now_ms: u64) -> std::io::Result<()> {
-    let mut lines: BTreeMap<PathBuf, String> = BTreeMap::new();
+/// The minutes that could not be written, each with its project, and the first reason why.
+#[derive(Debug)]
+pub(crate) struct Missed {
+    pub(crate) minutes: Vec<(String, KeptMinute)>,
+    pub(crate) why: std::io::Error,
+}
+
+/// Appends each of `ended` to its project's file for its day, then sweeps if a day's file was made. A file that cannot
+/// be written keeps no other project's minutes from theirs: its own are handed back.
+pub(crate) fn keep(data_dir: &Path, ended: Vec<(String, KeptMinute)>, now_ms: u64) -> Result<(), Missed> {
+    let mut lines: BTreeMap<PathBuf, (String, Vec<(String, KeptMinute)>)> = BTreeMap::new();
     for (project, minute) in ended {
         // A folder is only ever a project's id, whatever a routing table says.
-        let Ok(project) = ProjectId::parse(&project) else { continue };
+        let Ok(id) = ProjectId::parse(&project) else { continue };
+        let Ok(json) = serde_json::to_string(&minute) else { continue };
         let day = minute.minute - minute.minute % DAY_MS;
-        let path = data_dir.join(METRICS_DIR).join(project.as_str()).join(format!("{day}.jsonl"));
-        let json = serde_json::to_string(&minute).map_err(std::io::Error::other)?;
-        let text = lines.entry(path).or_default();
+        let path = data_dir.join(METRICS_DIR).join(id.as_str()).join(format!("{day}.jsonl"));
+        let (text, minutes) = lines.entry(path).or_default();
         text.push_str(&json);
         text.push('\n');
+        minutes.push((project, minute));
     }
     let mut made = false;
-    for (path, text) in lines {
-        made |= !path.exists();
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+    let mut missed: Option<Missed> = None;
+    for (path, (text, minutes)) in lines {
+        let new = !path.exists();
+        let written = append(&path, &text);
+        made |= new && path.exists();
+        if let Err(error) = written {
+            let why = std::io::Error::new(error.kind(), format!("{}: {error}", path.display()));
+            missed.get_or_insert(Missed { minutes: Vec::new(), why }).minutes.extend(minutes);
         }
-        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
-        file.write_all(text.as_bytes())?;
     }
     if made {
         sweep(data_dir, now_ms);
     }
-    Ok(())
+    missed.map_or(Ok(()), Err)
+}
+
+/// Adds `text` to the end of the file at `path`, or leaves the file as it was: half a line would spoil the next one too.
+fn append(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    let before = file.metadata()?.len();
+    let written = file.write_all(text.as_bytes());
+    if written.is_err() {
+        drop(file.set_len(before));
+    }
+    written
 }
 
 /// Removes every project's files older than `KEPT_METRICS_DAYS` at `now_ms`, and each project's oldest past

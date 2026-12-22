@@ -258,7 +258,7 @@ fn start_duties(
             });
             match written.await {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) => eprintln!("cannot write load.json: {error}"),
+                Ok(Err(error)) => eprintln!("cannot write all of the load report: {error}"),
                 Err(error) => eprintln!("the load report stopped: {error}"),
             }
         }

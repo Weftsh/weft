@@ -19,7 +19,8 @@ reaches further back or says which routes were busy or slow. What does a server 
   live. Files older than 14 days are removed, and a project's oldest days go first past 64 MB. A router stopping
   (SIGTERM, as systemd stops it on every restart) writes every minute it counted, the one in progress too, each line
   marked with the router that wrote it, so the next router's line for the rest of that minute is counted beside it,
-  not taken for the same count.
+  not taken for the same count. (Changed 21 December 2026: a minute whose line could not be written, on a full disk,
+  stays in memory and is tried again each minute, for 15 of them; it was marked kept before the write, and lost with it.)
 - **A route is a request's path with what looks like an id in it made `:id`**: a segment of digits, a UUID, a hex
   string of 16 or more, or one longer than 40 characters; never its query, which carries tokens. A minute keeps its
   20 busiest routes and adds the rest up as `(other)`; while it is counted, a minute holds 100 routes at most, the
