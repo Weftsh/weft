@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { answerFor, failed, web } from './answering.mjs';
 import { addHelpers, ApiError } from './node-helpers.mjs';
+import { holdBody } from './request-bodies.mjs';
 import { typescriptHooks } from './typescript-hooks.mjs';
 
 const root = path.resolve(process.env.WEFT_FUNCTIONS ?? '.vercel/output/functions');
@@ -39,6 +40,8 @@ const told = (file, none) => {
 const limits = told('function-limits.json', {});
 /** The functions the project says to stop as soon as their visitor leaves (`supportsCancellation`). */
 const cancelling = told('function-cancels.json', []);
+/** Bytes a request to each may carry, for each whose project says so (`maxBodySize`, decision 0233). */
+const bodies = told('function-body-limits.json', {});
 const waitUntil = (promise) => Promise.resolve(promise).catch((error) => console.error(error));
 // `waitUntil` from `@vercel/functions`, which reads it from here.
 Object.defineProperty(globalThis, Symbol.for('@vercel/request-context'), {
@@ -123,15 +126,17 @@ async function fromApi(name) {
 }
 
 /** A web-standard handler (a function, `fetch`, or one export per method, each taking a `Request` and returning a
- * `Response`) answered through Node's response, the function's `name` and when it `ends` beside it. */
-async function handled(handler, { req, res, name, ends }) {
+ * `Response`) answered through Node's response, with the function's `name`, when it `ends`, and `body`, what counts what
+ * it is sent. */
+async function handled(handler, { req, res, name, ends, body }) {
   const call = typeof handler === 'function' ? handler : handler[req.method] ?? handler.fetch;
   if (typeof call !== 'function') {
     res.writeHead(405).end(`This function does not answer ${req.method}.\n`);
     return;
   }
   // Edge functions take a context beside the request; `waitUntil` lets work outlive the answer.
-  await web(call, { req, res, ends, name: `function ${name}`, cancels: cancelling.includes(name) }, { waitUntil });
+  const watched = (request, ...given) => call(body.watch(request), ...given);
+  await web(watched, { req, res, ends, name: `function ${name}`, cancels: cancelling.includes(name) }, { waitUntil });
 }
 
 /** What answers a request the router names a function for: a build output's functions, or, given `manifest`, the
@@ -155,6 +160,7 @@ async function answer(req, res) {
   // event, and one nobody listens for would stop this host and every function in it.
   res.on('error', (error) => console.error(`function ${name}: ${error.message}`));
   const ends = holdToLimit(name, res);
+  const body = holdBody(name, req, res, bodies[name], ends);
   try {
     const found = await load(name);
     if (!found) {
@@ -163,12 +169,13 @@ async function answer(req, res) {
     } else if (found.bun) {
       await (await import('./on-bun.mjs')).onBun(name, req, res);
     } else if (found.node) {
-      if (found.helpers && helpers) await addHelpers(req, res);
+      if (found.helpers && helpers) await addHelpers(req, res, bodies[name]);
       await found.node(req, res);
     } else {
-      await handled(found.web, { req, res, name, ends });
+      await handled(found.web, { req, res, name, ends, body });
     }
   } catch (error) {
+    if (body.refused()) return;
     if (error instanceof ApiError && !res.headersSent) {
       // As Vercel answers a body its helpers could not read: the status and its reason, nothing else.
       [res.statusCode, res.statusMessage] = [error.statusCode, error.message];
@@ -177,5 +184,7 @@ async function answer(req, res) {
     }
     console.error(`function ${name} failed:`, error);
     failed(res);
+  } finally {
+    body.done();
   }
 }

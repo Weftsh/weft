@@ -27,6 +27,11 @@ const FUNCTIONS_SCRIPT: &str = include_str!("functions.mjs");
 /// Where Vercel's helpers for a Node function go, beside the function host that imports them.
 const NODE_HELPERS: &str = ".weft/node-helpers.mjs";
 const NODE_HELPERS_SCRIPT: &str = include_str!("node-helpers.mjs");
+/// What the bodies of requests to functions may hold of the process's memory (decision 0233).
+const REQUEST_BODIES: &str = ".weft/request-bodies.mjs";
+const REQUEST_BODIES_SCRIPT: &str = include_str!("request-bodies.mjs");
+/// Bytes a request to a function may carry, by name, for each whose project says so (`maxBodySize`).
+const BODY_LIMITS: &str = ".weft/function-body-limits.json";
 /// The functions that stop as soon as their visitor leaves (decision 0023), by name.
 const FUNCTION_CANCELS: &str = ".weft/function-cancels.json";
 /// The Bun beside a host on Node, for the functions a build output gives to Bun (decision 0159).
@@ -50,17 +55,20 @@ pub(crate) fn write(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
     put(TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT.as_bytes())
         .and_then(|()| put(ANSWERING, ANSWERING_SCRIPT.as_bytes()))
         .map_err(|e| format!("built, but could not write the scripts the hosts share: {e}"))?;
-    if output.is_some() || api.is_some() {
-        let limits =
-            output.map_or_else(|| api.map(|api| &api.time_limits), |output| Some(&output.time_limits));
-        let cancels = output.map_or_else(|| api.map(|api| &api.cancels), |output| Some(&output.cancels));
-        let limits = serde_json::to_vec(&limits).unwrap_or_default();
-        let cancels = serde_json::to_vec(&cancels).unwrap_or_default();
+    // What the project says of each function: its time limit, whether it stops with its visitor, and what it may be sent.
+    let said = output.map(|output| (&output.time_limits, &output.cancels, &output.body_limits));
+    let said = said.or_else(|| api.map(|api| (&api.time_limits, &api.cancels, &api.body_limits)));
+    if let Some((limits, cancels, bodies)) = said {
+        let limits = serde_json::to_vec(limits).unwrap_or_default();
+        let cancels = serde_json::to_vec(cancels).unwrap_or_default();
+        let bodies = serde_json::to_vec(bodies).unwrap_or_default();
         put(FUNCTIONS, FUNCTIONS_SCRIPT.as_bytes())
             .and_then(|()| put(NODE_HELPERS, NODE_HELPERS_SCRIPT.as_bytes()))
             .and_then(|()| put(ON_BUN, ON_BUN_SCRIPT.as_bytes()))
             .and_then(|()| put(FUNCTION_LIMITS, &limits))
             .and_then(|()| put(FUNCTION_CANCELS, &cancels))
+            .and_then(|()| put(REQUEST_BODIES, REQUEST_BODIES_SCRIPT.as_bytes()))
+            .and_then(|()| put(BODY_LIMITS, &bodies))
             .map_err(|e| format!("built, but could not write the function host: {e}"))?;
     }
     // Beside a server, the server host runs them in its own process, with no host of their own.
@@ -95,6 +103,10 @@ mod tests;
 #[cfg(test)]
 #[path = "hosts_running_tests.rs"]
 mod running_tests;
+
+#[cfg(test)]
+#[path = "hosts_body_tests.rs"]
+mod body_tests;
 
 #[cfg(test)]
 #[path = "hosts_bun_tests.rs"]

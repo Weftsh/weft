@@ -8,8 +8,13 @@ use std::path::Path;
 const HOSTS: [&str; 2] = ["bins/agent/src/", "crates/adapters/frameworks/src/"];
 
 pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
+    texts(root, files).flat_map(|(file, text)| refused(&file, &text)).collect()
+}
+
+/// Each script written beside a build, and what it says.
+pub(super) fn texts(root: &Path, files: &[String]) -> impl Iterator<Item = (String, String)> {
     let read = |file: &String| Some((file.clone(), std::fs::read_to_string(root.join(file)).ok()?));
-    files.iter().filter(|file| is_script(file)).filter_map(read).flat_map(|(file, text)| refused(&file, &text)).collect()
+    files.iter().filter(|file| is_script(file)).filter_map(read)
 }
 
 fn is_script(file: &str) -> bool {
@@ -17,11 +22,15 @@ fn is_script(file: &str) -> bool {
         && HOSTS.iter().any(|dir| file.starts_with(dir))
 }
 
+/// Whether `line` of a script is more than a comment.
+pub(super) fn is_code(line: &str) -> bool {
+    !line.trim_start().starts_with("//") && !line.trim_start().starts_with('*')
+}
+
 /// Each line of a host's script that does what none may.
 fn refused(file: &str, text: &str) -> Vec<String> {
-    let code = |line: &str| !line.trim_start().starts_with("//") && !line.trim_start().starts_with('*');
     let mut found = Vec::new();
-    for (at, line) in text.lines().enumerate().filter(|(_, line)| code(line)) {
+    for (at, line) in text.lines().enumerate().filter(|(_, line)| is_code(line)) {
         let mut refuse = |why: &str| found.push(format!("{file}:{}: {why}", at + 1));
         if resolves_what_was_asked(line) {
             refuse(

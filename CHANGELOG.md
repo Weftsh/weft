@@ -131,6 +131,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   is your app's. From each project's next deploy (decision 0023).
 - A function given to Bun beside others on Node cuts its answer off when its Bun stops half way, where the visitor waited
   for the rest for ever. From each project's next deploy (decision 0159).
+- What visitors send your functions no longer fills the memory they all share: the bodies being read may hold a quarter of
+  it between them. **A function that reads a body of more than 112 MB whole, or 56 in a preview, now needs its project to
+  say so**: in `platform.json`, `"functions": { "api/upload.ts": { "maxBodySize": 200 } }`, in MB. A larger one is answered
+  413, and one that comes while others hold the room 503, with a word to try again; small requests still get through, and
+  one whose end is a long time coming gives way to those that need its room (408). A body taken as a stream is not
+  counted, and `maxBodySize` may also raise Vercel's 4.5 MB for a function with its helpers. From each project's next
+  deploy (decision 0233).
+- A visitor answered early by a function on Bun beside others on Node, while still sending, reads that answer: now and then
+  they got a 502 in its place. From each project's next deploy (decision 0159).
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)

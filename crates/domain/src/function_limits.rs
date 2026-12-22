@@ -2,7 +2,8 @@
 //! the files they were built from, in Vercel's globs (`api/*.js`, `app/api/**/*`); a build output names them by
 //! the paths they answer (`api/hello`). A function takes the time limit (`maxDuration`) of the first rule that
 //! names it, over what its own `.vc-config.json` says, and the function host answers 504 once it runs past it. The first
-//! that sets `supportsCancellation` says whether it stops as soon as its visitor leaves (decision 0023).
+//! that sets `supportsCancellation` says whether it stops as soon as its visitor leaves (decision 0023), and the first
+//! that sets `maxBodySize` how much a request to it may carry (decision 0233).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,13 +54,15 @@ fn without_extension(pattern: &str) -> &str {
     }
 }
 
-/// Gives each of the functions `named` the time limit of the first rule that names it and sets one, and whether it stops
-/// as soon as its visitor leaves the same way, over what each already has. Returns the patterns that name none of them.
+/// Gives each of the functions `named` the time limit of the first rule that names it and sets one, and, the same way,
+/// whether it stops as soon as its visitor leaves and how much a request to it may carry, over what each already has.
+/// Returns the patterns that name none of them.
 fn apply(
     rules: &[FunctionRule],
     named: &[&String],
     time_limits: &mut BTreeMap<String, u64>,
     cancels: &mut BTreeSet<String>,
+    body_limits: &mut BTreeMap<String, u64>,
 ) -> Vec<String> {
     for &function in named {
         let naming = || rules.iter().filter(|rule| rule.names(function));
@@ -72,6 +75,9 @@ fn apply(
                 cancels.insert(function.clone());
             }
         }
+        if let Some(most) = naming().find_map(|rule| rule.most_body) {
+            body_limits.insert(function.clone(), most);
+        }
     }
     let unnamed = |rule: &&FunctionRule| !named.iter().any(|function| rule.names(function));
     rules.iter().filter(unnamed).map(|rule| rule.pattern.clone()).collect()
@@ -82,7 +88,7 @@ impl BuildOutput {
     /// that name none of its functions, for the deploy to warn about.
     pub fn apply_function_rules(&mut self, rules: &[FunctionRule]) -> Vec<String> {
         let named: Vec<&String> = self.functions.iter().collect();
-        apply(rules, &named, &mut self.time_limits, &mut self.cancels)
+        apply(rules, &named, &mut self.time_limits, &mut self.cancels, &mut self.body_limits)
     }
 }
 
@@ -91,7 +97,7 @@ impl crate::api_functions::ApiFunctions {
     /// to warn about.
     pub fn apply_function_rules(&mut self, rules: &[FunctionRule]) -> Vec<String> {
         let named: Vec<&String> = self.functions.iter().map(|function| &function.name).collect();
-        apply(rules, &named, &mut self.time_limits, &mut self.cancels)
+        apply(rules, &named, &mut self.time_limits, &mut self.cancels, &mut self.body_limits)
     }
 }
 
@@ -146,6 +152,17 @@ mod tests {
         let rules = [rule("api/*.js", Some(9)), says("api/save.js", false), says("api/*.js", true)];
         assert!(output.apply_function_rules(&rules).is_empty());
         assert_eq!(output.cancels, BTreeSet::from(["api/ai".to_owned(), "index".to_owned()]));
+    }
+
+    #[test]
+    fn says_how_much_a_request_to_a_function_may_carry_only_where_a_rule_does() {
+        let takes = |pattern, most| FunctionRule { most_body: Some(most), ..rule(pattern, None) };
+        let rules = [rule("api/*.js", Some(5)), takes("api/upload.js", 50), takes("api/up*.js", 9)];
+        let functions = vec!["api/upload".to_owned(), "api/upset".to_owned(), "index".to_owned()];
+        let mut output = BuildOutput { functions, ..BuildOutput::default() };
+        assert!(output.apply_function_rules(&rules).is_empty());
+        let said = BTreeMap::from([("api/upload".to_owned(), 50), ("api/upset".to_owned(), 9)]);
+        assert_eq!(output.body_limits, said, "the first rule that says one");
     }
 
     #[test]

@@ -4,7 +4,7 @@
 /** Each response Weft has answered itself, in place of the function that had it. */
 const over = new WeakSet();
 /** How long a handler with no time limit goes on once its visitor has left: Vercel's limit where a project sets none. */
-const LEFT_MS = 300_000;
+export const LEFT_MS = 300_000;
 
 /** Answers `req` through `res` with what `call` makes of it, a web-standard handler: given a `Request`, and what else is
  * `given`, it returns a `Response`, whose body is read no faster than the visitor takes it. One who leaves stops nothing:
@@ -107,16 +107,16 @@ function asked(req, signal) {
   return new Request(`${proto}://${host}${req.url}`, { method: req.method, headers: req.headers, body, duplex: 'half', signal });
 }
 
-/** Answers for a function that has not: `status`, and `text` saying why, with no header the function set. An answer it
- * has begun is cut off, so nothing takes it for whole, and one it has ended is left to reach the visitor. What the
- * function writes afterwards goes nowhere. */
-export function answerFor(res, status, text) {
+/** Answers for a function that has not: `status`, and `text` saying why, with `headers` of Weft's and none the function
+ * set. An answer it has begun is cut off, so nothing takes it for whole, and one it has ended is left to reach the
+ * visitor. What the function writes afterwards goes nowhere. */
+export function answerFor(res, status, text, headers = {}) {
   if (!res.writableEnded && res.headersSent) {
     // Once what it wrote has left: closed with nothing sent, the connection reads as one that never took the request.
     setImmediate(() => res.destroy());
   } else if (!res.writableEnded) {
     for (const name of res.getHeaderNames()) res.removeHeader(name);
-    res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
+    res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', ...headers });
     res.end(text);
   }
   silence(res);
