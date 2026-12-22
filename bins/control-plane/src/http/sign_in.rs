@@ -4,7 +4,7 @@
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use weft_application::AccountError;
 use weft_domain::SESSION_LENGTH;
@@ -75,7 +75,7 @@ fn redirect(to: &str, cookies: &[String]) -> Response {
 }
 
 fn refused(status: StatusCode, title: &str, message: &str) -> Response {
-    (status, Html(page(title, &format!("<p>{}</p>", escape(message))))).into_response()
+    (status, page(title, &format!("<p>{}</p>", escape(message)))).into_response()
 }
 
 fn not_set_up() -> Response {
@@ -197,7 +197,7 @@ pub(super) async fn callback<S: Stores>(
             let body =
                 format!("<p>{}</p><p><a href=\"{}\">Carry on to Weft</a></p>", escape(&why), escape(&next));
             let mut response =
-                (StatusCode::FORBIDDEN, Html(page("The App was not connected", &body))).into_response();
+                (StatusCode::FORBIDDEN, page("The App was not connected", &body)).into_response();
             for cookie in [session, cleared] {
                 if let Ok(value) = cookie.parse() {
                     response.headers_mut().append(header::SET_COOKIE, value);
@@ -277,7 +277,7 @@ pub(super) async fn signed_in<S: Stores>(State(state): State<AppState<S>>, heade
     };
     let Some(session) = session else {
         let body = "<p>You are not signed in.</p><p><a href=\"/v1/auth/github\">Sign in with GitHub</a></p>";
-        return Html(page("Not signed in", body)).into_response();
+        return page("Not signed in", body).into_response();
     };
     let login = session.user.login;
     let status = match state.accounts().team_of(&login, session.user.created_at).await {
@@ -290,12 +290,12 @@ pub(super) async fn signed_in<S: Stores>(State(state): State<AppState<S>>, heade
             escape(login.as_str())
         ),
     };
-    Html(page(
+    page(
         "Signed in",
         &format!(
             "<p>Signed in with GitHub as <strong>{}</strong>.</p><p>{status}</p>",
             escape(login.as_str())
         ),
-    ))
+    )
     .into_response()
 }

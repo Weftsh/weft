@@ -5,7 +5,7 @@
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use weft_application::AccountError;
 use weft_domain::{SignedIn, TeamId};
@@ -34,7 +34,7 @@ fn checked(port: Option<&str>, state: Option<&str>) -> Option<(u16, String)> {
 fn bad_request() -> Response {
     (
         StatusCode::BAD_REQUEST,
-        Html(page("Not a CLI sign-in", "<p>Run <code>weft login</code> to sign the CLI in.</p>")),
+        page("Not a CLI sign-in", "<p>Run <code>weft login</code> to sign the CLI in.</p>"),
     )
         .into_response()
 }
@@ -70,9 +70,7 @@ pub(super) async fn confirm<S: Stores>(
          <form method=\"post\" action=\"/v1/auth/cli\"><input type=\"hidden\" name=\"port\" value=\"{port}\">\
          <input type=\"hidden\" name=\"state\" value=\"{cli_state}\"><button type=\"submit\">Sign the CLI in</button></form>"
     );
-    let html = page("Sign in the CLI", &body);
-    let policy = page_policy::sending_forms_to(&html, &state.domains, &format!("http://127.0.0.1:{port}"));
-    ([(header::CONTENT_SECURITY_POLICY, policy)], Html(html)).into_response()
+    page("Sign in the CLI", &body).sending_forms_to(&format!("http://127.0.0.1:{port}")).into_response()
 }
 
 /// `POST /v1/auth/cli`: a token for a member, or word that they are not one, back to the CLI.
@@ -89,7 +87,7 @@ pub(super) async fn grant<S: Stores>(
     let Some(signed_in) = session(&state, &headers).await else {
         return (
             StatusCode::UNAUTHORIZED,
-            Html(page("Not signed in", "<p>Run <code>weft login</code> again.</p>")),
+            page("Not signed in", "<p>Run <code>weft login</code> again.</p>"),
         )
             .into_response();
     };
@@ -121,10 +119,8 @@ pub(super) async fn grant<S: Stores>(
         Err(AccountError::NotAMember(_)) => {
             back_to_cli(port, &format!("state={cli_state}&login={login}&error=not_a_member"))
         }
-        Err(error) => {
-            (StatusCode::SERVICE_UNAVAILABLE, Html(page("Sign-in failed", &escape(&error.to_string()))))
-                .into_response()
-        }
+        Err(error) => (StatusCode::SERVICE_UNAVAILABLE, page("Sign-in failed", &escape(&error.to_string())))
+            .into_response(),
     }
 }
 

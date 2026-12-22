@@ -26,6 +26,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   own: its address is now `qa-<six characters>--<project>-<scope>`, and the one it had still answers (decision 0195).
 - Crons run again as soon as a server's clock that was ahead is set right, and the project's logs say how far ahead it
   was; before, none ran until the time had passed the wrong one (decision 0012).
+- A script slipped into one of the control plane's own pages never runs, and no browser or proxy keeps an answer that
+  may hold a secret.
+
 ### Dashboard
 ### Releases
 
