@@ -166,6 +166,8 @@ async fn claim(world: &Weft, server: &str, runs: &str, went_back: Option<WentBac
         plain_processes: false,
         router_key: None,
         bucket_away: None,
+        router_version: None,
+        routes_unread: None,
     };
     let body = super::placement::agent_call(
         world,

@@ -97,7 +97,7 @@ fn decision(
         team_member: sign_in.has_member(grant),
     };
     let environment = match route.environment {
-        RouteEnvironment::Preview => Environment::Preview,
+        RouteEnvironment::Preview | RouteEnvironment::Unknown => Environment::Preview,
         RouteEnvironment::Production => Environment::Production,
     };
     decide(policy, &project, environment, &Visitor::GitHub(identity), state.clock.now())

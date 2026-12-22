@@ -29,6 +29,7 @@ pub mod base64url;
 pub mod billing;
 pub mod blob;
 pub mod bucket;
+mod bucket_away;
 pub mod bucket_policy;
 pub mod build_cache;
 pub mod build_headroom;
@@ -213,6 +214,7 @@ pub use blob::{
     url_lasts,
 };
 pub use bucket::{BucketError, BucketPlace, DEFAULT_PREFIX, StorageConnection, check_bucket_keys};
+pub use bucket_away::BucketAway;
 pub use bucket_policy::BucketPolicy;
 pub use build_headroom::{cpu_quota_percent, memory_high_bytes};
 pub use build_output::{
@@ -353,7 +355,7 @@ pub use run_timeline::{
 };
 pub use running::{RUNNING_LIST_LIMIT, Running, Site, Worker};
 pub use server::{
-    AgentReport, BucketAway, Connection, OFFLINE_AFTER, OfflineApps, ServerRecord, Standing, Tell, came_back,
+    AgentReport, Connection, OFFLINE_AFTER, OfflineApps, ServerRecord, Standing, Tell, came_back,
     went_offline,
 };
 pub use server_key::ServerKey;

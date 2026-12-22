@@ -46,6 +46,21 @@ pub(crate) fn text(view: &RolloutView, now: u64) -> String {
             .collect();
         lines.push(crate::tables::columns(&["SERVER", "TEAM", "AGENT"], &rows));
     }
+    if !view.routers_apart.is_empty() {
+        lines.push(String::new());
+        lines.push(format!(
+            "{} server(s) serve by another release than their agent runs, as their router did not move with it. Its log \
+             there says why (`journalctl -u weft-router`); `systemctl restart weft-router` moves it, and cuts off \
+             whoever it is serving.",
+            view.routers_apart.len(),
+        ));
+        let rows: Vec<Vec<String>> = view
+            .routers_apart
+            .iter()
+            .map(|s| vec![s.server.clone(), s.team.clone(), s.agent.clone(), s.router.clone()])
+            .collect();
+        lines.push(crate::tables::columns(&["SERVER", "TEAM", "AGENT", "ROUTER"], &rows));
+    }
     lines.join("\n")
 }
 

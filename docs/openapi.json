@@ -3245,6 +3245,13 @@
             "description": "The release servers are moved to (`WEFT_RELEASE_VERSION`).",
             "type": "string"
           },
+          "routers_apart": {
+            "description": "Servers whose router serves by another release than their agent runs, and has for longer than a server is given\nto move: what the release fixes in the router is not fixed there (decision 0115).",
+            "items": {
+              "$ref": "#/components/schemas/RouterApartView"
+            },
+            "type": "array"
+          },
           "stage": {
             "description": "`canary`, `early` or `all`; none before any server has been moved.",
             "type": [
@@ -3300,6 +3307,32 @@
         "required": [
           "productions",
           "previews"
+        ],
+        "type": "object"
+      },
+      "RouterApartView": {
+        "description": "A server whose router did not move to its agent's release.",
+        "properties": {
+          "agent": {
+            "description": "The release its agent runs.",
+            "type": "string"
+          },
+          "router": {
+            "description": "The release its router serves by.",
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "team",
+          "agent",
+          "router"
         ],
         "type": "object"
       },
@@ -3975,6 +4008,13 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "router_version": {
+            "description": "The release its router runs, as its agent last said. Not its agent's for a few minutes after the agent takes a\nrelease, and for longer only where the router could not move with it (decision 0115).",
+            "type": [
+              "string",
+              "null"
             ]
           },
           "ssh_key": {

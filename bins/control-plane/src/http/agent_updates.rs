@@ -6,7 +6,7 @@ use axum::extract::{Extension, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use weft_application::{AgentUpdateError, Calling, RolloutOverview, waiting_on};
-use weft_contracts::{AgentHello, ErrorCode, RolloutView, StuckView, TookView, Update};
+use weft_contracts::{AgentHello, ErrorCode, RolloutView, RouterApartView, StuckView, TookView, Update};
 use weft_domain::{Caller, Health, Instruction, ServerId};
 
 use super::failure::Failure;
@@ -78,10 +78,19 @@ fn unavailable(error: &AgentUpdateError) -> Failure {
 }
 
 fn view(overview: RolloutOverview) -> RolloutView {
-    let RolloutOverview { release, rollout, moved, cannot_update } = overview;
+    let RolloutOverview { release, rollout, moved, cannot_update, routers_apart } = overview;
     let cannot_update = cannot_update
         .into_iter()
         .map(|r| StuckView { server: r.id.to_string(), team: r.team.to_string(), version: r.agent_version })
+        .collect();
+    let routers_apart = routers_apart
+        .into_iter()
+        .map(|(r, router)| RouterApartView {
+            server: r.id.to_string(),
+            team: r.team.to_string(),
+            agent: r.agent_version,
+            router,
+        })
         .collect();
     let Some(rollout) = rollout else {
         let none = RolloutView {
@@ -94,6 +103,7 @@ fn view(overview: RolloutOverview) -> RolloutView {
             moving: moved.len(),
             took: Vec::new(),
             cannot_update,
+            routers_apart,
         };
         return none;
     };
@@ -118,5 +128,6 @@ fn view(overview: RolloutOverview) -> RolloutView {
         moving: moved.len(),
         took,
         cannot_update,
+        routers_apart,
     }
 }

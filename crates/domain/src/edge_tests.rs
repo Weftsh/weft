@@ -33,6 +33,7 @@ fn server(name: &str) -> ServerRecord {
         router_key: None,
         offline_since: None,
         bucket_away: None,
+        router_version: None,
     }
 }
 

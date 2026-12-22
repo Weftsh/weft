@@ -84,11 +84,13 @@ impl<T: DeserializeOwned> Watched<T> {
         if seen == held_seen {
             return held;
         }
-        let Some(value) = std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        else {
-            return held;
-        };
-        let value = Arc::new(value);
+        let Ok(bytes) = std::fs::read(path) else { return held };
+        // A file that does not parse will not until it changes, so it is parsed, and said, once: every request looks
+        // here. One that could not be read may be the next time.
+        let value = serde_json::from_slice(&bytes).map(Arc::new).unwrap_or_else(|error| {
+            eprintln!("{}: cannot be read, so what it said before stands: {error}", path.display());
+            held
+        });
         let mut kept = self.held.write().unwrap_or_else(PoisonError::into_inner);
         *kept = Held { seen, value: Arc::clone(&value) };
         value
@@ -128,6 +130,33 @@ mod tests {
         std::fs::write(&path, "[1, 2, not json").unwrap();
         assert_eq!(*watched.current(&path), [1, 2], "a file half written keeps what was good");
         assert_eq!(*watched.held(), [1, 2]);
+    }
+
+    /// Something this release cannot read, which counts how often it was tried.
+    #[derive(Debug, Default)]
+    struct Unreadable;
+
+    static TRIED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    impl<'de> serde::Deserialize<'de> for Unreadable {
+        fn deserialize<D: serde::Deserializer<'de>>(_: D) -> Result<Self, D::Error> {
+            TRIED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(serde::de::Error::custom("a word of a later release's"))
+        }
+    }
+
+    #[test]
+    fn a_file_it_cannot_read_is_parsed_once_for_each_change_and_not_for_each_request() {
+        let dir = weft_testkit::TempDir::new("router-watched-unreadable");
+        let path = dir.path().join("routes.json");
+        let watched = Watched::<Unreadable>::default();
+        for (written, change) in [(1, "[1]"), (2, "[1, 2]")] {
+            crate::whole::write(&path, change.as_bytes()).unwrap();
+            for _request in 0..5 {
+                let _before = watched.fresh(&path);
+            }
+            assert_eq!(TRIED.load(std::sync::atomic::Ordering::SeqCst), written);
+        }
     }
 
     #[test]

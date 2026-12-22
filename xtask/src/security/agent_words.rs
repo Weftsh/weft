@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 #[path = "agent_types.rs"]
-mod agent_types;
+pub(super) mod agent_types;
 use agent_types::{Field, declared};
 
 /// The text fields taken from an agent as they come, and what holds each before it is kept or shown. A type named
@@ -58,27 +58,34 @@ const TYPES: [&str; 2] = ["crates/contracts/src/", "crates/domain/src/"];
 const HANDLERS: &str = "bins/control-plane/src/http/";
 
 pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
-    let read = |under: &str| -> Vec<String> {
-        files
-            .iter()
-            .filter(|f| f.starts_with(under) && f.ends_with(".rs") && !f.ends_with("tests.rs"))
-            .filter_map(|f| std::fs::read_to_string(root.join(f)).ok())
-            .collect()
-    };
-    let bodies: BTreeSet<String> = read(HANDLERS).iter().flat_map(|text| bodies(text)).collect();
+    let bodies: BTreeSet<String> = read(root, files, HANDLERS).iter().flat_map(|text| bodies(text)).collect();
     if bodies.is_empty() {
         return vec![format!(
             "no agent route's body was found in {HANDLERS}: xtask/src/security/agent_words.rs looks for \
              `Extension<AgentCaller>` beside `Json<..>` in a handler's arguments, so teach it what they look like now"
         )];
     }
+    problems(bodies, &types(root, files), HELD)
+}
+
+/// The fields of every type the programs send each other, by its name.
+pub(super) fn types(root: &Path, files: &[String]) -> BTreeMap<String, Vec<Field>> {
     let mut types = BTreeMap::new();
     for under in TYPES {
-        for (name, fields) in by_name(read(under).iter().flat_map(|text| declared(text))) {
+        for (name, fields) in by_name(read(root, files, under).iter().flat_map(|text| declared(text))) {
             types.entry(name).or_insert(fields);
         }
     }
-    problems(bodies, &types, HELD)
+    types
+}
+
+/// The Rust files under `under`, but for tests.
+fn read(root: &Path, files: &[String], under: &str) -> Vec<String> {
+    files
+        .iter()
+        .filter(|f| f.starts_with(under) && f.ends_with(".rs") && !f.ends_with("tests.rs"))
+        .filter_map(|f| std::fs::read_to_string(root.join(f)).ok())
+        .collect()
 }
 
 /// The type each handler that an agent calls reads its body as.
@@ -96,7 +103,7 @@ fn bodies(text: &str) -> Vec<String> {
 }
 
 /// The fields of each type, by its name: of all that share one, since two modules may each keep a type to themselves.
-fn by_name(declared: impl Iterator<Item = (String, Vec<Field>)>) -> BTreeMap<String, Vec<Field>> {
+pub(super) fn by_name(declared: impl Iterator<Item = (String, Vec<Field>)>) -> BTreeMap<String, Vec<Field>> {
     let mut types: BTreeMap<String, Vec<Field>> = BTreeMap::new();
     for (name, fields) in declared {
         types.entry(name).or_default().extend(fields);

@@ -70,7 +70,7 @@ pub(crate) async fn answer(
                     Err(_) => {}
                 }
             }
-            Some(RouteMove::Leaving { .. } | RouteMove::Arriving { .. }) => {}
+            Some(RouteMove::Leaving { .. } | RouteMove::Arriving { .. } | RouteMove::Unknown) => {}
             _ => return (not_here(host), false),
         }
         if tokio::time::Instant::now() >= deadline {

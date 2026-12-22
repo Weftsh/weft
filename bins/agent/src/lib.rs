@@ -64,6 +64,7 @@ mod split_runtime;
 mod systems;
 mod this_server;
 mod toolchains;
+mod unread;
 mod vercel_vars;
 mod work;
 
@@ -144,6 +145,8 @@ pub struct Agent {
     caches: caches::Caches,
     /// The floor of free disk kept on this server (decision 0185).
     floor: Arc<disk_floor::FloorWatch>,
+    /// When it last asked for word of a release alone, its routing table being one it could not take (`unread`).
+    asked_unread: Mutex<Option<std::time::Instant>>,
 }
 
 impl std::fmt::Debug for Agent {
@@ -208,6 +211,7 @@ impl Agent {
             hygiene: hygiene::HygieneSent::default(),
             caches: caches::Caches::default(),
             floor,
+            asked_unread: Mutex::default(),
         }
     }
 
@@ -234,7 +238,9 @@ impl Agent {
     /// One turn: refresh the routes and the apps, call `before_claim`, claim (held for `hold` seconds when
     /// given), and run the job.
     fn turn(&self, hold: Option<u64>, before_claim: &mut dyn FnMut()) -> Result<Turn, ApiError> {
-        self.sync()?;
+        if let Err(error) = self.sync() {
+            return self.ask_for_a_release(error);
+        }
         let table = self.last_routes();
         // A routed revision with no build here (a new data folder, or an app moving here) is built here, from the
         // team's bucket or again from its commit.
@@ -326,14 +332,17 @@ impl Agent {
     /// router never reads half a file. If the control plane cannot be reached, the last table stays, and the
     /// router keeps serving it.
     fn refresh_routes(&self) -> Result<RoutingTable, ApiError> {
-        let (table, etag) = self.client.routes()?;
+        let (table, etag) = self.client.routes().map_err(unread::said)?;
+        let table = unread::known(table, || self.last_routes());
         let written = std::fs::create_dir_all(&self.config.data_dir).and_then(|()| {
             let json = serde_json::to_vec_pretty(&table).map_err(std::io::Error::other)?;
             let temp = self.config.data_dir.join(".routes.json.tmp");
             std::fs::write(&temp, json)?;
             std::fs::rename(&temp, self.config.data_dir.join("routes.json"))
         });
-        written.map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write routes.json: {e}")))?;
+        // Not Internal: a full disk is no reason to ask for a release, which it could not hold either (`unread`).
+        written
+            .map_err(|e| ApiError::new(ErrorCode::Unavailable, format!("cannot write routes.json: {e}")))?;
         *self.etag.lock().unwrap_or_else(PoisonError::into_inner) = etag;
         edge::write_addresses(&self.config.data_dir, table.edge.as_ref());
         Ok(table)

@@ -112,10 +112,18 @@ pub struct AgentHello {
         deserialize_with = "weft_domain::cut_to::<128, _, _>"
     )]
     pub router_key: Option<String>,
+    /// The release the server's router runs, as its last report says (decision 0115): a router that cannot move to its
+    /// agent's release serves on by the one before. Absent while the router has not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub router_version: Option<SaidVersion>,
     /// Why the team's bucket does not answer this server (decision 0169): the last call of some kind (writing,
     /// reading, deleting, listing) failed, and none of that kind has been answered since. Absent while it answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bucket_away: Option<SaidReason>,
+    /// On a claim: why the agent could not take the routing table it was just sent, which it cannot read. It asks
+    /// only to be told of a release, which may be what reads the table: it is given no job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routes_unread: Option<SaidReason>,
 }
 
 /// A release a server tried and went back from, with why.
@@ -198,6 +206,10 @@ pub struct Claimed {
 pub enum RouteEnvironment {
     Production,
     Preview,
+    /// One this release does not know, from a newer control plane: no route of it is taken (the agent keeps the one it
+    /// had for the host), and whatever meets one all the same asks who comes, as of a preview.
+    #[serde(other)]
+    Unknown,
 }
 
 /// One hostname the router answers, and the build behind it.
@@ -321,6 +333,9 @@ pub struct RouterLoad {
     pub generation: u64,
     /// When it wrote this, in milliseconds since the Unix epoch.
     pub at: u64,
+    /// The release this router is; absent from one before it said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<SaidVersion>,
     /// For each app (`<project>/<revision>`), the most requests it had in flight at once since the last report.
     #[serde(default)]
     pub peaks: std::collections::BTreeMap<String, u32>,
