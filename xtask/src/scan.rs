@@ -13,7 +13,7 @@ mod rust;
 mod text;
 
 pub(crate) use rust::{split_rust_statements, strip_comments_preserving_newlines};
-pub(crate) use text::{strip_hash_comments, strip_sql_comments, strip_ts_comments};
+pub(crate) use text::{strip_hash_comments, strip_sql_comments, strip_toml_comments, strip_ts_comments};
 
 /// The Unslop bar: a file has one job, and past this many lines it has more than one.
 pub(crate) const MAX_LINES: usize = 400;

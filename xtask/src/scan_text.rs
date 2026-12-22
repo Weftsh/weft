@@ -1,6 +1,6 @@
-//! What the static gates read of TypeScript, SQL and `#`-commented files (YAML, TOML, shell) once their comments are
-//! gone, as `scan_rust.rs` is for Rust. One reader a language: a gate that cut a line at the first `//` itself took
-//! the rest of `"https://weft.sh"` for a comment, and passed whatever stood after it on that line.
+//! What the static gates read of TypeScript, SQL, TOML, YAML and shell once their comments are gone, as `scan_rust.rs`
+//! is for Rust. One reader a language: a gate that cut a line at the first `//` itself took the rest of
+//! `"https://weft.sh"` for a comment, and passed whatever stood after it on that line.
 //!
 //! Each keeps every newline, so a line keeps its number, and every string as it was written. Where a file is not
 //! clear, text is kept rather than dropped: a gate then says too much, which somebody sees, never too little.
@@ -8,17 +8,14 @@
 /// How a language writes its comments and its strings.
 struct Marks {
     line: &'static str,
-    block: Option<Block>,
+    /// Whether `/* … */` is a comment too, and one may stand in another.
+    blocks: bool,
     /// Each character that opens and closes a string, and what may stand in one.
     quotes: &'static [Quote],
-    /// Whether a comment starts only after a space or at the start of a line, as `#` does.
+    /// Whether a comment starts only after a space or at the start of a line, as YAML's `#` does.
     apart: bool,
     /// Whether a backslash takes the next character with it outside strings, as in a regular expression.
     escapes: bool,
-}
-
-struct Block {
-    nests: bool,
 }
 
 struct Quote {
@@ -28,9 +25,11 @@ struct Quote {
     spans: bool,
 }
 
+/// Its block comments stay in. `/*` also stands in a page's own text (`api/*`) and in regular expressions (`/[/*]/`),
+/// which only a parser tells from a comment, and one taken for a comment hides every line up to the next `*/`.
 const TYPESCRIPT: Marks = Marks {
     line: "//",
-    block: Some(Block { nests: false }),
+    blocks: false,
     quotes: &[
         Quote { mark: '"', escapes: true, spans: false },
         Quote { mark: '\'', escapes: true, spans: false },
@@ -43,7 +42,7 @@ const TYPESCRIPT: Marks = Marks {
 /// Postgres's: block comments nest, and a doubled quote closes a string and opens the next, which comes to the same.
 const SQL: Marks = Marks {
     line: "--",
-    block: Some(Block { nests: true }),
+    blocks: true,
     quotes: &[
         Quote { mark: '\'', escapes: false, spans: true },
         Quote { mark: '"', escapes: false, spans: true },
@@ -52,19 +51,17 @@ const SQL: Marks = Marks {
     escapes: false,
 };
 
-const HASH: Marks = Marks {
-    line: "#",
-    block: None,
-    quotes: &[
-        Quote { mark: '"', escapes: true, spans: false },
-        Quote { mark: '\'', escapes: false, spans: false },
-    ],
-    apart: true,
-    escapes: false,
-};
+/// YAML's and a shell's: a `#` inside a word (`a#b`) is part of it.
+const HASH: Marks = Marks { line: "#", blocks: false, quotes: HASH_QUOTES, apart: true, escapes: false };
 
-/// TypeScript, TSX or JavaScript without its `//` and `/* … */` comments. The `//` of an address in a page's own text
-/// (`https://`) is none.
+/// A `#` outside a string is always a comment, with a space before it (`[dependencies] # a`) or none.
+const TOML: Marks = Marks { apart: false, ..HASH };
+
+const HASH_QUOTES: &[Quote] =
+    &[Quote { mark: '"', escapes: true, spans: false }, Quote { mark: '\'', escapes: false, spans: false }];
+
+/// TypeScript, TSX or JavaScript without its `//` comments; its `/* … */` ones stay. The `//` of an address in a page's
+/// own text (`https://`) is none.
 pub(crate) fn strip_ts_comments(text: &str) -> String {
     strip(text, &TYPESCRIPT)
 }
@@ -74,9 +71,14 @@ pub(crate) fn strip_sql_comments(text: &str) -> String {
     strip(text, &SQL)
 }
 
-/// YAML, TOML or shell without its `#` comments.
+/// YAML or shell without its `#` comments. TOML has its own reader.
 pub(crate) fn strip_hash_comments(text: &str) -> String {
     strip(text, &HASH)
+}
+
+/// TOML without its `#` comments.
+pub(crate) fn strip_toml_comments(text: &str) -> String {
+    strip(text, &TOML)
 }
 
 fn strip(text: &str, marks: &Marks) -> String {
@@ -87,7 +89,7 @@ fn strip(text: &str, marks: &Marks) -> String {
         let kept = if rest.starts_with(marks.line) && opens_a_comment(before, marks) {
             rest = rest.find('\n').and_then(|end| rest.get(end..)).unwrap_or_default();
             continue;
-        } else if let Some(end) = marks.block.as_ref().and_then(|block| block_end(rest, block)) {
+        } else if let Some(end) = marks.blocks.then(|| block_end(rest)).flatten() {
             let gone = rest.get(..end).unwrap_or_default();
             // What stood either side of it stays apart.
             out.push(' ');
@@ -117,16 +119,16 @@ fn opens_a_comment(before: char, marks: &Marks) -> bool {
     if marks.apart { before.is_whitespace() } else { !(marks.line == "//" && before == ':') }
 }
 
-/// Where the block comment `text` starts with ends. One nobody closes is none: `/*` in a regular expression would
-/// otherwise take the rest of the file with it.
-fn block_end(text: &str, block: &Block) -> Option<usize> {
+/// Where the block comment `text` starts with ends, those inside it counted. One nobody closes is none, so it takes
+/// nothing with it.
+fn block_end(text: &str) -> Option<usize> {
     let (mut depth, mut at) = (1_usize, text.strip_prefix("/*").map(|_| 2)?);
     while depth > 0 {
         let here = text.get(at..)?;
         let first = here.chars().next()?;
         match here {
             _ if here.starts_with("*/") => (depth, at) = (depth - 1, at + 2),
-            _ if block.nests && here.starts_with("/*") => (depth, at) = (depth + 1, at + 2),
+            _ if here.starts_with("/*") => (depth, at) = (depth + 1, at + 2),
             _ => at += first.len_utf8(),
         }
     }

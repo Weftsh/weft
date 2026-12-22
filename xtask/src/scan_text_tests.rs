@@ -2,12 +2,13 @@ use super::*;
 
 #[test]
 fn a_comment_goes_and_the_line_numbers_stay() {
-    assert_eq!(strip_ts_comments("a(); // b()\n/* c()\n d() */e();\n"), "a(); \n \ne();\n");
+    assert_eq!(strip_ts_comments("a(); // b()\n\n  // c()\nd();\n"), "a(); \n\n  \nd();\n");
     assert_eq!(
         strip_sql_comments("SELECT 1; -- 2\n/* a /* b */\n c */SELECT 3;"),
         "SELECT 1; \n \nSELECT 3;"
     );
     assert_eq!(strip_hash_comments("# a\nb: c # d\n  # e\nf: g\n"), "\nb: c \n  \nf: g\n");
+    assert_eq!(strip_toml_comments("# a\n[b]# c\nd = 1 # e\n"), "\n[b]\nd = 1 \n");
 }
 
 #[test]
@@ -29,11 +30,14 @@ fn a_comment_mark_in_a_string_is_no_comment() {
     for kept in ["run: echo '# a' && b", r#"a = "\" # b" "#, "run: echo a#b", "colour: '#fff'"] {
         assert_eq!(strip_hash_comments(kept), kept);
     }
+    for kept in ["a = '# b'", r#"a = "\" # b""#, r##"a = { path = "../#1", b = "c" }"##] {
+        assert_eq!(strip_toml_comments(kept), kept);
+    }
 }
 
 #[test]
 fn a_quote_in_a_comment_opens_no_string() {
-    assert_eq!(strip_ts_comments("// don't\na(); // b\n/* \" */c(); // `\nd();"), "\na(); \n c(); \nd();");
+    assert_eq!(strip_ts_comments("// don't\na(); // \"\nc(); // `\nd(); // e"), "\na(); \nc(); \nd(); ");
     assert_eq!(strip_sql_comments("-- don't\nSELECT 1; -- 2"), "\nSELECT 1; ");
     assert_eq!(strip_hash_comments("# don't\na: b # \"\nc: d # e"), "\na: b \nc: d ");
 }
@@ -50,10 +54,22 @@ fn an_address_in_a_pages_own_text_is_no_comment() {
     assert_eq!(strip_ts_comments(kept), kept);
 }
 
+/// Each has a `*/` further on, so a reader that took the first mark for a comment would lose the lines between.
+#[test]
+fn a_block_mark_that_opens_no_comment_hides_nothing_after_it() {
+    for kept in [
+        "<p>Put them in api/*</p>\n<button>go</button>\n<input />\n{/* the form */}\n",
+        "<pre>\nDisallow: /*\n</pre>\n<button>go</button>\n{/* the form */}\n",
+        "const g = /[/*]/;\nawait fetch(\"/x\");\n/** Says so. */\n",
+    ] {
+        assert_eq!(strip_ts_comments(kept), kept);
+    }
+}
+
 #[test]
 fn a_block_comment_nobody_closes_takes_nothing_with_it() {
-    let kept = "const a = /[/*]/;\nfetch(a);";
-    assert_eq!(strip_ts_comments(kept), kept);
+    let kept = "SELECT 1; /* a\nDROP TABLE b;";
+    assert_eq!(strip_sql_comments(kept), kept);
 }
 
 #[test]

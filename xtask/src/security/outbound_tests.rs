@@ -53,6 +53,7 @@ fn refuses_an_adapter_that_depends_on_a_client_however_its_code_spells_it() {
         ("[dependencies]\nureq = { version = \"3\", features = [\"json\"] }\n", "ureq"),
         ("[dependencies]\nhttp = { version = \"3\", package = \"ureq\" }\n", "ureq"),
         ("[dependencies]\nhttp = { path = \"../#1\", package = \"ureq\" }\n", "ureq"),
+        ("[dependencies]# network\nureq = \"3\"\n", "ureq"),
         ("[dependencies]\nserde.workspace = true\n\n[dependencies.ureq]\nworkspace = true\n", "ureq"),
         ("[target.'cfg(unix)'.dependencies]\nhyper-util = { workspace = true }\n", "hyper-util"),
         ("[dependencies]\ninstant-acme = { workspace = true }\n", "instant-acme"),

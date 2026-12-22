@@ -6,8 +6,8 @@ note: |
   `line.split("//").next()` takes the rest of `"https://weft.sh"` for a comment, and what stands after it on that line
   is never read: the gate passes and says nothing. Take the comments out of the whole text first, with the one reader
   of its language in `crate::scan`: `strip_comments_preserving_newlines` (Rust), `strip_ts_comments`,
-  `strip_sql_comments` or `strip_hash_comments` (YAML, TOML, shell); `crate::css` reads CSS. Each keeps the newlines, so
-  line numbers hold.
+  `strip_sql_comments`, `strip_toml_comments` or `strip_hash_comments` (YAML, shell); `crate::css` reads CSS. Each keeps
+  the newlines, so line numbers hold.
   The rule knows a mark by its spelling alone: a `#` or `--` that opens no comment there takes
   `// ast-grep-ignore: comment-cut-by-hand` on the line before, with why.
 files:

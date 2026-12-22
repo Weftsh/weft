@@ -174,5 +174,12 @@ mod tests {
         assert!(found.is_empty(), "{found:?}");
         let found = scan(&[("web/dashboard/src/f.tsx", "const from = \"//weft.sh\"; await fetch(from);\n")]);
         assert!(matches!(found.as_slice(), [one] if one.contains("`fetch(`")), "{found:?}");
+        // A `/*` that opens no comment, with one after it that a reader could take for its end.
+        let in_a_page = "<p>Put them in api/* or /*</p>\n<button>go</button>\n{/* the form */}\n";
+        let found = scan(&[("web/dashboard/src/g.tsx", in_a_page)]);
+        assert!(matches!(found.as_slice(), [one] if one.contains("<button")), "{found:?}");
+        let in_a_pattern = "const g = /[/*]/;\nawait fetch(\"/x\");\n/** Says so. */\n";
+        let found = scan(&[("web/dashboard/src/h.ts", in_a_pattern)]);
+        assert!(matches!(found.as_slice(), [one] if one.contains("`fetch(`")), "{found:?}");
     }
 }
