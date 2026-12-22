@@ -22,7 +22,7 @@ use weft_domain::{ConfigKind, DeploySpec, bun_major};
 use weft_ports::{ConfigError, ConfigSource, RepoFiles};
 
 pub use crate::build_output::{BuildOutputApi, FUNCTION_HOST, FUNCTION_LIMITS};
-pub use crate::compatibility::{CompatibilityGrade, CompatibilityReport, FeatureNote, analyze};
+pub use crate::compatibility::{CompatibilityGrade, CompatibilityReport, FeatureNote, MOST_NOTES, analyze};
 use crate::json::{FILE, boolean, invalid, string};
 pub use crate::platform::PlatformJson;
 

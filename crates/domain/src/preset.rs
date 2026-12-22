@@ -4,9 +4,8 @@
 //! left unset, as Vercel's framework presets do. A preset either serves files (an output directory) or
 //! runs an app (a web process), never both.
 
-use crate::deploy_spec::{
-    BuildSettings, ConfigKind, ConfigWarning, CronTask, DeploySpec, Service, ServiceKind,
-};
+use crate::config_warning::ConfigWarning;
+use crate::deploy_spec::{BuildSettings, ConfigKind, CronTask, DeploySpec, Service, ServiceKind};
 use crate::toolchain::{ManagerAsk, called_manager};
 
 /// Where a build keeps Weft's host for a server made for Vercel (decision 0133), which its web process starts with

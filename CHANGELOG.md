@@ -135,6 +135,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
   what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
   added or its secret is rotated, and the list afterwards has no secret (decision 0209).
+- The `vercel.json` checker's answer stays small however long a file's names are and however many keys it has: each list
+  holds its first 200 notes and says when there are more, and the grade and the counts are still of every key. A deploy
+  lists its first 49 warnings the same way.
 
 ## 0.1.9 (2026-12-21)
 

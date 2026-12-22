@@ -71,3 +71,22 @@ fn warns_when_related_projects_names_more_than_three() {
     assert_eq!(report.warnings[0].path, "relatedProjects");
     assert_eq!(report.grade, CompatibilityGrade::B);
 }
+
+/// One long name with thousands of settings under it: 64 KB that was once answered with 149 MB.
+#[test]
+fn answers_a_file_that_repeats_one_long_name_with_less_than_twice_its_size() {
+    let settings: serde_json::Map<String, Value> = (0..4_000).map(|i| (format!("k{i}"), json!(0))).collect();
+    let document = json!({ "functions": { "p".repeat(32_000): settings } });
+    let asked = document.to_string().len();
+    let report = analyze(&document);
+    let answered = serde_json::to_string(&report).unwrap().len();
+    assert!(answered < 2 * asked, "{asked} bytes were answered with {answered}");
+    assert_eq!((report.counts.unsupported, report.unsupported.len()), (4_000, MOST_NOTES));
+    assert_eq!(report.unsupported.last().unwrap().path, "(more keys)");
+    assert_eq!(report.grade, CompatibilityGrade::D, "graded by every key, listed or not");
+
+    let files = weft_adapter_fakes::MemoryFiles::new(&[("vercel.json", &document.to_string())]);
+    let spec = weft_ports::ConfigSource::load(&crate::VercelJson, &files).unwrap().unwrap();
+    let said = serde_json::to_string(&spec.warnings).unwrap().len();
+    assert!(said < asked, "a deploy of it would say {said} bytes of warnings");
+}
