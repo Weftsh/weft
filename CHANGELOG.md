@@ -552,6 +552,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   production beside its home was refused as running "0 app(s)", and the production lost that copy (decision 0063).
 - One team's custom domains, moves and takedowns no longer slow another team's servers: what each server asks the
   control plane every few seconds reads its own team's alone (decision 0162).
+- A visitor who reaches a production on a server it has just spread to is held until one of its servers can answer, as
+  for an app that wakes, where one asking a moment too early was told the app was not ready there (decision 0178).
 - A production spread across servers no longer stops for a moment on the server that takes over when its home fails
   just as that server asks for its routes (decision 0178).
 - A project taken down by mistake keeps its background jobs: they wait, with no attempt spent, and are delivered once it

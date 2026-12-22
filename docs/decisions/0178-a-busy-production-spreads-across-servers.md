@@ -180,3 +180,19 @@ Six naive versions must break:
 A spread the autoscaler makes or ends, and those a failed server's failover drops, are written with their entry in one
 step of the store's, both or neither (decision 0071, changed the same day). The autoscaler reads its own entries to know
 when it last acted: a spread with no entry was followed by the next at once.
+
+## Changed 22 December 2026: a visitor is held, not refused, while no server can take them
+
+A router with no build of a spread's app sends its visitors on, and answered "not ready on this server yet" (503) when
+it could send one to nobody. That is a moment every spread may pass through. Its table names the home a little before
+the build is here, and the home may not take the channel just then: its router is starting, or is being replaced, or
+takes longer than a connection may, or this router's table does not list its key yet. The visitor asked a moment early
+and was refused for it.
+
+The request is now held for as long as one waits for an app that wakes (decision 0017): two seconds for a browser, which
+then sees the page that says the app is starting, and thirty for anything else. Ten times a second the router reads its
+table again and tries each server that runs the revision, so whichever is ready first answers, this one among them once
+it has the build. An uptime check is never held, and an app that spreads nowhere is answered as before. The router's log
+names the servers that refused, once for each request.
+
+Held by `spread_on_early_tests.rs` in the router, which makes the home's listener, and then its key, late.

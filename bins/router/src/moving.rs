@@ -26,7 +26,7 @@ use crate::state::RouterState;
 use crate::waking;
 
 /// How often a held request looks again at the routing table, or at the router it is to go to.
-const LOOK_AGAIN: Duration = Duration::from_millis(100);
+pub(crate) const LOOK_AGAIN: Duration = Duration::from_millis(100);
 
 /// Whether this server serves `route` itself: any app but one moving through it that is not here yet, is
 /// leaving, or has left.

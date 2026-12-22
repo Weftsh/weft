@@ -22,8 +22,8 @@ use crate::crossing::tests::{HERE, THERE, key};
 use crate::names::{CHALLENGE_SENT_ON, HOP_PROTO, HOP_VISITOR};
 use crate::{Certificates, Forwarder, RouterState, router};
 
-const HOST: &str = "shop.example.com";
-const UPTIME: &str = weft_domain::UPTIME_USER_AGENT;
+pub(super) const HOST: &str = "shop.example.com";
+pub(super) const UPTIME: &str = weft_domain::UPTIME_USER_AGENT;
 
 /// shop's app on `server`: it says which, who it was told asked, over what, and any hop header it was sent.
 async fn app(server: &'static str) -> String {
@@ -41,7 +41,7 @@ async fn app(server: &'static str) -> String {
 
 /// A server's data: shop's production route naming `servers` (id, address, the revisions it runs), any `more` routes,
 /// the team's `routers` (id, address, key), and shop's app, answering as `runs` names it, when it runs here.
-async fn shop_at(
+pub(super) async fn shop_at(
     servers: &[(&str, IpAddr, &[&str])],
     more: &[Value],
     routers: &[(&str, IpAddr, &str)],
@@ -80,7 +80,7 @@ async fn shop_at(
 
 /// A router for `dir`, sending on to the team's routers on `port`, proving itself with the key in `keys`, and holding
 /// a request that waits for a replica no longer than a test would.
-fn router_for(dir: &TempDir, port: u16, keys: &TempDir) -> Arc<RouterState> {
+pub(super) fn router_for(dir: &TempDir, port: u16, keys: &TempDir) -> Arc<RouterState> {
     let forwarder = Forwarder::tls(1, port, rustls::RootCertStore::empty())
         .with_hop(crate::hop::HopKey::of(&key(keys).0).unwrap());
     let state = RouterState::new(dir.path()).with_forwarder(forwarder);
@@ -88,7 +88,7 @@ fn router_for(dir: &TempDir, port: u16, keys: &TempDir) -> Arc<RouterState> {
 }
 
 /// Serves HTTPS, and with it the channel between routers, for `state` at `address` on `port`.
-async fn serve_at(address: IpAddr, port: u16, dir: &TempDir, state: Arc<RouterState>) {
+pub(super) async fn serve_at(address: IpAddr, port: u16, dir: &TempDir, state: Arc<RouterState>) {
     let listener = tokio::net::TcpListener::bind((address, port)).await.unwrap();
     let certificates = Arc::new(Certificates::load(dir.path().join("certs"), TestCa::new().unwrap()));
     tokio::spawn(crate::https::serve(listener, state, certificates));
@@ -122,7 +122,11 @@ async fn two(
 }
 
 /// A request for shop to `state`'s router from `from`, with `headers` as the one asking wrote them.
-async fn visit(state: &Arc<RouterState>, from: SocketAddr, headers: &[(&str, &str)]) -> (StatusCode, String) {
+pub(super) async fn visit(
+    state: &Arc<RouterState>,
+    from: SocketAddr,
+    headers: &[(&str, &str)],
+) -> (StatusCode, String) {
     let mut request = Request::builder().uri("/").header("host", HOST);
     for (name, value) in headers {
         request = request.header(*name, *value);
@@ -136,7 +140,8 @@ async fn visit(state: &Arc<RouterState>, from: SocketAddr, headers: &[(&str, &st
     (status, String::from_utf8_lossy(&body).into_owned())
 }
 
-const VISITOR_AT: SocketAddr = SocketAddr::new(IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, 7)), 50_000);
+pub(super) const VISITOR_AT: SocketAddr =
+    SocketAddr::new(IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, 7)), 50_000);
 
 #[tokio::test]
 async fn a_spread_with_no_replica_up_sends_its_visitor_on_to_the_home_as_who_they_are() {

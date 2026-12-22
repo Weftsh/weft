@@ -5,7 +5,9 @@
 //! router's table names among those of the app the request is for. A request that came over the channel, or that an
 //! edge server passed here, is never sent on again: it is served, or held while the app starts, where it landed. An
 //! authority's challenge this router cannot answer is tried on the app's other servers in turn, marked so that none of
-//! them sends it on again.
+//! them sends it on again. While neither this server has the build nor another of the app's takes the request (its
+//! router is busy or starting, or this one's table does not list its key yet), the request is held and both are looked
+//! at again, as for an app on its way to another server: a visitor is never refused for having asked a moment early.
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -16,31 +18,64 @@ use axum::response::Response;
 use weft_contracts::HostRoute;
 
 use crate::load::Matched;
+use crate::moving;
 use crate::names::CHALLENGE_SENT_ON;
 use crate::proxy::plain as text;
 use crate::state::RouterState;
 
 /// The answer for a request whose host is `route`'s, matched to its app here: from another of the app's servers when
 /// this router's own replicas cannot serve it now and one of those servers takes it, else from this one; and whether
-/// it was answered here, so counted as this server's.
+/// it was answered here, so counted as this server's. While neither can take it, it waits as long as one for a replica
+/// does (`moving::replica_wait`), and looks again at the table and at each of those servers.
 pub(crate) async fn answer(
     state: &Arc<RouterState>,
     host: &str,
-    route: HostRoute,
-    matched: Matched,
+    mut route: HostRoute,
+    mut matched: Matched,
     request: Request,
 ) -> (Response, bool) {
-    for to in to(state, &route, &request) {
-        match crate::hopped::connect(state, to, host, false).await {
-            Ok(connected) => {
-                // Served there: it is not this server's to count among the app's requests here.
-                drop(matched);
-                return (crate::hopped::send_on(connected, host, request).await, false);
+    let wait = moving::replica_wait(state, &request);
+    let deadline = tokio::time::Instant::now() + wait;
+    // This server's own request (a cron or a job) may be for a private project, which it alone matches.
+    let ours = request.extensions().get::<crate::firewall::ThisServer>().is_some();
+    loop {
+        let mut refused = Vec::new();
+        for to in to(state, &route, &request) {
+            match crate::hopped::connect(state, to, host, false).await {
+                Ok(connected) => {
+                    // Served there: it is not this server's to count among the app's requests here.
+                    drop(matched);
+                    return (crate::hopped::send_on(connected, host, request).await, false);
+                }
+                Err(why) => refused.push((to, why)),
             }
-            Err(why) => eprintln!("{host}: cannot send a request on to the app's server at {to}: {why}"),
+        }
+        let (unbuilt, over) = (lacks_the_build(state, &route), tokio::time::Instant::now() >= deadline);
+        // Said once, of the last look, not ten times a second.
+        if !unbuilt || over {
+            for (to, why) in refused {
+                eprintln!("{host}: cannot send a request on to the app's server at {to}: {why}");
+            }
+        }
+        if !unbuilt || wait.is_zero() {
+            return (crate::serve::for_route(state, host, route, matched, request).await, true);
+        }
+        if over {
+            return (moving::not_started(host, &route, crate::serve::wants_a_page(&request)), true);
+        }
+        tokio::time::sleep(moving::LOOK_AGAIN).await;
+        match state.match_route(host, ours) {
+            None => return (moving::not_here(host), false),
+            Some((newer, Some(counted), _)) => (route, matched) = (newer, counted),
+            Some((newer, None, _)) => return moving::answer(state, host, newer, request).await,
         }
     }
-    (crate::serve::for_route(state, host, route, matched, request).await, true)
+}
+
+/// Whether `route`'s app is spread over servers of which this one does not have the build yet: another serves it
+/// meanwhile, or this one once it has taken the build.
+fn lacks_the_build(state: &RouterState, route: &HostRoute) -> bool {
+    !route.servers.is_empty() && state.compiled(route).is_err()
 }
 
 /// The servers to send `request` for `route` on to, in turn: those whose agent says they run the routed revision and
@@ -107,3 +142,7 @@ pub(crate) async fn challenge(state: &RouterState, host: &str, request: Request)
 #[cfg(test)]
 #[path = "spread_on_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "spread_on_early_tests.rs"]
+mod early_tests;
