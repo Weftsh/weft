@@ -200,6 +200,8 @@ fn runs_only_the_site_gate_when_only_the_site_changes() {
 
 #[test]
 fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
+    // `web/dashboard/app/` is the Next app shell: dashboard only. `web/dashboard/src/` is also licence copy the
+    // site gate reads (see `checks_the_site_again_for_licence_copy_outside_rendered_guides`).
     for changed in ["web/sdk/src/client.ts", "web/dashboard/app/page.tsx", "web/ui/src/button.tsx"] {
         let plan = plan_for(&files(&[changed]), &workspace());
         let only_dashboard = Plan {

@@ -1409,8 +1409,22 @@
               "null"
             ]
           },
+          "removed_from": {
+            "description": "The environments whose value was taken away, as the change was for the others only.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "replaced": {
             "description": "Of those, the environments that had a value already, which the new one replaces.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unchanged": {
+            "description": "Of the environments set, those that keep the value they had: no new one was given.",
             "items": {
               "type": "string"
             },
@@ -9812,8 +9826,12 @@
                     "description": "Change the variable only: what runs keeps its values until its next deploy",
                     "type": "boolean"
                   },
+                  "only": {
+                    "description": "Take the value away from every environment not named",
+                    "type": "boolean"
+                  },
                   "value": {
-                    "description": "The value, kept encrypted; empty keeps the sealed value when editing scopes",
+                    "description": "The value, kept encrypted; empty, each environment named keeps the one it has",
                     "type": "string"
                   }
                 },
