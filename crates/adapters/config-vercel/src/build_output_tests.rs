@@ -65,7 +65,7 @@ fn runs_the_functions_it_gives_to_bun_on_bun() {
 fn reads_the_routes_the_static_files_and_the_node_functions() {
     let spec = BuildOutputApi.load(&sveltekit()).unwrap().unwrap();
     assert_eq!(spec.source, ConfigKind::BuildOutput);
-    assert_eq!(spec.build.output_directory.as_deref(), Some(".vercel/output/static"));
+    assert_eq!(spec.build.output_directory, Some(".vercel/output/static".into()));
     let output = spec.output.clone().unwrap();
     assert_eq!(output.functions, ["api/edge", "fn"], "an edge function is run too");
     let limits: Vec<(&str, u64)> = output.time_limits.iter().map(|(k, v)| (k.as_str(), *v)).collect();

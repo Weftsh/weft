@@ -9,7 +9,7 @@ fn service(name: &str, command: &str, kind: ServiceKind) -> Service {
 #[test]
 fn says_the_router_serves_the_files_of_a_site_with_no_process() {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
-    spec.build.output_directory = Some("out".to_owned());
+    spec.build.output_directory = Some("out".into());
     let running = Running::of(&spec);
     assert_eq!(running.site, Site::Files { directory: Some("out".to_owned()) });
     assert!(running.functions.is_empty() && running.workers.is_empty() && running.crons.is_empty());
@@ -50,7 +50,7 @@ fn says_a_build_output_serves_with_its_functions() {
 #[test]
 fn says_the_router_serves_the_files_of_a_site_whose_functions_are_in_api() {
     let mut spec = DeploySpec::empty(ConfigKind::Detected);
-    spec.build.output_directory = Some("dist".to_owned());
+    spec.build.output_directory = Some("dist".into());
     spec.services.push(service("web", crate::API_HOST_COMMAND, ServiceKind::Web));
     let files = ["api/hello.ts".to_owned(), "api/users/[id].js".to_owned()];
     spec.api = crate::api_functions::find(&files).ok().flatten().map(|found| found.api);

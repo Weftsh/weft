@@ -92,6 +92,7 @@ pub mod network;
 pub mod never_served;
 pub mod oauth;
 pub mod output_conditions;
+pub mod output_directory;
 pub mod output_within;
 pub mod placement;
 pub mod prebuild;
@@ -289,6 +290,7 @@ pub use names::{
 };
 pub use never_served::never_served;
 pub use output_conditions::{ConditionField, ConditionValue, OutputCondition, Seen};
+pub use output_directory::{OutputDirectory, OutputDirectoryError};
 pub use output_within::OutputWithin;
 pub use placement::{
     LabelError, Need, NoPlacement, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Placement, ServerCapacity,

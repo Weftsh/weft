@@ -67,17 +67,18 @@ impl Running {
     /// What a build that followed `spec` runs. A Dockerfile's image wins, then a build output, then a web process;
     /// with none of them the router serves the build's files.
     pub fn of(spec: &DeploySpec) -> Self {
+        let folder = spec.build.output_directory.clone().map(String::from);
         let site = if let Some(dockerfile) = &spec.build.dockerfile {
             Site::Image { dockerfile: dockerfile.clone() }
         } else if spec.output.is_some() {
             Site::Output
         } else if spec.api.is_some() {
             // The router serves its files; its web process is the host of its functions in `api/` (decision 0135).
-            Site::Files { directory: spec.build.output_directory.clone() }
+            Site::Files { directory: folder }
         } else if let Some(web) = spec.web() {
             Site::Server { command: web.command.clone(), framework: spec.build.framework.clone() }
         } else {
-            Site::Files { directory: spec.build.output_directory.clone() }
+            Site::Files { directory: folder }
         };
         let workers = spec.services.iter().filter(|s| s.kind == ServiceKind::Worker);
         Self {

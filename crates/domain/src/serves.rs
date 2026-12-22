@@ -6,6 +6,7 @@
 //! runs something, or names a folder it does not have, serves nothing rather than the checkout.
 
 use crate::deploy_spec::{ConfigKind, DeploySpec};
+use crate::output_directory::{OutputDirectory, Place};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Serves<'a> {
@@ -22,33 +23,13 @@ pub enum Serves<'a> {
     Nothing,
 }
 
-/// Where an output directory is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Place<'a> {
-    /// The project's own folder (`.`), which holds its source too.
-    Project,
-    /// The folder inside it with this path.
-    Inside(&'a str),
-    /// Anywhere else, or written in a way that is not read.
-    Elsewhere,
-}
-
-fn place(directory: &str) -> Place<'_> {
-    match directory.trim_end_matches('/') {
-        "" if directory.starts_with('/') => Place::Elsewhere,
-        "" | "." => Place::Project,
-        folder if folder.split('/').any(|name| ["", ".", "..", ".git"].contains(&name)) => Place::Elsewhere,
-        folder => Place::Inside(folder),
-    }
-}
-
 impl DeploySpec {
     /// What visitors of this deploy are answered from.
     pub fn serves(&self) -> Serves<'_> {
         let no_files = if self.web().is_some() { Serves::App } else { Serves::Nothing };
-        let names_the_project = match self.build.output_directory.as_deref().map(place) {
+        let names_the_project = match self.build.output_directory.as_ref().map(OutputDirectory::place) {
             Some(Place::Inside(folder)) => return Serves::Output(folder),
-            Some(Place::Elsewhere) => return no_files,
+            Some(Place::Outside) => return no_files,
             Some(Place::Project) => true,
             None => false,
         };

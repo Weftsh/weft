@@ -90,9 +90,29 @@ async fn a_deploy_that_runs_only_workers_answers_as_a_host_with_no_app_and_serve
 }
 
 #[tokio::test]
+async fn an_output_directory_that_leaves_the_project_serves_nothing_and_never_the_checkout() {
+    for outside in ["../dist", "dist/../../dist", "/../dist", ".git", "dist/.git", "di\\st"] {
+        let build = json!({"output_directory": outside, "env": {}});
+        serves_nothing(&data("Vercel", &build, &json!([])), outside).await;
+    }
+}
+
+#[tokio::test]
+async fn an_output_directory_is_the_same_folder_however_it_is_written() {
+    for written in ["dist", "./dist", "dist/", "/dist", "./dist//", "src/../dist"] {
+        let dir = data("Vercel", &json!({"output_directory": written, "env": {}}), &json!([]));
+        assert_eq!(ask(&dir, "GET", "/").await, (StatusCode::OK, "the site".to_owned()), "{written}");
+        for path in SOURCE {
+            let (status, body) = ask(&dir, "GET", path).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{written}: {path} answered {body}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn the_projects_own_folder_is_served_but_never_what_git_or_weft_keeps_in_it() {
     let worker = json!([{"name": "worker", "command": "node worker.js", "kind": "Worker"}]);
-    for (written, services) in [(".", json!([])), ("", json!([])), (".", worker)] {
+    for (written, services) in [(".", json!([])), ("./", json!([])), ("", json!([])), (".", worker)] {
         let dir = data("Platform", &json!({"output_directory": written, "env": {}}), &services);
         let page = (StatusCode::OK, "the repository's own page".to_owned());
         assert_eq!(ask(&dir, "GET", "/").await, page, "{written}");

@@ -27,10 +27,25 @@ fn honours_build_settings_as_written() {
     );
     assert_eq!(s.build.build_command.as_deref(), Some("pnpm build"));
     assert_eq!(s.build.install_command.as_deref(), Some("pnpm i"));
-    assert_eq!(s.build.output_directory.as_deref(), Some("dist"));
+    assert_eq!(s.build.output_directory, Some("dist".into()));
     assert_eq!(s.build.dev_command.as_deref(), Some("pnpm dev"));
     assert_eq!(s.build.framework.as_deref(), Some("astro"));
     assert!(s.warnings.is_empty());
+}
+
+#[test]
+fn reads_an_output_directory_however_it_is_written_and_refuses_one_outside_the_project() {
+    let read = |folder: &str| load(&serde_json::json!({ "outputDirectory": folder }).to_string());
+    for (written, folder) in [("./dist", "dist"), ("dist/", "dist"), ("/dist", "dist"), (".", "."), ("", ".")]
+    {
+        let build = read(written).unwrap().unwrap().build;
+        assert_eq!(build.output_directory.map(String::from).as_deref(), Some(folder), "`{written}`");
+    }
+    for outside in ["../dist", "dist/../..", ".git", "di\\st"] {
+        let refused = read(outside).unwrap_err().to_string();
+        let says = format!("must be a folder inside the project's, such as `dist`, which `{outside}` is not");
+        assert!(refused.contains("outputDirectory") && refused.contains(&says), "{refused}");
+    }
 }
 
 #[test]

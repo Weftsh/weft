@@ -218,7 +218,7 @@ impl ConfigSource for BuildOutputApi {
             let command = if on_bun { weft_domain::OUTPUT_HOST_BUN_COMMAND } else { HOST_COMMAND }.to_owned();
             spec.services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
         }
-        spec.build.output_directory = Some(format!("{DIR}/static"));
+        spec.build.output_directory = Some(format!("{DIR}/static").into());
         let (functions, time_limits, prerenders, bun) =
             (found.names, found.limits, found.prerenders, found.bun);
         let output = BuildOutput { routes, functions, overrides: moved, time_limits, prerenders, bun };

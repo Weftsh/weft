@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::output_directory::OutputDirectory;
 use crate::project::{RootDirectory, RootDirectoryError};
 
 /// Which configuration a spec was read from, in precedence order.
@@ -45,7 +46,7 @@ pub struct BuildSettings {
     pub root_directory: Option<String>,
     pub install_command: Option<String>,
     pub build_command: Option<String>,
-    pub output_directory: Option<String>,
+    pub output_directory: Option<OutputDirectory>,
     /// Where in `output_directory` the files are, when the preset that named it can say only once the build has run
     /// (Docusaurus, Angular, Polymer). The build settles it into `output_directory`, so it is never kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]

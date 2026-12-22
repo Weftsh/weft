@@ -12,7 +12,7 @@ fn worker() -> Service {
 }
 
 fn with_output(mut spec: DeploySpec, folder: &str) -> DeploySpec {
-    spec.build.output_directory = Some(folder.to_owned());
+    spec.build.output_directory = Some(folder.into());
     spec
 }
 
@@ -46,7 +46,7 @@ fn serves_nothing_for_a_worker_and_for_a_file_that_only_says_what_to_run() {
 #[test]
 fn serves_an_output_directory_alone_and_never_the_checkout_in_its_place() {
     let site = DeploySpec::empty(ConfigKind::Vercel);
-    assert_eq!(with_output(site.clone(), "dist/").serves(), Serves::Output("dist"));
+    assert_eq!(with_output(site.clone(), "./dist/").serves(), Serves::Output("dist"));
     assert_eq!(with_output(site.clone(), "../dist").serves(), Serves::Nothing);
     let mut app = site;
     app.services = vec![process("web", ServiceKind::Web)];
@@ -85,14 +85,14 @@ proptest! {
     fn a_deploy_that_runs_something_never_serves_its_checkout_unless_it_names_it(
         source in kinds(),
         processes in prop::collection::vec(prop::sample::select(vec![ServiceKind::Web, ServiceKind::Worker]), 0..3),
-        folder in prop::option::of(prop::sample::select(vec!["dist", "dist/", "./dist", ".", "", "../x", "/", ".git"])),
+        folder in prop::option::of(prop::sample::select(vec!["dist", "./dist", ".", "", "../x", "/", ".git"])),
         dockerfile in any::<bool>(),
     ) {
         let mut spec = DeploySpec::empty(source);
         spec.services = processes.iter().map(|kind| process("p", *kind)).collect();
-        spec.build.output_directory = folder.map(str::to_owned);
+        spec.build.output_directory = folder.map(Into::into);
         spec.build.dockerfile = dockerfile.then(|| "Dockerfile".to_owned());
-        let named = folder.is_some_and(|folder| place(folder) == Place::Project);
+        let named = spec.build.output_directory.as_ref().is_some_and(|folder| folder.place() == Place::Project);
         let runs = !processes.is_empty() || matches!(source, ConfigKind::Procfile | ConfigKind::Dockerfile);
         match spec.serves() {
             Serves::Checkout => prop_assert!(!dockerfile && spec.web().is_none() && (named || !runs)),
