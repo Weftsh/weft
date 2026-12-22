@@ -1,8 +1,17 @@
-//! Pure parsers for Server Hygiene & Patch Status probes (decision 0212): apt / updates-available, sshd, ufw,
-//! nftables, unattended-upgrades, and certificate `not_after` stamps. No I/O.
+//! Pure parsers for Server Hygiene & Patch Status probes (decision 0212): updates-available, ufw, nftables, and
+//! certificate `not_after` stamps; sshd's config is `hygiene_sshd`'s and apt's `hygiene_apt`'s. No I/O.
 
 use crate::Timestamp;
 use crate::hygiene::UnattendedStanding;
+
+/// What an agent found where it looked for one of its server's files. It does not run as root, so a file it may not
+/// open is told apart from one that is not there: what it could have said is not known, and never taken as unsaid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostFile {
+    Said(String),
+    Absent,
+    Unreadable,
+}
 
 /// `/usr/lib/update-notifier/apt-check` prints `updates;security` on stderr (or stdout).
 #[must_use]
@@ -13,20 +22,21 @@ pub fn apt_check(output: &str) -> Option<(u32, u32)> {
 }
 
 /// `/var/lib/update-notifier/updates-available` human text, e.g. "5 updates can be applied immediately." and
-/// "2 of these updates are security updates."
+/// "2 of these updates are standard security updates.": the updates waiting, and those of them for security. Ubuntu
+/// says the security ones a line for each place they come from, so those are added up. What it offers besides
+/// ("1 additional security update can be applied with ESM Apps.") waits for a subscription this server has not got,
+/// and is no update of its own.
 #[must_use]
 pub fn updates_available(text: &str) -> Option<(u32, u32)> {
     let mut updates = None;
-    let mut security = None;
+    let mut security: Option<u32> = None;
     for line in text.lines() {
         let lower = line.to_ascii_lowercase();
-        if lower.contains("security update")
-            && let Some(n) = first_number(line)
-        {
-            security = Some(n);
+        let Some(n) = first_number(line).filter(|_| !lower.contains("additional")) else { continue };
+        if lower.contains("security update") {
+            security = Some(security.unwrap_or(0).saturating_add(n));
         } else if lower.contains("update")
             && (lower.contains("can be applied") || lower.contains("available"))
-            && let Some(n) = first_number(line)
         {
             updates = Some(n);
         }
@@ -45,35 +55,6 @@ fn first_number(line: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
-/// `sshd -T` or an sshd_config fragment: `PasswordAuthentication yes|no` (also `=` form). Stops at a `Match`
-/// block so host-wide settings above it win; requires whitespace or `=` right after the keyword.
-#[must_use]
-pub fn sshd_password_auth(text: &str) -> Option<bool> {
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let lower = line.to_ascii_lowercase();
-        if lower.starts_with("match ") || lower == "match" {
-            break;
-        }
-        let Some(after) = lower.strip_prefix("passwordauthentication") else { continue };
-        let rest = match after.chars().next() {
-            Some('=') => after.trim_start_matches(|c: char| c == '=' || c.is_whitespace()),
-            Some(c) if c.is_whitespace() => after.trim_start_matches(|c: char| c == '=' || c.is_whitespace()),
-            _ => continue,
-        };
-        let value = rest.split_whitespace().next()?.trim_matches('"');
-        return match value {
-            "yes" | "true" | "1" => Some(true),
-            "no" | "false" | "0" => Some(false),
-            _ => None,
-        };
-    }
-    None
-}
-
 /// `ufw status` summary: active when the first Status line says active.
 #[must_use]
 pub fn ufw_active(text: &str) -> Option<bool> {
@@ -87,12 +68,13 @@ pub fn ufw_active(text: &str) -> Option<bool> {
     None
 }
 
-/// `nft list tables` / a Weft `firewall.nft` file: true when `table` appears (e.g. `weft_lockdown` or `filter`).
+/// `nft list tables` / a Weft `firewall.nft` file: true when `table` appears (e.g. `weft_lockdown` or `filter`)
+/// outside a comment.
 #[must_use]
 pub fn nft_has_table(text: &str, table: &str) -> bool {
     let needle = table.to_ascii_lowercase();
     text.lines().any(|line| {
-        let lower = line.to_ascii_lowercase();
+        let lower = line.split('#').next().unwrap_or_default().to_ascii_lowercase();
         lower.contains("table") && lower.split_whitespace().any(|word| word == needle)
     })
 }
@@ -104,28 +86,6 @@ pub fn unattended_standing(text: &str) -> UnattendedStanding {
         "active" | "enabled" => UnattendedStanding::Active,
         "inactive" | "failed" | "disabled" | "dead" => UnattendedStanding::Inactive,
         _ => UnattendedStanding::Unknown,
-    }
-}
-
-/// Last `APT::Periodic::Unattended-Upgrade` assignment in apt.conf.d text (last assignment wins). `"0"` →
-/// Inactive, a positive integer → Active, unset → Unknown.
-#[must_use]
-pub fn unattended_periodic(text: &str) -> UnattendedStanding {
-    let mut last: Option<u32> = None;
-    for line in text.lines() {
-        let code = line.split("//").next().unwrap_or(line);
-        let lower = code.trim().to_ascii_lowercase();
-        let Some(after) = lower.strip_prefix("apt::periodic::unattended-upgrade") else { continue };
-        let rest = after.trim_start_matches(|c: char| c == ':' || c.is_whitespace() || c == '"');
-        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if let Ok(n) = digits.parse::<u32>() {
-            last = Some(n);
-        }
-    }
-    match last {
-        Some(0) => UnattendedStanding::Inactive,
-        Some(_) => UnattendedStanding::Active,
-        None => UnattendedStanding::Unknown,
     }
 }
 

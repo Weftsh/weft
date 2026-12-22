@@ -20,7 +20,8 @@ use weft_testkit::TempDir;
 use super::runs_on;
 use crate::calls::Caller;
 use crate::calls::tests::NOW;
-use crate::hop::{HOP_CALLER, HopKey};
+use crate::hop::HopKey;
+use crate::names::HOP_CALLER;
 use crate::{Certificates, Forwarder, RouterState, router};
 
 pub(crate) const WEB: &str = "web.weft.test";

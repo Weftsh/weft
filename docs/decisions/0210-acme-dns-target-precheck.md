@@ -55,3 +55,15 @@ keep Let's Encrypt's failed-validation budget intact, and how does an operator s
 - Control-plane tests: a non-edge server in an edge-enabled team receives the team edge IP in `RoutingTable.addresses`.
 - Existing unresolvable-DNS and ACME-backoff tests still hold; `asking_for_any_name` still skips the pre-flight.
 - Diagnose and domain list carry `TlsHostStatus` / enriched `status_detail` from a fresh apps word (decision 0210).
+
+## Changed 21 December 2026: what a server says is held to a size
+
+A review found that the control plane kept whatever a server's agent sent as `AppsReport.tls`, and read it back once
+for each app the server serves: a word of 1.9 MB beside 500 revisions was most of a gigabyte in a process every team
+shares, read again with each list of servers, deployments and domains.
+
+- **`weft_domain::ServerTls` holds a server's word**, as it is taken and again as it is read from the database: at most
+  1,000 hosts, those with something wrong first, 500 characters of why, and 16 addresses of each kind, each an address.
+  A host longer than a name can be and a state that is not one are left out. Its fields are read only through it, so
+  no other path brings more.
+- **Postgres answers a server's word once**, with the first of its apps' rows, still in one query.

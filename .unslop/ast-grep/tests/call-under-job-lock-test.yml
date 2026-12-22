@@ -1,0 +1,40 @@
+id: call-under-job-lock
+valid:
+  - |
+    impl Agent {
+        fn keep_house(&self) {
+            if self.tidy() {
+                self.ship_hygiene();
+            }
+            self.ship_logs();
+        }
+        fn tidy(&self) -> bool {
+            let _free = match self.working.try_lock() {
+                Ok(guard) => guard,
+                Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+                Err(TryLockError::WouldBlock) => return false,
+            };
+            self.prune_images_if_due();
+            true
+        }
+    }
+  - |
+    fn work(&self, claim: &Claim) {
+        let _working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
+        self.client.renew(&claim.id);
+    }
+invalid:
+  # As it was: the server's hygiene was sent with the lock held.
+  - |
+    fn keep_house(&self) {
+        let free = match self.working.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        };
+        if let Some(_free) = free {
+            self.prune_images_if_due();
+            self.ship_hygiene();
+        }
+    }
+  - 'fn f(&self) { if let Ok(_free) = self.working.try_lock() { self.client.logs(&batch); } }'
