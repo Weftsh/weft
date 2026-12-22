@@ -35,6 +35,25 @@ function statusTone(status: string): "good" | "busy" | "bad" | "neutral" {
   }
 }
 
+function statusLabel(status: string): string {
+  switch (status) {
+    case "running":
+      return "Running";
+    case "provisioning":
+      return "Provisioning";
+    case "backing_up":
+      return "Backing up";
+    case "restoring":
+      return "Restoring";
+    case "failed":
+      return "Failed";
+    case "stopped":
+      return "Stopped";
+    default:
+      return status.replaceAll("_", " ");
+  }
+}
+
 export function MarketplaceServiceCard({
   service,
   team,
@@ -89,7 +108,7 @@ export function MarketplaceServiceCard({
       <div className="grid gap-2">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <h2 className="text-lg font-semibold tracking-tight">{service.name}</h2>
-          <Badge tone={statusTone(service.status)}>{service.status}</Badge>
+          <Badge tone={statusTone(service.status)}>{statusLabel(service.status)}</Badge>
           {neon ? <Badge tone="accent">Self-Hosted Neon</Badge> : null}
         </div>
         <p className="text-sm text-muted-foreground">
@@ -104,7 +123,12 @@ export function MarketplaceServiceCard({
           ) : (
             <span className="font-medium">{service.projects.join(", ")}</span>
           )}
-          {neon ? <span className="text-muted-foreground"> · injects DATABASE_URL</span> : null}
+          {neon ? (
+            <span className="text-muted-foreground">
+              {" "}
+              · injects <span className="font-mono">DATABASE_URL</span>
+            </span>
+          ) : null}
         </p>
         <p className="text-xs text-muted-foreground">
           Storage: {service.has_backup_config ? "BYO-S3 backup configured" : "BYO-S3 backup not configured yet"}

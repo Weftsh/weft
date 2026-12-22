@@ -11,7 +11,7 @@ Feature: The dashboard: marketplace catalog while Neon is Coming soon
     When I open the marketplace signed in as "octocat"
     Then I see "Self-Hosted Neon"
     And I see "Coming soon"
-    And I see "Storage and compute, split on purpose"
+    And I see "Compute on your server. History in your bucket."
     And I see "Point-in-time restore"
     And I see "Interactive preview"
     And I see "DATABASE_URL"
@@ -29,4 +29,4 @@ Feature: The dashboard: marketplace catalog while Neon is Coming soon
     And I scrub the Neon restore timeline to hour 12
     Then I see "Selected: now − 12h"
     And the Neon clone action is disabled
-    And I see "no Postgres instance or WAL archive exists"
+    And I see "Preview only — connect a live Self-Hosted Neon database to clone branches."

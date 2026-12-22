@@ -74,31 +74,34 @@ const PAGES: readonly { id: Page; label: string; href: string }[] = [
 function Header({ login, signedIn, page }: { login?: string | undefined; signedIn: boolean; page: Page }) {
   return (
     <header className="border-b border-border bg-card">
-      <div className="mx-auto flex h-14 min-w-0 max-w-5xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4">
-        <nav aria-label="Main" className="flex min-w-0 flex-1 items-center gap-2.5 overflow-x-auto sm:gap-5">
+      {/* Brand + account on the first row; page links on a wrapping second row so all four
+          destinations stay visible at 375px (Marketplace must not clip Team). */}
+      <div className="mx-auto max-w-5xl px-3 sm:px-4">
+        <div className="flex h-12 min-w-0 items-center justify-between gap-2 sm:h-14">
           <a href="/" className="flex shrink-0 items-center gap-2 font-semibold tracking-tight">
             <span aria-hidden="true" className="inline-block size-3 rotate-45 rounded-[2px] bg-accent" />
             Weft
           </a>
-          {signedIn
-            ? PAGES.map((link) => (
-                <a
-                  key={link.id}
-                  href={link.href}
-                  aria-current={link.id === page ? "page" : undefined}
-                  className="shrink-0 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
-                >
-                  {link.label}
-                </a>
-              ))
-            : null}
-        </nav>
+          {signedIn ? (
+            <div className="flex shrink-0 items-center gap-2">
+              {login ? <span className="hidden truncate text-sm text-muted-foreground sm:inline">{login}</span> : null}
+              <SignOut />
+            </div>
+          ) : null}
+        </div>
         {signedIn ? (
-          <div className="flex shrink-0 items-center gap-2">
-            {/* On a phone the header's links come first: who is signed in shows from the small breakpoint up. */}
-            {login ? <span className="hidden truncate text-sm text-muted-foreground sm:inline">{login}</span> : null}
-            <SignOut />
-          </div>
+          <nav aria-label="Main" className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3 text-sm sm:gap-x-5">
+            {PAGES.map((link) => (
+              <a
+                key={link.id}
+                href={link.href}
+                aria-current={link.id === page ? "page" : undefined}
+                className="shrink-0 text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+              >
+                {link.label}
+              </a>
+            ))}
+          </nav>
         ) : null}
       </div>
     </header>

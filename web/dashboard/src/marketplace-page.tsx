@@ -1,7 +1,7 @@
 "use client";
 
-// The marketplace: curated services on your servers. Self-Hosted Neon is Coming soon until Phase 2
-// wires the agent runtime and live BYO-S3 backup. Weft is open-code / source-available under FSL-1.1-ALv2.
+// The marketplace: curated services on your servers. Self-Hosted Neon is Coming soon until the
+// agent runtime and live BYO-S3 backup land. Weft is open-code / source-available under FSL-1.1-ALv2.
 
 import { type MarketplaceCatalogItem, type MarketplaceService } from "@weft/sdk";
 import { Badge, Notice, Words } from "@weft/ui";
@@ -21,7 +21,7 @@ function NeonFeature({ neon }: { neon: MarketplaceCatalogItem | undefined }) {
     <section
       id="self-hosted-neon"
       aria-labelledby="self-hosted-neon-heading"
-      className="grid gap-8 overflow-hidden rounded-lg border border-border bg-gradient-to-b from-muted/40 via-card to-card p-4 sm:p-6"
+      className="grid gap-8 overflow-hidden rounded-lg border border-border bg-card p-4 sm:p-6"
     >
       <div className="grid max-w-prose gap-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
@@ -33,13 +33,14 @@ function NeonFeature({ neon }: { neon: MarketplaceCatalogItem | undefined }) {
         </div>
         <p className="text-sm text-muted-foreground">{neon.summary}</p>
         <p className="text-xs text-muted-foreground">
-          Phase 1 ships the catalog, contracts, and this detail view. Phase 2 starts Postgres on your server, archives
-          WAL to your bucket, and turns the timeline below into live restore points.
+          Preview only — provisioning and live WAL archiving to your S3 bucket are coming soon.
         </p>
         <ul className="mt-1 flex flex-wrap gap-2 text-xs">
           {neon.exports.map((name) => (
             <li key={name}>
-              <Badge tone="neutral">{name}</Badge>
+              <Badge tone="neutral">
+                <span className="font-mono">{name}</span>
+              </Badge>
             </li>
           ))}
           {neon.backup_byo_s3 ? (
@@ -60,7 +61,7 @@ function NeonFeature({ neon }: { neon: MarketplaceCatalogItem | undefined }) {
   );
 }
 
-function CatalogGrid({ read, onOpenNeon }: { read: Read<readonly MarketplaceCatalogItem[]>; onOpenNeon: () => void }) {
+function CatalogGrid({ read }: { read: Read<readonly MarketplaceCatalogItem[]> }) {
   if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
   if (!read.data) {
     return (
@@ -70,19 +71,15 @@ function CatalogGrid({ read, onOpenNeon }: { read: Read<readonly MarketplaceCata
     );
   }
   const available = read.data.filter((item) => item.status === "available");
-  // Neon also has a featured detail above; its catalog card still links there.
-  const coming = read.data.filter((item) => item.status === "coming_soon");
+  // Neon already has the featured detail above — keep the lower grid for the rest of the roadmap.
+  const coming = read.data.filter((item) => item.status === "coming_soon" && item.id !== "neon");
   return (
     <div className="grid gap-8">
-      <section aria-labelledby="marketplace-available" className="grid gap-3">
-        <h2 id="marketplace-available" className="text-lg font-semibold tracking-tight">
-          Available
-        </h2>
-        {available.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Nothing to provision yet. Self-Hosted Neon and the rest of the catalog stay Coming soon until Phase 2.
-          </p>
-        ) : (
+      {available.length > 0 ? (
+        <section aria-labelledby="marketplace-available" className="grid gap-3">
+          <h2 id="marketplace-available" className="text-lg font-semibold tracking-tight">
+            Available
+          </h2>
           <ul className="grid gap-3 sm:grid-cols-2">
             {available.map((item) => (
               <li key={item.id} className="min-w-0">
@@ -90,19 +87,19 @@ function CatalogGrid({ read, onOpenNeon }: { read: Read<readonly MarketplaceCata
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      ) : null}
       <section aria-labelledby="marketplace-coming" className="grid gap-3">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 id="marketplace-coming" className="text-lg font-semibold tracking-tight">
             Coming soon
           </h2>
-          <p className="text-xs text-muted-foreground">Roadmap templates — browse only, not provisionable yet.</p>
+          <p className="text-xs text-muted-foreground">Roadmap templates — not provisionable yet.</p>
         </div>
         <ul className="grid gap-3 sm:grid-cols-2">
           {coming.map((item) => (
             <li key={item.id} className="min-w-0">
-              <MarketplaceCatalogCard item={item} onOpenNeon={item.id === "neon" ? onOpenNeon : undefined} />
+              <MarketplaceCatalogCard item={item} hideStatus />
             </li>
           ))}
         </ul>
@@ -123,7 +120,7 @@ function ServiceList({ read, team }: { read: Read<readonly MarketplaceService[]>
   if (read.data.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        <Words text="No marketplace services yet. Self-Hosted Neon will appear here once Phase 2 provisions it on a server you connect." />
+        <Words text="No marketplace services yet. Self-Hosted Neon will appear here once it is provisioned on a server you connect." />
       </p>
     );
   }
@@ -143,17 +140,13 @@ function Marketplace() {
   const team = (projects.data ?? []).map((project) => project.name);
   const neon = catalog.data?.find((item) => item.id === "neon");
 
-  function openNeon() {
-    document.getElementById("self-hosted-neon")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
   return (
     <div className="grid gap-10">
       <div className="grid max-w-prose gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Marketplace</h1>
         <p className="text-sm text-muted-foreground">
-          Curated services on your servers — databases, auth, caches, and more. Each template shows its resource
-          footprint, storage wiring, and env injection before anything runs.
+          Managed-feeling services on your own servers. Every template declares its env vars and BYO-S3 backup contract
+          upfront.
         </p>
       </div>
       <NeonFeature neon={neon} />
@@ -163,7 +156,7 @@ function Marketplace() {
         </h2>
         <ServiceList read={services} team={team} />
       </section>
-      <CatalogGrid read={catalog} onOpenNeon={openNeon} />
+      <CatalogGrid read={catalog} />
     </div>
   );
 }

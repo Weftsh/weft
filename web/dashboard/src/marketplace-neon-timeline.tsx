@@ -2,7 +2,7 @@
 
 // Interactive PITR / timeline / branch & clone preview for Self-Hosted Neon. Honest Phase 1 UX:
 // scrubbing and branch naming are local preview only — no restore points are fetched, and no
-// database is provisioned until Phase 2.
+// database is provisioned until the runtime lands.
 
 import { Badge, Button, RangeField, TextField } from "@weft/ui";
 import { useState } from "react";
@@ -16,11 +16,18 @@ function labelFor(hour: number): string {
   return `now − ${HOURS - hour}h`;
 }
 
-/** Tactile restore-point timeline and branch/clone preview — configuration only in Phase 1. */
+function shortLabel(hour: number): string {
+  if (hour === 0) return "−24h";
+  if (hour === HOURS) return "now";
+  return `−${HOURS - hour}h`;
+}
+
+/** Tactile restore-point timeline and branch/clone preview — configuration only until Neon is live. */
 export function NeonTimeline() {
   const [hour, setHour] = useState(18);
   const [branch, setBranch] = useState("preview-from-timeline");
   const restoreLabel = labelFor(hour);
+  const pct = (hour / HOURS) * 100;
 
   return (
     <section aria-labelledby="neon-timeline" className="grid gap-4">
@@ -31,8 +38,7 @@ export function NeonTimeline() {
         <Badge tone="neutral">Interactive preview</Badge>
       </div>
       <p className="max-w-prose text-sm text-muted-foreground">
-        Scrub a restore point and name a branch. This is a configuration preview — Weft is not reading live WAL yet, and
-        no clone runs until Phase 2 wires the agent runtime.
+        Try scrubbing a restore point and naming a branch. Live restore points activate once Self-Hosted Neon launches.
       </p>
 
       <div className="min-w-0 rounded-lg border border-border bg-card p-4 sm:p-5">
@@ -43,24 +49,18 @@ export function NeonTimeline() {
           </p>
         </div>
 
-        <div className="relative mt-6 mb-1">
+        {/* Native RangeField thumb stays visible (never opacity-0). Filled progress sits behind the
+            input, vertically centered on the same h-8 hit target; focus-visible rings the input. */}
+        <div className="relative mt-5 has-[:focus-visible]:rounded-md has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-[1.85rem] h-1.5 overflow-hidden rounded-full bg-muted"
+            className="pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-muted"
           >
             <div
               className="h-full rounded-full bg-accent/70 motion-safe:transition-[width] motion-safe:duration-150"
-              style={{ width: `${(hour / HOURS) * 100}%` }}
+              style={{ width: `${pct}%` }}
             />
           </div>
-          {TICKS.map((tick) => (
-            <span
-              key={tick}
-              aria-hidden="true"
-              className="pointer-events-none absolute top-[1.7rem] size-2.5 -translate-x-1/2 rounded-full border-2 border-border bg-card"
-              style={{ left: `${(tick / HOURS) * 100}%` }}
-            />
-          ))}
           <RangeField
             name="restore_point"
             label="Restore point on the preview timeline"
@@ -71,13 +71,14 @@ export function NeonTimeline() {
             valueText={restoreLabel}
             onValueChange={setHour}
             className="relative z-10 [&_label]:sr-only"
-            inputClassName="relative z-10 h-8 opacity-0"
+            inputClassName="h-8 cursor-pointer"
           />
         </div>
-        <div className="flex justify-between gap-1 text-[11px] text-muted-foreground" aria-hidden="true">
+        <div className="mt-1 flex justify-between gap-1 text-xs text-muted-foreground" aria-hidden="true">
           {TICKS.map((tick) => (
             <span key={tick} className="font-mono">
-              {labelFor(tick)}
+              <span className="sm:hidden">{shortLabel(tick)}</span>
+              <span className="hidden sm:inline">{labelFor(tick)}</span>
             </span>
           ))}
         </div>
@@ -91,7 +92,7 @@ export function NeonTimeline() {
               onValueChange={setBranch}
               autoComplete="off"
               spellCheck={false}
-              description="Phase 2 clones from the selected restore point into a branch with this name."
+              description="Cloning from the selected restore point uses this branch name once Neon is live."
             />
           </div>
           <div className="grid gap-2 self-end">
@@ -99,7 +100,7 @@ export function NeonTimeline() {
               Clone at {restoreLabel}
             </Button>
             <p className="text-xs text-muted-foreground">
-              Disabled until Phase 2 — no Postgres instance or WAL archive exists for this team yet.
+              Preview only — connect a live Self-Hosted Neon database to clone branches.
             </p>
           </div>
         </div>

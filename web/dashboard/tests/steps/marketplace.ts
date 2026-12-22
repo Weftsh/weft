@@ -65,18 +65,31 @@ Then("the Neon clone action is disabled", async ({ page }) => {
 Then("the marketplace page fits desktop and phone widths", async ({ page }) => {
   const dir = screenshotDir();
   mkdirSync(dir, { recursive: true });
+  const navLabels = ["Projects", "Servers", "Marketplace", "Team"] as const;
   for (const [width, height] of [
     [1280, 800],
     [390, 844],
+    [375, 844],
   ] as const) {
     await page.setViewportSize({ width, height });
     await expect(page.getByRole("heading", { name: "Marketplace", level: 1 })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Self-Hosted Neon", level: 2 })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Coming soon", level: 2 })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Storage and compute, split on purpose", level: 2 })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Compute on your server. History in your bucket.", level: 2 }),
+    ).toBeVisible();
     await expect(page.getByRole("heading", { name: "Point-in-time restore", level: 2 })).toBeVisible();
+
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+
+    const nav = page.getByRole("navigation", { name: "Main" });
+    for (const label of navLabels) {
+      await expect(nav.getByRole("link", { name: label, exact: true }), `${label} visible at ${width}px`).toBeVisible();
+    }
+    const navOverflow = await nav.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(navOverflow, `main nav internal overflow at ${width}px`).toBeLessThanOrEqual(0);
+
     await page.screenshot({ path: join(dir, `marketplace-${width}.png`), fullPage: true });
   }
 });

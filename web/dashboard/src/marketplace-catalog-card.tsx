@@ -4,7 +4,7 @@
 // and operational status — not a generic container row.
 
 import { type MarketplaceCatalogItem } from "@weft/sdk";
-import { Badge, Button } from "@weft/ui";
+import { Badge } from "@weft/ui";
 
 function statusTone(status: string): "good" | "busy" | "neutral" {
   switch (status) {
@@ -73,12 +73,12 @@ function footprint(item: MarketplaceCatalogItem): string {
 /** Tailored catalog entry: status, env injection, and backup contract at a glance. */
 export function MarketplaceCatalogCard({
   item,
-  onOpenNeon,
+  hideStatus = false,
 }: {
   item: MarketplaceCatalogItem;
-  onOpenNeon?: () => void;
+  /** When true, skip the status badge (e.g. inside a Coming soon section). */
+  hideStatus?: boolean;
 }) {
-  const neon = item.id === "neon";
   return (
     <article
       aria-labelledby={`catalog-${item.id}`}
@@ -88,22 +88,35 @@ export function MarketplaceCatalogCard({
         <h3 id={`catalog-${item.id}`} className="text-base font-semibold tracking-tight text-foreground">
           {item.name}
         </h3>
-        <Badge tone={statusTone(item.status)}>{statusLabel(item.status)}</Badge>
+        {!hideStatus ? <Badge tone={statusTone(item.status)}>{statusLabel(item.status)}</Badge> : null}
         {item.recommended ? <Badge tone="accent">Recommended</Badge> : null}
         <span className="text-xs text-muted-foreground">{item.category_label}</span>
       </div>
       <p className="mt-2 max-w-prose text-sm text-muted-foreground">{item.summary}</p>
-      <p className="mt-3 text-xs text-foreground">{footprint(item)}</p>
-      {neon && onOpenNeon ? (
-        <div className="mt-4">
-          <Button type="button" variant="secondary" size="sm" onClick={onOpenNeon}>
-            Open Self-Hosted Neon detail
-          </Button>
-        </div>
-      ) : null}
-      {!neon && item.status === "coming_soon" ? (
-        <p className="mt-3 text-xs text-muted-foreground">Browse-only until its runtime lands.</p>
-      ) : null}
+      <p className="mt-3 text-xs text-foreground">
+        {item.exports.length > 0 ? (
+          <>
+            Env:{" "}
+            {item.exports.map((name, index) => (
+              <span key={name}>
+                {index > 0 ? ", " : null}
+                <span className="font-mono">{name}</span>
+              </span>
+            ))}
+            {item.backup_byo_s3 || item.backup_scheduled || item.backup_restore
+              ? ` · ${[
+                  item.backup_byo_s3 ? "BYO-S3 backup" : null,
+                  item.backup_scheduled ? "Scheduled" : null,
+                  item.backup_restore ? "One-click restore" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}`
+              : null}
+          </>
+        ) : (
+          footprint(item)
+        )}
+      </p>
     </article>
   );
 }
