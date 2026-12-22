@@ -3,20 +3,46 @@
 # both passed it. A change to the rules, the checks or the pipeline was also called sound by the reviewer. No person is
 # waited for. A label alone is not enough, because it stays on when somebody pushes again. A refusal here is not a fault
 # in the code.
-# Usage: tools/factory-check.sh <folder>, which holds what GitHub says (.github/workflows/factory.yml writes it):
-#   pull.json      the pull request
-#   comments.json  its comments, as a list of pages
-#   files.json     the files it changes, as a list of pages
-#   people.json    [{"login", "permission"}] of whoever wrote its comments: what each may do in this repository
-#   revert.json    {"head": <tree of its newest commit>, "before": <tree of main before its newest merge>}, or null
+# It asks GitHub itself, so that a test sees what it does when GitHub does not answer. Each answer goes to a file by a
+# command of its own: `set -e` stops at one that fails, and does not see a `$(gh ...)` that fails inside another command.
+# Usage: tools/factory-check.sh <number of the pull request> <folder for the answers>
+# Needs `gh`, `jq` and GITHUB_REPOSITORY.
 set -eu
-dir=${1:?usage: tools/factory-check.sh <folder>}
+number=${1:?usage: tools/factory-check.sh <number> <folder>}
+dir=${2:?usage: tools/factory-check.sh <number> <folder>}
+repo="repos/${GITHUB_REPOSITORY:?}"
+mkdir -p "$dir"
+# Asked now and not read from the event, which holds the labels as they were when it was sent: of two runs that start
+# one after the other, both give the answer for what is there now.
+gh api "$repo/pulls/$number" > "$dir/pull.json"
+gh api --paginate --slurp "$repo/issues/$number/comments?per_page=100" > "$dir/comments.json"
+gh api --paginate --slurp "$repo/pulls/$number/files?per_page=100" > "$dir/files.json"
+# What each author of a verdict may do in this repository.
+jq -r '[.[][] | select(.performed_via_github_app.slug? == "claude" and .user.type == "User") | .user.login] | unique[]' \
+  "$dir/comments.json" > "$dir/logins"
+: > "$dir/people.json"
+while read -r login; do
+  gh api "$repo/collaborators/$login/permission" >> "$dir/people.json"
+done < "$dir/logins"
+# For a revert: its newest commit, and what `main` held before its newest merge.
+echo null > "$dir/head.json"
+echo null > "$dir/before.json"
+if [ "$(jq -r '.head.ref | startswith("claude/revert-")' "$dir/pull.json")" = true ]; then
+  gh api "$repo/commits/main" > "$dir/main.json"
+  before=$(jq -r 'select(.parents | length == 2) | .parents[0].sha' "$dir/main.json")
+  if [ -n "$before" ]; then
+    commit=$(jq -r .head.sha "$dir/pull.json")
+    gh api "$repo/commits/$commit" > "$dir/head.json"
+    gh api "$repo/commits/$before" > "$dir/before.json"
+  fi
+fi
 said=$(jq -rn --slurpfile pull "$dir/pull.json" --slurpfile comments "$dir/comments.json" \
-  --slurpfile files "$dir/files.json" --slurpfile people "$dir/people.json" --slurpfile revert "$dir/revert.json" '
+  --slurpfile files "$dir/files.json" --slurpfile people "$dir/people.json" \
+  --slurpfile head "$dir/head.json" --slurpfile before "$dir/before.json" '
   def by_an_agent: (.performed_via_github_app.slug? // "") == "claude";
   # By what they may do here: author_association depends on who asks, and calls a member CONTRIBUTOR to a workflow.
   def one_of_us: .user.login as $login
-    | any($people[0][]; .login == $login and (.permission == "admin" or .permission == "write"));
+    | any($people[]; .user.login == $login and (.permission == "admin" or .permission == "write"));
   def lines: split("\n") | map(sub("\\s+$"; ""));
   def first_line: lines[0];
   # The newest verdict that starts with these words, and the commit it names.
@@ -33,17 +59,19 @@ said=$(jq -rn --slurpfile pull "$dir/pull.json" --slurpfile comments "$dir/comme
   # What agents work by, what holds a change to it, and what CI and a deploy run. The two left out first are lists that
   # a change adds its own line to.
   touches("^(?!docs/working/known-fixes\\.md$|\\.github/cla-signatures\\.txt$)("
-    + "(CLAUDE|AGENTS|REVIEW)\\.md$|architecture\\.json$|rustfmt\\.toml$|\\.semgrepignore$|web/eslint\\.config\\.mjs$"
-    + "|(docs/working|\\.claude|\\.cargo|\\.githooks|\\.github|\\.semgrep|\\.unslop|xtask|tools/lib)/|tools/[^/]+\\.sh$)") as $rules
+    + "(CLAUDE|AGENTS|REVIEW)\\.md$|architecture\\.json$|(rustfmt|rust-toolchain)\\.toml$|\\.semgrepignore$"
+    + "|web/(eslint\\.config\\.mjs|[^/]+/playwright\\.config\\.ts)$"
+    + "|(docs/working|\\.claude|\\.cargo|\\.config|\\.githooks|\\.github|\\.semgrep|\\.unslop|xtask|tools/lib)/|tools/[^/]+\\.sh$)") as $rules
+  # Whether it is a revert whose tree is what `main` held before its newest merge. What is not known for sure is not one,
+  # and goes the way of any other change: this only ever adds a way in, and never takes the one by the verdicts away.
+  | [$head[0], $before[0] | .commit.tree.sha? // "" | select(test("^[0-9a-f]{40}$"))] as $trees
+  | (($trees | length) == 2 and $trees[0] == $trees[1]) as $exact
   | def wants($words; $who): verdict($words) as $v
       | if $v == null then "\($who) has not looked at it yet"
         elif $v.commit != $commit then "\($who) looked at an older commit"
         elif $v.pass | not then "\($who) found something to fix" else empty end;
   if $labels | index("review-pass") | not then "no: it has no review-pass label yet"
-  elif ($pr.head.ref | startswith("claude/revert-")) and (touches("(^|/)migrations/") | not) then
-    if $revert[0] != null and $revert[0].head != null and $revert[0].head == $revert[0].before
-    then "yes: it undoes the newest merge and nothing else"
-    else "no: a revert has to undo the newest merge and nothing else" end
+  elif $exact and (touches("(^|/)migrations/") | not) then "yes: it undoes the newest merge and nothing else"
   else [wants("TEST VERDICT"; "QA"), wants("VERDICT"; "the reviewer")] as $missing
     | if $missing != [] then "no: " + ($missing | join(", and "))
       elif $rules and (verdict("VERDICT").sound | not) then

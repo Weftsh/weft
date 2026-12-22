@@ -6,6 +6,33 @@ use std::process::Command;
 const NEW: &str = "1111111111111111111111111111111111111111";
 const OLD: &str = "2222222222222222222222222222222222222222";
 
+const BEFORE: &str = "3333333333333333333333333333333333333333";
+const TREE: &str = "4444444444444444444444444444444444444444";
+const OTHER_TREE: &str = "5555555555555555555555555555555555555555";
+const MERGE: &str = r#"{"parents": [{"sha": "3333333333333333333333333333333333333333"}, {"sha": "6"}]}"#;
+
+/// Runs the script with a `gh` that answers each question from a file, and as the real one does when it fails: what
+/// GitHub said on its output, and a 1. A function and not a program, which another test's fork could hold open.
+const WITH_GH: &str = r#"
+gh() {
+  for asked; do :; done
+  case ${asked%%\?*} in
+    *$FAILS) printf %s "$PRINTS"; return 1 ;;
+    */pulls/7) cat "$SAID/pull" ;;
+    */issues/7/comments) cat "$SAID/comments" ;;
+    */pulls/7/files) cat "$SAID/files" ;;
+    */collaborators/teammate/permission) echo '{"permission": "write", "user": {"login": "teammate"}}' ;;
+    */collaborators/stranger/permission) echo '{"permission": "read", "user": {"login": "stranger"}}' ;;
+    */collaborators/*/permission) echo '{"permission": "none", "user": null}' ;;
+    */commits/main) cat "$SAID/main" ;;
+    */commits/1111111111111111111111111111111111111111) cat "$SAID/head" ;;
+    */commits/3333333333333333333333333333333333333333) cat "$SAID/before" ;;
+    *) echo "nobody expected $asked" >&2; return 1 ;;
+  esac
+}
+. "$SCRIPT"
+"#;
+
 /// What GitHub says of one pull request, each part as its API writes it.
 struct Said<'a> {
     name: &'a str,
@@ -16,7 +43,12 @@ struct Said<'a> {
     files: Vec<String>,
     /// How many of them there are, by the pull request itself.
     changed: usize,
-    revert: &'a str,
+    /// The newest commit on `main`.
+    main: String,
+    /// The tree of the pull request's newest commit, and the one `main` held before its newest merge.
+    trees: [&'a str; 2],
+    /// The question GitHub does not answer, by how its address ends, and what it prints instead.
+    fails: (&'a str, &'a str),
 }
 
 impl Default for Said<'_> {
@@ -28,7 +60,9 @@ impl Default for Said<'_> {
             comments: vec![comment("TEST VERDICT: PASS", NEW), comment("VERDICT: PASS", NEW)],
             files: vec![file("crates/domain/src/lib.rs")],
             changed: 1,
-            revert: "null",
+            main: MERGE.to_owned(),
+            trees: [TREE, OTHER_TREE],
+            fails: ("nothing", ""),
         }
     }
 }
@@ -41,7 +75,7 @@ fn comment(verdict: &str, commit: &str) -> String {
 /// Every author is a `CONTRIBUTOR`, as a workflow's token sees a member whose membership is not public.
 fn written(verdict: &str, commit: &str, login: &str, app: &str) -> String {
     format!(
-        r#"{{"user": {{"login": "{login}"}}, "author_association": "CONTRIBUTOR", "performed_via_github_app": {app}, "body": "{verdict}\r\n\r\nCommit `{commit}`"}}"#
+        r#"{{"user": {{"login": "{login}", "type": "User"}}, "author_association": "CONTRIBUTOR", "performed_via_github_app": {app}, "body": "{verdict}\r\n\r\nCommit `{commit}`"}}"#
     )
 }
 
@@ -65,19 +99,28 @@ fn check(said: &Said<'_>) -> (String, bool) {
         said.changed,
         labels.join(",")
     );
-    let people =
-        r#"[{"login": "teammate", "permission": "write"}, {"login": "stranger", "permission": "read"}]"#;
+    let commit = |tree: &str| format!(r#"{{"commit": {{"tree": {{"sha": "{tree}"}}}}}}"#);
     for (file, text) in [
-        ("pull.json", pull),
-        ("comments.json", format!("[[{}]]", said.comments.join(","))),
-        ("files.json", format!("[[], [{}]]", said.files.join(","))),
-        ("people.json", people.to_owned()),
-        ("revert.json", said.revert.to_owned()),
+        ("pull", pull),
+        ("comments", format!("[[{}]]", said.comments.join(","))),
+        ("files", format!("[[], [{}]]", said.files.join(","))),
+        ("main", said.main.clone()),
+        ("head", commit(said.trees[0])),
+        ("before", commit(said.trees[1])),
     ] {
         std::fs::write(dir.join(file), text).unwrap();
     }
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/factory-check.sh");
-    let ran = Command::new("sh").arg(script).arg(&dir).output().unwrap();
+    let ran = Command::new("sh")
+        .args(["-c", WITH_GH, "sh", "7"])
+        .arg(dir.join("answers"))
+        .env("GITHUB_REPOSITORY", "x/y")
+        .env("SCRIPT", script)
+        .env("SAID", &dir)
+        .env("FAILS", said.fails.0)
+        .env("PRINTS", said.fails.1)
+        .output()
+        .unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(ran.stderr.is_empty(), "{}", String::from_utf8_lossy(&ran.stderr));
     (String::from_utf8_lossy(&ran.stdout).into_owned(), ran.status.success())
@@ -167,7 +210,11 @@ fn a_change_to_the_rules_the_checks_or_the_pipeline_also_needs_the_reviewer_to_c
         ".unslop/clippy.toml",
         ".githooks/pre-push",
         "xtask/src/gates.rs",
+        ".config/nextest.toml",
+        ".cargo/config.toml",
+        "rust-toolchain.toml",
         "web/eslint.config.mjs",
+        "web/dashboard/playwright.config.ts",
         ".github/workflows/ci.yml",
         "tools/factory-check.sh",
         "tools/lib/main-runs.sh",
@@ -214,34 +261,61 @@ fn what_a_pull_request_only_adds_a_line_to_is_no_rule() {
     assert!(ok, "{printed}");
 }
 
+/// A revert that nobody gave a verdict on, whose tree is what `main` held before its newest merge.
+fn exact_revert(name: &str) -> Said<'_> {
+    Said { name, branch: "claude/revert-7", comments: Vec::new(), trees: [TREE, TREE], ..Said::default() }
+}
+
 #[test]
 fn a_revert_merges_without_verdicts_only_when_it_undoes_the_newest_merge_exactly() {
-    let clean = Said {
-        name: "revert",
-        branch: "claude/revert-7",
-        comments: Vec::new(),
-        revert: r#"{"head": "aa", "before": "aa"}"#,
-        ..Said::default()
-    };
-    let (printed, ok) = check(&clean);
+    let (printed, ok) = check(&exact_revert("revert"));
     assert!(ok, "{printed}");
-    let more = r#"{"head": "ab", "before": "aa"}"#;
-    refused(&Said { name: "revert-more", revert: more, ..clean }, "undo the newest merge and nothing else");
-    let named = Said { name: "revert-name", branch: "claude/revert-7", ..Said::default() };
-    refused(&named, "undo the newest merge and nothing else");
+    let more = Said { trees: [TREE, OTHER_TREE], ..exact_revert("revert-more") };
+    refused(&more, "QA has not looked at it yet");
+    let squash = format!(r#"{{"parents": [{{"sha": "{BEFORE}"}}]}}"#);
+    refused(&Said { main: squash, ..exact_revert("revert-no-merge") }, "QA has not looked at it yet");
+}
+
+#[test]
+fn a_revert_that_is_not_exact_merges_with_both_verdicts_like_any_other_change() {
+    let passed = || Said::default().comments;
+    let more = Said { trees: [TREE, OTHER_TREE], comments: passed(), ..exact_revert("revert-read") };
+    let (printed, ok) = check(&more);
+    assert!(ok, "{printed}");
+    let rule = vec![file("CLAUDE.md")];
+    refused(&Said { name: "revert-rule", files: rule, ..more }, NOT_SOUND);
+}
+
+#[test]
+fn a_question_github_does_not_answer_never_lets_a_pull_request_in() {
+    let limited = r#"{"message": "API rate limit exceeded", "status": "403"}"#;
+    let pull = ["/pulls/7", "/comments", "/files", "/permission"];
+    let revert = ["/pulls/7", "/comments", "/files", "/commits/main", NEW, BEFORE, "/commits/*"];
+    for prints in ["", limited] {
+        for asked in pull {
+            let (printed, ok) = check(&Said { name: "no-answer", fails: (asked, prints), ..Said::default() });
+            assert!(!ok, "{asked}: {printed}");
+        }
+        for asked in revert {
+            let (printed, ok) = check(&Said { fails: (asked, prints), ..exact_revert("no-answer-revert") });
+            assert!(!ok, "{asked}: {printed}");
+        }
+    }
+}
+
+#[test]
+fn two_answers_that_are_no_commit_are_not_the_same_tree() {
+    for tree in ["", "null", "Not Found"] {
+        let said = Said { trees: [tree, tree], ..exact_revert("no-tree") };
+        refused(&said, "QA has not looked at it yet");
+    }
 }
 
 #[test]
 fn a_revert_of_a_change_to_the_database_needs_both_verdicts() {
-    let said = |name, comments| Said {
-        name,
-        branch: "claude/revert-7",
-        comments,
-        files: vec![file("crates/adapters/postgres/migrations/0001_first.sql")],
-        revert: r#"{"head": "aa", "before": "aa"}"#,
-        ..Said::default()
-    };
-    refused(&said("revert-database", Vec::new()), "QA has not looked at it yet");
-    let (printed, ok) = check(&said("revert-database-read", Said::default().comments));
+    let database = || vec![file("crates/adapters/postgres/migrations/0001_first.sql")];
+    refused(&Said { files: database(), ..exact_revert("revert-database") }, "QA has not looked at it yet");
+    let comments = Said::default().comments;
+    let (printed, ok) = check(&Said { files: database(), comments, ..exact_revert("revert-database-read") });
     assert!(ok, "{printed}");
 }

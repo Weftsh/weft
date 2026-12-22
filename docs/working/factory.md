@@ -42,7 +42,7 @@ One that only merges `main` gets a short check.
 | `needs-qa` | pull request | QA tester |
 | `needs-review` | pull request | Reviewer |
 | `needs-fix` | pull request | Fixer |
-| `review-pass` | pull request | Merger. Only the reviewer adds it, the coordinator once both verdicts pass, and the deploy watcher on a revert |
+| `review-pass` | pull request | Merger. Only the reviewer adds it, the coordinator once both verdicts pass, and the deploy watcher on a revert of the newest merge |
 | `needs-lundin` | issue, or a pull request from a stranger's fork | The maintainer. No agent goes on with it. Never on a pull request of ours |
 | `stop-all` | any open issue | Nobody: all of the factory stands still until it is closed or the label is off |
 
@@ -96,13 +96,14 @@ Two kinds of change ask more of a verdict:
 - A change to the rules, the checks or the pipeline needs the reviewer's `Architecture: sound`: what made it necessary, what
   it lets through that was refused before, whether it keeps the layers, and whether we would still want it in two years.
   `tools/factory-check.sh` holds the list: `CLAUDE.md`, `REVIEW.md`, `docs/working/`, `architecture.json`, `xtask/`, `.github/`, the
-  scripts in `tools/` and what configures a linter.
+  scripts in `tools/`, and what configures a linter, a test run or the toolchain.
 
 ## What holds it
 
 GitHub asks every pull request to `main` for `gates`, `signed` and `factory` (decision 0242). `factory` is green when
 `review-pass` is on and both verdicts pass the newest commit, with `Architecture: sound` where that is asked. The merger
-asks for more than that: green CI and no conflict.
+asks for more than that: green CI and no conflict. A revert that undoes exactly the newest merge, and nothing in the
+database, needs no verdicts. Any other revert does: it starts at `needs-qa`.
 
 ## What the maintainer does
 

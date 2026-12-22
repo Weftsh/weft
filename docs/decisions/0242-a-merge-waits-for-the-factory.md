@@ -17,13 +17,18 @@ each posted by an agent of ours. On top of that:
 - **A change to the rules, the checks or the pipeline** also needs the line `Architecture: sound` in that `VERDICT`. The
   script holds the list of paths; a file moved away from one counts, and so does a list of files that GitHub cut short.
 - **What takes back the newest merge** (`claude/revert-*` with `review-pass`) needs no verdicts when its tree is exactly what
-  `main` held before. One that takes back a change to the database needs both, because the database has run it already.
+  `main` held before. This only adds a way in: a revert that holds more, that comes after another merge, or that cannot
+  be told to be exact goes by the two verdicts like any other change. So does one that takes back a change to the
+  database, because the database has run it already.
 
 **No person is waited for.** What fails gets fixed, and what is unclear is settled by the agent that has the pull request
 and written down (the maintainer, 22 December 2026: "nothing waits for a person before a merge"). An earlier form of this
 check let the maintainer approve a commit with a label, `lundin-ok`, and held one that had `needs-lundin`; it now reads
 neither. The one exception is a pull request from a stranger's fork: no agent runs its code before the maintainer let it
 in. The check needs no rule for that, because until then there are no verdicts.
+
+**What GitHub does not answer lets nothing in.** The script asks GitHub itself and stops at the first question that fails.
+In the workflow, where they stood first, no test ran them, and two reads that failed alike passed for an exact revert.
 
 The label is not enough by itself: it stays on when somebody pushes again, so what merges would not be what was read.
 
@@ -47,6 +52,6 @@ not on it, because nearly every new dependency changes that file: the reviewer r
 ## Tests
 
 `xtask/src/factory_check_tests.rs`: a label without verdicts, a verdict on an older commit, one taken back, one from a
-stranger, `needs-lundin` that holds nothing and `lundin-ok` that lets nothing in, a changed rule the reviewer did not call
-sound, a revert that holds more than the merge it undoes, and one of the database. A change to the script alone runs them
-(`READ_BY_TESTS` in `xtask/src/affected.rs`).
+stranger, `needs-lundin` that holds nothing and `lundin-ok` that lets nothing in, a changed rule not called sound, a
+revert that is not exact, with and without verdicts, one of the database, and each question to GitHub that fails. A
+change to the script alone runs them (`READ_BY_TESTS` in `xtask/src/affected.rs`).

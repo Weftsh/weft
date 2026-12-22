@@ -1,6 +1,6 @@
 # Whether a pull request has been through the factory: QA and the reviewer passed its newest commit (decision 0242).
-# `main` wants the check `factory`, so nobody merges early, by hand or by mistake. It reads GitHub's answers and runs one
-# script, a few seconds a run. A job of its own for the reason cla.yml is one.
+# `main` wants the check `factory`, so nobody merges early, by hand or by mistake. It runs one script that asks
+# GitHub, a few seconds a run. A job of its own for the reason cla.yml is one.
 #
 # The check is called `factory` only once a label says the pull request is through, or that label is taken off again.
 # Until then the job has another name and does nothing: GitHub holds the merge for a check that is not there as it does
@@ -44,26 +44,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          said="$RUNNER_TEMP/factory" && mkdir -p "$said"
-          repo="repos/$GITHUB_REPOSITORY"
-          # Asked now and not read from the event, which holds the labels as they were when it was sent: of two runs
-          # that start one after the other, both give the answer for what is there now.
-          gh api "$repo/pulls/$NUMBER" > "$said/pull.json"
-          commit=$(jq -r .head.sha "$said/pull.json")
-          gh api --paginate --slurp "$repo/issues/$NUMBER/comments?per_page=100" > "$said/comments.json"
-          gh api --paginate --slurp "$repo/pulls/$NUMBER/files?per_page=100" > "$said/files.json"
-          jq -r '[.[][] | select(.performed_via_github_app.slug? == "claude" and .user.type == "User") | .user.login] | unique[]' \
-            "$said/comments.json" | while read -r login; do
-            gh api "$repo/collaborators/$login/permission" --jq '{login: .user.login, permission}'
-          done | jq -s . > "$said/people.json"
-          echo null > "$said/revert.json"
-          if jq -e '.head.ref | startswith("claude/revert-")' "$said/pull.json" > /dev/null; then
-            before=$(gh api "$repo/commits/main" --jq 'select(.parents | length == 2) | .parents[0].sha')
-            if [ -n "$before" ]; then
-              jq -n --arg head "$(gh api "$repo/commits/$commit" --jq .commit.tree.sha)" \
-                --arg before "$(gh api "$repo/commits/$before" --jq .commit.tree.sha)" \
-                '{head: $head, before: $before}' > "$said/revert.json"
-            fi
-          fi
-          sh tools/factory-check.sh "$said"
+        run: sh tools/factory-check.sh "$NUMBER" "$RUNNER_TEMP/factory"
