@@ -4,7 +4,7 @@
 use weft_domain::{Job, JobId, Timestamp};
 use weft_ports::{JobQueueError, UNTOLD_AFTER};
 
-use super::{read_job, unavailable};
+use super::{readable, unavailable};
 use crate::{PgStores, millis};
 
 impl PgStores {
@@ -21,7 +21,7 @@ impl PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.iter().map(read_job).collect()
+        Ok(rows.iter().filter_map(readable).collect())
     }
 
     pub(super) async fn is_job_told(&self, id: &JobId) -> Result<bool, JobQueueError> {

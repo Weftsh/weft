@@ -6,7 +6,7 @@ use weft_testkit::block_on;
 use super::*;
 
 fn claimed(world: &World) -> Job {
-    block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap()
+    block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap()
 }
 
 fn report(world: &World, job: &Job, end: BuildEnd) -> Result<Revision, BuildError> {
@@ -31,7 +31,7 @@ fn ends_every_build_that_ran_out_though_the_store_fails_on_the_first() {
     let failed = || deploys.iter().filter(|id| world.status(id) == RevisionStatus::Failed).count();
     world.deployments.lose_write(1);
     // Another server's claim, which its own team waits for, is what looks for them.
-    let claim = block_on(world.builds().claim(&server("s2"), &TeamId::first(), |_| true));
+    let claim = block_on(world.builds().claim(&server("s2"), &TeamId::first(), &shop()));
     assert_eq!(claim, Ok(None), "no server is refused work for a build it never had");
     assert_eq!(failed(), 2, "the other two are ended");
     world.wait(60);

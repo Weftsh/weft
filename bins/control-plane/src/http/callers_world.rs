@@ -16,8 +16,10 @@ use weft_adapter_fakes::{
     MemoryMailer, PLAN_PRICE, TestSshKeys,
 };
 use weft_application::marketplace::password_context;
-use weft_domain::marketplace::{MarketplaceName, MarketplaceService, ServiceStatus, TemplateId};
-use weft_domain::{AccountKind, BackupId, CloudKind, Installation, ServiceId, TeamId, Timestamp};
+use weft_domain::marketplace::{
+    Dump, MarketplaceName, MarketplaceService, ServiceStatus, Sha256Hex, TemplateId, WorkEnd,
+};
+use weft_domain::{AccountKind, CloudKind, Installation, ServiceId, TeamId, Timestamp};
 use weft_ports::{ImportedProject, InstallationStore, MarketplaceStore};
 
 use super::super::billing::tests::SECRET;
@@ -56,6 +58,7 @@ async fn outfitted(stripe: &Arc<FakeStripe>, mailer: &MemoryMailer) -> State {
     }
     let buckets = Arc::new(FakeBuckets::default());
     buckets.make("acme-files", "AKIAACME", "acme-bucket-secret");
+    buckets.make("acme-backups", "AKIAACME", "acme-backup-secret");
     buckets.make("new-files", "AKIANEW", "new-bucket-secret");
     let vercel = Arc::new(FakeHost::default());
     vercel.add("vercel-token", on_vercel());
@@ -234,13 +237,12 @@ impl World {
         post(&app, "/v1/networks/acme-net/projects", json!({"project": "acme-blog"})).await;
         self.run_a_database(TeamId::first(), "acme-db").await;
         let service = "/v1/marketplace/services/acme-db";
-        post(&app, &format!("{service}/links"), json!({"project": "acme-blog"})).await;
+        done(&app, TOKEN, Method::PUT, &format!("{service}/links/acme-blog"), json!({})).await;
         let bucket = json!({"endpoint": "https://s3.example", "region": "auto", "bucket": "acme-backups",
             "access_key": "AKIAACME", "secret": "acme-backup-secret"});
         done(&app, TOKEN, Method::PUT, &format!("{service}/backup"), bucket).await;
         let backup = id_of(&post(&app, &format!("{service}/backups"), json!({})).await);
-        let (team, id) = (TeamId::first(), BackupId::parse(&backup).unwrap());
-        self.state.marketplace().complete_backup(&team, "acme-db", &id, 10).await.unwrap();
+        self.backed_up().await;
         self.name("backup", backup);
         let bucket = json!({"endpoint": "https://s3.example", "region": "auto", "bucket": "acme-files",
             "access_key_id": "AKIAACME", "secret_access_key": "acme-bucket-secret"});
@@ -260,6 +262,19 @@ impl World {
         };
         let report = self.state.abuse_reports().report(report).await.unwrap().unwrap();
         self.name("report", report.id);
+    }
+
+    /// The backup acme-db's server was told to make is made.
+    pub(super) async fn backed_up(&self) {
+        let dump = Dump { bytes: 10, sha256: Sha256Hex::parse(&"a".repeat(64)).unwrap() };
+        self.work_ends(WorkEnd::BackedUp(dump)).await;
+    }
+
+    /// What acme-db's server was told to do on it ends.
+    pub(super) async fn work_ends(&self, end: WorkEnd) {
+        let (team, name) = (TeamId::first(), MarketplaceName::parse("acme-db").unwrap());
+        let work = self.state.marketplace.find(&team, &name).await.unwrap().unwrap().work.unwrap().id;
+        self.state.marketplace().work_ended(&team, "acme-db", &work, end).await.unwrap().unwrap();
     }
 
     async fn make_the_callers(&mut self) {
@@ -315,6 +330,7 @@ impl World {
             links: Default::default(),
             created_at: Timestamp::from_millis(1),
             detail: None,
+            work: None,
         };
         self.state.marketplace.create(service).await.unwrap();
     }
