@@ -88,6 +88,7 @@ pub mod openapi;
 pub mod operations;
 pub mod preview;
 pub mod projects;
+pub mod read_only;
 pub mod referrals;
 mod router_files;
 pub mod router_grant;

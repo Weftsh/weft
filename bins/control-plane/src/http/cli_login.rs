@@ -110,7 +110,7 @@ pub(super) async fn confirm<S: Stores>(
          <form method=\"post\" action=\"/v1/auth/cli\"><input type=\"hidden\" name=\"port\" value=\"{port}\">\
          <input type=\"hidden\" name=\"state\" value=\"{cli_state}\">{challenge}<button type=\"submit\">Sign the CLI in</button></form>"
     );
-    page("Sign in the CLI", &body).sending_forms_to(&format!("http://127.0.0.1:{port}")).into_response()
+    page("Sign in the CLI", &body).sending_forms_to(vec![format!("http://127.0.0.1:{port}")]).into_response()
 }
 
 /// `POST /v1/auth/cli`: a code for a member, or word that they are not one, back to the CLI.

@@ -42,6 +42,7 @@ pub mod canonical_domain;
 mod canonical_path;
 pub mod certificate_orders;
 pub mod cli_code;
+mod client_access;
 pub mod cloud;
 pub mod cloud_tag;
 pub mod cloudflare;
@@ -227,6 +228,7 @@ pub use bun::{BUN_MAJOR, bun_major};
 pub use canonical_domain::canonical_domain;
 pub use canonical_path::CanonicalPath;
 pub use cli_code::{CliCode, CliCodeRefused};
+pub use client_access::{ClientAccess, ClientGrant, FULL_SCOPE, MOST_CHOSEN, READ_SCOPE, Readable};
 pub use cloud::{
     CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, SizeError,
     asked_size, raised,

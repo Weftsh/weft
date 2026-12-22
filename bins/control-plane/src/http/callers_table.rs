@@ -22,6 +22,10 @@ pub(super) enum Who {
     PreviewApp,
     /// Shop's production's.
     App,
+    /// The token of an MCP client a member let read blog alone.
+    ReaderOfBlog,
+    /// One let read every project.
+    Reader,
     /// An agent's token that reaches blog, the team's other project, and its production.
     AgentOfBlog,
     /// An agent's token that reaches shop's previews.
@@ -34,7 +38,7 @@ pub(super) enum Who {
 }
 
 impl Who {
-    pub(super) const ALL: [Self; 13] = [
+    pub(super) const ALL: [Self; 15] = [
         Self::Nobody,
         Self::AServer,
         Self::RemovedMember,
@@ -42,6 +46,8 @@ impl Who {
         Self::OtherTeam,
         Self::PreviewApp,
         Self::App,
+        Self::ReaderOfBlog,
+        Self::Reader,
         Self::AgentOfBlog,
         Self::PreviewsAgent,
         Self::ProductionAgent,
@@ -54,10 +60,16 @@ impl Who {
 /// Who may ask, in the table's words. Whoever is left out is refused: with a 401 when they are nobody the control
 /// plane knows, else with a 403. What the other team's member is answered has a column of its own.
 fn may(words: &str) -> Vec<Who> {
+    if let Some(words) = words.strip_suffix(", a reader") {
+        return [vec![Who::Reader], may(words)].concat();
+    }
+    if let Some(words) = words.strip_suffix(", readers") {
+        return [vec![Who::ReaderOfBlog, Who::Reader], may(words)].concat();
+    }
     let from = |least: Who| Who::ALL.into_iter().filter(|who| *who >= least).collect::<Vec<_>>();
     let but_a_browser = |who: Vec<Who>| who.into_iter().filter(|who| *who != Who::MembersBrowser).collect();
     match words {
-        "anyone" => from(Who::AgentOfBlog),
+        "anyone" => from(Who::ReaderOfBlog),
         "the app" => [vec![Who::App], from(Who::ProductionAgent)].concat(),
         "previews" => from(Who::PreviewsAgent),
         "previews, no browser" => but_a_browser(from(Who::PreviewsAgent)),

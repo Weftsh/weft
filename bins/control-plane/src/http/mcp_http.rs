@@ -19,6 +19,7 @@ use tower::ServiceExt;
 use weft_contracts::keyless_mcp::KeylessTool;
 use weft_contracts::mcp::{self, Headers, PROTOCOL_VERSIONS, Step, Surface};
 use weft_contracts::{ApiError, ErrorCode, IDEMPOTENCY_KEY_HEADER, Method, Operation};
+use weft_domain::Caller;
 
 use super::Failure;
 use super::auth::{bearer, by_token, from_here, unauthorized};
@@ -151,7 +152,11 @@ async fn serve_auth<S: Stores>(state: &AppState<S>, api: Router, request: Reques
         Err(refused) => return refused,
     };
     let asker = Asker { team: &holder.team, caller: &holder.caller, token };
-    match read(state, Surface::Http, request).await {
+    let surface = match holder.caller {
+        Caller::Reader { .. } => Surface::Reader,
+        _ => Surface::Http,
+    };
+    match read(state, surface, request).await {
         Ok(Step::Call(call)) => Json(mcp_calls::answer(state, api, &asker, call).await).into_response(),
         Ok(Step::Task(task)) => Json(mcp_calls::task(state, api, &asker, task).await).into_response(),
         Ok(_) => {

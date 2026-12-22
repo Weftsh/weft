@@ -4884,6 +4884,13 @@
       "TokenView": {
         "description": "A token as listed: what it is and reaches, never the token.",
         "properties": {
+          "access": {
+            "description": "For a client's: `full`, all that its member can do, or `read`, projects, deployments, logs and metrics alone\n(decision 0241).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "client": {
             "description": "The MCP client a member's token was given to, by the name that client gave itself (decision 0161); absent for\n`weft login`'s own and for an agent's.",
             "type": [
@@ -4933,6 +4940,16 @@
           "reach": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "reads": {
+            "description": "For a client let in to read chosen projects alone: those there still are.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
               "null"
             ]
           }

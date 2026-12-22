@@ -5,13 +5,15 @@
 use serde_json::{Map, Value, json};
 
 use crate::mcp::{
-    KeylessCall, Named, Step, Surface, ToolCall, answer, instructions, listed, named, taken_from,
+    KeylessCall, Named, Step, Surface, ToolCall, answer, instructions, listed, named, refused_on, taken_from,
 };
 use crate::mcp_elicitation::Ask;
-use crate::mcp_request::{check_inputs, check_inputs_but, check_keyless_inputs, writes};
-use crate::mcp_revision::{Capabilities, INVALID_PARAMS, Refused, TASKS, complete, for_everyone, versions};
+use crate::mcp_request::{check_inputs, check_inputs_but, check_keyless_inputs, tool_error, writes};
+use crate::mcp_revision::{
+    Capabilities, INVALID_PARAMS, Refused, TASKS, complete, for_everyone, for_its_caller, versions,
+};
 use crate::mcp_tasks::{TaskCall, TaskMethod};
-use crate::{mcp_apps, mcp_skills};
+use crate::{mcp_apps, mcp_skills, read_only};
 
 /// What the server says of itself beside its instructions, where a client can read the skills.
 const PLAYBOOKS: &str = "Playbooks for deploying a repository, and for moving an app here from Vercel, Railway or Coolify, are \
@@ -32,8 +34,8 @@ pub(crate) fn step(
     };
     let result = match method {
         "server/discover" => whole(discover(surface)),
-        "tools/list" => whole(json!({ "tools": tools(surface) })),
-        "resources/list" => whole(json!({ "resources": resources(surface) })),
+        "tools/list" => Ok(offered(surface, json!({ "tools": tools(surface) }))),
+        "resources/list" => Ok(offered(surface, json!({ "resources": resources(surface) }))),
         "resources/templates/list" => whole(json!({ "resourceTemplates": [] })),
         "resources/read" => {
             let uri = uri(request);
@@ -60,6 +62,15 @@ pub(crate) fn step(
     }
 }
 
+/// A list of what `surface` offers. At one address, what a client signed in is offered goes by its token, so nobody may keep
+/// one client's list for another's (decision 0241).
+fn offered(surface: Surface, list: Value) -> Value {
+    match surface {
+        Surface::Http | Surface::Reader => for_its_caller(list),
+        Surface::Stdio | Surface::Keyless => for_everyone(list),
+    }
+}
+
 fn discover(surface: Surface) -> Value {
     let mut extensions = Map::new();
     extensions.insert("io.modelcontextprotocol/skills".to_owned(), json!({}));
@@ -75,8 +86,8 @@ fn discover(surface: Surface) -> Value {
     })
 }
 
-/// The tools as before, each one a page can draw naming that page: said to every client, as a list anyone may keep is
-/// the same for all of them, and one that draws no pages passes over it.
+/// The tools as before, each one a page can draw naming that page: said to every client, as one that draws no pages
+/// passes over it.
 fn tools(surface: Surface) -> Vec<Value> {
     let mut tools = listed(surface);
     for tool in &mut tools {
@@ -130,6 +141,7 @@ fn call(
         Named::Operation(op) if surface == Surface::Keyless => {
             return Step::Call(ToolCall::new(id, op, arguments));
         }
+        Named::Operation(op) if refused_on(surface, op) => Err(tool_error(read_only::ONLY_READS)),
         Named::Operation(op) => {
             let ask =
                 (surface == Surface::Http).then(|| Ask::before(op, &arguments, client, dashboard)).flatten();

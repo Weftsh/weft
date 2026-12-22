@@ -223,10 +223,19 @@ pub(crate) fn marked(mut result: Value, kind: &str) -> Value {
 }
 
 /// A whole result that is the same for every client, and for as long as this release runs.
-pub(crate) fn for_everyone(mut result: Value) -> Value {
+pub(crate) fn for_everyone(result: Value) -> Value {
+    kept_by(result, "public")
+}
+
+/// One that goes by whose token asked, and is the same for them as long.
+pub(crate) fn for_its_caller(result: Value) -> Value {
+    kept_by(result, "private")
+}
+
+fn kept_by(mut result: Value, whom: &str) -> Value {
     if let Some(fields) = result.as_object_mut() {
         fields.insert("ttlMs".to_owned(), Value::from(FRESH_FOR_MS));
-        fields.insert("cacheScope".to_owned(), Value::from("public"));
+        fields.insert("cacheScope".to_owned(), Value::from(whom));
     }
     complete(result)
 }

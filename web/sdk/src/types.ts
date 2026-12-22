@@ -251,6 +251,10 @@ export interface Token {
   readonly created_at: number;
   readonly expires_at?: number;
   readonly client?: string;
+  /** What an MCP client was let do: `full`, all its person may, or `read`, to read alone. */
+  readonly access?: string;
+  /** The projects one that only reads may read, by their names now; absent when it reads every one. */
+  readonly reads?: readonly string[];
 }
 
 /** `TokenCreated`: the token, this once, and what it is. */
