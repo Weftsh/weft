@@ -1,5 +1,7 @@
 ---
 // A file or a few commands, a few lines at a time, with what Weft does with each part written in the margin.
+import Commands from "./Commands.astro";
+
 interface Props {
   title: string;
   lines: readonly { code: string; note: string }[];
@@ -7,11 +9,9 @@ interface Props {
 
 const { title, lines } = Astro.props;
 
-/** Each line of `code`. A command is given with its prompt, which is drawn, so it is copied without it. */
-const rows = (code: string) =>
-  code
-    .split("\n")
-    .map((row) => (row.startsWith("$ ") ? { typed: true, text: row.slice(2) } : { typed: false, text: row }));
+/** The commands `code` is, each given with its prompt; none when it is lines of a file. */
+const commands = (code: string) =>
+  code.startsWith("$ ") ? code.split("\n").map((row) => row.replace(/^\$ /, "")) : undefined;
 ---
 
 <figure class="annotated">
@@ -19,7 +19,7 @@ const rows = (code: string) =>
   <ol>
     {lines.map((line) => (
       <li class={line.note ? "noted" : undefined}>
-        <pre><code>{rows(line.code).map((row, i) => <>{i > 0 && "\n"}<span class={row.typed ? "typed" : undefined}>{row.text}</span></>)}</code></pre>
+        {commands(line.code) ? <Commands commands={commands(line.code) ?? []} /> : <pre><code>{line.code}</code></pre>}
         {line.note && <p class="margin-note">{line.note}</p>}
       </li>
     ))}

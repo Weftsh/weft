@@ -213,7 +213,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   Server hygiene are in the footer and at /docs.
 - **/starter**, **/server-hygiene** and **/tools** open on what they are about: the starter's three projects as Weft lists
   them, two servers with their updates waiting, and a call an agent can copy. The terminals on the first two show what
-  Weft really printed. A command is copied without the `$` drawn before it.
+  Weft really printed. A command is copied as a shell runs it: without the `$` drawn before it, and with no empty line
+  cutting it in two.
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
 - weft.sh/starter shows how a Vite and React site, a Hono API and a BullMQ worker in one repository deploy as three
