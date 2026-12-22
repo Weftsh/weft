@@ -94,9 +94,9 @@ export function Confirm({
           disabled={!ready}
           data-agent-confirm={consequence}
           render={(props, state) => (
-            <div className="grid gap-3">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
               {state.error ? (
-                <p role="alert" className="text-sm text-danger">
+                <p role="alert" className="min-w-0 wrap-anywhere text-sm text-danger">
                   {/* The API's words, its commands drawn as code, as every Notice draws them. */}
                   <Words text={state.error instanceof Error ? state.error.message : String(state.error)} />
                 </p>
