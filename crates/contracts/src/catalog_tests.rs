@@ -133,3 +133,16 @@ fn a_write_reaches_both_environments_unasked_only_with_a_value_its_caller_gave()
         }
     }
 }
+
+/// An agent chooses an operation by its summary. These spoke of databases to be had while every one was refused; the day
+/// a template can be provisioned, they stop saying that none can.
+#[test]
+fn a_marketplace_operation_that_needs_a_service_says_whether_there_can_be_one() {
+    use weft_domain::marketplace::{TemplateStatus, catalog};
+    let none = !catalog().iter().any(|entry| entry.status == TemplateStatus::Available);
+    for id in ["provision", "link", "backup_config", "backup", "restore"] {
+        let id = format!("marketplace.{id}");
+        let op = OPERATIONS.iter().find(|op| op.id == id).unwrap_or_else(|| panic!("no {id}"));
+        assert_eq!(op.summary.contains("Coming soon"), none, "{id}: {}", op.summary);
+    }
+}

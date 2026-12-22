@@ -81,7 +81,7 @@ impl World {
         .unwrap();
     }
 
-    /// Insert a neon-shaped service even while the catalog marks neon Coming Soon (Phase 1).
+    /// Insert a neon-shaped service even while the catalog has neon Coming Soon.
     fn seed_neon_service(&self, name: &str) -> MarketplaceService {
         let id = ServiceId::parse(&self.ids.next("svc")).unwrap();
         let password = self.ids.next("pw").replace('_', "");

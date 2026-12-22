@@ -128,8 +128,7 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         MarketplaceDone::Listed(list) if list.is_empty() => {
-            "No marketplace services. Browse the catalog with `weft marketplace catalog` \
-             (Self-Hosted Neon is Coming soon until Phase 2)."
+            "No marketplace services. None can be provisioned yet: `weft marketplace catalog` lists what is coming."
                 .to_owned()
         }
         MarketplaceDone::Listed(list) => list

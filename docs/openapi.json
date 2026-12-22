@@ -7358,7 +7358,7 @@
                     "type": "string"
                   },
                   "template": {
-                    "description": "Catalog id, such as neon",
+                    "description": "Catalog id of a template the catalog lists as available",
                     "type": "string"
                   }
                 },
@@ -7394,7 +7394,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Provision an Available marketplace template on the team",
+        "summary": "Provision an Available marketplace template on the team (Coming soon: nothing can be provisioned yet)",
         "tags": [
           "marketplace"
         ],
@@ -7611,7 +7611,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Configure BYO-S3 backup credentials for a stateful marketplace service",
+        "summary": "Configure BYO-S3 backup credentials for a stateful marketplace service (Coming soon: nothing can be provisioned yet)",
         "tags": [
           "marketplace"
         ],
@@ -7711,7 +7711,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Start an on-demand backup to the service's BYO-S3 bucket",
+        "summary": "Start an on-demand backup to the service's BYO-S3 bucket (Coming soon: nothing can be provisioned yet)",
         "tags": [
           "marketplace"
         ],
@@ -7888,7 +7888,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL), never in place of one the project has",
+        "summary": "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL), never in place of one the project has (Coming soon: nothing can be provisioned yet)",
         "tags": [
           "marketplace"
         ],
@@ -7962,7 +7962,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Restore a marketplace service from a completed backup in its bucket, in place of what it holds",
+        "summary": "Restore a marketplace service from a completed backup in its bucket, in place of what it holds (Coming soon: nothing can be provisioned yet)",
         "tags": [
           "marketplace"
         ],

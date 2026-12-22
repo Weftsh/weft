@@ -16,9 +16,9 @@ pub enum MarketplaceCommand {
         /// The marketplace service's name
         service: String,
     },
-    /// Provision an Available marketplace template on the team
+    /// Provision an Available marketplace template on the team (Coming soon: nothing can be provisioned yet)
     Provision {
-        /// Catalog id, such as neon once Phase 2 marks it Available
+        /// Catalog id of a template the catalog lists as available
         template: String,
         /// Lowercase letters, digits and hyphens, up to 30
         name: String,
@@ -35,7 +35,7 @@ pub enum MarketplaceCommand {
         no_redeploy: bool,
     },
     /// Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL), never in place of one the
-    /// project has
+    /// project has (Coming soon: nothing can be provisioned yet)
     Link {
         /// The marketplace service's name
         service: String,
@@ -67,9 +67,9 @@ pub enum MarketplaceCommand {
         #[arg(long)]
         no_redeploy: bool,
     },
-    /// Configure BYO-S3 backup credentials for a stateful marketplace service
+    /// Configure BYO-S3 backup credentials for a stateful marketplace service (Coming soon: nothing can be provisioned yet)
     BackupConfig(BackupConfigArgs),
-    /// Start an on-demand backup to the service's BYO-S3 bucket
+    /// Start an on-demand backup to the service's BYO-S3 bucket (Coming soon: nothing can be provisioned yet)
     Backup {
         /// The marketplace service's name
         service: String,
@@ -79,7 +79,7 @@ pub enum MarketplaceCommand {
         /// The marketplace service's name
         service: String,
     },
-    /// Restore a marketplace service from a completed backup in its bucket, in place of what it holds
+    /// Restore a marketplace service from a completed backup in its bucket, in place of what it holds (Coming soon: nothing can be provisioned yet)
     Restore {
         /// The marketplace service's name
         service: String,

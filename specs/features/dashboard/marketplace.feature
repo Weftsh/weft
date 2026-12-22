@@ -1,7 +1,7 @@
 @browser
 Feature: The dashboard: marketplace catalog while Neon is Coming soon
-  A member browses the curated marketplace catalog. Self-Hosted Neon is Coming soon until Phase 2;
-  Phase 1 ships the marketplace page, catalog, and contracts without a provision form (decision 0214).
+  A member browses the curated marketplace catalog. Everything in it is Coming soon until a server can run it, so the page
+  has no provision form and says that nothing can be provisioned yet (decision 0214).
 
   Background:
     Given octocat is a member of the team
