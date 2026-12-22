@@ -29,8 +29,9 @@ what of the new is worth having here?
 - **A person is asked before a call that cannot be taken back**, where their client says it can ask (elicitation).
   - It is every tool marked `destructiveHint`, off the same field (`Does::for_good`), so the mark and the question never
     say two things. A dry run is not asked about.
-  - The question says what the tool does and every input it was given, one to a line, with what draws as nothing or
-    turns text around written out, and a secret named but not shown.
+  - The question says what the tool does and every input it was given, one to a line and whole, with what draws as
+    nothing or turns text around written out, a long run of spaces counted, and a secret named but not shown. Nothing is
+    cut: the part left out is where a command would hide what its person is not meant to read.
   - The yes is tied to that call. The question goes out with a `requestState`: a time, a word used once, and a MAC over
     the tool, the arguments, the team, the caller and the very token, under a key derived for this alone
     (`WEFT_SECRET_KEY`, "weft mcp request states v1"). It is good for ten minutes and once, on every control plane: its

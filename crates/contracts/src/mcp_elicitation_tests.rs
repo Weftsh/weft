@@ -110,11 +110,32 @@ fn a_secret_left_out_is_given_on_the_dashboards_own_page() {
     assert!(!matches!(Ask::before(op("set_env"), &left_out, BOTH, None), Some(Ask::Page { .. })));
 }
 
+/// Whatever a call that cannot be taken back was given is in the question whole, however long: every tool, every input.
+#[test]
+fn nothing_a_call_was_given_is_left_out_of_its_question() {
+    let mut asked_about = 0;
+    for op in OPERATIONS.iter().filter(|op| op.effect.does.for_good()) {
+        for input in op.inputs.iter().filter(|input| !is_secret(op.id, input.name)) {
+            let long = format!("{}{}THE-END", "harmless ".repeat(400), " ".repeat(400));
+            let Some(Ask::Form { message, .. }) = asked(op.mcp_tool, json!({ input.name: long }), FORMS)
+            else {
+                continue;
+            };
+            asked_about += 1;
+            assert!(message.contains("THE-END\""), "{}.{}: {message}", op.id, input.name);
+        }
+    }
+    assert!(asked_about > 20, "{asked_about}");
+}
+
 #[test]
 fn a_projects_name_stays_in_its_place_in_the_pages_address() {
     let ask = asked("set_env", json!({"name": "shop&tab=danger#x/../..", "key": "A"}), BOTH).unwrap();
     let Ask::Page { url, .. } = ask else { panic!("{ask:?}") };
-    assert_eq!(url, "https://app.weft.test/project/?name=shop%26tab%3Ddanger%23x%2F%2E%2E%2F%2E%2E&tab=variables");
+    assert_eq!(
+        url,
+        "https://app.weft.test/project/?name=shop%26tab%3Ddanger%23x%2F%2E%2E%2F%2E%2E&tab=variables"
+    );
 }
 
 #[test]

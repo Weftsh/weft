@@ -187,9 +187,11 @@ fn same_in_headers(id: &Value, method: &str, request: &Value, headers: &Headers<
 }
 
 fn mismatch(id: &Value, header: &str, body: &str) -> Refused {
+    // Enough of what they sent to know it by: nobody is asked to agree to this.
+    let body: String = body.chars().take(200).collect();
     let why = format!(
         "header mismatch: `{header}` must be there and say what the body does, {}",
-        crate::mcp_words::quoted(body)
+        crate::mcp_words::quoted(&body)
     );
     Refused::malformed(id, HEADER_MISMATCH, &why)
 }
