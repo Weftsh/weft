@@ -37,7 +37,7 @@ pub(super) async fn diagnose<S: Stores>(
         Some(record) if !record.agent_version.is_empty() => Some(health(&state, &record, now).await?),
         _ => None,
     };
-    let tls = tls_of(&state, &team, &id).await?;
+    let tls = tls_of(&state, &team, &id, now).await?;
     Ok(Json(ServerDiagnosis {
         made_at: now.as_millis(),
         control_plane: VERSION.to_owned(),
@@ -55,12 +55,13 @@ async fn tls_of<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     id: &str,
+    now: Timestamp,
 ) -> Result<Vec<TlsHostStatus>, Failure> {
     let words = super::app_states::fresh(state, team).await?;
     Ok(words
         .into_iter()
         .find(|word| word.server.as_str() == id)
-        .map(|word| word.tls.into_iter().map(TlsHostStatus::from).collect())
+        .map(|word| word.tls.into_iter().map(|host| TlsHostStatus::of(host, now)).collect())
         .unwrap_or_default())
 }
 

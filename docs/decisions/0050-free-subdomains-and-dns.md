@@ -86,3 +86,9 @@ control plane need to know, and how does it keep the records true?
 
 - Wildcard certificates for previews by DNS-01, answered through the same port (decision 0018).
 - Pulling a failing server's records within seconds (the PRD's Phase 4), and edge mode's floating IP.
+
+Changed 21 December 2026: the setting for a server behind NAT was the operator's to write into `/etc/weft/agent.env`, and
+every install, an upgrade included, wrote that file without it, so the server's apps left DNS until it was added again.
+An install now keeps that line, as it keeps the router's ports, and `self-host.sh` hands its server's agent the
+`WEFT_ADDRESS` its operator gave. The address an operator connects to over SSH is not written there: it is known to reach
+SSH and not the router, and a server with its public address on its own interface would stop following it when it changes.

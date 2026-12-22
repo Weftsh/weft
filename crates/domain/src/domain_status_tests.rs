@@ -154,3 +154,21 @@ fn each_status_says_what_it_means_and_reads_back_from_its_word_and_detail() {
     assert_eq!(DomainStatus::from_word("cloudflare", Some("")), Some(DomainStatus::Cloudflare { why: None }));
     assert_eq!(DomainStatus::from_word("pending", None), None);
 }
+
+#[test]
+fn a_routers_word_says_why_the_certificate_is_missing_and_replaces_nothing_else() {
+    let said = |why: &str| why.to_owned();
+    let elsewhere = DomainStatus::Elsewhere { at: said("Vercel (cname.vercel-dns.com)") };
+    let unchecked = DomainStatus::Unchecked { why: said("it took too long") };
+    let proxied = DomainStatus::Cloudflare { why: None };
+    for status in
+        [DomainStatus::Waiting, elsewhere, DomainStatus::Live, DomainStatus::Http, unchecked, proxied]
+    {
+        assert_eq!(status.clone().explained_by(Some("rateLimited")), status);
+    }
+    let certificate = |why: &str| DomainStatus::Certificate { why: said(why) };
+    let cloudflare = |why: &str| DomainStatus::Cloudflare { why: Some(said(why)) };
+    assert_eq!(certificate("it timed out").explained_by(Some("rateLimited")), certificate("rateLimited"));
+    assert_eq!(cloudflare("it timed out").explained_by(Some("rateLimited")), cloudflare("rateLimited"));
+    assert_eq!(certificate("it timed out").explained_by(None), certificate("it timed out"));
+}
