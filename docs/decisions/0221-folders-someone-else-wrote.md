@@ -21,6 +21,8 @@ that what the agent does in such a folder stays in it?
   whose folders above are Weft's own.
 - **Nothing recurses.** What is still to visit is a list, 32 folders at most are held open, and a folder let go of is
   found again as the parent of the one below and checked to be the same one. Names not yet visited are held to 64 MB.
+- **An image's filesystem** may hold a link on the way to `/etc`, as its app sees it: `folder_in_root` finds it as a
+  process whose root the image is would (`openat2`, `RESOLVE_IN_ROOT`), and never out of it.
 - **A deploy's own files** are read through `RepoFiles`, as before: nothing a link leads to outside the checkout. The
   project's root directory may no longer be such a link itself, nor its output directory or Dockerfile, looked at when
   the code is there and again once the build's commands have run: the build fails and names it. A link that stays in
