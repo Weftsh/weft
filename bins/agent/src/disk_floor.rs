@@ -144,8 +144,10 @@ impl Agent {
                 if reserve_fits {
                     keep_reserve(data);
                 }
-                if before.at.is_none_or(|at| at.elapsed() >= NEAR_EVERY) {
-                    *before = self.measured();
+                if before.at.is_none_or(|at| at.elapsed() >= NEAR_EVERY)
+                    && let Some(now) = self.measured()
+                {
+                    *before = now;
                 }
                 return;
             }
@@ -158,7 +160,8 @@ impl Agent {
             let Some(still) = watch.short() else { return };
             (what, refusal) = still;
         }
-        let now = self.measured();
+        // Not told what runs, it judges nobody, and the next look judges by what the last measure found.
+        let Some(now) = self.measured() else { return };
         if let Some(app) = grew_most(&before.written, &now.written, what) {
             // Its record has room even on a disk the app filled.
             let _ = std::fs::remove_file(data.join(RESERVE));
@@ -172,22 +175,22 @@ impl Agent {
         *before = now;
     }
 
-    /// What each app running here has written in its folder, and what its output takes of the disk, measured now.
-    fn measured(&self) -> Measured {
+    /// What each app running here has written in its folder, and what its output takes of the disk, measured now; `None`
+    /// when the runtime cannot tell what runs.
+    fn measured(&self) -> Option<Measured> {
         let builds = self.config.data_dir.join("builds");
         let written = self
             .apps
-            .running_apps()
+            .running_outputs()?
             .into_iter()
-            .flatten()
-            .filter_map(|key| {
+            .filter_map(|(key, outputs)| {
                 let (project, revision) = key.split_once('/')?;
                 let mut written = written(&builds.join(project), revision)?;
-                self.apps.outputs(&key).into_iter().for_each(|bytes| written.count(bytes));
+                outputs.into_iter().for_each(|bytes| written.count(bytes));
                 Some((key, written))
             })
             .collect();
-        Measured { at: Some(Instant::now()), written }
+        Some(Measured { at: Some(Instant::now()), written })
     }
 
     /// Removes builds of revisions the last routing table does not name, made more than an hour ago, run by no

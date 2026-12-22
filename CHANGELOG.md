@@ -383,8 +383,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   Before, those went on until they ended by themselves (decision 0186).
 - Apps are left running when a server cannot say for a moment what runs on it. The agent took them all for gone, and
   stopped and started every app at once (decision 0034).
-- The last lines of an app that crashed are in its logs. It was started again before they were sent, so the line that
-  said why was the one missing; an app woken from a snapshot no longer sends its earlier lines again (decision 0008).
 - A token held to one project's previews reaches that and no more however its request is written: a request
   with a field its operation does not take, one said twice or one in the wrong place is refused, and says
   which (decision 0030). Limits on exports and feedback count each caller apart.

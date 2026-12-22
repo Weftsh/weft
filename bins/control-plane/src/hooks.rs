@@ -157,18 +157,20 @@ pub async fn run<S: Stores>(state: AppState<S>) {
     }
 }
 
-/// Queues `event`, which happened to `about`, for the team's endpoints that subscribe to it. A failure is logged and does
-/// not fail the caller.
+/// Queues `event`, which happened to `about`, for the team's endpoints that subscribe to it, and answers whether it is
+/// queued for all of them. A failure is logged and does not fail the caller.
 async fn note<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     event: WebhookEventType,
     about: &str,
     data_json: &str,
-) {
-    if let Err(error) = state.hooks().emit(team, event, about, data_json).await {
+) -> bool {
+    let queued = state.hooks().emit(team, event, about, data_json).await;
+    if let Err(error) = &queued {
         eprintln!("webhooks: {event}: {error}");
     }
+    queued.is_ok()
 }
 
 /// `server.offline` for each server the store holds as offline that `told` names, its team told just now, or that went
@@ -220,29 +222,37 @@ pub(crate) async fn deploy_started<S: Stores>(
 }
 
 /// `deploy.succeeded` or `deploy.failed` once the deploy `revision` has ended; one still building or skipped queues
-/// nothing.
-pub(crate) async fn deploy_ended<S: Stores>(state: &AppState<S>, revision: &Revision) {
+/// nothing. Answers whether that is done: `false` when a store failed, and it is to be asked again.
+pub(crate) async fn deploy_ended<S: Stores>(state: &AppState<S>, revision: &Revision) -> bool {
     let event = match revision.status {
         RevisionStatus::Ready => WebhookEventType::DeploySucceeded,
         RevisionStatus::Failed => WebhookEventType::DeployFailed,
-        RevisionStatus::Building | RevisionStatus::Skipped => return,
+        RevisionStatus::Building | RevisionStatus::Skipped => return true,
     };
     let project = match state.projects.by_id(&revision.project).await {
         Ok(Some(project)) => project,
-        Ok(None) => return,
-        Err(error) => return eprintln!("webhooks: {event}: {error}"),
+        Ok(None) => return true,
+        Err(error) => {
+            eprintln!("webhooks: {event}: {error}");
+            return false;
+        }
     };
     let deployment = revision.id.as_str();
     let environment = revision.environment.as_str();
     let data = deploy_data(project.name.as_str(), deployment, &revision.branch, environment);
-    note(state, &project.team, event, deployment, &data).await;
+    note(state, &project.team, event, deployment, &data).await
 }
 
-/// `deploy_ended` for each of `ended`, of whichever team, and then the queue lets go of their builds: a control plane that
-/// stops before that leaves them to the next look, which tells their teams once all the same, by the message's id.
+/// `deploy_ended` for each of `ended`, of whichever team, and then the queue lets go of their builds. A control plane that
+/// stops before that, or a store that failed for any of them, leaves them to the next look, which tells their teams once
+/// all the same, by the message's id.
 pub(crate) async fn deploys_ended<S: Stores>(state: &AppState<S>, ended: Ended) {
+    let mut every_team_told = true;
     for revision in &ended.0 {
-        deploy_ended(state, revision).await;
+        every_team_told &= deploy_ended(state, revision).await;
+    }
+    if !every_team_told {
+        return;
     }
     if let Err(error) = state.builds().let_go(&ended).await {
         eprintln!("webhooks: {error}");
