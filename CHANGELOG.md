@@ -73,6 +73,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A cloud account with more servers than one page of its provider's list holds is read whole. A server on a
   later page was taken for one never made, so Weft made another in its place while its owner went on paying
   for both.
+- One function's mistake no longer stops a project's others: a function that answers after its time limit, or leaves a
+  failed promise behind, fails alone and is named in the logs. After an exception nobody caught, requests under way get
+  their answers before the functions start again. From each project's next deploy (decision 0067).
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)

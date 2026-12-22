@@ -63,6 +63,7 @@ fn writes_each_host_a_build_needs_in_its_root_directory() {
     assert_eq!(std::fs::read_to_string(dir.join("function-limits.json")).unwrap(), r#"{"api/hello":30}"#);
     assert_eq!(std::fs::read_to_string(dir.join("node-helpers.mjs")).unwrap(), NODE_HELPERS_SCRIPT);
     assert_eq!(std::fs::read_to_string(dir.join("on-bun.mjs")).unwrap(), ON_BUN_SCRIPT);
+    assert_eq!(std::fs::read_to_string(dir.join("answering.mjs")).unwrap(), ANSWERING_SCRIPT);
     assert_eq!(std::fs::read_to_string(dir.join("typescript-hooks.mjs")).unwrap(), TYPESCRIPT_HOOKS_SCRIPT);
     assert!(!dir.join("server-host.mjs").exists());
     write(&with_a_server(None), work.path()).unwrap();

@@ -15,7 +15,7 @@ const host = path.join(path.dirname(fileURLToPath(import.meta.url)), 'function-h
 const STARTING_MS = 15_000;
 /** What stops the app, after which Bun and its folder go with it. */
 const SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
-/** The socket the running Bun serves on, once it does. */
+/** The running Bun: the socket it serves on, and the promise of it, `starting` until it does. */
 let serving = null;
 
 /** Resolves once something listens on `socket`, or rejects once Bun has `stopped` or `STARTING_MS` has passed. */
@@ -33,9 +33,10 @@ function listening(socket, stopped) {
   });
 }
 
-/** The socket of a running Bun, which is started if there is none. */
+/** The socket of a running Bun, which is started if there is none. One on its way out, after an exception nobody caught,
+ * took its socket away first (`function-host.mjs`): it only finishes what it has begun. */
 function bun() {
-  if (serving) return serving;
+  if (serving && (serving.starting || fs.existsSync(serving.socket))) return serving.ready;
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'weft-bun-'));
   const socket = path.join(folder, 'functions.sock');
   const child = spawn('bun', [host], {
@@ -43,7 +44,7 @@ function bun() {
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   let stopped = false;
-  const mine = listening(socket, () => stopped).then(() => socket);
+  const mine = { socket, starting: true, ready: listening(socket, () => stopped).then(() => socket) };
   serving = mine;
   // A stop sent to the app (`TERM` to its group) would end Node before its `exit` event, leaving the folder behind
   // where nothing removes it with the app's container: Bun is stopped and the folder removed first, then the app
@@ -70,8 +71,8 @@ function bun() {
     console.error(`Bun could not start for the functions given to it: ${error.message}`);
     ended();
   });
-  mine.catch(() => child.kill());
-  return mine;
+  mine.ready.catch(() => child.kill()).finally(() => (mine.starting = false));
+  return mine.ready;
 }
 
 /** Hands the request for the function `name` to Bun, and Bun's answer back. */
@@ -85,7 +86,9 @@ export async function onBun(name, req, res) {
     return;
   }
   const headers = { ...req.headers, 'x-weft-function': name };
-  const upstream = http.request({ socketPath: socket, method: req.method, path: req.url, headers }, (answer) => {
+  // On a connection of its own: one kept from the last request may be to a Bun on its way out.
+  const asked = { socketPath: socket, agent: false, method: req.method, path: req.url, headers };
+  const upstream = http.request(asked, (answer) => {
     res.writeHead(answer.statusCode ?? 502, answer.statusMessage, answer.headers);
     answer.pipe(res);
   });

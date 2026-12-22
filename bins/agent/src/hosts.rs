@@ -3,8 +3,8 @@
 //! server in Vercel's zero-config shape (decision 0133), which runs the functions in `api/` beside it when the build has
 //! any (decision 0136), and the preload that loads them into a framework's own server (decision 0137). Beside them go
 //! what puts the functions beside a server, what runs them (with the Bun beside a host on Node for those a build
-//! output gives to Bun, decision 0159), Vercel's helpers for a Node function and how a
-//! project's TypeScript is loaded, which they import. Each is written
+//! output gives to Bun, decision 0159), Vercel's helpers for a Node function, how a
+//! project's TypeScript is loaded and how each answers for a function, which they import. Each is written
 //! within the build through no link: a repository, or the build it ran, can leave `.weft`, or a folder on the way to
 //! the project, as a link to anywhere on the server, and nothing is written there.
 
@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 
 use weft_adapter_config_vercel::{FUNCTION_HOST, FUNCTION_LIMITS};
 use weft_adapter_frameworks::{
-    BESIDE, BESIDE_SCRIPT, FUNCTIONS_PRELOAD, FUNCTIONS_PRELOAD_SCRIPT, SERVER_HOST, SERVER_HOST_SCRIPT,
-    TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT,
+    ANSWERING, ANSWERING_SCRIPT, BESIDE, BESIDE_SCRIPT, FUNCTIONS_PRELOAD, FUNCTIONS_PRELOAD_SCRIPT,
+    SERVER_HOST, SERVER_HOST_SCRIPT, TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT,
 };
 use weft_domain::{API_MANIFEST, DeploySpec};
 
@@ -48,7 +48,8 @@ pub(crate) fn write(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
     let now = millis(Some(SystemTime::now()));
     let put = |path: &str, bytes: &[u8]| write_within(&base, &format!("{root}{path}"), bytes, now);
     put(TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT.as_bytes())
-        .map_err(|e| format!("built, but could not write the hosts' TypeScript hooks: {e}"))?;
+        .and_then(|()| put(ANSWERING, ANSWERING_SCRIPT.as_bytes()))
+        .map_err(|e| format!("built, but could not write what the hosts share: {e}"))?;
     if output.is_some() || api.is_some() {
         let limits =
             output.map_or_else(|| api.map(|api| &api.time_limits), |output| Some(&output.time_limits));
@@ -87,3 +88,11 @@ pub(crate) fn write(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
 #[cfg(test)]
 #[path = "hosts_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hosts_running_tests.rs"]
+mod running_tests;
+
+#[cfg(test)]
+#[path = "hosts_bun_tests.rs"]
+mod bun_tests;

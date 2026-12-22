@@ -13,6 +13,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { answerFor } from './answering.mjs';
 import { addHelpers, ApiError } from './node-helpers.mjs';
 import { typescriptHooks } from './typescript-hooks.mjs';
 
@@ -45,12 +46,7 @@ function holdToLimit(name, res) {
   if (!(seconds > 0)) return;
   const timer = setTimeout(() => {
     console.error(`function ${name} ran past its ${seconds}s time limit (maxDuration)`);
-    if (res.headersSent) {
-      res.destroy();
-    } else {
-      res.writeHead(504, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end(`The function ran past its ${seconds}s time limit.\n`);
-    }
+    answerFor(res, 504, `The function ran past its ${seconds}s time limit.\n`);
   }, seconds * 1000);
   res.on('close', () => clearTimeout(timer));
 }
