@@ -3,6 +3,7 @@
 import {
   assertNoHorizontalOverflow,
   GUARDRAIL_VIEWPORTS,
+  repeatedButtons,
   uaStyledButtons,
   watchPage,
   type PageHealth,
@@ -19,6 +20,7 @@ const GUARD_PATHS = [...PATHS, CALC];
 interface Tour {
   health: PageHealth;
   uaButtons: string[];
+  repeated: string[];
   proseBackticks: string[];
 }
 
@@ -33,6 +35,7 @@ const PROSE_BACKTICK = /`[^`\n]+`|`/;
 When("a visitor opens each marketing and tools page under the guardrails", async ({ page }) => {
   const health = watchPage(page);
   const uaButtons: string[] = [];
+  const repeated: string[] = [];
   const proseBackticks: string[] = [];
   for (const path of GUARD_PATHS) {
     await page.goto(path, { waitUntil: "networkidle" });
@@ -49,16 +52,24 @@ When("a visitor opens each marketing and tools page under the guardrails", async
     for (const finding of await uaStyledButtons(page)) {
       uaButtons.push(`${path}: ${finding.html} (bg=${finding.backgroundColor}, border=${finding.borderTopStyle})`);
     }
+    for (const said of await repeatedButtons(page)) {
+      repeated.push(`${path}: ${said}`);
+    }
     for (const finding of await proseBacktickFindings(page)) {
       proseBackticks.push(`${path}: ${finding}`);
     }
   }
-  tour.current = { health, uaButtons, proseBackticks };
+  tour.current = { health, uaButtons, repeated, proseBackticks };
 });
 
 Then("no visible button uses the browser's default face", () => {
   expect(tour.current, "the guardrails When ran").toBeDefined();
   expect(tour.current!.uaButtons, "UA-default buttons").toEqual([]);
+});
+
+Then("no page puts the same button beside everything on it", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect(tour.current?.repeated).toEqual([]);
 });
 
 Then("no page request answered 4xx or 5xx", () => {
