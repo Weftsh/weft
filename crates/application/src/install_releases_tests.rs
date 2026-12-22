@@ -159,6 +159,17 @@ fn replaces_a_release_that_is_not_whole_or_only_a_link() {
     install_release(&releases, "agent 0.1.0");
     assert_eq!(std::fs::read_to_string(&router).unwrap(), "router");
 
+    std::fs::remove_file(&router).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo").args(["-m", "755"]).arg(&router).status().unwrap().success()
+    );
+    install_release(&releases, "agent 0.1.0");
+    assert_eq!(
+        std::fs::read_to_string(&router).unwrap(),
+        "router",
+        "never waits for a pipe to say something"
+    );
+
     std::fs::rename(releases.join("0.1.0"), releases.join("elsewhere")).unwrap();
     symlink("elsewhere", releases.join("0.1.0")).unwrap();
     install_release(&releases, "agent 0.1.0");

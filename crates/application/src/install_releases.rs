@@ -23,8 +23,8 @@ was="$(readlink "$releases/current" || true)"
 # The agent may have taken this release already, told of it while this install fetched its packages, and the router
 # moved to it: whole and the same, it stays, as a router whose program is replaced is one that never moves to it.
 whole() {
-  [ ! -L "$releases/{version}" ] && [ ! -L "$releases/{version}/$1" ] && [ -x "$releases/{version}/$1" ] &&
-    cmp -s "$partial/$1" "$releases/{version}/$1"
+  [ ! -L "$releases/{version}" ] && [ ! -L "$releases/{version}/$1" ] && [ -f "$releases/{version}/$1" ] &&
+    [ -x "$releases/{version}/$1" ] && cmp -s "$partial/$1" "$releases/{version}/$1"
 }
 if whole weft-agent && whole weft-router; then
   rm -rf "$partial"
