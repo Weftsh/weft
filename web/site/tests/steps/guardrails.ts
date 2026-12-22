@@ -16,12 +16,14 @@ import {
 } from "@weft/guardrails";
 import { expect, type Page } from "@playwright/test";
 
-import { PATHS, Then, When } from "./common";
+import { DESKTOP, PATHS, Then, When } from "./common";
 
 const CALC = "/tools/vercel-calculator?team_seats=3&monthly_bandwidth_gb=200";
 
 /** Paths opened under the gate, including a calculator URL that hits the live tools API. */
-const GUARD_PATHS = [...PATHS, CALC];
+/** An app's plan of each of its two shapes: they are kept out of PAGES, so out of PATHS. */
+const PLANS = ["/marketplace/neon", "/marketplace/logto"];
+const GUARD_PATHS = [...PATHS, ...PLANS, CALC];
 
 /** The narrowest window the header is one line in (`.site-header` in src/styles/site.css); below, it is two rows. */
 const ONE_LINE_FROM = 1180;
@@ -181,6 +183,30 @@ Then("no word runs into the code or the link beside it", () => {
 Then("no button is stretched past its own words, but a plan's, which fills its column", () => {
   expect(tour.current, "the guardrails When ran").toBeDefined();
   expect.soft(tour.current!.stretched, "stretched buttons").toEqual([]);
+});
+
+Then("no hero touches what is around it, and what is laid out side by side is so on a laptop", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const found: string[] = [];
+  let heroes = 0;
+  for (const path of GUARD_PATHS) {
+    await page.goto(path);
+    // The bundler may put site.css after a page's own styles, where `.wrap` and `.section` undo a lone class of theirs.
+    const laid = await page.evaluate(() => {
+      const styles = (selector: string) => [...document.querySelectorAll(selector)].map((one) => getComputedStyle(one));
+      return {
+        heroes: styles("main .hero").map((hero) => [parseFloat(hero.paddingTop), parseFloat(hero.paddingBottom)]),
+        splits: styles("main .split").map((split) => split.display),
+      };
+    });
+    heroes += laid.heroes.length;
+    for (const [top = 0, bottom = 0] of laid.heroes) {
+      if (top < 32 || bottom < 56) found.push(`${path}: its hero has ${top}px over it and ${bottom}px under it`);
+    }
+    if (laid.splits.some((display) => display !== "grid")) found.push(`${path}: a split is one column`);
+  }
+  expect(heroes, "pages with a hero").toBeGreaterThan(0);
+  expect(found).toEqual([]);
 });
 
 Then("no visible prose holds a Markdown backtick", () => {

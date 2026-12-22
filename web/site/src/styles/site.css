@@ -18,6 +18,7 @@
   --olive: #6f7548;
   --olive-ink: #4f5534;
   --night-muted: #b9b3a6;
+  --shadow-card: 0 30px 60px -40px rgb(31 30 27 / 0.45);
   /* After each web font, its stand-ins, sized to take its room (../fonts.ts). */
   --serif:
     "Newsreader", "Newsreader Georgia", "Newsreader Times", "Newsreader Noto", "Iowan Old Style", "Palatino Linotype",
@@ -155,6 +156,7 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  flex: none;
   color: var(--ink);
   font: 400 27px/1 var(--serif);
   letter-spacing: -0.01em;
@@ -169,6 +171,10 @@ a {
   gap: 12px 22px;
   margin-left: auto;
   font-size: 15px;
+}
+
+.site-header > .cta {
+  flex: none;
 }
 
 .nav a {

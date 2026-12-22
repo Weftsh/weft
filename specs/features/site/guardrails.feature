@@ -12,6 +12,7 @@ Feature: weft.sh UI and API guardrails
     And no page request answered 4xx or 5xx
     And the console held no error and no page threw
     And no page scrolls sideways at the guardrail widths
+    And no hero touches what is around it, and what is laid out side by side is so on a laptop
     And no visible prose holds a Markdown backtick
     And the header stands on one line, in the web fonts and in what stands in for them
     And what stands in for the web fonts takes the room they do, so no line breaks elsewhere

@@ -1,14 +1,7 @@
 // `/llms.txt` (llmstxt.org): what Weft is, pricing, where its docs are, and keyless tool APIs, as Markdown.
 import type { APIRoute } from "astro";
 import { SITE, STARTER_DOCS } from "../content";
-import { marketplaceAppPages } from "../content-marketplace-details";
-import { catalog } from "../data/marketplace";
 import { toolsSections } from "../tools/llms-tools.ts";
-
-/** The apps with a page of their own, the same ones the marketplace links to. */
-const apps = marketplaceAppPages(catalog.apps)
-  .map(({ app, path, description }) => `- [${app.name}](${SITE.url}${path}): ${description}\n`)
-  .join("");
 
 export const GET: APIRoute = () =>
   new Response(
@@ -45,8 +38,8 @@ Human-readable pricing: ${SITE.url}/pricing
 - [Moving from Vercel](${SITE.url}/move-from-vercel): what carries over from a Vercel project, and what to do about what does not
 - [Server hygiene & patch status](${SITE.url}/server-hygiene): seven checks read from a server's own files (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift); it reads and reports, and changes nothing: you own your server's security
 - [Pricing](${SITE.url}/pricing): self-hosting is free; what the hosted control plane costs
-- [Marketplace](${SITE.url}/marketplace): the databases, sign-in, queues and search being built to run on your own servers, Postgres first; none can be installed yet
-${apps}- [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents
+- [Marketplace](${SITE.url}/marketplace): the databases, sign-in, queues and search being built to run on your own servers, Postgres first; none can be installed yet; the plan for each is at ${SITE.url}/marketplace/<slug>
+- [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents
 - [Deployed with Weft badge](${SITE.url}/badge.svg): static SVG for READMEs (\`${SITE.url}/tools/badge\`)
 - Tools with a page and no API, which work in a person's browser and send nothing they are given anywhere: [Railway, Render or Heroku against your own server](${SITE.url}/tools/paas-bill-calculator), [compose file to projects](${SITE.url}/tools/compose-to-weft), [check a .env file](${SITE.url}/tools/env-linter), [read a cron schedule](${SITE.url}/tools/cron-healthcheck)
 

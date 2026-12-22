@@ -72,9 +72,9 @@ $ weft projects create worker --repo YOUR-LOGIN/YOUR-REPO --dockerfile apps/work
       note: "Weft waits for no port and checks no address",
     },
     {
-      code: `$ weft env set api DATABASE_URL < database-url.txt
-$ weft env set worker DATABASE_URL < database-url.txt`,
-      note: "REDIS_URL and SESSION_SECRET the same way",
+      code: `$ weft env set api DATABASE_URL --environment production < database-url.txt
+$ weft env set worker DATABASE_URL --environment production < database-url.txt`,
+      note: "REDIS_URL and SESSION_SECRET the same way, for production too",
     },
     {
       code: `$ weft deploy web
@@ -83,6 +83,11 @@ $ weft deploy worker`,
       note: "With Weft's GitHub App on it, each push deploys all three",
     },
   ],
+  /** What a branch's preview has of those variables; the commands are rendered as <code> in starter.astro. */
+  previews: {
+    own: "--environment preview",
+    off: "weft projects update api --branch-previews off",
+  },
   /** Identifiers for the deploy-ci line; rendered as <code> in starter.astro (never Markdown backticks). */
   deployCi: {
     workflow: ".github/workflows/deploy-weft.yml",

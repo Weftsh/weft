@@ -50,28 +50,28 @@ GitHub's runners and in this repo's sandbox).
 Each promise is a scenario in plain words, run in Chrome by Playwright against the built pages (`pnpm test`;
 the steps are in `tests/steps`).
 
-| Promise (PRD)                                                                                                                                  | Checked by                                                                           |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| One call to action, the same words everywhere; "No card until your first app is live" beside each                                              | `specs/features/site/pages.feature`                                                  |
-| Every call to action sends `cta_click` (id, label, page, position)                                                                             | `specs/features/site/pages.feature`                                                  |
-| UTM parameters and the referrer go with the visitor to sign-in                                                                                 | `specs/features/site/pages.feature`                                                  |
-| Price on the home page; an FAQ that answers the five objections                                                                                | `specs/features/site/pages.feature`                                                  |
-| Social proof slots stay empty until there is real proof                                                                                        | `specs/features/site/pages.feature`, `src/content.ts` (`PROOF`)                      |
-| Hero headline and CTA wording A/B tested with PostHog flags (a flag's `{"text": ...}` payload)                                                 | `specs/features/site/pages.feature`                                                  |
-| axe clean, at desktop and phone widths; no sideways scrolling on a phone                                                                       | `specs/features/site/pages.feature`                                                  |
-| Lighthouse performance and accessibility ≥ 95, LCP under 1.5 s on mobile                                                                       | `tests/lighthouse.mjs`                                                               |
-| Nothing fetched from another host without an analytics key                                                                                     | `specs/features/site/pages.feature`                                                  |
-| Every page its own title (65 characters at most) and description (70 to 160), as search results show them                                      | `specs/features/site/pages.feature`                                                  |
-| A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand)                                             | `specs/features/site/pages.feature`                                                  |
-| The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown      | `specs/features/site/docs.feature`                                                   |
-| Vercel → Weft calculator + vercel.json checker; `POST /api/tools/*` on control plane (Caddy proxy); llms.txt; URL restore / PNG receipt        | `specs/features/site/tools.feature`                                                  |
-| The bill, compose, .env and cron tools: every command they give is one `weft` takes, no secret is in one, and nothing typed is sent            | `specs/features/site/tools.feature`, `src/tools/**/*.test.ts`                        |
-| A terminal on a page shows what the command printed: captured into `src/data`, never written into the page                                     | `xtask/src/site_copy.rs`                                                             |
-| An app of the marketplace has a page only once something is decided of it or it can be installed; llms.txt and the sitemap list the same pages | `specs/features/site/marketplace.feature`, `src/content-marketplace-details.test.ts` |
-| UI/API guardrails: no UA-default buttons, no 4xx/5xx XHR, no console/`pageerror`, no sideways scroll at six widths (WEF-84)                    | `specs/features/site/guardrails.feature`, `@weft/guardrails`                         |
-| The header on one line from 1180px, in the web fonts and in what stands in for them, which takes the same room                                 | `specs/features/site/guardrails.feature`, `@weft/guardrails`                         |
-| No word run into the code or the link beside it; no button wider than its own words, but a plan's                                              | `specs/features/site/guardrails.feature`, `@weft/guardrails`                         |
-| An address with no page answers 404, with a page that says so and leads on; no search engine is sent there                                     | `specs/features/site/not-found.feature`                                              |
+| Promise (PRD)                                                                                                                             | Checked by                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| One call to action, the same words everywhere; "No card until your first app is live" beside each                                         | `specs/features/site/pages.feature`                             |
+| Every call to action sends `cta_click` (id, label, page, position)                                                                        | `specs/features/site/pages.feature`                             |
+| UTM parameters and the referrer go with the visitor to sign-in                                                                            | `specs/features/site/pages.feature`                             |
+| Price on the home page; an FAQ that answers the five objections                                                                           | `specs/features/site/pages.feature`                             |
+| Social proof slots stay empty until there is real proof                                                                                   | `specs/features/site/pages.feature`, `src/content.ts` (`PROOF`) |
+| Hero headline and CTA wording A/B tested with PostHog flags (a flag's `{"text": ...}` payload)                                            | `specs/features/site/pages.feature`                             |
+| axe clean, at desktop and phone widths; no sideways scrolling on a phone                                                                  | `specs/features/site/pages.feature`                             |
+| Lighthouse performance and accessibility ≥ 95, LCP under 1.5 s on mobile                                                                  | `tests/lighthouse.mjs`                                          |
+| Nothing fetched from another host without an analytics key                                                                                | `specs/features/site/pages.feature`                             |
+| Every page its own title (65 characters at most) and description (70 to 160), as search results show them                                 | `specs/features/site/pages.feature`                             |
+| A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand)                                        | `specs/features/site/pages.feature`                             |
+| The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown | `specs/features/site/docs.feature`                              |
+| Vercel → Weft calculator + vercel.json checker; `POST /api/tools/*` on control plane (Caddy proxy); llms.txt; URL restore / PNG receipt   | `specs/features/site/tools.feature`                             |
+| The bill, compose, .env and cron tools: every command they give is one `weft` takes, no secret is in one, and nothing typed is sent       | `specs/features/site/tools.feature`, `src/tools/**/*.test.ts`   |
+| A terminal on a page shows what the command printed: captured into `src/data`, never written into the page                                | `xtask/src/site_copy.rs`                                        |
+| Every app of the marketplace has a page of its own, which says before anything else that it cannot be installed yet                       | `specs/features/site/marketplace.feature`                       |
+| UI/API guardrails: no UA-default buttons, no 4xx/5xx XHR, no console/`pageerror`, no sideways scroll at six widths (WEF-84)               | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
+| The header on one line from 1180px, in the web fonts and in what stands in for them, which takes the same room                            | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
+| No word run into the code or the link beside it; no button wider than its own words, but a plan's                                         | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
+| An address with no page answers 404, with a page that says so and leads on; no search engine is sent there                                | `specs/features/site/not-found.feature`                         |
 
 ## Since launch
 

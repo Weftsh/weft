@@ -163,9 +163,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   A service's backups can be read again once shown, so one just asked for can be restored without loading the page anew.
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
   catalog (held JSON, drift-checked in CI), as an index by what an app needs.
-- weft.sh/marketplace has a page of its own for Self-Hosted Neon: what is decided so far, that it cannot be installed yet, and
-  how to give a project the Postgres you have. Another app gets a page once it can be installed.
-  catalog (held JSON, drift-checked in CI).
+- Every Marketplace app has a page of its own at **weft.sh/marketplace/<slug>**, linked from its name in the list: why to
+  run it on your own server, what will run there and how it will work. Each says first that it cannot be installed yet,
+  and opens on a drawing of the plan: your app, the service beside it, and what is not there yet dashed. Self-Hosted
+  Neon's also shows how to give a project's production the Postgres you have today.
 
 ### Docs
 
@@ -200,8 +201,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
-- weft.sh's starter and server hygiene pages look like the home page, and each terminal on them shows what Weft really
-  printed, such as two servers listed with their updates waiting.
 - Four new tools at weft.sh/tools, each working in your browser alone, with nothing you type sent anywhere:
   - `/tools/paas-bill-calculator` adds up a month of your apps on Railway, Render and Heroku, at the prices they
     publish, beside Weft on a server of yours, databases on every side, and says so where Weft costs more.
@@ -212,6 +211,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   - `/tools/cron-healthcheck` reads a cron schedule in words with its next five runs, and writes its `platform.json`.
 - The header keeps to one row on a laptop: its button dropped onto a second where the fonts arrived late. Starter and
   Server hygiene are in the footer and at /docs.
+- **/starter**, **/server-hygiene** and **/tools** open on what they are about: the starter's three projects as Weft lists
+  them, two servers with their updates waiting, and a call an agent can copy. The terminals on the first two show what
+  Weft really printed. A command is copied without the `$` drawn before it.
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
 - weft.sh/starter shows how a Vite and React site, a Hono API and a BullMQ worker in one repository deploy as three

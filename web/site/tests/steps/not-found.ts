@@ -6,7 +6,9 @@ import { sidewaysScroll, stretchedButtons } from "@weft/guardrails";
 import { expect, type Response } from "@playwright/test";
 
 import { NOT_FOUND, SITE } from "../../src/content";
+import { marketplaceAppPages } from "../../src/content-marketplace-details";
 import { DESKTOP, PATHS, PHONE, Then, When } from "./common";
+import { catalog } from "./marketplace";
 
 const met: { answer: Response | null } = { answer: null };
 
@@ -53,7 +55,9 @@ Then(
 Then("the sitemap lists every page but that one, and llms.txt does not name it", async ({ request }) => {
   const sitemap = await (await request.get("/sitemap-0.xml")).text();
   const listed = [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => new URL(m[1] ?? "").pathname);
-  expect(listed.sort()).toEqual([...PATHS].sort());
+  // The marketplace's plans are made from its catalog, not listed in PAGES.
+  const plans = marketplaceAppPages(catalog.apps).map((plan) => plan.path);
+  expect(listed.sort()).toEqual([...PATHS, ...plans].sort());
   expect(await (await request.get("/llms.txt")).text()).not.toContain("/404");
 });
 
