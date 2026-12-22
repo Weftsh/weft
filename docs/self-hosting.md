@@ -141,6 +141,14 @@ their team's alone: `weft github repos` lists what it covers. Each build then cl
 that one repository, read-only, for an hour, a push the App delivers deploys only that team's projects, and each
 pull request's comment is written with a token that writes that repository's pull requests alone.
 
+Keep that key where the control plane's own user reads it and nothing else does. `/etc/weft` is not that place: once
+this server runs apps too, the folder is their user's to enter (`weft`), and not the control plane's:
+
+```sh
+sudo install -d -g weft-control-plane -m 0750 /etc/weft-control-plane
+sudo install -g weft-control-plane -m 0640 <the key you downloaded>.pem /etc/weft-control-plane/github-app.pem
+```
+
 One GitHub App can be both: give it the callback `<WEFT_PUBLIC_URL>/v1/auth/github/callback` as well, and
 point `WEFT_GITHUB_CLIENT_ID` and `WEFT_GITHUB_CLIENT_SECRET` at it. Then also give it "Members: Read-only" under
 Organization permissions, or `GET /user/memberships/orgs` does not say which organisations the person is an admin
