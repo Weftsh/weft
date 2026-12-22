@@ -6,15 +6,18 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::billing::{may_add_server, may_build, monthly};
+use weft_domain::billing::{ServerCap, may_build, monthly, server_cap};
 use weft_domain::{
-    MonthlyPrice, NeedsPlan, PlanStanding, RevisionStatus, Standing, TeamBilling, TeamId, Timestamp,
+    BranchApp, MonthlyPrice, NeedsPlan, PlanStanding, RevisionStatus, Standing, TeamBilling, TeamId,
+    Timestamp,
 };
 use weft_domain::{discounted, running};
 use weft_ports::{
     ActivityStore, BillingError, BillingProvider, BillingStore, BillingStoreError, Clock, CloudStore,
     DeploymentStore, ProjectStore, ServerStore,
 };
+
+use crate::billing_stripe::Kept;
 
 /// Who a plan's entries in the activity log are from: Stripe said so.
 pub const STRIPE: &str = "stripe";
@@ -33,13 +36,17 @@ pub enum PlanError {
     Unreachable(String),
     #[error("billing cannot be read right now: {0}")]
     Unavailable(String),
+    /// As many as may already wait to change the team's plan: nothing was changed.
+    #[error("too much is changing this team's plan at once: try again in a moment")]
+    Busy,
 }
 
 impl From<BillingError> for PlanError {
     fn from(error: BillingError) -> Self {
         match error {
             BillingError::NotFound(what) => Self::Refused(format!("Stripe has no {what}")),
-            BillingError::Refused(why) => Self::Refused(why),
+            BillingError::NotOurs(what) => Self::Refused(format!("Stripe's {what} is not one Weft made")),
+            BillingError::Refused(why) | BillingError::NoCustomer(why) => Self::Refused(why),
             BillingError::Unreachable(why) => Self::Unreachable(why),
         }
     }
@@ -47,7 +54,10 @@ impl From<BillingError> for PlanError {
 
 impl From<BillingStoreError> for PlanError {
     fn from(error: BillingStoreError) -> Self {
-        Self::Unavailable(error.to_string())
+        match error {
+            BillingStoreError::Busy => Self::Busy,
+            BillingStoreError::Unavailable(_) => Self::Unavailable(error.to_string()),
+        }
     }
 }
 
@@ -68,6 +78,8 @@ pub struct PlanShown {
     pub discounts: Vec<weft_domain::Discount>,
     /// Whether a new build goes ahead now, and why not.
     pub may_deploy: Result<(), NeedsPlan>,
+    /// What this reading found the plan had moved to, which no event had said.
+    pub moved: Option<PlanMoved>,
 }
 
 /// One team's plan, or every team's for the quantity pass, over the control plane's stores and Stripe.
@@ -127,18 +139,29 @@ where
         Ok(held.difference(&retired).count() as u64)
     }
 
-    /// Whether one of the team's deployments, production's or a preview, was built and so is served.
-    pub async fn first_app_live(&self, team: &TeamId) -> Result<bool, PlanError> {
+    /// The team's apps that are live: each branch, production's or a preview, with a deployment that was built and so is
+    /// served. A project that is deleted has none.
+    pub(crate) async fn live_apps(&self, team: &TeamId) -> Result<Vec<BranchApp>, PlanError> {
+        let mut live = Vec::new();
         for project in self.projects.list(team).await.map_err(unavailable)? {
             let revisions = self.deployments.revisions(&project.id).await.map_err(unavailable)?;
-            if revisions.iter().any(|r| r.status == RevisionStatus::Ready) {
-                return Ok(true);
+            for built in revisions.into_iter().filter(|r| r.status == RevisionStatus::Ready) {
+                let app = BranchApp { project: built.project, branch: built.branch };
+                if !live.contains(&app) {
+                    live.push(app);
+                }
             }
         }
-        Ok(false)
+        Ok(live)
     }
 
-    /// Whether the team may start a new build: no card until its first app is live (decision 0087).
+    /// Whether one of the team's apps is live.
+    pub async fn first_app_live(&self, team: &TeamId) -> Result<bool, PlanError> {
+        Ok(!self.live_apps(team).await?.is_empty())
+    }
+
+    /// Whether the team may start a new build: no card until its first app is live (decision 0087). One that may is
+    /// judged again before it is built and before it is live (`free_gate.rs`).
     pub async fn may_build(&self, team: &TeamId) -> Result<(), PlanError> {
         let standing = self.billing(team).await?.standing;
         if standing.is_on() {
@@ -147,17 +170,16 @@ where
         Ok(may_build(standing, self.first_app_live(team).await?)?)
     }
 
-    /// Whether the team may add one more server: two without a card.
-    pub async fn may_add_server(&self, team: &TeamId) -> Result<(), PlanError> {
-        let standing = self.billing(team).await?.standing;
-        if standing.is_on() {
-            return Ok(());
-        }
-        Ok(may_add_server(standing, self.holding(team).await?)?)
+    /// Whether the team may add one more server, two without a card, and what the store that keeps it holds the team
+    /// to: others added since are counted there again, in the step that keeps it.
+    pub async fn may_add_server(&self, team: &TeamId) -> Result<Option<ServerCap>, PlanError> {
+        let Some(cap) = server_cap(self.billing(team).await?.standing) else { return Ok(None) };
+        cap.one_more(self.holding(team).await?)?;
+        Ok(Some(cap))
     }
 
     pub async fn show(&self, team: &TeamId) -> Result<PlanShown, PlanError> {
-        let billing = self.synced(team).await?;
+        let Kept { billing, moved } = self.synced(team).await?;
         let servers = self.connected(team).await?;
         let discounts =
             if billing.standing.is_on() { running(&billing.discounts, self.now()) } else { Vec::new() };
@@ -167,40 +189,38 @@ where
         } else {
             may_build(billing.standing, self.first_app_live(team).await?)
         };
-        Ok(PlanShown { billing, servers, monthly, discounts, may_deploy })
+        Ok(PlanShown { billing, servers, monthly, discounts, may_deploy, moved })
     }
 
-    /// The team's billing as kept, with its subscription's discounts read again from Stripe as they are now and
-    /// kept, so a coupon applied or removed at Stripe (or one on a subscription from before discounts were kept)
-    /// shows without waiting for a webhook. When Stripe cannot be asked, what was kept stands.
-    async fn synced(&self, team: &TeamId) -> Result<TeamBilling, PlanError> {
+    /// The team's plan as Stripe says it now, kept whole while it is on, so a coupon applied or removed at Stripe, or
+    /// a plan ended there with its event lost, shows without waiting for a webhook. When Stripe cannot be asked, or too
+    /// much is changing the plan already, what was kept stands.
+    async fn synced(&self, team: &TeamId) -> Result<Kept, PlanError> {
         let billing = self.billing(team).await?;
-        let Some(subscription) = billing.subscription.clone().filter(|_| billing.standing.is_on()) else {
-            return Ok(billing);
+        if !billing.standing.is_on() {
+            return Ok(Kept { billing, moved: None });
+        }
+        let lock = match self.store.lock_billing(team).await {
+            Err(BillingStoreError::Busy) => return Ok(Kept { billing, moved: None }),
+            lock => lock?,
         };
-        let lock = self.store.lock_billing(team).await?;
-        let synced = self.synced_held(team, &subscription).await;
+        let synced = self.synced_held(&lock, team).await;
         self.store.unlock_billing(lock).await;
         match synced {
             // The store itself failed: say so, as every read of billing does.
             Err(error @ PlanError::Unavailable(_)) => Err(error),
             // Stripe could not be asked: what was kept stands.
-            Err(_) => Ok(billing),
-            Ok(billing) => Ok(billing),
+            Err(_) => Ok(Kept { billing, moved: None }),
+            Ok(kept) => Ok(kept),
         }
     }
 
-    async fn synced_held(&self, team: &TeamId, subscription: &str) -> Result<TeamBilling, PlanError> {
-        let mut billing = self.billing(team).await?;
-        if billing.subscription.as_deref() != Some(subscription) || !billing.standing.is_on() {
-            return Ok(billing);
+    async fn synced_held(&self, lock: &B::BillingLock, team: &TeamId) -> Result<Kept, PlanError> {
+        let billing = self.billing(team).await?;
+        if !billing.standing.is_on() {
+            return Ok(Kept { billing, moved: None });
         }
-        let read = self.stripe.subscription(subscription).await?;
-        if read.discounts != billing.discounts {
-            billing.discounts = read.discounts;
-            self.store.save_billing(&billing).await?;
-        }
-        Ok(billing)
+        self.reread(lock, billing).await
     }
 
     /// A link to Stripe's customer portal for the team, where a person changes the card, reads invoices and
@@ -227,6 +247,14 @@ pub enum PlanMoved {
 }
 
 impl PlanMoved {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Started => "started",
+            Self::Lapsed => "lapsed",
+            Self::Declined => "had a payment declined",
+        }
+    }
+
     /// What moved, from `before` to `after`, if anything a person is told of.
     pub const fn between(before: PlanStanding, after: PlanStanding) -> Option<Self> {
         match (before.is_on(), after) {

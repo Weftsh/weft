@@ -1,4 +1,4 @@
-export { SIGN_OUT_URL, signInUrl } from "./auth.ts";
+export { JOIN_URL, SIGN_OUT_URL, signInUrl } from "./auth.ts";
 export {
   ApiError,
   GET_BACKOFF_MS,
@@ -23,6 +23,7 @@ export {
 } from "./operations.ts";
 export { OPERATOR_ROUTES, TOKEN_ROUTES } from "./operator-routes.ts";
 export { readLink, type RouterLink } from "./router-link.ts";
+export { WEBHOOK_EVENTS } from "./webhook-events.ts";
 export type * from "./access-types.ts";
 export type * from "./alert-types.ts";
 export type * from "./webhook-types.ts";

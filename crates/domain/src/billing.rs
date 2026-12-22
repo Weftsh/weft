@@ -1,7 +1,7 @@
 //! The hosted plan (decision 0087): $5 a month with two servers, $3 for each after, by the team's connected
 //! servers; what Stripe's standing of a subscription means; and when a team may build or add a server.
 
-use crate::ids::TeamId;
+use crate::ids::{ProjectId, TeamId};
 use crate::price::MonthlyPrice;
 use crate::time::Timestamp;
 
@@ -41,6 +41,10 @@ pub struct PriceTiers {
     pub currency: String,
     /// `month`, `year`.
     pub interval: String,
+    /// How many of `interval` each payment covers: $5.00 every 3 months is not the plan.
+    pub interval_count: u64,
+    /// Whether the quantity Weft sets is what is charged (`licensed`), rather than usage reported (`metered`).
+    pub licensed: bool,
     /// Whether each tier's units are charged at that tier's amounts (`graduated`) rather than all at one.
     pub graduated: bool,
     pub tiers: Vec<Tier>,
@@ -52,6 +56,8 @@ impl PriceTiers {
         Self {
             currency: CURRENCY.to_ascii_lowercase(),
             interval: "month".to_owned(),
+            interval_count: 1,
+            licensed: true,
             graduated: true,
             tiers: vec![
                 Tier { up_to: Some(INCLUDED_SERVERS), flat_cents: BASE_CENTS, unit_cents: 0 },
@@ -83,14 +89,15 @@ pub enum PlanStanding {
 }
 
 impl PlanStanding {
-    /// What a subscription's `status` means (decision 0087). A status Stripe adds later reads as lapsed until
-    /// Weft knows it, so nothing is built on a plan Weft cannot tell is paid.
-    pub fn from_stripe(status: &str) -> Self {
+    /// What a subscription's `status` means (decision 0087). `None` for a status Stripe adds later: Weft cannot tell
+    /// whether it is paid, so what it knew before stands, and no team that pays is refused by a word nobody read.
+    pub fn from_stripe(status: &str) -> Option<Self> {
         match status {
-            "active" | "trialing" => Self::Active,
-            "past_due" => Self::PastDue,
-            "incomplete" => Self::Incomplete,
-            _ => Self::Lapsed,
+            "active" | "trialing" => Some(Self::Active),
+            "past_due" => Some(Self::PastDue),
+            "incomplete" => Some(Self::Incomplete),
+            "unpaid" | "paused" | "canceled" | "incomplete_expired" => Some(Self::Lapsed),
+            _ => None,
         }
     }
 
@@ -116,10 +123,10 @@ impl PlanStanding {
     }
 }
 
-/// A plan lapsed `unpaid` or `paused` comes back when it is paid, so a new checkout cancels it first: a team never
-/// pays for two (`specs/tla/Checkout.tla`).
-pub fn comes_back_when_paid(status: &str) -> bool {
-    matches!(status, "unpaid" | "paused")
+/// Whether a subscription at `status` has ended at Stripe for good. Any other may still be paid (`unpaid`, `paused`), so
+/// a new checkout cancels it first: a team never pays for two (`specs/tla/Checkout.tla`).
+pub fn is_over(status: &str) -> bool {
+    matches!(status, "canceled" | "incomplete_expired")
 }
 
 /// A team's billing as the control plane keeps it: Stripe's ids, the standing it last read, and the checkout
@@ -184,14 +191,44 @@ pub const fn may_build(standing: PlanStanding, first_app_live: bool) -> Result<(
     }
 }
 
-/// Whether a team with `servers` connected may add one more: the plan's two without a card.
-pub const fn may_add_server(standing: PlanStanding, servers: u64) -> Result<(), NeedsPlan> {
+/// An app as the plan counts them: what a project serves of one branch, production's or a preview (decision 0087).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchApp {
+    pub project: ProjectId,
+    pub branch: String,
+}
+
+/// Whether a deploy of `app`, accepted already, goes on, by the apps the team has live now: while there are none, or as
+/// a deploy of one of them. Any number may be accepted before the first is live, so each is judged again as its build
+/// starts and as it goes live.
+pub fn may_go_on(standing: PlanStanding, live: &[BranchApp], app: &BranchApp) -> Result<(), NeedsPlan> {
+    if live.is_empty() || live.contains(app) { Ok(()) } else { may_build(standing, true) }
+}
+
+/// The most servers a team may hold while no plan is on, and why not one more. The store that keeps a new server counts
+/// the team's against it in the same step, so servers added at once never pass it together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServerCap {
+    pub most: u64,
+    pub why: NeedsPlan,
+}
+
+impl ServerCap {
+    /// Whether a team that holds `servers` may have one more.
+    pub const fn one_more(self, servers: u64) -> Result<(), NeedsPlan> {
+        if servers < self.most { Ok(()) } else { Err(self.why) }
+    }
+}
+
+/// What a team's servers are held to: the plan's two without a card, no more of them once a plan has lapsed, and any
+/// number while it is on.
+pub const fn server_cap(standing: PlanStanding) -> Option<ServerCap> {
     match standing {
-        PlanStanding::Lapsed => Err(NeedsPlan::Lapsed),
-        PlanStanding::None | PlanStanding::Incomplete if servers >= INCLUDED_SERVERS => {
-            Err(NeedsPlan::ThirdServer)
+        PlanStanding::Active | PlanStanding::PastDue => None,
+        PlanStanding::Lapsed => Some(ServerCap { most: 0, why: NeedsPlan::Lapsed }),
+        PlanStanding::None | PlanStanding::Incomplete => {
+            Some(ServerCap { most: INCLUDED_SERVERS, why: NeedsPlan::ThirdServer })
         }
-        _ => Ok(()),
     }
 }
 

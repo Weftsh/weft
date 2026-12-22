@@ -4,8 +4,8 @@ use weft_domain::{EnvTarget, Move, ProjectId, ServerId, TeamId};
 use weft_ports::ServerStoreError;
 
 use super::{MoveRow, read};
-use crate::PgStores;
 use crate::servers::unavailable;
+use crate::{PgStores, readable};
 
 pub(super) async fn moving_in(stores: &PgStores, team: &TeamId) -> Result<Vec<Move>, ServerStoreError> {
     let rows: Vec<MoveRow> = sqlx::query_as(concat!(
@@ -19,7 +19,7 @@ pub(super) async fn moving_in(stores: &PgStores, team: &TeamId) -> Result<Vec<Mo
     .fetch_all(&stores.pool)
     .await
     .map_err(unavailable)?;
-    rows.into_iter().map(read).collect()
+    Ok(readable(rows, read))
 }
 
 pub(super) async fn last_off(
@@ -41,5 +41,5 @@ pub(super) async fn last_off(
     .fetch_all(&stores.pool)
     .await
     .map_err(unavailable)?;
-    rows.into_iter().map(read).collect()
+    Ok(readable(rows, read))
 }

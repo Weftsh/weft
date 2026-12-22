@@ -3,8 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
-use weft_domain::{CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerId, TeamId};
-use weft_ports::{CloudStore, CloudStoreError, LimitSet};
+use weft_domain::{
+    CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerCap, ServerId, TeamId,
+};
+use weft_ports::{CloudStore, CloudStoreError, Disconnected, LimitSet, Reserved};
 
 use crate::lock;
 
@@ -41,36 +43,56 @@ impl CloudStore for MemoryClouds {
         Ok(teams.into_iter().collect())
     }
 
-    async fn disconnect(&self, team: &TeamId, kind: CloudKind) -> Result<bool, CloudStoreError> {
-        Ok(lock(&self.accounts).remove(&(team.clone(), kind)).is_some())
+    async fn disconnect(&self, team: &TeamId, kind: CloudKind) -> Result<Disconnected, CloudStoreError> {
+        let mut accounts = lock(&self.accounts);
+        if kept(&lock(&self.servers), team, kind) > 0 {
+            return Ok(Disconnected::HasServers);
+        }
+        let there = accounts.remove(&(team.clone(), kind)).is_some();
+        Ok(if there { Disconnected::Done } else { Disconnected::NoAccount })
     }
 
-    async fn reserve(&self, server: CloudServer) -> Result<bool, CloudStoreError> {
+    /// Counts against `cap` the servers it holds itself: those that called in or were connected are in another store
+    /// here, where Postgres counts all of them in one step.
+    async fn reserve(
+        &self,
+        server: CloudServer,
+        cap: Option<ServerCap>,
+    ) -> Result<Reserved, CloudStoreError> {
         let accounts = lock(&self.accounts);
-        let Some(account) = accounts.get(&(server.team.clone(), server.kind)) else { return Ok(false) };
+        let Some(account) = accounts.get(&(server.team.clone(), server.kind)) else {
+            return Ok(Reserved::AtLimit);
+        };
         let mut servers = lock(&self.servers);
         if kept(&servers, &server.team, server.kind) >= account.max_servers {
-            return Ok(false);
+            return Ok(Reserved::AtLimit);
+        }
+        let held = servers.values().filter(|s| s.team == server.team).count() as u64;
+        if let Some(Err(why)) = cap.map(|cap| cap.one_more(held)) {
+            return Ok(Reserved::NeedsPlan(why));
         }
         servers.insert(server.id.clone(), server);
-        Ok(true)
+        Ok(Reserved::Kept)
     }
 
     async fn set_limit(
         &self,
-        team: &TeamId,
-        kind: CloudKind,
+        read: &CloudAccount,
         max: u32,
         price: Option<MonthlyPrice>,
     ) -> Result<LimitSet, CloudStoreError> {
         let mut accounts = lock(&self.accounts);
-        let Some(account) = accounts.get_mut(&(team.clone(), kind)) else { return Ok(LimitSet::NoAccount) };
-        let running = kept(&lock(&self.servers), team, kind);
+        let Some(account) = accounts.get_mut(&(read.team.clone(), read.kind)) else {
+            return Ok(LimitSet::NoAccount);
+        };
+        let running = kept(&lock(&self.servers), &read.team, read.kind);
         if running > max {
             return Ok(LimitSet::BelowServers(running));
         }
         account.max_servers = max;
-        account.price = price;
+        if (&account.size, &account.region) == (&read.size, &read.region) {
+            account.price = price;
+        }
         Ok(LimitSet::Set)
     }
 
@@ -96,13 +118,13 @@ impl CloudStore for MemoryClouds {
 
     async fn set_size(
         &self,
-        team: &TeamId,
-        kind: CloudKind,
+        read: &CloudAccount,
         size: Option<String>,
         price: Option<MonthlyPrice>,
     ) -> Result<bool, CloudStoreError> {
         let mut accounts = lock(&self.accounts);
-        let Some(account) = accounts.get_mut(&(team.clone(), kind)) else { return Ok(false) };
+        let account = accounts.get_mut(&(read.team.clone(), read.kind));
+        let Some(account) = account.filter(|account| account.region == read.region) else { return Ok(false) };
         account.size = size;
         account.price = price;
         Ok(true)

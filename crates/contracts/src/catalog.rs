@@ -305,7 +305,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "bypass.revoke",
-        guard: Guard::Production,
+        guard: Guard::BypassToken("id"),
         method: Method::Delete,
         path: "/v1/projects/{name}/bypass-tokens/{id}",
         cli: &["bypass", "revoke"],

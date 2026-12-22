@@ -58,13 +58,16 @@ impl BuildRoot {
         (meta.is_file() && opened.starts_with(&self.real)).then_some((file, meta))
     }
 
-    /// The bytes of `found`, read only if the file opened is a plain file under this folder.
-    pub(crate) async fn read(&self, found: &Path) -> Option<Vec<u8>> {
+    /// The bytes of `found`, read only if the file opened is a plain file under this folder of `most` bytes at most:
+    /// whatever is read whole says how much of the router's memory it may take. `FileBody` sends any length.
+    pub(crate) async fn read(&self, found: &Path, most: usize) -> Option<Vec<u8>> {
         let (root, found) = (self.clone(), found.to_owned());
         let read = tokio::task::spawn_blocking(move || {
-            let (mut file, _) = root.open(&found)?;
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes).ok()?;
+            let (file, meta) = root.open(&found)?;
+            let len = usize::try_from(meta.len()).ok().filter(|len| *len <= most)?;
+            let mut bytes = Vec::with_capacity(len);
+            // No more than it held when it was measured: one still being written to may have grown since.
+            file.take(meta.len()).read_to_end(&mut bytes).ok()?;
             Some(bytes)
         });
         read.await.ok().flatten()
@@ -117,6 +120,15 @@ mod tests {
         symlink(outside.join("dist"), checkout.join("dist")).unwrap();
         assert!(root.open(&page).is_none(), "an app swapped its output directory after the root was made");
         assert!(!root.holds(&page));
+    }
+
+    #[tokio::test]
+    async fn reads_no_more_of_a_file_than_it_may_hold() {
+        let (_dir, checkout, _) = build();
+        let root = BuildRoot::new(&checkout, "dist").unwrap();
+        let page = root.path().join("page.html");
+        assert_eq!(root.read(&page, 4).await.unwrap(), b"page");
+        assert_eq!(root.read(&page, 3).await, None);
     }
 
     #[test]

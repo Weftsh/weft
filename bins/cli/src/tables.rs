@@ -69,13 +69,16 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
             (!s.labels.is_empty() && s.labels.len() < 3).then(|| format!("takes {}", s.labels.join(", ")));
         let key = s.add_key.as_ref().map(|command| format!("add its key: {command}"));
         let revoked = (s.ssh_key.as_deref() == Some("revoked")).then(|| "no SSH key".to_owned());
+        // A router that has not moved to its agent's release serves on by its own (decision 0115).
+        let router = s.router_version.as_ref().filter(|version| **version != s.agent_version);
+        let router = router.map(|version| format!("router on {version}"));
         // How many of its apps run or sleep, and how many more fit (decision 0097).
         let states = s.states.as_ref().map(weft_contracts::StatesView::said).filter(|said| !said.is_empty());
         let room = s.room.as_ref().map(weft_contracts::RoomView::said);
         let hygiene = s.hygiene.as_ref().map(weft_contracts::HygieneView::said);
         let apps = (!s.apps.is_empty()).then(|| s.apps.join(", "));
         let under: Vec<String> =
-            [apps, states, room, hygiene, takes, key, revoked].into_iter().flatten().collect();
+            [apps, states, room, hygiene, takes, key, revoked, router].into_iter().flatten().collect();
         let mut row = if under.is_empty() { row } else { format!("{row}\n    {}", under.join("; ")) };
         // Each move and each domain forwarded on a line of its own: the record a person makes copies whole.
         for line in s.moving.iter().map(moving).chain(s.forwards.iter().flat_map(forwards)) {

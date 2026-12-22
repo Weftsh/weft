@@ -10,7 +10,7 @@ use weft_domain::{
 };
 use weft_ports::{AppStateStore, AppStateStoreError};
 
-use crate::PgStores;
+use crate::{PgStores, corrupt, readable};
 
 fn unavailable(error: impl std::fmt::Display) -> AppStateStoreError {
     AppStateStoreError::Unavailable(error.to_string())
@@ -122,34 +122,38 @@ impl AppStateStore for PgStores {
     }
 
     async fn read(&self, team: &TeamId, since: Timestamp) -> Result<Vec<ServerApps>, AppStateStoreError> {
-        let mut read: BTreeMap<String, ServerApps> = BTreeMap::new();
-        for (server, at, tls, project, revision, awake, last_visit, freeze_after, stands_in_for, failed) in
-            self.word_rows(team, since).await?
-        {
-            let word = match read.entry(server) {
-                std::collections::btree_map::Entry::Occupied(found) => found.into_mut(),
-                std::collections::btree_map::Entry::Vacant(empty) => {
-                    let id = ServerId::parse(empty.key()).map_err(unavailable)?;
-                    let at = Timestamp::from_millis(unsigned(at));
-                    empty.insert(ServerApps { server: id, at, apps: Vec::new(), tls: ServerTls::default() })
-                }
-            };
+        let rows = readable(self.word_rows(team, since).await?, |row| {
+            ServerId::parse(&row.0).map(|server| (server, row)).map_err(|e| corrupt("app_state_words", e))
+        });
+        let mut read: BTreeMap<ServerId, ServerApps> = BTreeMap::new();
+        for (server, row) in rows {
+            let (_, at, tls, project, revision, awake, last_visit, freeze_after, stands_in_for, failed) = row;
+            let word = read.entry(server.clone()).or_insert_with(|| ServerApps {
+                server: server.clone(),
+                at: Timestamp::from_millis(unsigned(at)),
+                apps: Vec::new(),
+                tls: ServerTls::default(),
+            });
             if let Some(tls) = tls {
                 // Advice for a person, not what an app's state rests on: a control plane of another release may have
                 // written what this one cannot read, and the team's servers are listed all the same.
                 word.tls = serde_json::from_str(&tls).unwrap_or_default();
             }
             let (Some(project), Some(revision), Some(awake)) = (project, revision, awake) else { continue };
-            word.apps.push(ServerApp {
-                project: ProjectId::parse(&project).map_err(unavailable)?,
-                revision,
-                awake: Awake::parse(&awake)
-                    .ok_or_else(|| unavailable(format!("`{awake}` is not a state")))?,
-                last_visit: last_visit.map(|at| Timestamp::from_millis(unsigned(at))),
-                freeze_after: freeze_after.map(|seconds| Duration::from_secs(unsigned(seconds))),
-                stands_in_for: stands_in_for
-                    .map(|revision| StandsInFor { revision, failed: failed.map(Into::into) }),
-            });
+            // One app in words this release cannot read is one its server says nothing of, beside those it does.
+            word.apps.extend(readable([(server, project, awake)], |(_, project, awake)| {
+                Ok::<_, String>(ServerApp {
+                    project: ProjectId::parse(&project).map_err(|e| corrupt("app_states", e))?,
+                    revision: revision.clone(),
+                    awake: Awake::parse(&awake)
+                        .ok_or_else(|| corrupt("app_states", format!("`{awake}` is not a state")))?,
+                    last_visit: last_visit.map(|at| Timestamp::from_millis(unsigned(at))),
+                    freeze_after: freeze_after.map(|seconds| Duration::from_secs(unsigned(seconds))),
+                    stands_in_for: stands_in_for
+                        .clone()
+                        .map(|revision| StandsInFor { revision, failed: failed.clone().map(Into::into) }),
+                })
+            }));
         }
         Ok(read.into_values().collect())
     }

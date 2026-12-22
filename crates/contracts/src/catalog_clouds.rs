@@ -42,6 +42,12 @@ pub(crate) const CONNECT: Operation = Operation {
             required: false,
             flag: false,
         },
+        Input {
+            name: "leave_servers",
+            summary: "Connect again with a token that does not see the servers Weft made: they are gone, or yours to remove at the provider",
+            required: false,
+            flag: true,
+        },
     ],
 };
 

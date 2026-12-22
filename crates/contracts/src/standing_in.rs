@@ -1,15 +1,18 @@
-//! A deployment served in another's place (decision 0036), on the wire: while production's server has no build of the
+//! A deployment served in another's place (decision 0222), on the wire: while production's server has no build of the
 //! deployment production was pointed at, it goes on serving the one it served before, and its agent says so with what
 //! else it says of its apps (decision 0097), for the deployment production points at to show.
 
 use serde::{Deserialize, Serialize};
 use weft_domain::{RevisionId, SaidReason, ServerApp, ServerApps, StandsInFor};
 
+use crate::bounded::Name;
+
 /// The deployment an app is served in place of, as its server's agent says it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ReportedStandIn {
     /// The deployment production points at, which the server is to build first.
-    pub revision: String,
+    #[schema(value_type = String)]
+    pub revision: Name,
     /// Why its last build there failed; absent until one has. It is built again all the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>)]
@@ -24,7 +27,7 @@ impl ReportedStandIn {
     }
 }
 
-/// On the deployment production points at, what production's server serves until it has its build (decision 0036).
+/// On the deployment production points at, what production's server serves until it has its build (decision 0222).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MovingOverView {
     /// The server that has no build of this deployment yet.
@@ -100,7 +103,7 @@ mod tests {
 
     #[test]
     fn a_word_that_names_no_deployment_is_not_kept() {
-        let said = |revision: &str| ReportedStandIn { revision: revision.to_owned(), failed: None }.kept();
+        let said = |revision: &str| ReportedStandIn { revision: revision.into(), failed: None }.kept();
         assert_eq!((said("../rev"), said("")), (None, None));
         assert_eq!(said("rev_2").map(|held| held.revision).as_deref(), Some("rev_2"));
     }

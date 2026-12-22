@@ -22,10 +22,8 @@ use weft_ports::{BackgroundJobStore, ServerStore};
 use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
+use crate::changes::HeldFor;
 use crate::state::{AppState, Stores};
-
-/// The longest a reason for no answer is kept: a line, not a page an app printed.
-const LONGEST_WHY: usize = 500;
 
 /// The least a held claim waits before looking again, so a job due a moment ago is never looked for in a loop.
 const LEAST_WAIT: Duration = Duration::from_secs(1);
@@ -46,9 +44,8 @@ async fn claim<S: Stores>(
     let server = agent.as_server(&claim.server)?;
     let most = claim.most.min(MOST_DELIVERING);
     // Subscribed before anything is read, so a job queued in between still wakes the claim.
-    let mut changes = state.changes.subscribe(&agent.team);
     let hold = claim.wait_seconds.map(|seconds| Duration::from_secs(seconds.min(MAX_HOLD_SECONDS)));
-    let until = tokio::time::Instant::now() + hold.unwrap_or_default();
+    let mut held = hold.map(|hold| state.changes.hold(&agent.team, &server, HeldFor::Deliveries, hold));
     loop {
         let here = production_here(&state, &agent.team, &server).await?;
         let projects: Vec<ProjectId> = here.keys().cloned().collect();
@@ -57,22 +54,22 @@ async fn claim<S: Stores>(
             0 => Vec::new(),
             _ => state.background_jobs.claim(&projects, &server, now, most).await.map_err(JobsError::from)?,
         };
-        if !claimed.is_empty() || hold.is_none() || most == 0 || state.changes.closing() {
+        let on = claimed.is_empty() && most > 0 && !state.changes.closing();
+        let Some(hold) = held.take().filter(|_| on) else {
             let projects = claimed.iter().map(|job| &job.project).collect();
             let with = super::app_key::delivered_with(&state, &agent.team, &here, projects).await?;
             let deliveries = claimed.iter().filter_map(|job| assigned(&state, &here, &with, job)).collect();
             return Ok(Json(Deliveries { deliveries }));
-        }
+        };
         let next = state.background_jobs.next_due(&projects).await.map_err(JobsError::from)?;
-        let wake = next.map_or(until, |due| {
+        let due = next.map(|due| {
             let wait = Duration::from_millis(due.as_millis().saturating_sub(now.as_millis())).max(LEAST_WAIT);
-            until.min(tokio::time::Instant::now() + wait)
+            tokio::time::Instant::now() + wait
         });
-        match tokio::time::timeout_at(wake, changes.changed()).await {
-            // A change of the team's, or the next job came due: look again.
-            Ok(Ok(())) => {}
-            Err(_) if wake < until => {}
-            Ok(Err(_)) | Err(_) => return Ok(Json(Deliveries::default())),
+        // A change of the team's, or the next job came due: look again.
+        held = hold.again(due).await;
+        if held.is_none() {
+            return Ok(Json(Deliveries::default()));
         }
     }
 }
@@ -89,9 +86,7 @@ async fn report<S: Stores>(
         .map_err(|_| Failure::new(ErrorCode::NotFound, format!("no background job {id}")))?;
     let outcome = match (report.status, report.why) {
         (Some(status), _) => Outcome::Answered(status),
-        (None, why) => Outcome::Unanswered(
-            why.unwrap_or_else(|| "no answer".to_owned()).chars().take(LONGEST_WHY).collect(),
-        ),
+        (None, why) => Outcome::Unanswered(why.map_or_else(|| "no answer".to_owned(), String::from)),
     };
     let now = state.clock.now();
     let job = state

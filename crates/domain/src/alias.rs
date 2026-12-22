@@ -4,8 +4,9 @@
 //! Neither rebuilds anything. Every change carries the version it was read at, so two promotes racing (two
 //! merges a second apart) cannot both win: the second sees a conflict and re-reads.
 //!
-//! A build that finishes goes live on its own only if it is newer than what production serves, and not after
-//! a rollback: a rollback holds until a person promotes something (decision 0040, `specs/tla/Deploys.tla`).
+//! A build that finishes goes live on its own only if it is newer than what production serves, and not after a
+//! rollback: a rollback holds until a person promotes something (decision 0040, `specs/tla/Deploys.tla`). Nor does one
+//! that stood ready as a person promoted an older revision: they passed it over, however late its promotion is made.
 //!
 //! The alias keeps a bounded history for rollback. Image garbage collection must keep every revision the
 //! alias `retains`, checked as each image is deleted, in the same transaction: `specs/tla/AliasSwap.tla`
@@ -39,6 +40,9 @@ pub enum AliasError {
 /// How many earlier revisions the alias keeps for rollback, unless told otherwise.
 pub const DEFAULT_ROLLBACK_HISTORY: usize = 10;
 
+/// The most builds an alias remembers as passed over, the newest first: a promotion made late is of a new build.
+pub const MOST_PASSED_OVER: usize = 50;
+
 /// A project's production alias. Starts empty; points at exactly one ready revision after the first promote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProductionAlias {
@@ -49,6 +53,8 @@ pub struct ProductionAlias {
     version: u64,
     /// A person rolled production back, and nothing has been promoted since: finished builds wait.
     rolled_back: bool,
+    /// The builds that stood ready, newer than the revision a person last promoted: they wait for a person too.
+    passed_over: Vec<RevisionId>,
 }
 
 impl Default for ProductionAlias {
@@ -60,7 +66,14 @@ impl Default for ProductionAlias {
 impl ProductionAlias {
     /// An empty alias that keeps `keep` earlier revisions for rollback.
     pub const fn with_history(keep: usize) -> Self {
-        Self { current: None, previous: Vec::new(), keep, version: 0, rolled_back: false }
+        Self {
+            current: None,
+            previous: Vec::new(),
+            keep,
+            version: 0,
+            rolled_back: false,
+            passed_over: Vec::new(),
+        }
     }
 
     /// An alias as a store kept it. `previous` is oldest first and is trimmed to `keep`.
@@ -73,7 +86,19 @@ impl ProductionAlias {
     ) -> Self {
         let excess = previous.len().saturating_sub(keep);
         previous.drain(..excess);
-        Self { current, previous, keep, version, rolled_back }
+        Self { current, previous, keep, version, rolled_back, passed_over: Vec::new() }
+    }
+
+    /// The same alias, with the builds a person passed over as they promoted what it serves, newest first.
+    #[must_use]
+    pub fn passing_over(mut self, builds: impl IntoIterator<Item = RevisionId>) -> Self {
+        self.passed_over = builds.into_iter().take(MOST_PASSED_OVER).collect();
+        self
+    }
+
+    /// The builds that wait for a person because one was promoted over them, newest first.
+    pub fn passed_over(&self) -> &[RevisionId] {
+        &self.passed_over
     }
 
     /// Whether a person rolled production back and nothing has been promoted since, so builds that finish
@@ -111,7 +136,8 @@ impl ProductionAlias {
         self.version
     }
 
-    /// A person points production at `revision`: any ready one, older or newer. A rollback stops holding.
+    /// A person points production at `revision`: any ready one, older or newer. A rollback stops holding, and what was
+    /// passed over before is forgotten: `passing_over` says what this passes over.
     pub fn promote(
         &mut self,
         revision: &RevisionId,
@@ -127,11 +153,13 @@ impl ProductionAlias {
         }
         self.move_to(revision);
         self.rolled_back = false;
+        self.passed_over.clear();
         Ok(())
     }
 
     /// A build of the production branch finished ready: it goes live if it was deployed after the revision
-    /// production serves (`newer`, judged against this alias as read) and production was not rolled back.
+    /// production serves (`newer`, judged against this alias as read), production was not rolled back, and no person
+    /// passed over it.
     /// Returns whether it went live; one that did not stays a ready deployment a person may promote.
     pub fn promote_finished(
         &mut self,
@@ -145,7 +173,8 @@ impl ProductionAlias {
             return Err(AliasError::NotReady(revision.clone()));
         }
         let serving = self.current.as_ref() == Some(revision);
-        if serving || self.rolled_back || (self.current.is_some() && !newer) {
+        let waits = self.rolled_back || self.passed_over.contains(revision);
+        if serving || waits || (self.current.is_some() && !newer) {
             return Ok(false);
         }
         self.move_to(revision);

@@ -2,7 +2,9 @@
 //! agent's to the control plane, and what each deployment and server shows of it.
 
 use serde::{Deserialize, Serialize};
-use weft_domain::{ServerApp, ServerId, StateCounts, Timestamp};
+use weft_domain::{OneLine, ServerApp, ServerId, ServerTls, StateCounts, Timestamp};
+
+use crate::bounded::{First, Name};
 
 /// Where agents send what their server serves.
 pub const APPS_ROUTE: (crate::operations::Method, &str) = (crate::operations::Method::Post, "/v1/agent/apps");
@@ -20,11 +22,14 @@ pub struct SeenApp {
 /// One app a server serves, as its agent says it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ReportedApp {
-    pub project: String,
-    pub revision: String,
+    #[schema(value_type = String)]
+    pub project: Name,
+    #[schema(value_type = String)]
+    pub revision: Name,
     /// `running`, `idle`, `frozen`, `waking` or `stopped` (for filling the server's disk, decision 0185), when the
     /// agent said it.
-    pub state: String,
+    #[schema(value_type = String)]
+    pub state: OneLine<64>,
     /// When someone last opened it, as its router says; absent when its router has not seen it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_visit: Option<u64>,
@@ -32,7 +37,7 @@ pub struct ReportedApp {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freeze_after_seconds: Option<u64>,
     /// The deployment production points at, while the server has no build of it and serves this one in its place
-    /// (decision 0036).
+    /// (decision 0222).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stands_in_for: Option<crate::ReportedStandIn>,
 }
@@ -40,12 +45,18 @@ pub struct ReportedApp {
 /// The body of `POST /v1/agent/apps`: everything the server serves now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AppsReport {
-    pub server: String,
-    pub apps: Vec<ReportedApp>,
-    /// Each host's TLS/ACME standing from the router beside it (decision 0210).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tls: Vec<crate::TlsHostStatus>,
+    #[schema(value_type = String)]
+    pub server: Name,
+    #[schema(value_type = Vec<ReportedApp>)]
+    pub apps: First<ReportedApp, MOST_SERVED>,
+    /// Each host's TLS/ACME standing from the router beside it (decision 0210), held as it is kept.
+    #[serde(default, skip_serializing_if = "ServerTls::is_empty")]
+    #[schema(value_type = Vec<crate::TlsHostStatus>)]
+    pub tls: ServerTls,
 }
+
+/// The most apps one server's word is read for: more than one server holds, and few enough to keep.
+pub const MOST_SERVED: usize = 5_000;
 
 /// What a deployment's app is doing, as the server serving it last said (decision 0097).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

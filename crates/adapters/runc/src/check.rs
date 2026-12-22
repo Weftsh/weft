@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use weft_domain::AppLimits;
+use weft_os::output;
 use weft_ports::{ProcessSpec, Runtime};
 
-use crate::log;
 use crate::{Engine, RuncRuntime};
 
 /// gVisor's platform that runs wherever runsc does, if slowly: each system call is caught with `ptrace`.
@@ -77,7 +77,7 @@ impl RuncRuntime {
             while self.status(ID).is_some_and(|s| s == "running") && started.elapsed() < GRACE {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            let said = log::tail(&self.log(ID));
+            let said = output::tail(&self.log(ID));
             if said.trim() == "weft-check" {
                 Ok(())
             } else {
@@ -85,7 +85,6 @@ impl RuncRuntime {
             }
         });
         drop(self.stop(ID));
-        drop(std::fs::remove_file(self.log(ID)));
         ran
     }
 }

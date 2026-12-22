@@ -185,7 +185,8 @@ impl Load {
             .collect();
         let in_flight =
             counts.by_address.iter().filter(|(_, n)| **n > 0).map(|(a, n)| (a.clone(), *n)).collect();
-        RouterLoad { generation, at, peaks, in_flight, routed, answers, ..RouterLoad::default() }
+        let version = Some(weft_contracts::VERSION.into());
+        RouterLoad { generation, at, peaks, in_flight, routed, answers, version, ..RouterLoad::default() }
     }
 }
 

@@ -76,6 +76,8 @@ impl Drop for BuildCgroup {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let _ = std::fs::remove_dir(&self.dir);
+        // Folders the kernel or a test made, never a build.
+        // ast-grep-ignore: folder-by-path
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }

@@ -5,15 +5,28 @@ use hickory_proto::op::{Message, Query};
 use hickory_proto::rr::{Name, RecordType};
 use weft_ports::Dns;
 
+use tokio::net::TcpSocket;
+
 use super::*;
 use crate::{Answered, Authority, ask, ask_txt};
 
-async fn serving() -> (NameServer, Serving) {
+/// A name server's two loops, run until this is dropped.
+struct Running {
+    address: SocketAddr,
+    _loops: JoinSet<()>,
+}
+
+async fn serving() -> (NameServer, Running) {
+    serving_within(LIMITS).await
+}
+
+async fn serving_within(limits: Limits) -> (NameServer, Running) {
     let server = NameServer::new(Authority::new(&["weft.app", "weft.page"], &["ns1.weft.sh"]).unwrap());
     let at: BTreeSet<IpAddr> = ["95.217.0.1".parse().unwrap(), "2a01:4f8::1".parse().unwrap()].into();
     server.publish("shop.weft.app", &at).await.unwrap();
-    let serving = server.serve(([127, 0, 0, 1], 0).into()).await.unwrap();
-    (server, serving)
+    let Serving { address, udp, tcp } =
+        server.serve_within(([127, 0, 0, 1], 0).into(), limits).await.unwrap();
+    (server, Running { address, _loops: JoinSet::from_iter([udp, tcp]) })
 }
 
 #[tokio::test]
@@ -51,23 +64,82 @@ async fn answers_a_challenges_values_as_an_authority_asks_for_them() {
     );
 }
 
+/// Asks for `shop.weft.app`'s `kind` on `stream`: the reply, or nothing when the server has closed it.
+async fn asked_on(stream: &mut TcpStream, kind: RecordType) -> Option<Message> {
+    let mut query = Message::query();
+    query.add_query(Query::query(Name::from_ascii("shop.weft.app.").unwrap(), kind));
+    let bytes = query.to_vec().unwrap();
+    let length = u16::try_from(bytes.len()).unwrap().to_be_bytes();
+    stream.write_all(&[length.as_slice(), &bytes].concat()).await.ok()?;
+    let mut length = [0_u8; 2];
+    stream.read_exact(&mut length).await.ok()?;
+    let mut reply = vec![0_u8; usize::from(u16::from_be_bytes(length))];
+    stream.read_exact(&mut reply).await.ok()?;
+    let reply = Message::from_vec(&reply).unwrap();
+    assert_eq!(reply.metadata.id, query.metadata.id);
+    Some(reply)
+}
+
 #[tokio::test]
 async fn answers_question_after_question_on_one_tcp_connection() {
     let (_server, serving) = serving().await;
     let mut stream = TcpStream::connect(serving.address).await.unwrap();
     for kind in [RecordType::A, RecordType::AAAA] {
-        let mut query = Message::query();
-        query.add_query(Query::query(Name::from_ascii("shop.weft.app.").unwrap(), kind));
-        let bytes = query.to_vec().unwrap();
-        let length = u16::try_from(bytes.len()).unwrap().to_be_bytes();
-        stream.write_all(&[length.as_slice(), &bytes].concat()).await.unwrap();
-        let mut length = [0_u8; 2];
-        stream.read_exact(&mut length).await.unwrap();
-        let mut reply = vec![0_u8; usize::from(u16::from_be_bytes(length))];
-        stream.read_exact(&mut reply).await.unwrap();
-        let reply = Message::from_vec(&reply).unwrap();
-        assert_eq!((reply.metadata.id, reply.answers.len()), (query.metadata.id, 1), "{kind}");
+        assert_eq!(asked_on(&mut stream, kind).await.unwrap().answers.len(), 1, "{kind}");
     }
+}
+
+/// A resolver told to come back over TCP finds a connection free, whatever one other host does.
+#[tokio::test]
+async fn answers_a_resolver_while_another_host_holds_all_the_connections_it_can() {
+    let (_server, serving) = serving_within(Limits { connections: 4, each_host: 2, ..LIMITS }).await;
+    let mut held = Vec::new();
+    for _ in 0..4 {
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.bind(([127, 0, 0, 2], 0).into()).unwrap();
+        held.push(socket.connect(serving.address).await.unwrap());
+    }
+    let mut answered = 0;
+    for stream in &mut held {
+        answered += usize::from(asked_on(stream, RecordType::A).await.is_some());
+    }
+    assert_eq!(answered, 2, "as many as one host is given");
+    let mut resolver = TcpStream::connect(serving.address).await.unwrap();
+    assert!(asked_on(&mut resolver, RecordType::A).await.is_some(), "another host's is taken and answered");
+    // One it lets go of is one it may have again.
+    drop(held);
+    for _ in 0..200 {
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.bind(([127, 0, 0, 2], 0).into()).unwrap();
+        let mut again = socket.connect(serving.address).await.unwrap();
+        if asked_on(&mut again, RecordType::A).await.is_some() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("a host that closed its connections is never given another");
+}
+
+#[tokio::test]
+async fn closes_a_connection_held_too_long_however_much_is_asked_on_it() {
+    let life = Duration::from_millis(100);
+    let (_server, serving) = serving_within(Limits { life, ..LIMITS }).await;
+    let mut stream = TcpStream::connect(serving.address).await.unwrap();
+    let asking = async {
+        while asked_on(&mut stream, RecordType::A).await.is_some() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    assert!(timeout(IDLE / 2, asking).await.is_ok(), "closed long before it would be for being quiet");
+}
+
+#[test]
+fn counts_a_host_by_all_the_addresses_it_can_choose_from() {
+    let of = |text: &str| host(text.parse().unwrap()).to_string();
+    assert_eq!(of("2001:db8:1:2:aaaa::1"), of("2001:db8:1:2:bbbb::2"));
+    assert_ne!(of("2001:db8:1:2::1"), of("2001:db8:1:3::1"));
+    assert_eq!(of("::ffff:95.217.0.1"), "95.217.0.1", "an IPv4 host on a socket that takes both");
+    assert_ne!(of("95.217.0.1"), of("95.217.0.2"));
 }
 
 #[tokio::test]

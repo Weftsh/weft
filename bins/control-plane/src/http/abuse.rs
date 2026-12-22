@@ -98,7 +98,7 @@ impl From<AbuseError> for Failure {
         let code = match &error {
             AbuseError::Report(_) | AbuseError::Takedown(_) => ErrorCode::InvalidInput,
             AbuseError::NoProject(_) | AbuseError::NoReport(_) => ErrorCode::NotFound,
-            AbuseError::NotDown(_) => ErrorCode::Conflict,
+            AbuseError::NotDown(_) | AbuseError::Ambiguous { .. } => ErrorCode::Conflict,
             AbuseError::Reputation(_) | AbuseError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())

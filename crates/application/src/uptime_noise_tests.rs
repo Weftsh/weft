@@ -127,3 +127,25 @@ fn recovery_mail_can_be_turned_off_after_a_mailed_down() {
     world.check(&shop, status(200));
     assert!(due_whats(&world).is_empty(), "recovery mail is off");
 }
+
+/// The check that takes production down is kept only with what the team is told, in the log and by mail: a store that
+/// fails on the way leaves the next check to find it down, and to tell them once.
+#[test]
+fn an_outage_the_store_lost_on_the_way_is_told_at_the_next_check() {
+    let world = World::new();
+    confirm_alerts(&world);
+    let shop = world.project("prj_shop", "shop", true);
+    world.check(&shop, status(200));
+    world.check(&shop, status(502));
+    world.activity.fail_next_word();
+    world.clock.advance(Duration::from_secs(60));
+    world.probe.will(status(502));
+    assert!(block_on(world.uptime().check(&shop, &world.probe, &world.activity)).is_err());
+    assert!(world.log().is_empty());
+    let checked = world.check(&shop, status(502)).unwrap();
+    assert!(matches!(checked.change, Some(weft_domain::UptimeChange::Down { .. })), "{checked:?}");
+    assert_eq!(world.check(&shop, status(502)).unwrap().change, None, "once");
+    assert_eq!(world.log().len(), 1, "{:?}", world.log());
+    world.clock.advance(DEPLOY_ALERT_GRACE + DEFAULT_DOWNTIME_ALERT_DELAY);
+    assert_eq!(due_whats(&world).len(), 1, "one mail of it");
+}

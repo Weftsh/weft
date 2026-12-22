@@ -1,0 +1,10 @@
+id: stripe-field-read-with-a-default
+valid:
+  - 'fn f() { let status = required(text(value, "status"), what, "status")?; }'
+  - 'fn f() { let customer = id_of(value, "customer"); }'
+invalid:
+  - 'fn f() -> Subscription { Subscription { status: text(value, "status").unwrap_or_default() } }'
+  - 'fn f() { let quantity = item.and_then(|i| i.get("quantity")).and_then(Value::as_u64).unwrap_or(0); }'
+  - 'fn f() { let text = response.body_mut().read_to_string().unwrap_or_default(); }'
+  - 'fn f() { let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null); }'
+  - 'fn f() { let ends = value.get("cancel_at_period_end").and_then(Value::as_bool).unwrap_or_else(|| false); }'

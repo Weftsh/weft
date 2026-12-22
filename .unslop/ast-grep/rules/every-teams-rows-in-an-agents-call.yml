@@ -13,6 +13,7 @@ files:
   - bins/control-plane/src/http/routing_*.rs
   - crates/application/src/lingering.rs
   - crates/application/src/pinned.rs
+  - crates/application/src/promoting.rs
   - crates/application/src/rebuilds.rs
   - crates/application/src/spreads_served.rs
 rule:

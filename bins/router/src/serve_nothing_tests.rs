@@ -8,6 +8,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use weft_domain::Cron;
 use weft_testkit::TempDir;
 
 use crate::{RouterState, router};
@@ -87,6 +88,32 @@ async fn a_deploy_that_runs_only_workers_answers_as_a_host_with_no_app_and_serve
     serves_nothing(&data("Platform", &plain, &worker), "a platform.json of workers").await;
     let (status, _) = ask(&data("Platform", &plain, &worker), "GET", "/docs").await;
     assert_eq!(status, StatusCode::PERMANENT_REDIRECT, "its own redirects still answer");
+}
+
+/// `dir`'s production with `crons` too.
+fn scheduled(dir: TempDir, crons: &[Cron]) -> TempDir {
+    let kept = dir.path().join("builds/prj_1/rev_1.deploy.json");
+    let mut spec: Value = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+    spec["crons"] = json!(crons);
+    std::fs::write(kept, spec.to_string()).unwrap();
+    dir
+}
+
+/// A platform.json of `{"crons": [{"command": "node nightly.js", ...}]}` names no process: what it runs is the
+/// repository's own program all the same.
+#[tokio::test]
+async fn a_deploy_that_runs_only_a_command_on_a_schedule_serves_no_source() {
+    let plain = json!({"output_directory": null, "env": {}});
+    let nightly = [Cron::command("node nightly.js", "0 3 * * *")];
+    serves_nothing(&scheduled(data("Platform", &plain, &json!([])), &nightly), "a command cron alone").await;
+
+    let page = (StatusCode::OK, "the repository's own page".to_owned());
+    let named = json!({"output_directory": ".", "env": {}});
+    let site = scheduled(data("Platform", &named, &json!([])), &nightly);
+    assert_eq!(ask(&site, "GET", "/").await, page, "a site that names its folder keeps its nightly command");
+    let asked = [Cron::path("/api/nightly", "0 3 * * *")];
+    let site = scheduled(data("Vercel", &plain, &json!([])), &asked);
+    assert_eq!(ask(&site, "GET", "/").await, page, "a cron that asks for a path runs nothing itself");
 }
 
 #[tokio::test]

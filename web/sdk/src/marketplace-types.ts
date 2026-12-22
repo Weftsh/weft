@@ -1,5 +1,7 @@
 // Marketplace services on the wire (decision 0214): curated templates, Self-Hosted Neon, BYO-S3 backup.
 
+import type { Redeploy } from "./env-types.ts";
+
 /** `MarketplaceCatalogItem`: one catalog template as listed. */
 export interface MarketplaceCatalogItem {
   readonly id: string;
@@ -28,16 +30,35 @@ export interface MarketplaceService {
   readonly detail: string | null;
 }
 
-/** `MarketplaceServiceDeleted`: what deleting a service did. */
+/** `MarketplaceRewired`: what linking or unlinking a project did, or in a dry run would do. */
+export interface MarketplaceRewired {
+  readonly service: MarketplaceService;
+  readonly project: string;
+  /** The project's environments whose variables are not as they were. */
+  readonly environments: readonly string[];
+  readonly dry_run?: boolean;
+  readonly redeploys?: readonly Redeploy[];
+  /** What still runs on the old values, each with why and what to do. */
+  readonly kept?: readonly string[];
+}
+
+/** `MarketplaceServiceDeleted`: what deleting a service did, or in a dry run would do. */
 export interface MarketplaceServiceDeleted {
   readonly service: string;
   readonly deleted: boolean;
+  /** The projects whose variables it took away, and in which environments. */
+  readonly projects?: readonly { readonly project: string; readonly environments: readonly string[] }[];
+  readonly dry_run?: boolean;
+  readonly redeploys?: readonly Redeploy[];
+  readonly kept?: readonly string[];
 }
 
-/** `MarketplaceBackupView`: one backup record. */
+/** `MarketplaceBackupView`: one backup, `service_name` another service's where that one was deleted and this may take it. */
 export interface MarketplaceBackup {
   readonly id: string;
   readonly service: string;
+  readonly service_name: string;
+  readonly bucket: string;
   readonly object_key: string;
   readonly status: string;
   readonly bytes: number | null;
@@ -53,8 +74,8 @@ export interface MarketplaceAnswers {
   "marketplace.show": MarketplaceService;
   "marketplace.provision": MarketplaceService;
   "marketplace.delete": MarketplaceServiceDeleted;
-  "marketplace.link": MarketplaceService;
-  "marketplace.unlink": MarketplaceService;
+  "marketplace.link": MarketplaceRewired;
+  "marketplace.unlink": MarketplaceRewired;
   "marketplace.backup_config": MarketplaceService;
   "marketplace.backup": MarketplaceBackup;
   "marketplace.backups": readonly MarketplaceBackup[];

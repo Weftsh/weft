@@ -177,7 +177,11 @@ async fn a_host_that_leaves_the_routing_table_and_comes_back_is_asked_for_at_onc
             .iter()
             .map(|host| json!({"host": host, "project": "prj_1", "revision": "rev_1", "environment": "production"}))
             .collect();
-        std::fs::write(dir.path().join("routes.json"), json!({ "routes": routes }).to_string()).unwrap();
+        std::fs::write(
+            dir.path().join("routes.json"),
+            json!({"addresses": ["95.217.0.50"], "routes": routes}).to_string(),
+        )
+        .unwrap();
     };
     // Refused three times, so held for 2 minutes.
     for step in [0, 30, 60] {

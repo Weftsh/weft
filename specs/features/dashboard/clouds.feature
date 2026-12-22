@@ -6,7 +6,7 @@ Feature: The dashboard: a team's cloud accounts
   autoscaler treats it (on, a dry run that only says what it would do, or off), makes a server in it, destroys one
   after typing its id, and disconnects it once Weft runs nothing there. The form says what token to make for the
   provider chosen, and the control plane checks the token and the region with the provider before it connects
-  anything (decision 0171). The browser tests' control
+  anything (decision 0171), and that the token sees the servers Weft made there before. The browser tests' control
   plane reaches a stand-in for Hetzner's API (tools/e2e/cloud.mjs).
 
   Background:
@@ -26,6 +26,16 @@ Feature: The dashboard: a team's cloud accounts
     And I connect Hetzner in "fsn1" with a token the provider refuses
     Then the cloud form refuses, saying "hetzner refused the token: unable to authenticate. A Read & Write token of a project kept for Weft's servers alone"
     And the API lists no cloud accounts
+
+  Scenario: A token of another account is refused while Weft has a server in the first, and a person may leave it
+    Given the team has a Hetzner account in "nbg1" with a server in it
+    When I open the servers signed in as "octocat"
+    And I connect Hetzner in "fsn1" with up to 1 servers
+    Then the cloud form refuses a token that does not see the server
+    And the API lists hetzner in "nbg1" with up to 2 servers
+    When I connect it all the same, leaving those servers
+    Then I see "Connected hetzner in fsn1"
+    And the API lists hetzner in "fsn1" with up to 1 servers
 
   Scenario: The form says what token to make for the provider chosen, as narrow as it allows (decision 0171)
     When I open the servers signed in as "octocat"

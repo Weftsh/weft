@@ -3,7 +3,6 @@
 //! one transaction would.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
 
 use weft_domain::moves::busy;
 use weft_domain::{
@@ -126,7 +125,7 @@ impl SpreadStore for MemoryServers {
     }
 
     async fn spreads(&self) -> Result<Vec<Spread>, ServerStoreError> {
-        self.9.fetch_add(1, Ordering::SeqCst);
+        self.9.one_more();
         let all = oldest_first(&lock(&self.7), |_| true);
         Ok(self.then_changed(all))
     }

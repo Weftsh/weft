@@ -127,8 +127,10 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     /// Records how a build ended. A ready build of the production branch goes live at once; a skipped one never
     /// does (decision 0068).
     ///
-    /// Recording the same outcome again changes nothing and moves nothing, so a retried report is safe and
-    /// can never put an older build back over a newer one. Only the first transition promotes.
+    /// Recording the same outcome again only finishes what the first time left undone: a control plane that stopped, or
+    /// whose store failed, once the build was kept ready leaves production where it was, and the retried report moves
+    /// it, never to an older build. The caller does not ask again once the job queue has been told
+    /// (`JobQueue::told`): a person may have put production elsewhere since (`specs/tla/Deploys.tla`).
     pub async fn finish(
         &self,
         project: &ProjectId,
@@ -141,6 +143,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         let mut found = self.find(project, revision).await?;
         let to = end.status();
         if found.status == to {
+            self.go_live_if_newest(&found).await?;
             return Ok(found);
         }
         found.status = found.status.finish(to)?;
@@ -164,18 +167,20 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
                 found.commit_message.clone(),
             )
             .await?;
-        // Production's as it was deployed, whatever the project's branch is now (decision 0065).
-        if found.status == RevisionStatus::Ready && found.environment == weft_domain::EnvTarget::Production {
-            self.go_live_if_newest(project, revision).await?;
-        }
+        self.go_live_if_newest(&found).await?;
         Ok(found)
     }
 
     /// A production build that finished ready goes live if it was deployed after the revision production
     /// serves and production was not rolled back (decision 0040). "After" is judged against the alias read
     /// in the same compare-and-set, in the order the store keeps deploys (`specs/tla/Deploys.tla`'s
-    /// `must-fail-stale` judges it against an earlier read, and an older build replaces a newer one).
-    async fn go_live_if_newest(&self, project: &ProjectId, revision: &RevisionId) -> Result<(), DeployError> {
+    /// `must-fail-stale` judges it against an earlier read, and an older build replaces a newer one). Production's
+    /// as it was deployed, whatever the project's branch is now (decision 0065); any other does nothing.
+    async fn go_live_if_newest(&self, built: &Revision) -> Result<(), DeployError> {
+        if built.status != RevisionStatus::Ready || built.environment != weft_domain::EnvTarget::Production {
+            return Ok(());
+        }
+        let (project, revision) = (&built.project, &built.id);
         for _ in 0..ATTEMPTS {
             let mut alias = self.store.alias(project).await?;
             let read = alias.version();
@@ -211,19 +216,34 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         })
     }
 
-    /// Points production at `revision`, and returns it. Nothing is rebuilt.
+    /// Points production at `revision`, and returns it. Nothing is rebuilt. The builds of production that stand ready
+    /// and are newer are passed over: one whose promotion is still to be made, its report or its control plane lost on
+    /// the way, does not take production from it later.
     pub async fn promote(&self, project: &ProjectId, revision: &RevisionId) -> Result<Revision, DeployError> {
         let found = self.find(project, revision).await?;
         for _ in 0..ATTEMPTS {
             let mut alias = self.store.alias(project).await?;
             let read = alias.version();
             alias.promote(revision, found.status, read)?;
+            let alias = alias.passing_over(self.ready_after(project, revision).await?);
             match self.store.save_alias(project, &alias, read).await {
                 Err(DeploymentStoreError::Conflict) => continue,
                 other => return other.map(|()| found).map_err(Into::into),
             }
         }
         Err(DeployError::Busy)
+    }
+
+    /// The builds of production that stand ready and were deployed after `revision`, newest first.
+    async fn ready_after(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<Vec<RevisionId>, DeployError> {
+        let newer = self.store.revisions(project).await?.into_iter().take_while(|r| &r.id != revision);
+        let ready =
+            |r: &Revision| r.status == RevisionStatus::Ready && r.environment == EnvTarget::Production;
+        Ok(newer.filter(ready).map(|r| r.id).collect())
     }
 
     /// Moves production back to the revision it served before, and returns it, read before the move: once production

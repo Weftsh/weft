@@ -1,0 +1,7 @@
+id: file-found-past-its-routes
+valid:
+  - 'async fn f() { let answered = routed::answer(target, compiled, asked).await.0; }'
+  - 'fn f() { compiled.table.resolve(&request, |path| false); }'
+invalid:
+  - 'fn f() { let found = site.and_then(|site| Some((site, site.resolve(path)?))); }'
+  - 'fn f() { let found = files::resolve(&site.root, path, true, Served::Output); }'

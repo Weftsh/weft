@@ -16,9 +16,16 @@
 (* may run out at any moment, and nothing is owed to it: a design that     *)
 (* leaves news waiting on the timeout breaks `EveryChangeSeen`.            *)
 (*                                                                         *)
-(* Mode "held": subscribe, then read; announce after the write. The naive  *)
-(* versions: "unordered" reads before it subscribes, "local" never tells   *)
-(* the other control planes, "early" announces before it writes.           *)
+(* An answer may hold a job, a build say, which the agent works on for as  *)
+(* long as it takes, with no claim held. It reads the routing table        *)
+(* meanwhile (a member removed or a firewall rule waits for no build), and *)
+(* again once the job has ended; nothing is owed by the job's end either.  *)
+(*                                                                         *)
+(* Mode "held": subscribe, then read; announce after the write; read the   *)
+(* table while a job runs. The naive versions: "unordered" reads before it *)
+(* subscribes, "local" never tells the other control planes, "early"       *)
+(* announces before it writes, "busy" reads nothing while a job runs (the  *)
+(* previous version).                                                      *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -34,7 +41,7 @@ VARIABLES
     early,      \* each control plane, mode "early": writes it has announced and not yet made
     version,    \* each control plane: its counter of announcements heard
     notify,     \* each control plane: notifications on their way to it
-    pc,         \* the agent: "idle", "subscribed", "checked" (mode "unordered"), "waiting", "answered"
+    pc,         \* the agent: "idle", "subscribed", "checked" (mode "unordered"), "waiting", "answered", "working"
     at,         \* the control plane holding the agent's claim
     sub,        \* the counter the claim recorded
     read        \* what the claim's read of the store found
@@ -47,7 +54,7 @@ TypeOK ==
     /\ early \in [Instances -> 0..MaxNews]
     /\ version \in [Instances -> Nat]
     /\ notify \in [Instances -> Nat]
-    /\ pc \in {"idle", "subscribed", "checked", "waiting", "answered"}
+    /\ pc \in {"idle", "subscribed", "checked", "waiting", "answered", "working"}
     /\ at \in Instances
     /\ sub \in Nat
 
@@ -146,18 +153,38 @@ Sync ==
     /\ pc' = "idle"
     /\ UNCHANGED <<news, owed, early, version, notify, at, sub, read>>
 
+(* The answer holds a job, and the agent works on it... *)
+Work ==
+    /\ pc = "answered"
+    /\ pc' = "working"
+    /\ UNCHANGED <<news, seen, owed, early, version, notify, at, sub, read>>
+
+(* ... reading the routing table every few seconds meanwhile... *)
+SyncWhileWorking ==
+    /\ pc = "working"
+    /\ Mode # "busy"
+    /\ seen' = news
+    /\ UNCHANGED <<news, owed, early, version, notify, pc, at, sub, read>>
+
+(* ... until it ends, however long that takes, and the agent reads the table before it claims again. *)
+Finish ==
+    /\ pc = "working"
+    /\ seen' = news
+    /\ pc' = "idle"
+    /\ UNCHANGED <<news, owed, early, version, notify, at, sub, read>>
+
 Next ==
     \/ \E i \in Instances :
         Write(i) \/ Announce(i) \/ AnnounceEarly(i) \/ WriteLate(i) \/ Deliver(i) \/ Subscribe(i) \/ Check(i)
-    \/ Wake \/ Timeout \/ Sync
+    \/ Wake \/ Timeout \/ Sync \/ Work \/ SyncWhileWorking \/ Finish
 
-(* Fair to everything but the timeout: news must reach the agent without it. *)
+(* Fair to everything but the timeout and a job's end: news must reach the agent without either. *)
 Fairness ==
     /\ \A i \in Instances :
         /\ WF_vars(Write(i)) /\ WF_vars(Announce(i)) /\ WF_vars(AnnounceEarly(i))
         /\ WF_vars(WriteLate(i)) /\ WF_vars(Deliver(i))
     /\ WF_vars(\E i \in Instances : Subscribe(i) \/ Check(i))
-    /\ WF_vars(Wake) /\ WF_vars(Sync)
+    /\ WF_vars(Wake) /\ WF_vars(Sync) /\ WF_vars(SyncWhileWorking)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -169,6 +196,6 @@ WillWake ==
 
 NeverSleepsOnNews == (pc = "waiting" /\ Writes > read) => WillWake
 
-(* Every write reaches the agent, without waiting for a hold to run out. *)
+(* Every write reaches the agent, without waiting for a hold to run out or a job to end. *)
 EveryChangeSeen == \A n \in 1..MaxNews : (news >= n) ~> (seen >= n)
 =============================================================================

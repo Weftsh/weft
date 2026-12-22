@@ -3,7 +3,7 @@
 
 use std::future::Future;
 
-use weft_domain::{EdgeRecord, ServerId, TeamId, Timestamp};
+use weft_domain::{EdgeAsked, EdgeRecord, ServerId, TeamId, Timestamp};
 
 use crate::ServerStoreError;
 
@@ -29,11 +29,18 @@ pub enum EdgeWritten {
 ///   each server named stands active as the team's at that moment (the model's `Decide`, judged against the
 ///   servers as they stand): a compare-and-set, moving the revision on. The holder and the standby are two
 ///   servers, or none.
-/// - `end_edge` marks it turned off at `at`, only at `revision`, moving the revision on; `forget_edge` removes it,
-///   only at `revision`, and says whether it did.
+/// - `end_edge` marks it turned off at `at`, only at `revision`, moving the revision on; `forget_edge` removes it, only
+///   at `revision`, and says whether it did.
+/// - `edge_names_left` records, once, that no name Weft publishes is at the address since `at`, only while the team's
+///   edge stands as `edge` was read, at its revision, and no name belongs there (`EdgeRecord::has_names`): one that
+///   took names again meanwhile has them (`specs/tla/EdgeGivenBack.tla`). It leaves the revision, and each write that
+///   moves that on forgets it. `edge_made_in` records, once, the region that `edge`'s address was made in, where the
+///   record keeps none. Both say whether they did.
 /// - `lock_edge` takes the team's edge lock, waiting while another holds it, until `unlock_edge` gives it back: a
 ///   provider call for the edge, and the destroy of a server, each read and act under it (the model's `Reconcile`
 ///   and `Destroy`). A lock that is dropped is given back too, soon after; one whose holder is gone is not kept.
+/// - `ask_address` keeps what a provider is asked, or was, by its team and label, in place of what was kept of it
+///   (`specs/tla/EdgeAsked.tla`); `addresses_asked` reads every team's, by team and label; `address_settled` forgets one.
 pub trait EdgeStore: Send + Sync {
     /// The team's edge lock while it is held.
     type EdgeLock: Send;
@@ -65,11 +72,30 @@ pub trait EdgeStore: Send + Sync {
         at: Timestamp,
     ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
 
+    fn edge_names_left(
+        &self,
+        edge: &EdgeRecord,
+        at: Timestamp,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn edge_made_in(
+        &self,
+        edge: &EdgeRecord,
+        region: &str,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
     fn forget_edge(
         &self,
         team: &TeamId,
         revision: u64,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn ask_address(&self, asked: &EdgeAsked) -> impl Future<Output = Result<(), ServerStoreError>> + Send;
+
+    fn addresses_asked(&self) -> impl Future<Output = Result<Vec<EdgeAsked>, ServerStoreError>> + Send;
+
+    fn address_settled(&self, asked: &EdgeAsked)
+    -> impl Future<Output = Result<(), ServerStoreError>> + Send;
 
     fn lock_edge(
         &self,

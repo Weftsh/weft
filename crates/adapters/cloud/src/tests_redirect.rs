@@ -1,4 +1,4 @@
-//! Each provider's API is asked on its own host alone: a redirect is never followed (decision 0111).
+//! Each provider's API is asked on its own host alone, a redirect never followed, and read up to a most (decision 0111).
 
 use weft_testkit::redirect::Redirecting;
 
@@ -20,5 +20,15 @@ fn never_follows_a_redirect_off_a_providers_host() {
         assert!(listed(DigitalOcean::at(&vendor.url), &vendor).await.is_err());
         assert!(listed(Hetzner::at(&vendor.url), &vendor).await.is_err());
         assert!(listed(Vultr::at(&vendor.url), &vendor).await.is_err());
+    });
+}
+
+/// The three share one client, and so one most.
+#[test]
+fn reads_no_more_of_an_answer_without_end_than_its_most() {
+    run(async {
+        let vendor = weft_testkit::endless::Endless::start();
+        assert!(Hetzner::at(&vendor.url).list("the-teams-token", "weft").await.is_err());
+        vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });
 }

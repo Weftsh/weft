@@ -52,10 +52,25 @@ could not hold for the router. How does a router move to a new release with nobo
 
 - A release reaches the router within seconds of the agent taking it, on every server, with no reboot.
 - A router release that serves and then dies is restarted by systemd at the release it died on, as any crash is:
-  the rollout's own health (decision 0069) and the kill switch are what send it back. The agent's trial does not
-  watch the router.
+  the kill switch is what sends it back. Neither the agent's trial nor the rollout's own health (decision 0069) watches
+  the router: both know the agent alone (as changed 21 December 2026, below).
 - For a moment the old router's wakes are refused by the agent (the new router's hello fences them): a request held
   on a wake in that moment gets the retryable answer a wake that fails gives.
 - A stream longer than the old router's five seconds of draining is cut, as on any restart.
 - Servers installed before this release keep their router until it is next restarted, as before, and take the
   handover from their next install on.
+
+## Changed 21 December 2026: a router that stays behind is named
+
+A router that could not hand over served on by the release before, and only its own log said so: the server read as
+healthy on the new release, in the rollout and in the list of servers, with whatever that release fixes in the router
+not fixed there.
+
+- The router writes its release into its load report, the agent passes it on with every call (`router_version`), and the
+  control plane keeps it on the server's record. `weft servers list` says `router on 0.1.8` under a server whose router
+  runs another release than its agent, and `weft agents rollout` names each such server and what to do there.
+- The rollout names one only once ten minutes have passed since the server was told to take the release, as long as it is
+  given to call in on it: the router moves after the agent, and may wait three minutes for it.
+- It does not halt the rollout. A halt sends every server back, and one server's router held up by a long job, or by
+  whoever runs that server, is no reason to.
+- A server whose agent or router is from before this says nothing of its router, and is not named.

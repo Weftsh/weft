@@ -60,7 +60,7 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         if let Some(service) = self.service.take() {
-            for (id, _) in service.runtime.processes() {
+            for (id, _) in service.runtime.processes().unwrap() {
                 drop(service.handle(Request::Stop(id)));
             }
         }
@@ -92,7 +92,7 @@ fn printed(service: &RuntimeService, id: &str) -> String {
     let started = std::time::Instant::now();
     loop {
         let exited =
-            service.runtime.processes().iter().any(|(each, status)| {
+            service.runtime.processes().unwrap().iter().any(|(each, status)| {
                 each == id && matches!(status, weft_ports::ProcessStatus::Exited { .. })
             });
         if exited {
@@ -162,7 +162,7 @@ fn refuses_a_build_reached_through_a_link() {
         let answer = fixture.service().handle(Request::Start(spec("prj_2.rev_1.web", "true", &build)));
         refused(answer, "with no link on the way");
     }
-    assert!(fixture.service().runtime.processes().is_empty());
+    assert!(fixture.service().runtime.processes().unwrap().is_empty());
 }
 
 #[test]

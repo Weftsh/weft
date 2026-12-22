@@ -37,7 +37,7 @@ pub struct SecretKeyView {
 /// How many values of one kind are under the key a change moves away from, and under no key held.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SealedValues {
-    /// `variables`, `ssh_keys`, `cloud_tokens`, `bucket_secrets` or `answers`.
+    /// `variables`, `ssh_keys`, `cloud_tokens`, `bucket_secrets`, `service_passwords`, `backup_secrets` or `answers`.
     pub kind: String,
     pub leaving: usize,
     /// Under no key this control plane holds: started with `WEFT_SECRET_KEY_LOST=1`, they stay as they are, unread.
@@ -78,6 +78,8 @@ fn noun(kind: &str, count: usize) -> String {
         "ssh_keys" => ("SSH key", "SSH keys"),
         "cloud_tokens" => ("cloud token", "cloud tokens"),
         "bucket_secrets" => ("bucket secret", "bucket secrets"),
+        "service_passwords" => ("service password", "service passwords"),
+        "backup_secrets" => ("backup secret", "backup secrets"),
         "answers" => ("kept answer", "kept answers"),
         other => return other.replace('_', " "),
     };

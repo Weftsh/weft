@@ -25,6 +25,7 @@ fn shows_each_server_with_how_long_ago_it_called() {
         forwards: Vec::new(),
         states: None,
         hygiene: None,
+        router_version: None,
         room: None,
         timeline: None,
     };
@@ -71,6 +72,7 @@ fn says_under_each_server_what_moves_onto_or_off_it_and_what_it_still_forwards()
         forwards: Vec::new(),
         states: None,
         hygiene: None,
+        router_version: None,
         room: None,
         timeline: None,
     };
@@ -140,6 +142,7 @@ fn shows_where_each_server_is_once_one_says() {
         forwards: Vec::new(),
         states: None,
         hygiene: None,
+        router_version: None,
         room: None,
         timeline: None,
     };
@@ -292,4 +295,19 @@ fn says_what_production_is_served_by_until_its_server_has_the_build() {
         listed.contains("\n    srv_1 could not build it and tries again; until it can, it goes on serving rev_1\n    why: `npm ci` exited with 1\n"),
         "{listed}"
     );
+}
+
+#[test]
+fn says_a_servers_router_runs_another_release_than_its_agent_only_where_it_does() {
+    let row = |router: Option<&str>| {
+        let server = serde_json::json!({
+            "id": "srv_1", "agent_version": "0.1.9", "router_version": router, "status": "online", "first_seen": 0,
+            "last_seen": 95_000,
+        });
+        servers(&[serde_json::from_value(server).unwrap()], 100_000)
+    };
+    assert!(row(Some("0.1.8")).ends_with("\n    router on 0.1.8"), "{}", row(Some("0.1.8")));
+    for router in [Some("0.1.9"), None] {
+        assert!(!row(router).contains("router"), "{}", row(router));
+    }
 }

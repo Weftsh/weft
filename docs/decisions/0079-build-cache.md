@@ -59,3 +59,9 @@ does it reach a server that has not built the project before?
 - Two servers may send the same project's cache to the bucket at once. Each object is replaced whole, and any version
   of it is a cache a build may start from, so the last one sent wins and nothing needs ordering; on one server, a lock
   keeps a build and the packing of the last one's cache apart. No model is needed for that.
+
+## Changed 21 December 2026: production's cache is only what production's builds kept
+
+A cache is taken only where the control plane sealed it, which it does for a server that runs or built that project's
+production, or its previews, and for that one's cache alone (decision 0227). Any other is left there, the build's log
+says so, and the build starts as if nothing had been kept.

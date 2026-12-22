@@ -14,9 +14,15 @@
 (* links expire, plans lapse unpaid and are paid again or end, and the     *)
 (* webhook stores the plan's standing, later than Stripe has it.           *)
 (*                                                                         *)
+(* An ask may name a promotion code, which a session takes only as it is   *)
+(* made. So a link still open is no answer to it: the session is ended at  *)
+(* Stripe first, which ends none that was paid, and then one is made.      *)
+(*                                                                         *)
 (* Mode "locked" (the design). "unlocked": the same steps without the      *)
 (* lock. "trusting": decides by the standing its own store holds, as the   *)
 (* webhook left it, instead of asking Stripe about the session it kept.    *)
+(* "promo": a code makes a new session beside the one still open, as it    *)
+(* did until 21 December 2026.                                             *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -106,10 +112,23 @@ Answer(a) ==
     /\ Release(a)
     /\ UNCHANGED <<state, sub, given, kept, plan, looked, at, made, stops>>
 
+\* A code named while the link is open: Stripe ends the session, or says it was paid meanwhile.
+Retire(a) ==
+    /\ pc[a] = "looked"
+    /\ looked[a] = "open"
+    /\ Mode # "promo"
+    /\ IF state[at[a]] = "open"
+         THEN /\ state' = [state EXCEPT ![at[a]] = "expired"]
+              /\ looked' = [looked EXCEPT ![a] = "over"]
+         ELSE /\ looked' = [looked EXCEPT ![a] = Found(at[a])]
+              /\ UNCHANGED state
+    /\ UNCHANGED <<sub, given, kept, plan, lock, pc, at, made, stops>>
+
 \* Otherwise a new session in Stripe; a plan unpaid, which paying would bring back, is cancelled first.
 Make(a, s) ==
     /\ pc[a] = "looked"
-    /\ looked[a] \in {"nothing", "unpaid", "over"}
+    /\ \/ looked[a] \in {"nothing", "unpaid", "over"}
+       \/ Mode = "promo" /\ looked[a] = "open"
     /\ state[s] = "unmade"
     /\ sub' = IF looked[a] = "unpaid" THEN [sub EXCEPT ![at[a]] = "ended"] ELSE sub
     /\ state' = [state EXCEPT ![s] = "open"]
@@ -170,7 +189,7 @@ Sync ==
 
 Next ==
     \/ \E a \in Asks :
-        \/ Begin(a) \/ Look(a) \/ Answer(a) \/ Keep(a) \/ Stop(a)
+        \/ Begin(a) \/ Look(a) \/ Answer(a) \/ Retire(a) \/ Keep(a) \/ Stop(a)
         \/ \E s \in Sessions : Make(a, s)
     \/ \E s \in Sessions : Pay(s) \/ Expire(s) \/ Lapse(s) \/ Revive(s) \/ End(s)
     \/ Sync

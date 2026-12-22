@@ -110,15 +110,12 @@ impl Agent {
         Ok(claimed
             .deliveries
             .into_iter()
-            .map(|mut delivery| {
+            .map(|delivery| {
                 // The production build it reaches, for its logs.
                 let route = table.every_route().find(|route| {
                     route.host == delivery.host && route.environment == RouteEnvironment::Production
                 });
                 let logged = route.map(|route| (route.project.clone(), route.revision.clone()));
-                if let Some(key) = route.and_then(|route| self.own_key(&route.project, &route.revision)) {
-                    delivery.key = key;
-                }
                 let (place, client, notes, now) = (
                     UnderWay::take(&self.deliverer),
                     self.client.clone(),

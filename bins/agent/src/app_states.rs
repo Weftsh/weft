@@ -21,7 +21,7 @@ use crate::apps::Apps;
 const AT_LEAST_EVERY: Duration = Duration::from_secs(60);
 
 /// What the control plane last took of each app, by `<project>/<revision>`, and when: its state word, whether its router
-/// had seen it, how long it may go unvisited and what it stands in for (`standing_in`); plus a digest of each host's
+/// had seen it, how long it may go unvisited and what it stands in for (`unbuilt`); plus a digest of each host's
 /// TLS/ACME standing (decision 0210).
 #[derive(Debug, Default)]
 pub(crate) struct StatesSent(Mutex<Option<LastSent>>);
@@ -51,7 +51,7 @@ fn words(apps: &[ReportedApp]) -> BTreeMap<String, Said> {
     apps.iter()
         .map(|app| {
             let stands_in = app.stands_in_for.clone();
-            let said = (app.state.clone(), app.last_visit.is_some(), app.freeze_after_seconds, stands_in);
+            let said = (app.state.to_string(), app.last_visit.is_some(), app.freeze_after_seconds, stands_in);
             (Upstreams::key(&app.project, &app.revision), said)
         })
         .collect()
@@ -108,15 +108,15 @@ pub(crate) fn serving(
             stands_in_for: None,
         };
         serving.push(ReportedApp {
-            project: project.to_owned(),
-            revision: revision.to_owned(),
+            project: project.into(),
+            revision: revision.into(),
             // The wire's words are `Awake`'s, with `idle` for a running app nobody has opened for a while: a stopped
             // app is `stopped`, not the `failed` it reads as (decision 0185).
             state: match app.awake {
                 Awake::Stopped => Awake::Stopped.as_str(),
                 _ => app.state(now).word(),
             }
-            .to_owned(),
+            .into(),
             last_visit: app.last_visit.map(Timestamp::as_millis),
             freeze_after_seconds: app.freeze_after.map(|after| after.as_secs()),
             stands_in_for: None,
@@ -133,7 +133,7 @@ impl Agent {
         let now = self.apps.now();
         let load = self.apps.read_load();
         let mut apps = serving(&self.apps, &table, load.as_ref(), now);
-        self.standing_in.say(&mut apps);
+        self.unbuilt.say(&mut apps);
         let tls = load.as_ref().map(|load| load.tls.clone()).unwrap_or_default();
         if !self.states.due(&apps, &tls, now) {
             return;

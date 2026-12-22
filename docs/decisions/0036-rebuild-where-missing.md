@@ -26,6 +26,17 @@ the same gap: the target has no build. How does a server get a build it lacks, a
 - **A rebuild changes nothing about the deployment.** Its report, whatever it says, and its lease running
   out, leave the revision and production as they were. The job is keyed by revision, server and folder, so
   asking again from the same folder is the same job, and a folder lost again is answered again.
+- **Until it is built, what was served is served** (Changed 22 December 2026). Production rolled back to a revision
+  whose build this server had removed answered 503 from the moment the server read its routing table until the build was
+  made again. The table the agent writes for its router and its apps now names, for such an app, the revision it named
+  before, as long as that one's build is here (`bins/agent/src/unbuilt.rs`): the processes, the crons and the files are
+  its own until the job that builds the other has ended, and a line in the project's log says so. So such a rollback
+  takes effect once that build is there, and never while it cannot be made (a commit that is gone, a build that fails
+  each round, decision 0039; a folder's deploy, which has no commit): visitors keep what was rolled back from.
+  Everything else in the table is as the control plane says at once: who may open the app, its firewall, its revoked
+  links, and every app that is routed no more. What is said to the control plane (the builds it lacks, how far a move
+  has got) goes by the table as it was sent. A production's spread whose next revision another of its servers runs sends
+  its visitors there, as before (decision 0178), except while a job holds its own build up.
 
 Changed 21 December 2026: a deployment runs as what it was made as and, while production serves it, as production
 (`Revision::runs_as`), so a promoted preview is built again wherever production is placed, moves to, spreads to or
@@ -34,6 +45,19 @@ production's server was refused the build for ever: production answered 503 unti
 preview in a project that never built production places production: with the previews, whose server has the build, if it
 fits there, else where a production deploy would go. `specs/tla/Promotion.tla` models both.
 
+One case waits for the server's own release: production moving off a server that its previews, which run the same
+revision, stay on. An agent up to 0.1.11 takes both for one app, and would hold production's visitors for a stop that never
+comes. While such a server (or a router on it of such a release) is the one left, the target is not given the build, so
+production goes on answering where it is and the move is called off at its deadline. A later release parts the two
+(decision 0071), and the move goes on.
+
+Changed 22 December 2026: a preview deployed from a folder has no commit, so no server is asked to build it again, with
+a bucket or without one. Promoted where production is placed nowhere, it takes production to the previews' server, which
+has its build, whatever that server is labelled for and however full it is; it could be placed where a production deploy
+would go, which answered 503 until a rollback. Where production is placed on another server already, a promote moves no
+app, and that server goes on serving the deployment it served before, for good: the guide says to deploy the folder to
+production.
+
 Changed 21 December 2026: a rebuild does not run the deployment's release command. It ran where the deployment was first
 built, and a deployment is built again only once that succeeded. It ran again on every server that lacked the build, for
 a move, a failover or a rollback: an older deployment's migrations ran against what a newer one had left, and one that
@@ -41,49 +65,6 @@ refuses to run twice kept the app from starting on the server it moved to. A dep
 (decision 0094) whose build the app's server then cannot take from the bucket is built there without it too. What a
 release command writes into its build folder is therefore on the server that first built it alone, as it is with
 spreads (decision 0178).
-
-Changed 22 December 2026: while production's server builds the deployment production was pointed at, it goes on serving
-the one it served before. It stopped serving that one at once and answered 503, "This app is not ready on this server
-yet", until the build ended: minutes for a preview promoted from another server, and for a rollback to a deployment
-whose build the disk floor had removed; and for good where the build failed.
-
-- **The agent holds it, not the control plane.** Production points at the new deployment at once, as before. The agent
-  writes the `routes.json` its router reads: where it has no build of what the control plane's table names for
-  production, it names the deployment that file named before, if its build is still there
-  (`bins/agent/src/standing_in.rs`). Everything here that runs by the table follows it: the older deployment's
-  processes, crons, workers and background jobs (each delivered with that deployment's own key), and none of the new
-  one's. Moving the alias only once the server says it has the build would have needed a second pointer on every reader
-  of the first, and a rule for a promote, a rollback and a new build that arrive meanwhile.
-- **Only the deployment is held.** The table written is the newest one: who may see it, its firewall, its domains, and
-  whether it is served at all. A project made private, taken down or deleted is so at once, also while its build runs,
-  when the agent holds no claim that would say so: it then reads the rules every two seconds, and changes no app.
-- **It moves over as a deploy does.** The new build's web processes start and answer first, as many replicas as serve
-  production then; the table names them; and the older deployment's processes are let go of by the router and stopped.
-  Its workers stop before the new one's start, so two deployments' workers never run at once as production's. The crons
-  called are those of the deployment that table names: the new one's build is there a moment before, while its job's end
-  is told, and its calls would reach the older one. A build production waits for is one once its processes answered: a
-  file beside it says so until then (`<deployment>.unstarted`), and an agent that finds one as it starts removes the
-  build and asks for it again, as the agent before did not live to see it answer.
-- **A build that fails is said.** The agent tells the control plane which deployment it serves in the other's place and
-  why the build failed, with what it says of its apps (decision 0097). `weft deployments list` and the dashboard say it
-  on the deployment production points at, `weft promote` says where to look, and the activity log has a line for the
-  first failure. It is built again as any missing build is, within ten minutes.
-- **An answer claims no more than production's server said.** `weft rollback` and `weft promote` answered "now serves"
-  the moment production pointed there, also where the server was about to build the deployment again, which the control
-  plane does not know: a server removes builds to keep room on its disk, and production may have moved since. It says
-  "now serves" only where the server's own word, three minutes old at most, is that it serves that deployment. Where the
-  server said nothing of it, the answer names the server (`switching`) and says that it moves over at once if it still
-  has the build, and builds it again first if not; the dashboard reads the list again three seconds later, as it does
-  after promoting a preview built on another server. Asking the server before answering would hold the answer until its
-  next call, for a build that is nearly always there.
-- **Both ways between releases.** An older agent does as it did, and an older control plane passes over what it does not
-  know. A server moving an app away holds nothing new, one it is moving to serves nothing before it arrives, and a
-  spread leaves its visitors to a server that runs the new deployment, as before (decision 0178); while none does, it
-  goes on serving the older one too, and is listed as `catching up`.
-
-A server whose build is there switches at once, as before. What is left: a call that the older deployment makes to an
-app on *another* server is refused there until production has moved over, as that server's table names the new one.
-`specs/tla/Promotion.tla` holds what must never happen, with the version before as `must-fail-gap`.
 
 ## Why
 
@@ -102,3 +83,8 @@ app on *another* server is refused there until production has moved over, as tha
   move too, and that needs managed DNS or routing between servers (PRD, "Self-hosted entry points").
 - Revisions deployed before commits were kept have none: such a revision is not rebuilt, and deploying it
   again fixes that.
+
+## Changed 21 December 2026: only a sealed build is restored
+
+A server takes a build from the bucket only where the control plane sealed it (decision 0227), and builds the
+revision again from its commit otherwise, saying so in its log.

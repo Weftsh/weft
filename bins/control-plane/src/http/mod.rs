@@ -6,6 +6,7 @@ mod abuse;
 mod access;
 mod agent;
 mod agent_caller;
+mod agent_report;
 mod agent_updates;
 mod alerts;
 mod allowance;
@@ -24,6 +25,7 @@ mod challenges;
 mod cli_login;
 mod cloud_sizes;
 mod clouds;
+mod codes;
 mod cookies;
 mod dashboard;
 mod deliveries;
@@ -36,6 +38,7 @@ mod edge;
 mod env;
 mod env_export;
 mod failure;
+mod failure_servers;
 mod feedback;
 mod firewall;
 mod github;
@@ -44,14 +47,18 @@ mod hooks;
 mod hygiene;
 mod import;
 mod jobs;
+mod join;
 mod logs;
 mod marketplace;
+mod mcp_calls;
 mod mcp_http;
+mod mcp_signed;
 mod members;
 mod metrics;
 mod networks;
 mod oauth;
 mod oauth_consent;
+mod oauth_consent_page;
 mod openapi;
 mod page_policy;
 mod pages;
@@ -72,6 +79,7 @@ mod routing_routers;
 mod routing_spreads;
 mod routing_table;
 mod runs;
+mod seals;
 mod secret_key;
 mod server_key;
 mod server_list;
@@ -88,6 +96,7 @@ pub(crate) mod tools;
 mod uploads;
 mod uptime;
 
+pub(crate) use self::agent_report::deploy_over;
 pub(crate) use self::auth::BySession;
 pub(crate) use self::failure::Failure;
 #[cfg(test)]
@@ -145,6 +154,9 @@ mod sign_in_tests;
 mod team_tests;
 
 #[cfg(test)]
+mod reused_login_tests;
+
+#[cfg(test)]
 mod referrals_tests;
 
 #[cfg(test)]
@@ -186,11 +198,15 @@ mod production_branch_tests;
 #[cfg(test)]
 mod abuse_tests;
 #[cfg(test)]
+mod access_tests;
+#[cfg(test)]
 mod agent_updates_tests;
 #[cfg(test)]
 mod app_states_tests;
 #[cfg(test)]
 mod build_log_tests;
+#[cfg(test)]
+mod callers_tests;
 #[cfg(test)]
 mod clouds_tests;
 #[cfg(test)]
@@ -200,13 +216,21 @@ mod diagnose_tests;
 #[cfg(test)]
 mod disk_tests;
 #[cfg(test)]
+mod hooks_events_tests;
+#[cfg(test)]
 mod hooks_tests;
 #[cfg(test)]
 mod hygiene_tests;
 #[cfg(test)]
+mod marketplace_tests;
+#[cfg(test)]
 mod metrics_tests;
 #[cfg(test)]
 mod moves_tests;
+#[cfg(test)]
+mod oauth_web_tests;
+#[cfg(test)]
+mod older_agent_tests;
 #[cfg(test)]
 mod operation_inputs_tests;
 #[cfg(test)]

@@ -9,17 +9,20 @@ mod instance;
 mod name;
 mod status;
 mod template;
+mod work;
 
 pub use backup::{
-    BackupCapability, BackupRecord, BackupStatus, BackupUpdate, MAX_BACKUPS_KEPT, MarketplaceBackupConfig,
+    BackupCapability, BackupRecord, BackupState, CannotRestore, Dump, MAX_BACKUPS_KEPT,
+    MAX_BACKUPS_OF_DELETED, MAX_FAILURES_KEPT, MarketplaceBackupConfig, Sha256Hex, to_forget,
 };
 pub use catalog::{Category, TemplateStatus, catalog, catalog_entries, catalog_entry};
 pub use instance::{ExportedEnv, MarketplaceLink, MarketplaceService, ServiceChange};
 pub use name::{MAX_SERVICE_NAME_LEN, MAX_SERVICES, MarketplaceName, MarketplaceNameError};
-pub use status::ServiceStatus;
+pub use status::{ServiceEvent, ServiceStatus, TRANSITIONS};
 pub use template::{
     ConfigField, EnvExport, HealthCheck, RuntimeSpec, ServiceTemplate, TemplateId, TemplateIdError,
 };
+pub use work::{NewWork, RecordEnd, ServiceWork, WORK_LASTS, WorkEnd};
 
 #[cfg(test)]
 #[path = "marketplace_tests.rs"]

@@ -70,7 +70,7 @@ pub struct ServerApp {
     pub stands_in_for: Option<StandsInFor>,
 }
 
-/// The deployment an app is served in place of (decision 0036).
+/// The deployment an app is served in place of (decision 0222).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StandsInFor {
     pub revision: String,

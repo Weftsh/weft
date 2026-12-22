@@ -5,18 +5,23 @@
 
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
-use super::{Servers, Stored, allowed, droplet, instance, server};
+use super::{Servers, Stored, allowed, droplet, instance, pages, server};
+
+/// Addresses on one page, however many are asked for: a list of three takes two.
+const A_PAGE: usize = 2;
 
 #[derive(Clone, Debug)]
 struct Ip {
     id: u64,
     address: String,
+    /// What it was named, as the provider keeps it.
+    label: String,
     on: Option<u64>,
 }
 
@@ -24,12 +29,21 @@ type Ips = Arc<Mutex<Vec<Ip>>>;
 type World = (Servers, Ips);
 type Answer = (StatusCode, Json<Value>);
 
-fn make(ips: &Ips) -> Ip {
+fn make(ips: &Ips, label: &Value) -> Ip {
     let mut all = ips.lock().unwrap();
     let id = 4700 + all.len() as u64;
-    let ip = Ip { id, address: format!("203.0.113.{}", id - 4600), on: None };
+    let label = label.as_str().unwrap_or_default().to_owned();
+    let ip = Ip { id, address: format!("203.0.113.{}", id - 4600), label, on: None };
     all.push(ip.clone());
     ip
+}
+
+/// Every address, each as `shown` writes it under `key`, then those the account holds that Weft does not make.
+fn all(ips: &Ips, shown: fn(&Ip) -> Value, key: &str, others: &[Value]) -> Value {
+    let ips = ips.lock().unwrap();
+    let mut listed: Vec<Value> = ips.iter().map(|ip| shown(ip)[key].clone()).collect();
+    listed.extend_from_slice(others);
+    json!(listed)
 }
 
 fn found(ips: &Ips, id: &str) -> Option<Ip> {
@@ -59,7 +73,7 @@ fn hetzner_error(status: StatusCode, code: &str) -> Answer {
 }
 
 fn floating(ip: &Ip) -> Value {
-    json!({"floating_ip": {"id": ip.id, "ip": ip.address, "server": ip.on, "type": "ipv4",
+    json!({"floating_ip": {"id": ip.id, "ip": ip.address, "server": ip.on, "type": "ipv4", "description": ip.label,
            "home_location": {"name": "fra1"}, "labels": {"weft": ""}}})
 }
 
@@ -72,7 +86,16 @@ pub(super) fn hetzner(servers: Servers) -> Router {
         if body["home_location"] != "fra1" {
             return hetzner_error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_input");
         }
-        answer(StatusCode::CREATED, floating(&make(&ips)))
+        answer(StatusCode::CREATED, floating(&make(&ips, &body["description"])))
+    }
+    async fn list(State((_, ips)): State<World>, h: HeaderMap, Query(asked): Query<pages::Asked>) -> Answer {
+        if !allowed(&h) {
+            return hetzner_error(StatusCode::UNAUTHORIZED, "unauthorized");
+        }
+        let v6 =
+            json!({"id": 9, "ip": "2001:db8:100::/64", "server": null, "type": "ipv6", "description": null});
+        let all = all(&ips, floating, "floating_ip", &[v6]);
+        answer(StatusCode::OK, pages::hetzner("floating_ips", &all, A_PAGE, &asked))
     }
     async fn one(State((_, ips)): State<World>, h: HeaderMap, Path(id): Path<String>) -> Answer {
         match (allowed(&h), found(&ips, &id)) {
@@ -119,7 +142,7 @@ pub(super) fn hetzner(servers: Servers) -> Router {
         }
     }
     Router::new()
-        .route("/v1/floating_ips", post(create))
+        .route("/v1/floating_ips", post(create).get(list))
         .route("/v1/floating_ips/{id}", get(one).delete(remove))
         .route("/v1/floating_ips/{id}/actions/assign", post(assign))
         .route("/v1/servers/{id}", get(a_server))
@@ -145,7 +168,14 @@ pub(super) fn digitalocean(servers: Servers) -> Router {
         if body["region"] != "fra1" {
             return do_error(StatusCode::UNPROCESSABLE_ENTITY, "unprocessable_entity");
         }
-        answer(StatusCode::ACCEPTED, reserved(&make(&ips)))
+        answer(StatusCode::ACCEPTED, reserved(&make(&ips, &Value::Null)))
+    }
+    async fn list(State((_, ips)): State<World>, h: HeaderMap, Query(asked): Query<pages::Asked>) -> Answer {
+        if !allowed(&h) {
+            return do_error(StatusCode::UNAUTHORIZED, "unauthorized");
+        }
+        let all = all(&ips, reserved, "reserved_ip", &[]);
+        answer(StatusCode::OK, pages::digitalocean("reserved_ips", &all, A_PAGE, &asked))
     }
     async fn one(State((_, ips)): State<World>, h: HeaderMap, Path(ip): Path<String>) -> Answer {
         match (allowed(&h), found(&ips, &ip)) {
@@ -190,7 +220,7 @@ pub(super) fn digitalocean(servers: Servers) -> Router {
         }
     }
     Router::new()
-        .route("/v2/reserved_ips", post(create))
+        .route("/v2/reserved_ips", post(create).get(list))
         .route("/v2/reserved_ips/{ip}", get(one).delete(remove))
         .route("/v2/reserved_ips/{ip}/actions", post(act))
         .route("/v2/droplets/{id}", get(a_droplet))
@@ -206,7 +236,7 @@ fn vultr_error(status: StatusCode, said: &str) -> Answer {
 fn vultr_ip(ip: &Ip) -> Value {
     let on = ip.on.map(|id| id.to_string()).unwrap_or_default();
     json!({"reserved_ip": {"id": format!("cb676a46-66fd-4dfb-b839-44{}", ip.id), "region": "fra1", "ip_type": "v4",
-           "subnet": ip.address, "subnet_size": 32, "label": "weft-contract", "instance_id": on}})
+           "subnet": ip.address, "subnet_size": 32, "label": ip.label, "instance_id": on}})
 }
 
 /// Vultr's ids end in the stand-in's number.
@@ -219,11 +249,19 @@ pub(super) fn vultr(servers: Servers) -> Router {
         if !allowed(&h) {
             return vultr_error(StatusCode::UNAUTHORIZED, "Invalid API token.");
         }
-        assert_eq!((body["ip_type"].as_str(), body["label"].as_str()), (Some("v4"), Some("weft-contract")));
+        assert_eq!(body["ip_type"].as_str(), Some("v4"));
         if body["region"] != "fra1" {
             return vultr_error(StatusCode::BAD_REQUEST, "Invalid region.");
         }
-        answer(StatusCode::CREATED, vultr_ip(&make(&ips)))
+        answer(StatusCode::CREATED, vultr_ip(&make(&ips, &body["label"])))
+    }
+    async fn list(State((_, ips)): State<World>, h: HeaderMap, Query(asked): Query<pages::Asked>) -> Answer {
+        if !allowed(&h) {
+            return vultr_error(StatusCode::UNAUTHORIZED, "Invalid API token.");
+        }
+        let v6 = json!({"id": "v6", "ip_type": "v6", "subnet": "2001:db8:5:3cc::", "subnet_size": 64, "label": ""});
+        let all = all(&ips, vultr_ip, "reserved_ip", &[v6]);
+        answer(StatusCode::OK, pages::vultr("reserved_ips", &all, A_PAGE, &asked))
     }
     async fn one(State((_, ips)): State<World>, h: HeaderMap, Path(id): Path<String>) -> Answer {
         match (allowed(&h), vultr_found(&ips, &id)) {
@@ -280,7 +318,7 @@ pub(super) fn vultr(servers: Servers) -> Router {
         }
     }
     Router::new()
-        .route("/v2/reserved-ips", post(create))
+        .route("/v2/reserved-ips", post(create).get(list))
         .route("/v2/reserved-ips/{id}", get(one).delete(remove))
         .route("/v2/reserved-ips/{id}/attach", post(attach))
         .route("/v2/reserved-ips/{id}/detach", post(detach))

@@ -62,7 +62,10 @@ without being pointed at its own network?
   variables still come with its job from the control plane, sealed there; they are never put in the bucket. A bucket
   the server cannot read is passed over with a line in the app's log, and the revision is built from its commit as
   before. Unpacking writes nothing outside the build's folder: an entry that climbs out is not written, and an
-  archive whose `build` or `weft.json` is a link is refused.
+  archive whose `build` or `weft.json` is a link is refused. (Changed 21 December 2026: the app may be running in the
+  folder as it is packed, so nothing in it is reached by path (`0221-folders-someone-else-wrote.md`) and each file is
+  packed at the size it had when it was opened, whatever is written to it meanwhile; one that grew or shrank made the
+  whole archive unreadable. A file with holes is packed as what it stores, and a pipe or a socket is left out.)
 
 ## Checked
 
@@ -107,3 +110,10 @@ without being pointed at its own network?
   (`ANSWERS_WITHIN`): it is out of reach, or the connection is one the far end has forgotten, and a build that asks
   it for a kept build or cache waits that long, not the half hour. A bucket that stops answering in the middle of
   moving a large object is still waited for until that request's half hour runs out.
+
+## Changed 21 December 2026: what comes back is checked
+
+A build, a build cache and the list of an app's caches are taken back only where the control plane sealed them, which it
+does for a server that runs or built that app (decision 0227). A build waiting in `<data>/keeping/` is therefore sent even
+when something is at its key already, which may be anyone's; and a live app's build kept before this is sent once more,
+sealed.

@@ -282,6 +282,14 @@ pub async fn finds_the_last_move_of_each_production_off_a_server(store: &(impl S
     assert!(last(store, &["srv_2"], &["shop"]).await.is_empty(), "a move onto it is not off it");
 }
 
+pub async fn takes_text_whatever_a_program_put_in_it(store: &(impl ServerStore + MoveStore)) {
+    pool(store).await;
+    assert!(store.book(booking("mov_1", "shop", "srv_1", "srv_2", 3)).await.unwrap());
+    store.advance(&id("mov_1"), MoveEvent::Cancel, at(4), Some(crate::HOSTILE)).await.unwrap();
+    let kept = store.find_move(&id("mov_1")).await.unwrap().and_then(|moved| moved.why);
+    assert_eq!(kept.as_deref(), Some(crate::HOSTILE_KEPT));
+}
+
 #[macro_export]
 macro_rules! move_store_contract {
     (async $make:expr, $run:path) => {
@@ -294,7 +302,7 @@ macro_rules! move_store_contract {
                 books_the_next_move_once_the_last_app_runs_on_its_target,
                 books_onto_an_active_server_of_the_moves_team_alone,
                 advances_only_as_the_table_allows,
-                records_why_a_move_was_cancelled,
+                takes_text_whatever_a_program_put_in_it, records_why_a_move_was_cancelled,
                 switches_the_placement_with_the_move_in_one_step,
                 records_when_the_names_moved_once,
                 retires_no_server_a_move_in_flight_leaves_or_takes,
@@ -323,7 +331,7 @@ macro_rules! move_store_contract {
                 books_the_next_move_once_the_last_app_runs_on_its_target,
                 books_onto_an_active_server_of_the_moves_team_alone,
                 advances_only_as_the_table_allows,
-                records_why_a_move_was_cancelled,
+                takes_text_whatever_a_program_put_in_it, records_why_a_move_was_cancelled,
                 switches_the_placement_with_the_move_in_one_step,
                 records_when_the_names_moved_once,
                 retires_no_server_a_move_in_flight_leaves_or_takes,

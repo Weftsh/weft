@@ -1,0 +1,29 @@
+id: servers-asked-in-turn
+language: Rust
+severity: error
+message: A pass asks somebody else's machine for each of many and waits for each in turn, so the silent ones hold up everyone after them
+note: |
+  A probe waits its whole limit for a machine that never answers, and whose machines those are is up to the teams that
+  connected them. Ask them side by side first (`crate::together::together`), and act on the answers in turn (decision
+  0177).
+files:
+  - crates/application/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  kind: await_expression
+  any:
+    - pattern: $PROBE.check($URL).await
+    - pattern: ask_router($$$ARGS).await
+    - pattern: ask_routers($$$ARGS).await
+  inside:
+    stopBy: end
+    any:
+      - all:
+          - kind: for_expression
+          - not:
+              any:
+                - pattern: for ($A, $B) in ask_routers($$$ARGS).await $BODY
+                - pattern: for ($A, $B) in ask_routers($$$ARGS).await { $$$BODY }
+      - kind: while_expression
+      - kind: loop_expression

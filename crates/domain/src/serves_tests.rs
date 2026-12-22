@@ -29,6 +29,22 @@ fn serves_the_checkout_of_a_repository_that_is_only_files() {
     }
 }
 
+/// platform.json's `command` cron runs the repository's own program: a repository of nothing else is its source.
+#[test]
+fn serves_nothing_for_a_repository_that_only_runs_a_command_on_a_schedule() {
+    for source in [ConfigKind::Platform, ConfigKind::Vercel, ConfigKind::Detected] {
+        let mut nightly = DeploySpec::empty(source);
+        nightly.crons = vec![Cron::path("/", "0 4 * * *"), Cron::command("node nightly.js", "0 3 * * *")];
+        assert_eq!(nightly.serves(), Serves::Nothing, "{source:?}");
+        assert_eq!(
+            with_output(nightly.clone(), ".").serves(),
+            Serves::Checkout,
+            "{source:?}: it says it is one"
+        );
+        assert_eq!(with_output(nightly, "public").serves(), Serves::Output("public"), "{source:?}");
+    }
+}
+
 #[test]
 fn serves_nothing_for_a_worker_and_for_a_file_that_only_says_what_to_run() {
     let mut image = DeploySpec::empty(ConfigKind::Dockerfile);
@@ -87,13 +103,15 @@ proptest! {
         processes in prop::collection::vec(prop::sample::select(vec![ServiceKind::Web, ServiceKind::Worker]), 0..3),
         folder in prop::option::of(prop::sample::select(vec!["dist", "./dist", ".", "", "../x", "/", ".git"])),
         dockerfile in any::<bool>(),
+        nightly in any::<bool>(),
     ) {
         let mut spec = DeploySpec::empty(source);
         spec.services = processes.iter().map(|kind| process("p", *kind)).collect();
         spec.build.output_directory = folder.map(Into::into);
         spec.build.dockerfile = dockerfile.then(|| "Dockerfile".to_owned());
+        spec.crons = nightly.then(|| Cron::command("node nightly.js", "0 3 * * *")).into_iter().collect();
         let named = spec.build.output_directory.as_ref().is_some_and(|folder| folder.place() == Place::Project);
-        let runs = !processes.is_empty() || matches!(source, ConfigKind::Procfile | ConfigKind::Dockerfile);
+        let runs = nightly || !processes.is_empty() || matches!(source, ConfigKind::Procfile | ConfigKind::Dockerfile);
         match spec.serves() {
             Serves::Checkout => prop_assert!(!dockerfile && spec.web().is_none() && (named || !runs)),
             Serves::App => prop_assert!(spec.web().is_some()),

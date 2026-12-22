@@ -3,6 +3,7 @@
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use weft_application::networks::on_or_off;
@@ -11,10 +12,13 @@ use weft_contracts::{
     CreateWebhook, ErrorCode, TestWebhook, UpdateWebhook, WebhookCreated, WebhookDeleted,
     WebhookDeliveryView, WebhookSecretRotated, WebhookTested, WebhookView,
 };
-use weft_domain::{WebhookDelivery, WebhookEndpoint, WebhookEndpointId, WebhookEventType};
+use weft_domain::{
+    WebhookDelivery, WebhookEndpoint, WebhookEndpointId, WebhookEventRefused, WebhookEventType,
+};
 
 use super::Team;
 use super::failure::Failure;
+use crate::analytics::removal;
 use crate::state::{AppState, Stores};
 
 /// The eight operations' routes, merged into the API under its token check.
@@ -31,11 +35,17 @@ impl From<WebhooksError> for Failure {
     fn from(error: WebhooksError) -> Self {
         let code = match &error {
             WebhooksError::Url(_) => ErrorCode::InvalidInput,
-            WebhooksError::TooMany => ErrorCode::Conflict,
+            WebhooksError::TooMany | WebhooksError::Full => ErrorCode::Conflict,
             WebhooksError::Missing(_) => ErrorCode::NotFound,
             WebhooksError::Id(_) | WebhooksError::Store(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
+    }
+}
+
+impl From<WebhookEventRefused> for Failure {
+    fn from(refused: WebhookEventRefused) -> Self {
+        Self::new(ErrorCode::InvalidInput, refused.to_string())
     }
 }
 
@@ -95,12 +105,12 @@ async fn remove<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(raw): Path<String>,
-) -> Result<Json<WebhookDeleted>, Failure> {
+) -> Result<Response, Failure> {
     let id = endpoint_id(&raw)?;
     if !state.hooks().delete(&team, &id).await? {
         return Err(Failure::new(ErrorCode::NotFound, format!("no webhook `{id}`")));
     }
-    Ok(Json(WebhookDeleted { id: id.to_string(), deleted: true }))
+    Ok(removal(true, WebhookDeleted { id: id.to_string(), deleted: true }))
 }
 
 async fn rotate<S: Stores>(
@@ -121,10 +131,10 @@ async fn test<S: Stores>(
 ) -> Result<Json<WebhookTested>, Failure> {
     let Json(input) = body?;
     let id = endpoint_id(&raw)?;
-    let event = test_event(input.event.as_deref())?;
-    let chosen = event.unwrap_or(WebhookEventType::DeploySucceeded);
-    let delivery = state.hooks().test(&team, &id, event).await?;
-    Ok(Json(WebhookTested { id: id.to_string(), delivery, event: chosen.as_str().to_owned() }))
+    let named = input.event.as_deref().map(str::trim).filter(|name| !name.is_empty());
+    let event = named.map(WebhookEventType::offered).transpose()?;
+    let (delivery, event) = state.hooks().test(&team, &id, event).await?;
+    Ok(Json(WebhookTested { id: id.to_string(), delivery, event: event.as_str().to_owned() }))
 }
 
 async fn deliveries<S: Stores>(
@@ -144,24 +154,10 @@ fn endpoint_id(raw: &str) -> Result<WebhookEndpointId, Failure> {
 
 fn named_events(names: &[String]) -> Result<Vec<WebhookEventType>, Failure> {
     if names.is_empty() {
-        return Err(Failure::new(ErrorCode::InvalidInput, format!("name at least one event: {}", known())));
+        let why = format!("name at least one event: {}", WebhookEventType::names());
+        return Err(Failure::new(ErrorCode::InvalidInput, why));
     }
-    names.iter().map(|name| WebhookEventType::parse(name.trim()).ok_or_else(|| unknown_event(name))).collect()
-}
-
-fn test_event(name: Option<&str>) -> Result<Option<WebhookEventType>, Failure> {
-    match name.map(str::trim).filter(|name| !name.is_empty()) {
-        None => Ok(None),
-        Some(name) => WebhookEventType::parse(name).map(Some).ok_or_else(|| unknown_event(name)),
-    }
-}
-
-fn unknown_event(name: &str) -> Failure {
-    Failure::new(ErrorCode::InvalidInput, format!("`{name}` is not a webhook event: {}", known()))
-}
-
-fn known() -> String {
-    WebhookEventType::ALL.iter().map(|event| event.as_str()).collect::<Vec<_>>().join(", ")
+    names.iter().map(|name| Ok(WebhookEventType::offered(name.trim())?)).collect()
 }
 
 fn view(endpoint: &WebhookEndpoint) -> WebhookView {

@@ -30,7 +30,8 @@ fn survives_a_round_trip_through_json_for_the_router() {
         status: 308,
         when: Conditions::default(),
     });
-    spec.functions.push(FunctionRule { pattern: "api/*".into(), timeout: Some(Duration::from_secs(30)) });
+    let timeout = Some(Duration::from_secs(30));
+    spec.functions.push(FunctionRule { pattern: "api/*".into(), timeout, ..FunctionRule::default() });
     spec.warn("vercel.json", "regions", "ignored");
     let json = serde_json::to_string(&spec).unwrap();
     assert_eq!(serde_json::from_str::<DeploySpec>(&json).unwrap(), spec);

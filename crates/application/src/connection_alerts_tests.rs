@@ -88,7 +88,7 @@ impl World {
     }
 
     fn look(&self) -> Vec<Told> {
-        block_on(self.offline().look()).unwrap()
+        block_on(self.offline().look(core::future::ready)).unwrap().told
     }
 
     fn deliver(&self) -> usize {
@@ -121,18 +121,20 @@ impl World {
             cloud: CloudKind::Hetzner,
             address_id: "ip-1".into(),
             address: "95.217.0.50".parse().unwrap(),
+            region: None,
             holder: Some(id("srv_b")),
             standby: Some(id("srv_a")),
             revision: 0,
             since: Timestamp::from_millis(0),
             ending: None,
+            names_left: None,
         };
         assert!(matches!(block_on(self.servers.start_edge(&record)).unwrap(), EdgeWritten::Done(_)));
     }
 
     fn planned_upgrade(&self, at_secs: u64) {
         let mut rollout = Rollout::new("0.2.0", at_secs);
-        rollout.took(&id("srv_a"), "0.1.0", at_secs);
+        rollout.took((&id("srv_a"), &team()), "0.1.0", at_secs);
         assert!(block_on(self.rollouts.save(&rollout, None)).unwrap().is_some());
     }
 }

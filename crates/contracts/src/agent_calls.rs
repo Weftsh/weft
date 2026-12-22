@@ -36,6 +36,21 @@ pub struct CallServer {
     pub router_key: String,
 }
 
+/// One of the team's servers that forwards visitors here (decision 0167): believed by who it is and the key it proves
+/// that with, never by an address alone, which a server says itself and could say of another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForwardingServer {
+    pub id: String,
+    /// Where it is, which an edge server's connections come from; absent when it has not said, or another of the team's
+    /// servers is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<core::net::IpAddr>,
+    /// The public half of its router's key (`ed25519:<hex>`); absent for an agent from before keys, which is believed
+    /// by its address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub router_key: Option<String>,
+}
+
 /// The file in the server's data directory its router's key is kept in, beside the identity key: made by whichever of
 /// the agent and the router needs it first, never shown to an app (decision 0167).
 pub const ROUTER_KEY_FILE: &str = "router-key";

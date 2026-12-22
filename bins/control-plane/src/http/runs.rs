@@ -74,7 +74,8 @@ async fn read<S: Stores>(
     let id = JobId::parse(&id).map_err(|_| unknown())?;
     // The run before its lines: a run read as ended has sent every line it printed, since its server sends them
     // before it reports (decision 0083).
-    let run = runs(&state).get(&project.id, &id).await?;
+    let (run, ended) = runs(&state).get(&project.id, &id).await?;
+    crate::hooks::found_ended(&state, ended).await;
     let process = run_process(id.as_str());
     let (lines, next) =
         state.logs().of_process(&project.id, &process, query.after.unwrap_or(0), LINES_PER_READ).await?;
@@ -134,7 +135,7 @@ impl From<RunError> for Failure {
             RunError::Queue(JobQueueError::UnknownJob(_))
             | RunError::NoProduction { .. }
             | RunError::Unknown(_) => ErrorCode::NotFound,
-            RunError::Queue(JobQueueError::Lease(_))
+            RunError::Queue(JobQueueError::Lease(_) | JobQueueError::Full(_))
             | RunError::NotReady { .. }
             | RunError::NotPlaced { .. } => ErrorCode::Conflict,
             RunError::Queue(JobQueueError::Unavailable(_)) | RunError::Servers(_) => ErrorCode::Unavailable,

@@ -234,3 +234,7 @@ mod tests {
         assert_eq!(seen, AppState::ALL.to_vec());
     }
 }
+
+#[cfg(test)]
+#[path = "lifecycle_conformance.rs"]
+mod conformance;

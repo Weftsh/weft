@@ -29,7 +29,7 @@ impl World {
     fn made_private(&self, project: &str) {
         let private = AccessPolicy { private: true, ..AccessPolicy::default() };
         let project = ProjectId::parse(project).unwrap();
-        assert!(block_on(self.projects.set_access(&project, &private)).unwrap());
+        assert!(block_on(weft_testkit::with_access(&self.projects, &project, &private)).unwrap());
     }
 
     fn spread_on(&self) -> Vec<String> {

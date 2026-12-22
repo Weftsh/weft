@@ -29,6 +29,8 @@ impl<T: Mailer> SendMail for T {
         &'a self,
         mail: &'a Mail,
     ) -> Pin<Box<dyn Future<Output = Result<(), MailerError>> + Send + 'a>> {
+        // The relay itself: whoever sends through it counts.
+        // ast-grep-ignore: mail-sent-uncounted
         Box::pin(Mailer::send(self, mail))
     }
 }

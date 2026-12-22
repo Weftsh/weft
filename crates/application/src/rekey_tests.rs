@@ -49,6 +49,7 @@ fn a_switched_control_plane_seals_every_variable_again_and_each_still_opens() {
             target,
             sealed: old.seal("", "prj_shop/EMPTY"),
             write_only: false,
+            service: None,
             updated_at: Timestamp::from_millis(7),
         };
         block_on(store.set(&shop(), stored)).unwrap();
@@ -129,6 +130,7 @@ fn a_value_moved_to_another_project_opens_under_no_key() {
         target: EnvTarget::Production,
         sealed: stolen,
         write_only: false,
+        service: None,
         updated_at: Timestamp::from_millis(7),
     };
     block_on(store.set(&shop(), stored)).unwrap();
@@ -147,6 +149,7 @@ fn reads_every_page() {
             target: EnvTarget::Preview,
             sealed: old.seal("value", &format!("prj_shop/{name}")),
             write_only: false,
+            service: None,
             updated_at: Timestamp::from_millis(7),
         };
         block_on(store.set(&shop(), stored)).unwrap();

@@ -5,7 +5,7 @@
 //! served only for a deploy that is nothing but files, or whose configuration names the project's own folder. What
 //! runs something, or names a folder it does not have, serves nothing rather than the checkout.
 
-use crate::deploy_spec::{ConfigKind, DeploySpec};
+use crate::deploy_spec::{ConfigKind, CronTask, DeploySpec};
 use crate::output_directory::{OutputDirectory, Place};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,12 +46,14 @@ impl DeploySpec {
         if names_the_project || self.is_only_files() { Serves::Checkout } else { Serves::Nothing }
     }
 
-    /// Whether nothing says the project runs: no process, and no file that only says what to run.
+    /// Whether nothing says the project runs: no process, no command on a schedule, which is a program of the
+    /// repository's own, and no file that only says what to run. A schedule that asks for a path runs nothing itself.
     fn is_only_files(&self) -> bool {
         match self.source {
             ConfigKind::Procfile | ConfigKind::Dockerfile => false,
             ConfigKind::BuildOutput | ConfigKind::Platform | ConfigKind::Vercel | ConfigKind::Detected => {
                 self.services.is_empty()
+                    && !self.crons.iter().any(|cron| matches!(cron.task, CronTask::Command(_)))
             }
         }
     }

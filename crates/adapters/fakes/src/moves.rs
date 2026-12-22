@@ -2,12 +2,11 @@
 //! locks, servers first, then placements, then moves, then spreads, as one transaction would.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
 
 use weft_domain::moves::busy;
 use weft_domain::{
     EnvTarget, Move, MoveEvent, MoveId, MovePhase, Placement, ServerId, SpreadPhase, Standing, TeamId,
-    Timestamp,
+    Timestamp, without_nul,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
@@ -78,7 +77,7 @@ impl MoveStore for MemoryServers {
         moving.phase = next;
         moving.changed_at = now;
         if event == MoveEvent::Cancel {
-            moving.why = why.map(str::to_owned);
+            moving.why = why.map(without_nul);
         }
         Ok(true)
     }
@@ -91,7 +90,7 @@ impl MoveStore for MemoryServers {
     }
 
     async fn moving(&self) -> Result<Vec<Move>, ServerStoreError> {
-        self.9.fetch_add(1, Ordering::SeqCst);
+        self.9.one_more();
         Ok(in_flight(&lock(&self.3), |_| true))
     }
 

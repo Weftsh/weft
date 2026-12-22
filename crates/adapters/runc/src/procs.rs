@@ -2,7 +2,7 @@
 //! and when it started: what is ended is the process that was started, never one the system has since given its pid,
 //! however long ago (an agent that stopped mid-build, a server's apps taken over by the next agent).
 
-use std::process::Command;
+use rustix::process::{Pid, Signal, kill_process};
 
 /// A process as the system knows it: its pid, and when it started (clock ticks after boot, the 22nd field of
 /// `/proc/<pid>/stat`), which no later process given the same pid shares.
@@ -39,7 +39,8 @@ impl Proc {
     /// Sends it `KILL`, while it still runs named one of `names`.
     pub(crate) fn kill_as(&self, names: &[&str]) {
         if self.runs_as(names) {
-            drop(Command::new("kill").args(["-KILL", &self.pid.to_string()]).output());
+            let pid = i32::try_from(self.pid).ok().and_then(Pid::from_raw);
+            let _ = pid.map(|pid| kill_process(pid, Signal::KILL));
         }
     }
 }
@@ -79,6 +80,7 @@ pub(crate) fn parsed(stat: &str) -> Option<(&str, char, u32)> {
 #[cfg(test)]
 mod tests {
     use std::os::unix::process::ExitStatusExt;
+    use std::process::Command;
 
     use super::*;
 

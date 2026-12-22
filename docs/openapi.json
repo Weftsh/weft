@@ -502,6 +502,28 @@
         ],
         "type": "object"
       },
+      "BucketKeyHeld": {
+        "description": "The key of the team's bucket, which a server that leaves was handed and Weft cannot take back (decision 0063): the\nbucket takes it from anywhere until someone deletes it there.",
+        "properties": {
+          "access_key_id": {
+            "description": "Which key it is, never its secret.",
+            "type": "string"
+          },
+          "advice": {
+            "description": "What to do about it where the server is no longer trusted, for a person to read.",
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "access_key_id",
+          "advice"
+        ],
+        "type": "object"
+      },
       "BucketNamed": {
         "description": "A team's bucket, by where it is alone.",
         "properties": {
@@ -730,6 +752,17 @@
       },
       "CloudServerDestroyed": {
         "properties": {
+          "bucket_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BucketKeyHeld",
+                "description": "The key to the team's bucket it was handed, as `ServerRemoved` says."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -780,7 +813,7 @@
             "type": "integer"
           },
           "most_a_month": {
-            "description": "What the account costs a month at most, every server its limit allows, in words: `€22.55`.",
+            "description": "What the account costs a month at most, in words: `€22.55`. The servers it runs, at what each costs, and one of\n`size` for each more its limit allows; absent where one of those prices is not known.",
             "type": [
               "string",
               "null"
@@ -804,6 +837,13 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "raised_a_month": {
+            "description": "What the account costs a month at most once raised to `raise_to`, in words, as `most_a_month` is.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -1055,7 +1095,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/MovingOverView",
-                "description": "On the deployment production points at, while the server production runs on has no build of it (decision 0036):\nwhat that server goes on serving until it has."
+                "description": "On the deployment production points at, while the server production runs on has no build of it (decision 0222):\nwhat that server goes on serving until it has."
               },
               {
                 "type": "null"
@@ -1110,7 +1150,7 @@
             "$ref": "#/components/schemas/DeploymentStatus"
           },
           "switching": {
-            "description": "In the answer to a promote or a rollback: production's server, which has not said yet that it serves this\ndeployment. It does within seconds where it still has its build, and where it has not, it builds it again first\nand serves the one before until then, as `moving_over` says in the list of deployments (decision 0036).",
+            "description": "In the answer to a promote or a rollback: production's server, which has not said yet that it serves this\ndeployment. It does within seconds where it still has its build, and where it has not, it builds it again first\nand serves the one before until then, as `moving_over` says in the list of deployments (decision 0222).",
             "type": [
               "string",
               "null"
@@ -1120,7 +1160,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TimelineView",
-                "description": "A live multi-step timeline of this deploy (decision 0194): coarse from status and waits; fine events later."
+                "description": "A live multi-step timeline of this deploy (decision 0224): coarse from status and waits; fine events later."
               },
               {
                 "type": "null"
@@ -1344,7 +1384,7 @@
             "type": "string"
           },
           "ending": {
-            "description": "When it was turned off, if it was: names point at their servers again from then.",
+            "description": "When it was turned off, if it was: names point at their servers again from the next pass over them.",
             "format": "int64",
             "minimum": 0,
             "type": [
@@ -1353,7 +1393,7 @@
             ]
           },
           "given_back_at": {
-            "description": "When the address is given back to the provider, once it was turned off.",
+            "description": "When the address is given back to the provider, once it was turned off and no name leads there: absent until the\nlast of Weft's names has left it, which its DNS provider being out of reach puts off.",
             "format": "int64",
             "minimum": 0,
             "type": [
@@ -1367,6 +1407,13 @@
               "string",
               "null"
             ]
+          },
+          "repoint": {
+            "description": "`edge.disable`'s: each custom domain that may be pointed at the address by an A record made by hand, with the\nrecord it needs now. The provider gives the address to another customer once it is given back.",
+            "items": {
+              "$ref": "#/components/schemas/DomainView"
+            },
+            "type": "array"
           },
           "since": {
             "description": "When it was turned on, in milliseconds since the epoch.",
@@ -2196,8 +2243,12 @@
         "type": "object"
       },
       "MarketplaceBackupView": {
-        "description": "One backup record.",
+        "description": "One backup of a service, which the service may be deleted since.",
         "properties": {
+          "bucket": {
+            "description": "The bucket it is in, at `object_key` below the service's prefix.",
+            "type": "string"
+          },
           "bytes": {
             "format": "int64",
             "minimum": 0,
@@ -2234,13 +2285,20 @@
           "service": {
             "type": "string"
           },
+          "service_name": {
+            "description": "The service's name when it was made: another than the service asked about where that one was deleted, and its dump\ncan be restored into this one.",
+            "type": "string"
+          },
           "status": {
+            "description": "`pending`, `complete` or `failed`.",
             "type": "string"
           }
         },
         "required": [
           "id",
           "service",
+          "service_name",
+          "bucket",
           "object_key",
           "status",
           "created_at"
@@ -2302,11 +2360,100 @@
         ],
         "type": "object"
       },
+      "MarketplaceLetGo": {
+        "description": "One project a deleted service was linked to.",
+        "properties": {
+          "environments": {
+            "description": "The environments its variables were taken out of.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "environments"
+        ],
+        "type": "object"
+      },
+      "MarketplaceRewired": {
+        "description": "What `marketplace.link` and `marketplace.unlink` did, or in a dry run would do.",
+        "properties": {
+          "dry_run": {
+            "description": "Whether this is what a dry run would have done: nothing was changed.",
+            "type": "boolean"
+          },
+          "environments": {
+            "description": "The project's environments whose variables are not as they were.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kept": {
+            "description": "What still runs on the old values, each with why and what to do.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "project": {
+            "type": "string"
+          },
+          "redeploys": {
+            "description": "The deploys the change started (in a dry run, would start) so that what runs takes it (decision 0109).",
+            "items": {
+              "$ref": "#/components/schemas/RedeployView"
+            },
+            "type": "array"
+          },
+          "service": {
+            "$ref": "#/components/schemas/MarketplaceServiceView",
+            "description": "The service, as it stands after it."
+          }
+        },
+        "required": [
+          "service",
+          "project",
+          "environments"
+        ],
+        "type": "object"
+      },
       "MarketplaceServiceDeleted": {
-        "description": "What `marketplace.delete` did.",
+        "description": "What `marketplace.delete` did, or in a dry run would do.",
         "properties": {
           "deleted": {
+            "description": "Whether there was one to delete.",
             "type": "boolean"
+          },
+          "dry_run": {
+            "description": "Whether this is what a dry run would have done: nothing was changed.",
+            "type": "boolean"
+          },
+          "kept": {
+            "description": "What still runs on the old values, each with why and what to do.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "projects": {
+            "description": "The projects whose variables it took away.",
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceLetGo"
+            },
+            "type": "array"
+          },
+          "redeploys": {
+            "description": "The deploys the change started (in a dry run, would start) so that what runs takes it (decision 0109).",
+            "items": {
+              "$ref": "#/components/schemas/RedeployView"
+            },
+            "type": "array"
           },
           "service": {
             "type": "string"
@@ -2376,8 +2523,15 @@
       "MemberAdded": {
         "properties": {
           "added": {
-            "description": "False when they were a member already.",
+            "description": "False when they were a member, or asked to be, already.",
             "type": "boolean"
+          },
+          "join_at": {
+            "description": "Where they say yes, on a control plane open to sign-up: they are asked, and on the team once they have. Absent\nwhere they are on it at once.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "login": {
             "type": "string"
@@ -2409,7 +2563,7 @@
             "type": "string"
           },
           "removed": {
-            "description": "False when they were not a member.",
+            "description": "False when they were not a member, nor asked to be.",
             "type": "boolean"
           }
         },
@@ -2426,6 +2580,13 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "invited_by": {
+            "description": "Who asked them onto the team, while they have not said yes: until then they are not on it, and open nothing.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "login": {
             "type": "string"
@@ -2587,7 +2748,7 @@
         "type": "object"
       },
       "MovingOverView": {
-        "description": "On the deployment production points at, what production's server serves until it has its build (decision 0036).",
+        "description": "On the deployment production points at, what production's server serves until it has its build (decision 0222).",
         "properties": {
           "failed": {
             "description": "Why its last build of this deployment failed; it tries again, and goes on serving `serves` meanwhile.",
@@ -3003,13 +3164,19 @@
             "type": "string"
           },
           "converted": {
-            "description": "Those whose first paid invoice credited a free month.",
+            "description": "Those whose first paid invoice credited this person.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "earned_cents": {
+            "description": "The credit earned, in cents: for each converted referral what their first paid invoice collected, up to one\nmonth at the plan's base price.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "free_months": {
-            "description": "Free months earned (one per converted referral).",
+            "description": "Whole months at the plan's base price that the credit earned comes to.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -3047,7 +3214,7 @@
         "type": "object"
       },
       "ReportView": {
-        "description": "An open report: the first one's address and words, counted again each time the same project is reported for\nthe same reason.",
+        "description": "An open report: the first one's address and words, counted again each time the same project is reported for\nthe same reason, with what those said.",
         "properties": {
           "contact": {
             "description": "Where to answer the reporter, if they gave anywhere.",
@@ -3055,6 +3222,10 @@
               "string",
               "null"
             ]
+          },
+          "deleted": {
+            "description": "Its team deleted the project since: `project` is the name it had.",
+            "type": "boolean"
           },
           "details": {
             "type": "string"
@@ -3071,6 +3242,13 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "later": {
+            "description": "What later reports counted on this one said, the newest last: the first five of them and the latest five, each\nonce, and none that said what this one did.",
+            "items": {
+              "$ref": "#/components/schemas/SaidView"
+            },
+            "type": "array"
           },
           "project": {
             "description": "The project it belongs to, and its team.",
@@ -3147,6 +3325,7 @@
             "type": "array"
           },
           "halted": {
+            "description": "Whether no server takes it any more and those that did go back.",
             "type": "boolean"
           },
           "halted_because": {
@@ -3156,6 +3335,13 @@
               "null"
             ]
           },
+          "held_back": {
+            "description": "The teams it is held back from, as one of a team's servers took it and was unhealthy: that team's servers go\nback, and no other's do.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "moving": {
             "description": "How many servers the rollout moves, those that took it included.",
             "minimum": 0,
@@ -3164,6 +3350,13 @@
           "release": {
             "description": "The release servers are moved to (`WEFT_RELEASE_VERSION`).",
             "type": "string"
+          },
+          "routers_apart": {
+            "description": "Servers whose router serves by another release than their agent runs, and has for longer than a server is given\nto move: what the release fixes in the router is not fixed there (decision 0115).",
+            "items": {
+              "$ref": "#/components/schemas/RouterApartView"
+            },
+            "type": "array"
           },
           "stage": {
             "description": "`canary`, `early` or `all`; none before any server has been moved.",
@@ -3220,6 +3413,32 @@
         "required": [
           "productions",
           "previews"
+        ],
+        "type": "object"
+      },
+      "RouterApartView": {
+        "description": "A server whose router did not move to its agent's release.",
+        "properties": {
+          "agent": {
+            "description": "The release its agent runs.",
+            "type": "string"
+          },
+          "router": {
+            "description": "The release its router serves by.",
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "team",
+          "agent",
+          "router"
         ],
         "type": "object"
       },
@@ -3439,11 +3658,40 @@
         ],
         "type": "object"
       },
+      "SaidView": {
+        "description": "What a later report of the same project for the same reason said.",
+        "properties": {
+          "at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "contact": {
+            "description": "Where to answer the reporter, if they gave anywhere.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "details": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "details",
+          "at"
+        ],
+        "type": "object"
+      },
       "SealedValues": {
         "description": "How many values of one kind are under the key a change moves away from, and under no key held.",
         "properties": {
           "kind": {
-            "description": "`variables`, `ssh_keys`, `cloud_tokens`, `bucket_secrets` or `answers`.",
+            "description": "`variables`, `ssh_keys`, `cloud_tokens`, `bucket_secrets`, `service_passwords`, `backup_secrets` or `answers`.",
             "type": "string"
           },
           "leaving": {
@@ -3706,6 +3954,17 @@
       "ServerRemoved": {
         "description": "A server removed from its team (decision 0063): its key reaches nothing now, and Weft holds no way into it.",
         "properties": {
+          "bucket_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BucketKeyHeld",
+                "description": "The key to the team's bucket it was handed, which still opens it. None where the team has no bucket, or the\nserver's agent never called in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -3868,6 +4127,13 @@
               }
             ]
           },
+          "router_version": {
+            "description": "The release its router runs, as its agent last said. Not its agent's for a few minutes after the agent takes a\nrelease, and for longer only where the router could not move with it (decision 0115).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "ssh_key": {
             "description": "For a server connected over SSH: `held` while Weft holds a key for it, `revoked` once `servers.revoke_key`\nmade it hold none. Absent for a server Weft made in a cloud.",
             "type": [
@@ -3894,7 +4160,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TimelineView",
-                "description": "A live multi-step timeline while the server is being made or installed (decision 0194)."
+                "description": "A live multi-step timeline while the server is being made or installed (decision 0224)."
               },
               {
                 "type": "null"
@@ -4563,21 +4829,21 @@
         "description": "One host's TLS/ACME standing, as the router last said.",
         "properties": {
           "detail": {
-            "description": "Why it waits or was refused: observed vs expected addresses, or the ACME error text.",
+            "description": "Why it has no certificate, or not its next one yet: observed vs expected addresses, or the ACME error text.",
             "type": [
               "string",
               "null"
             ]
           },
           "expected": {
-            "description": "Addresses this router answers at, while `waiting_dns`.",
+            "description": "Addresses this router answers at, or that pass an authority's challenge on to it, while it waits for DNS.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "failures": {
-            "description": "How many ACME refusals in a row, for `refused`.",
+            "description": "How many ACME refusals in a row.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -4598,7 +4864,7 @@
             ]
           },
           "observed": {
-            "description": "Addresses DNS currently resolves the host to, while `waiting_dns`.",
+            "description": "Addresses DNS currently resolves the host to, while it waits for DNS.",
             "items": {
               "type": "string"
             },
@@ -4614,7 +4880,7 @@
             ]
           },
           "state": {
-            "description": "`active`, `waiting_dns`, or `refused`.",
+            "description": "`active` while a certificate in force serves it (with `detail` where its next one is in trouble, or it could not be kept),\n`waiting_dns`, `refused`, or `expired` where its certificate ran out and nothing is said of the next.",
             "type": "string"
           }
         },
@@ -4663,6 +4929,13 @@
       "TokenView": {
         "description": "A token as listed: what it is and reaches, never the token.",
         "properties": {
+          "access": {
+            "description": "For a client's: `full`, all that its member can do, or `read`, projects, deployments, logs and metrics alone\n(decision 0241).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "client": {
             "description": "The MCP client a member's token was given to, by the name that client gave itself (decision 0161); absent for\n`weft login`'s own and for an agent's.",
             "type": [
@@ -4714,6 +4987,16 @@
               "string",
               "null"
             ]
+          },
+          "reads": {
+            "description": "For a client let in to read chosen projects alone: those there still are.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4749,6 +5032,13 @@
           },
           "server": {
             "type": "string"
+          },
+          "team": {
+            "description": "The team it is (a control plane before this one does not say).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5142,6 +5432,13 @@
           "operator": {
             "description": "True for the operator's own token (`WEFT_TOKEN`).",
             "type": "boolean"
+          },
+          "team": {
+            "description": "The team the request acts for. A control plane from before this said it leaves it out.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5278,7 +5575,7 @@
         "operationId": "abuse.restore",
         "parameters": [
           {
-            "description": "The project's name",
+            "description": "The project: its address, its team and name (`team_acme/shop`), its id, or its name while one team alone has it",
             "in": "path",
             "name": "project",
             "required": true,
@@ -5330,7 +5627,7 @@
         "operationId": "abuse.takedown",
         "parameters": [
           {
-            "description": "The project's name",
+            "description": "The project: its address, its team and name (`team_acme/shop`), its id, or its name while one team alone has it",
             "in": "path",
             "name": "project",
             "required": true,
@@ -5871,7 +6168,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link",
+        "summary": "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link; with a promotion code, a new one, and the link before closes",
         "tags": [
           "billing"
         ],
@@ -5981,6 +6278,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "leave_servers": {
+                    "description": "Connect again with a token that does not see the servers Weft made: they are gone, or yours to remove at the provider",
+                    "type": "boolean"
+                  },
                   "max_servers": {
                     "description": "The most servers Weft may run in the account",
                     "type": "string"
@@ -6531,7 +6832,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes later",
+        "summary": "Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes after Weft's names have left it, for the provider to give to another customer. Answers each custom domain whose A record may still be the address, with the record to make in its place",
         "tags": [
           "edge"
         ],
@@ -6728,7 +7029,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "events": {
-                    "description": "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert, backup.completed",
+                    "description": "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert",
                     "type": "string"
                   },
                   "url": {
@@ -6768,7 +7069,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Name an HTTPS address that receives Standard Webhooks when a deploy ends or a server goes offline. The signing secret is shown once, in this answer",
+        "summary": "Name an HTTPS address that receives Standard Webhooks when a deploy starts or ends, or a server goes offline or needs attention. The signing secret is shown once, in this answer",
         "tags": [
           "webhooks"
         ],
@@ -7084,7 +7385,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "event": {
-                    "description": "The event to send; deploy.succeeded when left out",
+                    "description": "The event to send; the first the webhook asked for when left out",
                     "type": "string"
                   }
                 },
@@ -7117,7 +7418,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Queue a test delivery to an outbound webhook. It is deploy.succeeded when no event is named",
+        "summary": "Queue a test delivery to an outbound webhook. It is of the first event the webhook asked for when none is named",
         "tags": [
           "webhooks"
         ],
@@ -7303,7 +7604,7 @@
                     "type": "string"
                   },
                   "template": {
-                    "description": "Catalog id, such as neon",
+                    "description": "Catalog id of a template the catalog lists as available",
                     "type": "string"
                   }
                 },
@@ -7339,7 +7640,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Provision an Available marketplace template on the team",
+        "summary": "Provision an Available marketplace template on the team (Coming soon: nothing can be provisioned yet)",
         "tags": [
           "marketplace"
         ],
@@ -7359,6 +7660,24 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Say what would happen, and change nothing",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Change the variable only: what runs keeps its values until its next deploy",
+            "in": "query",
+            "name": "no_redeploy",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -7393,7 +7712,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Delete a marketplace service and its backup config records",
+        "summary": "Delete a marketplace service, but not its backups, which another service of its template can be restored from",
         "tags": [
           "marketplace"
         ],
@@ -7538,7 +7857,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Configure BYO-S3 backup credentials for a stateful marketplace service",
+        "summary": "Configure BYO-S3 backup credentials for a stateful marketplace service (Coming soon: nothing can be provisioned yet)",
         "tags": [
           "marketplace"
         ],
@@ -7586,7 +7905,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "List backups for a marketplace service (newest first)",
+        "summary": "List a marketplace service's backups, and those that deleted services of its template left (newest first)",
         "tags": [
           "marketplace"
         ],
@@ -7638,90 +7957,12 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Start an on-demand backup to the service's BYO-S3 bucket",
+        "summary": "Start an on-demand backup to the service's BYO-S3 bucket (Coming soon: nothing can be provisioned yet)",
         "tags": [
           "marketplace"
         ],
         "x-weft-cli": "weft marketplace backup",
         "x-weft-mcp-tool": "backup_marketplace_service",
-        "x-weft-token": "a person's or the operator's; never an agent token"
-      }
-    },
-    "/v1/marketplace/services/{service}/links": {
-      "post": {
-        "operationId": "marketplace.link",
-        "parameters": [
-          {
-            "description": "The marketplace service's name",
-            "in": "path",
-            "name": "service",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The same key on a retry gets the first answer back, and the write happens once",
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "environment": {
-                    "description": "production, preview, or both (default both)",
-                    "type": "string"
-                  },
-                  "project": {
-                    "description": "A project's name",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "project"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MarketplaceServiceView"
-                }
-              }
-            },
-            "description": "Done"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
-          }
-        },
-        "summary": "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL)",
-        "tags": [
-          "marketplace"
-        ],
-        "x-weft-cli": "weft marketplace link",
-        "x-weft-mcp-tool": "link_marketplace_service",
         "x-weft-token": "a person's or the operator's; never an agent token"
       }
     },
@@ -7748,12 +7989,30 @@
             }
           },
           {
-            "description": "production, preview, or both (default both)",
+            "description": "production, preview, or both (default wherever it is linked)",
             "in": "query",
             "name": "environment",
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Say what would happen, and change nothing",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Change the variable only: what runs keeps its values until its next deploy",
+            "in": "query",
+            "name": "no_redeploy",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -7771,7 +8030,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MarketplaceServiceView"
+                  "$ref": "#/components/schemas/MarketplaceRewired"
                 }
               }
             },
@@ -7794,6 +8053,93 @@
         ],
         "x-weft-cli": "weft marketplace unlink",
         "x-weft-mcp-tool": "unlink_marketplace_service",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      },
+      "put": {
+        "operationId": "marketplace.link",
+        "parameters": [
+          {
+            "description": "The marketplace service's name",
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A project's name",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "dry_run": {
+                    "description": "Say what would happen, and change nothing",
+                    "type": "boolean"
+                  },
+                  "environment": {
+                    "description": "production, preview, or both (default production: a preview would share its data)",
+                    "type": "string"
+                  },
+                  "no_redeploy": {
+                    "description": "Change the variable only: what runs keeps its values until its next deploy",
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceRewired"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL), never in place of one the project has (Coming soon: nothing can be provisioned yet)",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace link",
+        "x-weft-mcp-tool": "link_marketplace_service",
         "x-weft-token": "a person's or the operator's; never an agent token"
       }
     },
@@ -7862,7 +8208,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "One-click restore a marketplace service from a completed BYO-S3 backup",
+        "summary": "Restore a marketplace service from a completed backup in its bucket, in place of what it holds (Coming soon: nothing can be provisioned yet)",
         "tags": [
           "marketplace"
         ],
@@ -9695,7 +10041,7 @@
         ],
         "x-weft-cli": "weft bypass revoke",
         "x-weft-mcp-tool": "revoke_bypass_token",
-        "x-weft-token": "one that reaches the project's production"
+        "x-weft-token": "one that reaches the project; production's for a token that opens production"
       }
     },
     "/v1/projects/{name}/deployments": {

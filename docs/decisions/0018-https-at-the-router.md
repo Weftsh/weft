@@ -33,6 +33,11 @@ hosts get certificates, from whom, and what happens while one is on its way?
   (Changed 19 December 2026: a flat hour held calculator.example.com without HTTPS for an hour after its DNS
   pointed here. Changed 21 December 2026: DNS pre-flight before the ACME order, from community report that five
   real HTTP-01 attempts in 8.5 minutes exhausted the budget while DNS was still unset.)
+- **The authority is waited for within limits** (added 21 December 2026): 60 seconds for each thing it is asked, and
+  90 for it to check a name and then to issue, asked again meanwhile. The router asks for one name at a time, so an
+  authority that took a request and never answered held up every certificate on the server for as long as the
+  connection stayed up. Past a limit it counts as unavailable, what was put up to prove the name is taken back, and
+  the next name has its turn. The agent, asked to publish a DNS-01 value (decision 0101), has 120 seconds.
 - **Certificates are kept in `<data>/certs/<host>.json`**, readable by the router alone, and loaded when it
   starts; a new one replaces the old for the next connection.
 - **Plain HTTP goes to HTTPS once a host has a certificate** (308, path and query kept). Until then, and for

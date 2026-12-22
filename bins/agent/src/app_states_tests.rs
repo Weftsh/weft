@@ -59,7 +59,7 @@ fn load(seen: &[(&str, &str, u64)]) -> RouterLoad {
 }
 
 fn states(serving: &[ReportedApp]) -> Vec<(String, String, Option<u64>)> {
-    serving.iter().map(|a| (a.revision.clone(), a.state.clone(), a.freeze_after_seconds)).collect()
+    serving.iter().map(|a| (a.revision.to_string(), a.state.to_string(), a.freeze_after_seconds)).collect()
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn what_the_agent_froze_wins_over_the_routers_older_word() {
     let table = table(&json!([route("a--shop.preview.test", "prj_1", "rev_1", Some(900))]));
     let seen = load(&[("prj_1/rev_1", "open", NOW)]);
     let serving = serving(&apps(&data), &table, Some(&seen), Timestamp::from_millis(NOW));
-    assert_eq!(serving[0].state, "frozen");
+    assert_eq!(serving[0].state.as_str(), "frozen");
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn says_an_app_it_stopped_for_filling_its_disk_in_the_word_the_control_plane_rea
     let table = table(&json!([route("shop.weft.test", "prj_1", "rev_1", None)]));
     let seen = load(&[("prj_1/rev_1", "open", NOW)]);
     let serving = serving(&apps(&data), &table, Some(&seen), Timestamp::from_millis(NOW));
-    assert_eq!(serving[0].state, "stopped");
+    assert_eq!(serving[0].state.as_str(), "stopped");
     assert_eq!(weft_domain::Awake::parse(&serving[0].state), Some(weft_domain::Awake::Stopped));
 }
 
@@ -136,7 +136,7 @@ fn says_what_the_router_says_of_an_app_it_is_freezing_or_waking() {
     let now = Timestamp::from_millis(NOW);
     for (mode, state) in [("frozen", "frozen"), ("waking", "waking"), ("starting", "running")] {
         let seen = load(&[("prj_1/rev_1", mode, NOW)]);
-        assert_eq!(serving(&apps(&data), &table, Some(&seen), now)[0].state, state, "{mode}");
+        assert_eq!(serving(&apps(&data), &table, Some(&seen), now)[0].state.as_str(), state, "{mode}");
     }
 }
 
@@ -144,9 +144,9 @@ fn says_what_the_router_says_of_an_app_it_is_freezing_or_waking() {
 fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
     let report = |state: &str| {
         vec![ReportedApp {
-            project: "prj_1".to_owned(),
-            revision: "rev_1".to_owned(),
-            state: state.to_owned(),
+            project: "prj_1".into(),
+            revision: "rev_1".into(),
+            state: state.into(),
             last_visit: Some(NOW),
             freeze_after_seconds: Some(900),
             stands_in_for: None,
@@ -166,7 +166,7 @@ fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
     longer[0].freeze_after_seconds = Some(3_600);
     assert!(sent.due(&longer, none, at(NOW + 1)), "it may go unvisited longer");
     let mut held = report("running");
-    held[0].stands_in_for = Some(ReportedStandIn { revision: "rev_2".to_owned(), failed: None });
+    held[0].stands_in_for = Some(ReportedStandIn { revision: "rev_2".into(), failed: None });
     assert!(sent.due(&held, none, at(NOW + 1)), "it is served in place of another");
     assert!(sent.due(&[], none, at(NOW + 1)), "it is served here no more");
     assert!(sent.due(&report("running"), none, at(NOW + MINUTE)), "a minute has passed");

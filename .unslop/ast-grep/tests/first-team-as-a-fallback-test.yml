@@ -1,0 +1,12 @@
+id: first-team-as-a-fallback
+valid:
+  - 'async fn f(state: &State) -> Option<TeamId> { state.accounts().team_of(user).await.ok().flatten().map(|on| on.team) }'
+  - 'fn f() { return Ok((TeamId::first(), Caller::Operator)); }'
+  - 'fn f(team: Option<TeamId>) { let team = team.unwrap_or_else(TeamId::unknown); }'
+invalid:
+  - 'async fn f(state: &State) -> TeamId { state.accounts().team_of(user).await.ok().flatten().map_or_else(TeamId::first, |on| on.team) }'
+  - 'fn f(found: Result<Option<Membership>, E>) { let team = found.ok().flatten().map_or_else(TeamId::first, |on| on.team); }'
+  - 'fn f(team: Option<TeamId>) { let team = team.unwrap_or_else(TeamId::first); }'
+  - 'fn f(team: Option<TeamId>) { let team = team.unwrap_or_else(|| TeamId::first()); }'
+  - 'fn f(team: Option<TeamId>) { let team = team.unwrap_or(TeamId::first()); }'
+  - 'fn f(team: Option<&Team>) { let team = team.map_or(TeamId::first(), |Team(team)| team.clone()); }'

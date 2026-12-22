@@ -168,6 +168,7 @@ fn of_record(
         } else {
             record.agent_version.clone()
         },
+        router_version: record.router_version.clone(),
         status,
         host: ssh.map(|c| format!("{}@{}", c.target.user, c.target.host)),
         first_seen: record.first_seen.as_millis(),
@@ -209,6 +210,7 @@ fn not_installed(c: &ServerConnection) -> ServerView {
     ServerView {
         id: c.id.to_string(),
         agent_version: "-".to_owned(),
+        router_version: None,
         status: status.to_owned(),
         host: Some(format!("{}@{}", c.target.user, c.target.host)),
         first_seen: c.created_at.as_millis(),
@@ -232,10 +234,11 @@ fn not_installed(c: &ServerConnection) -> ServerView {
 
 fn provisioning(c: &CloudServer) -> ServerView {
     let status = "provisioning";
-    let has_address = !c.machine.is_empty();
+    let has_address = c.machine.is_some();
     ServerView {
         id: c.id.to_string(),
         agent_version: "-".to_owned(),
+        router_version: None,
         status: status.to_owned(),
         host: Some(format!("{} {}", c.kind.as_str(), c.region)),
         first_seen: c.created_at.as_millis(),

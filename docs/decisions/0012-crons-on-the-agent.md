@@ -31,10 +31,6 @@ path, as on Vercel", and weft.sh says they carry over as written. Until now they
   settled production fires, whatever its server's clock said before.
   Changed 21 December 2026: a move (decision 0071) has two servers route production, so the model has moves too, and
   holds that the one production is placed on fires, up to the switch and from it on, and never the other.
-  Changed 22 December 2026: which productions are on this server is still the newest table's word, and the crons of each
-  are those of the deployment the router serves it with (`routes_as_served`). A deployment promoted a moment before, or
-  while the agent worked on another job, had its crons called through a router that still sent them to the older one.
-  `specs/tla/Promotion.tla` holds it (`CronsOfWhatIsServed`).
 
 ## Why
 

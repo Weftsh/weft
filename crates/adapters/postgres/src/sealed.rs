@@ -1,8 +1,10 @@
 //! Every sealed value in the database, a page at a time by each table's primary key, and each sealed again with an
-//! `UPDATE` that matches the bytes read, so the compare and the set are one statement (decision 0176).
+//! `UPDATE` that matches the bytes read, so the compare and the set are one statement (decision 0176). A page with a row
+//! this release cannot read fails whole, unlike every other list: the operator changing the secret key is told, where a
+//! value left out would be lost with the key it is still sealed under.
 
 use sqlx::PgPool;
-use weft_domain::{BucketPlace, CloudKind, EnvName, EnvTarget, ProjectId, ServerId, TeamId};
+use weft_domain::{BucketPlace, CloudKind, EnvName, EnvTarget, ProjectId, ServerId, ServiceId, TeamId};
 use weft_ports::{SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues};
 
 use crate::{PgStores, corrupt};
@@ -36,6 +38,7 @@ async fn variables(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
     rows.into_iter()
         .map(|(project, name, target, sealed)| {
             let at = SealedAt::Variable {
@@ -62,6 +65,7 @@ async fn ssh_keys(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
     rows.into_iter()
         .map(|(server, sealed)| {
             let at = SealedAt::SshKey {
@@ -88,6 +92,7 @@ async fn cloud_tokens(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
     rows.into_iter()
         .map(|(team, provider, sealed)| {
             let at = SealedAt::CloudToken {
@@ -115,6 +120,7 @@ async fn bucket_secrets(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
     rows.into_iter()
         .map(|(team, endpoint, region, bucket, prefix, access_key, sealed)| {
             let place = BucketPlace::parse(&endpoint, &region, &bucket, Some(&prefix))
@@ -122,6 +128,64 @@ async fn bucket_secrets(
             let at = SealedAt::BucketSecret {
                 team: TeamId::parse(&team).map_err(|e| bad("storage_connections", &e))?,
                 place,
+                access_key,
+            };
+            Ok(SealedValue { at, sealed })
+        })
+        .collect()
+}
+
+async fn service_passwords(
+    pool: &PgPool,
+    after: Option<&str>,
+    n: usize,
+) -> Result<Vec<SealedValue>, SealedStoreError> {
+    let rows: Vec<(String, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT id, team, sealed_password FROM marketplace_services \
+         WHERE $1::text IS NULL OR id > $1 ORDER BY id LIMIT $2",
+    )
+    .bind(after)
+    .bind(limit(n))
+    .fetch_all(pool)
+    .await
+    .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
+    rows.into_iter()
+        .map(|(service, team, sealed)| {
+            let at = SealedAt::ServicePassword {
+                service: ServiceId::parse(&service).map_err(|e| bad("marketplace_services", &e))?,
+                team: TeamId::parse(&team).map_err(|e| bad("marketplace_services", &e))?,
+            };
+            Ok(SealedValue { at, sealed })
+        })
+        .collect()
+}
+
+type BackupRow = (String, String, String, String, String, String, String, Vec<u8>);
+
+async fn backup_secrets(
+    pool: &PgPool,
+    after: Option<&str>,
+    n: usize,
+) -> Result<Vec<SealedValue>, SealedStoreError> {
+    let rows: Vec<BackupRow> = sqlx::query_as(
+        "SELECT service, team, endpoint, region, bucket, prefix, access_key, sealed_secret \
+         FROM marketplace_backup_config WHERE $1::text IS NULL OR service > $1 ORDER BY service LIMIT $2",
+    )
+    .bind(after)
+    .bind(limit(n))
+    .fetch_all(pool)
+    .await
+    .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
+    rows.into_iter()
+        .map(|(service, team, endpoint, region, bucket, prefix, access_key, sealed)| {
+            let table = "marketplace_backup_config";
+            let at = SealedAt::BackupSecret {
+                service: ServiceId::parse(&service).map_err(|e| bad(table, &e))?,
+                team: TeamId::parse(&team).map_err(|e| bad(table, &e))?,
+                place: BucketPlace::parse(&endpoint, &region, &bucket, Some(&prefix))
+                    .map_err(|e| bad(table, &e))?,
                 access_key,
             };
             Ok(SealedValue { at, sealed })
@@ -189,6 +253,14 @@ impl SealedValues for PgStores {
                 bucket_secrets(pool, Some(team.as_str()), n).await
             }
             (SealedKind::BucketSecrets, _) => bucket_secrets(pool, None, n).await,
+            (SealedKind::ServicePasswords, Some(SealedAt::ServicePassword { service, .. })) => {
+                service_passwords(pool, Some(service.as_str()), n).await
+            }
+            (SealedKind::ServicePasswords, _) => service_passwords(pool, None, n).await,
+            (SealedKind::BackupSecrets, Some(SealedAt::BackupSecret { service, .. })) => {
+                backup_secrets(pool, Some(service.as_str()), n).await
+            }
+            (SealedKind::BackupSecrets, _) => backup_secrets(pool, None, n).await,
             (SealedKind::Answers, Some(SealedAt::Answer { scope, key })) => {
                 answers(pool, Some((scope, key)), n).await
             }
@@ -201,8 +273,8 @@ impl SealedValues for PgStores {
     }
 
     async fn reseal(&self, value: &SealedValue, now: &[u8]) -> Result<bool, SealedStoreError> {
-        let (was, pool) = (&value.sealed, &self.pool);
-        let done = match &value.at {
+        let was = &value.sealed;
+        let change = match &value.at {
             SealedAt::Variable { project, name, target } => sqlx::query(
                 "UPDATE env_vars SET sealed = $5 WHERE project = $1 AND name = $2 AND target = $3 AND sealed = $4",
             )
@@ -210,16 +282,12 @@ impl SealedValues for PgStores {
             .bind(name.as_str())
             .bind(target.as_str())
             .bind(was)
-            .bind(now)
-            .execute(pool)
-            .await,
+            .bind(now),
             SealedAt::SshKey { server } => {
                 sqlx::query("UPDATE server_connections SET sealed_key = $3 WHERE id = $1 AND sealed_key = $2")
                     .bind(server.as_str())
                     .bind(was)
                     .bind(now)
-                    .execute(pool)
-                    .await
             }
             SealedAt::CloudToken { team, kind } => sqlx::query(
                 "UPDATE team_cloud_accounts SET sealed_token = $4 WHERE team = $1 AND provider = $2 AND sealed_token = $3",
@@ -227,25 +295,35 @@ impl SealedValues for PgStores {
             .bind(team.as_str())
             .bind(kind.as_str())
             .bind(was)
-            .bind(now)
-            .execute(pool)
-            .await,
+            .bind(now),
             SealedAt::BucketSecret { team, .. } => {
                 sqlx::query("UPDATE storage_connections SET sealed_secret = $3 WHERE team = $1 AND sealed_secret = $2")
                     .bind(team.as_str())
                     .bind(was)
                     .bind(now)
-                    .execute(pool)
-                    .await
             }
+            SealedAt::ServicePassword { service, team } => sqlx::query(
+                "UPDATE marketplace_services SET sealed_password = $3 \
+                 WHERE id = $1 AND sealed_password = $2 AND team = $4",
+            )
+            .bind(service.as_str())
+            .bind(was)
+            .bind(now)
+            .bind(team.as_str()),
+            SealedAt::BackupSecret { service, team, .. } => sqlx::query(
+                "UPDATE marketplace_backup_config SET sealed_secret = $3 \
+                 WHERE service = $1 AND sealed_secret = $2 AND team = $4",
+            )
+            .bind(service.as_str())
+            .bind(was)
+            .bind(now)
+            .bind(team.as_str()),
             SealedAt::Answer { scope, key } => {
                 sqlx::query("UPDATE idempotency_keys SET body = $4 WHERE scope = $1 AND key = $2 AND body = $3")
                     .bind(scope)
                     .bind(key)
                     .bind(was)
                     .bind(now)
-                    .execute(pool)
-                    .await
             }
             SealedAt::WebhookSecret { team, endpoint } => {
                 sqlx::query(
@@ -256,10 +334,9 @@ impl SealedValues for PgStores {
                 .bind(endpoint)
                 .bind(was)
                 .bind(now)
-                .execute(pool)
-                .await
             }
         };
+        let done = change.execute(&self.pool).await;
         Ok(done.map_err(unavailable)?.rows_affected() == 1)
     }
 }
@@ -280,6 +357,7 @@ async fn webhook_secrets(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
+    // ast-grep-ignore: list-read-fails-whole
     rows.into_iter()
         .map(|(team, endpoint, sealed)| {
             let at = SealedAt::WebhookSecret {

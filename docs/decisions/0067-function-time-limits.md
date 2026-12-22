@@ -31,3 +31,20 @@ rule hold, what happens when one runs past its limit, and what of an app with no
 - No default limit: a function with no `maxDuration` runs as long as it likes on a server the team owns, where
   Vercel's has a plan's default.
 - A build from before this release has no limits file and so no limits, until it is built again.
+
+Changed 21 December 2026: "every other function in the host carries on" was not so. A function that answered in a
+callback after its limit set a header on an answer already sent. Node throws at that, nobody catches it there, and the
+host ended with every function in it. A promise a function did not wait for, once it failed, did the same.
+
+- Once Weft has answered for a function, what the function still holds of the response takes everything and does nothing.
+- A promise nobody waited for that fails is that function's failure alone: it is logged with the function's name and the
+  host goes on. The visitor is answered 500 when the function had returned without answering, since what failed may be
+  what would have answered. (Vercel ends the function's instance, as far as we know, and starts another. One process
+  here holds every function, so ending it is everybody's failure.)
+- After an exception nobody caught, going on is unsafe, as what the functions share may be half changed. Its request is
+  answered 500, the host takes no more, the requests under way get up to 5 seconds, and the host ends for the agent to
+  start again. A Bun beside a host on Node (decision 0159) ends the same way, and another starts at the next request.
+- A function that listens for either itself (`process.on('uncaughtException')`, an error reporter's SDK) decides what
+  follows, as before.
+- This is the function host's alone. Beside a server (decisions 0136, 0137) the process is the project's own, so only
+  the first of these holds there. A deploy made before keeps the host it was built with until it is built again.

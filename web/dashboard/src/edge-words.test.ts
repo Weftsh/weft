@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { edgeBadge, standing, turnedOn } from "./edge-words.ts";
+import { edgeBadge, standing, turnedOff, turnedOn } from "./edge-words.ts";
 
 const edge = { cloud: "hetzner", address: "95.217.0.53", holder: "srv_1", standby: "srv_2", since: 1 };
 
@@ -39,10 +39,29 @@ test("says when the address goes back once edge mode is off, and what it gives w
     /is given back to hetzner at Dec 6, 2026/,
   );
   assert.deepEqual(edgeBadge({ ...edge, ending: 2 }), { label: "Turning off", tone: "neutral" });
-  assert.match(standing({ ...edge, ending: 2 }), /given back to hetzner once a pass looks/);
+  assert.match(
+    standing({ ...edge, ending: 2 }),
+    /given back to hetzner two minutes after the last of Weft's names has left it\.$/,
+  );
   assert.equal(edgeBadge(undefined), undefined);
   assert.match(
     standing(undefined),
     /^Each app answers at its own server's address\. Edge mode gives every app one permanent address/,
+  );
+});
+
+test("says which custom domains to point elsewhere before another customer has the address", () => {
+  const domain = { domain: "shop.example", url: "https://shop.example" };
+  const record = { type: "A" as const, name: "@", zone: "shop.example", value: "203.0.113.1" };
+  assert.equal(turnedOff(edge), undefined);
+  assert.equal(
+    turnedOff({
+      ...edge,
+      repoint: [
+        { ...domain, records: [record] },
+        { ...domain, domain: "new.example" },
+      ],
+    }),
+    "hetzner gives `95.217.0.53` to another customer then. If it is the A record of a custom domain, change that now. Point `shop.example` at `203.0.113.1`. Point `new.example` at the server its production runs on, whose agent has not said its address yet.",
   );
 });

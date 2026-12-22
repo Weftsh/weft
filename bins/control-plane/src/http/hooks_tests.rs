@@ -3,6 +3,7 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::json;
+use weft_domain::{TeamId, WebhookEventType};
 
 use super::router;
 use super::tests::{authed, state};
@@ -69,4 +70,62 @@ async fn refuses_a_private_address_and_accepts_events_as_a_string() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     assert_eq!(created["events"], json!(["deploy.failed", "server.offline"]));
+}
+
+/// `enable` in place of `enabled` was answered 200 with nothing changed, and the webhook stayed on.
+#[tokio::test]
+async fn refuses_a_change_that_names_no_field_it_has() {
+    let app = router(state());
+    let hook = json!({"url": "https://hooks.example.com/weft", "events": ["deploy.succeeded"]});
+    authed(&app, Method::POST, "/v1/hooks", Some(hook)).await;
+    let (status, body) = authed(&app, Method::PUT, "/v1/hooks/whook_1", Some(json!({"enable": "off"}))).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_input")), "{body}");
+    let (status, body) =
+        authed(&app, Method::PUT, "/v1/hooks/whook_1", Some(json!({"enabled": "off"}))).await;
+    assert_eq!((status, body["enabled"].as_bool()), (StatusCode::OK, Some(false)));
+}
+
+/// It could be asked for though nothing raises it, and whoever asked heard nothing. One that asked before is still read.
+#[tokio::test]
+async fn refuses_an_event_nothing_sends_and_still_reads_a_webhook_that_asked_for_it() {
+    let state = state();
+    let kept = [WebhookEventType::BackupCompleted];
+    let url = "https://hooks.example.com/old";
+    let old = state.hooks().create(&TeamId::first(), url, &kept, true).await.unwrap().endpoint.id;
+    let app = router(state);
+    let (_, list) = authed(&app, Method::GET, "/v1/hooks", None).await;
+    assert_eq!(list[0]["events"], json!(["backup.completed"]));
+    let hook =
+        json!({"url": "https://hooks.example.com/weft", "events": ["deploy.failed", "backup.completed"]});
+    let path = format!("/v1/hooks/{old}");
+    for (method, path, body) in [
+        (Method::POST, "/v1/hooks".to_owned(), hook),
+        (Method::PUT, path.clone(), json!({"events": "backup.completed"})),
+        (Method::POST, format!("{path}/test"), json!({"event": "backup.completed"})),
+    ] {
+        let (status, refused) = authed(&app, method, &path, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(
+            refused["message"].as_str().unwrap().contains("`backup.completed` is not sent yet"),
+            "{refused}"
+        );
+    }
+    let (status, changed) = authed(&app, Method::PUT, &path, Some(json!({"enabled": "off"}))).await;
+    assert_eq!((status, &changed["enabled"]), (StatusCode::OK, &json!(false)), "changed as any other");
+}
+
+/// It was sent `deploy.succeeded`, which its receiver had not asked for.
+#[tokio::test]
+async fn a_test_is_of_an_event_the_webhook_asked_for() {
+    let app = router(state());
+    let hook =
+        json!({"url": "https://hooks.example.com/weft", "events": ["deploy.failed", "server.offline"]});
+    authed(&app, Method::POST, "/v1/hooks", Some(hook)).await;
+    let (_, tested) = authed(&app, Method::POST, "/v1/hooks/whook_1/test", Some(json!({}))).await;
+    assert_eq!(tested["event"], "deploy.failed");
+    let named = json!({"event": "server.offline"});
+    let (_, tested) = authed(&app, Method::POST, "/v1/hooks/whook_1/test", Some(named)).await;
+    assert_eq!(tested["event"], "server.offline", "the one named");
+    let (_, rows) = authed(&app, Method::GET, "/v1/hooks/whook_1/deliveries", None).await;
+    assert_eq!((&rows[0]["event"], &rows[1]["event"]), (&json!("server.offline"), &json!("deploy.failed")));
 }

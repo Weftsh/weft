@@ -123,16 +123,16 @@ pub struct DeploymentView {
     /// web processes besides, oldest first. Empty while it runs on its home alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs_on: Vec<RunsOnView>,
-    /// On the deployment production points at, while the server production runs on has no build of it (decision 0036):
+    /// On the deployment production points at, while the server production runs on has no build of it (decision 0222):
     /// what that server goes on serving until it has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moving_over: Option<crate::MovingOverView>,
     /// In the answer to a promote or a rollback: production's server, which has not said yet that it serves this
     /// deployment. It does within seconds where it still has its build, and where it has not, it builds it again first
-    /// and serves the one before until then, as `moving_over` says in the list of deployments (decision 0036).
+    /// and serves the one before until then, as `moving_over` says in the list of deployments (decision 0222).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub switching: Option<String>,
-    /// A live multi-step timeline of this deploy (decision 0194): coarse from status and waits; fine events later.
+    /// A live multi-step timeline of this deploy (decision 0224): coarse from status and waits; fine events later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<TimelineView>,
 }
@@ -194,7 +194,7 @@ impl DeploymentView {
         view
     }
 
-    /// Rebuilds the coarse timeline from `status` and `waits` (decision 0194).
+    /// Rebuilds the coarse timeline from `status` and `waits` (decision 0224).
     ///
     /// Chips stay empty here: the deployment row already shows Production / branch. Terminal runs
     /// without a stored completion time omit `finished_at` (and clear `elapsed`) so the dashboard

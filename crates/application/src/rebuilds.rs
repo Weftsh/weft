@@ -9,12 +9,14 @@
 //! (`specs/tla/Promotion.tla`), with the variables it was made with (decision 0065).
 
 use weft_domain::{
-    EnvTarget, Job, JobId, JobKind, Lease, Project, Rebuild, RevisionId, RevisionStatus, ServerId,
+    EnvTarget, Job, JobId, JobKind, Lease, Move, Placement, Project, Rebuild, Revision, RevisionId,
+    RevisionStatus, ServerId, ServerRecord,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
 use crate::deployments::DeployError;
+use crate::free_gate::PlanGate;
 
 /// The most rebuilds one server asks for at once.
 pub const MOST_AT_ONCE: usize = 50;
@@ -25,16 +27,19 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// A build of `revision` again, for `server` alone, which lacks it in the data folder `folder`. None when
     /// it is not a ready revision of an app placed on `server`, moving to it with room held there or, for production,
-    /// spread to it, its commit is not known (a deploy from before
+    /// spread to it, its commit is not known (a deploy from a folder, or from before
     /// commits were kept: deploy again), or `folder` is not a plain name. Asking again from the same folder
     /// yields the same job while it is queued or running, and in the round it gave up in; a rebuild that gave
-    /// up is queued again in the next round (decision 0039).
+    /// up is queued again in the next round (decision 0039). `ours` are its team's projects: an agent asks every few
+    /// seconds, so nothing here reads another team's rows (decision 0162).
     pub async fn rebuild(
         &self,
+        ours: &[Project],
         project: &Project,
         revision: &RevisionId,
         server: &ServerId,
@@ -45,12 +50,10 @@ impl<
         }
         let found = self.deployments.revision(&project.id, revision).await.map_err(DeployError::from)?;
         let Some(found) = found.filter(|r| r.status == RevisionStatus::Ready) else { return Ok(None) };
-        let Some(commit) = found.commit.clone() else { return Ok(None) };
-        let environment = found.environment;
-        let apps = self.deployments().runs_as(&found).await?;
-        if !self.runs_there(project, &apps, server).await? {
+        if !self.runs_there(ours, project, &found, server).await? {
             return Ok(None);
         }
+        let Some(commit) = found.commit else { return Ok(None) };
         let id =
             JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
         let kind = JobKind::Build {
@@ -58,7 +61,7 @@ impl<
             revision: found.id,
             repo: project.repo.clone(),
             branch: found.branch,
-            environment,
+            environment: found.environment,
             commit: Some(commit),
             root: project.root.clone(),
             pushed: false,
@@ -77,15 +80,17 @@ impl<
         ))
     }
 
-    /// Whether any of `apps`, those a revision of `project` runs as, is placed on `server`, moving to it with room
-    /// held there, or, production's, spread to it. Production placed nowhere (one promoted before promotes placed it)
-    /// is placed first: until it is, every server's table routes it.
+    /// Whether an app `revision` of `project` runs as is placed on `server`, moving to it with room held there, or,
+    /// production's, spread to it. Production placed nowhere (one promoted before promotes placed it) is placed first:
+    /// until it is, every server's table routes it.
     async fn runs_there(
         &self,
+        ours: &[Project],
         project: &Project,
-        apps: &[EnvTarget],
+        revision: &Revision,
         server: &ServerId,
     ) -> Result<bool, BuildError> {
+        let apps = self.deployments().runs_as(revision).await?;
         let of = std::slice::from_ref(&project.id);
         let production = EnvTarget::Production;
         // A production spread to `server` runs its web processes there (decision 0178): that server builds it too.
@@ -93,7 +98,7 @@ impl<
             self.servers.spreads_of(of).await?.iter().any(|s| &s.server == server && s.phase.runs());
         let mut placed = self.servers.placements_of(of).await?;
         if apps.contains(&production) && !placed.iter().any(|p| p.environment == production) {
-            self.place_production(project).await?;
+            self.place_production(ours, project, revision).await?;
             placed = self.servers.placements_of(of).await?;
         }
         let placed_here = placed.iter().any(|p| apps.contains(&p.environment) && &p.server == server);
@@ -101,12 +106,31 @@ impl<
             return Ok(true);
         }
         let moving = self.servers.moving_in(&project.team).await?;
-        Ok(moving.iter().any(|m| {
+        let here = |m: &&Move| {
             m.phase.holds_room()
                 && m.project == project.id
                 && apps.contains(&m.environment)
                 && &m.to == server
-        }))
+        };
+        for m in moving.iter().filter(here) {
+            // ast-grep-ignore: app-by-what-a-deploy-was-made-as -- where its previews are, beside every app it runs as above.
+            let made_as = revision.environment;
+            let previews = |p: &&Placement| p.environment == made_as;
+            let shares_what_it_leaves =
+                m.environment != made_as && placed.iter().filter(previews).any(|p| p.server == m.from);
+            if !shares_what_it_leaves || self.can_be_parted(m).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether the server `leaves` starts from lets production go while the previews of the same revision stay on it. On
+    /// one of an earlier release the move waits for the build it is not given, and is called off with production
+    /// answering where it is.
+    async fn can_be_parted(&self, leaves: &Move) -> Result<bool, BuildError> {
+        let servers = self.servers.list(&leaves.team).await?;
+        Ok(servers.iter().find(|s| s.id == leaves.from).is_some_and(ServerRecord::parts_a_promoted_preview))
     }
 }
 

@@ -8,7 +8,7 @@ fn what_an_agent_says_of_itself_is_cut_as_it_is_read() {
     let long = "é".repeat(100_000);
     let hello: AgentHello = serde_json::from_value(json!({
         "server": "srv_a", "version": long, "folder": long, "router_key": long, "bucket_away": long,
-        "went_back": { "version": long, "why": long },
+        "went_back": { "version": long, "why": long }, "routes_unread": long, "router_version": long,
     }))
     .unwrap();
     let went_back = hello.went_back.as_ref().unwrap();
@@ -17,6 +17,8 @@ fn what_an_agent_says_of_itself_is_cut_as_it_is_read() {
         (hello.folder.as_deref(), 64),
         (hello.router_key.as_deref(), 128),
         (hello.bucket_away.as_deref(), 300),
+        (hello.routes_unread.as_deref(), 300),
+        (hello.router_version.as_deref(), 64),
         (Some(&*went_back.version), 64),
         (Some(&*went_back.why), 300),
     ] {
@@ -54,4 +56,35 @@ fn a_log_lines_process_and_revision_are_cut_as_they_are_read() {
     let line = json!({ "project": "prj_1", "revision": long, "process": long, "at": 1, "text": "ready" });
     let line: AgentLogLine = serde_json::from_value(line).unwrap();
     assert_eq!((line.revision.len(), line.process.len()), (200, 200));
+}
+
+/// What a newer control plane may say to an agent a release behind it: one new word costs what it is about, and never
+/// the message it came in.
+#[test]
+fn a_word_of_a_later_release_costs_what_it_is_about_and_not_the_whole_message() {
+    let table: RoutingTable = serde_json::from_value(json!({ "routes": [
+        { "host": "shop.weft.app", "project": "prj_1", "revision": "rev_1", "environment": "canary" },
+        { "host": "blog.weft.app", "project": "prj_2", "revision": "rev_2", "environment": "production",
+          "moving": { "part": "mirrored", "id": "mov_1", "from": "203.0.113.7" } },
+        { "host": "wiki.weft.app", "project": "prj_3", "revision": "rev_3", "environment": "production" },
+    ] }))
+    .unwrap();
+    let read: Vec<_> = table.routes.iter().map(|r| (r.environment, r.moving.as_ref())).collect();
+    let (live, unknown) = (RouteEnvironment::Production, crate::RouteMove::Unknown);
+    assert_eq!(read, [(RouteEnvironment::Unknown, None), (live, Some(&unknown)), (live, None)]);
+    assert!(!unknown.runs_here() && !unknown.serves_here(), "it may run on another server by now");
+    let written = serde_json::to_value(&table).unwrap();
+    assert_eq!(
+        serde_json::from_value::<RoutingTable>(written).unwrap(),
+        table,
+        "and reads back from routes.json"
+    );
+
+    let claimed: Claimed = serde_json::from_value(json!({
+        "job": { "id": "job_1", "work": { "kind": "export", "bucket": "acme" }, "lease_seconds": 60 },
+        "update": { "action": "restart", "after": 5 },
+    }))
+    .unwrap();
+    assert_eq!(claimed.job.map(|job| (job.id, job.work)), Some(("job_1".to_owned(), Work::Unknown)));
+    assert_eq!(claimed.update, Some(crate::Update::Unknown));
 }

@@ -1,0 +1,11 @@
+rules:
+  - id: path-checked-by-hand
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Not starting with `//` does not keep a path on this site: a browser reads `/\evil.example` as another one, and
+      drops tabs before it reads, so `/<tab>/evil.example` too. Take a `weft_domain::LocalPath`.
+    patterns:
+      - pattern-not-inside: |
+          mod tests { ... }
+      - pattern: '!$PATH.starts_with("//")'

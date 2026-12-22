@@ -23,24 +23,9 @@ pub(crate) fn folder_id(data_dir: &Path) -> Option<String> {
     Some(id)
 }
 
-impl crate::Agent {
-    /// The builds this server lacks of what it is to serve: first those production waits for, which `table` names
-    /// another in place of (`standing_in`), then those `table` routes here.
-    pub(crate) fn missing(&self, table: &RoutingTable) -> Vec<MissingBuild> {
-        let mut lacking = self.standing_in.asked();
-        for build in missing(&self.config.data_dir, table) {
-            if !lacking.contains(&build) {
-                lacking.push(build);
-            }
-        }
-        lacking.truncate(MOST);
-        lacking
-    }
-}
-
 /// The revisions `table` routes here that have no build in `data_dir`: not one whose app moved off this server,
 /// whose requests the router sends on to where it runs now (decision 0071).
-fn missing(data_dir: &Path, table: &RoutingTable) -> Vec<MissingBuild> {
+pub(crate) fn missing(data_dir: &Path, table: &RoutingTable) -> Vec<MissingBuild> {
     let routed: BTreeSet<(&str, &str)> = table
         .every_route()
         .filter(|r| !matches!(r.moving, Some(RouteMove::Forwarding { .. })))
@@ -52,14 +37,9 @@ fn missing(data_dir: &Path, table: &RoutingTable) -> Vec<MissingBuild> {
         .filter(|(project, revision)| {
             ProjectId::parse(project).is_ok() && RevisionId::parse(revision).is_ok()
         })
-        .filter(|(project, revision)| {
-            !data_dir.join("builds").join(project).join(format!("{revision}.deploy.json")).is_file()
-        })
+        .filter(|(project, revision)| !crate::unbuilt::has_build(data_dir, project, revision))
         .take(MOST)
-        .map(|(project, revision)| MissingBuild {
-            project: project.to_owned(),
-            revision: revision.to_owned(),
-        })
+        .map(|(project, revision)| MissingBuild { project: project.into(), revision: revision.into() })
         .collect()
 }
 
@@ -92,7 +72,7 @@ mod tests {
         let built = data.path().join("builds/prj_2");
         std::fs::create_dir_all(&built).unwrap();
         std::fs::write(built.join("rev_2.deploy.json"), "{}").unwrap();
-        let wanted = MissingBuild { project: "prj_1".to_owned(), revision: "rev_1".to_owned() };
+        let wanted = MissingBuild { project: "prj_1".into(), revision: "rev_1".into() };
         assert_eq!(missing(data.path(), &table), [wanted]);
     }
 }

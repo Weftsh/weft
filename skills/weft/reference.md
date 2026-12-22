@@ -20,7 +20,7 @@ Take a project down: its names leave DNS and its servers stop serving and runnin
 
 | Input | | What it is |
 | --- | --- | --- |
-| `project` | required | The project's name |
+| `project` | required | The project: its address, its team and name (`team_acme/shop`), its id, or its name while one team alone has it |
 | `reason` | required | Why, in words its team is shown: "Phishing for a bank's customers" |
 
 ## `weft abuse restore`
@@ -33,7 +33,7 @@ Put a project taken down back: its names and routes return, and the reputation c
 
 | Input | | What it is |
 | --- | --- | --- |
-| `project` | required | The project's name |
+| `project` | required | The project: its address, its team and name (`team_acme/shop`), its id, or its name while one team alone has it |
 
 ## `weft abuse dismiss`
 
@@ -256,6 +256,7 @@ Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in i
 | `max_servers` | required | The most servers Weft may run in the account |
 | `token` | required | An API token for the account, allowed to create and delete servers |
 | `size` | optional | The size of the servers Weft makes there, as the provider names it [default: 2 vCPUs and about 4 GB] |
+| `leave_servers` | flag | Connect again with a token that does not see the servers Weft made: they are gone, or yours to remove at the provider |
 
 ## `weft clouds list`
 
@@ -397,7 +398,7 @@ Show the team's plan: whether this control plane bills, where the plan stands, t
 
 ## `weft billing checkout`
 
-Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link.
+Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link; with a promotion code, a new one, and the link before closes.
 
 - HTTP: `POST /v1/billing/checkout`
 - MCP tool: `start_checkout`
@@ -453,7 +454,7 @@ Turn edge mode on: one permanent address every app answers at, held by an online
 
 ## `weft edge disable`
 
-Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes later.
+Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes after Weft's names have left it, for the provider to give to another customer. Answers each custom domain whose A record may still be the address, with the record to make in its place.
 
 - HTTP: `DELETE /v1/edge`
 - MCP tool: `disable_edge`
@@ -567,7 +568,7 @@ Show one marketplace service, its links, and whether BYO-S3 backup is configured
 
 ## `weft marketplace provision`
 
-Provision an Available marketplace template on the team.
+Provision an Available marketplace template on the team (Coming soon: nothing can be provisioned yet).
 
 - HTTP: `POST /v1/marketplace/services`
 - MCP tool: `provision_marketplace_service`
@@ -575,12 +576,12 @@ Provision an Available marketplace template on the team.
 
 | Input | | What it is |
 | --- | --- | --- |
-| `template` | required | Catalog id, such as neon |
+| `template` | required | Catalog id of a template the catalog lists as available |
 | `name` | required | Lowercase letters, digits and hyphens, up to 30 |
 
 ## `weft marketplace delete`
 
-Delete a marketplace service and its backup config records.
+Delete a marketplace service, but not its backups, which another service of its template can be restored from.
 
 - HTTP: `DELETE /v1/marketplace/services/{service}`
 - MCP tool: `delete_marketplace_service`
@@ -589,12 +590,14 @@ Delete a marketplace service and its backup config records.
 | Input | | What it is |
 | --- | --- | --- |
 | `service` | required | The marketplace service's name |
+| `dry_run` | flag | Say what would happen, and change nothing |
+| `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
 ## `weft marketplace link`
 
-Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL).
+Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL), never in place of one the project has (Coming soon: nothing can be provisioned yet).
 
-- HTTP: `POST /v1/marketplace/services/{service}/links`
+- HTTP: `PUT /v1/marketplace/services/{service}/links/{project}`
 - MCP tool: `link_marketplace_service`
 - Token: a person's or the operator's; never an agent token
 
@@ -602,7 +605,9 @@ Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_U
 | --- | --- | --- |
 | `service` | required | The marketplace service's name |
 | `project` | required | A project's name |
-| `environment` | optional | production, preview, or both (default both) |
+| `environment` | optional | production, preview, or both (default production: a preview would share its data) |
+| `dry_run` | flag | Say what would happen, and change nothing |
+| `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
 ## `weft marketplace unlink`
 
@@ -616,11 +621,13 @@ Unlink a project and remove the env vars this service injected.
 | --- | --- | --- |
 | `service` | required | The marketplace service's name |
 | `project` | required | A project's name |
-| `environment` | optional | production, preview, or both (default both) |
+| `environment` | optional | production, preview, or both (default wherever it is linked) |
+| `dry_run` | flag | Say what would happen, and change nothing |
+| `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
 ## `weft marketplace backup-config`
 
-Configure BYO-S3 backup credentials for a stateful marketplace service.
+Configure BYO-S3 backup credentials for a stateful marketplace service (Coming soon: nothing can be provisioned yet).
 
 - HTTP: `PUT /v1/marketplace/services/{service}/backup`
 - MCP tool: `configure_marketplace_backup`
@@ -639,7 +646,7 @@ Configure BYO-S3 backup credentials for a stateful marketplace service.
 
 ## `weft marketplace backup`
 
-Start an on-demand backup to the service's BYO-S3 bucket.
+Start an on-demand backup to the service's BYO-S3 bucket (Coming soon: nothing can be provisioned yet).
 
 - HTTP: `POST /v1/marketplace/services/{service}/backups`
 - MCP tool: `backup_marketplace_service`
@@ -651,7 +658,7 @@ Start an on-demand backup to the service's BYO-S3 bucket.
 
 ## `weft marketplace backups`
 
-List backups for a marketplace service (newest first).
+List a marketplace service's backups, and those that deleted services of its template left (newest first).
 
 - HTTP: `GET /v1/marketplace/services/{service}/backups`
 - MCP tool: `list_marketplace_backups`
@@ -663,7 +670,7 @@ List backups for a marketplace service (newest first).
 
 ## `weft marketplace restore`
 
-One-click restore a marketplace service from a completed BYO-S3 backup.
+Restore a marketplace service from a completed backup in its bucket, in place of what it holds (Coming soon: nothing can be provisioned yet).
 
 - HTTP: `POST /v1/marketplace/services/{service}/restore`
 - MCP tool: `restore_marketplace_service`
@@ -1182,7 +1189,7 @@ Revoke a bypass token; routers refuse it from their next refresh.
 
 - HTTP: `DELETE /v1/projects/{name}/bypass-tokens/{id}`
 - MCP tool: `revoke_bypass_token`
-- Token: one that reaches the project's production
+- Token: one that reaches the project; production's for a token that opens production
 
 | Input | | What it is |
 | --- | --- | --- |
@@ -1538,7 +1545,7 @@ List the team's outbound webhooks: each HTTPS address and the events it receives
 
 ## `weft webhooks create`
 
-Name an HTTPS address that receives Standard Webhooks when a deploy ends or a server goes offline. The signing secret is shown once, in this answer.
+Name an HTTPS address that receives Standard Webhooks when a deploy starts or ends, or a server goes offline or needs attention. The signing secret is shown once, in this answer.
 
 - HTTP: `POST /v1/hooks`
 - MCP tool: `create_webhook`
@@ -1547,7 +1554,7 @@ Name an HTTPS address that receives Standard Webhooks when a deploy ends or a se
 | Input | | What it is |
 | --- | --- | --- |
 | `url` | required | The HTTPS address to POST events to, with no username or password and not a private or local address |
-| `events` | required | Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert, backup.completed |
+| `events` | required | Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert |
 
 ## `weft webhooks show`
 
@@ -1602,7 +1609,7 @@ Replace an outbound webhook's signing secret. The new secret is shown once, and 
 
 ## `weft webhooks test`
 
-Queue a test delivery to an outbound webhook. It is deploy.succeeded when no event is named.
+Queue a test delivery to an outbound webhook. It is of the first event the webhook asked for when none is named.
 
 - HTTP: `POST /v1/hooks/{id}/test`
 - MCP tool: `test_webhook`
@@ -1611,7 +1618,7 @@ Queue a test delivery to an outbound webhook. It is deploy.succeeded when no eve
 | Input | | What it is |
 | --- | --- | --- |
 | `id` | required | The webhook's id, from `weft webhooks` |
-| `event` | optional | The event to send; deploy.succeeded when left out |
+| `event` | optional | The event to send; the first the webhook asked for when left out |
 
 ## `weft webhooks deliveries`
 

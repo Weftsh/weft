@@ -8,8 +8,9 @@ use weft_domain::{
 use weft_ports::{Clock, DeploymentStore, JobQueue, ServerStore};
 use weft_testkit::block_on;
 
+use crate::Claim;
 use crate::builds::{BuildPolicy, Builds};
-use crate::prebuilds::Claim;
+use crate::free_gate::Unbilled;
 
 /// The app's server (`srv_app`, labelled `prod` and `preview`) and the build server (`srv_build`, labelled `build`).
 struct World {
@@ -74,7 +75,9 @@ impl World {
         block_on(self.servers.label(&TeamId::first(), &server(id), labels)).unwrap();
     }
 
-    fn builds(&self) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock> {
+    fn builds(
+        &self,
+    ) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock, Unbilled> {
         Builds {
             jobs: &self.jobs,
             deployments: &self.deployments,
@@ -82,11 +85,13 @@ impl World {
             ids: &self.ids,
             clock: &self.clock,
             policy: POLICY,
+            gate: Unbilled,
         }
     }
 
     fn asks(&self, id: &str) -> Claim {
-        block_on(self.builds().claim_for(&server(id), &TeamId::first(), self.bucket, |_| true)).unwrap()
+        block_on(self.builds().claim_for(&server(id), &TeamId::first(), self.bucket, &[project().id], true))
+            .unwrap()
     }
 
     fn deploy(&self) -> RevisionId {
@@ -141,7 +146,10 @@ fn a_prebuild_that_fails_fails_the_deploy_and_the_apps_server_builds_nothing() {
     let found = world.revision(&revision);
     assert_eq!(found.failure.as_deref(), Some("built on srv_build: npm run build exited with 1"));
     assert_eq!(world.asks("srv_app").job, None, "its job is closed with no work");
-    assert!(block_on(world.jobs.waiting(world.clock.now())).unwrap().is_empty(), "nothing is left waiting");
+    assert!(
+        block_on(world.jobs.waiting(&[project().id], world.clock.now())).unwrap().is_empty(),
+        "nothing is left waiting"
+    );
 }
 
 #[test]
@@ -154,7 +162,7 @@ fn a_prebuild_its_rules_skip_skips_the_deploy() {
     assert_eq!(world.report(&ahead, "srv_build", skipped), RevisionStatus::Skipped);
     assert_eq!(world.asks("srv_app").job, None);
     assert_eq!(world.revision(&revision).status, RevisionStatus::Skipped);
-    assert!(block_on(world.jobs.waiting(world.clock.now())).unwrap().is_empty());
+    assert!(block_on(world.jobs.waiting(&[project().id], world.clock.now())).unwrap().is_empty());
 }
 
 #[test]
@@ -169,7 +177,14 @@ fn a_build_server_that_goes_quiet_is_tried_again_then_the_deploy_fails() {
     world.wait(31);
     world.calls_in("srv_app", "prod,preview", false);
     world.calls_in("srv_build", "build", true);
-    assert_eq!(world.asks("srv_app").job, None, "the prebuild ran out, and its job is closed");
+    let asked = world.asks("srv_app");
+    assert_eq!(asked.job, None, "the prebuild ran out, and its job is closed");
+    let told =
+        asked.ended.0.iter().all(|ended| ended.id == revision && ended.status == RevisionStatus::Failed);
+    assert!(told && !asked.ended.0.is_empty(), "whoever asked is told what failed: {:?}", asked.ended);
+    world.wait(60);
+    let again = block_on(world.builds().expire()).unwrap().0;
+    assert!(again.iter().any(|ended| ended.id == revision), "and held until its team is: {again:?}");
     let found = world.revision(&revision);
     assert_eq!(found.status, RevisionStatus::Failed);
     assert_eq!(found.failure.as_deref(), Some("the build server stopped responding on every attempt"));
@@ -188,7 +203,7 @@ fn with_no_build_server_online_the_apps_server_builds_it_itself() {
     assert!(deploy.kind.is_deploy());
     world.calls_in("srv_build", "build", true);
     assert_eq!(world.asks("srv_build").job, None, "a prebuild whose deploy's job was taken is never built");
-    let waiting = block_on(world.jobs.waiting(world.clock.now())).unwrap();
+    let waiting = block_on(world.jobs.waiting(&[project().id], world.clock.now())).unwrap();
     assert!(waiting.is_empty(), "and it is closed: {waiting:?}");
 }
 
@@ -218,7 +233,7 @@ fn only_a_build_server_takes_a_prebuild() {
     world.deploy();
     world.asks("srv_app");
     assert_eq!(world.asks("srv_other").job, None);
-    let ahead = block_on(world.jobs.waiting(world.clock.now())).unwrap();
+    let ahead = block_on(world.jobs.waiting(&[project().id], world.clock.now())).unwrap();
     assert!(ahead.iter().any(|job| job.kind.is_ahead() && job.lease.state == JobState::Queued));
 }
 
@@ -237,3 +252,6 @@ fn the_apps_server_never_builds_a_revision_whose_prebuild_failed_even_before_the
     assert_eq!(found.status, RevisionStatus::Failed);
     assert_eq!(found.failure.as_deref(), Some("built on srv_build: no package.json"));
 }
+
+#[path = "sealing_tests.rs"]
+mod sealing;

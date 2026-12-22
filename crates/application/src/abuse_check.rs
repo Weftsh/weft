@@ -7,10 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::reputation::{check_due, listing_reason};
 use weft_domain::{Activity, OurDomains, ProjectId, Timestamp};
-use weft_ports::{
-    AbuseStore, ActivityStore, ActivityStoreError, AlertStore, Clock, DeploymentStore, ProjectStore,
-    UrlReputation,
-};
+use weft_ports::{Clock, DeploymentStore, ProjectStore, TellsOfTakedowns, UrlReputation, Word};
 
 use crate::abuse::AbuseError;
 
@@ -37,17 +34,17 @@ pub struct ReputationCheck<'a, A, P, D, R, V, C: ?Sized> {
 
 impl<A, P, D, R, V, C> ReputationCheck<'_, A, P, D, R, V, C>
 where
-    A: AbuseStore,
+    A: TellsOfTakedowns<V>,
     P: ProjectStore,
     D: DeploymentStore,
     R: UrlReputation,
-    V: ActivityStore + AlertStore,
+    V: Send + Sync,
     C: Clock + ?Sized,
 {
     /// One pass over every project with something in production and not taken down, asking about each name that is
     /// due. `checked` is when each was last asked about, which the caller keeps in memory: a control plane that
-    /// starts again asks about every name once. Web Risk refusing or not answering ends the pass, and the next asks
-    /// again about what this one did not reach.
+    /// starts again asks about every name once. Web Risk refusing or not answering ends the pass, as a takedown that
+    /// could not be kept does, and the next asks again about what this one did not see to the end.
     pub async fn run(
         &self,
         checked: &mut BTreeMap<ProjectId, Timestamp>,
@@ -73,25 +70,25 @@ where
             let host = weft_domain::production_host(&project.name, &scope, platform);
             let url = format!("https://{host}/");
             let threats = self.reputation.listed(&url).await?;
-            checked.insert(project.id.clone(), now);
             pass.asked.push(url.clone());
             if threats.is_empty() {
+                checked.insert(project.id, now);
                 continue;
             }
             let reason = listing_reason(&url, &threats);
             let takedown = Takedown { project: project.id.clone(), by: TakenDownBy::Check, reason, at: now };
-            if self.store.take_down_unless_cleared(&takedown).await? {
-                let entry = Activity {
-                    team: project.team.clone(),
-                    at: now,
-                    by: REPUTATION_CHECK.to_owned(),
-                    what: format!("took {} down", project.name),
-                    why: takedown.said(),
-                    done: true,
-                };
-                self.activity.record_alert(entry).await.map_err(ActivityStoreError::from)?;
+            let word = Word::mailed(Activity {
+                team: project.team.clone(),
+                at: now,
+                by: REPUTATION_CHECK.to_owned(),
+                what: format!("took {} down", project.name),
+                why: takedown.said(),
+                done: true,
+            });
+            if self.store.take_down_unless_cleared(self.activity, &takedown, &word).await? {
                 pass.taken_down.push(url);
             }
+            checked.insert(project.id, now);
         }
         Ok(pass)
     }

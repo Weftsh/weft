@@ -1,5 +1,5 @@
 #!/bin/bash
-# Production goes on being served while its server builds the preview it was pointed at (decision 0036; docs/e2e.md,
+# Production goes on being served while its server builds the preview it was pointed at (decisions 0036 and 0222; docs/e2e.md,
 # flow 197): one control plane, srv_a for production and srv_b for previews, each with a router, and shop, whose build
 # takes a while. A visitor asks production ten times a second through a promote, a rollback, a promote whose build
 # fails on srv_a, and a project made private while its build runs; each line says what was asked and answered.

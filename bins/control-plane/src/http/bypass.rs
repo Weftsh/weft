@@ -4,10 +4,12 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use weft_contracts::{BypassCreated, BypassList, BypassRevoked, BypassView, CreateBypass, ErrorCode};
 
 use super::Team;
 use super::failure::Failure;
+use crate::analytics::removal;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn create<S: Stores>(
@@ -51,8 +53,8 @@ pub(super) async fn revoke<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path((name, id)): Path<(String, String)>,
-) -> Result<Json<BypassRevoked>, Failure> {
+) -> Result<Response, Failure> {
     let project = state.projects().get(&team, &name).await?;
     let revoked = state.bypass().revoke(&project.id, &id).await?;
-    Ok(Json(BypassRevoked { id, revoked }))
+    Ok(removal(revoked, BypassRevoked { id, revoked }))
 }

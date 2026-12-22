@@ -5,6 +5,16 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use weft_os::output_within;
+
+/// How long a call that answers at once may take, whatever the server is busy with: its version, its containers, a
+/// signal, new limits.
+pub(crate) const QUICK: Duration = Duration::from_secs(60);
+/// How long one that makes, saves or restores a container may: an app that holds a lot of memory takes minutes to save.
+/// Under what the agent waits for the runtime service, which then still says what took too long.
+pub(crate) const MAKING: Duration = Duration::from_secs(540);
 
 /// What a server's containers are made with (decision 0107).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -46,7 +56,7 @@ impl Engine {
 /// Whether `engine` can be run here, and `cgroups` (`/weft`) is a cgroup path a container's own can be made under.
 pub(crate) fn usable(engine: &Engine, cgroups: &str) -> std::io::Result<()> {
     let program = engine.program();
-    let version = Command::new(program).arg("--version").stdin(Stdio::null()).output();
+    let version = output_within(Command::new(program).arg("--version"), QUICK);
     if !version.is_ok_and(|output| output.status.success()) {
         return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{program} is not installed")));
     }
@@ -120,11 +130,25 @@ impl Oci {
     /// Runs it, answering what it printed, or what it said went wrong.
     pub(crate) fn call(&self, args: &[&str]) -> Result<String, String> {
         let program = self.engine.program();
-        let output = self.command().args(args).output().map_err(|e| format!("cannot run {program}: {e}"))?;
+        let output = output_within(self.command().args(args), QUICK)
+            .map_err(|e| format!("cannot run {program}: {e}"))?;
         if output.status.success() {
             return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
         }
         Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+    }
+
+    /// `list` as a runtime starts, asked again a few times: nothing is made until what runs already is known.
+    pub(crate) fn list_at_start(&self) -> Result<BTreeMap<String, String>, String> {
+        let mut listed = self.list();
+        for _ in 0..4 {
+            if listed.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            listed = self.list();
+        }
+        listed.map_err(|why| format!("cannot tell which containers there are already: {why}"))
     }
 
     /// Every container it knows in its state, with its status (`running`, `stopped`, `created`, `paused`).

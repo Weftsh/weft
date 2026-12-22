@@ -53,7 +53,10 @@ pub(super) async fn record<S: Stores>(
             note: c.note,
         }),
     };
-    state.hygiene.record(&agent.team, said).await?;
+    let server = said.server.clone();
+    if let Some(since) = state.hygiene.record(&agent.team, said).await? {
+        crate::hooks::server_needs_attention(&state, &agent.team, &server, since).await;
+    }
     Ok(Json(serde_json::json!({ "kept": true })))
 }
 

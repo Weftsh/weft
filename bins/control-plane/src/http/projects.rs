@@ -7,6 +7,7 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use weft_adapter_postgres::Deletion;
 use weft_application::{AbuseError, NewProject};
 use weft_contracts::{
     CreateProject, DeploymentView, ErrorCode, ProjectDeleted, ProjectView, TakedownView, UpdateProject,
@@ -77,8 +78,13 @@ async fn default_branch<S: Stores>(state: &AppState<S>, team: &TeamId, repo: &st
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    axum::Extension(caller): axum::Extension<weft_domain::Caller>,
 ) -> Result<Json<Vec<ProjectView>>, Failure> {
-    let projects = state.projects().list(&team).await?;
+    let mut projects = state.projects().list(&team).await?;
+    // A client a person let read some projects is told of no other (decision 0241).
+    if let weft_domain::Caller::Reader { reads, .. } = &caller {
+        projects.retain(|project| reads.reaches(&project.id));
+    }
     Ok(Json(standing(&state, &projects).await?))
 }
 
@@ -302,7 +308,7 @@ pub(super) async fn delete<S: Stores + crate::project_deletion::DeleteProject>(
 ) -> Result<Json<ProjectDeleted>, Failure> {
     // Guarded as production's, as every operation on a project's path is; but deleting takes production itself, so
     // only a person or the operator does it, never an agent token that reaches production (decision 0193).
-    if matches!(caller, weft_domain::Caller::Agent { .. } | weft_domain::Caller::App(_)) {
+    if !matches!(caller, weft_domain::Caller::Operator | weft_domain::Caller::Member(_)) {
         return Err(Failure::new(
             ErrorCode::Forbidden,
             "only a person or the operator deletes a project, never an agent token or an app's key"
@@ -310,11 +316,24 @@ pub(super) async fn delete<S: Stores + crate::project_deletion::DeleteProject>(
         ));
     }
     let project = state.projects().get(&team, &name).await?;
-    let gone = S::delete_project(&state, &team, &project.name).await.map_err(|e| {
+    // Deleted, an app taken down for phishing would be made again in a minute with nothing against it.
+    if let Some(why) = weft_application::takedown_refusal(&*state.reports, &project).await? {
+        let again = "It can be deleted once the operator has put it back.";
+        return Err(Failure::new(ErrorCode::Forbidden, format!("{why} {again}")));
+    }
+    let done = S::delete_project(&state, &team, &project.name).await.map_err(|e| {
         Failure::new(ErrorCode::Unavailable, format!("projects are unavailable right now: {e}"))
     })?;
-    let domains =
-        gone.ok_or_else(|| Failure::from(weft_application::ProjectError::NotFound(name.clone())))?;
+    let domains = match done {
+        Deletion::Gone { domains } => domains,
+        Deletion::NoProject => return Err(weft_application::ProjectError::NotFound(name).into()),
+        Deletion::TakenDown => {
+            return Err(Failure::new(
+                ErrorCode::Conflict,
+                format!("{} was taken down as you deleted it: look at the project for why", project.name),
+            ));
+        }
+    };
     // Whatever a bucket that does not answer keeps, the uploads' sweep removes.
     let _ = tokio::time::timeout(BUCKET_ANSWERS_WITHIN, take_uploads_out(&state, &team, &project.id)).await;
     Ok(Json(ProjectDeleted { name: project.name.to_string(), domains }))

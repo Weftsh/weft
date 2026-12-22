@@ -19,37 +19,49 @@ pub const PASS_EVERY: Duration = Duration::from_secs(30);
 /// How the values of each kind stand under the keys a control plane holds.
 pub type Standing = Vec<(SealedKind, Tally)>;
 
+/// `$over` over the values of `$kind`, in the store that keeps them: every kind has one, or this does not compile.
+macro_rules! each {
+    ($state:ident, $ring:ident, $kind:ident, $over:ident) => {
+        match $kind {
+            SealedKind::Variables => Rekey { values: $state.env.as_ref(), ring: $ring }.$over($kind).await,
+            SealedKind::SshKeys => Rekey { values: $state.servers.as_ref(), ring: $ring }.$over($kind).await,
+            SealedKind::CloudTokens => {
+                Rekey { values: $state.clouds.as_ref(), ring: $ring }.$over($kind).await
+            }
+            SealedKind::BucketSecrets => {
+                Rekey { values: $state.storage.as_ref(), ring: $ring }.$over($kind).await
+            }
+            SealedKind::ServicePasswords | SealedKind::BackupSecrets => {
+                Rekey { values: $state.marketplace.as_ref(), ring: $ring }.$over($kind).await
+            }
+            SealedKind::Answers => {
+                Rekey { values: $state.idempotency.as_ref(), ring: $ring }.$over($kind).await
+            }
+            SealedKind::WebhookSecrets => {
+                Rekey { values: $state.webhooks.as_ref(), ring: $ring }.$over($kind).await
+            }
+        }
+    };
+}
+
 /// How the values of each kind stand under `ring`, read a page at a time.
 pub async fn standing<S: Stores>(
     state: &AppState<S>,
     ring: &KeyRing<dyn Sealer>,
 ) -> Result<Standing, SealedStoreError> {
-    use SealedKind::{Answers, BucketSecrets, CloudTokens, SshKeys, Variables, WebhookSecrets};
-    Ok(vec![
-        (Variables, Rekey { values: state.env.as_ref(), ring }.tally(Variables).await?),
-        (SshKeys, Rekey { values: state.servers.as_ref(), ring }.tally(SshKeys).await?),
-        (CloudTokens, Rekey { values: state.clouds.as_ref(), ring }.tally(CloudTokens).await?),
-        (BucketSecrets, Rekey { values: state.storage.as_ref(), ring }.tally(BucketSecrets).await?),
-        (Answers, Rekey { values: state.idempotency.as_ref(), ring }.tally(Answers).await?),
-        (WebhookSecrets, Rekey { values: state.webhooks.as_ref(), ring }.tally(WebhookSecrets).await?),
-    ])
+    let mut standing = Vec::with_capacity(SealedKind::ALL.len());
+    for kind in SealedKind::ALL {
+        standing.push((kind, each!(state, ring, kind, tally)?));
+    }
+    Ok(standing)
 }
 
 /// One pass over every kind: what is under the key before, sealed again under the new one. A kind that cannot be read
 /// is said and left for the next pass.
 pub async fn pass<S: Stores>(state: &AppState<S>, ring: &KeyRing<dyn Sealer>) -> Vec<(SealedKind, Pass)> {
-    use SealedKind::{Answers, BucketSecrets, CloudTokens, SshKeys, Variables, WebhookSecrets};
-    let passes = [
-        (Variables, Rekey { values: state.env.as_ref(), ring }.pass(Variables).await),
-        (SshKeys, Rekey { values: state.servers.as_ref(), ring }.pass(SshKeys).await),
-        (CloudTokens, Rekey { values: state.clouds.as_ref(), ring }.pass(CloudTokens).await),
-        (BucketSecrets, Rekey { values: state.storage.as_ref(), ring }.pass(BucketSecrets).await),
-        (Answers, Rekey { values: state.idempotency.as_ref(), ring }.pass(Answers).await),
-        (WebhookSecrets, Rekey { values: state.webhooks.as_ref(), ring }.pass(WebhookSecrets).await),
-    ];
     let mut done = Vec::new();
-    for (kind, passed) in passes {
-        match passed {
+    for kind in SealedKind::ALL {
+        match each!(state, ring, kind, pass) {
             Ok(passed) => done.push((kind, passed)),
             Err(error) => eprintln!("secret key: {} are left for the next pass: {error}", kind.as_str()),
         }
