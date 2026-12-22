@@ -63,8 +63,7 @@ fn token_to_every_host(file: &str, text: &str) -> Vec<String> {
 fn posthog_told_all(file: &str, text: &str) -> Vec<String> {
     let mut problems = Vec::new();
     for (at, _) in text.match_indices("posthog.init(") {
-        let call = text.get(at..).unwrap_or_default();
-        let call = call.split_once("\n  });").map_or(call, |(call, _)| call);
+        let call = said_in_call(text.get(at..).unwrap_or_default());
         problems.extend(HELD.iter().filter(|held| !call.contains(*held)).map(|held| {
             format!(
                 "{file}: `posthog.init` without `{held}`: PostHog would be sent what a visitor typed, from the page's \
@@ -73,6 +72,46 @@ fn posthog_told_all(file: &str, text: &str) -> Vec<String> {
         }));
     }
     problems
+}
+
+/// What the call `text` starts with is given, to the parenthesis that ends it, without its comments or what its strings
+/// say: an option named in either is not set.
+fn said_in_call(text: &str) -> String {
+    let (mut said, mut depth, mut rest) = (String::new(), 0usize, text);
+    while let Some(first) = rest.chars().next() {
+        let past = |end: &str| rest.find(end).map_or(rest.len(), |at| at + end.len());
+        let taken = match first {
+            '/' if rest.starts_with("//") => past("\n"),
+            '/' if rest.starts_with("/*") => past("*/"),
+            '"' | '\'' | '`' => string_end(rest, first),
+            _ => {
+                said.push(first);
+                match first {
+                    '(' => depth += 1,
+                    ')' if depth <= 1 => break,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                first.len_utf8()
+            }
+        };
+        rest = rest.get(taken..).unwrap_or_default();
+    }
+    said
+}
+
+/// Where the string `text` starts with ends, a quote after a backslash being one of its own.
+fn string_end(text: &str, quote: char) -> usize {
+    let mut escaped = false;
+    for (at, here) in text.char_indices().skip(1) {
+        match here {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            _ if here == quote => return at + here.len_utf8(),
+            _ => {}
+        }
+    }
+    text.len()
 }
 
 fn answer_in_an_attribute(file: &str, text: &str) -> Vec<String> {
@@ -134,6 +173,29 @@ mod tests {
             "    disable_capture_url_hashes: true,\n    before_send: cut,\n    mask_all_element_attributes: true,\n",
         );
         assert_eq!(posthog_told_all("web/site/src/scripts/analytics.ts", &held), Vec::<String>::new());
+    }
+
+    #[test]
+    fn reads_the_call_itself_however_it_is_laid_out_and_not_what_is_said_beside_it() {
+        let options = HELD.map(|held| held.replace("before_send:", "before_send: cut")).join(", ");
+        let set = format!("posthog.init(KEY, {{ api_host: \"https://a.b/(\", {options} }});");
+        let beside = [
+            // One line, no indent and four spaces, each with the options after the call.
+            format!("posthog.init(KEY, {{ api_host: HOST }});\nother({{ {options} }});\n  }});"),
+            format!("posthog.init(KEY, {{\n  api_host: HOST,\n}});\nconst later = {{ {options} }};\n  }});"),
+            format!("    posthog.init(KEY, {{\n      api_host: HOST,\n    }});\n    // {options}\n  }});"),
+            // Inside it, and not set: commented out, or only the words of a string.
+            format!("posthog.init(KEY, {{\n  // {options}\n}});"),
+            format!("posthog.init(KEY, {{ /* {options} */ api_host: HOST }});"),
+            format!("posthog.init(KEY, {{ api_host: '{options}' }});"),
+            format!("posthog.init(KEY, {{ api_host: \"a\\\"{options}\" }});"),
+        ];
+        for call in beside {
+            assert_eq!(posthog_told_all("web/site/src/a.ts", &call).len(), HELD.len(), "{call}");
+        }
+        for call in [&set, &format!("if (on) {{\n    {set}\n}}")] {
+            assert_eq!(posthog_told_all("web/site/src/a.ts", call), Vec::<String>::new(), "{call}");
+        }
     }
 
     #[test]
