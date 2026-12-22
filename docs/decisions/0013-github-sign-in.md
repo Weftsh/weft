@@ -48,3 +48,7 @@ After a stray character, or a change of owner, `credentials.json` read as holdin
 no token to forget while it was still on disk, and the next `weft login` wrote the file anew without every other control
 plane's. Only a file that is not there holds no token now. Any other is an error that names the file and the line, never
 its words, before a person is sent to sign in.
+
+`weft login` also hears each connection to its port on a thread of its own, and lets go of one that says nothing for ten
+seconds. It heard them one after the other, so a browser's spare connection, or any program on the machine, could keep
+the browser's answer waiting until the sign-in ran out.
