@@ -60,7 +60,7 @@ An issue or pull request has one of these at a time. `epic` marks the parent of 
 | Coordinator | every hour, every merge | Runs a script that gives each issue and pull request its next label | Judges the work |
 | Builder | `building` | One issue, one small pull request, green, then `needs-qa` | Builds what the issue does not ask |
 | QA tester | `needs-qa` | Uses the change by hand on the real programs, with photos. Writes `TEST VERDICT: PASS` or `BLOCK` | Reviews code |
-| Reviewer | `needs-review` | Reads the diff by `REVIEW.md`. Writes `VERDICT: PASS` or `BLOCK` | Changes code |
+| Reviewer | `needs-review` | Reads the diff by `REVIEW.md`, and judges whether a changed rule or check makes sense in the long run. Writes `VERDICT: PASS` or `BLOCK` | Changes code |
 | Fixer | `needs-fix` | Conflicts, failed CI, findings: a test that fails first, then the fix, one push | Loosens a test or a check |
 | Merger | `review-pass` | Runs a script that looks again at everything, and merges that exact commit or says why not | Overrules the script |
 | Deploy watcher | every merge | Watches production for 15 minutes. If it got worse, opens the revert | Merges it |
@@ -85,9 +85,15 @@ An issue or pull request has one of these at a time. `epic` marks the parent of 
 
 ## What always goes to the maintainer
 
-Changes to `.github/`, `CLAUDE.md`, `REVIEW.md` or a check that is already there; sign-in, permissions, secrets or
-billing; a revert of a change to the database; a choice that changes what gets built. A data migration does not: it needs
-QA's `Migration tested: yes`, from a run on a stack with data in it.
+Changes to `.github/`, `REVIEW.md` or the merge gate itself (`tools/factory-check.sh`, `xtask/src/factory_check*`);
+sign-in, permissions, secrets or billing; a revert of a change to the database; a choice that changes what gets built.
+
+Two things do not, because an agent answers for them in its verdict:
+
+- A data migration needs QA's `Migration tested: yes`, from a run on a stack with data in it.
+- A change to `CLAUDE.md`, `architecture.json` or a check that is already there needs the reviewer's `Architecture: sound`:
+  what made it necessary, what it lets through that was refused before, whether it keeps the layers, and whether we
+  would still want it in two years. A choice of direction that the decisions do not settle goes to the maintainer.
 
 ## What holds it
 
