@@ -46,18 +46,42 @@ pub(crate) fn grantees(access: &AccessPolicy) -> String {
     access.grantees().iter().map(ToString::to_string).collect::<Vec<_>>().join(" ")
 }
 
-/// Keeps a project's settings in place of those it had, whose row `tx` holds.
+/// Keeps what of `now` is not as it was, `had`, in the row of `project`, which `tx` holds. The rest is not written: what
+/// this release read of it may be less than what a newer one kept there.
 pub(crate) async fn keep(
     tx: &mut PgConnection,
     project: &ProjectId,
-    settings: &Settings,
+    had: &Settings,
+    now: &Settings,
 ) -> sqlx::Result<()> {
-    let Settings { access, freeze, build } = settings;
-    let kept = sqlx::query(
-        "UPDATE projects SET access_grantees = $2, protect_production = $3, private = $4, freeze_previews_minutes = $5, \
-         freeze_production_minutes = $6, build_settings = $7 WHERE id = $1",
-    );
-    let kept = kept.bind(project.as_str()).bind(grantees(access)).bind(access.protect_production);
-    let kept = kept.bind(access.private).bind(stored(freeze.previews)).bind(stored(freeze.production));
-    kept.bind(build_settings(build)).execute(tx).await.map(|_| ())
+    if now.access != had.access {
+        let access = &now.access;
+        sqlx::query(
+            "UPDATE projects SET access_grantees = $2, protect_production = $3, private = $4 WHERE id = $1",
+        )
+        .bind(project.as_str())
+        .bind(grantees(access))
+        .bind(access.protect_production)
+        .bind(access.private)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if now.freeze != had.freeze {
+        sqlx::query(
+            "UPDATE projects SET freeze_previews_minutes = $2, freeze_production_minutes = $3 WHERE id = $1",
+        )
+        .bind(project.as_str())
+        .bind(stored(now.freeze.previews))
+        .bind(stored(now.freeze.production))
+        .execute(&mut *tx)
+        .await?;
+    }
+    if now.build != had.build {
+        sqlx::query("UPDATE projects SET build_settings = $2 WHERE id = $1")
+            .bind(project.as_str())
+            .bind(build_settings(&now.build))
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
 }

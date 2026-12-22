@@ -261,7 +261,7 @@ Each is stated as the code is today, with where it is tracked. "Not tracked" mea
 
 ## 6. How it is held
 
-- **The rule.** `CLAUDE.md`, "Testing standards": "A security claim needs a test that tries the attack". The tests
+- **The rule.** `docs/working/testing.md`: "A security claim needs a test that tries the attack". The tests
   named in section 4 are those tests; a row that says "No test tries this" breaks the rule or names a claim that is
   not made.
 - **Static gates** (`cargo xtask check` and CI):

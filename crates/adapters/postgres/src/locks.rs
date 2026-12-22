@@ -13,8 +13,9 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres, Transaction};
 use tokio::sync::{Mutex as Turn, OwnedMutexGuard};
 
-/// The most teams this control plane holds a lock of at once.
-const MOST_HELD: u32 = 4;
+/// The most teams this control plane holds a lock of at once. The looks at the teams' edges may take nine of them, for as
+/// long as a provider does not answer (`edge.rs` of the control plane is held to leaving some); the rest are for people.
+pub const MOST_LOCKS: u32 = 16;
 /// How long one who wants a team's lock waits for it in all: for its turn here, for a connection, and for the lock
 /// itself, which another control plane may hold.
 const WAITS: Duration = Duration::from_secs(20);
@@ -58,7 +59,7 @@ impl Locks {
     /// Locks in the database `stores` reaches. It connects only as a lock is taken.
     pub(crate) fn beside(stores: &PgPool) -> Self {
         let options = PgPoolOptions::new()
-            .max_connections(MOST_HELD)
+            .max_connections(MOST_LOCKS)
             .acquire_timeout(WAITS)
             .idle_timeout(Duration::from_secs(60));
         let pool = options.connect_lazy_with((*stores.connect_options()).clone());

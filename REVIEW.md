@@ -24,7 +24,9 @@ Keep this file short. When a bullet gains a gate, delete the prose here and poin
 
 ## How a pull request is reviewed
 
-By a separate agent, on every pull request, before it merges (said 22 December 2026):
+On GitHub, on every pull request, before it merges: the review there is waited for unless the maintainer directly says
+otherwise. An agent of the author's own may read it first, by the same rules, and does not stand in for it (both said 22
+December 2026).
 
 - It is given the pull request, its tree and this file, and not the author's opinion: the description is a claim to check.
 - It reads the whole change and the code around it, in this order: does each fix close its hole on every path, and open
@@ -80,7 +82,7 @@ something, or hands something out. For each, the change says the answer or shows
 ## Design review
 
 A verdict of its own, beside the code's, on every new page or screen and every change to how one looks or reads
-(`CLAUDE.md`, "From a feature to main", step 9). It needs screenshots at 1280px and 375px, the homepage's beside them,
+(`docs/working/flow.md`, step 9). It needs screenshots at 1280px and 375px, the homepage's beside them,
 and passes only when each of these does:
 
 - **It could only be Weft's.** Read every heading, paragraph and card as if another company's name were on it. One that is

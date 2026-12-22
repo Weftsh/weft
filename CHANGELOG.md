@@ -7,6 +7,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Control plane
 
+- **If you run more than one control plane on one database**, stop the old ones before the first of this release starts, or
+  restart the new ones once the last old one is gone. Beside an older one, a new control plane may otherwise go on moving
+  servers to the release before (decision 0069). One control plane, restarted as usual, needs nothing.
 - Two changes to who may open a project's previews made at the same moment are both kept, as are two to when it freezes or
   how it builds. The second undid the first: of two people taken off at once, one could still open them.
 - The control plane no longer copies all its settings several times for each request it answers.

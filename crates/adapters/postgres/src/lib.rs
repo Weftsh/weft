@@ -65,7 +65,7 @@ mod webhooks;
 use std::time::Duration;
 
 pub use changes::PgChangeFeed;
-pub use locks::PgLock;
+pub use locks::{MOST_LOCKS, PgLock};
 pub use project_deletion::Deletion;
 use rows::readable;
 use sqlx::PgPool;
@@ -93,8 +93,8 @@ impl PgStores {
         Self::connect_with_max_connections(url, Self::DEFAULT_MAX_CONNECTIONS).await
     }
 
-    /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections, and up to four
-    /// more while teams' locks are held (`locks`).
+    /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections, and up to
+    /// [`MOST_LOCKS`] more while teams' locks are held (`locks`).
     pub async fn connect_with_max_connections(url: &str, max_connections: u32) -> Result<Self, sqlx::Error> {
         let options = PgPoolOptions::new().max_connections(max_connections).acquire_timeout(GIVES_UP);
         // Set once connected, not as it connects: poolers in front of a database refuse start-up settings.
