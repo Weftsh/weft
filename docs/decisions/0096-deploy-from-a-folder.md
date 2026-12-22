@@ -82,6 +82,12 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
 - No incremental uploads: each deploy sends the whole archive, as `git push` of a new repository would. Uploading only
   what changed (Vercel hashes each file) is later.
 
+Amended 22 December 2026: what is said above of a bucket, that any server takes such a build, is not so yet. A build is
+taken from the bucket only inside a build job, and a server that lacks a deployment is given one only where the
+deployment has a commit to build again (decision 0036), so a deployment made from a folder runs only on the server it
+was first deployed on, with a bucket or without one. That is a gap, not the intent: a server is to be told to take such
+a build from the bucket, and to refuse the job, never to clone the branch in its place, where the bucket lacks it.
+
 ## Changed 21 December 2026: what folders may take of the control plane
 
 The review of this date found that the control plane read up to 100 MB of any archive before it looked the upload up,

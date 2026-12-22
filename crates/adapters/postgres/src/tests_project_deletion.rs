@@ -3,7 +3,7 @@
 
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::{ProjectId, ProjectSlug, TeamId, Timestamp};
-use weft_ports::{AbuseStore, ProjectStore, TellsOfTakedowns};
+use weft_ports::{AbuseStore, ProjectStore, TellsOfTakedowns, UploadStore};
 use weft_testkit::tells_of_servers::word;
 
 use super::{fresh, run};
@@ -45,7 +45,7 @@ async fn fill(stores: &PgStores, project: &str, name: &str) {
         "INSERT INTO moves (id, team, project, environment, from_server, to_server, memory_mb, phase, cause, \
          booked_at, changed_at) VALUES ('mov_' || $1, 'team_default', $1, 'production', 'srv_1', 'srv_2', 512, 'done', 'drain', 1, 1)",
         "INSERT INTO disk_writes (project, revision, server, writes, at) VALUES ($1, 'rev_' || $1, 'srv_1', '{}', 1)",
-        "INSERT INTO uploads (id, team, project, bytes, sha256, place, created_at) VALUES ('upl_' || $1, 'team_default', $1, 1, 's', 'bucket', 1)",
+        "INSERT INTO uploads (id, team, project, bytes, sha256, place, created_at) VALUES ('upl_' || $1, 'team_default', $1, 1, 's', 'control-plane', 1)",
         "INSERT INTO app_state_words (server, team, at) VALUES ('srv_1', 'team_default', 1) ON CONFLICT DO NOTHING",
         "INSERT INTO app_states (server, project, revision, awake) VALUES ('srv_1', $1, 'rev_' || $1, 'running')",
         "INSERT INTO networks (team, name) VALUES ('team_default', 'pair') ON CONFLICT DO NOTHING",
@@ -176,6 +176,29 @@ fn deleting_a_project_takes_every_row_kept_for_it_and_nothing_of_another() {
         assert_eq!(stores.delete_project(&team(), &named("shop"), NOW).await.unwrap(), Deletion::NoProject);
         let other = TeamId::parse("team_other").unwrap();
         assert_eq!(stores.delete_project(&other, &named("blog"), NOW).await.unwrap(), Deletion::NoProject);
+    });
+}
+
+/// An archive in the team's bucket is found by its upload's record alone, so that outlives the project until the sweep has
+/// removed both.
+#[test]
+fn keeps_the_record_of_a_folder_sent_to_the_teams_bucket_for_the_sweep() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        project(&stores, "prj_shop", "shop").await;
+        sqlx::query(
+            "INSERT INTO uploads (id, team, project, bytes, sha256, place, deployed, created_at) \
+             VALUES ('upl_1', 'team_default', 'prj_shop', 1, 's', 'bucket', 'rev_1', 1)",
+        )
+        .execute(&stores.pool)
+        .await
+        .unwrap();
+        let gone = stores.delete_project(&team(), &named("shop"), NOW).await.unwrap();
+        assert!(matches!(gone, Deletion::Gone { .. }));
+        stores.clear_left_behind(NOW).await.unwrap();
+        let left = stores.made_before(Timestamp::from_millis(2), 10).await.unwrap();
+        assert_eq!(left.iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), ["upl_1"]);
+        assert_eq!(left[0].deployed, None, "due an hour after it was made, not a day");
     });
 }
 

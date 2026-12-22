@@ -35,7 +35,7 @@ fn builds_a_production_again_for_a_server_it_spreads_to_while_the_spread_runs_th
     called_in(&world, "s3");
     let revision = live_on_s1(&world, &"c".repeat(40));
     let rebuild = |on: &str, folder: &str| {
-        block_on(world.builds().rebuild(&project(), &revision, &server(on), folder)).unwrap()
+        block_on(world.builds().rebuild(&[project()], &project(), &revision, &server(on), folder)).unwrap()
     };
     assert_eq!(rebuild("s2", "f1"), None, "nothing spreads shop to s2 yet");
     assert!(spread_to(&world, "s2"));
@@ -70,6 +70,7 @@ fn builds_no_preview_for_a_server_its_production_spreads_to() {
         None,
     ))
     .unwrap();
-    let rebuilt = block_on(world.builds().rebuild(&project(), &preview.id, &server("s2"), "f1")).unwrap();
+    let rebuilt =
+        block_on(world.builds().rebuild(&[project()], &project(), &preview.id, &server("s2"), "f1")).unwrap();
     assert_eq!(rebuilt, None, "a preview never spreads: s2 runs shop's production alone");
 }

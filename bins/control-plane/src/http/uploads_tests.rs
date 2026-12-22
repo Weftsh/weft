@@ -10,8 +10,8 @@ use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use weft_adapter_fakes::ManualClock;
-use weft_ports::UploadStore;
+use weft_adapter_fakes::{FakeBuckets, ManualClock};
+use weft_ports::{ObjectStore, UploadStore};
 
 use super::tests::{AGENT_TOKEN, TOKEN, agent, authed, call, state};
 use super::*;
@@ -167,4 +167,34 @@ async fn the_sweep_lets_go_of_an_upload_nobody_deployed_after_an_hour() {
     clock.advance(Duration::from_secs(60));
     assert_eq!(crate::upload_sweep::sweep(&state).await, 1);
     assert_eq!(state.uploads.list(&weft_domain::TeamId::first()).await.unwrap(), []);
+}
+
+/// The build of a deleted project never says it ended, and the URL a folder is sent to works for 15 minutes, so an
+/// archive may even arrive once its project is gone.
+#[tokio::test]
+async fn a_deleted_projects_folder_leaves_the_teams_bucket_whenever_it_arrives() {
+    let buckets = Arc::new(FakeBuckets::default());
+    let bucket = buckets.make("acme-weft", "AKIAACME", "s3cr3t-acme");
+    let (_, state, clock) = plane().await;
+    let state = state.with_buckets(buckets);
+    let app = router(state.clone());
+    let storage = json!({"endpoint": "https://s3.eu-central-1.amazonaws.com", "region": "eu-central-1",
+        "bucket": "acme-weft", "access_key_id": "AKIAACME", "secret_access_key": "s3cr3t-acme"});
+    assert_eq!(authed(&app, Method::PUT, "/v1/storage", Some(storage)).await.0, StatusCode::OK);
+    let (id, _) = made(&app, TOKEN).await;
+    let team = weft_domain::TeamId::first();
+    let key = state.uploads.list(&team).await.unwrap()[0].key();
+    bucket.put(&key, ARCHIVE.to_vec()).await.unwrap();
+    let (status, started) =
+        authed(&app, Method::POST, "/v1/projects/shop/deployments", Some(json!({"upload": id}))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+
+    let (status, gone) = authed(&app, Method::DELETE, "/v1/projects/shop", None).await;
+    assert_eq!(status, StatusCode::OK, "{gone}");
+    assert!(bucket.list("uploads/").await.unwrap().is_empty(), "it goes with its project");
+    bucket.put(&key, ARCHIVE.to_vec()).await.unwrap();
+    clock.advance(Duration::from_secs(60 * 60));
+    assert_eq!(crate::upload_sweep::sweep(&state).await, 1);
+    assert!(bucket.list("uploads/").await.unwrap().is_empty(), "and one that came after it, within the hour");
+    assert_eq!(state.uploads.list(&team).await.unwrap(), []);
 }

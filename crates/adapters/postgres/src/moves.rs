@@ -53,6 +53,9 @@ macro_rules! move_columns {
     };
 }
 
+#[path = "moves_of_team.rs"]
+mod of_team;
+
 type MoveRow = (
     String,
     String,
@@ -347,6 +350,18 @@ impl MoveStore for PgStores {
         .await
         .map_err(unavailable)?;
         rows.into_iter().map(read).collect()
+    }
+
+    async fn moving_in(&self, team: &TeamId) -> Result<Vec<Move>, ServerStoreError> {
+        of_team::moving_in(self, team).await
+    }
+
+    async fn last_off(
+        &self,
+        servers: &[ServerId],
+        projects: &[ProjectId],
+    ) -> Result<Vec<Move>, ServerStoreError> {
+        of_team::last_off(self, servers, projects).await
     }
 
     async fn fail_over(

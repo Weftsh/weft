@@ -9,7 +9,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_adapter_fakes::ManualClock;
 use weft_domain::{MoveId, MovePhase, ServerId, Standing, TeamId};
-use weft_ports::{MoveStore, ServerStore};
+use weft_ports::{AbuseStore, Clock, MoveStore, ServerStore};
 
 use super::router;
 use super::routing_table::challenges_passed_tests::passed_among;
@@ -229,6 +229,30 @@ async fn builds_the_app_again_for_its_target_and_a_build_that_fails_there_cancel
     assert_eq!(srv_1.standing, Standing::Active, "the drain stopped: srv_1 takes apps again");
 }
 
+/// The build that failed is of a deployment made as a preview, and the move is of production, which serves it.
+#[tokio::test]
+async fn a_promoted_preview_that_fails_to_build_on_the_target_cancels_productions_move() {
+    let plane = plane().await;
+    let branch = Some(json!({"branch": "feature"}));
+    let (_, preview) = authed(&plane.app, Method::POST, "/v1/projects/shop/deployments", branch).await;
+    let preview = preview["id"].as_str().unwrap();
+    let (_, claimed) = agent(&plane.app, "/v1/agent/claim", json!({"server": "srv_2"})).await;
+    let job = claimed["job"]["id"].as_str().expect("srv_2 has more room, and takes the previews");
+    let built = json!({"server": "srv_2", "succeeded": true, "commit": "d".repeat(40)});
+    agent(&plane.app, &format!("/v1/agent/jobs/{job}/report"), built).await;
+    let promote = format!("/v1/projects/shop/deployments/{preview}/promote");
+    let (status, live) = authed(&plane.app, Method::POST, &promote, None).await;
+    assert_eq!(status, StatusCode::OK, "{live}");
+    let id = plane.drain().await;
+    let missing = json!({"server": "srv_2", "folder": "a-new-folder",
+        "missing": [{"project": "prj_1", "revision": preview}]});
+    let (_, claimed) = agent(&plane.app, "/v1/agent/claim", missing).await;
+    let job = claimed["job"]["id"].as_str().expect("srv_2 builds it again");
+    let failed = json!({"server": "srv_2", "succeeded": false, "detail": "no space left"});
+    agent(&plane.app, &format!("/v1/agent/jobs/{job}/report"), failed).await;
+    assert_eq!(plane.phase(&id).await, MovePhase::Cancelled, "production stays on srv_1");
+}
+
 /// The build again for a move is a build as any other: an agent too old for what the project asks is not given it, and
 /// the app stays where it runs rather than being served there as its source.
 #[tokio::test]
@@ -260,6 +284,25 @@ async fn the_loop_cancels_a_move_that_never_switched_and_then_has_nothing_to_tur
     let cancelled = plane.state.servers.find_move(&id).await.unwrap().unwrap();
     assert_eq!(cancelled.why.as_deref(), Some("it did not switch within 45 minutes of its booking"));
     assert_eq!(crate::moving::step_every_team(&plane.state).await, Vec::new(), "no move, no server draining");
+}
+
+/// Neither server's table names an app that is taken down, so neither says a step of its move.
+#[tokio::test]
+async fn the_loop_takes_the_move_of_an_app_taken_down_to_its_end() {
+    let plane = plane().await;
+    let id = plane.drain().await;
+    let (by, reason) = (weft_domain::abuse::TakenDownBy::Operator, "phishing".to_owned());
+    let project = weft_domain::ProjectId::parse("prj_1").unwrap();
+    let down = weft_domain::abuse::Takedown { project, by, reason, at: plane.clock.now() };
+    plane.state.reports.take_down(&down).await.unwrap();
+    for server in ["srv_1", "srv_2"] {
+        assert!(!plane.routed(server, "shop-1757ems0.weft.test").await);
+    }
+    let turns = crate::moving::step_every_team(&plane.state).await;
+    assert_eq!(turns, vec![(TeamId::first(), Ok(true))]);
+    assert_eq!(plane.phase(&id).await, MovePhase::Done);
+    let placed = plane.state.servers.placements().await.unwrap();
+    assert_eq!(placed.iter().map(|p| p.server.as_str()).collect::<Vec<_>>(), ["srv_2"]);
 }
 
 #[tokio::test]
@@ -305,59 +348,8 @@ async fn refuses_a_drain_whose_app_fits_on_no_other_server_and_leaves_the_server
     assert!(plane.state.servers.moving().await.unwrap().is_empty());
 }
 
-/// shop.example.com reaches shop by srv_1's address (this control plane publishes no names): once shop's move is over,
-/// srv_1 still forwards that domain to srv_2, which still believes who asked from srv_1, and nothing else of shop.
-#[tokio::test]
-async fn the_server_production_left_forwards_a_domain_on_its_address_after_the_move() {
-    let plane = plane().await;
-    let id = plane.moved_off_srv_1().await;
-    let forwarding = json!({"part": "forwarding", "id": id.as_str(), "to": "203.0.113.2"});
-    assert_eq!(plane.part("srv_1", "shop.example.com").await, Some(forwarding));
-    assert!(!plane.routed("srv_1", "shop-1757ems0.weft.test").await, "Weft's own names point at srv_2 now");
-    assert_eq!(plane.part("srv_2", "shop.example.com").await, None, "srv_2 runs it as its own");
-    assert_eq!(plane.forwarders("srv_2").await, json!(["203.0.113.1"]));
+#[path = "agent_reads_tests.rs"]
+mod agent_reads;
 
-    authed(&plane.app, Method::DELETE, "/v1/projects/shop/domains/shop.example.com", None).await;
-    assert!(!plane.routed("srv_1", "shop.example.com").await, "nothing left to forward");
-    assert_eq!(plane.forwarders("srv_2").await, json!([]));
-}
-
-/// Removing the server production left ends its forwarding, and says which record to change: the domain still
-/// pointed there.
-#[tokio::test]
-async fn removing_the_server_says_the_domain_it_forwarded_still_points_there() {
-    let plane = plane().await;
-    plane.moved_off_srv_1().await;
-    let (status, removed) = authed(&plane.app, Method::POST, "/v1/servers/srv_1/remove", None).await;
-    assert_eq!(status, StatusCode::OK, "{removed}");
-    let record = json!({"type": "A", "name": "shop", "zone": "example.com", "value": "203.0.113.2"});
-    assert_eq!(removed["repoint"][0]["domain"], "shop.example.com");
-    assert_eq!(removed["repoint"][0]["records"], json!([record]));
-    assert_eq!(plane.forwarders("srv_2").await, json!([]), "srv_1 forwards nothing now");
-}
-
-/// `weft servers list` names the move on both servers, holds the app's room on the one it moves to from the booking,
-/// and, once it is over, says which domain the server it left still forwards and the record that ends it.
-#[tokio::test]
-async fn the_servers_list_names_each_move_on_both_servers_and_what_the_one_left_still_forwards() {
-    let plane = plane().await;
-    let shop = plane.listed("srv_1").await["reserved_mb"].clone();
-    assert_eq!(plane.listed("srv_2").await["reserved_mb"], 0);
-    let id = plane.drain().await;
-    let moving =
-        json!([{"id": id.as_str(), "app": "shop", "from": "srv_1", "to": "srv_2", "phase": "booked"}]);
-    let (srv_1, srv_2) = (plane.listed("srv_1").await, plane.listed("srv_2").await);
-    assert_eq!((&srv_1["moving"], &srv_2["moving"]), (&moving, &moving));
-    assert_eq!(srv_2["reserved_mb"], shop, "the booking holds shop's room on srv_2");
-    assert_eq!(srv_2["apps"], Value::Null, "placed there only at the switch");
-    assert_eq!(srv_1["forwards"], Value::Null, "its window is the move's own");
-
-    plane.finish(&id).await;
-    let (srv_1, srv_2) = (plane.listed("srv_1").await, plane.listed("srv_2").await);
-    assert_eq!((&srv_1["moving"], &srv_2["moving"]), (&Value::Null, &Value::Null));
-    assert_eq!((&srv_2["reserved_mb"], &srv_2["apps"]), (&shop, &json!(["shop"])));
-    let record = json!({"type": "A", "name": "shop", "zone": "example.com", "value": "203.0.113.2"});
-    assert_eq!(srv_1["forwards"][0]["domain"], "shop.example.com");
-    assert_eq!(srv_1["forwards"][0]["records"], json!([record]));
-    assert_eq!(srv_2["forwards"], Value::Null);
-}
+#[path = "moves_forwarded_tests.rs"]
+mod forwarded;

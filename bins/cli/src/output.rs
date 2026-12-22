@@ -377,7 +377,7 @@ mod tests;
 fn deleted(gone: &weft_contracts::ProjectDeleted) -> String {
     let mut lines = vec![format!(
         "Deleted {}. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers \
-         get their memory back.",
+         get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.",
         gone.name
     )];
     for domain in &gone.domains {

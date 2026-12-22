@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use weft_domain::{CustomDomain, ProjectId};
 use weft_ports::{DomainStore, DomainStoreError};
@@ -11,6 +11,7 @@ use crate::lock;
 #[derive(Debug, Default)]
 pub struct MemoryDomains {
     owners: Mutex<BTreeMap<CustomDomain, ProjectId>>,
+    whole_reads: AtomicUsize,
     failing: AtomicBool,
 }
 
@@ -57,12 +58,29 @@ impl DomainStore for MemoryDomains {
     }
 
     async fn all(&self) -> Result<Vec<(CustomDomain, ProjectId)>, DomainStoreError> {
+        self.whole_reads.fetch_add(1, Ordering::SeqCst);
         self.reached()?;
         Ok(lock(&self.owners).iter().map(|(d, p)| (d.clone(), p.clone())).collect())
+    }
+
+    async fn of_projects(
+        &self,
+        projects: &[ProjectId],
+    ) -> Result<Vec<(CustomDomain, ProjectId)>, DomainStoreError> {
+        self.reached()?;
+        let owners = lock(&self.owners);
+        let theirs = owners.iter().filter(|(_, project)| projects.contains(project));
+        Ok(theirs.map(|(d, p)| (d.clone(), p.clone())).collect())
     }
 }
 
 impl MemoryDomains {
+    /// How often every team's domains were read at once, which no call a server makes every few seconds may do
+    /// (decision 0162).
+    pub fn whole_reads(&self) -> usize {
+        self.whole_reads.load(Ordering::SeqCst)
+    }
+
     /// Makes every later read fail (`true`), or work again (`false`).
     pub fn fail(&self, failing: bool) {
         self.failing.store(failing, Ordering::SeqCst);

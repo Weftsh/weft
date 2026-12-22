@@ -206,6 +206,20 @@ impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U,
         }
         Ok(self.store.remove(&upload.team, &upload.id).await?)
     }
+
+    /// Takes what was sent for `project`, just deleted, out of `team`'s `bucket`. The records stay for the sweep, which
+    /// looks once nothing more can arrive: the URL an archive is sent to outlives its project by minutes.
+    pub async fn empty<B: ObjectStore>(
+        &self,
+        team: &TeamId,
+        project: &ProjectId,
+        bucket: &B,
+    ) -> Result<(), UploadsError> {
+        for upload in self.store.list(team).await?.iter().filter(|u| &u.project == project) {
+            bucket.delete(&upload.key()).await?;
+        }
+        Ok(())
+    }
 }
 
 impl<

@@ -19,7 +19,7 @@ test("a deleted project is said once, with each domain that still points at it",
   assert.ok(gone);
   assert.equal(
     deletedWords(gone),
-    "Deleted shop. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. shop.com pointed at it: remove its DNS record. www.shop.com pointed at it: remove its DNS record.",
+    "Deleted shop. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there. shop.com pointed at it: remove its DNS record. www.shop.com pointed at it: remove its DNS record.",
   );
   assert.equal(takeDeleted(storage), undefined);
 });

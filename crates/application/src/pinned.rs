@@ -7,20 +7,27 @@ use std::collections::BTreeMap;
 use weft_domain::{CustomDomain, ProjectId, points_by_address};
 use weft_ports::{DomainStore, DomainStoreError};
 
-/// Each project whose production is pinned, with every domain of it that reaches it by an address. `published`:
+/// Productions custom domains pin to their server, each with those domains.
+pub type Pinned = BTreeMap<ProjectId, Vec<CustomDomain>>;
+
+/// Each of `projects` whose production is pinned, with every domain of it that reaches it by an address. `published`:
 /// whether this control plane publishes Weft's names, so a domain under its zone may follow production by a CNAME
 /// instead.
 pub async fn pinned_productions<D: DomainStore + ?Sized>(
     domains: &D,
+    projects: &[ProjectId],
     published: bool,
-) -> Result<BTreeMap<ProjectId, Vec<CustomDomain>>, DomainStoreError> {
-    let mut pinned: BTreeMap<ProjectId, Vec<CustomDomain>> = BTreeMap::new();
-    for (domain, project) in domains.all().await? {
-        if points_by_address(&domain, published) {
-            pinned.entry(project).or_default().push(domain);
-        }
+) -> Result<Pinned, DomainStoreError> {
+    Ok(pinned_among(&domains.of_projects(projects).await?, published))
+}
+
+/// `pinned_productions`, given the projects' domains.
+pub fn pinned_among(domains: &[(CustomDomain, ProjectId)], published: bool) -> Pinned {
+    let mut pinned = Pinned::new();
+    for (domain, project) in domains.iter().filter(|(domain, _)| points_by_address(domain, published)) {
+        pinned.entry(project.clone()).or_default().push(domain.clone());
     }
-    Ok(pinned)
+    pinned
 }
 
 #[cfg(test)]
@@ -40,7 +47,8 @@ mod tests {
         add(&shop, "shop.example");
         add(&shop, "acme-shop.org");
         add(&blog, "www.blog.example");
-        let pinned = block_on(pinned_productions(&domains, true)).unwrap();
+        let both = [shop, blog.clone()];
+        let pinned = block_on(pinned_productions(&domains, &both, true)).unwrap();
         let shown: Vec<_> =
             pinned.iter().flat_map(|(p, d)| d.iter().map(move |d| format!("{p}: {d}"))).collect();
         assert_eq!(
@@ -48,7 +56,9 @@ mod tests {
             ["prj_shop: acme-shop.org", "prj_shop: shop.example"],
             "www.blog.example follows production by a CNAME"
         );
-        let unpublished = block_on(pinned_productions(&domains, false)).unwrap();
+        let unpublished = block_on(pinned_productions(&domains, &both, false)).unwrap();
         assert_eq!(unpublished.len(), 2, "with no names published, every domain is an address");
+        let blogs = block_on(pinned_productions(&domains, std::slice::from_ref(&blog), false)).unwrap();
+        assert_eq!(blogs.keys().collect::<Vec<_>>(), [&blog], "of the projects asked about alone");
     }
 }

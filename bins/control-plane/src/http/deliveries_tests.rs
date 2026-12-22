@@ -65,6 +65,23 @@ async fn hands_a_due_job_to_the_server_production_runs_on_with_the_apps_own_key(
 }
 
 #[tokio::test]
+async fn hands_out_the_jobs_of_a_project_whose_first_production_was_a_promoted_preview() {
+    let state = state();
+    let (app, _) = claimed_env_in(state.clone(), "feature").await;
+    let key = server_key(&state, "srv_1");
+    let (_, listed) = call(&app, Method::GET, "/v1/projects/shop/deployments", None, Some(TOKEN)).await;
+    let preview = listed[0]["id"].as_str().unwrap();
+    let built = json!({"server": "srv_1", "succeeded": true, "commit": "c".repeat(40)});
+    call(&app, Method::POST, "/v1/agent/jobs/job_3/report", Some(built), Some(&key)).await;
+    let promote = format!("/v1/projects/shop/deployments/{preview}/promote");
+    let (status, live) = call(&app, Method::POST, &promote, None, Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{live}");
+    call(&app, Method::POST, JOBS, Some(json!({"path": "/api/email"})), Some(TOKEN)).await;
+    let deliveries = claim(&app, "srv_1", &key).await;
+    assert_eq!(deliveries[0]["path"], "/api/email", "srv_1 runs shop's production: {deliveries}");
+}
+
+#[tokio::test]
 async fn settles_a_job_by_the_report_of_the_server_holding_it_and_no_other() {
     let (state, app, key, _) = queued().await;
     let job = claim(&app, "srv_1", &key).await[0]["job"].as_str().unwrap().to_owned();
@@ -125,4 +142,20 @@ async fn hands_another_teams_server_none_of_this_teams_jobs_whatever_it_is_named
     let key =
         ServerKeys { auth: state.server_keys.as_ref() }.issue(&other, &ServerId::parse("srv_1").unwrap());
     assert_eq!(claim(&app, "srv_1", &key).await, json!([]), "a key of another team's, naming shop's server");
+}
+
+/// Nothing of a project taken down runs, so a job handed out would be refused by a router with no route for it, and die
+/// of it (decision 0089).
+#[tokio::test]
+async fn a_takedown_holds_a_projects_jobs_until_it_is_restored() {
+    const TAKEDOWN: &str = "/v1/abuse/takedowns/shop";
+    let (_, app, key, _) = queued().await;
+    let why = Some(json!({"reason": "a report"}));
+    let (status, down) = call(&app, Method::POST, TAKEDOWN, why, Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{down}");
+    assert_eq!(claim(&app, "srv_1", &key).await, json!([]), "shop is down");
+    let (status, up) = call(&app, Method::DELETE, TAKEDOWN, None, Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{up}");
+    let deliveries = claim(&app, "srv_1", &key).await;
+    assert_eq!((&deliveries[0]["path"], &deliveries[0]["attempt"]), (&json!("/api/email"), &json!(1)));
 }

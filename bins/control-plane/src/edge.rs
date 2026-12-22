@@ -1,10 +1,13 @@
 //! Edge mode's loop (decision 0086): each team's edge looked at every half minute, on every control plane that runs.
-//! A holder or standby that can no longer hold the address is replaced by compare-and-set, and the provider is
-//! brought to the record under the team's edge lock, so two control planes looking at once agree
-//! (`specs/tla/EdgeAddress.tla`).
+//! A holder or standby that can no longer hold the address is replaced by compare-and-set, for every team, before any
+//! provider is asked; and each provider is brought to the record under the team's edge lock, so two control planes
+//! looking at once agree (`specs/tla/EdgeAddress.tla`).
 
+use std::time::Duration;
+
+use tokio::sync::watch;
 use weft_application::Edge;
-use weft_domain::{Activity, TeamId};
+use weft_domain::{Activity, CloudKind, TeamId};
 use weft_ports::{Clock, EdgeStore, Ids, Sealer};
 
 use crate::autoscaler::EVERY;
@@ -36,35 +39,78 @@ impl<S: Stores> AppState<S> {
     }
 }
 
-/// One look at every team's edge: what each wrote in its activity log, or why it could not look. One team's failure
-/// never keeps the others from their look. A team whose holder or standby changed is announced: its servers' routing
-/// tables say who passes its requests, and its names point back at its servers while no server holds the address.
-pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<Vec<Activity>, String>)> {
+/// The first half of a look at every team's edge: what each wrote in its activity log, or why it could not look. It
+/// asks no provider, so none can keep a team waiting, and one team's failure never keeps the others from their look. A
+/// team whose holder or standby changed is announced: its servers' routing tables say who passes its requests, and its
+/// names point back at its servers while no server holds the address.
+async fn choose_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<Vec<Activity>, String>)> {
     let edges = match state.servers.edges().await {
         Ok(edges) => edges,
         Err(error) => return vec![(TeamId::first(), Err(error.to_string()))],
     };
     let mut done = Vec::with_capacity(edges.len());
     for edge in edges {
-        let outcome = match state.provider(edge.cloud) {
-            Some(provider) => state.edge(&edge.team).pass(provider).await.map_err(|e| e.to_string()),
-            None => Err(format!("this control plane reaches no {} account", edge.cloud.as_str())),
-        };
-        if outcome.as_ref().is_ok_and(|told| !told.is_empty()) {
+        let told = state.edge(&edge.team).choose_servers().await.map_err(|e| e.to_string());
+        if told.as_ref().is_ok_and(|told| !told.is_empty()) {
             state.changes.announce(Some(&edge.team)).await;
         }
-        done.push((edge.team, outcome));
+        done.push((edge.team, told));
     }
     done
 }
 
-/// Looks at every team's edge every `EVERY` until the process stops, saying in its log what changed.
+/// The other half, for the teams whose address is in `cloud`: the provider brought to each record, and why it could not
+/// be. One team after another: each holds a connection to the database for its edge lock until the provider answers, and
+/// the pool has ten for everything.
+async fn bring_every_team_in<S: Stores>(state: &AppState<S>, cloud: CloudKind) -> Vec<(TeamId, String)> {
+    let edges = match state.servers.edges().await {
+        Ok(edges) => edges,
+        Err(error) => return vec![(TeamId::first(), error.to_string())],
+    };
+    let mut failed = Vec::new();
+    for edge in edges.into_iter().filter(|edge| edge.cloud == cloud) {
+        let brought = match state.provider(cloud) {
+            Some(provider) => {
+                state.edge(&edge.team).bring_provider(provider).await.map_err(|e| e.to_string())
+            }
+            None => Err(format!("this control plane reaches no {} account", cloud.as_str())),
+        };
+        if let Err(why) = brought {
+            failed.push((edge.team, why));
+        }
+    }
+    failed
+}
+
+/// One look at every team's edge, both halves of it and one cloud after another, for whoever takes the loop's turn
+/// itself: what each team wrote in its activity log, and why any could not look.
+pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<Vec<Activity>, String>)> {
+    let mut done = choose_every_team(state).await;
+    for cloud in CloudKind::ALL {
+        done.extend(bring_every_team_in(state, cloud).await.into_iter().map(|(team, why)| (team, Err(why))));
+    }
+    done
+}
+
+/// Looks at every team's edge every `EVERY` until the process stops, saying in its log what changed. Each cloud's
+/// provider is asked in a loop of its own, which takes its turn once the servers are chosen: a provider that hangs keeps
+/// the addresses it holds where they are, and no other cloud's, and no team's servers from being chosen and announced.
 pub async fn run<S: Stores>(state: AppState<S>) {
+    run_every(EVERY, state).await;
+}
+
+/// `run`, a look every `pause`.
+pub(crate) async fn run_every<S: Stores>(pause: Duration, state: AppState<S>) {
+    let (chosen, turns) = watch::channel(());
+    let [first, second, third] = CloudKind::ALL.map(|cloud| bring(&state, cloud, turns.clone()));
+    tokio::join!(choose(&state, pause, &chosen), first, second, third);
+}
+
+async fn choose<S: Stores>(state: &AppState<S>, pause: Duration, chosen: &watch::Sender<()>) {
     loop {
-        tokio::time::sleep(EVERY).await;
-        for (team, outcome) in edge_every_team(&state).await {
+        tokio::time::sleep(pause).await;
+        for (team, outcome) in choose_every_team(state).await {
             match outcome {
-                Ok(told) if told.is_empty() => {}
                 Ok(told) => {
                     for entry in told {
                         eprintln!("edge: {team}: {}: {}", entry.what, entry.why);
@@ -72,6 +118,15 @@ pub async fn run<S: Stores>(state: AppState<S>) {
                 }
                 Err(error) => eprintln!("edge: {team}: {error}"),
             }
+        }
+        chosen.send_replace(());
+    }
+}
+
+async fn bring<S: Stores>(state: &AppState<S>, cloud: CloudKind, mut chosen: watch::Receiver<()>) {
+    while chosen.changed().await.is_ok() {
+        for (team, error) in bring_every_team_in(state, cloud).await {
+            eprintln!("edge: {team}: {error}");
         }
     }
 }

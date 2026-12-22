@@ -5,8 +5,11 @@
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 
+use weft_application::pinned_among;
 use weft_contracts::{HostRoute, RouteEnvironment, RouteMove};
-use weft_domain::{EnvTarget, MovePart, ProjectId, RevisionId, ServerId, ServerRecord, TeamId};
+use weft_domain::{
+    CustomDomain, EnvTarget, MovePart, Placement, ProjectId, RevisionId, ServerId, ServerRecord, TeamId,
+};
 use weft_ports::{MoveStore, ServerStore};
 
 use super::agent::unavailable;
@@ -27,17 +30,22 @@ pub(super) struct Parts {
 }
 
 impl Parts {
-    /// What `asking` does in each move of `team`'s that touches it; nothing for a table no server asks for. A
-    /// server forwards to the target's address, so a target that never said where it is is forwarded to by none.
+    /// What `asking` does in each move of `team`'s that touches it, given its projects' `domains` and where they are
+    /// placed; nothing for a table no server asks for. A server forwards to the target's address, so a target that
+    /// never said where it is is forwarded to by none.
     pub(super) async fn of<S: Stores>(
         state: &AppState<S>,
         team: &TeamId,
         asking: Option<&ServerId>,
+        domains: &[(CustomDomain, ProjectId)],
+        placements: &[Placement],
     ) -> Result<Self, Failure> {
         let Some(asking) = asking else { return Ok(Self::default()) };
-        let moving = state.servers.moving().await.map_err(unavailable)?;
-        let mine: Vec<_> = moving.into_iter().filter(|m| &m.team == team && m.touches(asking)).collect();
-        let lingering = state.moving(team).lingering().await?;
+        let moving = state.servers.moving_in(team).await.map_err(unavailable)?;
+        let mine: Vec<_> = moving.into_iter().filter(|m| m.touches(asking)).collect();
+        let moving = state.moving(team);
+        let pinned = pinned_among(domains, moving.published);
+        let lingering = moving.lingering_among(&pinned, placements).await.map_err(unavailable)?;
         let lingering: Vec<_> =
             lingering.into_iter().filter(|l| &l.from == asking || &l.to == asking).collect();
         if mine.is_empty() && lingering.is_empty() {

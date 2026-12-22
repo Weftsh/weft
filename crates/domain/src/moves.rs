@@ -22,6 +22,10 @@ pub const FORWARD_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// app on the target, and for the leaving server to hand it over.
 pub const SWITCH_DEADLINE: Duration = Duration::from_secs(45 * 60);
 
+/// How long the target may take to say it runs the app it was handed before the move goes on without its word: well
+/// past the slowest start, of an app whose image is on the server already. The app is placed there either way.
+pub const START_DEADLINE: Duration = Duration::from_secs(15 * 60);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MovePhase {
     None,
@@ -218,6 +222,11 @@ impl Move {
     /// Whether it has waited too long for the switch and is cancelled.
     pub fn overdue(&self, now: Timestamp) -> bool {
         self.phase.holds_room() && now.since(self.booked_at) >= SWITCH_DEADLINE
+    }
+
+    /// Whether the target has had long enough to run the app and has not said it does: one that never starts there.
+    pub fn start_overdue(&self, now: Timestamp) -> bool {
+        self.phase == MovePhase::Switched && now.since(self.changed_at) >= START_DEADLINE
     }
 }
 
