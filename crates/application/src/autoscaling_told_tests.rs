@@ -37,8 +37,9 @@ fn waits_until_it_can_say(told: &str, world: impl Fn() -> World) {
     let untold = world();
     let held = untold.holds();
     untold.activity.refuse_for(&untold.team);
-    let ticked = block_on(untold.autoscaling().tick(|_| Some(&untold.cloud), &test_release()));
-    assert!(ticked.is_err(), "{told}: {ticked:?}");
+    // One account's failure ends no look: what it could not do is said beside what it did (`LookedAfter`).
+    let looked = block_on(untold.autoscaling().tick(|_| Some(&untold.cloud), &test_release())).unwrap();
+    assert!(looked.wrote.is_empty() && !looked.failed.is_empty(), "{told}: {looked:?}");
     assert_eq!(untold.holds(), held, "{told}: nothing changed that nobody can be told of");
     let world = world();
     let entry = world.tick().expect(told);
