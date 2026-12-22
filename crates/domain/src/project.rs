@@ -69,15 +69,17 @@ pub struct RootDirectoryError(String);
 pub struct RootDirectory(String);
 
 impl RootDirectory {
-    /// The directory `text` names, with surrounding slashes dropped, or `None` for the repository's root
+    /// The directory `text` names, with surrounding slashes and spaces dropped, or `None` for the repository's root
     /// (empty, `/` or `.`).
     pub fn parse(text: &str) -> Result<Option<Self>, RootDirectoryError> {
         let trimmed = text.trim();
         let refused = || RootDirectoryError(trimmed.to_owned());
-        if trimmed.starts_with('/') && !trimmed.trim_matches('/').is_empty() {
+        // Slashes and spaces together, so what is kept has neither at its ends: a space left beside a slash would be
+        // trimmed as the text is read back, which makes it another directory, or none at all.
+        let path = trimmed.trim_matches(|c: char| c == '/' || c.is_whitespace());
+        if trimmed.starts_with('/') && !path.is_empty() {
             return Err(refused());
         }
-        let path = trimmed.trim_matches('/');
         if path.is_empty() || path == "." {
             return Ok(None);
         }
@@ -257,6 +259,7 @@ mod tests {
         let root = |text: &str| RootDirectory::parse(text).map(|r| r.map(|r| r.to_string()));
         assert_eq!(root("web/site"), Ok(Some("web/site".to_owned())));
         assert_eq!(root(" apps/web/ "), Ok(Some("apps/web".to_owned())));
+        assert_eq!(root("apps/my site / "), Ok(Some("apps/my site".to_owned())));
         for top in ["", "/", ".", "./"] {
             assert_eq!(root(top), Ok(None), "{top:?}");
         }
@@ -264,9 +267,17 @@ mod tests {
 
     #[test]
     fn refuses_a_root_directory_that_leaves_the_repository() {
-        for outside in
-            ["../elsewhere", "web/../../etc", "/etc", "web//site", ".git/hooks", "a\\b", "web/./site"]
-        {
+        for outside in [
+            "../elsewhere",
+            "web/../../etc",
+            "/etc",
+            "web//site",
+            ".git/hooks",
+            "a\\b",
+            "web/./site",
+            ".. /",
+            ".. / /",
+        ] {
             assert!(RootDirectory::parse(outside).is_err(), "{outside}");
         }
         assert!(RootDirectory::parse(&"a/".repeat(200)).is_err());

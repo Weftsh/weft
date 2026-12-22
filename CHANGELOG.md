@@ -92,6 +92,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- A project's root directory is kept without the spaces and slashes at its ends however they are mixed (`web /` is `web`),
+  and one that leaves the repository written that way (`.. /`) is refused.
 - A cloud account with more servers than one page of its provider's list holds is read whole. A server on a
   later page was taken for one never made, so Weft made another in its place while its owner went on paying
   for both.
