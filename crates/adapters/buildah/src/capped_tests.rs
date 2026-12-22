@@ -9,11 +9,16 @@ use std::time::{Duration, Instant};
 
 use weft_testkit::TempDir;
 
-use super::cgroup::{AGENT_SUBGROUP, AGENT_WEIGHT, BUILD_WEIGHT, PERIOD_US, ROOT};
+use super::cgroup::{AGENT_SUBGROUP, AGENT_WEIGHT, BUILD_WEIGHT, CONTROLLERS, LIMITS, PERIOD_US, ROOT};
 use super::{Caps, Mechanism, argv, command, command_under, systemd_run_works, test_delegated_base};
 
 fn sample() -> Caps {
-    Caps { cpu_quota_percent: 300, memory_high_bytes: 6 * 1024 * 1024 * 1024 }
+    capped_at(300, 6 * 1024)
+}
+
+fn capped_at(cpu_quota_percent: u32, megabytes: u64) -> Caps {
+    let memory_high_bytes = megabytes * 1024 * 1024;
+    Caps { cpu_quota_percent, memory_high_bytes, memory_max_bytes: memory_high_bytes * 7 / 6, pids: 4096 }
 }
 
 fn uid() -> u32 {
@@ -21,14 +26,22 @@ fn uid() -> u32 {
 }
 
 /// A cgroup tree as plain files: enough for what `delegated_base` and `BuildCgroup::create` read and write.
-fn tree(base: &str, controllers: &str) -> TempDir {
+fn tree(controllers: &str) -> TempDir {
     let root = TempDir::new("buildah-capped");
     std::fs::write(root.path().join("cgroup.controllers"), "cpuset cpu io memory pids\n").unwrap();
-    let dir = root.path().join(base.trim_start_matches('/'));
+    let dir = root.path().join(UNIT.trim_start_matches('/'));
     std::fs::create_dir_all(dir.join(AGENT_SUBGROUP)).unwrap();
     std::fs::write(dir.join("cgroup.controllers"), controllers).unwrap();
     std::fs::write(dir.join("cgroup.procs"), "").unwrap();
     root
+}
+
+/// The agent's unit, as systemd names it.
+const UNIT: &str = "/system.slice/weft-agent.service";
+
+/// A tree with the agent's unit handed to it, and what `/proc/self/cgroup` says in it.
+fn agent() -> (TempDir, String) {
+    (tree("cpu memory pids\n"), format!("0::{UNIT}/{AGENT_SUBGROUP}\n"))
 }
 
 fn read(path: &Path) -> String {
@@ -37,9 +50,7 @@ fn read(path: &Path) -> String {
 
 #[test]
 fn prefers_delegated_cgroup_over_systemd_run_and_nice() {
-    let base = "/system.slice/weft-agent.service";
-    let root = tree(base, "cpu memory pids\n");
-    let own = format!("0::{base}/{AGENT_SUBGROUP}\n");
+    let (root, own) = agent();
     let wrapped = command_under(root.path(), &own, uid(), Path::new("buildah"), &sample(), true);
     assert_eq!(wrapped.mechanism, Mechanism::DelegatedCgroup);
     let cgroup = wrapped.cgroup.as_ref().expect("delegated wrap keeps a build cgroup");
@@ -51,10 +62,8 @@ fn prefers_delegated_cgroup_over_systemd_run_and_nice() {
 }
 
 #[test]
-fn delegated_cgroup_writes_cpu_max_weight_and_memory_high_then_cleans_up() {
-    let base = "/system.slice/weft-agent.service";
-    let root = tree(base, "cpu memory pids\n");
-    let own = format!("0::{base}/{AGENT_SUBGROUP}\n");
+fn delegated_cgroup_writes_every_limit_then_cleans_up() {
+    let (root, own) = agent();
     let caps = sample();
     let mut wrapped = command_under(root.path(), &own, uid(), Path::new("/bin/true"), &caps, false);
     assert_eq!(wrapped.mechanism, Mechanism::DelegatedCgroup);
@@ -64,7 +73,9 @@ fn delegated_cgroup_writes_cpu_max_weight_and_memory_high_then_cleans_up() {
     assert_eq!(read(&dir.join("cpu.max")), format!("{quota_us} {PERIOD_US}"));
     assert_eq!(read(&dir.join("cpu.weight")), BUILD_WEIGHT.to_string());
     assert_eq!(read(&dir.join("memory.high")), caps.memory_high_bytes.to_string());
-    let unit = root.path().join(base.trim_start_matches('/'));
+    assert_eq!(read(&dir.join("memory.max")), caps.memory_max_bytes.to_string());
+    assert_eq!(read(&dir.join("pids.max")), "4096", "a fork bomb stops at its own build");
+    let unit = root.path().join(UNIT.trim_start_matches('/'));
     assert_eq!(read(&unit.join(AGENT_SUBGROUP).join("cpu.weight")), AGENT_WEIGHT.to_string());
     assert_eq!(read(&unit.join("cgroup.subtree_control")), "+cpu +memory +pids");
 
@@ -74,12 +85,67 @@ fn delegated_cgroup_writes_cpu_max_weight_and_memory_high_then_cleans_up() {
     assert!(!dir.exists(), "build cgroup removed after the child exited: {}", dir.display());
 }
 
+/// The class: a controller handed to builds with only a soft limit, or none, leaves a build able to take all of it.
+#[test]
+fn holds_a_build_to_a_hard_limit_of_every_controller_it_is_given() {
+    for controller in CONTROLLERS {
+        let max = format!("{controller}.max");
+        assert!(LIMITS.iter().any(|(file, _)| *file == max), "no {max}");
+    }
+    let words = argv(Path::new("buildah"), &sample(), &Mechanism::SystemdRun, None);
+    for setting in ["CPUQuota=", "MemoryMax=", "TasksMax="] {
+        assert!(words.iter().any(|word| word.starts_with(setting)), "a scope without {setting}: {words:?}");
+    }
+}
+
+/// runc makes a step's container beside the cgroup buildah is in: that has to be one inside the build's, or the step
+/// runs beside the build, held to nothing and left behind when it is stopped.
+#[test]
+fn starts_buildah_one_cgroup_down_so_its_steps_are_held_too() {
+    let (root, own) = agent();
+    let wrapped = command_under(root.path(), &own, uid(), Path::new("buildah"), &sample(), false);
+    let cgroup = wrapped.cgroup.as_ref().unwrap();
+    let beside_buildah = cgroup.procs().parent().unwrap().parent().unwrap().to_path_buf();
+    assert_eq!(beside_buildah, cgroup.dir(), "a container beside buildah is inside the build's limits");
+    let words = argv(Path::new("buildah"), &sample(), &Mechanism::SystemdRun, None);
+    assert!(words.iter().any(|word| word == "Delegate=yes") && words.iter().any(|w| w.contains("mkdir")));
+}
+
+#[test]
+fn stops_all_of_a_build_in_one_write_when_told_to_and_once_it_ends() {
+    let (root, own) = agent();
+    let wrapped = command_under(root.path(), &own, uid(), Path::new("buildah"), &sample(), false);
+    let cgroup = wrapped.cgroup.unwrap();
+    let kill = cgroup.dir().join("cgroup.kill");
+    std::fs::write(&kill, "").unwrap();
+    // A name of its own for the file, which goes with the cgroup's.
+    let seen = root.path().join("seen");
+    std::fs::hard_link(&kill, &seen).unwrap();
+    cgroup.kill();
+    assert_eq!(read(&seen), "1");
+    std::fs::write(&seen, "").unwrap();
+    drop(cgroup);
+    assert_eq!(read(&seen), "1", "nothing a step left in the background outlives its build");
+}
+
+#[test]
+fn stops_what_builds_of_an_agent_that_is_gone_left_and_no_one_elses() {
+    let (root, _) = agent();
+    let unit = root.path().join(UNIT.trim_start_matches('/'));
+    let left = ["build-41-1000", "build-41-2000", "buildah-buildah3136982900"];
+    let kept = ["build-42-1000", "agent", "app-build-41-1", "build-x"];
+    for name in left.iter().chain(&kept) {
+        std::fs::create_dir_all(unit.join(name)).unwrap();
+    }
+    assert_eq!(super::cgroup::stop_leftovers(root.path(), UNIT, |pid| pid == 42), left.len());
+    assert!(left.iter().all(|name| !unit.join(name).exists()));
+    assert!(kept.iter().all(|name| unit.join(name).exists()));
+}
+
 #[test]
 fn delegated_cgroup_places_the_child_in_cgroup_procs() {
-    let base = "/system.slice/weft-agent.service";
-    let root = tree(base, "cpu memory pids\n");
-    let own = format!("0::{base}/{AGENT_SUBGROUP}\n");
-    let caps = Caps { cpu_quota_percent: 70, memory_high_bytes: 64 * 1024 * 1024 };
+    let (root, own) = agent();
+    let caps = capped_at(70, 64);
     let mut wrapped = command_under(root.path(), &own, uid(), Path::new("sh"), &caps, false);
     let cgroup = wrapped.cgroup.take().expect("build cgroup");
     let procs = cgroup.procs();
@@ -152,7 +218,7 @@ fn host_caps_preserve_headroom() {
 
 #[test]
 fn heartbeat_keeps_ticking_while_wrapped_cpu_burners_run() {
-    let caps = Caps { cpu_quota_percent: 70, memory_high_bytes: 256 * 1024 * 1024 };
+    let caps = capped_at(70, 256);
     let burners = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).max(2);
     let mut children = Vec::with_capacity(burners);
     let mut guards = Vec::with_capacity(burners);
@@ -179,10 +245,8 @@ fn heartbeat_keeps_ticking_while_wrapped_cpu_burners_run() {
 
 #[test]
 fn delegated_base_finds_the_agents_unit_cgroup() {
-    let base = "/system.slice/weft-agent.service";
-    let root = tree(base, "cpu memory pids\n");
-    let own = format!("0::{base}/{AGENT_SUBGROUP}\n");
-    assert_eq!(test_delegated_base(root.path(), &own, uid()).unwrap(), base);
+    let (root, own) = agent();
+    assert_eq!(test_delegated_base(root.path(), &own, uid()).unwrap(), UNIT);
     let why = test_delegated_base(root.path(), "0::/system.slice/weft-agent.service\n", uid()).unwrap_err();
     assert!(why.contains("DelegateSubgroup=agent"), "{why}");
 }
@@ -220,7 +284,7 @@ fn delegated_cgroup_caps_a_cpu_burner_without_systemd_run() {
         return;
     };
     let own = format!("0::{base}/{AGENT_SUBGROUP}\n");
-    let caps = Caps { cpu_quota_percent: 20, memory_high_bytes: 64 * 1024 * 1024 };
+    let caps = capped_at(20, 64);
     let burners = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).max(2);
     let mut children = Vec::with_capacity(burners);
     let mut guards = Vec::with_capacity(burners);

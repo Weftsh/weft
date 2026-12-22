@@ -1,6 +1,8 @@
 //! A buildah child's place in the cgroup systemd handed the agent (decision 0078 / 0194): a sibling of
-//! `DelegateSubgroup=agent`, with `cpu.max`, `cpu.weight` and `memory.high` so a non-root `User=weft` agent can
-//! still cap a Dockerfile build without `systemd-run` or polkit.
+//! `DelegateSubgroup=agent`, held to [`LIMITS`], so a non-root `User=weft` agent can still cap a Dockerfile build
+//! without `systemd-run` or polkit. Everything a build starts is in it, buildah's `RUN` steps too, so all of a
+//! build goes in one write (`cgroup.kill`): at its time limit, once it ends, and, for one an agent left as it was
+//! stopped, as the next agent starts.
 
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -15,7 +17,22 @@ pub(crate) const ROOT: &str = "/sys/fs/cgroup";
 pub(crate) const AGENT_SUBGROUP: &str = "agent";
 
 /// Controllers a build's limits need.
-const CONTROLLERS: [&str; 3] = ["cpu", "memory", "pids"];
+pub(crate) const CONTROLLERS: [&str; 3] = ["cpu", "memory", "pids"];
+
+/// What a build is held to: each file of its cgroup and what is written to it. Every controller above has a limit no
+/// build passes (`.max`), so one that forks or allocates without end is stopped at its own expense, not the server's.
+pub(crate) const LIMITS: [(&str, fn(&Caps) -> String); 5] = [
+    ("cpu.max", |caps| format!("{} {PERIOD_US}", quota_us(caps))),
+    ("cpu.weight", |_| BUILD_WEIGHT.to_string()),
+    ("memory.high", |caps| caps.memory_high_bytes.to_string()),
+    ("memory.max", |caps| caps.memory_max_bytes.to_string()),
+    ("pids.max", |caps| caps.pids.to_string()),
+];
+
+/// The cgroup inside a build's that buildah itself starts in. runc puts a container's cgroup beside the one it is
+/// started from, and buildah starts one for each `RUN`: started in the build's own cgroup, every step ran beside
+/// it, held to none of its limits and left running when it was stopped.
+const BUILDAH_SUBGROUP: &str = "buildah";
 
 /// CFS period systemd and cgroup v2 use for `cpu.max`, in microseconds.
 pub(crate) const PERIOD_US: u64 = 100_000;
@@ -45,16 +62,22 @@ impl BuildCgroup {
         let dir = parent.join(&name);
         std::fs::create_dir(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
         let created = Self { dir };
-        let quota_us = u64::from(caps.cpu_quota_percent).saturating_mul(PERIOD_US / 100);
-        set(&created.dir.join("cpu.max"), &format!("{quota_us} {PERIOD_US}"))?;
-        set(&created.dir.join("cpu.weight"), &BUILD_WEIGHT.to_string())?;
-        set(&created.dir.join("memory.high"), &caps.memory_high_bytes.to_string())?;
+        for (file, value) in LIMITS {
+            set(&created.dir.join(file), &value(caps))?;
+        }
+        let inside = created.dir.join(BUILDAH_SUBGROUP);
+        std::fs::create_dir(&inside).map_err(|e| format!("cannot make {}: {e}", inside.display()))?;
         Ok(created)
     }
 
-    /// Absolute path of this cgroup's `cgroup.procs`.
+    /// Absolute path of the `cgroup.procs` buildah joins.
     pub(crate) fn procs(&self) -> PathBuf {
-        self.dir.join("cgroup.procs")
+        self.dir.join(BUILDAH_SUBGROUP).join("cgroup.procs")
+    }
+
+    /// Stops everything in it at once, whatever session or process group it moved itself to.
+    pub(crate) fn kill(&self) {
+        kill(&self.dir);
     }
 
     /// Directory of this build cgroup (for tests).
@@ -66,18 +89,58 @@ impl BuildCgroup {
 
 impl Drop for BuildCgroup {
     fn drop(&mut self) {
-        // Child has exited; kernel empties cgroup.procs before wait returns. A brief retry covers a grandchild
-        // still draining. Real cgroupfs accepts `rmdir` with its control files still there; a fake tree used in
-        // tests falls through to `remove_dir_all`.
-        for _ in 0..20 {
-            if std::fs::remove_dir(&self.dir).is_ok() {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        let _ = std::fs::remove_dir(&self.dir);
-        let _ = std::fs::remove_dir_all(&self.dir);
+        // Whatever a step left in the background goes with the build that started it.
+        self.kill();
+        remove(&self.dir);
     }
+}
+
+/// Stops the builds agents before this one left running as they were stopped (systemd stops the agent alone, so its
+/// containers live on), and removes their cgroups: a build's own, by the process id in its name, and the containers
+/// agents before 21 December 2026 left beside it, one for each step. `alive` says whether a process runs.
+pub(crate) fn stop_leftovers(root: &Path, base: &str, alive: impl Fn(u32) -> bool) -> usize {
+    let Ok(entries) = std::fs::read_dir(folder(root, base)) else { return 0 };
+    let left = entries.flatten().filter(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let builder = name.strip_prefix("build-").and_then(|rest| rest.split('-').next()?.parse().ok());
+        builder.is_some_and(|pid| !alive(pid)) || name.starts_with("buildah-buildah")
+    });
+    left.inspect(|entry| {
+        kill(&entry.path());
+        remove(&entry.path());
+    })
+    .count()
+}
+
+/// Stops every process in the cgroup `dir` and in those inside it.
+fn kill(dir: &Path) {
+    // Opened, never created: a tree of plain files in a test has none.
+    let asked = std::fs::File::options().write(true).open(dir.join("cgroup.kill"));
+    let _ = asked.and_then(|mut file| std::io::Write::write_all(&mut file, b"1"));
+}
+
+/// Removes the cgroup `dir` and those inside it, waiting a second at most for what was stopped in them to go.
+fn remove(dir: &Path) {
+    for _ in 0..100 {
+        for inside in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if inside.file_type().is_ok_and(|kind| kind.is_dir()) {
+                let _ = std::fs::remove_dir(inside.path());
+            }
+        }
+        match std::fs::remove_dir(dir) {
+            Err(error) if error.kind() == std::io::ErrorKind::ResourceBusy => {}
+            _ => break,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    // A cgroup goes by `rmdir` with its files still in it; a tree of plain files in a test does not.
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The microseconds of each period a build may run for.
+pub(crate) fn quota_us(caps: &Caps) -> u64 {
+    u64::from(caps.cpu_quota_percent).saturating_mul(PERIOD_US / 100)
 }
 
 /// The unit cgroup systemd handed this process when it runs in `…/agent` (decision 0078), under `root`. Why not,

@@ -120,6 +120,7 @@ pub(crate) fn images() -> Option<Box<dyn ImageBuilder>> {
     let buildah = Buildah::default();
     if buildah.available() {
         eprintln!("Dockerfiles are built with buildah");
+        buildah.stop_leftovers();
         Some(Box::new(buildah))
     } else {
         eprintln!("Dockerfiles cannot be built here: buildah is not installed (Weft's install puts it in)");

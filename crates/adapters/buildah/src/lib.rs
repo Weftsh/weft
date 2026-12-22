@@ -75,6 +75,15 @@ impl Buildah {
         Self { builds: Self::with_builds(program.clone()), program }
     }
 
+    /// Stops the builds an agent before this one left running as it was stopped, whose steps go on with no one to
+    /// hold them to their time. Called as an agent starts, before it builds anything.
+    pub fn stop_leftovers(&self) {
+        let left = capped::stop_leftovers();
+        if left > 0 {
+            eprintln!("buildah: stopped {left} build(s) an agent before this one left running");
+        }
+    }
+
     /// Whether buildah can be run here.
     pub fn available(&self) -> bool {
         self.command().arg("--version").output().is_ok_and(|out| out.status.success())
@@ -168,7 +177,8 @@ impl Buildah {
             .arg(build.context)
             .current_dir(build.context);
         let label = format!("buildah build --file {} {}", build.dockerfile, build.context.display());
-        let outcome = run::run(command, &label, build.timeout, build.output)
+        let stop = || cgroup.iter().for_each(capped::BuildCgroup::kill);
+        let outcome = run::run(command, &label, build.timeout, build.output, &stop)
             .map_err(|e| ImageBuildError::Unavailable(format!("buildah: {e}")))?;
         // Temporary build cgroup removed once the child (and its tree) have left it.
         drop(cgroup);

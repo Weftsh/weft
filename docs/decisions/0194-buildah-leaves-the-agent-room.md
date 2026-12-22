@@ -66,3 +66,9 @@ adapter's `capped_tests`: preference for the delegated cgroup over systemd-run a
 fallbacks with reasons; host caps that preserve headroom; a heartbeat counter beside wrapped burners; and a real
 cgroup v2 proof that delegated isolation (with systemd-run forced off) still caps CPU burners. The install's unit
 tests: `weft-agent.service` keeps `CPUWeight`, `Nice`, `OOMScoreAdjust`, `Delegate` and `DelegateSubgroup`.
+
+Changed 21 December 2026: a build is also held to `memory.max`, half-way from the soft ceiling to all the server has, and
+to 4,096 processes (`pids.max`): a soft ceiling alone let a build that takes memory fast enough, or forks without end,
+take the agent with it. And buildah starts in a cgroup inside the build's. runc makes a container's cgroup beside the one
+it is started from, so every `RUN` step had run beside the build's cgroup, held to none of the limits above. The whole
+cgroup is killed at the time limit and, for a build a stopped agent left, as the next agent starts.

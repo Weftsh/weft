@@ -74,6 +74,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   VPS sizing, Next.js Dockerfile, domain readiness)—rate-limited and tagged `source: mcp-keyless` in PostHog.
   Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
+- A Dockerfile's build can no longer take a server down: it is stopped past a hard memory limit or 4,096 processes, its
+  `RUN` steps are held to the CPU and memory limits buildah already was, and at its time limit, or when the agent
+  restarts, all of it stops, background processes too (decision 0194).
 - No app, build or one-off command reaches the metadata service of any cloud Weft knows: Azure's, Alibaba Cloud's, and
   the IPv6 ones of Oracle Cloud, Akamai, Scaleway, Hetzner and OpenStack are refused as AWS's and Google's were (decision
   0179). Running apps are held to it as the agent upgrades, with no restart. And on a server whose kernel has no IPv6, a
