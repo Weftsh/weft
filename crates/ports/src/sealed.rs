@@ -18,11 +18,19 @@ pub enum SealedKind {
     BucketSecrets,
     /// The answers kept under idempotency keys, for a day.
     Answers,
+    /// Teams' outbound webhook signing secrets (`whsec_…`, decision 0209).
+    WebhookSecrets,
 }
 
 impl SealedKind {
-    pub const ALL: [Self; 5] =
-        [Self::Variables, Self::SshKeys, Self::CloudTokens, Self::BucketSecrets, Self::Answers];
+    pub const ALL: [Self; 6] = [
+        Self::Variables,
+        Self::SshKeys,
+        Self::CloudTokens,
+        Self::BucketSecrets,
+        Self::Answers,
+        Self::WebhookSecrets,
+    ];
 
     /// As the status says it.
     pub const fn as_str(self) -> &'static str {
@@ -32,6 +40,7 @@ impl SealedKind {
             Self::CloudTokens => "cloud_tokens",
             Self::BucketSecrets => "bucket_secrets",
             Self::Answers => "answers",
+            Self::WebhookSecrets => "webhook_secrets",
         }
     }
 }
@@ -44,6 +53,7 @@ pub enum SealedAt {
     CloudToken { team: TeamId, kind: CloudKind },
     BucketSecret { team: TeamId, place: BucketPlace, access_key: String },
     Answer { scope: String, key: String },
+    WebhookSecret { team: TeamId, endpoint: String },
 }
 
 impl SealedAt {
@@ -54,6 +64,7 @@ impl SealedAt {
             Self::CloudToken { .. } => SealedKind::CloudTokens,
             Self::BucketSecret { .. } => SealedKind::BucketSecrets,
             Self::Answer { .. } => SealedKind::Answers,
+            Self::WebhookSecret { .. } => SealedKind::WebhookSecrets,
         }
     }
 }

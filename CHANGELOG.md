@@ -104,6 +104,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A token held to one project's previews reaches that and no more however its request is written: a request
   with a field its operation does not take, one said twice or one in the wrong place is refused, and says
   which (decision 0030). Limits on exports and feedback count each caller apart.
+- A team can name HTTPS endpoints that receive Standard Webhooks when a deploy starts, succeeds or fails,
+  or when a server goes offline: `weft webhooks create --url https://… --event deploy.succeeded`. The
+  signing secret is shown once, at create and when it is rotated (`weft webhooks rotate`). A private or
+  local address is refused. `weft webhooks test` queues a delivery, and `weft webhooks deliveries` lists
+  what was sent. The Team page's Webhooks tab does the same: the secret is shown once when an endpoint is
+  added or its secret is rotated, and the list afterwards has no secret (decision 0209).
 
 ## 0.1.9 (2026-12-21)
 

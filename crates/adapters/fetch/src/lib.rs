@@ -1,6 +1,7 @@
 //! `ImageFetcher` over hyper and rustls (decision 0026): remote images for `/_vercel/image`, fetched only from
 //! public addresses; and `UptimeProbe` (decision 0055, `uptime.rs`), production checked from outside the same way;
-//! and `CertificateProbe` (decision 0098, `certificates.rs`), a custom domain's certificate checked by a handshake.
+//! and `CertificateProbe` (decision 0098, `certificates.rs`), a custom domain's certificate checked by a handshake;
+//! and `WebhookPoster` (decision 0209, `webhooks.rs`), a Standard Webhooks POST to a public address only.
 //!
 //! The connector's resolver looks each name up once and hands the connector only its public addresses, so
 //! the connection goes to an address that was checked: a name that answers differently on a second lookup
@@ -87,7 +88,12 @@ impl HttpImages {
 
 /// A client over HTTPS (or HTTP) with the system's certificate authorities, that connects only to public
 /// addresses and `trusted`, giving up on a connection after `connect_within`.
-fn client(trusted: &Arc<[IpAddr]>, connect_within: Duration) -> io::Result<Client<Connector, Empty<Bytes>>> {
+fn client<B>(trusted: &Arc<[IpAddr]>, connect_within: Duration) -> io::Result<Client<Connector, B>>
+where
+    B: hyper::body::Body + Send + 'static,
+    B::Data: Send,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
     let mut http = HttpConnector::new_with_resolver(PublicOnly { trusted: Arc::clone(trusted) });
     http.enforce_http(false);
     http.set_connect_timeout(Some(connect_within));
@@ -152,8 +158,10 @@ impl ImageFetcher for HttpImages {
 
 mod certificates;
 mod uptime;
+mod webhooks;
 pub use certificates::TlsProbe;
 pub use uptime::HttpProbe;
+pub use webhooks::HttpWebhooks;
 
 #[cfg(test)]
 #[path = "tests.rs"]
