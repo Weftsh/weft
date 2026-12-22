@@ -81,14 +81,16 @@ fn unavailable(error: &AgentUpdateError) -> Failure {
     Failure::new(ErrorCode::Unavailable, error.to_string())
 }
 
-/// A server that took the release, as the API says it.
+/// A server that took the release, as the API says it: one trying it again could still not get it, for all it has said.
 pub(super) fn took(server: &ServerId, t: &Taken) -> TookView {
     TookView {
         server: server.to_string(),
         team: Some(t.team.to_string()),
         previous: t.previous.clone(),
         at: t.at,
-        health: t.health.map(|h| Health::as_str(h).to_owned()),
+        health: t
+            .health
+            .map(|h| if h == Health::Retaking { Health::Unfetched } else { h }.as_str().to_owned()),
         detail: t.detail.clone(),
     }
 }

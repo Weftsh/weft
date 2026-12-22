@@ -528,9 +528,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - A server that cannot download an agent release asks for it again by itself, a minute later and then less and less often,
   until it has it. The releases' host being down for a minute once held the release back from the team's every server, or
-  stopped it for everyone, until another release was named. `weft agents rollout` says what such a server met
-  (`unfetched`); a release that is not signed by Weft, or that a server ran and could not call in on, is held back as
-  before (decision 0069).
+  stopped it for everyone, until another release was named. A server that never gets it holds up other teams' for about
+  two hours a stage at most, however often it asks. `weft agents rollout` says what such a server met (`unfetched`); a
+  release that is not signed by Weft, or that a server ran and could not call in on, is held back as before
+  (decision 0069).
 - Installing Weft again on a server that runs it leaves its agent running whatever stops the install halfway: a full disk, a
   connection cut. It once left the agent stopped, and nothing was deployed there until the install was run once more
   (decision 0069).

@@ -41,17 +41,18 @@ impl Rollout {
     /// (`listening_since`, when the calls it now hears began). Once for each server, as one that is a control plane's
     /// only one looks the same when it is its own release that cannot reach it.
     pub fn excuse(&mut self, server: &ServerId, version: &str, now: u64, listening_since: u64) -> bool {
-        let Some(taken) = self.taken.get(server).filter(|t| t.health.is_none()) else { return false };
+        let Some(taken) = self.taken.get(server).filter(|t| t.is_trying()) else { return false };
         if version != self.version || self.halted || self.held_back().contains(&taken.team) {
             return false;
         }
-        if taken.detail.is_some() {
+        if taken.health.is_none() && taken.detail.is_some() {
             // The word it was excused for, said again as its answer was lost: another trial takes longer.
             return now < taken.at.saturating_add(TRIAL_SECONDS);
         }
         let away = listening_since > taken.at;
         if away && let Some(taken) = self.taken.get_mut(server) {
             taken.at = now;
+            taken.health = None;
             taken.detail = Some(format!("took {version} as the control plane was away: offered it again"));
         }
         away
@@ -63,7 +64,7 @@ impl Rollout {
     pub fn overdue(&mut self, now: u64, listening_since: u64) {
         let detail = format!("took {} and has not called in on it within ten minutes", self.version);
         let late = |t: &&mut Taken| {
-            t.health.is_none() && now >= t.at.max(listening_since).saturating_add(TAKE_WITHIN_SECONDS)
+            t.is_trying() && now >= t.at.max(listening_since).saturating_add(TAKE_WITHIN_SECONDS)
         };
         for taken in self.taken.values_mut().filter(late) {
             taken.health = Some(Health::Unhealthy);

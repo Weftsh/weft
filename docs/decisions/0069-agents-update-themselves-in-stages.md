@@ -176,14 +176,25 @@ judged.
 - **The server asks again by itself**, a minute later, then after twice as long each time, half an hour at most. Until
   then its claims say which release and why (`WentBack.unfetched`); it is told of it again in the first claim that does
   not.
-- **To the rollout it is a server that has not taken the release** (`Health::Unfetched`): the stage waits for it an hour
-  as for any that has not, others then stand in for it, and `weft agents rollout` shows what it said. Told again, its ten
-  minutes to call in start again.
+- **To the rollout it is a server that has not taken the release** (`Health::Unfetched`), and nobody waits for what comes
+  of its asking again, which may go on for ever and is for that server alone to say. A stage waits for a server it told
+  until it says that it could not get the release, ten minutes at most. From then on, until that server has it, what its
+  team's servers try, again or for the first time, holds back that team's others and no other team's
+  (`Rollout::took_it`). An hour with nobody else taking the release, and others stand in for those the stage reaches; it
+  is over once as many run it and an hour more has passed. So a server that never gets the release costs the others what
+  one that never asks for work does, and at most ten minutes more, however often it asks and whatever it means by it.
+- **Told again, its ten minutes to call in start again** (`Health::Retaking`), and silence after them counts as it does for
+  any. `weft agents rollout` shows what it met the last time (`unfetched`) until it says how it went.
+- **After the releases' host was away for long**, when every team has a server that could not get the release, they
+  still take it one after another: nobody stands in while anybody's server is trying it, or, where another team's never
+  stop trying, within an hour of a server of the same team being told (`Rollout::stands_in`).
 - **A slow host is said to be one.** All of a release has nine minutes to arrive, where each file had ten: the server's
   word reaches the control plane before its ten minutes are up. A host that takes 30 seconds to be reached, or to begin
   an answer, is given up.
 
-`specs/tla/AgentUpdateFetch.tla` holds it over the same servers and stages: `FetchIsNobodysFault`, with the rule before
-as its must-fail, and `ReachesAllThatCanFetch`. What is left: an agent from before this does not say which of the two
+`specs/tla/AgentUpdateFetch.tla` holds it over the same servers and stages, the server asking again whether or not it can
+get the release by then: `FetchIsNobodysFault`, with the rule before as its must-fail, and `ReachesAllThatCanFetch`,
+whose must-fail waits for a server again each time it is told again: one that never gets the release kept it from
+everybody. What is left: every team can hold a stage for the ten minutes its first server is given, once; an agent from before this does not say which of the two
 it was, so what it could not fetch counts as it did until it has moved once; and a release none of whose files ever
 arrive halts nothing by itself, as no server has run it: `weft agents rollout` says what each met.

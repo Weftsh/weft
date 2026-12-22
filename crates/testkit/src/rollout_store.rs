@@ -19,13 +19,15 @@ fn taken(of: &str, previous: &str, at: u64, health: Option<Health>, detail: Opti
     Taken { team: team(of), previous: previous.to_owned(), at, health, detail: detail.map(str::to_owned) }
 }
 
-/// A rollout part way through: early, halted by a server that went back, with one server of each kind, of two teams.
+/// A rollout part way through: early, halted by a server that went back, with one server of each kind, of three teams.
 fn halted_at_early() -> Rollout {
     let went_back = "srv_b did not run 1.4.0: it did not start";
     let servers = BTreeMap::from([
         (server("srv_a"), taken("team_a", "1.3.0", 1_000, Some(Health::Healthy), None)),
         (server("srv_b"), taken("team_a", "1.2.9", 2_000, Some(Health::Unhealthy), Some(went_back))),
         (server("srv_c"), taken("team_b", "1.3.0", 3_000, None, None)),
+        (server("srv_d"), taken("team_c", "1.3.0", 4_000, Some(Health::Unfetched), Some("answered 503"))),
+        (server("srv_e"), taken("team_c", "1.3.0", 5_000, Some(Health::Retaking), Some("answered 503"))),
     ]);
     Rollout::from_parts("1.4.0".into(), Stage::Early, true, Some(went_back.into()), 500, None, servers)
 }
