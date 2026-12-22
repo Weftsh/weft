@@ -70,12 +70,28 @@ await step("a project whose record says nothing of where its code is, is left ou
   includes(await listed(), ONE, "and once it can be read again, the list");
 }, { known: ALONE });
 
+await step("two people change who may open a project at the same moment, and both changes hold: nobody taken off is back in", async () => {
+  const change = (what, who) => quietly(() => api("POST", `/v1/projects/${WELL}/access/${what}`, { body: { who } }));
+  const names = async () => JSON.stringify((await quietly(() => api("GET", `/v1/projects/${WELL}/access`))).json());
+  const lost = { off: 0, on: 0 };
+  for (let n = 0; n < 40; n += 1) {
+    equal((await change("allow", `user:un-off-${n}`)).status, 200, "letting somebody in");
+    const both = await Promise.all([change("deny", `user:un-off-${n}`), change("allow", `user:un-on-${n}`)]);
+    equal(both.map((a) => a.status), [200, 200], "one taken off as another is let in");
+    const now = await names();
+    if (now.includes(`un-off-${n}"`)) lost.off += 1;
+    if (!now.includes(`un-on-${n}"`)) lost.on += 1;
+    for (const who of [`user:un-off-${n}`, `user:un-on-${n}`]) await change("deny", who);
+  }
+  equal(lost, { off: 0, on: 0 }, "of forty taken off, those still let in; of forty let in, those who are not");
+}, { known: "a policy is read, changed and written whole, with nothing between two who do so at once (`change_access`, crates/application/src/projects.rs)" });
+
 const HELD = "nothing holds how many bypass tokens, share links or names a project has, and each request to it reads them (#188)";
-/** Asks for `count` of something, eight at a time: how many of each answer. */
-const many = async (count, ask) => {
+/** Asks for `count` of something, `at` a time: how many of each answer. */
+const many = async (count, ask, at = 8) => {
   const said = {};
   let next = 0;
-  await quietly(() => Promise.all(Array.from({ length: 8 }, async () => { while (next < count) { const { status } = await ask(next++); said[status] = (said[status] ?? 0) + 1; } })));
+  await quietly(() => Promise.all(Array.from({ length: at }, async () => { while (next < count) { const { status } = await ask(next++); said[status] = (said[status] ?? 0) + 1; } })));
   return said;
 };
 await step("a project holds a hundred bypass tokens; one more is refused, saying what to do, and one taken away makes room", async () => {
@@ -93,10 +109,10 @@ await step("a project holds a hundred bypass tokens; one more is refused, saying
   await weft(`bypass create ${WELL}`, { code: 0, short: () => "a token, shown once" });
 }, { timeout: 120_000, known: HELD });
 await step("its access policy holds two hundred names, and its share links seven hundred and fifty", async () => {
-  const names = await many(210, (n) => api("POST", `/v1/projects/${WELL}/access/allow`, { body: { who: `user:un-name-${n}` } }));
+  await weft(`access allow ${WELL} share-links`, { code: 0 });
+  const names = await many(210, (n) => api("POST", `/v1/projects/${WELL}/access/allow`, { body: { who: `user:un-name-${n}` } }), 1);
   write(`of 210 names: ${JSON.stringify(names)}`);
   check((names[200] ?? 0) <= 200, `${names[200]} names were let into one policy`);
-  await weft(`access allow ${WELL} share-links`);
   const links = await many(760, () => api("POST", `/v1/projects/${WELL}/share`, { body: { branch: "main", days: "1" } }));
   write(`of 760 links: ${JSON.stringify(links)}`);
   const made = Object.entries(links).filter(([status]) => status.startsWith("2")).reduce((sum, [, count]) => sum + count, 0);
