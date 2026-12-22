@@ -122,7 +122,7 @@ export WALK_PATIENCE=${WALK_PATIENCE:-2}; AREA_LIMIT=$((540 * WALK_PATIENCE))
 FIRST="people signin scopes site serves shop previews env folders kinds bodies links servers domains storage mcp clients tools networks firewall freeze limits market hygiene laptop held website"
 SECOND="abuse clouds dashboard"
 # Beside both, since what it waits for takes minutes.
-LONG="failures buttons webhooks intake certificates machines walls trees places drains promoted billing installs"
+LONG="failures cutoff meanwhile buttons webhooks intake certificates machines walls trees places ahead drains promoted billing installs"
 wanted() { [ -z "${WALK_ONLY:-}" ] || case " $WALK_ONLY " in *" $1 "*) true ;; *) false ;; esac; }
 wave() {
   local pids=() names=() i
