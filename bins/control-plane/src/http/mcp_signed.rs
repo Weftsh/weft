@@ -36,11 +36,12 @@ impl Asker<'_> {
     }
 
     fn sign<S: Stores>(&self, state: &AppState<S>, purpose: &str, said: &Value) -> String {
-        base64url::encode(&state.mcp_states.sign(&self.words(purpose, said)))
+        base64url::encode(&state.macs.mcp_states.sign(&self.words(purpose, said)))
     }
 
     fn signed<S: Stores>(&self, state: &AppState<S>, purpose: &str, said: &Value, tag: &str) -> bool {
-        base64url::decode(tag).is_some_and(|tag| state.mcp_states.verify(&self.words(purpose, said), &tag))
+        base64url::decode(tag)
+            .is_some_and(|tag| state.macs.mcp_states.verify(&self.words(purpose, said), &tag))
     }
 }
 

@@ -27,7 +27,13 @@ const NO_SECRET: &[(&str, &str)] = &[
 ];
 
 /// Inputs an operation takes that read like a secret and are none, each with why.
-const NO_SECRET_INPUT: &[(&str, &str)] = &[];
+const NO_SECRET_INPUT: &[(&str, &str)] = &[
+    ("env.copy_from.keys", "the names of variables"),
+    ("env.set.key", "a variable's name: `value` is the secret"),
+    ("env.unset.key", "a variable's name"),
+    ("marketplace.backup_config.access_key", "names a bucket's key: `secret` is what goes with it"),
+    ("storage.connect.access_key_id", "names a bucket's key: `secret_access_key` is what goes with it"),
+];
 
 /// Whether a field's name reads like a secret's: one of its words is a word for one.
 fn reads_like_a_secret(field: &str) -> bool {

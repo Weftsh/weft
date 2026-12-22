@@ -196,8 +196,12 @@ async fn stands(app: &Router, token: &str, task: &Value) -> Value {
 }
 
 async fn deploy(app: &Router, token: &str) -> Value {
+    deploy_of(app, token, "main").await
+}
+
+async fn deploy_of(app: &Router, token: &str, branch: &str) -> Value {
     let begun =
-        call(app, token, json!({"name": "deploy", "arguments": {"name": "shop", "branch": "main"}})).await;
+        call(app, token, json!({"name": "deploy", "arguments": {"name": "shop", "branch": branch}})).await;
     assert_eq!((&begun["resultType"], &begun["status"]), (&json!("task"), &json!("working")), "{begun}");
     begun["taskId"].clone()
 }
@@ -292,7 +296,7 @@ async fn a_task_is_nobodys_but_the_tokens_it_was_given_to() {
     assert!(words.first().unwrap().contains("-32602"), "{words:?}");
     assert_eq!(stands(&app, &ada, &task).await["result"]["status"], "working");
 
-    let its_own = deploy(&app, narrow).await;
+    let its_own = deploy_of(&app, narrow, "a-preview").await;
     api(&app, Method::DELETE, &format!("/v1/tokens/{id}"), None, Some(&ada)).await;
     let gone = newest(&app, AUTH, Some(narrow), "tasks/get", json!({"taskId": its_own}), &able()).await;
     assert_eq!(gone.status, StatusCode::UNAUTHORIZED);

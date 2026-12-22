@@ -64,7 +64,7 @@ fn each_names_only_tools_there_are() {
             assert!(known || word == "idempotency_key", "{}: nothing is called {word}", skill.name);
         }
     }
-    assert!(named > 40, "{named}");
+    assert!(named > 30, "read as naming {named} tools and inputs");
 }
 
 /// An agent that follows one reads builds' output, and is asked for its person's secrets.

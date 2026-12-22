@@ -140,7 +140,7 @@ fn reads_each_resource_it_lists_and_no_other() {
     assert_eq!(refused(Surface::Keyless, "resources/read", deployments), (-32602, 200));
 }
 
-fn call(surface: Surface, tool: &str, arguments: Value, able: &Value) -> Step {
+fn call(surface: Surface, tool: &str, arguments: &Value, able: &Value) -> Step {
     sent(surface, "tools/call", json!({"name": tool, "arguments": arguments}), able)
 }
 
@@ -158,7 +158,7 @@ fn a_call_is_checked_as_a_client_of_before_has_it_checked() {
             json!({"id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}});
         let Step::Answer(before) = step_on(&before.to_string(), Surface::Http) else { panic!("{tool}") };
         let able = json!({"elicitation": {"form": {}, "url": {}}});
-        let Step::Answer(now) = call(Surface::Http, tool, arguments, &able) else { panic!("{tool}") };
+        let Step::Answer(now) = call(Surface::Http, tool, &arguments, &able) else { panic!("{tool}") };
         assert_eq!(now["result"]["content"], before["result"]["content"], "{tool}");
         assert_eq!(
             (&now["result"]["isError"], &now["result"]["resultType"]),
@@ -173,7 +173,7 @@ fn a_call_is_checked_as_a_client_of_before_has_it_checked() {
 #[test]
 fn a_teams_tool_leads_a_client_that_has_not_signed_in_to_sign_in() {
     let able = json!({"elicitation": {}});
-    let Step::Call(called) = call(Surface::Keyless, "delete_project", json!({}), &able) else { panic!() };
+    let Step::Call(called) = call(Surface::Keyless, "delete_project", &json!({}), &able) else { panic!() };
     assert!(called.ask.is_none() && called.op.mcp_tool == "delete_project");
 }
 
@@ -182,7 +182,9 @@ fn a_teams_tool_leads_a_client_that_has_not_signed_in_to_sign_in() {
 #[test]
 fn over_stdin_a_call_is_made_as_it_is_and_answered_whole() {
     let able = json!({"elicitation": {}, "extensions": {"io.modelcontextprotocol/tasks": {}}});
-    let Step::Call(called) = call(Surface::Stdio, "deploy", json!({"name": "shop"}), &able) else { panic!() };
+    let Step::Call(called) = call(Surface::Stdio, "deploy", &json!({"name": "shop"}), &able) else {
+        panic!()
+    };
     assert!(called.ask.is_none());
     assert!(called.started(&json!({"id": "rev_1", "status": "building"})).is_none());
     let done = called.finish(Err(crate::ApiError::new(ErrorCode::NotFound, "there is no project shop")));
@@ -190,7 +192,7 @@ fn over_stdin_a_call_is_made_as_it_is_and_answered_whole() {
     assert_eq!(done["result"]["content"][0]["text"], "there is no project shop (not_found)");
     assert_eq!(refused(Surface::Stdio, "tasks/get", json!({"taskId": "t"})), (-32601, 404));
     let Step::Answer(short) =
-        call(Surface::Stdio, "connect_cloud", json!({"provider": "hetzner", "token": "t"}), &able)
+        call(Surface::Stdio, "connect_cloud", &json!({"provider": "hetzner", "token": "t"}), &able)
     else {
         panic!()
     };
@@ -226,7 +228,7 @@ fn asks_before_what_is_marked_destructive_and_nothing_else() {
         let given = |i: &&crate::Input| (i.name.to_owned(), if i.flag { json!(false) } else { json!("x") });
         let all: Map<String, Value> = op.inputs.iter().map(|i| given(&i)).collect();
         let Step::Call(called) =
-            call(Surface::Http, op.mcp_tool, Value::Object(all), &json!({"elicitation": {}}))
+            call(Surface::Http, op.mcp_tool, &Value::Object(all), &json!({"elicitation": {}}))
         else {
             panic!("{}", op.id)
         };

@@ -114,7 +114,7 @@ fn a_secret_left_out_is_given_on_the_dashboards_own_page() {
 fn a_projects_name_stays_in_its_place_in_the_pages_address() {
     let ask = asked("set_env", json!({"name": "shop&tab=danger#x/../..", "key": "A"}), BOTH).unwrap();
     let Ask::Page { url, .. } = ask else { panic!("{ask:?}") };
-    assert_eq!(url, "https://app.weft.test/project/?name=shop%26tab%3Ddanger%23x%2F..%2F..&tab=variables");
+    assert_eq!(url, "https://app.weft.test/project/?name=shop%26tab%3Ddanger%23x%2F%2E%2E%2F%2E%2E&tab=variables");
 }
 
 #[test]
