@@ -12,7 +12,7 @@ use weft_domain::{SignedIn, TeamId};
 
 use super::cookies::{self, SESSION};
 use super::pages::{escape, form_field, page, query_value};
-use super::{page_policy, personal_tokens};
+use super::personal_tokens;
 use crate::state::{AppState, Stores};
 
 #[derive(Deserialize)]
