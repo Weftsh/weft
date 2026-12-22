@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { cx } from "./cx.ts";
+import { cx, dressed } from "./cx.ts";
 import { withWords } from "./words.tsx";
 
 /** A panel on the page: a bordered card with an optional heading and actions on the right. */
@@ -16,7 +16,12 @@ export function Card({
   className?: string;
 }) {
   return (
-    <section className={cx("min-w-0 rounded-lg border border-border bg-card p-4 sm:p-6", className)}>
+    <section
+      className={dressed(
+        "own:min-w-0 own:rounded-lg own:border own:border-border own:bg-card own:p-4 own:sm:p-6",
+        className,
+      )}
+    >
       {title || actions ? (
         <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
           {title ? <h2 className="text-base font-semibold text-foreground">{title}</h2> : <span />}

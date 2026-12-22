@@ -102,7 +102,7 @@ export async function drawnAsTheySay(page: Page): Promise<Drawn> {
     };
 
     const filled = [...document.querySelectorAll("button, a, [role=button]")].filter(
-      (el) => seen(el) && [...el.classList].some((name) => name.startsWith("bg-") && name !== "bg-transparent"),
+      (el) => seen(el) && [...el.classList].some((name) => /^(own:)?bg-(?!transparent$)/.test(name)),
     );
     const ticks = [...document.querySelectorAll(TICKS)].filter(seen);
     const lost = filled

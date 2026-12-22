@@ -67,6 +67,8 @@ export function Confirm({
       <AlertDialogContent
         className={cx(
           "fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-md grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 gap-4",
+          // A name may take many lines on a phone: the dialog scrolls rather than leave the screen.
+          "max-h-[calc(100dvh-2rem)] overflow-y-auto",
           "rounded-lg border border-border bg-card p-6 text-foreground shadow-lg",
         )}
       >
@@ -103,7 +105,14 @@ export function Confirm({
               ) : null}
               <div className="flex flex-wrap justify-end gap-2">
                 <AlertDialogClose className={buttonClass("secondary")}>Cancel</AlertDialogClose>
-                <button {...props} className={buttonClass("danger")}>
+                {/* It says the whole name, however long, on as many lines as the dialog's width asks for. */}
+                <button
+                  {...props}
+                  className={cx(
+                    buttonClass("danger"),
+                    "h-auto! min-h-10 max-w-full whitespace-normal! py-2 wrap-anywhere",
+                  )}
+                >
                   {state.pending ? `${confirmName}…` : confirmName}
                 </button>
               </div>

@@ -1,12 +1,13 @@
 "use client";
 
-// The marketplace (decision 0214): the catalog of curated services, all of them Coming soon until a server can run one,
-// and the team's own. Weft is open-code / source-available under FSL-1.1-ALv2.
+// The marketplace (decision 0214): the team's own services first, then the catalog, all of it Coming soon until a server
+// can run one. Weft is open-code / source-available under FSL-1.1-ALv2.
 
 import { type MarketplaceCatalogItem, type MarketplaceService } from "@weft/sdk";
-import { Card, Notice, Words } from "@weft/ui";
+import { Notice, Words } from "@weft/ui";
 
 import { later } from "./later.tsx";
+import { CatalogIndex } from "./marketplace-catalog.tsx";
 import { Shell } from "./session.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
 
@@ -23,45 +24,20 @@ function CatalogList({ read }: { read: Read<readonly MarketplaceCatalogItem[]> }
       </p>
     );
   }
-  const available = read.data.filter((item) => item.status === "available");
-  const coming = read.data.filter((item) => item.status === "coming_soon");
   return (
-    <div className="grid gap-6">
-      <section aria-labelledby="marketplace-available" className="grid gap-3">
-        <h2 id="marketplace-available" className="text-lg font-semibold tracking-tight">
-          Available
-        </h2>
-        {available.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Nothing can be provisioned yet: Self-Hosted Neon and the rest of the catalog are coming soon.
-          </p>
-        ) : (
-          <ul className="grid gap-2">
-            {available.map((item) => (
-              <li key={item.id} className="text-sm">
-                <span className="font-medium">{item.name}</span>
-                {item.recommended ? " · recommended" : null}
-                <span className="text-muted-foreground"> — {item.summary}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section aria-labelledby="marketplace-coming" className="grid gap-3">
-        <h2 id="marketplace-coming" className="text-lg font-semibold tracking-tight">
-          Coming soon
-        </h2>
-        <ul className="grid gap-2">
-          {coming.map((item) => (
-            <li key={item.id} className="text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">{item.name}</span>
-              {item.recommended ? " · recommended" : null}
-              <span> — {item.summary}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
+    <>
+      <CatalogIndex
+        id="marketplace-available"
+        title="Available"
+        items={read.data.filter((item) => item.status === "available")}
+      />
+      <CatalogIndex
+        id="marketplace-coming"
+        title="Coming soon"
+        note="None can be installed yet."
+        items={read.data.filter((item) => item.status === "coming_soon")}
+      />
+    </>
   );
 }
 
@@ -76,11 +52,9 @@ function ServiceList({ read, team }: { read: Read<readonly MarketplaceService[]>
   }
   if (read.data.length === 0) {
     return (
-      <Card>
-        <p className="text-sm">
-          <Words text="No marketplace services: none can be provisioned yet." />
-        </p>
-      </Card>
+      <p className="text-sm text-muted-foreground">
+        <Words text="None yet. To use a database you already have, set `DATABASE_URL` in a project's Variables." />
+      </p>
     );
   }
   return (
@@ -102,16 +76,20 @@ function Marketplace() {
       <div className="grid max-w-prose gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Marketplace</h1>
         <p className="text-sm text-muted-foreground">
-          Curated services on your servers. Self-Hosted Neon (Coming soon) will wire DATABASE_URL into a project and
-          back up to your own S3 bucket.
+          Databases and other services to run on your own servers, beside your apps.
         </p>
       </div>
-      <ServiceList read={services} team={team} />
+      <section aria-labelledby="marketplace-yours" className="grid gap-3">
+        <h2 id="marketplace-yours" className="text-lg font-semibold tracking-tight">
+          Your services
+        </h2>
+        <ServiceList read={services} team={team} />
+      </section>
       <CatalogList read={catalog} />
     </div>
   );
 }
 
 export function MarketplacePage() {
-  return <Shell>{() => <Marketplace />}</Shell>;
+  return <Shell page="Marketplace">{() => <Marketplace />}</Shell>;
 }
