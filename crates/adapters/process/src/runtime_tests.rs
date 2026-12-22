@@ -31,9 +31,11 @@ fn eventually(mut condition: impl FnMut() -> bool) {
 }
 
 fn exited(runtime: &ProcessRuntime, id: &str) -> Option<(Option<i32>, String)> {
-    runtime.processes().into_iter().find(|(found, _)| found == id).and_then(|(_, status)| match status {
-        ProcessStatus::Exited { code, output_tail } => Some((code, output_tail)),
-        ProcessStatus::Running => None,
+    runtime.processes().unwrap().into_iter().find(|(found, _)| found == id).and_then(|(_, status)| {
+        match status {
+            ProcessStatus::Exited { code, output_tail } => Some((code, output_tail)),
+            ProcessStatus::Running => None,
+        }
     })
 }
 
@@ -114,7 +116,7 @@ fn starts_again_a_process_that_exited() {
     runtime.start(&spec("p.r.web", "exit 1", &dir)).unwrap();
     eventually(|| exited(&runtime, "p.r.web").is_some());
     runtime.start(&spec("p.r.web", "sleep 60", &dir)).unwrap();
-    assert_eq!(runtime.processes(), [("p.r.web".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [("p.r.web".to_owned(), ProcessStatus::Running)]);
 }
 
 #[test]
@@ -153,7 +155,7 @@ fn hands_its_processes_over_to_the_next_runtime_which_keeps_the_same_ones() {
     drop(first);
     assert!(alive("p.r.handed"), "a process handed over outlives its runtime");
     let second = ProcessRuntime::new(dir.path().join("run")).unwrap();
-    assert_eq!(second.processes(), [("p.r.handed".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(second.processes().unwrap(), [("p.r.handed".to_owned(), ProcessStatus::Running)]);
     second.start(&web).unwrap();
     assert_eq!(recorded(&dir, "p.r.handed"), group, "the same process, not a new one");
     second.stop("p.r.handed").unwrap();
@@ -187,7 +189,7 @@ fn takes_over_the_processes_of_a_runtime_that_died_and_stops_them_when_dropped()
     std::mem::forget(first);
     let second = ProcessRuntime::new(dir.path().join("run")).unwrap();
     assert!(alive("p.r.left"));
-    assert_eq!(second.processes(), [("p.r.left".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(second.processes().unwrap(), [("p.r.left".to_owned(), ProcessStatus::Running)]);
     drop(second);
     eventually(|| !alive("p.r.left"));
 }

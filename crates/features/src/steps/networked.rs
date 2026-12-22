@@ -31,7 +31,7 @@ impl<R: Runtime> Runtime for FeaturesRuntime<R> {
         self.0.limit(id, limits)
     }
 
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
         self.0.processes()
     }
 
@@ -102,7 +102,7 @@ impl Runtime for TakingCalls {
         self.0.limit(id, limits)
     }
 
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
         self.0.processes()
     }
 

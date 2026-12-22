@@ -64,15 +64,15 @@ fn keeps_the_apps_running_while_the_control_plane_is_out_of_reach() {
     let runtime = Arc::new(MemoryRuntime::default());
     let agent = stranded(&data, Arc::clone(&runtime));
     assert!(agent.run_once().is_err(), "the control plane is out of reach");
-    assert_eq!(runtime.processes(), [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]);
     // It crashes; the next turn, still without the control plane, starts it again.
     runtime.exit("prj_1.rev_1.worker", Some(1), "boom");
     assert!(agent.run_once().is_err());
-    assert_eq!(runtime.processes(), [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]);
 }
 
 fn running(runtime: &MemoryRuntime) -> bool {
-    runtime.processes() == [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]
+    runtime.processes().unwrap() == [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn command(
 }
 
 fn stopped(runtime: &MemoryRuntime) -> bool {
-    runtime.processes().iter().all(|(_, status)| *status != ProcessStatus::Running)
+    runtime.processes().unwrap().iter().all(|(_, status)| *status != ProcessStatus::Running)
 }
 
 #[test]

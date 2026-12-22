@@ -76,7 +76,7 @@ impl RuntimeService {
             calls: RwLock::default(),
         };
         // A service stopped halfway through a start leaves pins no container uses.
-        let known: BTreeSet<String> = service.runtime.processes().into_iter().map(|(id, _)| id).collect();
+        let known: BTreeSet<String> = service.runtime.known().clone();
         for id in service.pins.held().into_iter().filter(|id| !known.contains(id)) {
             service.pins.unmount(&id);
         }
@@ -143,11 +143,12 @@ impl RuntimeService {
     /// One call of the `Runtime` port, every process id checked before anything is done with it.
     pub(crate) fn handle(&self, request: Request) -> Answer {
         match request {
-            Request::Processes => {
-                let processes =
-                    self.runtime.processes().into_iter().map(|(id, status)| (id, Status::of(status)));
-                Answer::Processes(processes.collect())
-            }
+            Request::Processes => match self.runtime.processes() {
+                Ok(all) => {
+                    Answer::Processes(all.into_iter().map(|(id, status)| (id, Status::of(status))).collect())
+                }
+                Err(why) => Answer::Failed(why.to_string()),
+            },
             Request::Snapshots => done(self.runtime.snapshots()),
             Request::Start(spec) => self.in_turn(&spec.id.clone(), || self.start(spec)),
             Request::Restore(spec) => self.in_turn(&spec.id.clone(), || self.restore(spec)),
@@ -260,7 +261,8 @@ fn reason(result: Result<(), RuntimeError>) -> Result<(), String> {
         | RuntimeError::Stop { reason, .. }
         | RuntimeError::Limit { reason, .. }
         | RuntimeError::Snapshot { reason, .. }
-        | RuntimeError::Restore { reason, .. } => reason,
+        | RuntimeError::Restore { reason, .. }
+        | RuntimeError::List { reason } => reason,
     })
 }
 

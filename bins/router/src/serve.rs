@@ -22,7 +22,7 @@ use crate::load::Matched;
 use crate::meter::ForApp;
 use crate::moving;
 use crate::output;
-use crate::preview;
+use crate::preview::{self, let_in::LetIn};
 use crate::proxy::{self, plain as text};
 use crate::routed;
 use crate::state::RouterState;
@@ -104,6 +104,8 @@ pub(crate) async fn for_route(
         Ok(passed) => passed,
         Err(answered) => return answered,
     };
+    let let_in = LetIn::of(state, &route, &asked);
+    let_in.stay_with(&mut request);
     // Before the build's middleware, routes or app see it: what of it is theirs to see, and no more.
     let secure = request.extensions().get::<Secure>().is_some();
     let who = Who { host, secure, person: passed.person.as_deref(), call };
@@ -135,6 +137,7 @@ pub(crate) async fn for_route(
         None => routed::answer(&target, &compiled, request).await,
     };
     finish(&mut response, headers, passed.cookies);
+    let_in.end_with(&mut response);
     if method == Method::HEAD {
         *response.body_mut() = Body::empty();
     }

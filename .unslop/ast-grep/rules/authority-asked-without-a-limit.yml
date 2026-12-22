@@ -1,0 +1,27 @@
+id: authority-asked-without-a-limit
+language: Rust
+severity: error
+message: The certificate authority is waited for with no limit, so one request it never answers stops every certificate on the server
+note: |
+  instant-acme's client waits for an answer as long as the connection stays up. The router asks for one certificate
+  after another, so one request never answered holds up every new one and every renewal, with nothing said, until those
+  in use run out. Ask through `Patience`: `patience.answer("what is asked", account.new_order(..)).await?`, or
+  `patience.checks(..)` for what is asked again and again until it is done.
+files:
+  - crates/adapters/acme/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  kind: await_expression
+  has:
+    kind: call_expression
+    has:
+      field: function
+      kind: field_expression
+      has:
+        field: field
+        regex: ^(from_credentials|create|create_from_key|load|new_order|order|next|refresh|set_ready|poll_ready|finalize|finalize_csr|poll_certificate|certificate|revoke)$
+  not:
+    has:
+      kind: call_expression
+      has: { field: function, regex: ^self\. }

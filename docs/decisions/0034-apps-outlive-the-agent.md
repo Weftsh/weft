@@ -32,6 +32,15 @@ while the agent restarts?
   back as it was. A request for an app with no replica waits for one as it would for a wake (two seconds for a
   browser, then a page that reloads itself; thirty for anything else, then a retryable 503); an uptime check is
   answered at once. A request the router sends on before the agent's first step is still answered 502.
+- **A runtime that cannot say what runs is never taken for one that runs nothing** (changed 21 December 2026).
+  `Runtime::processes` fails when the engine's listing does, or the runtime service (0132) does not answer: a server
+  short of memory for a moment, a service starting again for longer than its caller waits. It answered an empty list,
+  or every process as exited, and in that same turn the agent took every app out of service, stopped each and started
+  it again on another port. Now the turn leaves every app as it is, and says so once until the runtime answers. A
+  freeze, or a stop for a full disk, is refused rather than recorded of an app that may run on; no build is removed and
+  no caller port taken back; a move is told neither that the app runs nor that it stopped; and no log line is sent
+  twice. A frozen app is woken all the same: its freeze left nothing of it running. An agent's own runtime that cannot
+  list what is there as it starts, in five tries over a second, does not start.
 
 ## Why
 

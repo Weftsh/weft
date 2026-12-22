@@ -16,6 +16,8 @@ use super::{Apps, split_id};
 pub(crate) struct Collected {
     pub(crate) lines: Vec<AgentLogLine>,
     reached: BTreeMap<String, u64>,
+    /// Which output of each process that was, of those it began while this agent ran.
+    begun: BTreeMap<String, u64>,
     /// How many of the agent's own notes are among the lines.
     notes: usize,
     /// The builds whose logs will all have been sent once these lines are.
@@ -64,20 +66,32 @@ impl Apps {
     /// What every process printed since it was last sent, line by line, with the revision's variables'
     /// values redacted, as the agent's own notes are. A line still being written waits for the next turn.
     pub(crate) fn collect_logs(&self, now_ms: u64) -> Collected {
+        let begun = self.outputs.now();
         let sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let mut envs = BTreeMap::new();
         for note in &mut notes {
-            let env = self.env(&note.project, &note.revision);
-            note.text = redact(&note.text, secrets(&env));
+            let of = (note.project.clone(), note.revision.clone());
+            let env = envs.entry(of).or_insert_with(|| self.env(&note.project, &note.revision));
+            note.text = redact(&note.text, secrets(env));
         }
+        // A frozen app's outputs go on where they were once it is woken, and none of them is listed until then.
+        let mut reached = sent.clone();
+        reached.retain(|id, _| split_id(id).is_some_and(|(p, r, _)| self.is_frozen(p, r)));
         let mut collected = Collected {
             notes: notes.len(),
             lines: notes,
-            reached: BTreeMap::new(),
+            reached,
+            begun,
             builds_done: Vec::new(),
             access: Vec::new(),
         };
-        for (id, _) in self.runtime.processes() {
+        // Not told what runs, it sends none of what the apps printed, and forgets of none how far it was sent.
+        let listed = self.listed();
+        if listed.is_none() {
+            collected.reached.clone_from(&sent);
+        }
+        for (id, _) in listed.into_iter().flatten() {
             let Some((project, revision, process)) = split_id(&id) else { continue };
             let (text, next) = self.runtime.read_output(&id, sent.get(&id).copied().unwrap_or(0));
             let env = self.env(project, revision);
@@ -102,13 +116,22 @@ impl Apps {
         collected
     }
 
+    /// Remembers how far each output was sent, but of a process that began another meanwhile, whose first lines would
+    /// be passed over; those that are gone are forgotten.
+    fn reached(&self, reached: BTreeMap<String, u64>, begun: &BTreeMap<String, u64>) {
+        let now = self.outputs.now();
+        let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
+        sent.retain(|id, _| reached.contains_key(id) || now.get(id) != begun.get(id));
+        sent.extend(reached.into_iter().filter(|(id, _)| now.get(id) == begun.get(id)));
+    }
+
     /// Records that collected lines reached the control plane; forgets processes that are gone.
     pub(crate) fn sent(&self, collected: Collected) {
         // The control plane took them: they join each project's whole log on this server (decision 0085).
         if let Err(error) = super::whole_log::keep(&self.data_dir, &collected.lines, self.now()) {
             eprintln!("a project's whole log on this server lacks lines the control plane took: {error}");
         }
-        *self.sent.lock().unwrap_or_else(PoisonError::into_inner) = collected.reached;
+        self.reached(collected.reached, &collected.begun);
         self.build_logs.forget(&collected.builds_done);
         self.remember();
         let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);

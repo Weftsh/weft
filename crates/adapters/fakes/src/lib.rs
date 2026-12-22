@@ -70,6 +70,7 @@ mod toolchains;
 mod uploads;
 mod uptime;
 mod uptime_probe;
+mod webhook_poster;
 mod webhooks;
 
 pub use abuse::{FakeReputation, MemoryAbuse};
@@ -129,7 +130,8 @@ pub use toolchains::MemoryToolchains;
 pub use uploads::MemoryUploads;
 pub use uptime::MemoryUptime;
 pub use uptime_probe::CannedProbe;
-pub use webhooks::{MemoryWebhookPoster, MemoryWebhooks, RecordedPost};
+pub use webhook_poster::{MemoryWebhookPoster, RecordedPost};
+pub use webhooks::MemoryWebhooks;
 
 /// A poisoned lock means another test thread panicked; the data is still usable for a fake.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

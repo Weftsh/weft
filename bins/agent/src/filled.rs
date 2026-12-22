@@ -17,10 +17,12 @@ impl Apps {
     pub(crate) fn stop_for_disk(&self, app: &str, refusal: &str) -> Result<(), String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
         let (project, revision) = app.split_once('/').ok_or_else(|| format!("`{app}` is not an app"))?;
+        // Not told what runs, it stops nothing: an app recorded stopped that ran on would go on filling the disk.
+        let processes = self.runtime.processes().map_err(|e| e.to_string())?;
         self.filled.change(|apps| {
             apps.insert(app.to_owned());
         })?;
-        for (id, _) in self.runtime.processes() {
+        for (id, _) in processes {
             if split_id(&id).is_some_and(|(p, r, _)| p == project && r == revision) {
                 self.stop(&id);
             }
@@ -42,16 +44,11 @@ impl Apps {
         self.filled.list().into_iter().collect()
     }
 
-    /// The apps with a process running now, by `<project>/<revision>`.
-    pub(crate) fn running_apps(&self) -> BTreeSet<String> {
-        self.runtime
-            .processes()
-            .into_iter()
-            .filter(|(_, status)| *status == ProcessStatus::Running)
-            .filter_map(|(id, _)| {
-                split_id(&id).map(|(project, revision, _)| Upstreams::key(project, revision))
-            })
-            .collect()
+    /// The apps with a process running now, by `<project>/<revision>`; `None` when the runtime cannot tell.
+    pub(crate) fn running_apps(&self) -> Option<BTreeSet<String>> {
+        let running = self.listed()?.into_iter().filter(|(_, status)| *status == ProcessStatus::Running);
+        let app = |id: &str| split_id(id).map(|(project, revision, _)| Upstreams::key(project, revision));
+        Some(running.filter_map(|(id, _)| app(&id)).collect())
     }
 }
 
