@@ -157,3 +157,20 @@ Five naive versions must break:
   does.
 - Replicas of one app across servers, and routers sending requests between servers, are Phase 4's other half. They
   are not part of this decision.
+
+## Changed 21 December 2026: quiet servers are asked side by side
+
+The pass asked each quiet server's router in turn, waiting up to ten seconds for each, and stopped at the first
+error. A team with thirty servers that had gone quiet, or thirty addresses that never answer, put five minutes before
+everyone else's failover, on a platform that promises seconds.
+
+- The quiet servers' routers are asked side by side, 256 at most at a time: one of each team's before a second of any.
+- Each one's answer is acted on as it comes, one server at a time, while the rest are still being asked, and what moved
+  is announced there and then, so a team's failed server waits for no other team's silent ones (22 December 2026: until
+  then nothing was done before every router had been asked, which made the order of asking count for nothing past 256).
+  A server that fails while a pass is under way is looked at in the next, ten seconds after this one ends, and a pass
+  lasts ten seconds for every 256 silent servers. `specs/tla/ServerFailover.tla` needed no change: in it a control plane
+  chooses any app of any server it read as failed, in any order, and anything may happen before the store is asked.
+- An error in one server's failover is kept and said in the log, and the pass goes on to the next server. What had
+  already moved is announced whatever came after.
+- `offline.rs`, which tells a team its server is offline (decision 0074), goes on past one team's error the same way.

@@ -65,6 +65,7 @@ const SWEEPS: &[(&str, &str)] = &[
         "DELETE FROM background_jobs WHERE (state = 'done' AND settled_at <= $1 - $2) OR (state = 'dead'",
         "jobs long settled are forgotten",
     ),
+    ("DELETE FROM alert_confirmations WHERE at <= $1", "confirmation mails older than a day are forgotten"),
     (
         "DELETE FROM api_tokens USING deleted_projects gone WHERE gone.id = ANY($1) AND api_tokens.team = gone.team AND ",
         "tokens held to projects just deleted, each project's by the team it was in",

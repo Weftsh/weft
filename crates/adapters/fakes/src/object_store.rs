@@ -13,6 +13,8 @@ use crate::lock;
 pub struct MemoryStore {
     pub(crate) objects: Mutex<BTreeMap<ObjectKey, Vec<u8>>>,
     denied: Mutex<BTreeSet<Denied>>,
+    /// The operations it never answers.
+    silent: Mutex<BTreeSet<Denied>>,
     /// The URLs it signed (decision 0058), by the grant each carries.
     pub(crate) grants: Mutex<crate::blobs::Grants>,
 }
@@ -47,6 +49,11 @@ impl MemoryStore {
         lock(&self.denied).remove(&operation.into());
     }
 
+    /// From now on, never answer a `delete`, as a server that takes the request and says nothing.
+    pub fn never_answers_a_delete(&self) {
+        lock(&self.silent).insert(Denied::Delete);
+    }
+
     pub(crate) fn check(&self, operation: StoreOperation) -> Result<(), StoreError> {
         if lock(&self.denied).contains(&operation.into()) {
             Err(StoreError::PermissionDenied { operation })
@@ -77,6 +84,9 @@ impl ObjectStore for MemoryStore {
 
     async fn delete(&self, key: &ObjectKey) -> Result<(), StoreError> {
         self.check(StoreOperation::Delete)?;
+        if lock(&self.silent).contains(&Denied::Delete) {
+            std::future::pending::<()>().await;
+        }
         lock(&self.objects).remove(key);
         Ok(())
     }

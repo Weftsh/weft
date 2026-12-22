@@ -478,6 +478,24 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `backup.completed` is no longer offered to webhooks, since nothing makes a backup yet. A webhook that asked for it stays
   as it is.
 - `weft webhooks test` sends an event the webhook asked for, where it always sent `deploy.succeeded`.
+- A project has a hundred custom domains at most, and their checks run a few at a time, so one project with a great
+  many no longer slows every other team's. A project that already has more keeps them all; it adds another once it is
+  under a hundred (decision 0098).
+- Naming an alert address again, or removing it and naming it again, mails it another confirmation link every ten
+  minutes at most and four times a day, and a team has twenty such links a day in all: past either, `weft alerts add`
+  says when to try again and exits with 9. An address that refuses mail no longer holds up other teams' alerts
+  (decision 0100).
+- Where anyone may sign up, `WEFT_GITHUB_TOKEN` comments on the pull requests of the operator's own team alone; other
+  teams' comments come from their own installation of the GitHub App. Branch names and what a build says are shown in
+  the comment as plain text, never as links, images or mentions (decisions 0032 and 0092).
+- When many servers go quiet at once, each team's failover and offline alert come as its own server is given up on
+  rather than after every other silent server's turn, and an error about one server no longer ends the pass for the rest
+  (decisions 0074 and 0177).
+- Uptime checks are made 64 of a team's productions at a time, so one team's that do not answer keep no other team's
+  from their minute. A team with more than some 320 productions down at once has each checked every other minute or so
+  until they answer (decision 0055).
+- One team's bucket or cloud account that does not answer no longer keeps other teams' stale uploads, edge addresses
+  and autoscaling waiting (decision 0096).
 - A bucket, a connected server, a git host or a certificate authority that sends without end, or never answers, no
   longer holds up the control plane, a server's agent or the CLI: every answer is read up to a most and by a deadline,
   and the call fails saying which. The limits to know of: a command of the CLI's ends after 30 minutes, a folder it

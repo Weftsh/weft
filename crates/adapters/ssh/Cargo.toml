@@ -16,7 +16,7 @@ openssh = []
 
 [dependencies]
 russh.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
 weft-ports.workspace = true
 
 [dev-dependencies]

@@ -71,7 +71,7 @@ impl<S: Stores> AppState<S> {
     /// (decision 0032).
     #[must_use]
     pub fn with_pull_requests(mut self, pull_requests: impl PullRequests + 'static) -> Self {
-        self.pull_requests = Some(Arc::new(pull_requests));
+        self.pull_requests = Some(crate::pull_requests::OperatorsToken::new(pull_requests));
         self
     }
 

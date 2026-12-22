@@ -124,10 +124,9 @@ impl PullRequests for Hosted {
         &self,
         repo: &RepoRef,
         number: u64,
-        marker: &str,
-        body: &str,
+        comment: &KeptComment,
     ) -> Result<(), PullRequestError> {
-        self.github.upsert_comment(repo, number, marker, body).await
+        self.github.upsert_comment(repo, number, comment).await
     }
 
     fn holding(&self, token: &RepoToken) -> Self {
@@ -209,10 +208,11 @@ fn writes_nothing_without_a_token_and_everything_with_the_one_it_holds() {
         let shop = RepoRef::parse("acme/shop").unwrap();
         hosted.open(&shop, 1, "feature/x");
         let anyone = GitHubPullRequests::without_token(&hosted.github.api);
-        let refused = anyone.upsert_comment(&shop, 1, "<!-- m -->", "<!-- m -->\nhi").await;
+        let hi = weft_testkit::pull_requests::saying("Ready");
+        let refused = anyone.upsert_comment(&shop, 1, &hi).await;
         assert!(matches!(refused, Err(PullRequestError::Refused(_))), "{refused:?}");
         let token = RepoToken::new(APP_TOKEN, weft_domain::Timestamp::from_millis(1));
-        anyone.holding(&token).upsert_comment(&shop, 1, "<!-- m -->", "<!-- m -->\nhi").await.unwrap();
+        anyone.holding(&token).upsert_comment(&shop, 1, &hi).await.unwrap();
         assert_eq!(hosted.authors(1), [APP_BOT]);
         assert!(!format!("{:?}", anyone.holding(&token)).contains(APP_TOKEN), "the token stays out of Debug");
     });

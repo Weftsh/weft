@@ -61,6 +61,15 @@ Feature: Custom domains
     When I run `weft domains add shop main--blog.preview.test`
     Then the command fails with exit code 3 saying "the platform's own"
 
+  Scenario: A project has a hundred domains at most
+    Given shop has 99 custom domains
+    And I ran `weft domains add shop www.shop.example`
+    When I run `weft domains add shop one-more.shop.example`
+    Then the command fails with exit code 6 saying "shop has 100 domains, the most a project may have: remove one it no longer needs first"
+    When I run `weft domains remove shop www.shop.example`
+    And I run `weft domains add shop one-more.shop.example`
+    Then `weft domains list shop` shows "one-more.shop.example"
+
   Scenario: A removed domain stops answering
     Given the repository acme/shop builds with "mkdir -p dist && echo '<h1>Shop</h1>' > dist/index.html" into "dist"
     And a server is connected
