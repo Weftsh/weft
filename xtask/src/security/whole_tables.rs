@@ -114,9 +114,8 @@ fn query_at(code: &str, at: usize) -> String {
     for c in called.get(from..).unwrap_or_default().chars() {
         match c {
             '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' if depth == 0 => break,
+            ')' | ']' | '}' | ';' | ',' if depth == 0 => break,
             ')' | ']' | '}' => depth -= 1,
-            ';' | ',' if depth == 0 => break,
             _ => {}
         }
         if !c.is_whitespace() {
