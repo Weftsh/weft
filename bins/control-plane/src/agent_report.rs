@@ -13,7 +13,8 @@ pub(crate) fn report(hello: &AgentHello) -> AgentReport {
     AgentReport {
         bucket_away: hello.bucket_away.as_deref().map(|why| kept_chars(why, LONGEST_REASON)),
         cpus: hello.cpus,
-        address: hello.address,
+        // As a router reads the address a connection comes from: an IPv4 one said as IPv6 is no other address.
+        address: hello.address.map(|address| address.to_canonical()),
         // One that does not say what it runs is never told to take a release: nothing may wait for it to.
         updates_itself: hello.updates_itself && hello.version.is_some(),
         router_down: hello.router_down,

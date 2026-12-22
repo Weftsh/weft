@@ -32,6 +32,7 @@ fn record(id: &str, labelled: &str, builds_ahead: bool) -> ServerRecord {
         plain_processes: false,
         takes_spreads: false,
         router_key: None,
+        held: Default::default(),
         offline_since: None,
         bucket_away: None,
     }

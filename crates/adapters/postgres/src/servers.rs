@@ -45,7 +45,8 @@ fn connection(
 
 impl ServerStore for PgStores {
     /// One upsert: a known server is updated only if it is the same team's, so another team's agent changes
-    /// nothing and is told so. When its bucket went away is kept from the row while the call says it still is.
+    /// nothing and is told so. When its bucket went away is kept from the row while the call says it still is,
+    /// and since when it says its address and its router's key as `Held::after` has it.
     async fn seen(
         &self,
         server: &ServerId,
@@ -56,9 +57,11 @@ impl ServerStore for PgStores {
         let done = sqlx::query(
             "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself, \
              router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes, takes_spreads, bucket_away_since, \
-             bucket_away_why) \
+             bucket_away_why, address_held, address_since, router_key_held, router_key_since) \
              VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $15, \
-             CASE WHEN $14::text IS NULL THEN NULL ELSE $4 END, $14) \
+             CASE WHEN $14::text IS NULL THEN NULL ELSE $4 END, $14, \
+             $6, CASE WHEN $6::text IS NULL THEN NULL ELSE $4 END, \
+             $12, CASE WHEN $12::text IS NULL THEN NULL ELSE $4 END) \
              ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
              last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, cpus = EXCLUDED.cpus, \
              address = EXCLUDED.address, \
@@ -68,7 +71,19 @@ impl ServerStore for PgStores {
              takes_spreads = EXCLUDED.takes_spreads, \
              bucket_away_since = CASE WHEN EXCLUDED.bucket_away_why IS NULL THEN NULL \
              ELSE COALESCE(servers.bucket_away_since, EXCLUDED.bucket_away_since) END, \
-             bucket_away_why = EXCLUDED.bucket_away_why \
+             bucket_away_why = EXCLUDED.bucket_away_why, \
+             address_since = CASE \
+             WHEN EXCLUDED.address IS NULL OR EXCLUDED.address = servers.address_held THEN servers.address_since \
+             WHEN servers.address_held IS NULL AND EXCLUDED.address = servers.address THEN servers.first_seen \
+             ELSE EXCLUDED.last_seen END, \
+             address_held = COALESCE(EXCLUDED.address, servers.address_held), \
+             router_key_since = CASE \
+             WHEN EXCLUDED.router_key IS NULL OR EXCLUDED.router_key = servers.router_key_held \
+             THEN servers.router_key_since \
+             WHEN servers.router_key_held IS NULL AND EXCLUDED.router_key = servers.router_key \
+             THEN servers.first_seen \
+             ELSE EXCLUDED.last_seen END, \
+             router_key_held = COALESCE(EXCLUDED.router_key, servers.router_key_held) \
              WHERE servers.team = EXCLUDED.team",
         )
         .bind(server.as_str())
@@ -343,3 +358,7 @@ impl ServerStore for PgStores {
         Ok(since.flatten().map(timestamp))
     }
 }
+
+#[cfg(test)]
+#[path = "servers_tests.rs"]
+mod tests;

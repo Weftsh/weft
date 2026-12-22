@@ -117,6 +117,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A server whose clock is wrong no longer wipes its project's metrics: what is kept is judged by the control plane's
   clock. A minute that has not come yet, or is more than a day old, is not kept, and a log line from the future is dated
   when it arrives. The dashboard's logs page opens whatever time a line has.
+- One of a team's servers can no longer take the place of another by saying it is at the same address: the server that has
+  said the address longest is believed while it calls in, and its connections are told by its own key. A new server given
+  a removed server's address takes its place once the old one has been quiet for a minute (decision 0167).
 
 ## 0.1.9 (2026-12-21)
 

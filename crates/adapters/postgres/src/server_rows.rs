@@ -1,6 +1,6 @@
 //! A server's row as the server store reads it.
 
-use weft_domain::{BucketAway, ServerId, ServerLabel, ServerRecord, Standing, TeamId};
+use weft_domain::{BucketAway, Held, ServerId, ServerLabel, ServerRecord, Standing, TeamId};
 use weft_ports::ServerStoreError;
 
 use crate::servers::unavailable;
@@ -11,15 +11,17 @@ macro_rules! server_columns {
     () => {
         "id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address, \
          ARRAY[updates_itself, router_down, edge_ready, builds_ahead, plain_processes, takes_spreads], offline_since, \
-         cpus, router_key, bucket_away_since, bucket_away_why"
+         cpus, router_key, bucket_away_since, bucket_away_why, \
+         ARRAY[address_held, address_since::text, router_key_held, router_key_since::text]"
     };
 }
 pub(crate) use server_columns;
 
 /// A server as `list` reads it: id, team, agent version, first and last call, memory, standing, labels,
 /// address, what its agent said yes or no to (`Said`'s order, one array: a row of sqlx's holds at most sixteen
-/// columns), when its team was told it went offline, its processors, its router's key (decision 0167), and when its
-/// bucket stopped answering it and why (decision 0169).
+/// columns), when its team was told it went offline, its processors, its router's key (decision 0167), when its bucket
+/// stopped answering it and why (decision 0169), and the address and key it holds, each with since when, as text (one
+/// array, for the same reason).
 pub(crate) type ServerRow = (
     String,
     String,
@@ -36,6 +38,7 @@ pub(crate) type ServerRow = (
     Option<String>,
     Option<i64>,
     Option<String>,
+    Vec<Option<String>>,
 );
 
 /// What an agent said yes or no to, in the order `server_columns!` reads them: whether it updates itself, whether
@@ -68,6 +71,16 @@ impl Said {
     }
 }
 
+/// What a server holds, from `server_columns!`'s last array: nothing it holds no time for.
+fn held_of(columns: &[Option<String>]) -> Held {
+    let text = |at: usize| columns.get(at).cloned().flatten();
+    let since = |at: usize| Some(timestamp(text(at)?.parse().ok()?));
+    Held {
+        address: text(0).and_then(|address| address.parse().ok()).zip(since(1)),
+        router_key: text(2).zip(since(3)),
+    }
+}
+
 pub(crate) fn record(
     (
         id,
@@ -85,6 +98,7 @@ pub(crate) fn record(
         router_key,
         away_since,
         away_why,
+        held,
     ): ServerRow,
 ) -> Result<ServerRecord, ServerStoreError> {
     let said = Said::read(&flags)?;
@@ -113,6 +127,7 @@ pub(crate) fn record(
         plain_processes: said.plain_processes,
         takes_spreads: said.takes_spreads,
         router_key,
+        held: held_of(&held),
         offline_since: offline.map(timestamp),
         bucket_away: away_since.zip(away_why).map(|(since, why)| BucketAway { since: timestamp(since), why }),
     })

@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
-    AgentReport, BucketAway, ConnectionKey, EnvTarget, Move, MoveId, Placement, ProjectId, ServerConnection,
-    ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp, without_nul,
+    AgentReport, BucketAway, ConnectionKey, EnvTarget, Held, Move, MoveId, Placement, ProjectId,
+    ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp, without_nul,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -49,6 +49,7 @@ impl ServerStore for MemoryServers {
         if &record.team != team {
             return Ok(false);
         }
+        record.held = Held::after(record, report.address, report.router_key.as_ref(), now);
         record.agent_version = without_nul(report.agent_version.as_str());
         record.last_seen = now;
         record.memory_mb = report.memory_mb;
@@ -265,6 +266,7 @@ impl ServerStore for MemoryServers {
             plain_processes: false,
             takes_spreads: false,
             router_key: None,
+            held: Held::default(),
             offline_since: None,
             bucket_away: None,
         };

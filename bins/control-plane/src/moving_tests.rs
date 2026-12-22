@@ -18,6 +18,7 @@ fn server(team_id: &str, id: &str, standing: Standing) -> ServerRecord {
         memory_mb: Some(4096),
         cpus: Some(2),
         address: None,
+        held: weft_domain::Held::default(),
         standing,
         labels: ServerLabel::every(),
         updates_itself: false,

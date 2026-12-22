@@ -242,6 +242,10 @@ pub struct RoutingTable {
     /// Also the team's edge servers, which pass on every request for the team (decision 0086).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forwarders: Vec<core::net::IpAddr>,
+    /// Who `forwarders` are, each by its id and its router's key: what a router believes a forwarded visitor by. Empty
+    /// beside `forwarders` in a table from a control plane before it, whose router goes by their addresses.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forwarding: Vec<crate::ForwardingServer>,
     /// The team's other servers this one forwards visitors to or takes them from (decision 0167): those among
     /// `forwarders`, those its moves forward to and those its edge passes to, each with its router's address and the
     /// key it proves itself with, where its agent said one. A visitor such a server forwards here is believed only

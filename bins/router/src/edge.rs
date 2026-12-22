@@ -167,9 +167,15 @@ fn said(state: &RouterState, (visitor, local): (SocketAddr, SocketAddr), to: IpA
 /// Whether the PROXY `header` the edge server at `peer` sent is believed: signed by that server's router, for this
 /// one, when the table lists its key; by its address alone when it lists none (an agent from before keys).
 fn vouched(state: &RouterState, header: &[u8], peer: SocketAddr) -> Result<(), String> {
-    let Some(from) = peers::key_at(state, peer.ip()) else { return Ok(()) };
-    let own = state.forwarder.hop().ok_or("signed for a key this router does not hold")?.public_key();
-    signed_pass::check(header, &from, &own, second(state)).map_err(|why| format!("{why:?}").to_lowercase())
+    let mut checked = Ok(());
+    for from in peers::forwarders_keys(state, peer.ip()) {
+        let own = state.forwarder.hop().ok_or("signed for a key this router does not hold")?.public_key();
+        checked = signed_pass::check(header, &from, &own, second(state));
+        if checked.is_ok() {
+            break;
+        }
+    }
+    checked.map_err(|why| format!("{why:?}").to_lowercase())
 }
 
 /// The second it is now, by this router's clock.

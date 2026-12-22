@@ -69,6 +69,7 @@ pub mod github;
 pub mod github_app;
 pub mod github_ids;
 pub mod grantee;
+pub mod held;
 pub mod host_tls;
 pub mod hostname;
 pub mod hygiene;
@@ -250,6 +251,7 @@ pub use github::{GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError};
+pub use held::{Held, holder_of_address, holder_of_key};
 pub use host_tls::HostTls;
 pub use hostname::{
     AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host,

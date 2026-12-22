@@ -29,6 +29,7 @@ fn record(id: &str, memory_mb: u64, labels: &[&str], ago_ms: u64) -> ServerRecor
         plain_processes: false,
         takes_spreads: false,
         router_key: None,
+        held: Default::default(),
         offline_since: None,
         bucket_away: None,
     }

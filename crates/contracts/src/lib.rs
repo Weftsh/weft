@@ -108,7 +108,7 @@ pub use agent::{
 };
 pub use agent_calls::{
     CALLERS_FILE, CALLERS_HELD_FILE, CallNetwork, CallProject, CallServer, CallerPort, CallerPorts, Calls,
-    InternalApp, ROUTER_KEY_FILE,
+    ForwardingServer, InternalApp, ROUTER_KEY_FILE,
 };
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
