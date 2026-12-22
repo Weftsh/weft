@@ -1,4 +1,4 @@
-use weft_domain::{ApiToken, GitHubLogin, GitHubUser, Member, SignedIn, TeamId};
+use weft_domain::{ApiToken, GitHubLogin, GitHubUser, Member, SignedIn, TeamId, Timestamp};
 use weft_ports::{AccountStore, AccountStoreError};
 
 use crate::{PgStores, api_tokens, corrupt, millis, timestamp};
@@ -111,6 +111,15 @@ impl AccountStore for PgStores {
             .await
             .map_err(unavailable)?;
         Ok(())
+    }
+
+    async fn forget_ended_sessions(&self, now: Timestamp) -> Result<u64, AccountStoreError> {
+        let ended = sqlx::query("DELETE FROM sessions WHERE until <= $1")
+            .bind(millis(now))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(ended.rows_affected())
     }
 
     async fn add_token(&self, token: ApiToken) -> Result<(), AccountStoreError> {

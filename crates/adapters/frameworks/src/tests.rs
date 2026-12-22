@@ -18,7 +18,7 @@ fn web(preset: &Preset) -> Option<&str> {
 }
 
 fn output(preset: &Preset) -> Option<&str> {
-    preset.build.output_directory.as_deref()
+    preset.build.output_directory.as_ref().map(weft_domain::OutputDirectory::as_str)
 }
 
 #[test]

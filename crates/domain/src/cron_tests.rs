@@ -108,6 +108,18 @@ proptest! {
     }
 
     #[test]
+    fn a_step_of_any_size_fires_at_the_minutes_it_lands_on_and_no_others(
+        from in 0_u32..60, length in 0_u32..60, step in prop_oneof![1_u32..70, 1_u32..=u32::MAX, u32::MAX - 60..=u32::MAX],
+    ) {
+        let to = (from + length).min(59);
+        let schedule = CronSchedule::parse(&format!("{from}-{to}/{step} * * * *")).unwrap();
+        for minute in 0..60 {
+            let lands = (from..=to).contains(&minute) && (minute - from) % step == 0;
+            prop_assert_eq!(schedule.matches(utc(2026, 2, 1, 5, minute)), lands, "minute {}", minute);
+        }
+    }
+
+    #[test]
     fn every_minute_fires_every_minute(minutes in 0_u64..10_000_000) {
         prop_assert!(CronSchedule::parse("* * * * *").unwrap().matches(Timestamp::from_millis(minutes * 60_000)));
     }

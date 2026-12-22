@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::glob::{glob_matches, host_matches};
+
 /// One entry of `images.remotePatterns` (a `domains` entry is one with only its host).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemotePattern {
@@ -84,39 +86,10 @@ impl RemotePattern {
         let port = self.port.as_deref().filter(|p| !p.is_empty());
         let search = self.search.as_deref().map(|s| s.trim_start_matches('?'));
         protocol.is_none_or(|p| p == url.scheme)
-            && labels_match(
-                &self.hostname.to_ascii_lowercase().split('.').collect::<Vec<_>>(),
-                &url.host.split('.').collect::<Vec<_>>(),
-            )
+            && host_matches(&self.hostname.to_ascii_lowercase(), &url.host)
             && port.map(|p| p.parse::<u16>().ok()) == url.port.map(Some)
-            && glob(self.pathname.as_deref().unwrap_or("**").as_bytes(), url.path.as_bytes())
+            && glob_matches(self.pathname.as_deref().unwrap_or("**"), &url.path)
             && search.is_none_or(|s| url.query.as_deref().unwrap_or("") == s)
-    }
-}
-
-/// `*` is one label, `**` one or more.
-fn labels_match(pattern: &[&str], host: &[&str]) -> bool {
-    match (pattern.split_first(), host.split_first()) {
-        (None, None) => true,
-        (Some((&"**", rest)), Some(_)) => {
-            (1..=host.len()).any(|n| host.get(n..).is_some_and(|h| labels_match(rest, h)))
-        }
-        (Some((&"*", rest)), Some((_, h))) => labels_match(rest, h),
-        (Some((label, rest)), Some((name, h))) => label == name && labels_match(rest, h),
-        _ => false,
-    }
-}
-
-/// `**` is anything, `*` anything but `/`.
-fn glob(pattern: &[u8], text: &[u8]) -> bool {
-    match pattern {
-        [] => text.is_empty(),
-        [b'*', b'*', rest @ ..] => (0..=text.len()).any(|n| text.get(n..).is_some_and(|t| glob(rest, t))),
-        [b'*', rest @ ..] => {
-            let segment = text.iter().position(|&c| c == b'/').unwrap_or(text.len());
-            (0..=segment).any(|n| text.get(n..).is_some_and(|t| glob(rest, t)))
-        }
-        [c, rest @ ..] => text.split_first().is_some_and(|(t, more)| t == c && glob(rest, more)),
     }
 }
 

@@ -278,7 +278,9 @@ any of Vercel's static-site generators, or a Node server with a `start` script),
 framework's preset, as Vercel does. The static-site generators are Vercel's, found in Vercel's order: Gatsby, Hexo, Eleventy,
 Docusaurus, Preact, Dojo, Ember, Vue, Scully, Angular, Ionic, Polymer, Svelte, Create React App, Gridsome, UmiJS, Sapper,
 Saber, Stencil, Brunch, VitePress, VuePress, Parcel, Sanity and Storybook. Each builds with the `build` script, or its
-own command where there is none (Storybook always with `storybook build`), and is served from its framework's folder; for
+own command where there is none (Storybook always with `storybook build`), and is served from its framework's folder (an
+`outputDirectory` of yours names another: `dist`, `./dist` and `/dist` are all the project's `dist`, as on Vercel, and one
+outside the project stops the deploy); for
 Docusaurus, Angular and Polymer, that is the folder in it the build leaves, as on Vercel (decision 0145). They route as
 Vercel's presets do, too (decision 0146): a single-page app's every path that no file, function or rewrite of yours takes
 is its `index.html` (a Create React App's missing `/static/` file stays a 404), and its hashed files carry the preset's
@@ -364,7 +366,9 @@ and Gatsby) finds them in the next build (decision 0156).
 
 A repository can instead say all of it in one file of Weft's own, `platform.json` (decision 0061): vercel.json's
 keys that Weft applies, said the same way, and a Procfile's processes as `processes` (`web` takes HTTP traffic,
-`release` runs before a revision takes traffic, any other name is a worker). It comes first: a `vercel.json` or
+`release` runs before a revision takes traffic, any other name is a worker). A deploy that runs only workers has no
+website: its address answers 404, and nothing of the repository is served. To serve files beside a worker, name their
+folder in `outputDirectory` (`.` for the project's own). It comes first: a `vercel.json` or
 Procfile beside it is named on the deploy as not used. Every key is checked against its schema
 (`skills/weft/platform.schema.json`, served at `https://weft.sh/schema/platform.json` for `$schema`), so a key
 Weft does not know stops the deploy and names where it is, where in `vercel.json` it would be a warning. It is
