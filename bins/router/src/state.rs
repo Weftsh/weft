@@ -256,16 +256,19 @@ impl RouterState {
         self.table(|table| table.sign_in.clone())
     }
 
-    /// Whether `token` is one of the project's bypass tokens, by its digest in the newest routes.json, and
-    /// reaches production when that is what it is for.
+    /// Whether `token` is one of the project's bypass tokens, by its digest in the newest routes.json, and opens what is
+    /// asked for. One for something this router does not know, from a newer control plane, opens nothing.
     pub(crate) fn bypass_allows(&self, project: &str, token: &str, production: bool) -> bool {
         let digest = RandomTokens.digest(token);
         self.table(|table| {
             table.bypass.iter().any(|entry| {
                 entry.project == project
                     && entry.digest == digest
-                    && (!production
-                        || TokenScope::parse(&entry.scope) == Some(TokenScope::PreviewsAndProduction))
+                    && match TokenScope::parse(&entry.scope) {
+                        Some(TokenScope::PreviewsAndProduction) => true,
+                        Some(TokenScope::Previews) => !production,
+                        None => false,
+                    }
             })
         })
     }
@@ -290,20 +293,17 @@ impl RouterState {
             .any(|key| weft_adapter_crypto::Ed25519Check.verify(key, message, signature))
     }
 
-    /// The project's access policy, from the newest routes.json (decision 0019): the default when the table
-    /// names none, or names someone this router cannot read.
+    /// The project's access policy, from the newest routes.json (decision 0019): the default when the table names none.
+    /// Someone it names whom this router cannot read, a kind of a later release's, is let in by nothing, and so is
+    /// everyone else the policy does not name.
     pub(crate) fn access_of(&self, project: &str) -> AccessPolicy {
         let Some(access) = self.table(|table| table.access.iter().find(|a| a.project == project).cloned())
         else {
             return AccessPolicy::default();
         };
-        let grantees: Result<Vec<Grantee>, _> =
-            access.allowed.iter().map(|who| Grantee::parse(who)).collect();
-        // A name it cannot read lets nobody extra in: the policy is read as its team members only.
-        let policy = grantees.map_or_else(
-            |_| AccessPolicy { protect_production: access.protect_production, ..AccessPolicy::default() },
-            |grantees| AccessPolicy::from_grantees(&grantees, access.protect_production),
-        );
+        // Never the default for want of one name: that lets in the whole team, which this policy may have left out.
+        let read: Vec<Grantee> = access.allowed.iter().filter_map(|who| Grantee::parse(who).ok()).collect();
+        let policy = AccessPolicy::from_grantees(&read, access.protect_production);
         AccessPolicy { revoked_links: access.revoked_links.into_iter().collect(), ..policy }
     }
 

@@ -1,0 +1,11 @@
+id: unread-policy-falls-open
+valid:
+  - 'fn of(access: Option<Access>) -> AccessPolicy { let Some(access) = access else { return AccessPolicy::default(); }; read(&access) }'
+  - 'fn of(access: &Access) -> AccessPolicy { let read: Vec<Grantee> = access.allowed.iter().filter_map(|who| Grantee::parse(who).ok()).collect(); AccessPolicy::from_grantees(&read, access.protect_production) }'
+  - 'fn new(name: &str) -> Project { Project { name: name.to_owned(), access: AccessPolicy::default(), firewall: weft_domain::Firewall::default() } }'
+  - 'fn of(rules: &str) -> Firewall { read(rules).unwrap_or_else(|_| { let mut shut = Firewall::new(); shut.close(); shut }) }'
+invalid:
+  - 'fn of(access: Access) -> AccessPolicy { let names: Result<Vec<Grantee>, _> = access.allowed.iter().map(|who| Grantee::parse(who)).collect(); names.map_or_else(|_| AccessPolicy { protect_production: access.protect_production, ..AccessPolicy::default() }, |names| AccessPolicy::from_grantees(&names, access.protect_production)) }'
+  - 'fn of(rules: &str) -> Firewall { read(rules).unwrap_or_else(|_| weft_domain::Firewall::default()) }'
+  - 'fn of(rules: &str) -> Firewall { match read(rules) { Ok(firewall) => firewall, Err(error) => { say(&error); Firewall::default() } } }'
+  - 'fn of(rules: &str) -> Firewall { let Ok(firewall) = read(rules) else { return Firewall::default() }; firewall }'
