@@ -65,15 +65,19 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   when it differs. A provider call that failed, or that crossed another control plane's, is put right on the next pass.
   One the provider answered with a refusal is said once in the team's activity log and mailed (decision 0100; 21 December
   2026): only a person can put it right.
-- **A server leaves the edge before it leaves the pool.** A server that starts draining, is labelled away from
-  `prod`, or is removed is replaced in the edge at the next pass, and a retired server is not destroyed while the edge
-  names it or the provider routes the address to it. Changed 21 December 2026: where the edge has no holder, because
-  no server is left that can take the address, it goes with the address still routed to it: nothing would route it
-  elsewhere, so it was retired, billed and never destroyed. The provider takes the address off a machine it deletes, and
-  the next server to join is given it by the next pass. The autoscaler never chooses one the edge names when it
-  frees room: it drains another server, or holds when only the edge's are left. A person may still drain one, and
-  the edge hands its part on. Should the edge name a server just as the autoscaler drains it, the next pass replaces
-  it, as for any server that starts draining.
+- **A server leaves the edge before it leaves the pool.** A server that starts draining, is labelled away from `prod`,
+  or is removed is replaced in the edge at the next pass, and a retired server is not destroyed while the edge names it
+  or the provider routes the address to it. Changed 21 December 2026: where the edge has no holder, because no server is
+  left that can take the address, it goes with the address still routed to it: nothing would route it elsewhere, so it
+  was retired, billed and never destroyed. Changed 22 December 2026: it goes once the address leads nobody there, two of
+  DNS's TTLs after the first pass over the team's names that read the edge with no holder and finished (`names_left`, as
+  for an address turned off, below), and until then it stands, passing on requests with the last routing table it was
+  given. A server that takes the address meanwhile ends the wait, and one that lost it again begins another. A server
+  Weft removes waits a few minutes more for it, and as long as Weft's names cannot be published. The provider takes the
+  address off a machine it deletes, and the next server to join is given it by the next pass. The autoscaler never
+  chooses one the edge names when it frees room: it drains another server, or holds when only the edge's are left. A
+  person may still drain one, and the edge hands its part on. Should the edge name a server just as the autoscaler
+  drains it, the next pass replaces it, as for any server that starts draining.
 - **Turning it off** points every name back at its server's own address first, then gives the address back to the
   provider, and the edge servers stop passing. Changed 21 December 2026: the two minutes before it is given back run
   from the first pass over the team's names that read the edge as off and finished (`names_left`), not from the moment it
@@ -88,11 +92,11 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   destroy is). Its servers being destroyed first does not stand in for this check: their machines can be removed
   at the provider, and then from Weft, while the address is still held.
 
-`specs/tla/EdgeGivenBack.tla` models turning it off: no name leads to an address that was given back, and one turned off
-is given back in the end. `specs/tla/EdgeAddress.tla` models two control planes, the provider and servers that fail, recover, drain and are
-destroyed: the record never names a server that is gone, the address is never routed to a destroyed server while
-an active one is up, a failed holder is replaced while another server is up, and a server that drained is destroyed in
-the end, the last one too.
+`specs/tla/EdgeGivenBack.tla` models letting the address go: no name leads to an address that was given back, nor to the
+last server that carried it once that one is destroyed, and both go in the end. `specs/tla/EdgeAddress.tla` models two
+control planes, the provider and servers that fail, recover, drain and are destroyed: the record never names a server
+that is gone, the address is never routed to a destroyed server while an active one is up, a failed holder is replaced
+while another server is up, and a server that drained is destroyed in the end, the last one too.
 
 ## Why
 

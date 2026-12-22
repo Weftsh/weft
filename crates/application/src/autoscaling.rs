@@ -333,14 +333,15 @@ where
         Ok(entry)
     }
 
-    /// Destroys `server`, but not while the team's edge names it or its address is routed to it (`guarded`).
+    /// Destroys `server`, but not while the team's edge names it or its address leads visitors to it (`guarded`).
     pub(crate) async fn destroy_server(
         &self,
         provider: &impl ComputeProvider,
         server: &CloudServer,
     ) -> Result<(), CloudError> {
         let (_, token) = self.cloud().account(server.kind).await?;
-        guarded(self.servers, provider, &token, server, self.cloud().destroy_server(provider, server)).await
+        let destroy = self.cloud().destroy_server(provider, server);
+        guarded(self.servers, provider, &token, server, self.clock.now(), destroy).await
     }
 }
 

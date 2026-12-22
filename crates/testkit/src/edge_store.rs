@@ -124,16 +124,45 @@ pub async fn ends_and_forgets_an_edge_only_at_its_revision(store: &(impl ServerS
 pub async fn records_once_that_the_names_left_an_address_turned_off(store: &(impl ServerStore + EdgeStore)) {
     called_in(store, "srv_1", &ours()).await;
     called_in(store, "srv_2", &ours()).await;
-    assert!(!store.edge_names_left(&ours(), "4711", at(20)).await.unwrap(), "no edge");
-    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
-    assert!(!store.edge_names_left(&ours(), "4711", at(30)).await.unwrap(), "every name points there");
+    let asked = edge(&ours(), "srv_1", "srv_2");
+    assert!(!store.edge_names_left(&asked, at(20)).await.unwrap(), "no edge");
+    let started = written(store.start_edge(&asked).await.unwrap());
+    assert!(!store.edge_names_left(&started, at(30)).await.unwrap(), "every name points there");
     let ended = written(store.end_edge(&ours(), 1, at(50)).await.unwrap());
     assert_eq!(ended.names_left, None);
-    assert!(!store.edge_names_left(&ours(), "4712", at(60)).await.unwrap(), "another address");
-    assert!(store.edge_names_left(&ours(), "4711", at(70)).await.unwrap());
-    assert!(!store.edge_names_left(&ours(), "4711", at(80)).await.unwrap(), "once");
+    let another = EdgeRecord { address_id: "4712".into(), ..ended.clone() };
+    assert!(!store.edge_names_left(&another, at(60)).await.unwrap(), "another address");
+    assert!(!store.edge_names_left(&started, at(60)).await.unwrap(), "read before it was turned off");
+    assert!(store.edge_names_left(&ended, at(70)).await.unwrap());
+    assert!(!store.edge_names_left(&ended, at(80)).await.unwrap(), "once");
     assert_eq!(store.edge(&ours()).await.unwrap(), Some(EdgeRecord { names_left: Some(at(70)), ..ended }));
     assert!(store.forget_edge(&ours(), 2).await.unwrap(), "it is at the revision it ended at");
+}
+
+pub async fn records_that_the_names_left_an_address_no_server_holds_until_one_does(
+    store: &(impl ServerStore + EdgeStore),
+) {
+    called_in(store, "srv_1", &ours()).await;
+    called_in(store, "srv_2", &ours()).await;
+    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    let nobody = written(store.choose_edge(&ours(), 1, None, None).await.unwrap());
+    let one = server("srv_1");
+    let held = written(store.choose_edge(&ours(), 2, Some(&one), None).await.unwrap());
+    let again = written(store.choose_edge(&ours(), 3, None, None).await.unwrap());
+    assert!(
+        !store.edge_names_left(&nobody, at(60)).await.unwrap(),
+        "names came back to it since that was read"
+    );
+    assert!(!store.edge_names_left(&held, at(60)).await.unwrap(), "nor by one that read it held");
+    assert!(store.edge_names_left(&again, at(70)).await.unwrap());
+    let left = EdgeRecord { names_left: Some(at(70)), ..again };
+    assert_eq!(store.edge(&ours()).await.unwrap(), Some(left));
+    let held = written(store.choose_edge(&ours(), 4, Some(&one), None).await.unwrap());
+    assert_eq!((held.names_left, held.revision), (None, 5), "every name is to point there again");
+    let nobody = written(store.choose_edge(&ours(), 5, None, None).await.unwrap());
+    assert!(store.edge_names_left(&nobody, at(80)).await.unwrap());
+    let ended = written(store.end_edge(&ours(), 6, at(90)).await.unwrap());
+    assert_eq!(ended.names_left, None, "asked anew of an edge that changed");
 }
 
 pub async fn lists_every_teams_edge(store: &(impl ServerStore + EdgeStore)) {
@@ -174,6 +203,7 @@ macro_rules! edge_store_contract {
                 chooses_no_server_as_it_stops_standing_active,
                 ends_and_forgets_an_edge_only_at_its_revision,
                 records_once_that_the_names_left_an_address_turned_off,
+                records_that_the_names_left_an_address_no_server_holds_until_one_does,
                 lists_every_teams_edge,
                 gives_a_teams_lock_back_for_its_next_holder);
         }

@@ -83,7 +83,8 @@ impl World {
         let edge = self.edge();
         let clouds = edge.cloud();
         let destroy = clouds.destroy_server(&self.cloud, server);
-        block_on(guarded(&self.servers, &self.cloud, "provider-token", server, destroy)).map(|_| ())
+        let now = self.clock.now();
+        block_on(guarded(&self.servers, &self.cloud, "provider-token", server, now, destroy)).map(|_| ())
     }
 
     fn made(&self) -> Vec<CloudServer> {
@@ -245,7 +246,7 @@ fn turning_off_points_names_back_and_gives_the_address_back_two_ttls_later() {
 fn an_address_weft_still_publishes_is_not_given_back() {
     let world = World::new(&[8192, 4096]);
     let edge = || Edge { published: true, ..world.edge() };
-    let address = world.enable().unwrap();
+    world.enable().unwrap();
     let ended = block_on(edge().disable()).unwrap();
     assert_eq!((ended.names_left, ended.given_back_at()), (None, None));
     let again = world.enable().unwrap_err().to_string();
@@ -259,7 +260,7 @@ fn an_address_weft_still_publishes_is_not_given_back() {
         world.cloud.addresses().len()
     };
     assert_eq!(look(3_600), 1, "the names are at it still");
-    let left = world.servers.edge_names_left(&world.team, &address.address_id, world.clock.now());
+    let left = world.servers.edge_names_left(&ended, world.clock.now());
     assert!(block_on(left).unwrap());
     assert_eq!(look(119), 1, "resolvers may still hold it");
     assert_eq!(look(1), 0, "given back, and billed no more");
@@ -280,26 +281,6 @@ fn a_server_the_edge_names_is_not_destroyed_until_a_pass_hands_it_on() {
     assert_eq!(world.pair(), (Some(world.id(1)), Some(world.id(2))));
     world.destroy(&holder).unwrap();
     assert_eq!(world.made().len(), 2);
-}
-
-/// It was refused for ever: with no server left to route the address to, it stayed routed to the retired one, which its
-/// provider went on billing.
-#[test]
-fn the_last_server_of_an_edge_is_destroyed_once_no_other_can_take_the_address() {
-    let world = World::new(&[8192]);
-    world.enable().unwrap();
-    let last = world.made().remove(0);
-    assert!(block_on(world.servers.stand(&last.id, Standing::Active, Standing::Draining, false)).unwrap());
-    let refused = world.destroy(&last).unwrap_err().to_string();
-    assert!(refused.contains("takes it off this server"), "{refused}");
-    world.pass();
-    assert_eq!((world.pair(), world.routed_to()), ((None, None), Some(last.id.clone())));
-    world.destroy(&last).unwrap();
-    assert!(world.made().is_empty(), "{} is billed no more", last.id);
-    assert_eq!(world.cloud.addresses()[0].routed_to, None);
-    let next = world.add("fra1", 4096);
-    world.pass();
-    assert_eq!((world.pair(), world.routed_to()), ((Some(next.clone()), None), Some(next)));
 }
 
 #[test]
@@ -364,6 +345,9 @@ fn sorts_servers_by_room_after_what_their_apps_set_aside() {
 
 #[path = "cloud_tokens_tests.rs"]
 mod cloud_tokens;
+
+#[path = "edge_last_server_tests.rs"]
+mod last_server;
 
 #[path = "edge_routing_tests.rs"]
 mod routing;

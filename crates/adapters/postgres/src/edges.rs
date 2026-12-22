@@ -172,7 +172,8 @@ impl EdgeStore for PgStores {
         }
         let standby = standby.filter(|s| Some(*s) != holder);
         let row: EdgeRow = sqlx::query_as(concat!(
-            "UPDATE edges SET holder = $2, standby = $3, revision = revision + 1 WHERE team = $1 RETURNING ",
+            "UPDATE edges SET holder = $2, standby = $3, names_left = NULL, revision = revision + 1 \
+             WHERE team = $1 RETURNING ",
             edge_columns!()
         ))
         .bind(team.as_str())
@@ -192,7 +193,8 @@ impl EdgeStore for PgStores {
         when: Timestamp,
     ) -> Result<EdgeWritten, ServerStoreError> {
         let row: Option<EdgeRow> = sqlx::query_as(concat!(
-            "UPDATE edges SET ending = $3, revision = revision + 1 WHERE team = $1 AND revision = $2 RETURNING ",
+            "UPDATE edges SET ending = $3, names_left = NULL, revision = revision + 1 \
+             WHERE team = $1 AND revision = $2 RETURNING ",
             edge_columns!()
         ))
         .bind(team.as_str())
@@ -204,18 +206,14 @@ impl EdgeStore for PgStores {
         row.map_or(Ok(EdgeWritten::Stale), |row| edge(row).map(EdgeWritten::Done))
     }
 
-    async fn edge_names_left(
-        &self,
-        team: &TeamId,
-        address_id: &str,
-        when: Timestamp,
-    ) -> Result<bool, ServerStoreError> {
+    async fn edge_names_left(&self, edge: &EdgeRecord, when: Timestamp) -> Result<bool, ServerStoreError> {
         let left = sqlx::query(
-            "UPDATE edges SET names_left = $3 WHERE team = $1 AND address_id = $2 AND ending IS NOT NULL AND \
-             names_left IS NULL",
+            "UPDATE edges SET names_left = $4 WHERE team = $1 AND address_id = $2 AND revision = $3 AND \
+             (ending IS NOT NULL OR holder IS NULL) AND names_left IS NULL",
         )
-        .bind(team.as_str())
-        .bind(address_id)
+        .bind(edge.team.as_str())
+        .bind(&edge.address_id)
+        .bind(revision(edge.revision))
         .bind(millis(when))
         .execute(&self.pool)
         .await

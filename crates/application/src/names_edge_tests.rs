@@ -94,3 +94,30 @@ fn records_that_the_names_left_an_edge_turned_off_once_a_pass_that_read_it_so_fi
     assert_eq!(world.dns.addresses(&prod("prj_shop", "shop")), ["95.217.0.2".parse::<IpAddr>().unwrap()]);
     assert_eq!(pass(90), (true, Some(60)), "the first time is kept");
 }
+
+/// The last server that carried the address is destroyed by this: it answers there for whoever is led there still.
+#[test]
+fn records_that_the_names_left_an_edge_no_server_holds_once_a_pass_that_read_it_so_finished() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    world.server("srv_b", "team_a", Some("95.217.0.2"), 0);
+    world.place(&shop, EnvTarget::Production, "srv_b");
+    let started = edge_on(&world.servers);
+    let pass = |seconds: u64| {
+        let now = Timestamp::from_millis(NOW.as_millis() + seconds * 1_000);
+        let done = block_on(world.names(false).reconcile(now));
+        let left = block_on(world.servers.edge(&started.team)).unwrap().unwrap().names_left;
+        (done.is_ok(), left.map(|at| (at.as_millis() - NOW.as_millis()) / 1_000))
+    };
+    assert_eq!(pass(0), (true, None), "every name is at the address");
+    block_on(world.servers.choose_edge(&started.team, started.revision, None, None)).unwrap();
+    world.dns.fail(true);
+    assert_eq!(pass(30), (false, None), "and stays there while the publisher cannot be reached");
+    world.dns.fail(false);
+    assert_eq!(pass(60), (true, Some(60)));
+    assert_eq!(world.dns.addresses(&prod("prj_shop", "shop")), ["95.217.0.2".parse::<IpAddr>().unwrap()]);
+    let a = ServerId::parse("srv_a").unwrap();
+    block_on(world.servers.choose_edge(&started.team, 2, Some(&a), None)).unwrap();
+    assert_eq!(pass(90), (true, None), "a server took the address, and the names are there again");
+}
