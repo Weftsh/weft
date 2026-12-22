@@ -554,6 +554,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Each app moved, spread or started again on another server is in the activity log, with why, and so is each drain. A
   change and its entry are written together or not at all, and the next look tries again. Before, a control plane that
   stopped between the two left an app elsewhere and nothing that said so (decision 0071).
+- `weft servers drain`, the dashboard and the activity log name the apps a drained server goes on serving for about ten
+  minutes beside another server. They said that it runs no apps, while it was not to be removed yet (decision 0178).
 - Removing or destroying a server that still serves an app is refused and changes nothing. Before, one that served a busy
   production beside its home was refused as running "0 app(s)", and the production lost that copy (decision 0063).
 - One team's custom domains, moves and takedowns no longer slow another team's servers: what each server asks the

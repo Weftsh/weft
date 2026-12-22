@@ -28,6 +28,7 @@ fn says_what_a_drain_began_and_each_record_to_change_by_hand_last() {
     let drained = ServerDrained {
         id: "srv_1".to_owned(),
         apps: 1,
+        leaving: Vec::new(),
         moving: Some(moving),
         repoint: vec![domain(vec![record])],
     };
@@ -48,7 +49,13 @@ fn says_what_a_drain_began_and_each_record_to_change_by_hand_last() {
         "Moving shop from srv_1 to srv_2: srv_1 is draining, and its other app moves after it."
     );
     let empty = ServerDrained { apps: 0, moving: None, repoint: Vec::new(), ..drained };
-    assert_eq!(text(&Done::ServerDrained(empty)), "srv_1 is draining, and runs no apps.");
+    assert_eq!(text(&Done::ServerDrained(empty.clone())), "srv_1 is draining, and runs no apps.");
+    let serves = ServerDrained { leaving: vec!["shop".to_owned(), "blog".to_owned()], ..empty };
+    assert_eq!(
+        text(&Done::ServerDrained(serves)),
+        "srv_1 is draining.\nIt goes on serving shop and blog for about ten minutes, as visitors move to the other \
+         servers that do: `weft servers list` says when it has stopped."
+    );
 }
 
 #[test]

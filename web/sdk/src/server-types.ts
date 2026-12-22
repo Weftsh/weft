@@ -111,6 +111,8 @@ export interface Move {
 export interface ServerDrained {
   readonly id: string;
   readonly apps: number;
+  /** The apps placed on another server that it serves too, by name: it goes on serving each for about ten minutes. */
+  readonly leaving?: readonly string[];
   /** The move the drain began; none when it runs no apps, or one is moving already. */
   readonly moving?: Move;
   /** The moving production's custom domains reached by address, each with the record to change by hand. */

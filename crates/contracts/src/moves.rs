@@ -21,8 +21,12 @@ pub struct MoveView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServerDrained {
     pub id: String,
-    /// How many apps run on it now.
+    /// How many apps run on it now, each moving to another server.
     pub apps: u64,
+    /// The apps placed on another server that it serves too, by name: visitors are sent to their other servers, and it
+    /// goes on serving each for about ten minutes. None when it serves no such app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaving: Vec<String>,
     /// The move this drain began; none when it runs no apps, or one of them is moving already.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moving: Option<MoveView>,

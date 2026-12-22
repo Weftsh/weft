@@ -4,9 +4,10 @@
 
 use core::net::IpAddr;
 
-use weft_domain::{CustomDomain, EnvTarget, Move, ServerId, points_by_address};
+use weft_domain::{CustomDomain, EnvTarget, Move, ServerId, SpreadPhase, points_by_address};
 use weft_ports::{ActivityStore, Clock, DomainStore, Ids, ProjectStore, TellsOfThePool};
 
+use crate::cloud_errors::listed;
 use crate::moving::{MoveError, Moving};
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
@@ -34,6 +35,43 @@ where
         }
         Ok(why.join("; "))
     }
+
+    /// The apps `server` serves a spread of for another of the team's servers (decision 0178), by name: a drain has each
+    /// leave it. One still starting served nobody, and is stopped at once.
+    pub(crate) async fn served_for_others(&self, server: &ServerId) -> Result<Vec<String>, MoveError> {
+        let mut spreads = self.servers.spreads().await?;
+        spreads.retain(|s| {
+            &s.server == server && matches!(s.phase, SpreadPhase::Serving | SpreadPhase::Leaving)
+        });
+        if spreads.is_empty() {
+            return Ok(Vec::new());
+        }
+        let projects = self.projects.list(self.team).await?;
+        let served = projects.iter().filter(|project| spreads.iter().any(|s| s.project == project.id));
+        Ok(served.map(|project| project.name.to_string()).collect())
+    }
+}
+
+/// A drain that moved no app yet, for the activity log: what was done, and what is still to go.
+pub(crate) fn drained_in_words(server: &ServerId, apps: usize, leaving: &[String]) -> (String, String) {
+    match (apps, leaving) {
+        (0, []) => (format!("drained {server}, which runs no apps"), String::new()),
+        (0, _) => (format!("draining {server}"), and_leaving("it runs no app of its own", leaving)),
+        _ => {
+            (format!("draining {server}"), and_leaving("its apps move to the team's other servers", leaving))
+        }
+    }
+}
+
+/// `why`, and that the server drained goes on serving `leaving` for a while, if anything.
+pub(crate) fn and_leaving(why: &str, leaving: &[String]) -> String {
+    if leaving.is_empty() {
+        return why.to_owned();
+    }
+    let apps = listed(leaving);
+    format!(
+        "{why}; it goes on serving {apps} for about ten minutes, as visitors move to the other servers that do"
+    )
 }
 
 /// The record `domain` needs once production runs on `to`, in words.

@@ -31,7 +31,8 @@ pub(super) async fn drain<S: Stores>(
         None => (None, Vec::new()),
     };
     let apps = u64::try_from(drained.apps).unwrap_or(u64::MAX);
-    Ok(Json(ServerDrained { id: drained.server.to_string(), apps, moving, repoint }))
+    let (id, leaving) = (drained.server.to_string(), drained.leaving);
+    Ok(Json(ServerDrained { id, apps, leaving, moving, repoint }))
 }
 
 /// `servers.undrain`: a person stops a drain. The server takes apps again; the move under way off it goes on.

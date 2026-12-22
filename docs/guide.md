@@ -214,10 +214,10 @@ shop's production serving on srv_2, its home now").
 
 Once every server the production runs on is quiet again, and its requests are not rising, its newest spread leaves
 ("shop's production leaves srv_2"): the names stop pointing at it, it serves whatever still reaches it for ten
-minutes, and then it stops. `weft servers drain` ends a server's spreads the same way. The autoscaler waits five
-minutes after each change before the next, so a spread and its end never flap. Previews and private projects never
-spread (making a project private ends its spreads), and a server whose agent is from before spreads gets none until it
-is updated.
+minutes, and then it stops. `weft servers drain` ends a server's spreads the same way, and names them. The autoscaler
+waits five minutes after each change before the next, so a spread and its end never flap. Previews and private
+projects never spread (making a project private ends its spreads), and a server whose agent is from before spreads
+gets none until it is updated.
 
 ### One address for every app (edge mode)
 

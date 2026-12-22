@@ -68,12 +68,13 @@ pub(crate) fn execute(
     }
 }
 
-/// What a drain began, in words: the move, then each custom domain's record to change by hand, last, so each copies
-/// whole.
+/// What a drain began, in words: the move, what it goes on serving for another server, then each custom domain's record
+/// to change by hand, last, so each copies whole.
 pub(crate) fn drained(drained: &ServerDrained) -> String {
     let id = &drained.id;
     let mut lines = vec![match (&drained.moving, drained.apps) {
-        (_, 0) => format!("{id} is draining, and runs no apps."),
+        (_, 0) if drained.leaving.is_empty() => format!("{id} is draining, and runs no apps."),
+        (_, 0) => format!("{id} is draining."),
         (Some(moving), 1) => format!("Moving {} from {} to {}.", moving.app, moving.from, moving.to),
         (Some(moving), 2) => format!(
             "Moving {} from {} to {}: {id} is draining, and its other app moves after it.",
@@ -88,6 +89,13 @@ pub(crate) fn drained(drained: &ServerDrained) -> String {
         ),
         (None, _) => format!("{id} is draining: its apps move off it one at a time, and one is moving now."),
     }];
+    if let Some((last, rest)) = drained.leaving.split_last() {
+        let apps = if rest.is_empty() { last.clone() } else { format!("{} and {last}", rest.join(", ")) };
+        lines.push(format!(
+            "It goes on serving {apps} for about ten minutes, as visitors move to the other servers that do: `weft \
+             servers list` says when it has stopped."
+        ));
+    }
     let to = drained.moving.as_ref().map_or("the new server", |moving| moving.to.as_str());
     for domain in &drained.repoint {
         match domain.records.as_slice() {

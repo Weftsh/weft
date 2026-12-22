@@ -3862,13 +3862,20 @@
         "description": "What `servers.drain` did: the server takes no new apps, and its apps move off it one at a time.",
         "properties": {
           "apps": {
-            "description": "How many apps run on it now.",
+            "description": "How many apps run on it now, each moving to another server.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "id": {
             "type": "string"
+          },
+          "leaving": {
+            "description": "The apps placed on another server that it serves too, by name: visitors are sent to their other servers, and it\ngoes on serving each for about ten minutes. None when it serves no such app.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "moving": {
             "oneOf": [

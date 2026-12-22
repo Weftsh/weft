@@ -85,3 +85,34 @@ fn where_weft_publishes_no_names_the_first_look_at_a_leaving_spread_records_that
     block_on(world.moving().step(false)).unwrap();
     assert_eq!(world.spread_on("srv_2"), Some((SpreadPhase::Leaving, Some(first))), "the first time is kept");
 }
+
+#[test]
+fn a_drain_says_which_apps_of_other_servers_the_server_goes_on_serving_for_a_while() {
+    let world = pool();
+    world.spread("srv_3", &[SpreadEvent::Serve]);
+    let drained = world.drain("srv_3").unwrap();
+    assert_eq!((drained.apps, drained.moving, drained.leaving), (0, None, vec!["shop".to_owned()]));
+    assert_eq!(world.spread_on("srv_3").map(|(phase, _)| phase), Some(SpreadPhase::Leaving));
+    let said = "octocat: draining srv_3 (it runs no app of its own; it goes on serving shop for about ten minutes, as \
+                visitors move to the other servers that do)";
+    assert_eq!(world.log(), [said]);
+}
+
+#[test]
+fn a_drain_that_moves_an_app_says_what_leaves_the_server_besides() {
+    let world = pool();
+    world.spread("srv_2", &[SpreadEvent::Serve]);
+    world.runs("blog", "srv_2");
+    let drained = world.drain("srv_2").unwrap();
+    assert_eq!((drained.apps, drained.leaving), (1, vec!["shop".to_owned()]));
+    assert!(world.log()[0].contains("; it goes on serving shop for about ten minutes"), "{:?}", world.log());
+}
+
+#[test]
+fn a_spread_that_served_nobody_yet_is_stopped_by_a_drain_and_not_said_to_go_on() {
+    let world = pool();
+    world.spread("srv_3", &[]);
+    assert_eq!(world.drain("srv_3").unwrap().leaving, Vec::<String>::new());
+    assert_eq!(world.spread_on("srv_3"), None);
+    assert_eq!(world.log(), ["octocat: drained srv_3, which runs no apps ()"]);
+}

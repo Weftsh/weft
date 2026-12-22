@@ -143,10 +143,12 @@ export function forwards(domain: Domain): readonly string[] {
 
 /** What draining a server began, in the words `weft servers drain` uses, each record to change by hand last. */
 export function drained(done: ServerDrained): string {
-  const { id, apps, moving: move } = done;
+  const { id, apps, moving: move, leaving = [] } = done;
   const began =
     apps === 0
-      ? `${id} is draining, and runs no apps.`
+      ? leaving.length === 0
+        ? `${id} is draining, and runs no apps.`
+        : `${id} is draining.`
       : !move
         ? `${id} is draining: its apps move off it one at a time, and one is moving now.`
         : apps === 1
@@ -154,6 +156,10 @@ export function drained(done: ServerDrained): string {
           : apps === 2
             ? `Moving ${move.app} from ${move.from} to ${move.to}: ${id} is draining, and its other app moves after it.`
             : `Moving ${move.app} from ${move.from} to ${move.to}: ${id} is draining, and its other ${apps - 1} apps move after it, one at a time.`;
+  const serves =
+    leaving.length === 0
+      ? []
+      : [`It goes on serving ${inARow(leaving)} for about ten minutes, as visitors move to the other servers that do.`];
   const to = move?.to ?? "the new server";
   const changes = (done.repoint ?? []).flatMap((domain) => {
     const records = domain.records ?? [];
@@ -164,7 +170,12 @@ export function drained(done: ServerDrained): string {
       (record) => `Point ${domain.domain}'s ${record.type} record at ${to}'s address, ${record.value}.`,
     );
   });
-  return [began, ...changes].join(" ");
+  return [began, ...serves, ...changes].join(" ");
+}
+
+/** "a, b and c". */
+function inARow(words: readonly string[]): string {
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}` : (words[0] ?? "");
 }
 
 const KINDS: Record<string, string> = {
@@ -177,8 +188,7 @@ const KINDS: Record<string, string> = {
 export function takes(labels: readonly string[]): string {
   const words = ["prod", "preview", "build"].filter((kind) => labels.includes(kind)).map((kind) => KINDS[kind]);
   if (words.length === 0) return "Takes nothing";
-  const listed = words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}` : (words[0] ?? "");
-  return `Takes ${listed}`;
+  return `Takes ${inARow(words.filter((word) => word !== undefined))}`;
 }
 
 /** What a change to a server's SSH key said: a sentence, and a line to copy (a command to run, or a key to remove)

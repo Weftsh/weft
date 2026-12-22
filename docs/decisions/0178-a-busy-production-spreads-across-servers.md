@@ -113,7 +113,10 @@ several servers running one app?
   the next ten-minute round (decision 0039). `spreads.feature` holds both: a deploy rolling across a spread, and a
   failed home's spread becoming its home.
 - **A drain ends the server's spreads in the same transaction.** One still starting ends at once, and one serving
-  leaves. A draining server's own placements move as before (decision 0071).
+  leaves. A draining server's own placements move as before (decision 0071). Changed 22 December 2026: the answer names
+  the apps that leave so (`leaving`), and the command, the dashboard and the activity log say that the server goes on
+  serving them for about ten minutes. A server that ran such copies alone was said to run "no apps", while visitors were
+  still served there and `weft servers remove` was refused because of it.
 - **A failover drops the spreads on a failed server**, which answer nothing and so leave nothing. When the failed
   server was the home, the failover makes a serving spread the new home, ending that spread in the same
   compare-and-set (decision 0177's `fail_over`). The app is then already running and serving there, so no visitor waits

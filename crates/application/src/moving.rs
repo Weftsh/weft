@@ -20,6 +20,7 @@ use weft_ports::{
 };
 
 use crate::moving_steps::saying;
+use crate::moving_words::{and_leaving, drained_in_words};
 use crate::pinned::pinned_productions;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -65,12 +66,14 @@ impl From<ActivityStoreError> for MoveError {
     }
 }
 
-/// What a drain did: the server, how many apps it runs, and the move it began, if it runs any.
+/// What a drain did: the server, how many apps it runs, the move it began, if it runs any, and, by name, the apps it
+/// serves a spread of for another server (decision 0178), which leave it over the next minutes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Drained {
     pub server: ServerId,
     pub apps: usize,
     pub moving: Option<Move>,
+    pub leaving: Vec<String>,
 }
 
 /// What an agent says of a move.
@@ -128,33 +131,37 @@ where
             return Err(MoveError::Arriving { server: record.id.to_string(), app });
         }
         let apps = self.servers.placements().await?.iter().filter(|p| p.server == record.id).count();
+        let leaving = self.served_for_others(&record.id).await?;
         let mut told = false;
         if record.standing == Standing::Active {
             // Refused before it stops taking apps: a drain that could move nothing would only strand it.
             let first = if apps > 0 { self.next_off(&record.id, cause).await? } else { None };
             let keep_one = cause == MoveCause::Autoscaler;
-            let drained = self.begin(&record.id, keep_one, first.as_ref(), apps, by).await?;
+            let to_go = (apps, leaving.as_slice());
+            let drained = self.begin(&record.id, keep_one, first.as_ref(), to_go, by).await?;
             if drained.as_ref().is_some_and(|stepped| stepped.booked) || (keep_one && drained.is_none()) {
-                return Ok(Drained { server: record.id, apps, moving: first.filter(|_| drained.is_some()) });
+                let moving = first.filter(|_| drained.is_some());
+                return Ok(Drained { server: record.id, apps, moving, leaving });
             }
             told = drained.is_some();
         }
         let moving = if apps > 0 { self.next(&record.id, cause, by).await? } else { None };
         if apps == 0 && !told {
-            self.log(by, format!("drained {}, which runs no apps", record.id), String::new()).await?;
+            let (what, why) = drained_in_words(&record.id, apps, &leaving);
+            self.log(by, what, why).await?;
         }
-        Ok(Drained { server: record.id, apps, moving })
+        Ok(Drained { server: record.id, apps, moving, leaving })
     }
 
     /// `server` drains from now on, and `first` is booked off it if it may be: told by the one entry, of the app that
-    /// moves first or, where none does yet, of the drain. `None` when it stood active no more, or is the last that does
-    /// and `keep_one`.
+    /// moves first or, where none does yet, of the drain, with what leaves it besides. `None` when it stood active no
+    /// more, or is the last that does and `keep_one`.
     async fn begin(
         &self,
         server: &ServerId,
         keep_one: bool,
         first: Option<&Move>,
-        apps: usize,
+        (apps, leaving): (usize, &[String]),
         by: &str,
     ) -> Result<Option<Stepped>, MoveError> {
         let moving = match first {
@@ -162,9 +169,8 @@ where
             None => None,
         };
         let says = |stepped: &Stepped| match &moving {
-            Some(moving) if stepped.booked => moving.clone(),
-            _ if apps == 0 => (format!("drained {server}, which runs no apps"), String::new()),
-            _ => (format!("draining {server}"), "its apps move to the team's other servers".to_owned()),
+            Some((what, why)) if stepped.booked => (what.clone(), and_leaving(why, leaving)),
+            _ => drained_in_words(server, apps, leaving),
         };
         let drain = PoolStep::Drain { server, keep_one_active: keep_one, first };
         Ok(self.take(drain, by, says).await?.map(|(stepped, _)| stepped))

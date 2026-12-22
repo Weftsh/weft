@@ -192,6 +192,10 @@ test("a drain says the move it began, the apps after it, and each record to chan
   );
   assert.match(drained({ id: "srv_a", apps: 3, moving: move }), /its other 2 apps move after it, one at a time\.$/);
   assert.equal(drained({ id: "srv_a", apps: 0 }), "srv_a is draining, and runs no apps.");
+  assert.equal(
+    drained({ id: "srv_a", apps: 0, leaving: ["shop", "blog"] }),
+    "srv_a is draining. It goes on serving shop and blog for about ten minutes, as visitors move to the other servers that do.",
+  );
 });
 
 test("says a server takes apps again, and which move goes on, as the CLI does", () => {
