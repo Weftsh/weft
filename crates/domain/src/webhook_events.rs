@@ -1,0 +1,91 @@
+//! Lifecycle event types a team may subscribe to for outbound Standard Webhooks (decision 0209).
+
+use core::fmt;
+
+/// The most subscriptions one team may hold.
+pub const MOST_WEBHOOKS: usize = 20;
+
+/// How long a control plane holds a delivery it claimed before another may claim it.
+pub const WEBHOOK_LEASE: core::time::Duration = core::time::Duration::from_secs(2 * 60);
+
+/// How long after it was raised a delivery whose POSTs keep failing is given up.
+pub const WEBHOOK_GIVE_UP_AFTER: core::time::Duration = core::time::Duration::from_secs(24 * 60 * 60);
+
+/// How long a POST to an endpoint may take.
+pub const WEBHOOK_POST_WITHIN: core::time::Duration = core::time::Duration::from_secs(10);
+
+/// Recent deliveries kept per endpoint for inspection (oldest past this are pruned).
+pub const WEBHOOK_DELIVERIES_KEPT: usize = 100;
+
+/// The longest wait between two tries of a delivery.
+const LONGEST_WAIT_MINUTES: u64 = 60;
+
+/// A Weft lifecycle event a subscription may ask for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum WebhookEventType {
+    DeployStarted,
+    DeploySucceeded,
+    DeployFailed,
+    ServerOffline,
+    ServerHygieneAlert,
+    BackupCompleted,
+}
+
+impl WebhookEventType {
+    pub const ALL: [Self; 6] = [
+        Self::DeployStarted,
+        Self::DeploySucceeded,
+        Self::DeployFailed,
+        Self::ServerOffline,
+        Self::ServerHygieneAlert,
+        Self::BackupCompleted,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::DeployStarted => "deploy.started",
+            Self::DeploySucceeded => "deploy.succeeded",
+            Self::DeployFailed => "deploy.failed",
+            Self::ServerOffline => "server.offline",
+            Self::ServerHygieneAlert => "server.hygiene_alert",
+            Self::BackupCompleted => "backup.completed",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|event| event.as_str() == text)
+    }
+}
+
+impl fmt::Display for WebhookEventType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// When a failed delivery may be tried again: 1, 2, 4 … minutes, capped at an hour (as alert mails).
+pub fn webhook_retry_after(tries: u32) -> core::time::Duration {
+    let minutes = 1u64 << tries.saturating_sub(1).min(6);
+    core::time::Duration::from_secs(minutes.min(LONGEST_WAIT_MINUTES) * 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_event_parses_as_itself() {
+        for event in WebhookEventType::ALL {
+            assert_eq!(WebhookEventType::parse(event.as_str()), Some(event));
+        }
+        assert_eq!(WebhookEventType::parse("deploy.other"), None);
+    }
+
+    #[test]
+    fn backoff_doubles_then_caps() {
+        assert_eq!(webhook_retry_after(1), core::time::Duration::from_secs(60));
+        assert_eq!(webhook_retry_after(2), core::time::Duration::from_secs(120));
+        assert_eq!(webhook_retry_after(3), core::time::Duration::from_secs(240));
+        assert_eq!(webhook_retry_after(10), core::time::Duration::from_secs(3600));
+    }
+}
