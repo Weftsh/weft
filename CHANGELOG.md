@@ -181,7 +181,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   repeat.
 - A receiver that answers 2xx is not sent the event again, however its answer ends.
 - `weft webhooks test` is refused while 1,000 deliveries wait for that webhook. A webhook's address holds at most 2,048
-  characters in its path and in its query, and no character a request cannot carry.
+  characters in its path and in its query, and no character a request cannot carry. A webhook added before
+  with any other address stays, and is listed, changed and removed as before.
 - Turning a webhook off stays, though someone changes its events or address at the same time.
 - `server.hygiene_alert` is sent when a server first needs attention, as Server Hygiene & Patch Status says it, and again
   only after it was well. Until now it could be asked for and was never sent.

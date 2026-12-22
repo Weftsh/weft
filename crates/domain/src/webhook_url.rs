@@ -38,7 +38,25 @@ pub struct WebhookUrl {
 }
 
 impl WebhookUrl {
+    /// An address as a person names it, held to all that one has to be.
     pub fn parse(text: &str) -> Result<Self, WebhookUrlError> {
+        let url = Self::kept(text)?;
+        if url.host.parse::<IpAddr>().is_ok_and(|ip| !is_public(ip)) {
+            return Err(WebhookUrlError::Refused(said(text)));
+        }
+        let sendable = |part: &str, but: char| {
+            part.len() <= LONGEST && !part.contains(but) && !part.chars().any(never_in_a_request)
+        };
+        if !sendable(&url.path, '`') || !url.query.as_deref().is_none_or(|query| sendable(query, '"')) {
+            return Err(WebhookUrlError::Unsendable(said(text)));
+        }
+        Ok(url)
+    }
+
+    /// An address as a store kept it: its form alone. What else `parse` asks grows with the releases, and a webhook
+    /// whose address it would refuse now is its team's still, to be shown, changed and removed. Whether a request can go
+    /// there, and to a public address, is judged by what sends it, each time.
+    pub fn kept(text: &str) -> Result<Self, WebhookUrlError> {
         let refused = || WebhookUrlError::Refused(said(text));
         let (scheme, rest) = text.split_once("://").ok_or_else(refused)?;
         if !scheme.eq_ignore_ascii_case("https") {
@@ -52,14 +70,8 @@ impl WebhookUrl {
         }
         let (host_raw, port) = authority_host_port(authority).ok_or_else(refused)?;
         let host = host_raw.to_ascii_lowercase();
-        if host.is_empty() || host.len() > 253 {
-            return Err(refused());
-        }
-        if let Ok(ip) = host.parse::<IpAddr>() {
-            if !is_public(ip) {
-                return Err(refused());
-            }
-        } else if !host_ok(&host) {
+        let named = !host.is_empty() && host.len() <= 253;
+        if !named || (host.parse::<IpAddr>().is_err() && !host_ok(&host)) {
             return Err(refused());
         }
         let (path, query) = match tail.split_once('?') {
@@ -67,12 +79,6 @@ impl WebhookUrl {
             None => (tail, None),
         };
         let path = if path.is_empty() { "/".to_owned() } else { path.to_owned() };
-        let sendable = |part: &str, but: char| {
-            part.len() <= LONGEST && !part.contains(but) && !part.chars().any(never_in_a_request)
-        };
-        if !sendable(&path, '`') || !query.as_deref().is_none_or(|query| sendable(query, '"')) {
-            return Err(WebhookUrlError::Unsendable(said(text)));
-        }
         Ok(Self { host, port, path, query })
     }
 
@@ -196,6 +202,22 @@ mod tests {
             let refused =
                 WebhookUrl::parse(&format!("https://hooks.example.com{text}")).unwrap_err().to_string();
             assert!(refused.contains("2048 characters") && refused.contains("double quote"), "{refused}");
+        }
+    }
+
+    /// The store's own: one kept before `parse` asked as much still reads, to the same address, and no other form does.
+    #[test]
+    fn reads_an_address_as_it_was_kept_and_nothing_that_never_was() {
+        let long = format!("https://hooks.example.com/x?{}", "a".repeat(LONGEST + 1));
+        for text in [long.as_str(), "https://hooks.example.com/a b?c=\"<d>", "https://192.168.1.1:8443/hook"]
+        {
+            assert!(WebhookUrl::parse(text).is_err(), "{text}");
+            assert_eq!(WebhookUrl::kept(text).unwrap().to_url(), text);
+        }
+        for text in
+            ["http://hooks.example.com/x", "https://shop:hunter2@hooks.example.com/x", "https://a_b/x"]
+        {
+            assert!(WebhookUrl::kept(text).is_err(), "{text}");
         }
     }
 

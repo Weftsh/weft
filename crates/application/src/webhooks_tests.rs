@@ -2,8 +2,8 @@ use weft_adapter_crypto::StandardWebhooks;
 use weft_adapter_fakes::{
     ManualClock, MemoryWebhookPoster, MemoryWebhooks, RecordedPost, SequentialIds, TestSealer,
 };
-use weft_domain::{TeamId, WebhookEndpointId, WebhookEventType};
-use weft_ports::Sealer;
+use weft_domain::{TeamId, WebhookChange, WebhookEndpointId, WebhookEventType, WebhookUrl};
+use weft_ports::{Clock, Sealer, WebhookStore};
 use weft_testkit::block_on;
 
 use super::{ShownSecret, Webhooks, WebhooksError, secret_context};
@@ -152,6 +152,25 @@ fn update_changes_the_url_events_and_enabled_flag() {
         block_on(world.webhooks().update(&team("team_a"), &missing, None, None, None)).unwrap_err(),
         WebhooksError::Missing(missing)
     );
+}
+
+/// The rule for an address is asked of one a person names, never of one kept before the rule was.
+#[test]
+fn an_address_no_longer_taken_is_refused_only_as_it_is_named() {
+    let world = World::at(WHEN);
+    let id = create(&world, "https://hooks.example.com/weft").endpoint.id;
+    let old = format!("https://hooks.example.com/weft?token={}", "a".repeat(3_000));
+    let kept = WebhookChange { url: Some(WebhookUrl::kept(&old).unwrap()), ..WebhookChange::default() };
+    block_on(world.store.change(&team("team_a"), &id, &kept, world.clock.now())).unwrap().unwrap();
+    let failed = [WebhookEventType::DeployFailed];
+    let changed =
+        block_on(world.webhooks().update(&team("team_a"), &id, None, Some(&failed), Some(true))).unwrap();
+    assert_eq!((changed.url.to_url(), changed.events), (old.clone(), failed.to_vec()));
+    let named = block_on(world.webhooks().update(&team("team_a"), &id, Some(&old), None, None));
+    assert!(matches!(named, Err(WebhooksError::Url(_))), "{named:?}");
+    block_on(world.webhooks().test(&team("team_a"), &id, None)).unwrap();
+    assert_eq!(block_on(world.webhooks().deliver()).unwrap().sent, 1);
+    assert_eq!(world.poster.posts().first().unwrap().url, old);
 }
 
 #[test]

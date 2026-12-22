@@ -38,7 +38,10 @@ arrive though the control plane is told of it twice, or by some way other than a
 - **A change writes only the fields it names**, so that one person turning a webhook off and another changing its events
   both have their way. A field a request has no use for is refused, not ignored.
 - **An address nobody could send to is refused as it is named**: one over 2,048 characters in its path or its query, or
-  with a character no request can carry. A refusal never repeats a username or password.
+  with a character no request can carry. A refusal never repeats a username or password. The rule is asked where a person
+  names an address, never of one kept before it (`WebhookUrl::parse` and `kept`): a webhook with such an address is
+  listed, changed and removed as any other. Whether a request can go there, and to a public address, is judged at each
+  delivery, which is sent or says why not.
 - **A name that was not found reads as one found at a private address.** A delivery's error is the team's to read, and
   the names on the control plane's own network are not.
 - **A server that comes to need attention is told once a turn.** `server.hygiene_alert` goes to the server's own team at
@@ -72,7 +75,7 @@ arrive though the control plane is told of it twice, or by some way other than a
 ## How it is proved
 
 - The store's contract, run on Postgres and the fake: the teams' turns, a message queued once, the two limits, a change
-  that writes only what it names, an endpoint's deliveries gone with it.
+  that writes only what it names, an endpoint's deliveries gone with it, an address kept before its rule read as it was.
 - On Postgres, many connections at once and rows another release wrote (`tests_webhooks.rs`).
 - Each way a deploy ends, a server failed over, and an outage told with its event not queued, through the agents' own
   calls and the loops' own passes (`hooks_events_tests.rs`).

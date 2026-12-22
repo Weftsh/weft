@@ -120,3 +120,24 @@ fn every_address_a_team_may_keep_is_one_a_request_can_be_sent_to() {
     }
     assert!(kept > 300, "{kept} of 512 kept: the characters an address may hold are not refused");
 }
+
+/// One kept before a new one had to be as short, and hold nothing a request cannot, is sent to where it can be. Its
+/// address is judged as it is sent to, whatever was asked of it when it was named.
+#[test]
+fn an_address_kept_from_before_is_posted_to_only_where_a_request_can_go() {
+    run(async {
+        let base = serve();
+        let poster = HttpWebhooks::trusting(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]).unwrap();
+        let kept = |rest: &str| weft_domain::WebhookUrl::kept(&format!("https://{rest}")).unwrap().to_url();
+        let here = |path: &str| {
+            kept(&format!("hooks.example.com{path}")).replace("https://hooks.example.com", &base)
+        };
+        let long = poster.post(&here(&format!("/hook?token={}", "a".repeat(3_000))), &[], b"{}").await;
+        assert_eq!(long, Ok(204));
+        for path in ["/a b", "/hook?a=<b>"] {
+            let refused = poster.post(&here(path), &[], b"{}").await;
+            assert!(matches!(refused, Err(WebhookPostError::Failed(_))), "{path}: {refused:?}");
+        }
+        assert_eq!(poster.post(&kept("10.0.0.1/hook"), &[], b"{}").await, Err(WebhookPostError::Private));
+    });
+}

@@ -50,7 +50,8 @@ pub enum WebhookQueued {
 /// - `end` records the claim's outcome only while the store still holds that claim's try count.
 /// - `deliveries` lists recent rows for an endpoint, newest first, for inspection.
 ///
-/// No list fails for one row a release cannot read: that row is left out of it.
+/// No list fails for one row a release cannot read: that row is left out of it. An endpoint's address is read as it was
+/// kept (`WebhookUrl::kept`), so that asking more of one a person names loses no team a webhook it has.
 pub trait WebhookStore: Send + Sync {
     fn create(
         &self,

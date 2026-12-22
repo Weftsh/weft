@@ -25,7 +25,8 @@ fn names(events: &[WebhookEventType]) -> Vec<String> {
 
 type EndpointRow = (String, String, String, Vec<String>, bool, Vec<u8>, i64, i64);
 
-/// An event a later release added is one this one never sends: the endpoint listens for the rest, and keeps it.
+/// An event a later release added is one this one never sends: the endpoint listens for the rest, and keeps it. Its
+/// address is read as it was kept, whatever is asked now of one a person names.
 fn endpoint(
     (id, team, url, events, enabled, sealed_secret, created_at, updated_at): EndpointRow,
 ) -> Result<WebhookEndpoint, String> {
@@ -33,7 +34,7 @@ fn endpoint(
     Ok(WebhookEndpoint {
         id: WebhookEndpointId::parse(&id).map_err(|e| bad(e.to_string()))?,
         team: TeamId::parse(&team).map_err(|e| bad(e.to_string()))?,
-        url: WebhookUrl::parse(&url).map_err(|e| bad(e.to_string()))?,
+        url: WebhookUrl::kept(&url).map_err(|e| bad(e.to_string()))?,
         events: events.iter().filter_map(|event| WebhookEventType::parse(event)).collect(),
         enabled,
         sealed_secret,
