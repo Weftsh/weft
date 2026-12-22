@@ -15,7 +15,7 @@ use weft_domain::Captured;
 
 use super::rate_limit::IpRateLimiter;
 use super::vps_calc::{Database, Framework, NormalizedInput, VpsResult, calculate as calc};
-use super::{client_ip, json_response, source_label, tool_source};
+use super::{client_ip, counted_in, json_response, source_label, tool_source};
 use crate::state::{AppState, Stores};
 
 pub(super) const LARGEST_BODY: usize = 8_192;
@@ -173,7 +173,7 @@ fn validate(body: &Value) -> Result<NormalizedInput, Value> {
 }
 
 fn track<S: Stores>(state: &AppState<S>, result: &VpsResult, source: super::ToolSource, user_agent: &str) {
-    let Some(analytics) = state.analytics.clone() else { return };
+    let Some(analytics) = counted_in(state, source) else { return };
     let source_label = source_label(source);
     let event = Captured {
         event: EVENT.to_owned(),

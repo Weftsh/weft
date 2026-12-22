@@ -29,6 +29,16 @@ const DASHBOARD = `<!doctype html><title>Weft</title><meta name="viewport" conte
 <button style="font:inherit;border:1px solid;border-radius:8px;padding:8px;background:#fff">Sign in</button></main>
 <script>fetch("/v1/me"); fetch("/v1/projects");</script>`;
 
+/** A page with no fault, which asks nothing. */
+const PLAIN = DASHBOARD.replace(/<script>.*<\/script>/, "");
+
+/** A tool's page, which asks its API as it opens, naming itself as the site's own widgets do. */
+const TOOL = `${PLAIN}<script>fetch("/api/tools/vps-size?source=web-widget", { method: "POST", body: "{}",
+  headers: { "content-type": "application/json", "x-weft-tool-source": "web-widget" } });</script>`;
+
+/** Who the tool's API was told is asking, a question at a time. */
+let askedBy: unknown[] = [];
+
 /** The sites up for this scenario, and what the look at them came to. */
 let servers: Server[] = [];
 let origins: string[] = [];
@@ -42,14 +52,18 @@ async function serve(answer: RequestListener): Promise<string> {
 }
 
 /** A site of these pages, its sitemap in the two files Astro writes, at the address the real one has. */
-const siteOf = (pages: Record<string, string>) =>
+const siteOf = (pages: Record<string, string>, missing?: string) =>
   serve((request, response) => {
     const path = request.url ?? "/";
+    if (path.startsWith("/api/tools/")) {
+      askedBy.push(request.headers["x-weft-tool-source"]);
+      return void response.writeHead(200, { "content-type": "application/json" }).end("{}");
+    }
     const list = (paths: string[]) => paths.map((at) => `<loc>https://weft.sh${at}</loc>`).join("");
     if (path === "/sitemap-index.xml") return void response.end(list(["/sitemap-0.xml"]));
     if (path === "/sitemap-0.xml") return void response.end(list(Object.keys(pages)));
     if (path === "/favicon.ico") return void response.writeHead(204).end();
-    response.writeHead(path in pages ? 200 : 404, { "content-type": "text/html" }).end(pages[path]);
+    response.writeHead(path in pages ? 200 : 404, { "content-type": "text/html" }).end(pages[path] ?? missing);
   });
 
 Given(
@@ -63,6 +77,12 @@ Given(
     origins = [site, app];
   },
 );
+
+Given("a site with a tool that calculates as its page opens", async () => {
+  askedBy = [];
+  // The unknown address is answered with a page here, so that what is looked at has no fault.
+  origins = [await siteOf({ "/tool": TOOL }, PLAIN)];
+});
 
 When("what is deployed there is looked at", async () => {
   const out = mkdtempSync(join(tmpdir(), "weft-live-"));
@@ -109,4 +129,14 @@ Then("it finds nothing wrong with the dashboard, whose refusals to somebody sign
 Then("there is a picture of every page at both widths, and a sheet of each width's", () => {
   const pictures = ["app", "broken", "no-such-page-of-weft", "sheet"];
   expect(looked.pictures).toEqual(pictures.flatMap((name) => [`${name}-1280.png`, `${name}-375.png`]));
+});
+
+Then("the look finds nothing wrong", () => {
+  expect(looked.code, looked.said).toBe(0);
+});
+
+Then("every question the tool's API was asked came from {string}", ({}, source: string) => {
+  // One at least at each width: a look that asked nothing would have shown nothing.
+  expect(askedBy.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(askedBy)).toEqual(new Set([source]));
 });

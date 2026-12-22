@@ -56,7 +56,8 @@ and writes a picture of each and a sheet of all of them per width. It exits 1 na
 status than it should, says an error, misses something of its own, scrolls sideways, shows a button in the browser's own
 look or a stretched one, runs words together, or has its header on two lines. `.github/workflows/live.yml` runs it after
 every deploy and keeps the pictures 14 days (the run's `live-pictures`); look at them before calling a change to the site
-or the dashboard done.
+or the dashboard done. Nothing of it is counted: the browser cannot reach the analytics, and a tool's API is asked as
+`live-look`, which the control plane answers and does not count (decision 0211).
 
 ## The flows
 

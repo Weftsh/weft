@@ -9,3 +9,9 @@ Feature: weft.sh: a look at what is deployed
     Then the look fails, naming the broken page with each of its faults and the unknown address
     And it finds nothing wrong with the dashboard, whose refusals to somebody signed out are right
     And there is a picture of every page at both widths, and a sheet of each width's
+
+  Scenario: The look asks a tool's API as itself, so no visitor's use is counted for it
+    Given a site with a tool that calculates as its page opens
+    When what is deployed there is looked at
+    Then the look finds nothing wrong
+    And every question the tool's API was asked came from "live-look"

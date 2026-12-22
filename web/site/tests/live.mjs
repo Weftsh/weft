@@ -6,7 +6,8 @@
 //   pnpm run live http://127.0.0.1:4410 http://127.0.0.1:4790 --out /tmp/pictures
 //
 // It writes a picture of each page and one sheet of them per width to `--out` (`live/`), and exits 1 naming each page
-// that is not as it should be. It clicks nothing: no form is sent, nobody signs in, and nothing reaches the analytics.
+// that is not as it should be. It clicks nothing: nobody signs in, no form is sent but what a tool's page works out as it
+// opens, and nothing is counted, neither a visit nor a tool's use.
 // .github/workflows/live.yml runs it after every deploy.
 
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
@@ -43,6 +44,13 @@ const NOWHERE = "/no-such-page-of-weft";
  */
 const ANALYTICS_HOSTS = "*.posthog.com";
 const ANALYTICS = /^https:\/\/([\w-]+\.)*posthog\.com\//;
+
+/**
+ * A tool's page asks its API as it opens, and the control plane counts who asks. The look asks too, so a tool that is
+ * down is seen, but by a name of its own, which is answered and not counted (`ToolSource::LiveLook`, decision 0211).
+ */
+const asTheLook = (route) =>
+  route.continue({ headers: { ...route.request().headers(), "x-weft-tool-source": "live-look" } });
 
 /** What the dashboard asks before it knows who is there: 401 is the right answer to somebody signed out. */
 const SIGNED_OUT = ["/v1/me", "/v1/projects"];
@@ -87,6 +95,7 @@ async function look(browser, page) {
     isMobile: page.width < 600,
     hasTouch: page.width < 600,
   });
+  await context.route((url) => url.pathname.startsWith("/api/tools/"), asTheLook);
   const tab = await context.newPage();
   const faults = [];
   const expected = (url, status) =>

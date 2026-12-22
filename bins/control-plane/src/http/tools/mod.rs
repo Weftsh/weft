@@ -15,12 +15,15 @@ mod vps_calc;
 mod vps_rates;
 mod vps_size;
 
+use std::sync::Arc;
+
 use axum::Router;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use serde::Serialize;
 
+use crate::analytics::Capture;
 use crate::state::{AppState, Stores};
 
 pub(super) const VERCEL_JSON_CHECK: &str = "/api/tools/vercel-json-check";
@@ -123,6 +126,8 @@ enum ToolSource {
     AgentApi,
     WebWidget,
     McpKeyless,
+    /// Our own look at what a deploy put live (`web/site/tests/live.mjs`): answered as anyone is, and not counted.
+    LiveLook,
 }
 
 fn source_label(source: ToolSource) -> &'static str {
@@ -130,6 +135,7 @@ fn source_label(source: ToolSource) -> &'static str {
         ToolSource::WebWidget => "web-widget",
         ToolSource::AgentApi => "agent-api",
         ToolSource::McpKeyless => "mcp-keyless",
+        ToolSource::LiveLook => "live-look",
     }
 }
 
@@ -141,8 +147,14 @@ fn tool_source(headers: &HeaderMap) -> ToolSource {
     match header.as_deref() {
         Some("web-widget") => ToolSource::WebWidget,
         Some("mcp-keyless") => ToolSource::McpKeyless,
+        Some("live-look") => ToolSource::LiveLook,
         _ => ToolSource::AgentApi,
     }
+}
+
+/// Where a tool's use by `source` is counted: nowhere without analytics, nor when it is nobody's use (decision 0211).
+fn counted_in<S: Stores>(state: &AppState<S>, source: ToolSource) -> Option<Arc<dyn Capture>> {
+    state.analytics.clone().filter(|_| source != ToolSource::LiveLook)
 }
 
 /// Requests counted by the address they come from, before what they say is read.
@@ -193,3 +205,7 @@ mod domain_check_tests;
 #[cfg(test)]
 #[path = "nextjs_dockerfile_tests.rs"]
 mod nextjs_dockerfile_tests;
+
+#[cfg(test)]
+#[path = "counting_tests.rs"]
+mod counting_tests;

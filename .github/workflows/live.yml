@@ -7,7 +7,8 @@
 # pictures are the run's artifact, `live-pictures`, for 14 days. By hand, at any time:
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/live.yml/dispatches -f ref=main
 #
-# It only reads: it has no secret, sends no form and signs in nowhere, and a visit of its own is not counted.
+# It only reads: it has no secret and signs in nowhere. It sends no form but what a tool's page works out as it opens, and
+# neither its visits nor those uses are counted.
 name: Live
 
 on:
