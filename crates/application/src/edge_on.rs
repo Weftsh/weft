@@ -32,6 +32,11 @@ where
         provider: &impl ComputeProvider,
         kind: CloudKind,
     ) -> Result<EdgeRecord, EdgeError> {
+        // Read again under the lock, which one that is refused all the same need not wait for.
+        if let Some(edge) = self.servers.edge(self.team).await? {
+            return Err(on_already(&edge));
+        }
+        self.cloud().account(kind).await?;
         let held = self.servers.lock_edge(self.team).await?;
         let outcome = self.turn_on(provider, kind).await;
         self.servers.unlock_edge(held).await;

@@ -1,6 +1,8 @@
 //! An address a provider made for an edge that never came on: 95.217.0.50, the first the fake makes, was billed for ever,
 //! with nothing of it kept and nobody told, and turning edge mode on again made and billed a second.
 
+use std::task::Poll;
+
 use weft_adapter_fakes::CloudAccounts;
 use weft_domain::EdgeAsked;
 
@@ -202,6 +204,25 @@ fn edge_mode_is_turned_on_and_an_address_settled_under_the_teams_edge_lock() {
     block_on(world.servers.unlock_edge(held));
     assert!(settling.as_mut().poll(&mut cx).is_ready());
     assert!(world.billed().is_empty());
+}
+
+/// An edge that is on, or an account that is not connected, says so to anybody who asks however long another holds it.
+#[test]
+fn what_keeps_edge_mode_from_being_turned_on_is_said_without_the_teams_edge_lock() {
+    let world = World::new(&[8192]);
+    let edge = world.edge();
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    let mut told = |kind| Box::pin(edge.enable(&world.cloud, kind)).as_mut().poll(&mut cx);
+    let held = block_on(world.servers.lock_edge(&world.team)).unwrap();
+    let unconnected = told(CloudKind::Vultr);
+    let missing = |error: &EdgeError| matches!(error, EdgeError::Clouds(CloudError::NotConnected("vultr")));
+    assert!(matches!(&unconnected, Poll::Ready(Err(error)) if missing(error)), "{unconnected:?}");
+    assert_eq!(told(CloudKind::Hetzner), Poll::Pending, "it is turned on under the lock alone");
+    block_on(world.servers.unlock_edge(held));
+    let on = world.enable().unwrap();
+    let held = block_on(world.servers.lock_edge(&world.team)).unwrap();
+    assert_eq!(told(CloudKind::Hetzner), Poll::Ready(Err(EdgeError::AlreadyOn(on.address))));
+    block_on(world.servers.unlock_edge(held));
 }
 
 #[test]
