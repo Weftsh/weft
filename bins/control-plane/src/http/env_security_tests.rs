@@ -9,6 +9,7 @@ use weft_adapter_fakes::MemoryMailer;
 use weft_domain::TeamId;
 use weft_ports::ActivityStore;
 
+use super::app_key_tests::claimed_env_with;
 use super::router;
 use super::tests::{TOKEN, call, state};
 use crate::state::{AppState, InMemory};
@@ -293,4 +294,15 @@ async fn one_team_s_exports_leave_another_s_alone_and_a_refused_one_is_not_count
     let path = "/v1/projects/shop/env/export";
     let (status, exported) = call(&app, Method::POST, path, asked(), Some(TOKEN)).await;
     assert_eq!(status, StatusCode::OK, "{exported}");
+}
+
+/// Whoever can push a branch decides what its preview's build runs, so all the build is handed is theirs to read.
+#[tokio::test]
+async fn a_previews_build_is_handed_nothing_of_a_variable_production_alone_has() {
+    for (branch, reads) in [("main", true), ("feature/login", false)] {
+        let (_, env) = claimed_env_with(state(), branch, &[("LIVE_KEY", "super-secret", "production")]).await;
+        assert_eq!(env["LIVE_KEY"] == "super-secret", reads, "{branch}: {env}");
+        let said = env.to_string();
+        assert_eq!(said.contains("LIVE_KEY") || said.contains("super-secret"), reads, "{branch}: {env}");
+    }
 }

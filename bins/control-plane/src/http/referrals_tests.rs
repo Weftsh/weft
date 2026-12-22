@@ -15,6 +15,7 @@ use weft_ports::{BillingStore, MessageAuth};
 
 use super::billing::tests::SECRET;
 use super::router;
+use super::scope_attack_tests::agent_token;
 use super::tests::{TOKEN, call, state};
 
 const NOW: u64 = 1;
@@ -119,8 +120,13 @@ async fn invoice_paid_credits_the_referrer_once_and_ignores_zero() {
 #[tokio::test]
 async fn referrals_show_refuses_an_agent_token() {
     let app = router(state());
-    let (status, _) = call(&app, Method::GET, "/v1/referrals", None, Some(super::tests::AGENT_TOKEN)).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "an agent token is not a user token");
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    call(&app, Method::POST, "/v1/projects", Some(shop), Some(TOKEN)).await;
+    let agents = agent_token(&app, "production").await;
+    for (method, path) in [(Method::GET, "/v1/referrals"), (Method::POST, "/v1/referrals/copied")] {
+        let (status, refused) = call(&app, method, path, None, Some(&agents)).await;
+        assert_eq!((status, refused["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{path}");
+    }
 }
 
 #[tokio::test]

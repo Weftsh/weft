@@ -13,7 +13,8 @@ use weft_domain::{Found, TeamId};
 use weft_ports::UptimeProbe;
 
 use super::super::router;
-use super::tests::{authed, state};
+use super::team_tests::member_of;
+use super::tests::{authed, call, state};
 use crate::state::{AppState, InMemory};
 use crate::uptime::{PRODUCTION_DOWN, PRODUCTION_UP, check_every_production};
 
@@ -161,6 +162,13 @@ async fn shows_the_last_hours_checks_and_counts_the_whole_day() {
 #[tokio::test]
 async fn reads_no_uptime_of_a_project_not_on_the_team() {
     let plane = plane(true).await;
-    let (status, answer) = authed(&plane.app, Method::GET, "/v1/projects/blog/uptime", None).await;
+    let ours = member_of(&plane.state, TeamId::first().as_str(), "octocat").await;
+    let theirs = member_of(&plane.state, "team_other", "hubot").await;
+    let blog = json!({"name": "blog", "repo": "other/blog"});
+    let (status, made) = call(&plane.app, Method::POST, "/v1/projects", Some(blog), Some(&theirs)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let path = "/v1/projects/blog/uptime";
+    assert_eq!(call(&plane.app, Method::GET, path, None, Some(&theirs)).await.0, StatusCode::OK);
+    let (status, answer) = call(&plane.app, Method::GET, path, None, Some(&ours)).await;
     assert_eq!((status, answer["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
 }

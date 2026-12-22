@@ -10,13 +10,13 @@ use tower::ServiceExt;
 use weft_domain::{GitHubLogin, GitHubUser, TeamId};
 
 use super::router;
-use super::tests::{TOKEN, state};
+use super::tests::{TOKEN, call, state};
 use crate::state::{AppState, InMemory};
 
 const HERE: &str = "http://cp.weft.test";
 
 /// A browser signed in with GitHub as `login`: its session cookie.
-async fn signed_in(state: &AppState<InMemory>, login: &str) -> String {
+pub(super) async fn signed_in(state: &AppState<InMemory>, login: &str) -> String {
     let user = GitHubUser {
         id: 7,
         login: GitHubLogin::parse(login).unwrap(),
@@ -75,7 +75,7 @@ pub(super) async fn send(
     Sent { status, headers, body }
 }
 
-fn cookie(session: &str) -> String {
+pub(super) fn cookie(session: &str) -> String {
     format!("weft_session={session}")
 }
 
@@ -127,9 +127,22 @@ async fn refuses_a_change_another_site_makes_with_a_signed_in_browser() {
 async fn a_session_acts_for_nobody_once_its_person_is_on_no_team_or_has_signed_out() {
     let state = state();
     let stranger = signed_in(&state, "monalisa").await;
-    state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    for login in ["octocat", "hubot"] {
+        state.accounts().add_member(&TeamId::first(), login).await.unwrap();
+    }
     let session = signed_in(&state, "octocat").await;
+    let removed = cookie(&signed_in(&state, "hubot").await);
     let app = router(state);
+    let projects = |jar: String| {
+        let app = app.clone();
+        async move { send(&app, Method::GET, "/v1/projects", &[(header::COOKIE, &jar)], None).await }
+    };
+    assert_eq!(projects(removed.clone()).await.status, StatusCode::OK, "a member, for now");
+    let gone = call(&app, Method::DELETE, "/v1/members/hubot", None, Some(TOKEN)).await.1;
+    assert_eq!(gone["removed"], json!(true), "{gone}");
+    let refused = projects(removed).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "still signed in, but taken off the team");
+    assert_eq!(refused.json()["code"], "forbidden");
     let stranger_jar = cookie(&stranger);
     let refused = send(&app, Method::GET, "/v1/projects", &[(header::COOKIE, &stranger_jar)], None).await;
     assert_eq!(refused.status, StatusCode::FORBIDDEN, "signed in, so known, but a member of nothing");

@@ -67,6 +67,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   where they surface (dashboard, CLI, MCP via `servers.list`), and a clear boundary that you own your
   server's security — not 0-day protection, EDR, or managed security.
 
+- The [threat model](docs/threat-model.md) names the tests that try each attack it lists. Eight of its rows named one
+  that tried something near it, and now name one that tries the attack itself: a preview's build given a variable
+  production alone has, a cloud account's token copied to another team, and a preview's cookies and bypass token
+  reaching the app are the three nothing had tried.
+
 ### Marketing site
 
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
