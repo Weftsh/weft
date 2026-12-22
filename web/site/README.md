@@ -14,7 +14,9 @@ is served as Markdown too (`/docs/guide.md`), with the agent skill and the refer
 Edit a guide in `docs/`, never here; the site's gate runs when one changes.
 
 The look is its own (decision 0037): warm paper and ink, one clay accent, Newsreader for what is said and
-Schibsted Grotesk for the rest, both self-hosted. Its one picture is a loom (`src/loom.ts`): in weaving the
+Schibsted Grotesk for the rest, both self-hosted, and only when they are there for the first paint
+(`font-display: optional`, decision 0010): whoever's connection is slower keeps fonts of their own, sized to take the
+same room (`src/fonts.ts`), so nothing moves or wraps. Its one picture is a loom (`src/loom.ts`): in weaving the
 weft is the thread carried across the warp, so the servers are the warp and each app a thread across them,
 with a knot where it runs; the share picture draws the same loom. The other pieces are made of the product
 itself: a push as the server reports it, a vercel.json with what Weft does with it in the margin, the bill
@@ -63,7 +65,9 @@ the steps are in `tests/steps`).
 | A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand)                                        | `specs/features/site/pages.feature`                             |
 | The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown | `specs/features/site/docs.feature`                              |
 | Vercel → Weft calculator + vercel.json checker; `POST /api/tools/*` on control plane (Caddy proxy); llms.txt; URL restore / PNG receipt   | `specs/features/site/tools.feature`                             |
-| UI/API guardrails: no UA-default buttons, no 4xx/5xx XHR, no console/`pageerror`, no sideways scroll at five widths (WEF-84)              | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
+| UI/API guardrails: no UA-default buttons, no 4xx/5xx XHR, no console/`pageerror`, no sideways scroll at six widths (WEF-84)               | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
+| The header on one line from 1180px, in the web fonts and in what stands in for them, which takes the same room                            | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
+| No word run into the code or the link beside it; no button wider than its own words, but a plan's                                         | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
 
 ## Since launch
 

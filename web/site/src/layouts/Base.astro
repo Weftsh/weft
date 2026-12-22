@@ -8,6 +8,7 @@ import sansMedium from "@fontsource/schibsted-grotesk/files/schibsted-grotesk-la
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
 import { HOME, SHARE_IMAGE, SITE, type Page } from "../content";
+import { STAND_INS } from "../fonts";
 import "../styles/site.css";
 
 interface Props {
@@ -18,7 +19,8 @@ const { page } = Astro.props;
 const canonical = new URL(page.path, SITE.url).toString();
 const image = new URL(SHARE_IMAGE.path, SITE.url).toString();
 const imageAlt = `${SITE.name}: ${HOME.headline.join(" ")}`;
-// `optional`: a font that is not there for the first paint is not swapped in later, so nothing moves.
+// `optional`: a font that is not there for the first paint is not swapped in later, so nothing moves. The page keeps
+// the stand-ins then, sized to take the same room (`fonts.ts`).
 // Newsreader, an editorial serif, for headings and asides; Schibsted Grotesk, drawn for a newspaper, for text.
 const face = (family: string, weight: number, url: string, style = "normal") =>
   `@font-face{font-family:"${family}";font-style:${style};font-weight:${weight};font-display:optional;src:url(${url}) format("woff2")}`;
@@ -27,6 +29,7 @@ const fonts = [
   face("Newsreader", 400, serifItalic, "italic"),
   face("Schibsted Grotesk", 400, sansRegular),
   face("Schibsted Grotesk", 500, sansMedium),
+  STAND_INS,
 ].join("");
 ---
 

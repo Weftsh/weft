@@ -1,7 +1,9 @@
 @browser
 Feature: weft.sh UI and API guardrails
   Permanent Playwright gates so raw browser-default buttons, broken live APIs, console errors and
-  sideways scroll cannot ship on the marketing site or /tools/* (WEF-84).
+  sideways scroll cannot ship on the marketing site or /tools/* (WEF-84). Nor what the first pictures of the live site
+  showed: a header on two lines for whoever's fonts came late, words run into the code beside them, and a "Copy"
+  stretched across the page.
 
   Scenario: Every marketing and tools page keeps intentional buttons, clean APIs and no overflow
     When a visitor opens each marketing and tools page under the guardrails
@@ -10,3 +12,12 @@ Feature: weft.sh UI and API guardrails
     And the console held no error and no page threw
     And no page scrolls sideways at the guardrail widths
     And no visible prose holds a Markdown backtick
+    And the header stands on one line, in the web fonts and in what stands in for them
+    And what stands in for the web fonts takes the room they do, so no line breaks elsewhere
+    And no word runs into the code or the link beside it
+    And no button is stretched past its own words, but a plan's, which fills its column
+
+  Scenario: The guardrails see each fault on a page that has it, and none on a page set as it should be
+    When a page is set with a header on two lines, words run together and a stretched button
+    Then the guardrails name each of them
+    And they find nothing on the same page set as it should be

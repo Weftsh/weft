@@ -89,6 +89,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Deployed with Weft badge at `/badge.svg` and `/tools/badge` (Markdown and HTML copy helpers).
 - `/llms.txt` documents every keyless tool API; PostHog events tag `source: agent-api | web-widget` and
   `user_agent`.
+- weft.sh's header keeps to one line on a wide window, and its pages keep their shape, when the site's fonts come too
+  late to be used. Between a phone and a tablet the header no longer runs past the edge.
+- "Copy" on weft.sh's tools is as wide as its word, the badge tool's page lines up with the rest, and the Dockerfile
+  tool's introduction has its two lost spaces back.
+- On a wide window, the settings' names in weft.sh's self-hosting guide stay whole in its tables. The Marketplace's
+  last line no longer stands against the dark band under it.
 
 ### Platform
 

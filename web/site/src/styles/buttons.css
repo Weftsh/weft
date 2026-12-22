@@ -145,7 +145,6 @@ button:disabled {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  width: 100%;
   padding: 13px 20px;
   border-radius: 8px;
   border: 1px solid var(--ink);
@@ -161,6 +160,11 @@ button:disabled {
     background-color 0.25s var(--ease),
     border-color 0.25s var(--ease),
     color 0.25s var(--ease);
+}
+
+/* Only a plan's button fills its column, level with the one in the next plan. */
+.plan .button-quiet {
+  width: 100%;
 }
 
 .cta-row {

@@ -176,9 +176,9 @@
   font-style: italic;
 }
 
-.mkt-note {
-  max-width: 42em;
-  margin: 0 auto 48px;
+/* `.wrap.` so its gap wins over .wrap's own padding: the last band stood straight against the words. */
+.wrap.mkt-note {
+  padding-bottom: 48px;
   color: var(--muted);
   font-size: 15px;
 }

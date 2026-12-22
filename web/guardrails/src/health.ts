@@ -23,10 +23,7 @@ export class PageHealth {
   private readonly allow: ReadonlySet<number>;
   private readonly ignoreUrlIncludes: readonly string[];
 
-  constructor(
-    private readonly page: Page,
-    options: PageHealthOptions = {},
-  ) {
+  constructor(page: Page, options: PageHealthOptions = {}) {
     this.allow = new Set(options.allowStatuses ?? []);
     this.ignoreUrlIncludes = options.ignoreUrlIncludes ?? [];
     page.on("console", (message) => {
