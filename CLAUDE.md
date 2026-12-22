@@ -96,7 +96,10 @@ down gets paid for again.
 
 ### Standing instructions
 
-- Merge to `main` yourself once every gate is green; do not wait for a review to land green work.
+- Work goes up as a pull request, its review comes first, and you merge it yourself once the review has passed, its CI is
+  green on its newest commit and what it changes was used by hand ("From a feature to main", steps 7 to 11). Never merge
+  on a red or unfinished run. ("Put up the PRs and get reviews first", "Anything passed let's get it merged", "You can
+  only merge with green CI", said 21 and 22 December 2026; until then green work landed without a review.)
 - CI is optimised for speed and the fewest minutes while keeping the bar high: heavy caching, and only what
   a change affects runs (see "CI budget"). CI confirms what the local gates already proved; it should never
   be where a failure is first found. (Said twice, 2 December 2026.)
@@ -136,12 +139,16 @@ down gets paid for again.
   (Asked twice, 2 and 3 December 2026.)
 - Every pixel of the dashboard earns its keep: each thing on a screen is there for a reason a person sees at a
   glance, and anything without one goes. Be creative, but the UX stays dead simple. (Said 3 December 2026.)
+- A new feature with something to look at passes a design review before it merges, a marketing page above all: no
+  generic, machine-made page goes up (`REVIEW.md`, "Design review"). ("We probably need a design review as well for new
+  features so we don't end up with boring AI slop for new marketing pages", said 22 December 2026.)
 - Every feature is tested by hand, end to end, before it is called done: the real binaries (control plane,
   agent, router, CLI, MCP) wired together as a user or agent meets them, through the whole flow the feature is
   part of, not only the piece that changed. Say in the commit message what was run and what it showed. The
   core flows and how to run them are `docs/e2e.md`; a change to one of them runs that flow again and updates
   its "Last run" line. A change to what exists walks the same flows on `main` and on the change and compares the
-  two, so that nobody loses something the app did for them. (Said 2 and 21 December 2026.)
+  two, so that nobody loses something the app did for them. A new feature is walked in full before it goes out, and a
+  merge to `main` is already out on the hosted version: it deploys. (Said 2, 21 and 22 December 2026.)
 - A change to the pipeline (CI, deploy, release, the gates) leaves it as fast as it was, or far faster; never slower
   for a safeguard while another way is untried. Time it on GitHub before and after, and give both numbers.
   ("If you're changing the pipeline at all I expect it to stay fast or get 20x faster", said 21 December 2026.)
@@ -759,7 +766,7 @@ down gets paid for again.
 | `crates/contracts` (`weft-contracts`) | contracts | The one contract: every operation the platform offers and the types on the wire, which the API, CLI and MCP are checked against, and the OpenAPI document made from them | `weft-domain` |
 | `crates/domain` (`weft-domain`) | domain | Entities and rules with no I/O: names and hostnames, the names each app answers on Weft's domains and the DNS zone that points them at its servers (public addresses only), the one record a custom domain needs at its own DNS provider (its zone from the Public Suffix List), ids, the app lifecycle table, when a project's previews and production freeze, whether each app a server serves runs, idles, sleeps or wakes and how many more fit in what its apps leave free, the production alias, what a change to a project's variables deploys again, each project's production branch and whether a deploy was made as production's or a preview, what each deployment runs as its build found it, the Node release and package manager a repository's version ranges ask for, and the Hugo or Zola release a build's variables name, placement, which of a team's servers may hold its edge address and which hold it, the ports apps listen on and the firewall rules that close them to all but their server, what a server Weft made is locked down with (its firewall, SSH, updates and kernel settings), a server's phases from reservation to removal, an app's move between servers and its phases, when a server has failed and where its apps start again, how many replicas an app runs, when production is down by its uptime checks, preview access, who may link a GitHub App installation, what an agent token reaches, a background job's deliveries and backoff and what an app's own key may do, and routing (vercel.json's, the Build Output API's, and the functions in a project's `api/`, found as Vercel finds them), image requests and remote image patterns, analytics events, the hosted plan (what a month costs by servers, what Stripe's standing means, and when a team needs a card), how old a GitHub account must be for a team of its own and a team's daily allowance of projects and servers, bucket keys and the least-privilege policy for a bucket's key, a report of abuse read back to the project its address names, a takedown and what it says to the team, a name that reads like a brand's sign-in page and when an app's address is due a reputation check, and HTTP's rules for what a browser takes and already has | nothing |
 | `crates/features` (`weft-features`) | features | Runs the user promises in specs/features (Cucumber, as one test) against the real control plane, CLI and use cases, with fakes for the outside world; and holds what the CLI prints and the API answers as snapshots, word for word | nothing |
-| `crates/fuzz` (`weft-fuzz`) | fuzz | Fuzz targets for every parser of what reaches Weft from outside (the router's PROXY header, URL paths and query parameters; route patterns and the values a request or deploy file carries; every deploy file format; the agent's protocol, release sums and uploaded folders), each a promise any input must keep, run over their seeds by every affected run and by cargo-fuzz on demand | `weft-adapter-config-dockerfile`, `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-fakes`, `weft-adapter-frameworks`, `weft-agent`, `weft-contracts`, `weft-domain`, `weft-ports`, `weft-router`, `weft-testkit` |
+| `crates/fuzz` (`weft-fuzz`) | fuzz | Fuzz targets for every parser of what reaches Weft from outside (the router's PROXY header, URL paths and query parameters; route patterns and the values a request or deploy file carries; every deploy file format; the agent's protocol, release sums and uploaded folders; and a datagram sent to Weft's own name server), each a promise any input must keep, run over their seeds by every affected run and by cargo-fuzz on demand | `weft-adapter-config-dockerfile`, `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-fakes`, `weft-adapter-frameworks`, `weft-adapter-nameserver`, `weft-agent`, `weft-contracts`, `weft-domain`, `weft-ports`, `weft-router`, `weft-testkit` |
 | `crates/load` (`weft-load`) | tool | The load suite's own client: times HTTP requests one after another or many at once on kept-alive connections (latency), or all at once on fresh ones (a storm), and says their quantiles, for tools/load-test.sh to hold the router's overhead and a wake storm to the PRD's targets | nothing |
 | `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: AbuseStore, ActivityStore, AlertStore, AllowanceStore, Analytics, AppStateStore, BackgroundJobStore, BillingProvider, BillingStore, BlobStore, BuildCache, CertificateAuthority, ChallengeStore, ChangeFeed, Clock, CloudStore, ComputeProvider, ConfigSource, DeploymentStore, DiskWriteStore, Dns, EdgeStore, FrameworkDetector, GitHubApp, GitHubSignIn, IdempotencyStore, Ids, InstallationStore, ImageFetcher, ImageOptimizer, Importer, JobQueue, KeyedRevisions, KeyedServers, Buckets, Mailer, MoveStore, NetworkStore, ObjectStore, ProjectStore, RemoteShell, RepoFiles, RolloutStore, Runtime, SealedValues, ServerStore, Source, SpreadStore, StorageStore, CommandRunner, Toolchains, UploadStore, UptimeProbe, UptimeStore, UrlReputation, and one per capability as it arrives | `weft-domain` |
 | `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on, temporary directories, a vendor that redirects elsewhere, and a recorder of what code says through tracing | `weft-domain`, `weft-ports` |
@@ -859,10 +866,23 @@ in this order, every time. None is optional because a change feels small or urge
    this file (the map is generated), `README.md`, `specs/README.md`, `docs/`. A change to what a user can do (a
    scenario in `specs/features`, an operation in the contract's catalog) adds its line under `## Unreleased` in
    `CHANGELOG.md`, in the user's words; the gates refuse it otherwise (decision 0110).
-9. **Merge.** Run the gates locally, push the work branch, fast-forward `main` to it. CI runs on `main` and
-   confirms: `tools/ci-wait.sh` waits for it. A red `main` is fixed or reverted before anything else lands, and the
-   pre-push hook holds every other push to `main` until it is. A gate is never bypassed; the only
-   override is a logged break-glass by two maintainers.
+9. **Open a pull request.** Run the gates locally, push the work branch, and say in the pull request what a person will
+   notice, what now holds it, and what was run by hand. Work through every comment until the review passes: fix it, or
+   say why not. A change after the pass is read again. **What a person sees passes a design review too**, beside the
+   code's, before it merges: every new page or screen, and every change to how one looks or reads (`web/site`,
+   `web/dashboard`, `web/ui`). It is judged on screenshots at 1280px and 375px next to the homepage, by the questions in
+   `REVIEW.md`, "Design review". A page that would be as true under another company's name goes back.
+10. **Walk what will land, not only the branch.** Put the newest `main` and every pull request about to be merged
+    together in one tree, build the real binaries, and use what each one adds or changes in full: the way it is meant to
+    go, each way it can be refused, and what stood beside it before. A feature that cannot be walked yet does not go out.
+11. **Merge**, by squash, with the review passed, CI green on the newest commit and `main` green. A merge to `main`
+    deploys the control plane, the dashboard and weft.sh once its CI passes (`deploy.yml`): `tools/ci-wait.sh` waits for
+    that run, then see that the deploy is green and its feature answers there. A red `main` is fixed or reverted before
+    anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
+12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
+    for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every line under
+    `## Unreleased` in `CHANGELOG.md` used by hand, the heavy suites a release waits on (decision 0174), and a rehearsal
+    of the Release workflow. Then the release, the hosted server watched first as it takes it.
 
 ## Testing standards
 
