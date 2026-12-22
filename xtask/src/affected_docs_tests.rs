@@ -98,3 +98,204 @@ fn the_static_checks_read_the_words_of_every_doc_and_ci_runs_for_each() {
     );
     assert!(!ci.contains("!docs/"), "no doc is left out of what starts CI");
 }
+
+#[test]
+fn copy_that_is_no_page_of_the_site_is_read_by_the_static_checks_and_starts_no_browser() {
+    for path in ["CONTRIBUTING.md", "CLAUDE.md", "ROADMAP.md"] {
+        assert!(crate::licence_words::read(path), "{path}");
+        assert_eq!(plan_for(&files(&[path]), &workspace()).site, None, "{path} is no page of weft.sh");
+    }
+    let dashboard_src = plan_for(&files(&["web/dashboard/src/reveal.tsx"]), &workspace());
+    assert!(crate::licence_words::read("web/dashboard/src/reveal.tsx"));
+    assert!(
+        dashboard_src.dashboard && dashboard_src.web_lint && dashboard_src.site.is_none(),
+        "the dashboard's own gates run for its code, and the site's do not"
+    );
+}
+
+/// Quoted strings inside `const NAME = [ ... ]` in TypeScript source.
+fn ts_string_array(text: &str, name: &str) -> Vec<String> {
+    let marker = format!("const {name} = [");
+    let start = text.find(&marker).unwrap_or_else(|| panic!("missing `{marker}`"));
+    let body = &text[start + marker.len()..];
+    let end = body.find(']').unwrap_or_else(|| panic!("unclosed `{marker}`"));
+    body[..end]
+        .split(',')
+        .filter_map(|part| {
+            let part = part.trim().trim_matches('"');
+            (!part.is_empty()).then(|| part.to_owned())
+        })
+        .collect()
+}
+
+/// A `.md` path under `dir`: `licence.ts` scans Markdown in every `COPY_DIRS` entry (`COPY_EXT`).
+fn licence_sample(dir: &str) -> String {
+    format!("{dir}/example.md")
+}
+
+/// GitHub Actions `paths` filter: last matching pattern wins (`!` negates).
+fn ci_paths_include(patterns: &[String], path: &str) -> bool {
+    let mut matched = false;
+    for pattern in patterns {
+        if let Some(neg) = pattern.strip_prefix('!') {
+            if ci_glob_match(neg, path) {
+                matched = false;
+            }
+        } else if ci_glob_match(pattern, path) {
+            matched = true;
+        }
+    }
+    matched
+}
+
+fn ci_glob_match(pattern: &str, path: &str) -> bool {
+    ci_glob_at(pattern.as_bytes(), path.as_bytes())
+}
+
+fn ci_glob_at(pattern: &[u8], path: &[u8]) -> bool {
+    let mut pi = 0;
+    let mut si = 0;
+    while pi < pattern.len() {
+        match pattern[pi] {
+            b'*' if pattern.get(pi + 1) == Some(&b'*') => {
+                pi += 2;
+                if pattern.get(pi) == Some(&b'/') {
+                    pi += 1;
+                }
+                if pi == pattern.len() {
+                    return true;
+                }
+                while si <= path.len() {
+                    if ci_glob_at(&pattern[pi..], &path[si..]) {
+                        return true;
+                    }
+                    if si == path.len() {
+                        break;
+                    }
+                    si += 1;
+                }
+                return false;
+            }
+            b'*' => {
+                pi += 1;
+                while si <= path.len() {
+                    if path.get(si) == Some(&b'/') {
+                        return ci_glob_at(&pattern[pi..], &path[si..]);
+                    }
+                    if ci_glob_at(&pattern[pi..], &path[si..]) {
+                        return true;
+                    }
+                    if si == path.len() {
+                        break;
+                    }
+                    si += 1;
+                }
+                return pi == pattern.len();
+            }
+            b'?' => {
+                if si == path.len() || path[si] == b'/' {
+                    return false;
+                }
+                pi += 1;
+                si += 1;
+            }
+            c => {
+                if path.get(si) != Some(&c) {
+                    return false;
+                }
+                pi += 1;
+                si += 1;
+            }
+        }
+    }
+    si == path.len()
+}
+
+/// `paths:` lists under both `push:` and `pull_request:` in `.github/workflows/ci.yml`.
+fn ci_workflow_paths(text: &str) -> (Vec<String>, Vec<String>) {
+    let mut push = Vec::new();
+    let mut pull = Vec::new();
+    let mut section = "";
+    let mut in_paths = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("push:") {
+            section = "push";
+            in_paths = false;
+            continue;
+        }
+        if trimmed.starts_with("pull_request:") {
+            section = "pull";
+            in_paths = false;
+            continue;
+        }
+        if trimmed.starts_with("workflow_dispatch:") || trimmed.starts_with("concurrency:") {
+            section = "";
+            in_paths = false;
+            continue;
+        }
+        if section.is_empty() {
+            continue;
+        }
+        if trimmed == "paths:" {
+            in_paths = true;
+            continue;
+        }
+        if !in_paths {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("- ") {
+            let entry = rest.trim().trim_matches('"').to_owned();
+            match section {
+                "push" => push.push(entry),
+                "pull" => pull.push(entry),
+                _ => {}
+            }
+        } else if !trimmed.is_empty() && !trimmed.starts_with('#') {
+            in_paths = false;
+        }
+    }
+    (push, pull)
+}
+
+/// The site's scenario and the static checks read the same copy, and CI starts for every piece of it, so no word is
+/// changed that neither reads (#99).
+#[test]
+fn every_licence_copy_path_is_read_by_the_static_checks_and_is_in_ci_paths() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let licence = std::fs::read_to_string(root.join("web/site/tests/steps/licence.ts"))
+        .expect("read web/site/tests/steps/licence.ts");
+    let copy_dirs = ts_string_array(&licence, "COPY_DIRS");
+    let copy_files = ts_string_array(&licence, "COPY_FILES");
+    assert!(
+        copy_dirs.len() >= 4 && copy_files.len() >= 4,
+        "expected COPY_DIRS and COPY_FILES from licence.ts, got dirs={copy_dirs:?} files={copy_files:?}"
+    );
+    let kinds = licence.split_once("const COPY_EXT = /\\.(").and_then(|(_, after)| after.split_once(')'));
+    let kinds: Vec<&str> = kinds.expect("COPY_EXT in licence.ts").0.split('|').collect();
+    assert!(kinds.contains(&"md") && kinds.contains(&"tsx"), "{kinds:?}");
+    for dir in &copy_dirs {
+        for kind in &kinds {
+            let path = format!("{dir}/a/example.{kind}");
+            assert!(crate::licence_words::read(&path), "{path} is copy in licence.ts, unread by licence_words.rs");
+        }
+    }
+
+    let mut samples = copy_files;
+    samples.extend(copy_dirs.iter().map(|dir| licence_sample(dir)));
+    for path in &samples {
+        assert!(crate::licence_words::read(path), "{path} is copy in licence.ts, unread by licence_words.rs");
+    }
+
+    let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("read ci.yml");
+    let (push, pull) = ci_workflow_paths(&ci);
+    assert_eq!(push, pull, "push.paths and pull_request.paths must stay identical");
+    assert!(!push.is_empty(), "ci.yml paths lists were empty");
+    // Every COPY_DIRS tree can hold `.md` (`COPY_EXT`); each must stay re-included after `!**/*.md`.
+    for path in &samples {
+        assert!(
+            ci_paths_include(&push, path),
+            "{path} is licence copy but excluded by ci.yml paths {push:?} (often `!**/*.md` without a re-include)"
+        );
+    }
+}

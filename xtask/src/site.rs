@@ -15,14 +15,20 @@ use crate::metadata::cargo;
 const CHROME: &str = "/usr/bin/google-chrome";
 
 /// Inputs of the site that move one page or none: each guide is rendered at a page of its own and read by no other
-/// (`web/site/src/pages/docs/[guide].astro`); other docs (decisions, runbooks) are no page of the site, and the agent
-/// skill is served as text, which Lighthouse never judges. More-specific `docs/` paths must come before `docs/`.
-const ONE_PAGE: [(&str, Option<&str>); 5] = [
+/// (`web/site/src/pages/docs/[guide].astro`); other docs (decisions, runbooks), the agent skill, the dashboard's
+/// `src/`, and the repository copy files (`CONTRIBUTING.md`, `CLAUDE.md`, `ROADMAP.md`) are copy whose words the
+/// static checks read (`licence_words.rs`), which Lighthouse never judges. More-specific `docs/` paths must come before
+/// `docs/`.
+const ONE_PAGE: [(&str, Option<&str>); 9] = [
     ("docs/guide.md", Some("/docs/guide")),
     ("docs/self-hosting.md", Some("/docs/self-hosting")),
     ("docs/", None),
     ("README.md", Some("/docs")),
     ("skills/", None),
+    ("web/dashboard/src/", None),
+    ("CONTRIBUTING.md", None),
+    ("CLAUDE.md", None),
+    ("ROADMAP.md", None),
 ];
 
 /// The pages Lighthouse judges (it takes about ten seconds a page on CI's runner).
@@ -147,5 +153,18 @@ mod tests {
             Pages::Only(BTreeSet::from(["/docs/guide"])),
             "a guide still names its page when other docs change beside it"
         );
+    }
+
+    #[test]
+    fn judges_no_page_for_licence_copy_outside_rendered_guides() {
+        for path in [
+            "web/dashboard/src/reveal.tsx",
+            "CONTRIBUTING.md",
+            "CLAUDE.md",
+            "ROADMAP.md",
+            "skills/weft/SKILL.md",
+        ] {
+            assert_eq!(of(&[path]), Pages::Only(BTreeSet::new()), "{path}");
+        }
     }
 }
