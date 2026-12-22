@@ -38,3 +38,10 @@ a developer's machine. How does a folder know its project, and what does `weft d
 - One port 80 for several apps at once: the first `weft dev` holds it; the others print their port. A shared
   local proxy, routing by name, would give each its portless URL.
 - Installing dependencies first: `weft dev` assumes the folder is set up as its own `dev` script expects.
+
+## Changed 21 December 2026: a link is never written through
+
+`weft link` wrote `.weft/project.json` in place, so a checkout that commits that file, or `.weft`, as a link chose which
+of the person's own files it replaced. It is written beside its place under a name nobody can guess and renamed into it,
+which replaces a link and not what it leads to, and a `.weft` that is a link is refused. All the CLI writes goes that way
+(`bins/cli/src/whole.rs`).

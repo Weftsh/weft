@@ -41,3 +41,10 @@ let them do?
 - Preview sign-in at the router, which uses the same identity and members (its own decision).
 - Organisation and team membership re-read on a session refresh; today it is read at sign-in, and sessions
   last 12 hours. Done in decision 0072: what GitHub says counts for an hour, and a refresh signs in again.
+
+## Changed 21 December 2026: a token file that cannot be read is not an empty one
+
+After a stray character, or a change of owner, `credentials.json` read as holding nothing: `weft logout` said there was
+no token to forget while it was still on disk, and the next `weft login` wrote the file anew without every other control
+plane's. Only a file that is not there holds no token now. Any other is an error that names the file and the line, never
+its words, before a person is sent to sign in.

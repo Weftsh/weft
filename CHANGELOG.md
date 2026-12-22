@@ -73,6 +73,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `weft deploy --folder` packs only what is in the folder: nothing behind a link that leads out of it, and nothing
   `.gitignore` leaves out where git cannot read the checkout, which it now refuses with git's own words instead of
   packing every file. `weft link`, `weft dev` and `weft deploy --folder` run no program a folder's git settings name.
+- `weft login` and `weft logout` say when your saved tokens cannot be read, and leave the file as it is, instead of
+  taking it for an empty one and losing the tokens in it.
+- `weft link` and `weft blobs get` never write through a link a repository put in the way of the file they write.
 
 ### Platform
 

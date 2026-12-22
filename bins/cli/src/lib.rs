@@ -59,6 +59,7 @@ mod tables;
 mod tokens;
 mod uptime;
 mod webhooks;
+mod whole;
 
 use std::io::{BufRead, Write};
 
@@ -142,7 +143,9 @@ pub fn run_with(
     }
     if let Command::Login { no_browser } = cli.command {
         let api = api_url(&cli, &env);
-        let logged_in = login::login(&api, !no_browser, out).and_then(|signed| {
+        // Asked first: a file the token cannot be added to is said before the person signs in, not after.
+        let kept = credentials::token(&env, &api).map_err(|error| unread(&error));
+        let logged_in = kept.and_then(|_| login::login(&api, !no_browser, out)).and_then(|signed| {
             credentials::save(&env, &api, &signed.token)
                 .map(|path| {
                     let kept_in = path.display().to_string();
@@ -203,18 +206,20 @@ fn api_url(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> String {
 /// A client with the first token found: `--token`, then `WEFT_TOKEN`, then the one `weft login` kept.
 fn connect(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Client, ApiError> {
     let api = api_url(cli, env);
-    let token = cli
-        .token
-        .clone()
-        .or_else(|| env("WEFT_TOKEN"))
-        .or_else(|| credentials::token(env, &api))
-        .ok_or_else(|| {
+    let token = match cli.token.clone().or_else(|| env("WEFT_TOKEN")) {
+        Some(token) => token,
+        None => credentials::token(env, &api).map_err(|error| unread(&error))?.ok_or_else(|| {
             ApiError::new(
                 ErrorCode::Unauthorized,
                 "no API token: run `weft login`, pass --token or set WEFT_TOKEN",
             )
-        })?;
+        })?,
+    };
     Ok(Client::new(&api, &token).with_idempotency_key(cli.idempotency_key.clone()))
+}
+
+fn unread(error: &std::io::Error) -> ApiError {
+    ApiError::new(ErrorCode::Internal, format!("cannot read the token `weft login` kept: {error}"))
 }
 
 fn serve_mcp(

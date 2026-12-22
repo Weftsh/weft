@@ -9,6 +9,7 @@ use weft_contracts::{ApiError, ErrorCode, ProjectView};
 
 use crate::client::{Client, segment};
 use crate::git::printed;
+use crate::whole;
 
 const LINK: &str = ".weft/project.json";
 
@@ -54,13 +55,26 @@ pub(crate) fn link(
         Some(name) => client.get::<ProjectView>(&format!("/v1/projects/{}", segment(&name)))?.name,
         None => from_remote(client, folder)?,
     };
+    let path = keep(folder, &chosen)?;
+    Ok((chosen, path))
+}
+
+/// Writes the link of `folder` to `project`; the file it is in. A repository can commit `.weft`, or the file in it, as a
+/// link to anywhere on the machine of whoever clones it: neither is written through.
+fn keep(folder: &Path, project: &str) -> Result<PathBuf, ApiError> {
     let path = folder.join(LINK);
-    let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| {
-        std::fs::write(&path, serde_json::to_string_pretty(&Linked { project: chosen.clone() })?)
+    let dir = path.parent().unwrap_or(folder);
+    if std::fs::symlink_metadata(dir).is_ok_and(|found| found.is_symlink()) {
+        let message = format!("{} is a link to another folder: remove it, then link this one", dir.display());
+        return Err(ApiError::new(ErrorCode::InvalidInput, message));
+    }
+    let written = std::fs::create_dir_all(dir).and_then(|()| {
+        let json = serde_json::to_vec_pretty(&Linked { project: project.to_owned() })?;
+        whole::write(&path, whole::SHARED, &json)
     });
     written
         .map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write {}: {e}", path.display())))?;
-    Ok((chosen, path))
+    Ok(path)
 }
 
 fn from_remote(client: &Client, folder: &Path) -> Result<String, ApiError> {
@@ -111,7 +125,28 @@ fn github_repo(url: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use weft_testkit::TempDir;
+
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn writes_to_nothing_a_committed_link_leads_to() {
+        use std::os::unix::fs::symlink;
+        let home = TempDir::new("link-home");
+        let theirs = home.path().join("project.json");
+        std::fs::write(&theirs, "kept").unwrap();
+        let (file, dir) = (TempDir::new("link-file"), TempDir::new("link-folder"));
+        std::fs::create_dir(file.path().join(".weft")).unwrap();
+        symlink(&theirs, file.path().join(LINK)).unwrap();
+        symlink(home.path(), dir.path().join(".weft")).unwrap();
+        keep(file.path(), "shop").unwrap();
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "kept", "through .weft/project.json");
+        assert_eq!(linked(file.path()).as_deref(), Some("shop"));
+        let refused = keep(dir.path(), "shop").expect_err("`.weft` leads out of the folder");
+        assert!(refused.message.contains("is a link"), "{}", refused.message);
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "kept", "through .weft");
+    }
 
     #[test]
     fn reads_a_github_remote_over_https_or_ssh() {
