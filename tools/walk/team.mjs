@@ -16,6 +16,19 @@ export function form(html, field) {
   for (const [tag] of text.matchAll(/<input[^>]*>/g)) if (attr(tag, "name")) fields[attr(tag, "name")] = attr(tag, "value") ?? "";
   return { action: attr(text, "action"), method: (attr(text, "method") ?? "get").toUpperCase(), fields, found: Boolean(text) };
 }
+/** `weft login` begun on `login`'s machine, by `program`: the page it asks them to open, and how it ended. */
+export async function terminal(login, program = W) {
+  const config = `${SCRATCH}/config-${login}`;
+  fs.rmSync(config, { recursive: true, force: true });
+  const child = spawn(program, ["login", "--no-browser"], { env: { ...process.env, WEFT_API_URL: CP, WEFT_CONFIG_DIR: config, WEFT_TOKEN: "" } });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  const ended = new Promise((yes) => child.on("close", yes));
+  const url = await until("the CLI to say where to sign in", async () => /http:\S+\/v1\/auth\/cli\S+/.exec(out)?.[0], { timeout: 15_000, every: 100 });
+  const kept = `${config}/credentials.json`;
+  return { config, url, ended, said: () => out.trim(), end: () => child.kill(), token: () => (fs.existsSync(kept) ? Object.values(JSON.parse(fs.readFileSync(kept, "utf8")).tokens)[0] : undefined) };
+}
 export class Person {
   constructor(login) {
     this.login = login;
@@ -43,9 +56,13 @@ export class Person {
         (this.jar[at.host] ??= {})[name] = value.join("=");
         if (gone) delete this.jar[at.host][name];
       }
-      if (!follow || ![301, 302, 303, 307, 308].includes(answer.status)) return Object.assign(answer, { url });
-      url = new URL(answer.headers.location, url).href;
-      if (answer.status === 303 || answer.status === 302) [method, body] = ["GET", undefined];
+      // A page that goes on by itself after a moment is followed as a browser does.
+      const [, after, next] = /^(\d+)\s*;\s*url=(.+)$/i.exec(answer.headers.refresh ?? "") ?? [];
+      const moved = [301, 302, 303, 307, 308].includes(answer.status);
+      if (!follow || !(moved || next)) return Object.assign(answer, { url });
+      if (next) await sleep(Number(after) * 1000);
+      url = new URL(next ?? answer.headers.location, url).href;
+      if (next || answer.status === 303 || answer.status === 302) [method, body] = ["GET", undefined];
       headers = {};
     }
     throw new Failed(`${this.login} was sent on more than twelve times, last to ${url}`);
@@ -73,27 +90,18 @@ export class Person {
    * had asked them, the page that said so, answered with `which`.
    */
   async login_({ which } = {}) {
-    const config = `${SCRATCH}/config-${this.login}`;
-    fs.rmSync(config, { recursive: true, force: true });
-    const child = spawn(W, ["login", "--no-browser"], { env: { ...process.env, WEFT_API_URL: CP, WEFT_CONFIG_DIR: config, WEFT_TOKEN: "" } });
-    let out = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (out += d));
-    const ended = new Promise((yes) => child.on("close", yes));
+    const cli = await terminal(this.login);
     try {
-      const url = await until("the CLI to say where to sign in", async () => /http:\S+\/v1\/auth\/cli\S+/.exec(out)?.[0], { timeout: 15_000, every: 100 });
-      let page = await quietly(() => this.through(url));
+      let page = await quietly(() => this.through(cli.url));
       const asked = /\/v1\/auth\/join\b/.test(page.url) ? page.text : undefined;
       if (asked) page = await this.answers(page, which);
       const { action, fields, found } = form(page.text);
       check(found && action === "/v1/auth/cli", `no "Sign the CLI in" on ${page.url}: ${page.text.slice(0, 300)}`);
       const back = await quietly(() => this.open(`${CP}${action}`, { method: "POST", body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } }));
-      const code = await ended;
-      const kept = `${config}/credentials.json`;
-      const token = fs.existsSync(kept) ? Object.values(JSON.parse(fs.readFileSync(kept, "utf8")).tokens)[0] : undefined;
-      return { code, out: out.trim(), page: back.text, asked, token, config };
+      const code = await cli.ended;
+      return { code, out: cli.said(), page: back.text, asked, token: cli.token(), config: cli.config };
     } finally {
-      child.kill();
+      cli.end();
     }
   }
 }
@@ -150,8 +158,8 @@ async function alone(fn) {
   }
 }
 export class Server {
-  constructor({ id, key, name, address, memory = 8192, acme, internet, host, cgroups, env = {} }) {
-    Object.assign(this, { id, key, name, address, memory, acme, internet, host, cgroups, env, data: `${E}/data-${name}` });
+  constructor({ id, key, name, address, memory = 8192, acme, internet, plain, host, cgroups, env = {} }) {
+    Object.assign(this, { id, key, name, address, memory, acme, internet, plain, host, cgroups, env, data: `${E}/data-${name}` });
     fs.mkdirSync(this.data, { recursive: true });
     fs.chmodSync(this.data, 0o711);
     // Areas run side by side: two that called a server the same would give two agents one folder.
@@ -178,7 +186,7 @@ export class Server {
   });
   router() {
     this.routing = start("weft-router", {
-      WEFT_DATA_DIR: this.data, WEFT_ROUTER_LISTEN: `${this.address}:8080`, WEFT_ROUTER_TLS_LISTEN: `${this.address}:8443`, WEFT_ROUTER_SCHEME: this.acme || this.internet ? "https" : "http",
+      WEFT_DATA_DIR: this.data, WEFT_ROUTER_LISTEN: `${this.address}:8080`, ...(this.plain ? {} : { WEFT_ROUTER_TLS_LISTEN: `${this.address}:8443` }), WEFT_ROUTER_SCHEME: this.acme || this.internet ? "https" : "http",
       WEFT_ACME_DIRECTORY: this.acme ?? this.internet?.acme ?? "http://127.0.0.1:9/directory",
       ...(this.acme ? { WEFT_ACME_ROOT: `${E}/ca/ca.pem` } : {}), ...(this.internet ? { SSL_CERT_FILE: `${E}/ca/ca.pem` } : { WEFT_TRUSTED_PROXIES: "127.0.0.9/32" }), WEFT_TOKEN: "",
     }, `router-${this.name}.log`, { dns: this.internet?.dns });
@@ -235,15 +243,15 @@ export async function installKey(person, id) {
  * Connects a server for `person` and starts its agent and router from its install script's key.
  * `acme`: a directory whose authority is known to be a test's, which is asked for any name whatever DNS says. `internet`:
  * `{ acme, dns }`, an authority taken for a public one, and the name server at `dns`, port 53, that this server asks.
- * `env`: more of its agent's settings. `cgroups`: of its own, for one that will run what another here runs too. `host`: a folder whose `etc`, `run`, `usr/bin` and `var/lib` its agent finds laid over this machine's (`laid`).
+ * `plain`: over HTTP alone, as srv_a: a browser signs in to a preview of its on the port it asked. `env`: more of its agent's settings. `cgroups`: of its own, for one that will run what another here runs too. `host`: a folder whose `etc`, `run`, `usr/bin` and `var/lib` its agent finds laid over this machine's (`laid`).
  */
-export async function server(person, { name, address, memory, acme, internet, host, cgroups, env, certified = [] }) {
+export async function server(person, { name, address, memory, acme, internet, plain, host, cgroups, env, certified = [] }) {
   const connected = await person.weft(["--json", "servers", "connect", address, "--user", "deploy", "--port", "2222"], { code: 0 });
   const said = connected.json();
   const id = said.id ?? said.server?.id;
   check(id, `no id in ${connected.out.slice(0, 300)}`);
   const { key, script } = await installKey(person, id);
-  const made = new Server({ id, key, name, address, memory, acme, internet, host, cgroups, env });
+  const made = new Server({ id, key, name, address, memory, acme, internet, plain, host, cgroups, env });
   for (const host of certified) await certify(made.data, host);
   made.router();
   await made.starts();

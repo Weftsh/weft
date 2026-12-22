@@ -74,7 +74,7 @@ Screens are kept in `target/walk/shots`, at 1280 and 375 wide, to be looked at.
 
 | Area | What it walks | Flows |
 | --- | --- | --- |
-| `people`, `scopes`, `limits`, `billing`, `intake` | signing in, teams, members and tokens; what an agent's token reaches; rates, sign-up's rules; the hosted plan, however much is asked at once, against Stripe's stand-in; what one caller may take of the control plane | 17, 21, 75, 76, 185, 194, 196 |
+| `people`, `signin`, `scopes`, `limits`, `billing`, `intake` | signing in, teams, members and tokens; `weft login` in a browser, from this CLI and the one before, and somebody asked onto a team who opens its preview first; what an agent's token reaches; rates, sign-up's rules; the hosted plan, however much is asked at once, against Stripe's stand-in; what one caller may take of the control plane | 17, 21, 75, 76, 140, 185, 194, 196 |
 | `site`, `serves`, `kinds`, `links`, `folders` | a static site, what an address serves and what it never does, every kind of build, builds that hold links, a folder deployed | 1, 27, 43, 48, 51, 64, 82, 83, 86, 107, 112 |
 | `shop`, `freeze`, `held` | a server in production: requests, logs, jobs, crons, commands, metrics, its key; idle apps, and a visitor who leaves as one wakes; connections closed when access is taken back | 2, 30, 33, 34, 36, 71, 73, 87, 189 |
 | `previews`, `env`, `laptop` | previews and who is let in, pushes, rollbacks; variables, a move from Vercel; `weft link`, `weft dev` and `weft deploy --folder` on a person's machine | 3, 4, 6, 13, 20, 38, 39, 72, 98, 187 |
