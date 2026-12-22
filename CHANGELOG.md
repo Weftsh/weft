@@ -329,6 +329,28 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A rollback to a deployment whose build the server no longer has costs no visitor an answer, and takes effect only once
   that deployment is built again: until then, and while that build fails, visitors go on getting the deployment you
   rolled back from, and a line in the project's log says so. Production used to be down for as long as that took.
+- An idle app freezes again after a visitor left while it was waking. One who closed the page in that moment kept
+  the app running, and its memory taken, until the server's router was next started.
+- A certificate authority that stops answering no longer holds up every other certificate on a server: each thing
+  asked of it has a minute and each check 90 seconds, then the next domain has its turn (decision 0018).
+- Reading a project's whole log no longer slows the other apps on its server. Eight may read one project's at a time,
+  the next is asked to come back in a minute, and one who takes nothing for ten minutes is let go (decision 0085).
+  `weft logs --whole` reads every server's part from the start, however long another's lines take to print or to read
+  in a pager; what waits its turn is kept in the machine's temporary folder until the command ends.
+- A server whose disk is full for a moment keeps the minutes it could not write, of metrics and of the access log,
+  and writes them once there is room, for up to 15 minutes; its apps are scaled as before meanwhile (decision 0099).
+- One address may hold 8,192 of the 65,536 connections a server's router has room for, so no one visitor can take them
+  all; a proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare and the team's own servers are not held to that (decision 0204).
+- Ten minutes after a deployment's last address is gone, its server's router lets go of what it knew of its visits
+  (when the last one was, whether the app slept) and of which of its cached pages were out of date. That grew with
+  every preview the server had ever served, and with it a report the router writes every second.
+- Revoking a share link or a bypass token, removing a member or protecting production also closes what they had open,
+  within seconds: WebSockets, streams of events, and any other answer still arriving that gave no length.
+  Before, those went on until they ended by themselves (decision 0186).
+- Apps are left running when a server cannot say for a moment what runs on it. The agent took them all for gone, and
+  stopped and started every app at once (decision 0034).
+- The last lines of an app that crashed are in its logs. It was started again before they were sent, so the line that
+  said why was the one missing; an app woken from a snapshot no longer sends its earlier lines again (decision 0008).
 - A token held to one project's previews reaches that and no more however its request is written: a request
   with a field its operation does not take, one said twice or one in the wrong place is refused, and says
   which (decision 0030). Limits on exports and feedback count each caller apart.

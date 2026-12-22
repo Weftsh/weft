@@ -620,7 +620,8 @@ routers check it on every request. For a reviewer without GitHub, `weft access a
 out; denying `share-links` stops every link at once (decision 0020). `weft share` names the new link's id;
 `weft share-links list shop` shows each link that has not run out (its branch, who made it, until when, and who
 revoked it), the project's logs name the link each visitor came in by, and `weft share-links revoke shop shl_…` stops
-that one alone, within seconds, in browsers that already opened it too (decision 0186). In the dashboard, Manage
+that one alone, within seconds, in browsers that already opened it too (decision 0186). What they have open is closed
+with it: a WebSocket, a stream of events, or any answer still arriving that gave no length. In the dashboard, Manage
 beside Share links on the project's Access tab lists the same links, revokes one once its id is typed, and makes new
 ones.
 
@@ -681,13 +682,14 @@ kept with its deployment, the newest 2,000 lines of each of a project's 50 newes
 the dashboard, which follows a build while it runs.
 
 The control plane keeps a project's newest 5,000 lines and each build's 2,000; its servers keep all of them, 14 days
-and 256 MB a project on each (decision 0085). Lines an app prints faster than they are sent, or while the control plane
-is away, wait on the server, 256 MB of them for each process: past that the oldest go, and a line in the log says how
-much. `weft logs shop --whole` reads every line from each server that routes one of the project's apps, through a link
-the control plane signs for five minutes, and prints them merged by time, so `| grep` works as on one machine; `--json`
-prints the links, MCP's `get_whole_log` gives them to agents, and the dashboard's Logs tab opens them in a tab of their
-own. Each server's router answers its own part, at `/.weft/logs?grant=…` on a host it routes, to that link alone. Where
-a server's names do not resolve to it yet, `WEFT_LINKS_VIA=http://203.0.113.9:8080` has the CLI read each link through
+and 256 MB a project on each (decision 0085). Lines an app prints faster than they are sent, or while the control
+plane is away, wait on the server, 256 MB of them for each process: past that the oldest go, and a line in the log
+says how much. `weft logs shop --whole` reads every line from each server that routes one of the project's apps,
+through a link the control plane signs for five minutes, and prints them merged by time, so `| grep` works as on one
+machine; what waits its turn is kept in your machine's temporary folder until the command ends; `--json` prints the
+links, MCP's `get_whole_log` gives them to agents, and the dashboard's Logs tab opens them in a tab of their own. Each
+server's router answers its own part, at `/.weft/logs?grant=…` on a host it routes, to that link alone. Where a
+server's names do not resolve to it yet, `WEFT_LINKS_VIA=http://203.0.113.9:8080` has the CLI read each link through
 that address, with the link's host as its `Host`.
 
 What each app did is counted by the minute where it runs (decision 0054): the router counts every request by how
@@ -795,6 +797,10 @@ remove shop <range>` takes a rule away and `weft firewall show shop` shows them.
 over the limit 429 with `Retry-After`, before sign-in, routes or a wake. The visitor is the connection's address;
 a router behind a proxy names it with `WEFT_TRUSTED_PROXIES=10.0.0.0/8` (ranges, comma-separated) to read the
 proxy's `X-Forwarded-For`. The server's own crons pass with a key the agent keeps beside the builds.
+
+One address may also hold 8,192 connections to a server open at once, a WebSocket among them, so nobody uses up what
+every visitor needs; the next is closed (decision 0204). A proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare and the team's
+other servers are not held to it.
 
 Behind Cloudflare's proxy, `weft firewall cloudflare shop on` serves the project's custom domains to Cloudflare's
 addresses alone (anyone else gets 403) and believes Cloudflare's `CF-Connecting-IP` about who each visitor is, so the

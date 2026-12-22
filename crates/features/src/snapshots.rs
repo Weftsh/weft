@@ -101,8 +101,9 @@ async fn weft_at(api: &str, command: &str) -> Outcome {
             "WEFT_TOKEN" => Some(TOKEN.to_owned()),
             _ => None,
         };
-        let open =
-            |_: &str| -> Result<Box<dyn std::io::Read>, String> { Err("no router in the tour".to_owned()) };
+        let open = |_: &str| -> Result<Box<dyn std::io::Read + Send>, String> {
+            Err("no router in the tour".to_owned())
+        };
         let code = weft_cli::run_at(NOW_MS, argv, env, &mut &b""[..], &mut out, &mut err, &open);
         Outcome {
             code,

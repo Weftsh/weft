@@ -7,7 +7,8 @@ use weft_domain::{
 use weft_ports::{SealedKind, SealedValues, WebhookPostError, WebhookPoster, WebhookStore};
 use weft_testkit::block_on;
 
-use super::{MemoryWebhookPoster, MemoryWebhooks};
+use super::MemoryWebhooks;
+use crate::MemoryWebhookPoster;
 
 fn team(n: u8) -> TeamId {
     TeamId::parse(&format!("team_{n}")).unwrap()

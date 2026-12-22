@@ -12,8 +12,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex as KeyLock, OwnedMutexGuard};
 use weft_adapter_crypto::RandomTokens;
+use weft_contracts::Upstreams;
 use weft_domain::{kept_header, kept_status};
 use weft_ports::Tokens;
+
+use crate::rounds::Revisions;
 
 /// The most answers one revision keeps.
 pub(crate) const MOST_ANSWERS: u64 = 10_000;
@@ -53,7 +56,42 @@ pub(crate) struct PageCache {
     /// The answers a group's render marked stale, until they are kept again.
     marked: Mutex<HashSet<PathBuf>>,
     /// Each revision's folder, once counted.
-    tallies: Mutex<HashMap<PathBuf, Tally>>,
+    tallies: Tallies,
+}
+
+type Tallies = Arc<Mutex<HashMap<PathBuf, Tally>>>;
+
+/// The room taken for a file about to be written, given back when dropped unless the file was: held by the write
+/// itself, which ends on its own thread whether or not the visitor it was rendered for has left meanwhile.
+#[derive(Debug)]
+struct Room {
+    tallies: Tallies,
+    dir: PathBuf,
+    /// The bytes of the file it goes in place of (none: a new answer), and its own.
+    old: Option<u64>,
+    new: u64,
+    written: bool,
+}
+
+impl Room {
+    /// Writes `bytes` to `path`, which has the room from then on; whether they were written.
+    fn fill(mut self, path: &Path, bytes: &[u8]) -> bool {
+        self.written = crate::whole::write(path, bytes).is_ok();
+        self.written
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        if self.written {
+            return;
+        }
+        let mut tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
+        // None once its revision was let go of (`keep_only`): it is counted afresh if it is ever asked for again.
+        let Some(tally) = tallies.get_mut(&self.dir) else { return };
+        tally.answers = tally.answers.saturating_sub(u64::from(self.old.is_none()));
+        tally.bytes = tally.bytes.saturating_sub(self.new).saturating_add(self.old.unwrap_or(0));
+    }
 }
 
 /// The one render of a key that may run now; the next waits until it is dropped.
@@ -104,6 +142,25 @@ impl PageCache {
         Some(turn)
     }
 
+    /// Lets go of the marks and tallies of the revisions not among `revisions`, and of each answer still marked: with
+    /// its mark alone gone, a rollback to its revision would find a stale answer and take it for a fresh one.
+    pub(crate) fn keep_only(&self, revisions: &Revisions) {
+        let kept = |dir: &Path| {
+            let mut names = dir.components().rev().filter_map(|name| name.as_os_str().to_str());
+            let (revision, project) = (names.next(), names.next());
+            project
+                .zip(revision)
+                .is_some_and(|(project, revision)| revisions.keep(&Upstreams::key(project, revision)))
+        };
+        self.tallies.lock().unwrap_or_else(PoisonError::into_inner).retain(|dir, _| kept(dir));
+        let let_go = |file: &PathBuf| !file.parent().is_some_and(kept);
+        let stale: Vec<PathBuf> =
+            self.marked.lock().unwrap_or_else(PoisonError::into_inner).extract_if(let_go).collect();
+        for file in stale {
+            let _gone_already = std::fs::remove_file(file);
+        }
+    }
+
     pub(crate) fn marked(&self, file: &Path) -> bool {
         self.marked.lock().unwrap_or_else(PoisonError::into_inner).contains(file)
     }
@@ -140,12 +197,10 @@ impl PageCache {
         self.count(dir).await;
         let old = tokio::fs::metadata(file).await.ok().map(|meta| meta.len());
         let new = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        if !self.take(dir, old, new) {
-            return false;
-        }
-        if !crate::whole::keep(file.clone(), &bytes).await {
+        let Some(room) = self.take(dir, old, new) else { return false };
+        let path = file.clone();
+        if !tokio::task::spawn_blocking(move || room.fill(&path, &bytes)).await.unwrap_or(false) {
             eprintln!("cannot keep a prerendered answer in {}", file.display());
-            self.give_back(dir, old, new);
             return false;
         }
         self.marked.lock().unwrap_or_else(PoisonError::into_inner).remove(file);
@@ -172,8 +227,8 @@ impl PageCache {
         self.tallies.lock().unwrap_or_else(PoisonError::into_inner).entry(dir.to_owned()).or_insert(counted);
     }
 
-    /// Takes room for a file of `new` bytes in place of one of `old` (none: a new answer); whether there was room.
-    fn take(&self, dir: &Path, old: Option<u64>, new: u64) -> bool {
+    /// Takes room for a file of `new` bytes in place of one of `old` (none: a new answer), if there is any.
+    fn take(&self, dir: &Path, old: Option<u64>, new: u64) -> Option<Room> {
         let mut tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
         let tally = tallies.entry(dir.to_owned()).or_default();
         let answers = tally.answers + u64::from(old.is_none());
@@ -187,18 +242,11 @@ impl PageCache {
                     MOST_BYTES / 1024 / 1024
                 );
             }
-            return false;
+            return None;
         }
         (tally.answers, tally.bytes) = (answers, bytes);
-        true
-    }
-
-    /// Gives back the room [`Self::take`] took for a file that could not be written.
-    fn give_back(&self, dir: &Path, old: Option<u64>, new: u64) {
-        let mut tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
-        let tally = tallies.entry(dir.to_owned()).or_default();
-        tally.answers = tally.answers.saturating_sub(u64::from(old.is_none()));
-        tally.bytes = tally.bytes.saturating_sub(new).saturating_add(old.unwrap_or(0));
+        let (tallies, dir) = (Arc::clone(&self.tallies), dir.to_owned());
+        Some(Room { tallies, dir, old, new, written: false })
     }
 }
 
