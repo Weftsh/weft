@@ -142,7 +142,8 @@ impl PageCache {
         Some(turn)
     }
 
-    /// Lets go of the marks and tallies of the revisions not among `revisions`.
+    /// Lets go of the marks and tallies of the revisions not among `revisions`, and of each answer still marked: with
+    /// its mark alone gone, a rollback to its revision would find a stale answer and take it for a fresh one.
     pub(crate) fn keep_only(&self, revisions: &Revisions) {
         let kept = |dir: &Path| {
             let mut names = dir.components().rev().filter_map(|name| name.as_os_str().to_str());
@@ -152,8 +153,12 @@ impl PageCache {
                 .is_some_and(|(project, revision)| revisions.keep(&Upstreams::key(project, revision)))
         };
         self.tallies.lock().unwrap_or_else(PoisonError::into_inner).retain(|dir, _| kept(dir));
-        let mut marked = self.marked.lock().unwrap_or_else(PoisonError::into_inner);
-        marked.retain(|file| file.parent().is_some_and(kept));
+        let let_go = |file: &PathBuf| !file.parent().is_some_and(kept);
+        let stale: Vec<PathBuf> =
+            self.marked.lock().unwrap_or_else(PoisonError::into_inner).extract_if(let_go).collect();
+        for file in stale {
+            let _gone_already = std::fs::remove_file(file);
+        }
     }
 
     pub(crate) fn marked(&self, file: &Path) -> bool {

@@ -100,6 +100,10 @@ async fn keeps_nothing_of_a_revision_that_has_been_gone_a_while() {
     }
     assert_eq!(server.known(), ["prj_shop/rev_39"], "all but the one a request is still at");
     assert!(!server.state.pages.marked(&server.page("rev_39")));
+    assert!(
+        !server.page("rev_39").exists(),
+        "its answer was stale, and nothing would say so after a rollback to it"
+    );
     drop(in_use);
     server.clock.advance(Duration::from_secs(60));
     server.state.report_load(0).unwrap();
