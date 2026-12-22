@@ -39,7 +39,8 @@ const sessions = new Map();
 const subscriptions = new Map();
 const prorations = new Map();
 const customers = new Set();
-/** Idempotency key → balance transaction id (decision 0198). */
+/** Every balance transaction made, and the one each Idempotency-Key made (decision 0198). */
+const credits = [];
 const balanceCredits = new Map();
 /** The customer made under each Idempotency-Key. */
 const customersMade = new Map();
@@ -243,20 +244,24 @@ async function api(req, res, url) {
     });
   }
   const balance = path.match(/^\/v1\/customers\/(\w+)\/balance_transactions$/);
+  if (balance && !customers.has(balance[1])) return missing(res, `customer: '${balance[1]}'`);
+  if (req.method === "GET" && balance) {
+    const data = credits.filter((made) => made.customer === balance[1]).reverse();
+    return send(res, 200, { object: "list", data, has_more: false });
+  }
   if (req.method === "POST" && balance) {
     const customer = balance[1];
-    if (!customers.has(customer)) return missing(res, `customer: '${customer}'`);
     const key = req.headers["idempotency-key"] ?? "";
-    if (key && balanceCredits.has(key)) {
-      return send(res, 200, { id: balanceCredits.get(key), object: "customer_balance_transaction", customer });
-    }
-    const tx = id("cbt");
-    if (key) balanceCredits.set(key, tx);
-    return send(res, 200, {
-      id: tx, object: "customer_balance_transaction", customer,
+    if (key && balanceCredits.has(key)) return send(res, 200, balanceCredits.get(key));
+    const made = {
+      id: id("cbt"), object: "customer_balance_transaction", customer,
       amount: Number(asked.get("amount") ?? 0), currency: asked.get("currency") ?? "usd",
       description: asked.get("description") ?? null,
-    });
+      metadata: { weft_credit: asked.get("metadata[weft_credit]") ?? null },
+    };
+    credits.push(made);
+    if (key) balanceCredits.set(key, made);
+    return send(res, 200, made);
   }
   return refuse(res, 404, `Unrecognized request URL (${req.method}: ${path})`);
 }

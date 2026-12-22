@@ -49,6 +49,21 @@ pub async fn settles_what_a_referral_credits_once(store: &impl ReferralStore) {
     assert_eq!(store.settle_award("rfr_none", 100, at(3)).await.unwrap(), None);
 }
 
+/// A later try is told the customer an earlier one asked for the credit of, unless Stripe has it no more.
+pub async fn keeps_the_customer_a_credit_is_first_asked_for(store: &impl ReferralStore) {
+    signed_up(store, "rfr_1", "hubot").await;
+    let kept = async |customer: &str, gone: Option<&str>| {
+        store.credit_to("rfr_1", customer, gone).await.unwrap().unwrap()
+    };
+    assert_eq!(kept("cus_1", None).await, "cus_1");
+    assert_eq!(kept("cus_2", None).await, "cus_1", "the referrer is billed as another since");
+    assert_eq!(kept("cus_2", Some("cus_1")).await, "cus_2", "Stripe has the first no more");
+    assert_eq!(kept("cus_3", Some("cus_1")).await, "cus_2", "another try had heard so already");
+    assert_eq!(store.credit_to("rfr_none", "cus_1", None).await.unwrap(), None);
+    store.mark_credited("rfr_1", "cbt_1", at(5)).await.unwrap().unwrap();
+    assert_eq!(store.credit_to("rfr_1", "cus_2", None).await.unwrap(), None, "credited already");
+}
+
 pub async fn marks_a_referral_credited_once_with_what_was_settled(store: &impl ReferralStore) {
     let referral = signed_up(store, "rfr_1", "hubot").await;
     store.settle_award("rfr_1", 100, at(3)).await.unwrap().unwrap();
@@ -74,6 +89,7 @@ macro_rules! referral_store_contract {
             $crate::__contract_cases!(referral_store; async $make, $run;
                 keeps_a_persons_first_code_and_a_teams_first_referral,
                 settles_what_a_referral_credits_once,
+                keeps_the_customer_a_credit_is_first_asked_for,
                 marks_a_referral_credited_once_with_what_was_settled);
         }
     };
@@ -84,6 +100,7 @@ macro_rules! referral_store_contract {
             $crate::__contract_cases!(referral_store; sync $make;
                 keeps_a_persons_first_code_and_a_teams_first_referral,
                 settles_what_a_referral_credits_once,
+                keeps_the_customer_a_credit_is_first_asked_for,
                 marks_a_referral_credited_once_with_what_was_settled);
         }
     };

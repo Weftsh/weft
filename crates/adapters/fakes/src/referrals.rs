@@ -16,11 +16,22 @@ struct Held {
     by_team: BTreeMap<TeamId, String>,
     /// The referrals whose credit is settled.
     settled: BTreeSet<String>,
+    /// The customer each referral's credit is asked for.
+    asked: BTreeMap<String, String>,
+    /// Whether the next credit is not marked (`fail_next_mark`).
+    fails: bool,
 }
 
 /// Referral codes and attributed signups kept in memory.
 #[derive(Debug, Default)]
 pub struct MemoryReferrals(Mutex<Held>);
+
+impl MemoryReferrals {
+    /// The next credit is not marked, as when Postgres goes away between Stripe's answer and the write of it.
+    pub fn fail_next_mark(&self) {
+        lock(&self.0).fails = true;
+    }
+}
 
 impl ReferralStore for MemoryReferrals {
     async fn code_for(&self, login: &GitHubLogin) -> Result<Option<ReferralCode>, ReferralStoreError> {
@@ -87,6 +98,24 @@ impl ReferralStore for MemoryReferrals {
         Ok(Some(referral.clone()))
     }
 
+    async fn credit_to(
+        &self,
+        id: &str,
+        customer: &str,
+        gone: Option<&str>,
+    ) -> Result<Option<String>, ReferralStoreError> {
+        let mut held = lock(&self.0);
+        let Held { referrals, asked, .. } = &mut *held;
+        if referrals.get(id).is_none_or(|referral| referral.standing != ReferralStanding::Pending) {
+            return Ok(None);
+        }
+        let kept = asked.entry(id.to_owned()).or_insert_with(|| customer.to_owned());
+        if Some(kept.as_str()) == gone {
+            customer.clone_into(kept);
+        }
+        Ok(Some(kept.clone()))
+    }
+
     async fn mark_credited(
         &self,
         id: &str,
@@ -94,6 +123,9 @@ impl ReferralStore for MemoryReferrals {
         at: Timestamp,
     ) -> Result<Option<Referral>, ReferralStoreError> {
         let mut held = lock(&self.0);
+        if std::mem::take(&mut held.fails) {
+            return Err(ReferralStoreError::Unavailable("the credit could not be marked".to_owned()));
+        }
         let Some(referral) = held.referrals.get_mut(id) else { return Ok(None) };
         if referral.standing != ReferralStanding::Pending {
             return Ok(None);

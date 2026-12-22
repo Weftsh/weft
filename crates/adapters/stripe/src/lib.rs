@@ -2,6 +2,7 @@
 //! and a pinned API version, no SDK. The key is never shown: not in `Debug`, not in an error.
 
 mod api;
+mod credits;
 mod read;
 
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use weft_domain::{PriceTiers, TeamId};
 use weft_ports::{BillingError, BillingProvider, CheckoutSession, CheckoutState, NewCheckout, Subscription};
 
 use api::{Api, Call, blocking};
+use credits::Credit;
 use read::TEAM_KEY;
 
 /// Read each discount's coupon with the subscription: unexpanded, `discounts` is only ids.
@@ -219,29 +221,13 @@ impl BillingProvider for Stripe {
         idempotency_key: &str,
         description: &str,
     ) -> Result<String, BillingError> {
-        let customer = segment(customer)?.to_owned();
-        let amount = (-(i64::try_from(cents).unwrap_or(i64::MAX))).to_string();
-        let idempotency_key = idempotency_key.to_owned();
-        let description = description.to_owned();
-        self.call(move |api| {
-            let path = format!("/v1/customers/{customer}/balance_transactions");
-            let form =
-                [("amount", amount.as_str()), ("currency", "usd"), ("description", description.as_str())];
-            let made = api
-                .call(Call::PostIdempotent { form: &form, key: &idempotency_key }, &path, "customer")
-                .map_err(|error| match error {
-                    // The path names the customer and nothing else.
-                    BillingError::NotFound(_) => {
-                        BillingError::NoCustomer(format!("No such customer: '{customer}'"))
-                    }
-                    error => error,
-                })?;
-            made.get("id")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-                .ok_or_else(|| BillingError::Refused("Stripe gave no balance transaction id".to_owned()))
-        })
-        .await
+        let credit = Credit {
+            customer: segment(customer)?.to_owned(),
+            cents,
+            key: idempotency_key.to_owned(),
+            description: description.to_owned(),
+        };
+        self.call(move |api| api.credit(&credit)).await
     }
 }
 

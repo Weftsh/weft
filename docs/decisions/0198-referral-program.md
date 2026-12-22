@@ -61,3 +61,22 @@ invoice is refunded or disputed.
 
 The key names the customer as well as the referral, since Stripe takes one again only for the same path: a referrer
 whose customer was deleted at Stripe is given another, which is credited in its place (decision 0087).
+
+## Changed 22 December 2026: a credit is given once, however late the retry
+
+Stripe answers an idempotency key with what it first gave for a day, and then takes it as new. Where Stripe had given a
+credit and Weft could not write that down, the next invoice, a month later, gave it again.
+
+- **Which customer the credit goes to is kept on the referral before Stripe is asked** (`credit_to`, migration `0108`), as
+  what a cloud is asked for is (decision 0038). The first customer kept stands, whomever the referrer is billed as by the
+  next try, unless Stripe has it no more.
+- **Each credit names its key in its metadata** (`weft_credit`), and is looked for among the customer's balance
+  transactions before it is asked for: one found is written down, and none is given. The idempotency key still keeps two
+  tries at once to one credit.
+
+`specs/tla/ReferralCredit.tla` checks both, with the design this replaces (`must-fail`) and one that looks only at whoever
+the referrer is billed as now (`must-fail-current`). The `BillingProvider` contract asks again once the key is forgotten.
+
+Two things stay as they are. A credit given before this change names no key, so one whose record failed then can be given
+once more. And a referrer who is billed as another customer after a try has the credit on the customer it was first asked
+for, which the operator can move at Stripe: giving it afresh could give it twice.
