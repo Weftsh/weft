@@ -43,9 +43,9 @@ pub enum Held {
 }
 
 impl EdgeAsked {
-    /// Whether `edge` holds the address, which is then its own to give back.
+    /// Whether `edge` holds the address, which is then its own to give back. An id is one provider's alone.
     pub fn held_by(&self, edge: Option<&EdgeRecord>) -> bool {
-        self.made.as_ref().zip(edge).is_some_and(|((id, _), edge)| *id == edge.address_id)
+        self.made.as_ref().zip(edge).is_some_and(|((id, _), e)| (self.cloud, id) == (e.cloud, &e.address_id))
     }
 
     /// How long until what became of it can be read: a call whose answer was lost may act for a while yet, and an edge

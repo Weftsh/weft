@@ -136,6 +136,24 @@ fn an_address_its_edge_holds_is_never_given_back() {
     assert!(world.asked().is_empty());
 }
 
+/// Providers number their addresses each on its own, so the id of one is no word on another's.
+#[test]
+fn an_address_is_not_an_edges_own_for_having_the_id_another_provider_gave_the_edges() {
+    let world = World::new(&[8192, 4096]);
+    let edge = world.enable().unwrap();
+    let asked = EdgeAsked {
+        team: world.team.clone(),
+        cloud: CloudKind::Vultr,
+        label: "weft-edge-1".to_owned(),
+        at: world.clock.now(),
+        before: Vec::new(),
+        made: Some((edge.address_id.clone(), "192.0.2.7".parse().unwrap())),
+        told: false,
+    };
+    assert!(!asked.held_by(Some(&edge)), "it is billed by Vultr, and no edge has it");
+    assert!(EdgeAsked { cloud: edge.cloud, ..asked }.held_by(Some(&edge)));
+}
+
 /// The model's `Pass` and what it must not run beside: an address looked at as its edge is recorded.
 #[test]
 fn edge_mode_is_turned_on_and_an_address_settled_under_the_teams_edge_lock() {
