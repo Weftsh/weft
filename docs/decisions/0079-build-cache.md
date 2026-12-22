@@ -69,3 +69,11 @@ server.
 A cache is taken only where the control plane sealed it, which it does for a server that runs or built that project's
 production, or its previews, and for that one's cache alone (decision 0227). Any other is left there, the build's log
 says so, and the build starts as if nothing had been kept.
+
+## Changed 22 December 2026: never half a cache
+
+A cache was dropped, copied from production's and kept again in its own place, so an agent stopped in the middle left
+half of one, which passed for what the last build kept. Now each is changed beside its folder and renamed into place:
+the next build starts from what was there, from the whole new one or from nothing. What was cut short is hidden beside
+it, and goes as the next agent starts. What comes from the team's bucket was unpacked that way already, and each cached
+page and image put back (0106) is written beside its name and renamed.

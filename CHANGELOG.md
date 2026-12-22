@@ -591,6 +591,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   emptied after a build that leaves them past 5 GB, as a build command's cache is, and its log says so; a base image goes
   once no build has started from it for 30 days; and a server short of disk gives up what makes the next Dockerfile build
   fast before it stops any app (decision 0220).
+- A server that restarts while it drops or copies what a project's builds keep for the next one no longer leaves half of it
+  to start from: the next build has all of it, or none (decision 0079).
 - A server short of disk removes the cached pages and images of deployments it no longer serves before it stops any app.
   Nothing removed them, so over many deploys they could fill the disk until an app that had written little was stopped
   (decision 0185).

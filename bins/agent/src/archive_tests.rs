@@ -215,7 +215,10 @@ fn a_build_whose_configuration_could_not_be_read_back_is_not_packed() {
 fn an_agent_starts_without_what_the_last_one_left_unfinished() {
     let data = TempDir::new("archive-unfinished");
     let (builds, cache) = (data.path().join("builds/prj_1"), data.path().join("cache/prj_1"));
+    let cut = [cache.join(".production.incoming-3/home"), cache.join(".previews.outgoing-0/kept")];
     for folder in [builds.join("rev_1"), builds.join(".rev_2.unpacking/build/shut"), cache.join("production")]
+        .iter()
+        .chain(&cut)
     {
         std::fs::create_dir_all(folder).unwrap();
     }
