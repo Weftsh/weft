@@ -1,6 +1,9 @@
 //! The hosts where Bun runs a part of a project: the Bun beside a function host on Node (decision 0159), and the functions
 //! beside a server of `Bun.serve`'s (decision 0136).
 
+use std::io::Read;
+use std::time::{Duration, Instant};
+
 use super::running_tests::{Host, answer, engines, head, leave};
 
 const THROWS: &str = "export default (req, res) => {
@@ -25,6 +28,47 @@ fn a_bun_ended_by_an_exception_is_followed_by_another_at_once() {
         assert!(failed.starts_with("HTTP/1.1 500"), "{bun}: {failed}{}", host.said());
         assert_ne!(process("plain"), first, "{bun}: another Bun answers");
         assert_eq!(process("node"), node, "the functions on Node go on");
+    }
+}
+
+/// A Bun that ends in the middle of an answer cuts it off: its visitor, told nothing, waited for the rest for ever, and
+/// what never ends holds its place in the host. One who leaves ends nothing, as beside no Bun.
+#[test]
+fn an_answer_whose_bun_ends_half_way_is_cut_off_and_one_left_goes_on() {
+    let streams = "const told = [];
+        export const GET = (request) => {
+          if (request.url.endsWith('?told')) return new Response(`told ${told}.`);
+          let left = 400;
+          return new Response(new ReadableStream({
+            pull(stream) {
+              if (request.url.endsWith('?half')) return left-- === 400 ? stream.enqueue(new Uint8Array(3)) : new Promise(() => {});
+              if (left-- > 0) return stream.enqueue(new Uint8Array(65536));
+              told.push('saved');
+              stream.close();
+            },
+          }));
+        };";
+    let ends = "export const POST = () => process.kill(process.pid, 'SIGKILL');";
+    for bun in engines() {
+        let mut host = Host::output(bun, &[("streams", streams, true), ("ends", ends, true)]);
+        let mut visitor = host.send(&head("GET", "/api/streams", "streams", ""));
+        visitor.read_exact(&mut [0]).unwrap();
+        leave(&visitor);
+        host.until("the rest is made", |host| host.get("streams", "/?told").contains("told saved."));
+        assert!(!host.said().contains("on Bun"), "{bun}, nothing to log: {}", host.said());
+
+        let mut waiting = host.send(&head("GET", "/api/streams?half", "streams", ""));
+        waiting.read_exact(&mut [0]).unwrap();
+        // Asked with an upload still on its way, which may not cost its visitor the answer.
+        let upload = head("POST", "/api/ends", "ends", "Content-Length: 1000\r\n") + "abc";
+        let ended = answer(host.send(&upload));
+        assert!(ended.starts_with("HTTP/1.1 502") && ended.contains("logs say why"), "{bun}: {ended}");
+        let since = Instant::now();
+        let half = answer(waiting);
+        assert!(since.elapsed() < Duration::from_secs(10), "{bun}: its visitor went on waiting");
+        assert!(!half.ends_with("0\r\n\r\n"), "{bun}, nothing says it is whole: {half}");
+        assert!(host.said().contains("function api/streams on Bun"), "{bun}: {}", host.said());
+        host.until("another Bun answers", |host| host.get("streams", "/?told").contains("told ."));
     }
 }
 

@@ -8,7 +8,9 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { answerFor } from './answering.mjs';
 
 const host = path.join(path.dirname(fileURLToPath(import.meta.url)), 'function-host.mjs');
 /** How long Bun has to start serving before a request is answered 502. */
@@ -89,14 +91,19 @@ export async function onBun(name, req, res) {
   // On a connection of its own: one kept from the last request may be to a Bun on its way out.
   const asked = { socketPath: socket, agent: false, method: req.method, path: req.url, headers };
   const upstream = http.request(asked, (answer) => {
+    // Bun may end before its answer has: what is left of it is cut off, and said, unless its visitor has gone already.
+    answer.on('error', (error) => res.destroyed || console.error(`function ${name} on Bun: ${error.message}`));
     res.writeHead(answer.statusCode ?? 502, answer.statusMessage, answer.headers);
-    answer.pipe(res);
+    pipeline(answer, res, () => undefined);
   });
   upstream.on('error', (error) => {
+    if (res.destroyed) return;
     console.error(`function ${name} on Bun: ${error.message}`);
-    if (!res.headersSent) res.writeHead(502);
-    res.end();
+    answerFor(res, 502, 'The function stopped before it answered: its project\'s logs say why.\n');
   });
-  res.on('close', () => upstream.destroy());
-  req.pipe(upstream);
+  // Bun is told of a visitor who leaves once it has their request, or once the rest of it can no longer come, and does
+  // with the function what a host does (`web`).
+  const leave = () => upstream.destroy();
+  res.on('close', () => (upstream.writableFinished || !req.complete ? leave() : upstream.on('finish', leave)));
+  pipeline(req, upstream, () => undefined);
 }

@@ -18,12 +18,18 @@ fn refused(file: &str, text: &str) -> Vec<String> {
     let code = |line: &str| !line.trim_start().starts_with("//") && !line.trim_start().starts_with('*');
     let mut found = Vec::new();
     for (at, line) in text.lines().enumerate().filter(|(_, line)| code(line)) {
+        let mut refuse = |why: &str| found.push(format!("{file}:{}: {why}", at + 1));
         if resolves_what_was_asked(line) {
-            found.push(format!(
-                "{file}:{}: a visitor's path resolved against the app's address can name another host: join them, \
+            refuse(
+                "a visitor's path resolved against the app's address can name another host: join them, \
                  `new URL(origin + req.url)` (decision 0023)",
-                at + 1
-            ));
+            );
+        }
+        if line.contains(".pipe(") {
+            refuse(
+                "`.pipe` tells nobody of a stream that fails or stops half way, and whoever waits for the rest waits \
+                 for ever: use `pipeline` (decision 0159)",
+            );
         }
     }
     found
@@ -54,6 +60,21 @@ mod tests {
             "names.map((name) => new URL(name, base))",
             "new URL('./helpers.mjs', import.meta.url)",
         ] {
+            assert_eq!(refused("a.mjs", fine), Vec::<String>::new(), "{fine}");
+        }
+    }
+
+    #[test]
+    fn refuses_a_stream_handed_on_with_no_word_of_its_failing() {
+        for was in [
+            "    answer.pipe(res);",
+            "    if (request.body) Readable.fromWeb(request.body).pipe(sent);",
+            "  req.pipe(upstream);",
+        ] {
+            let found = refused("bins/agent/src/on-bun.mjs", was);
+            assert!(found.len() == 1 && found[0].contains("use `pipeline`"), "{was}: {found:?}");
+        }
+        for fine in ["pipeline(answer, res, () => undefined);", " * where `.pipe(` leaves an error", "// a.pipe(b)"] {
             assert_eq!(refused("a.mjs", fine), Vec::<String>::new(), "{fine}");
         }
     }
