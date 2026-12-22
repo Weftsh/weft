@@ -24,7 +24,7 @@ const SIGNED_BODIES: [&str; 2] = ["/v1/webhooks/github", "/v1/webhooks/stripe"];
 fn paths(app: &Router) -> Vec<String> {
     let listed = format!("{app:?}");
     let paths = listed.split('"').filter(|text| text.starts_with('/'));
-    paths.map(|path| path.replace('{', "").replace('}', "")).collect()
+    paths.map(|path| path.replace(['{', '}'], "")).collect()
 }
 
 /// What `app` answers to `body` sent to `path` with no credential, and whether it read any of it.
