@@ -8,6 +8,9 @@ use weft_ports::{WebhookPostError, WebhookPoster};
 
 use crate::lock;
 
+/// How often a POST waiting for others to be in flight is asked before it goes on without them.
+const MOST_POLLS: usize = 1_000;
+
 /// One POST the poster was asked to make.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordedPost {
@@ -56,7 +59,8 @@ impl MemoryWebhookPoster {
         *lock(&self.answer) = Answer::Error(WebhookPostError::Private);
     }
 
-    /// Each POST stays pending until `n` are in flight at once, then all proceed.
+    /// Each POST stays pending until `n` are in flight at once, then all proceed. One asked `MOST_POLLS` times goes on
+    /// alone, so that a test of deliveries sent together fails on the peak rather than waiting for ever.
     pub fn wait_until_inflight(&self, n: usize) {
         *lock(&self.wait_for) = Some(n);
     }
@@ -97,8 +101,11 @@ impl WebhookPoster for MemoryWebhookPoster {
         let _inflight = Inflight::one_more(self);
         let wait_for = *lock(&self.wait_for);
         if let Some(need) = wait_for {
+            let mut polls = 0;
             std::future::poll_fn(|_| {
-                if self.peak.load(Ordering::SeqCst) >= need { Poll::Ready(()) } else { Poll::Pending }
+                polls += 1;
+                let go = self.peak.load(Ordering::SeqCst) >= need || polls > MOST_POLLS;
+                if go { Poll::Ready(()) } else { Poll::Pending }
             })
             .await;
         }
