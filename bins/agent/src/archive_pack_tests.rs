@@ -147,6 +147,18 @@ fn packs_the_rest_of_a_file_in_too_many_stretches_whole() {
     assert_eq!(some.get(2..), Some([(2 * apart, size), (size, size)].as_slice()));
 }
 
+/// Its app cut it to 100 bytes since its size was read, and may write on right after them before the next look: with a
+/// first stretch of 100, `tar` refuses the entry that says both, and the whole kept build with it.
+#[test]
+fn a_file_cut_short_meanwhile_is_still_packed_in_whole_blocks() {
+    let dir = TempDir::new("pack-cut");
+    let file = File::create(dir.path().join("file")).unwrap();
+    file.write_all_at(&[b'x'; 100], 0).unwrap();
+    let size = 1 << 20;
+    assert_eq!(stretches(&file, size, 10).unwrap(), [(0, 512), (size, size)]);
+    assert_eq!(stretches(&file, 100, 10).unwrap(), [(0, 100), (100, 100)], "and never past its size");
+}
+
 #[test]
 fn reads_a_file_that_shrank_as_long_as_it_was() {
     let dir = TempDir::new("pack-shrank");

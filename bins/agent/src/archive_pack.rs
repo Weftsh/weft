@@ -17,6 +17,8 @@ const MOST_PATH: usize = 3_840;
 /// The most stretches a file with holes is packed as: past them, the rest of it is packed whole. What says where they
 /// are fits what is read of an archive before an entry (`archive_open::MOST_RECORDS`).
 const MOST_STRETCHES: usize = 200_000;
+/// What an archive counts in: each stretch of a file with holes is a whole number of these, or no more follow it.
+const BLOCK: u64 = 512;
 
 /// Puts everything in `folder` but its `.git` under `inside` in `tar`: files, folders and links, with their modes. A
 /// pipe or a socket is left out: a program makes its own when it starts.
@@ -87,11 +89,15 @@ fn append_with_holes(tar: &mut tar::Builder<impl Write>, at: &Path, file: &File,
 
 /// Where what `file` stores of its first `size` bytes starts and ends, each stretch after the one before; the last is
 /// empty, at its end, as a file that ends in a hole needs. The `most`th that stores anything is the rest of the file.
+/// Each is a whole number of blocks but the last: a file cut short and written on meanwhile stores one that is not, and
+/// whoever unpacks refuses an archive with one, and all that comes after it.
 fn stretches(file: &File, size: u64, most: usize) -> Result<Vec<(u64, u64)>> {
     let (mut found, mut at) = (Vec::new(), 0);
     while let Some((start, end)) = data_after(file, at, size)? {
         let last = found.len() + 1 == most;
-        found.push((start, if last { size } else { end }));
+        let blocks = end.saturating_sub(start).next_multiple_of(BLOCK);
+        let end = if last { size } else { start.saturating_add(blocks).min(size) };
+        found.push((start, end));
         at = end;
         if last {
             break;
