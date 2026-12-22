@@ -43,8 +43,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   Stripe is asked again. Before, some gaps read as a plan that had lapsed, or as a price that was the plan's.
 - Two servers are free without a card, however many are added at the same moment: before, servers connected or made in
   a cloud at once could each find room for one and all stay. A team that has more keeps every one.
-- Two servers are free without a card, and that is now held to for servers added at the same moment too. A team that
-  has more keeps every one.
 - A plan that ended or changed at Stripe is found out even when Stripe's word of it never arrives: as someone opens the
   plan, as the team asks to pay, and once its month is over. Before, such a team stayed on a plan that was no more, and
   was told it had one when it wanted to pay again.
@@ -56,22 +54,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   tab and `weft referrals` say what was earned in dollars.
 - A team can pay again when Stripe no longer has the customer or the plan kept of it (deleted in Stripe's dashboard, or
   an operator who moved from test keys to live ones). Before, every try was refused.
-- One app at a time is free without a card, and that is now held to however the deploys arrive: of several asked for
-  before any is live, the first to go live is the free one, and the others end saying they need a card, in
-  `weft deployments` and the activity log. Deleting that app makes room for another, as before.
-  Everything a team has live stays live, and a team on the plan notices nothing.
-- A plan that ended or changed at Stripe is found out even when Stripe's word of it never arrives: as someone opens the
-  plan, as the team asks to pay, and once its month is over. Before, such a team stayed on a plan that was no more, and
-  was told it had one when it wanted to pay again.
-- The person who referred a team is credited when that team first pays, whichever of Stripe's messages about the payment
-  comes first. Before, the credit was usually missed until the next month's invoice, or for good. Operators: your
-  Stripe endpoint must send `invoice.paid`; the control plane names the events it needs as it starts.
-- A referral credits what the referred team's first invoice collected, at most the plan's month of $5: a friend who pays
-  in full still earns their referrer a free month, one who paid $1 with a code earns them $1. The dashboard's Referrals
-  tab and `weft referrals` say what was earned in dollars.
-- A team can pay again when Stripe no longer has the customer or the plan kept of it (deleted in Stripe's dashboard, or
-  an operator who moved from test keys to live ones). Before, every try was refused.
-- One app at a time is free, and that is now held to however the deploys arrive: of several asked for before any is live
+- One app at a time is free without a card, and that is now held to however the deploys arrive: of several asked for before any is live
   (a push to a repository three projects build), the first to go live is the free one, and the others end saying they
   need a card, in `weft deployments` and the activity log. Deleting that app makes room for another, as before.
   Everything a team has live stays live, and a team on the plan notices nothing.
