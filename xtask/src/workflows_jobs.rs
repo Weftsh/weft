@@ -1,12 +1,11 @@
 //! Job-level workflow invariants held beside the pnpm lint: CI's required `gates` aggregator must
-//! watch every parallel leg (decision 0208), and any job that publishes with npm Trusted Publishing
+//! watch every parallel leg (decision 0208; `workflows_ci`), and any job that publishes with npm Trusted Publishing
 //! (OIDC) must not set the footguns that break it (decision 0105; see `workflows_npm`).
 
 use super::{ends_yaml_block, indent, key_value, unquote};
 
-#[path = "workflows_ci_gates.rs"]
-mod ci_gates;
-
+#[path = "workflows_ci.rs"]
+mod ci;
 #[path = "workflows_npm.rs"]
 mod npm;
 #[path = "workflows_steps.rs"]
@@ -14,6 +13,7 @@ mod steps;
 #[path = "workflows_supply.rs"]
 mod supply;
 
+pub(crate) use ci::trusts_a_forks_run;
 /// What two workflows say that must agree.
 pub(super) use steps::deploys_what_ci_passes;
 
@@ -24,7 +24,7 @@ mod release;
 pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     if name == "ci.yml" || name == "ci.yaml" {
-        found.extend(ci_gates::ci_gates_problems(text));
+        found.extend(ci::problems(text, &jobs(text)));
     }
     found.extend(release::release_problems(name, text));
     found.extend(npm::npm_oidc_problems(text));
@@ -34,9 +34,13 @@ pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
 
 /// Re-exports for fixture tests beside this module.
 #[cfg(test)]
-pub(super) use ci_gates::ci_gates_problems;
-#[cfg(test)]
 pub(super) use npm::npm_oidc_problems;
+
+/// The same for CI's aggregator.
+#[cfg(test)]
+pub(super) fn ci_gates_problems(text: &str) -> Vec<(usize, String)> {
+    ci::problems(text, &jobs(text))
+}
 
 /// A workflow job: name, condition, needs, whether it asks for OIDC (`id-token: write`), and steps.
 #[derive(Debug, Default)]
@@ -190,7 +194,7 @@ fn take_step_line(
 fn apply_job_key(job: &mut Job, trimmed: &str, indent_cols: usize, body: &mut Body<'_>) {
     let Some((key, value)) = key_value(trimmed) else { return };
     match key {
-        "if" => job.if_condition = Some(unquote(value)),
+        "if" => job.if_condition = Some(strip_outer_yaml_quotes(value).to_owned()),
         "needs" => job.needs = parse_needs(value, &mut body.at, body.lines, indent_cols),
         "runs-on" => job.runs_on.push(unquote(value)),
         "steps" => {

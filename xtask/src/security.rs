@@ -6,6 +6,7 @@ use std::path::Path;
 mod agent_words;
 mod body_limits;
 mod browser_tells;
+mod threat_model;
 mod unit_files;
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
@@ -14,6 +15,7 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let mut problems = agent_words::shape(root, files);
     problems.extend(body_limits::shape(&code));
     problems.extend(browser_tells::shape(root, files));
+    problems.extend(threat_model::shape(root, files));
     problems.extend(unit_files::shape(&code));
     problems
 }

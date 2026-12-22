@@ -4,9 +4,13 @@ use super::*;
 
 #[test]
 fn runs_the_web_gates_for_the_xtask_code_that_runs_them_and_no_other() {
-    for runs_them in
-        ["xtask/src/gates.rs", "xtask/src/dashboard.rs", "xtask/src/site.rs", "xtask/src/app_sdk.rs"]
-    {
+    for runs_them in [
+        "xtask/src/gates.rs",
+        "xtask/src/legs.rs",
+        "xtask/src/dashboard.rs",
+        "xtask/src/site.rs",
+        "xtask/src/app_sdk.rs",
+    ] {
         let plan = plan_for(&files(&[runs_them]), &workspace());
         assert!(plan.site.is_some() && plan.dashboard && plan.app_sdk && plan.web_lint, "{runs_them}");
     }
@@ -34,6 +38,54 @@ fn tests_only_xtask_for_its_code_that_runs_the_web_gates_alone() {
         let plan = plan_for(&files(&[every_gate, "xtask/src/site.rs"]), &workspace());
         assert_eq!(plan.rust, Scope::Everything, "{every_gate}");
     }
+}
+
+#[test]
+fn tests_only_xtask_for_a_static_rule_which_every_run_checks_every_file_against() {
+    for rule in
+        ["xtask/src/workflows_supply.rs", "xtask/src/scan.rs", "xtask/src/deploy_scripts_build_tests.rs"]
+    {
+        let plan = plan_for(&files(&[rule]), &workspace());
+        assert_eq!(plan.rust, crates(&["xtask"]), "{rule}");
+        assert!(!plan.deny && plan.specs == Specs::Skip && plan.site.is_none(), "{rule}");
+    }
+    let plan = plan_for(&files(&[".unslop/ast-grep/rules/lock-taken-twice.yml"]), &workspace());
+    assert_eq!(plan.rust, crates(&[]));
+    // Beside a rule, what sets how clippy judges a crate is still every crate's.
+    let plan = plan_for(&files(&["xtask/src/scan.rs", ".unslop/clippy.toml"]), &workspace());
+    assert_eq!(plan.rust, Scope::Everything);
+}
+
+#[test]
+fn every_rule_left_out_of_a_full_run_is_a_file_there_is() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let tracked = crate::scan::repo_files(&root).unwrap();
+    for rule in RULES_ALONE.iter().chain(READ_BY_TESTS.iter().map(|(read, _)| read)) {
+        assert!(tracked.iter().any(|file| file.starts_with(rule)), "nothing is named {rule}");
+    }
+}
+
+#[test]
+fn names_the_crate_a_moved_file_left_and_a_name_git_would_quote() {
+    let dir = std::env::temp_dir().join(format!("weft-xtask-moved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("a")).unwrap();
+    let git = |args: &[&str]| {
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"];
+        let done = Command::new("git").args(who).args(args).current_dir(&dir).output().unwrap();
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    };
+    git(&["init", "-q"]);
+    std::fs::write(dir.join("a/lib.rs"), "fn one() {}\nfn two() {}\nfn three() {}\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "one"]);
+    std::fs::create_dir_all(dir.join("b")).unwrap();
+    std::fs::rename(dir.join("a/lib.rs"), dir.join("b/lib.rs")).unwrap();
+    std::fs::write(dir.join("b/café.rs"), "").unwrap();
+    git(&["add", "-A"]);
+    let changed = changed_files(&dir, "HEAD").unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(changed, Some(files(&["a/lib.rs", "b/café.rs", "b/lib.rs"])));
 }
 
 #[test]

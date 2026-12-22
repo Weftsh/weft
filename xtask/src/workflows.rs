@@ -16,6 +16,9 @@ mod jobs;
 /// Where the workflows are.
 pub(crate) const DIR: &str = ".github/workflows";
 
+/// What asks GitHub for main's runs and would take a fork's for one.
+pub(crate) use jobs::trusts_a_forks_run;
+
 const CI_YML: &str = "ci.yml";
 
 const WHY: &str = "runs pnpm outside web/: set `working-directory: web` on the step (or a folder under web/), or `cd web` before pnpm, so pnpm is the version web/package.json pins and `--dir site`/`--dir dashboard` resolve under web/";
