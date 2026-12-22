@@ -55,7 +55,8 @@ which would leave most of a password hash out. No line suits every reader, so wh
 - **A shell**, every value as it was set. A test hands generated values to `sh` and reads back the same.
 - **Next.js and Vite**, each value of the first three kinds as it was set. Of the last kind, a `$` as it was set, but
   they keep the backslash before a `"`, a `\` or a backtick: the first two as before, the backtick because a shell would
-  run it.
+  run it. A `\` with an `n` or an `r` after it, two characters of such a value, is read as a backslash and a line break,
+  as before.
 - **A dotenv library that puts no variables in**, the same, but the backslash before a `$` too, as before.
 - **A reader that takes each line as it stands** (`docker run --env-file`), the quotes as part of the value, as before,
   now of one with an `&` too, and a value of several lines in pieces.
