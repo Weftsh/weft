@@ -86,6 +86,27 @@ fn an_app_started_again_while_its_lines_are_sent_loses_none_of_its_new_ones() {
     assert_eq!(taken(&agent), ["it listens", "it serves"]);
 }
 
+/// Nor does one that had said nothing yet when they were collected, as one started again at once on another port.
+#[test]
+fn an_app_started_twice_while_lines_are_sent_loses_none_of_its_new_ones() {
+    let data = TempDir::new("agent-lines-started-twice");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let (agent, _boot) = running_agent(&data, &runtime);
+    for begun in 0..2 {
+        if begun == 1 {
+            runtime.print(WORKER, "its port was taken\n");
+        }
+        let on_their_way = (begun == 1).then(|| agent.apps.collect_logs(0));
+        weft_ports::Runtime::stop(&*runtime, WORKER).unwrap();
+        let _ = agent.apps.keep_routed(true);
+        if let Some(collected) = on_their_way {
+            runtime.print(WORKER, "it listens on another\n");
+            agent.apps.sent(collected);
+        }
+    }
+    assert_eq!(taken(&agent), ["it listens on another"]);
+}
+
 /// Its output goes on where it was, so what was sent of it is not sent again, nor said to be missing where a server
 /// has let go of it since.
 #[test]

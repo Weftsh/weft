@@ -124,7 +124,7 @@ impl Apps {
     fn spawn(&self, process: &WantedProcess, port: Option<u16>) -> Result<(), String> {
         let spec = self.process_spec(process, port)?;
         self.runtime.start(&spec).map_err(|e| e.to_string())?;
-        self.sent.lock().unwrap_or_else(PoisonError::into_inner).remove(&process.id);
+        self.sent.lock().unwrap_or_else(PoisonError::into_inner).begins(&process.id);
         Ok(())
     }
 

@@ -310,8 +310,8 @@ fn every_log_line_is_sent_while_a_deploy_waits_for_its_app_to_listen() {
 /// agent's loops comes to it first.
 #[test]
 fn what_an_app_said_as_it_crashed_is_sent_though_it_starts_again_at_once() {
-    let turns: [(&str, fn(&Agent)); 2] =
-        [("house", Agent::keep_house), ("claim", |agent| agent.sync().unwrap())];
+    type Turn = (&'static str, fn(&Agent));
+    let turns: [Turn; 2] = [("house", Agent::keep_house), ("claim", |agent| agent.sync().unwrap())];
     for (turn, takes_its_turn) in turns {
         let data = TempDir::new(&format!("agent-crash-lines-{turn}"));
         build_running(
@@ -332,4 +332,34 @@ fn what_an_app_said_as_it_crashed_is_sent_though_it_starts_again_at_once() {
         assert_eq!(running(&runtime), ["rev_1"], "it was not started again by the {turn} loop");
         assert!(taken.lock().unwrap().contains("it broke"), "nobody was told why it crashed: {turn} loop");
     }
+}
+
+/// Only an app that ended has last words to wait for: what else the table asks for starts at once, however long the
+/// control plane takes over the lines the others printed.
+#[test]
+fn a_rollback_starts_though_the_control_plane_is_slow_to_take_lines() {
+    let data = TempDir::new("agent-rollback-slow-logs");
+    build(&data, "rev_1");
+    build(&data, "rev_2");
+    let table = Arc::new(Mutex::new(routing("rev_2", None).to_string()));
+    let (routes, slow) = (Arc::clone(&table), Arc::new(Mutex::new(())));
+    let taking = Arc::clone(&slow);
+    let url = answering(move |first, _| {
+        if first.contains("/agent/logs ") {
+            drop(taking.lock().unwrap());
+        }
+        (200, routes.lock().unwrap().clone())
+    });
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = agent_of(&data, &url, ScriptedRunner::default(), Arc::clone(&runtime));
+    agent.sync().unwrap();
+    runtime.print("prj_1.rev_2.worker", "it serves\n");
+    *table.lock().unwrap() = routing("rev_1", None).to_string();
+    std::thread::scope(|scope| {
+        let held = slow.lock().unwrap();
+        let turn = scope.spawn(|| agent.sync());
+        soon("the rollback waited for the lines", || runtime.spec("prj_1.rev_1.worker").is_some());
+        drop(held);
+        turn.join().unwrap().unwrap();
+    });
 }

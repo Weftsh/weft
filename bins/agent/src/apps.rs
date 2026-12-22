@@ -82,7 +82,7 @@ pub(crate) struct Apps {
     /// Those of them the runtime does not list as running, left out of what the router is sent (`down`).
     down: Mutex<BTreeSet<String>>,
     /// How far each process's output has been sent to the control plane.
-    sent: Mutex<BTreeMap<String, u64>>,
+    sent: Mutex<shipping::Sent>,
     clock: Box<dyn Clock + Send + Sync>,
     /// Processes that crashed lately: when each last started, how many crashes in a row, and when it may
     /// start again.
@@ -147,7 +147,7 @@ impl Apps {
             start_timeout,
             listening: Mutex::new(remembered.listening),
             down: Mutex::default(),
-            sent: Mutex::new(remembered.sent),
+            sent: Mutex::new(shipping::Sent::up_to(remembered.sent)),
             replicas: Mutex::new(remembered.replicas),
             retiring: Mutex::default(),
             published: Mutex::default(),
@@ -346,7 +346,7 @@ impl Apps {
     fn remember(&self) {
         let snapshot = || remembered::Remembered {
             listening: self.listening().clone(),
-            sent: self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            sent: self.sent.lock().unwrap_or_else(PoisonError::into_inner).reached.clone(),
             replicas: self.replica_states().clone(),
         };
         if let Err(reason) = self.keeper.save(&self.data_dir, snapshot) {
