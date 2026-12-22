@@ -1,0 +1,24 @@
+id: archive-opened-unchecked
+language: Rust
+severity: error
+message: The agent opens an archive outside the files that ask first whose bytes it holds
+note: |
+  What the agent unpacks is run, or built from. Every server of the team can write to its bucket, a removed one too, so
+  an archive from there is unpacked only as a `Checked`, which `TeamBucket::take_file` makes of what the control plane
+  sealed (bins/agent/src/sealed.rs, archive.rs); an uploaded folder only by the digest the control plane sent with the
+  build (folder.rs); a release only by its signed sums (release_check.rs). An archive the agent has just made itself takes
+  `// ast-grep-ignore: archive-opened-unchecked` on the line before, with why.
+files:
+  - bins/agent/src/**/*.rs
+ignores:
+  - bins/agent/src/**/*_tests.rs
+  - bins/agent/src/archive.rs
+  - bins/agent/src/archive_open.rs
+  - bins/agent/src/folder.rs
+  - bins/agent/src/release_check.rs
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: scoped_identifier
+    regex: '(^|::)(Archive|(Gz|MultiGz|Zlib|Deflate)Decoder)::new$|(^|::)unpack_upload$'

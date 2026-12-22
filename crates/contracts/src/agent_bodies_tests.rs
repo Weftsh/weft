@@ -141,6 +141,13 @@ fn bodies() -> Vec<Body> {
         name: "_acme-challenge.x".into(),
         value: "v".into(),
     };
+    let seal = seals::SealRequest {
+        server: "srv_a".into(),
+        job: Some("job_1".into()),
+        object: "images/prj_1/rev_1.tar.gz".into(),
+        sha256: "0f".repeat(32).into(),
+        bytes: 1,
+    };
     let one = |line| Batch::split([line]).remove(0);
     let post = |path| (Method::Post, path);
     vec![
@@ -170,6 +177,7 @@ fn bodies() -> Vec<Body> {
             &AppsReport { server: "srv_a".into(), apps: vec![app].into(), tls: certificates() },
         ),
         body(post("/v1/agent/smoke-tests"), &smoke),
+        body(seals::SEAL_ROUTE, &seal),
         body(challenges::KEEP_ROUTE, &challenge()),
         body(challenges::TAKE_BACK_ROUTE, &challenge()),
     ]

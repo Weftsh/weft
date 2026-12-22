@@ -64,6 +64,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   where they surface (dashboard, CLI, MCP via `servers.list`), and a clear boundary that you own your
   server's security — not 0-day protection, EDR, or managed security.
 
+### Your own bucket
+
+- A server runs, or builds from, only what the control plane sealed. What servers keep in your bucket to be used again (a
+  deploy's build, the cache the next build starts from, an app's image and page caches) now carries the control plane's
+  signature, which it gives only to a server that runs or built that app. Anything else there is left alone: the deploy
+  is built from its commit, or a build starts with an empty cache, and the deployment's log says why. The builds of live
+  apps are sent again once, sealed, and each project's next build starts from nothing once (decision 0227).
+- Of a Next.js app's `.next/server`, only the pages it rendered go to the bucket and come back, never its code.
+
 ### Marketing site
 
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails

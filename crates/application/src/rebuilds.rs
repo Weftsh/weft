@@ -6,9 +6,7 @@
 //! server may take the job, so `specs/tla/Placement.tla`'s "built where placed" still holds: the move places it
 //! there once it switches, and a spread runs only what its home was built from.
 
-use weft_domain::{
-    EnvTarget, Job, JobId, JobKind, Lease, Project, Rebuild, RevisionId, RevisionStatus, ServerId,
-};
+use weft_domain::{Job, JobId, JobKind, Lease, Project, Rebuild, RevisionId, RevisionStatus, ServerId};
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
@@ -45,30 +43,7 @@ impl<
         let Some(found) = found.filter(|r| r.status == RevisionStatus::Ready) else { return Ok(None) };
         let Some(commit) = found.commit.clone() else { return Ok(None) };
         let environment = found.environment;
-        let placed_here = self
-            .servers
-            .placements()
-            .await?
-            .iter()
-            .any(|p| p.project == project.id && p.environment == environment && &p.server == server);
-        let arriving = || async {
-            let moving = self.servers.moving().await?;
-            Ok::<_, BuildError>(moving.iter().any(|m| {
-                m.phase.holds_room()
-                    && m.project == project.id
-                    && m.environment == environment
-                    && &m.to == server
-            }))
-        };
-        // A production spread to `server` runs its web processes there (decision 0178): that server builds it too.
-        let spread_here = || async {
-            let spreads = self.servers.spreads_of(std::slice::from_ref(&project.id)).await?;
-            Ok::<_, BuildError>(
-                environment == EnvTarget::Production
-                    && spreads.iter().any(|s| &s.server == server && s.phase.runs()),
-            )
-        };
-        if !placed_here && !arriving().await? && !spread_here().await? {
+        if !self.serves(project, environment, server).await? {
             return Ok(None);
         }
         let id =

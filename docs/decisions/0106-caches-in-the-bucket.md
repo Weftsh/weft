@@ -63,3 +63,10 @@ rendered once more. What goes to the bucket, when, and how does it come back?
 - The prerender functions of the Build Output API (ISR for frameworks other than Next.js) were not run (decision 0023).
   Decision 0148 keeps their answers at the router, in `<data>/page-cache/<project>/<revision>`, and in the bucket under
   `isr/<project>/<revision>/router/`.
+
+## Changed 21 December 2026: the list is sealed, and code is never a cache
+
+What is put back into `.next/server` lies beside the build's code. The manifest is now sealed by the control plane for a
+server that runs the app, and holds each file's SHA-256, which a file put back must have (decision 0227). Of
+`.next/server/app` and `.next/server/pages` only what Next.js renders is sent or put back: `.html`, `.rsc`, `.meta` and
+`.body`, and a page's `.json`. A server an app has moved off sends its caches no more.

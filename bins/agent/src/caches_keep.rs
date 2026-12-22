@@ -2,19 +2,20 @@
 //! revision's files under `<area>/<project>/<revision>/<place>/<path>`, listed with their sizes and when they changed
 //! in `<area>/<project>/<revision>/manifest.json`. A manifest is read again just before it is written and only what
 //! changed here is applied to it, so two servers that briefly run the same revision (an app moving) lose nothing of
-//! each other's.
+//! each other's. The manifest is sealed (decision 0227) and holds each file's digest, so a file is put back only as
+//! a server that runs the app sent it; and of what is in Next.js's own server folders, beside the build's code, only
+//! what it renders is sent or put back.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use weft_domain::{BucketArea, ObjectKey};
+use weft_adapter_crypto::sha256_hex;
+use weft_domain::{CacheArea, KeptObject, ObjectKey, ProjectId, RevisionId};
 
 use crate::caches_files;
-use crate::shelf::Shelf;
+use crate::sealed::{Taken, TeamBucket};
 
-/// The areas a revision's caches are kept in.
-pub(crate) const AREAS: [BucketArea; 2] = [BucketArea::ImageCache, BucketArea::Isr];
 /// The most files of one revision's caches the bucket keeps.
 pub(crate) const MOST_FILES: usize = 4_000;
 /// The most bytes of them.
@@ -29,7 +30,7 @@ const FETCHERS: usize = 8;
 /// One folder of an app's caches on this server, and where it is kept in the bucket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Place {
-    pub(crate) area: BucketArea,
+    pub(crate) area: CacheArea,
     /// Its name in its area's keys and manifest: `router` (in either area), `next`, `fetch-cache`, `app` or `pages`.
     pub(crate) name: &'static str,
     /// A folder Weft made, with no link in its path.
@@ -45,12 +46,25 @@ impl Place {
     fn folder(&self) -> PathBuf {
         self.base.join(&self.under)
     }
+
+    /// Whether the file at `path` in it is one the bucket keeps. Next.js renders its pages into the folders its build
+    /// left their code in (`page.js`, its manifests): only what it renders is a cache, and code is never one.
+    pub(crate) fn caches(&self, path: &str) -> bool {
+        let ends = |some: &[&str]| some.iter().any(|end| path.ends_with(end));
+        match self.name {
+            "app" => ends(&[".html", ".rsc", ".meta", ".body"]),
+            "pages" => ends(&[".html", ".json"]) && !ends(&["manifest.json", ".nft.json"]),
+            _ => true,
+        }
+    }
 }
 
 /// What a manifest says of one file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Kept {
     pub(crate) size: u64,
+    /// Its bytes' SHA-256, in hexadecimal.
+    pub(crate) sha256: String,
     /// When it last changed where it was made, in milliseconds since 1970.
     pub(crate) modified: u64,
 }
@@ -66,20 +80,20 @@ pub(crate) struct Manifest {
 #[derive(Debug, Default)]
 pub(crate) struct Known {
     read: bool,
-    kept: BTreeMap<BucketArea, Manifest>,
-    changed: BTreeMap<BucketArea, BTreeMap<String, Option<Kept>>>,
+    kept: BTreeMap<CacheArea, Manifest>,
+    changed: BTreeMap<CacheArea, BTreeMap<String, Option<Kept>>>,
     had: BTreeSet<String>,
 }
 
 impl Known {
-    fn has(&self, area: BucketArea, name: &str) -> Option<Kept> {
-        self.kept.get(&area).and_then(|manifest| manifest.files.get(name).copied())
+    fn has(&self, area: CacheArea, name: &str) -> Option<&Kept> {
+        self.kept.get(&area).and_then(|manifest| manifest.files.get(name))
     }
 
-    fn change(&mut self, area: BucketArea, name: String, to: Option<Kept>) {
+    fn change(&mut self, area: CacheArea, name: String, to: Option<Kept>) {
         let files = &mut self.kept.entry(area).or_default().files;
         match to {
-            Some(kept) => files.insert(name.clone(), kept),
+            Some(ref kept) => files.insert(name.clone(), kept.clone()),
             None => files.remove(&name),
         };
         self.changed.entry(area).or_default().insert(name, to);
@@ -108,14 +122,14 @@ pub(crate) struct Sent {
 /// Sends what changed in `places` since the bucket last kept it, removes what is gone from them, and says so in the
 /// manifests. A file the bucket does not keep yet is sent only if it changed after its place's `since`.
 pub(crate) fn keep(
-    bucket: &dyn Shelf,
+    bucket: &TeamBucket,
     (project, revision): (&str, &str),
     places: &[Place],
     known: &mut Known,
 ) -> Result<Sent, String> {
     if !known.read {
-        for area in AREAS {
-            known.kept.insert(area, read(bucket, &manifest_key(area, project, revision)?)?);
+        for area in CacheArea::ALL {
+            known.kept.insert(area, read(bucket, &list_of(area, project, revision)?)?.unwrap_or_default());
         }
         known.read = true;
     }
@@ -124,7 +138,7 @@ pub(crate) fn keep(
     for place in places {
         let (found, whole) = caches_files::walk(&place.folder(), MOST_ENTRIES);
         let mut seen = BTreeSet::new();
-        for file in found {
+        for file in found.into_iter().filter(|file| place.caches(&file.path)) {
             let name = format!("{}/{}", place.name, file.path);
             let Ok(key) = file_key(place.area, project, revision, &name) else { continue };
             seen.insert(name.clone());
@@ -136,8 +150,7 @@ pub(crate) fn keep(
             {
                 continue;
             }
-            let more = usize::from(before.is_none());
-            let was = before.map_or(0, |kept| kept.size);
+            let (more, was) = (usize::from(before.is_none()), before.map_or(0, |kept| kept.size));
             if files + more > MOST_FILES || bytes.saturating_sub(was).saturating_add(file.size) > MOST_BYTES {
                 sent.over = true;
                 continue;
@@ -146,9 +159,10 @@ pub(crate) fn keep(
                 continue;
             };
             let size = u64::try_from(contents.len()).unwrap_or(u64::MAX);
-            bucket.put(&key, contents)?;
+            let sha256 = sha256_hex(&contents);
+            bucket.put_listed(&key, contents)?;
             (files, bytes) = (files + more, bytes.saturating_sub(was).saturating_add(size));
-            known.change(place.area, name, Some(Kept { size, modified: file.modified }));
+            known.change(place.area, name, Some(Kept { size, sha256, modified: file.modified }));
             sent.files += 1;
         }
         // A walk cut short says nothing of what it did not reach, nor one of a folder that went as it was walked.
@@ -179,19 +193,21 @@ pub(crate) fn keep(
     Ok(sent)
 }
 
-/// Writes each manifest this server changed: as the bucket has it now, with this server's changes on top.
-fn say(bucket: &dyn Shelf, (project, revision): (&str, &str), known: &mut Known) -> Result<(), String> {
-    for area in AREAS {
+/// Writes each manifest this server changed: as the bucket has it now, with this server's changes on top. One the
+/// control plane did not seal holds nothing to add to.
+fn say(bucket: &TeamBucket, (project, revision): (&str, &str), known: &mut Known) -> Result<(), String> {
+    for area in CacheArea::ALL {
         let Some(changed) = known.changed.get(&area).filter(|changed| !changed.is_empty()) else { continue };
-        let key = manifest_key(area, project, revision)?;
-        let mut manifest = read(bucket, &key)?;
+        let list = list_of(area, project, revision)?;
+        let mut manifest = read(bucket, &list)?.unwrap_or_default();
         for (name, to) in changed {
             match to {
-                Some(kept) => manifest.files.insert(name.clone(), *kept),
+                Some(kept) => manifest.files.insert(name.clone(), kept.clone()),
                 None => manifest.files.remove(name),
             };
         }
-        bucket.put(&key, serde_json::to_vec(&manifest).map_err(|e| e.to_string())?)?;
+        let written = serde_json::to_vec(&manifest).map_err(|e| e.to_string())?;
+        bucket.keep_bytes(&list, written).map_err(|e| e.to_string())?;
         known.kept.insert(area, manifest);
         known.changed.remove(&area);
     }
@@ -207,23 +223,32 @@ pub(crate) struct PutBack {
     pub(crate) failed: usize,
     /// Why the first that failed did.
     pub(crate) reason: Option<String>,
+    /// Why what a list there names was left where it is: the control plane did not seal it.
+    pub(crate) unsealed: Option<&'static str>,
 }
 
 /// Puts back into `places` what the bucket keeps of the revision's caches, each file as it was when it was sent
-/// (its size checked, and when it last changed kept), a few at a time. What its manifest names outside `places`, or
+/// (its digest checked, and when it last changed kept), a few at a time. What its manifest names outside `places`, or
 /// beyond what the bucket keeps of a revision, is left.
 pub(crate) fn put_back(
-    bucket: &dyn Shelf,
+    bucket: &TeamBucket,
     (project, revision): (&str, &str),
     places: &[Place],
 ) -> Result<PutBack, String> {
-    let mut wanted = Vec::new();
+    let (mut wanted, mut done) = (Vec::new(), PutBack::default());
     let (mut files, mut bytes) = (0, 0_u64);
-    for area in AREAS {
-        let manifest = read(bucket, &manifest_key(area, project, revision)?)?;
+    for area in CacheArea::ALL {
+        let manifest = match read(bucket, &list_of(area, project, revision)?)? {
+            Ok(manifest) => manifest,
+            Err(why) => {
+                done.unsealed = Some(why);
+                continue;
+            }
+        };
         for (name, kept) in manifest.files {
             let Some((place, path)) = name.split_once('/') else { continue };
-            let Some(place) = places.iter().find(|p| p.area == area && p.name == place) else { continue };
+            let place = places.iter().find(|p| p.area == area && p.name == place && p.caches(path));
+            let Some(place) = place else { continue };
             // A key is only made of plain names: nothing it names can climb out of the place.
             let Ok(key) = file_key(area, project, revision, &name) else { continue };
             if kept.size > LARGEST || files + 1 > MOST_FILES || bytes.saturating_add(kept.size) > MOST_BYTES {
@@ -241,7 +266,7 @@ pub(crate) fn put_back(
                 scope.spawn(move || {
                     some.iter()
                         .map(|(name, key, place, path, kept)| {
-                            fetch(bucket, key, place, path, *kept).map(|()| name.clone())
+                            fetch(bucket, key, place, path, kept).map(|()| name.clone())
                         })
                         .collect()
                 })
@@ -251,7 +276,6 @@ pub(crate) fn put_back(
             fetching.into_iter().map(|one| one.join().unwrap_or_else(|_| vec![Err("panicked".to_owned())]));
         each.flat_map(|outcomes: Vec<Result<String, String>>| outcomes).collect()
     });
-    let mut done = PutBack::default();
     for outcome in outcomes {
         match outcome {
             Ok(name) => {
@@ -267,23 +291,28 @@ pub(crate) fn put_back(
     Ok(done)
 }
 
-fn fetch(bucket: &dyn Shelf, key: &ObjectKey, place: &Place, path: &str, kept: Kept) -> Result<(), String> {
-    let bytes = bucket.get(key)?.ok_or_else(|| format!("{key} is no longer in the bucket"))?;
-    if u64::try_from(bytes.len()).ok() != Some(kept.size) {
-        return Err(format!("{key} is not the size its manifest says"));
-    }
+fn fetch(bucket: &TeamBucket, key: &ObjectKey, place: &Place, path: &str, kept: &Kept) -> Result<(), String> {
+    let bytes = bucket.take_listed(key, kept.size, &kept.sha256)?;
     caches_files::write_within(&place.base, path, &bytes, kept.modified).map_err(|e| e.to_string())
 }
 
-/// A manifest as the bucket keeps it: empty when there is none, or when what is there is not one.
-fn read(bucket: &dyn Shelf, key: &ObjectKey) -> Result<Manifest, String> {
-    Ok(bucket.get(key)?.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default())
+/// A manifest as the bucket keeps it: empty when there is none, or when what was sealed is not one. `Err` within where
+/// the control plane did not seal what is there, which counts for nothing.
+fn read(bucket: &TeamBucket, list: &KeptObject) -> Result<Result<Manifest, &'static str>, String> {
+    Ok(match bucket.take_bytes(list)? {
+        Taken::Nothing => Ok(Manifest::default()),
+        Taken::Sealed(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
+        Taken::Unsealed(why) => Err(why),
+    })
 }
 
-fn manifest_key(area: BucketArea, project: &str, revision: &str) -> Result<ObjectKey, String> {
-    ObjectKey::new(area, &format!("{project}/{revision}/manifest.json")).map_err(|e| e.to_string())
+/// The list of a revision's cached files in `area`.
+fn list_of(area: CacheArea, project: &str, revision: &str) -> Result<KeptObject, String> {
+    let project = ProjectId::parse(project).map_err(|e| e.to_string())?;
+    let revision = RevisionId::parse(revision).map_err(|e| e.to_string())?;
+    Ok(KeptObject::AppCaches { area, project, revision })
 }
 
-fn file_key(area: BucketArea, project: &str, revision: &str, name: &str) -> Result<ObjectKey, String> {
-    ObjectKey::new(area, &format!("{project}/{revision}/{name}")).map_err(|e| e.to_string())
+fn file_key(area: CacheArea, project: &str, revision: &str, name: &str) -> Result<ObjectKey, String> {
+    ObjectKey::new(area.bucket(), &format!("{project}/{revision}/{name}")).map_err(|e| e.to_string())
 }

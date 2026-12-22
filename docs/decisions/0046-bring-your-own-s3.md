@@ -107,3 +107,10 @@ without being pointed at its own network?
   (`ANSWERS_WITHIN`): it is out of reach, or the connection is one the far end has forgotten, and a build that asks
   it for a kept build or cache waits that long, not the half hour. A bucket that stops answering in the middle of
   moving a large object is still waited for until that request's half hour runs out.
+
+## Changed 21 December 2026: what comes back is checked
+
+A build, a build cache and the list of an app's caches are taken back only where the control plane sealed them, which it
+does for a server that runs or built that app (decision 0227). A build waiting in `<data>/keeping/` is therefore sent even
+when something is at its key already, which may be anyone's; and a live app's build kept before this is sent once more,
+sealed.

@@ -2,7 +2,7 @@
 //! and the deploy spec it followed), then the build's checkout under `build/`, without `.git`, gzipped tar. Modes and symbolic links are
 //! kept as they are (a package manager's links and executables work after unpacking), and nothing in an archive
 //! is written outside the folder it is unpacked into. A project's build cache (decision 0079) is packed the same way,
-//! with no `weft.json`.
+//! with no `weft.json`. What the team's bucket gives back is unpacked only once it is `Checked` (decision 0227).
 
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
@@ -13,6 +13,8 @@ use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use serde::{Deserialize, Serialize};
 use weft_domain::{CommitNote, DeploySpec};
+
+use crate::sealed::Checked;
 
 const MANIFEST: &str = "weft.json";
 const BUILD: &str = "build";
@@ -80,14 +82,24 @@ fn pack_with(workdir: &Path, built: Option<&Built>, archive: &Path) -> std::io::
     file.into_inner().map_err(std::io::IntoInnerError::into_error)?.sync_all()
 }
 
-/// Unpacks `archive` into `workdir`, which it replaces whole, and says what was built. An archive that is not
-/// one of Weft's leaves `workdir` as it was.
-pub(crate) fn unpack(archive: &Path, workdir: &Path) -> std::io::Result<Built> {
+impl Checked {
+    /// Unpacks a build packed by `pack` into `workdir`, which it replaces whole, and says what was built. An archive
+    /// that is not one of Weft's leaves `workdir` as it was.
+    pub(crate) fn unpack_build(self, workdir: &Path) -> std::io::Result<Built> {
+        unpack(self.path(), workdir)
+    }
+
+    /// Unpacks a folder packed by `pack_folder` into `folder`, which it replaces whole.
+    pub(crate) fn unpack_folder(self, folder: &Path) -> std::io::Result<()> {
+        unpack_folder(self.path(), folder)
+    }
+}
+
+fn unpack(archive: &Path, workdir: &Path) -> std::io::Result<Built> {
     unpack_with(archive, workdir, Modes::AsPacked, read_manifest)
 }
 
-/// Unpacks a folder packed by `pack_folder` into `folder`, which it replaces whole.
-pub(crate) fn unpack_folder(archive: &Path, folder: &Path) -> std::io::Result<()> {
+fn unpack_folder(archive: &Path, folder: &Path) -> std::io::Result<()> {
     unpack_with(archive, folder, Modes::AsPacked, |_| Ok(()))
 }
 

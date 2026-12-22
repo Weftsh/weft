@@ -128,5 +128,6 @@ pub(super) async fn for_agent<S: Stores>(
             access_key_id: access.access_key,
             secret_access_key: access.secret,
         }),
+        keys: super::seals::keys(&state),
     }))
 }

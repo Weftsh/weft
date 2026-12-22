@@ -11,7 +11,7 @@ use super::{
     billing, blobs, bypass, challenges, cli_login, cloud_sizes, clouds, dashboard, deliveries, deployments,
     diagnose, disk, domains, drain, edge, env, feedback, firewall, github, github_app, hooks, hygiene,
     import, jobs, logs, marketplace, mcp_http, members, metrics, networks, oauth, openapi, page_policy,
-    preview_sign_in, production_key, projects, referrals, report, router_links, routing_table, runs,
+    preview_sign_in, production_key, projects, referrals, report, router_links, routing_table, runs, seals,
     secret_key, server_list, servers, share_links, sign_in, smoke, ssh_keys, storage, tokens, tools, uploads,
     uptime,
 };
@@ -46,6 +46,7 @@ fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
         .route(weft_contracts::APPS_ROUTE.1, post(app_states::record::<S>))
         .route("/v1/agent/smoke-tests", post(smoke::record::<S>))
         .route("/v1/agent/storage", get(storage::for_agent::<S>))
+        .route(weft_contracts::seals::SEAL_ROUTE.1, post(seals::seal::<S>))
         .route(weft_contracts::uploads::FETCH_ROUTE.1, get(uploads::fetch::<S>))
         .route(
             weft_contracts::challenges::KEEP_ROUTE.1,

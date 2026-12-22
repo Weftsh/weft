@@ -825,7 +825,9 @@ weft storage show                                       # the place and the key'
 ```
 
 Each server then keeps every build it makes in the bucket, and a server that lacks one (a new disk, an app moved
-to it) takes it from there instead of building again; variables stay with the control plane. The apps' image and page
+to it) takes it from there instead of building again; variables stay with the control plane. A server runs, or builds
+from, only what the control plane sealed for the app's own servers: anything else it finds there it leaves, says so in
+the deployment's log, and builds the commit again. The apps' image and page
 caches go there too, once a minute (the router's optimised images, and Next.js's optimised images, fetch cache and the
 pages it renders again), and come back with the build, so an image is made once and a page rendered again before a
 move is the page served after it (decision 0106). A control plane checks

@@ -179,7 +179,7 @@ impl Agent {
         }
         let Ok(Some(bucket)) = self.bucket_now() else { return };
         let server = self.config.server.as_str().to_owned();
-        std::thread::spawn(move || probe(&*bucket, &server));
+        std::thread::spawn(move || bucket.probe(&server));
     }
 }
 

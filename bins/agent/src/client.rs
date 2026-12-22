@@ -392,6 +392,8 @@ mod again;
 
 #[path = "client_challenges.rs"]
 mod challenges;
+#[path = "client_seals.rs"]
+mod seals;
 
 #[cfg(test)]
 #[path = "client_tests.rs"]

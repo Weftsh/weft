@@ -82,6 +82,7 @@ pub mod redeploys;
 pub mod referrals;
 pub mod rekey;
 pub mod runs;
+mod sealing;
 pub mod server_build;
 pub mod server_install;
 pub mod server_keys;
