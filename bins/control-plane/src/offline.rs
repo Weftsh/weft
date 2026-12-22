@@ -42,18 +42,20 @@ pub async fn look_at_every_server<S: Stores, U: UptimeProbe>(
     state: &AppState<S>,
     probe: &U,
 ) -> Result<Vec<Told>, String> {
-    let told = state.offline(probe).look().await.map_err(|e| e.to_string())?;
-    for Told { server, tell, entry } in &told {
+    let looked = state.offline(probe).look().await.map_err(|e| e.to_string());
+    let told = looked.as_deref().unwrap_or_default();
+    let offline: Vec<_> =
+        told.iter().filter(|t| t.tell == Tell::WentOffline).map(|t| t.server.clone()).collect();
+    // Whatever became of the look: one that failed at a server may have told the teams of those before it.
+    crate::hooks::servers_offline(state, &offline).await;
+    for Told { server, tell, entry } in told {
         let event = match tell {
             Tell::WentOffline => SERVER_OFFLINE,
             Tell::CameBack => SERVER_BACK,
         };
         state.capture(&entry.team, event, BTreeMap::from([("server".to_owned(), server.to_string())]));
-        if matches!(tell, Tell::WentOffline) {
-            crate::hooks::server_went_offline(state, &entry.team, server).await;
-        }
     }
-    Ok(told)
+    looked
 }
 
 /// Looks at every server every `EVERY` until the process stops, asking routers through `probe` at their own

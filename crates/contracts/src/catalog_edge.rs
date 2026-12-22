@@ -44,6 +44,7 @@ pub(crate) const DISABLE: Operation = Operation {
     mcp_tool: "disable_edge",
     effect: Effect::OVERWRITES.outside(),
     summary: "Turn edge mode off: every app answers at its own server's address again, and the address is given \
-              back two minutes later",
+              back two minutes after Weft's names have left it, for the provider to give to another customer. Answers \
+              each custom domain whose A record may still be the address, with the record to make in its place",
     inputs: &[],
 };

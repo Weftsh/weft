@@ -89,7 +89,7 @@ fn full(
     }
 }
 
-fn parse(mut body: Box<dyn Read>) -> Result<FullMetrics, String> {
+fn parse(mut body: Box<dyn Read + Send>) -> Result<FullMetrics, String> {
     let mut text = Vec::new();
     body.read_to_end(&mut text).map_err(|e| format!("its answer broke off: {e}"))?;
     serde_json::from_slice(&text).map_err(|_| "its router answered something other than metrics".to_owned())

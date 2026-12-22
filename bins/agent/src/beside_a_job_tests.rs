@@ -82,7 +82,8 @@ fn soon(what: &str, seen: impl Fn() -> bool) {
 
 /// The workers that run, by revision.
 fn running(runtime: &impl Runtime) -> Vec<String> {
-    let processes = runtime.processes().into_iter().filter(|(_, status)| *status == ProcessStatus::Running);
+    let processes =
+        runtime.processes().unwrap().into_iter().filter(|(_, status)| *status == ProcessStatus::Running);
     processes.filter_map(|(id, _)| id.split('.').nth(1).map(str::to_owned)).collect()
 }
 
@@ -334,8 +335,7 @@ fn what_an_app_said_as_it_crashed_is_sent_though_it_starts_again_at_once() {
     }
 }
 
-/// Only an app that ended has last words to wait for: what else the table asks for starts at once, however long the
-/// control plane takes over the lines the others printed.
+/// What the table asks for starts at once, however long the control plane takes over the lines the others printed.
 #[test]
 fn a_rollback_starts_though_the_control_plane_is_slow_to_take_lines() {
     let data = TempDir::new("agent-rollback-slow-logs");

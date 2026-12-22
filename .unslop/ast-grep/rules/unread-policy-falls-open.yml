@@ -1,0 +1,79 @@
+id: unread-policy-falls-open
+language: Rust
+severity: error
+ignores: ['**/tests/**', '**/tests*.rs', '**/*_tests.rs']
+message: What cannot be read falls back to a policy that lets people in
+note: |
+  `AccessPolicy::default()` lets in the whole team, and leaves production open; `Firewall::default()` lets in everyone. Read
+  for want of one name or rule, they undo what the project's owner set, on whichever server is a release behind. Keep
+  what reads (`AccessPolicy::from_grantees` of the names that do) or shut what does not (`Firewall::close`).
+  `unwrap_or_default()` and `Default::default()` are the same default without its name.
+utils:
+  opens:
+    any:
+      - { kind: call_expression, regex: '^(\w+::)*(AccessPolicy|Firewall)::default\(\)$' }
+      - { kind: call_expression, regex: '^(\w+::)*Default::default\(\)$', matches: a-policy }
+  # An expression whose value is a policy, by what is written around it: a rule sees no types.
+  a-policy:
+    any:
+      - inside:
+          kind: let_declaration
+          any:
+            - has: { field: type, regex: '^(\w+::)*(AccessPolicy|Firewall)$' }
+            - has: { field: pattern, regex: '^(access|policy|firewall)$' }
+      - inside: { kind: field_initializer, has: { field: field, regex: '^(access|firewall)$' } }
+      - inside: { kind: assignment_expression, has: { field: left, regex: '(^|\.)(access|policy|firewall)$' } }
+      - inside:
+          kind: base_field_initializer
+          inside:
+            stopBy: end
+            kind: struct_expression
+            has: { field: name, regex: '^(\w+::)*(AccessPolicy|Firewall)$' }
+      - inside: { kind: return_expression, inside: { stopBy: { kind: closure_expression }, matches: answers-a-policy } }
+      - inside: { kind: block, inside: { matches: answers-a-policy } }
+      - inside: { matches: hands-on, all: [{ matches: a-policy }] }
+      - inside: { kind: if_expression, field: consequence, matches: a-policy }
+      - inside: { kind: if_expression, field: alternative, matches: a-policy }
+      - inside: { kind: match_expression, field: body, matches: a-policy }
+  answers-a-policy:
+    kind: function_item
+    has: { field: return_type, regex: '^((\w+::)*(Result|Option)<)?(\w+::)*(AccessPolicy|Firewall)\b' }
+  # What has the value of the expression in it, besides an `if` and a `match`, whose condition is no part of theirs.
+  hands-on:
+    any:
+      - { kind: block }
+      - { kind: expression_statement, not: { regex: ';$' } }
+      - { kind: else_clause }
+      - { kind: match_arm }
+      - { kind: match_block }
+      - { kind: closure_expression }
+      - { kind: arguments }
+      - { kind: call_expression, any: [{ matches: falls-back }, { has: { field: function, regex: '^(Ok|Some)$' } }] }
+  # `read.unwrap_or(..)`, `.unwrap_or_else(|_| ..)`, `.map_or(.., ..)`, `.map_or_else(|_| .., ..)`, `.or_else(..)`.
+  falls-back:
+    kind: call_expression
+    has:
+      field: function
+      kind: field_expression
+      has: { field: field, regex: '^(unwrap_or|unwrap_or_else|map_or|map_or_else|or_else)$' }
+rule:
+  any:
+    - matches: opens
+      inside: { stopBy: end, kind: arguments, inside: { matches: falls-back } }
+    # The `Err` arm of a `match`.
+    - matches: opens
+      inside:
+        stopBy: end
+        kind: match_arm
+        has: { field: pattern, regex: '^Err\b' }
+    # `let Ok(..) = .. else { .. }`.
+    - matches: opens
+      inside:
+        stopBy: end
+        kind: let_declaration
+        has: { field: pattern, regex: '^Ok\b' }
+        any: [{ has: { field: alternative, stopBy: neighbor, kind: block } }]
+    - pattern: $READ.unwrap_or_default()
+      any:
+        - matches: a-policy
+        - has: { stopBy: end, kind: type_arguments, regex: '\b(AccessPolicy|Firewall)\b' }

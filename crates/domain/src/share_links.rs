@@ -10,6 +10,11 @@ use crate::time::Timestamp;
 /// so a router whose clock is behind never reads it as still good and no longer revoked (`specs/tla/ShareLinks.tla`).
 pub const REVOKED_NAMED_FOR: Duration = Duration::from_secs(24 * 3600);
 
+/// The most share links of a project's that have not been out of date for `REVOKED_NAMED_FOR`: the most of them that its
+/// team's routing tables can have to name as revoked. A link lasts 30 days at most, so this is one an hour, day and
+/// night.
+pub const MAX_SHARE_LINKS: usize = 750;
+
 /// Who revoked a link, as the activity log names them, and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Revocation {

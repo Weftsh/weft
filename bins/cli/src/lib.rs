@@ -4,6 +4,7 @@
 mod abuse;
 mod access;
 mod agents;
+mod ahead;
 mod alerts;
 mod app_key;
 mod args;
@@ -91,7 +92,7 @@ pub fn run(
 }
 
 /// What reads a link a server's router answers (a whole log's): its body, or why not.
-pub type Open<'a> = &'a dyn Fn(&str) -> Result<Box<dyn std::io::Read>, String>;
+pub type Open<'a> = &'a dyn Fn(&str) -> Result<Box<dyn std::io::Read + Send>, String>;
 
 /// `run`, reading routers' links with `open`: tests reach their own routers by the names the links give.
 pub fn run_with(

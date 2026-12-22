@@ -7,7 +7,7 @@ use weft_domain::{GitHubAccount, GitHubLogin, Member, Membership, TeamId, Timest
 use weft_ports::{AccountStoreError, Removal};
 
 use crate::accounts::{login, unavailable};
-use crate::{corrupt, millis, timestamp};
+use crate::{corrupt, millis, readable, timestamp};
 
 type Result<T> = std::result::Result<T, AccountStoreError>;
 
@@ -128,13 +128,14 @@ pub(crate) async fn of(tx: &mut PgConnection, of: &TeamId) -> Result<Vec<Member>
     .fetch_all(tx)
     .await
     .map_err(unavailable)?;
-    rows.into_iter()
-        .map(|(name, id, at)| {
-            let github_id =
-                id.map(u64::try_from).transpose().map_err(|e| unavailable(corrupt("members", e)))?;
-            Ok(Member { login: login("members", &name)?, github_id, added_at: timestamp(at) })
+    Ok(readable(rows, |(name, id, at)| {
+        let github_id = id.map(u64::try_from).transpose().map_err(|e| unavailable(corrupt("members", e)))?;
+        Ok::<_, AccountStoreError>(Member {
+            login: login("members", &name)?,
+            github_id,
+            added_at: timestamp(at),
         })
-        .collect()
+    }))
 }
 
 /// The teams `account` is on, the one it joined first first: by its id, or by login where nobody has signed in under
@@ -149,9 +150,9 @@ pub(crate) async fn teams(tx: &mut PgConnection, account: &GitHubAccount) -> Res
     .fetch_all(tx)
     .await
     .map_err(unavailable)?;
-    rows.into_iter()
-        .map(|(of, name)| Ok(Membership { team: team(&of)?, login: login("members", &name)? }))
-        .collect()
+    Ok(readable(rows, |(of, name)| {
+        Ok::<_, AccountStoreError>(Membership { team: team(&of)?, login: login("members", &name)? })
+    }))
 }
 
 /// Makes `founder` the first member of a team of their own, unless they are on one. `own` is theirs only where nobody

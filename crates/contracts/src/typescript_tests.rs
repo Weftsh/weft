@@ -6,6 +6,7 @@ fn web_sdk_has_every_operation_of_the_contract() {
     for (file, wanted) in [
         ("operations.ts", typescript()),
         ("marketplace-operations.ts", marketplace_operations_typescript()),
+        ("webhook-events.ts", webhook_events_typescript()),
         ("webhook-operations.ts", webhook_operations_typescript()),
         ("operator-routes.ts", operator_routes_typescript()),
         ("clouds.ts", clouds_typescript()),

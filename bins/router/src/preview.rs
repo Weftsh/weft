@@ -23,6 +23,9 @@ use crate::percent::{self, Malformed};
 use crate::proxy::plain as text;
 use crate::state::RouterState;
 
+#[path = "let_in.rs"]
+pub(crate) mod let_in;
+
 /// How long a browser has to sign in before its verifier is gone.
 const PENDING_SECONDS: u64 = 600;
 /// How old a grant the policy keeps out is before its bearer is asked to sign in again: one just signed is refused, so
@@ -59,21 +62,21 @@ fn redirect(to: &str, cookies: &[String]) -> Response {
     response
 }
 
-/// The grant in `text`, if the control plane signed it for this host and project, it is current, and
+/// The grant in `text`, if the control plane signed it for this host and project, it was current at `at`, and
 /// `verifier` is the one its challenge was made from.
 fn valid(
     state: &RouterState,
     sign_in: &PreviewSignIn,
     route: &HostRoute,
-    text: &str,
-    verifier: &str,
+    (text, verifier): (&str, &str),
+    at: weft_domain::Timestamp,
 ) -> Option<PreviewGrant> {
     // Signed under the key sign-in names, or, while the control plane's secret key changes, any it checks under.
     let signed = |json: &[u8], signature: &[u8]| {
         Ed25519Check.verify(&sign_in.key, json, signature) || state.signed(json, signature)
     };
     let grant = PreviewGrant::decode(text, signed)?;
-    let current = state.clock.now().as_millis() < grant.expires_at;
+    let current = at.as_millis() < grant.expires_at;
     let ours = grant.host.eq_ignore_ascii_case(&route.host) && grant.project == route.project;
     (current && ours && RandomTokens.digest(verifier) == grant.challenge).then_some(grant)
 }
@@ -218,6 +221,18 @@ fn by_share(
     shared(state, route, policy, kept).map(|link| (Some(Seen::ShareLink(link.id)), Ok(Passed::default())))
 }
 
+/// The session a sign-in left in this browser, if it was good at `at`.
+fn session(
+    state: &RouterState,
+    sign_in: &PreviewSignIn,
+    route: &HostRoute,
+    headers: &HeaderMap,
+    at: weft_domain::Timestamp,
+) -> Option<PreviewGrant> {
+    let kept = cookie(headers, &own(state, PREVIEW_COOKIE))?;
+    valid(state, sign_in, route, kept.rsplit_once('~')?, at)
+}
+
 /// A grant from sign-in being taken, or the session it left in this browser, judged by the policy as it is now.
 fn by_session(
     state: &RouterState,
@@ -241,9 +256,7 @@ fn by_session(
             ),
         });
     }
-    let grant = cookie(asked.headers, &own(state, PREVIEW_COOKIE))
-        .and_then(|value| value.rsplit_once('~'))
-        .and_then(|(grant, verifier)| valid(state, sign_in, route, grant, verifier))?;
+    let grant = session(state, sign_in, route, asked.headers, state.clock.now())?;
     Some(match decision(state, sign_in, route, &grant, policy) {
         Decision::Allow(_) => (
             Some(Seen::Person(grant.login.clone())),
@@ -357,7 +370,7 @@ fn take_grant(
 ) -> Option<(Response, String)> {
     let verifier = cookie(headers, &own(state, PENDING_COOKIE))?;
     let grant_text = query(uri, "grant")?;
-    let grant = valid(state, sign_in, route, &grant_text, verifier)?;
+    let grant = valid(state, sign_in, route, (&grant_text, verifier), state.clock.now())?;
     let path = query(uri, "path").and_then(|path| LocalPath::parse(&path)).unwrap_or_else(LocalPath::root);
     let seconds = grant.expires_at.saturating_sub(state.clock.now().as_millis()) / 1_000;
     let session = set_cookie(state, PREVIEW_COOKIE, &format!("{grant_text}~{verifier}"), seconds);

@@ -95,8 +95,15 @@ impl World {
         }
     }
 
+    /// The one entry a look wrote, if it wrote one.
     fn tick(&self) -> Option<Activity> {
-        block_on(self.autoscaling().tick(|_| Some(&self.cloud), &test_release())).unwrap()
+        let mut looked = self.look(|_| Some(&self.cloud));
+        assert!(looked.wrote.len() <= 1 && looked.failed.is_empty(), "{looked:?}");
+        looked.wrote.pop()
+    }
+
+    fn look<'p>(&self, provider_for: impl Fn(CloudKind) -> Option<&'p FakeCloud>) -> Looked {
+        block_on(self.autoscaling().tick(provider_for, &test_release())).unwrap()
     }
 
     /// An app placed on the team's server, setting aside `memory_mb` there.
@@ -328,49 +335,8 @@ fn drains_a_server_it_made_that_runs_no_apps_and_then_destroys_it() {
     assert_eq!(world.tick(), None, "the team's own server is never drained");
 }
 
-/// `specs/tla/ServerLifecycle.tla`, `must-fail-nodeadline`: a machine whose first boot never calls in.
-#[test]
-fn gives_up_on_a_server_whose_agent_never_calls_in_then_destroys_it() {
-    let world = World::new(4096, "2", ScalingMode::On);
-    let autoscaling = world.autoscaling();
-    let clouds = autoscaling.cloud();
-    let (made, _) =
-        block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
-    assert_eq!(world.tick(), None, "booting: the autoscaler waits for it");
-    world.clock.advance(weft_domain::BOOT_DEADLINE);
-    let given_up = world.tick().expect("it acts");
-    assert_eq!(given_up.what, format!("gave up on {}", made.id));
-    assert!(given_up.why.contains("never called in within 15 minutes"), "{given_up:?}");
-    assert_eq!(world.standing(&made.id), Standing::Retired);
-    let destroyed = world.tick().expect("it acts");
-    assert_eq!(destroyed.what, format!("destroyed {} in hetzner", made.id));
-    assert_eq!(world.machines(), 0);
-    assert!(
-        block_on(world.clouds.servers(&world.team)).unwrap().is_empty(),
-        "and nothing holds the autoscaler any more"
-    );
-}
-
-#[test]
-fn keeps_a_server_whose_agent_calls_in_however_late() {
-    let world = World::new(4096, "2", ScalingMode::On);
-    let autoscaling = world.autoscaling();
-    let clouds = autoscaling.cloud();
-    let (made, _) =
-        block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
-    world.clock.advance(weft_domain::BOOT_DEADLINE);
-    block_on(world.servers.seen(
-        &made.id,
-        &TeamId::first(),
-        &AgentReport::new("0.1.0", Some(4096)),
-        world.clock.now(),
-    ))
-    .unwrap();
-    let next = world.tick();
-    assert!(next.as_ref().is_none_or(|e| !e.what.starts_with("gave up")), "{next:?}");
-    assert_eq!(world.machines(), 1);
-}
-
+#[path = "autoscaling_accounts_tests.rs"]
+mod accounts;
 #[path = "autoscaling_alerts_tests.rs"]
 mod alerts;
 #[path = "autoscaling_load_tests.rs"]

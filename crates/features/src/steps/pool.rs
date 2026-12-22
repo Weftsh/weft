@@ -24,6 +24,8 @@ pub(super) const WITHIN: Duration = Duration::from_secs(30);
 pub(crate) struct Pool {
     /// The port every router listens on, each at its own server's address.
     pub(super) port: Option<u16>,
+    /// The pool's port at each server's address, held from the first server on.
+    places: Vec<(IpAddr, tokio::net::TcpSocket)>,
     /// The port every router serves HTTPS and takes the channel from the team's others on, where they do.
     pub(super) https_port: Option<u16>,
     pub(super) servers: Vec<Server>,
@@ -110,20 +112,27 @@ pub(super) fn server<'a>(world: &'a Weft, id: &str) -> &'a Server {
     pool(world).servers.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("{id} is not running"))
 }
 
-/// Where a server's router listens: at the pool's port, or at one of its own choosing for the pool's first server.
-/// Never one the kernel hands out: free at srv_1's address, it may be taken at srv_2's, as by the router's own tests,
-/// whose visitors come from 127.0.0.2. A port found free may be another scenario's app's before it is listened on, as
-/// the agents choose theirs from the same range: the first server takes another then. Shared, so a scenario that fails
-/// the server holds its port as its router stops (`failover.rs`).
-fn listen(address: IpAddr, pools: Option<u16>) -> std::io::Result<tokio::net::TcpListener> {
-    let at = |port| super::down::shared_listener(std::net::SocketAddr::new(address, port));
-    if let Some(port) = pools {
-        return at(port);
-    }
-    (0..20)
-        .map(|_| at(weft_testkit::free_port()))
-        .find(Result::is_ok)
-        .unwrap_or_else(|| at(weft_testkit::free_port()))
+/// The addresses a pool holds its port at: as many as any scenario has servers.
+const PLACES: u8 = 4;
+
+/// One port at every address the pool's servers may have, each held by a socket that does not listen until its server
+/// joins. Free at srv_1's address, it may be taken at srv_2's, or be by the time srv_2 joins ("Address already in
+/// use"), so a port taken at any of them is passed over, and none is let go of in between. Never one the kernel hands
+/// out. Shared, so a scenario that fails the server holds its port as its router stops (`failover.rs`).
+fn places() -> Vec<(IpAddr, tokio::net::TcpSocket)> {
+    let at = |port: u16| -> std::io::Result<Vec<_>> {
+        let addresses = (1..=PLACES).map(|n| IpAddr::V4(Ipv4Addr::new(127, 0, 0, n)));
+        addresses.map(|ip| Ok((ip, super::down::bound(std::net::SocketAddr::new(ip, port))?))).collect()
+    };
+    let free = (0..200).find_map(|_| at(weft_testkit::free_port()).ok());
+    free.expect("no port is free at every address of a pool's servers")
+}
+
+/// Has the place at `address` listen, for the router of the server that joins there.
+fn listen(places: &mut Vec<(IpAddr, tokio::net::TcpSocket)>, address: IpAddr) -> tokio::net::TcpListener {
+    let at = places.iter().position(|(ip, _)| *ip == address);
+    let at = at.unwrap_or_else(|| panic!("no place is held for a server's router at {address}"));
+    places.remove(at).1.listen(1024).unwrap()
 }
 
 /// A server of `memory_mb` joins the pool, at the next address on the loopback, and has called in once it returns.
@@ -142,8 +151,8 @@ pub(super) async fn join_at(
     address: IpAddr,
     channel: Option<std::net::SocketAddr>,
 ) {
-    let listener = listen(address, world.pool.as_ref().and_then(|p| p.port))
-        .unwrap_or_else(|e| panic!("{id}'s router cannot listen at {address}: {e}"));
+    let mut places = world.pool.as_mut().map_or_else(places, |pool| std::mem::take(&mut pool.places));
+    let listener = listen(&mut places, address);
     let port = listener.local_addr().unwrap().port();
     let (fetched, reach) = (Fetches::default(), Arc::new(AtomicBool::new(true)));
     let source: Box<dyn Source + Send + Sync> = match world.repositories.clone() {
@@ -168,7 +177,7 @@ pub(super) async fn join_at(
     let loop_ = running(world, Arc::clone(&agent), &started.data);
     let run = started.data.path().join("run");
     let pool = world.pool.get_or_insert_with(Pool::default);
-    pool.port = Some(port);
+    (pool.port, pool.places) = (Some(port), places);
     pool.runs.lock().unwrap().push((id.to_owned(), run));
     pool.servers.push(Server {
         id: id.to_owned(),

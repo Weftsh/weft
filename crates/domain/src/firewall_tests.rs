@@ -156,6 +156,20 @@ fn reads_the_visitor_from_a_trusted_proxy_as_the_rightmost_untrusted_hop() {
     assert_eq!(client_address(ip("::ffff:10.0.0.2"), &["198.51.100.4"], &proxies), ip("198.51.100.4"));
 }
 
+#[test]
+fn a_closed_firewall_refuses_everyone_an_allow_lets_in_too() {
+    let mut firewall = Firewall::default();
+    firewall.set(IpNet::parse("203.0.113.0/24").unwrap(), IpAction::Allow).unwrap();
+    assert!(firewall.admits(ip("203.0.113.7")));
+    firewall.close();
+    firewall.close();
+    for visitor in ["203.0.113.7", "198.51.100.4", "::ffff:203.0.113.7", "2001:db8::1"] {
+        assert!(!firewall.admits(ip(visitor)), "{visitor}");
+    }
+    let rules: Vec<String> = firewall.rules.iter().map(|rule| rule.net.to_string()).collect();
+    assert_eq!(rules, ["203.0.113.0/24", "0.0.0.0/0", "::/0"]);
+}
+
 proptest! {
     #[test]
     fn a_limit_never_lets_more_than_its_requests_through_at_once_or_twice_them_in_a_window(

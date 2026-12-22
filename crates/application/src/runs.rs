@@ -3,7 +3,7 @@
 //! it ended, under the lease it holds.
 
 use weft_domain::{
-    EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, Project, ProjectId, RUN_ATTEMPTS,
+    EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, Project, ProjectId, RUN_ATTEMPTS, Revision,
     RevisionId, RevisionStatus, RunCommand, RunEnd, RunState, ServerId, Timestamp,
 };
 use weft_ports::{
@@ -138,11 +138,7 @@ impl<
     }
 
     /// The deployment a run is for: the one named, or production's.
-    async fn deployment(
-        &self,
-        project: &Project,
-        named: Option<&RevisionId>,
-    ) -> Result<weft_domain::Revision, RunError> {
+    async fn deployment(&self, project: &Project, named: Option<&RevisionId>) -> Result<Revision, RunError> {
         let deployments = self.deployments();
         let id = match named {
             Some(id) => id.clone(),
@@ -156,18 +152,22 @@ impl<
     }
 
     /// One of `project`'s runs. A run whose server went quiet is failed as it is read once its lease has run out,
-    /// as the next claim would fail it: with one server in the pool, and that one quiet, no claim comes.
-    pub async fn get(&self, project: &ProjectId, id: &JobId) -> Result<Run, RunError> {
+    /// as the next claim would fail it: with one server in the pool, and that one quiet, no claim comes. The
+    /// deployments whose builds ran out by then fail with it, and are answered beside it for their teams to be told.
+    pub async fn get(&self, project: &ProjectId, id: &JobId) -> Result<(Run, crate::Ended), RunError> {
         let mut job = self.jobs.get(id).await?;
-        if job.as_ref().is_some_and(|job| job.lease.ran_out(self.clock.now())) {
+        let mut ended = crate::Ended::default();
+        let ran_out = |job: &Job| job.kind.app().0 == project && job.lease.ran_out(self.clock.now());
+        if job.as_ref().is_some_and(ran_out) {
             let (jobs, deployments, servers, ids, clock) =
                 (self.jobs, self.deployments, self.servers, self.ids, self.clock);
-            Builds { jobs, deployments, servers, ids, clock, policy: self.policy }.expire().await?;
+            ended = Builds { jobs, deployments, servers, ids, clock, policy: self.policy }.expire().await?;
             job = self.jobs.get(id).await?;
         }
         job.as_ref()
             .and_then(Run::of)
             .filter(|run| &run.project == project)
+            .map(|run| (run, ended))
             .ok_or_else(|| RunError::Unknown(id.clone()))
     }
 

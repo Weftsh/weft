@@ -1,0 +1,14 @@
+id: list-read-fails-whole
+valid:
+  - 'async fn all(&self) -> Result<Vec<Project>, Error> { let rows = sql.fetch_all(&self.pool).await?; Ok(readable(&rows, project)) }'
+  - 'async fn read(&self) -> Result<Vec<Minute>, Error> { let rows = sql.fetch_all(&self.pool).await?; Ok(rows.into_iter().map(minute).collect()) }'
+  - 'fn names(projects: &[ProjectId]) -> Vec<String> { projects.iter().map(ToString::to_string).collect() }'
+  - 'async fn lapse(&self) -> Result<(), Error> { let rows = sql.fetch_all(&self.pool).await?; for job in readable(&rows, read_job) { write(&mut tx, &job).await?; } Ok(()) }'
+  - 'async fn save(&self, kept: Kept) -> Result<(), Error> { for (id, measure) in kept { writes.push(serde_json::to_string(&measure).map_err(away)?); } Ok(()) }'
+  - 'async fn read(&self) -> Result<Vec<App>, Error> { let rows = sql.fetch_all(&self.pool).await?; for row in rows { apps.extend(readable([row], |row| Ok(App { id: id(&row)? }))); } Ok(apps) }'
+invalid:
+  - 'async fn all(&self) -> Result<Vec<Project>, Error> { let rows = sql.fetch_all(&self.pool).await?; rows.iter().map(project).collect() }'
+  - 'async fn all(&self) -> Result<Vec<Domain>, Error> { let rows = sql.fetch_all(&self.pool).await?; rows.into_iter().map(|(d, p)| Ok((domain(d)?, project(p)?))).collect() }'
+  - 'fn entries(rows: Vec<Row>) -> Result<Vec<Entry>, Error> { rows.into_iter().map(entry).collect() }'
+  - 'async fn standing(&self) -> Result<Vec<S>, Error> { let by = rows.into_iter().map(revision).collect::<Result<HashMap<_, _>, _>>()?; Ok(by) }'
+  - 'async fn waiting(&self) -> Result<Vec<Job>, Error> { let rows = sql.fetch_all(&self.pool).await?; for row in &rows { let job = read_job(row)?; waiting.push(job); } Ok(waiting) }'

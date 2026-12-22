@@ -89,13 +89,13 @@ fn takes_an_app_up_again_where_it_was() {
     assert_eq!((ask(port), ask(port)), ("1".to_owned(), "2".to_owned()));
 
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
-    assert!(runtime.processes().is_empty(), "a snapshotted app is not running");
+    assert!(runtime.processes().unwrap().is_empty(), "a snapshotted app is not running");
     assert!(!listening(port), "nothing answers while it is frozen");
 
     let started = Instant::now();
     runtime.restore(&spec, &image(&fixture)).unwrap();
     let took = started.elapsed();
-    assert_eq!(runtime.processes(), [(spec.id.clone(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [(spec.id.clone(), ProcessStatus::Running)]);
     assert_eq!(ask(port), "3", "it lost what it had in memory");
     let first = crate::network::first_pid(runtime, &spec.id).unwrap();
     let network = |pid: &str| std::fs::read_link(format!("/proc/{pid}/ns/net")).unwrap();
@@ -167,7 +167,7 @@ fn restores_nothing_where_its_port_was_taken_meanwhile() {
     let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
     let error = runtime.restore(&spec, &image(&fixture)).unwrap_err().to_string();
     assert!(error.starts_with("could not restore `prj_1.rev_1.web`"), "{error}");
-    assert!(runtime.processes().is_empty(), "something runs after a failed restore");
+    assert!(runtime.processes().unwrap().is_empty(), "something runs after a failed restore");
     drop(taken);
     // Started afresh instead, as the agent does.
     runtime.start(&spec).unwrap();

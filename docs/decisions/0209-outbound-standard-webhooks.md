@@ -1,6 +1,7 @@
 # 0209: Outbound Standard Webhooks for team lifecycle events
 
-Date: 2026-12-21. Status: accepted.
+Date: 2026-12-21. Status: accepted. How the outbox is worked, what is bounded and which events are sent yet:
+decision 0236.
 
 ## Question
 

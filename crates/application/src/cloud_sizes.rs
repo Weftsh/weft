@@ -21,7 +21,7 @@ pub struct SizesOffered {
 }
 
 /// A region as a team asked for it, as `connect` reads it.
-fn region_name(region: &str) -> Result<String, CloudError> {
+pub(crate) fn region_name(region: &str) -> Result<String, CloudError> {
     let region = region.trim().to_ascii_lowercase();
     if region.is_empty()
         || region.len() > 40

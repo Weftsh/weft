@@ -163,7 +163,7 @@ fn two_apps_on(data: &TempDir, runtime: &Arc<MemoryRuntime>, bytes: Arc<AtomicU6
     build(data.path(), "prj_2", "rev_2", 2 * HOUR);
     route(data.path(), &[("prj_1", "rev_1"), ("prj_2", "rev_2")]);
     assert!(agent.run_once().is_err(), "the control plane is out of reach, and the apps run");
-    assert_eq!(agent.apps.running_apps().len(), 2);
+    assert_eq!(agent.apps.running_apps().unwrap().len(), 2);
     agent
 }
 
@@ -179,12 +179,16 @@ fn stops_the_running_app_whose_folder_grew_most_since_the_last_look_and_keeps_it
     let agent = two_apps(&data, &runtime, 5);
     writes(&data, "prj_1/rev_1", 4_000);
     agent.look_at_disk();
-    assert_eq!(agent.apps.running_apps().len(), 2, "what was written before the first look is not judged");
+    assert_eq!(
+        agent.apps.running_apps().unwrap().len(),
+        2,
+        "what was written before the first look is not judged"
+    );
     writes(&data, "prj_1/rev_1", 10);
     writes(&data, "prj_2/rev_2", 1_000);
     agent.look_at_disk();
     assert!(agent.apps.is_stopped("prj_2", "rev_2"), "it grew most since the last look");
-    assert_eq!(agent.apps.running_apps().into_iter().collect::<Vec<_>>(), ["prj_1/rev_1"]);
+    assert_eq!(agent.apps.running_apps().unwrap().into_iter().collect::<Vec<_>>(), ["prj_1/rev_1"]);
     assert!(kept(data.path(), "prj_2", "rev_2"));
     assert!(data.path().join("builds/prj_2/rev_2/written-1000").is_file());
 }
@@ -199,7 +203,25 @@ fn stops_the_app_whose_output_grew_most_as_one_that_writes_files() {
     runtime.print("prj_2.rev_2.worker", &"tick\n".repeat(1_000));
     agent.look_at_disk();
     assert!(agent.apps.is_stopped("prj_2", "rev_2"), "what it prints is on the same disk");
-    assert_eq!(agent.apps.running_apps().into_iter().collect::<Vec<_>>(), ["prj_1/rev_1"]);
+    assert_eq!(agent.apps.running_apps().unwrap().into_iter().collect::<Vec<_>>(), ["prj_1/rev_1"]);
+}
+
+/// A look that could not tell what runs is no measure: taken for one, the next would find no app grown, or count the
+/// whole of one's output as written since.
+#[test]
+fn a_look_that_cannot_tell_what_runs_leaves_the_next_to_judge_by_the_one_before() {
+    let data = TempDir::new("floor-unlisted");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = two_apps(&data, &runtime, 5);
+    runtime.print("prj_1.rev_1.worker", &"tick\n".repeat(10_000));
+    agent.look_at_disk();
+    runtime.cannot_list(Some("cannot allocate memory"));
+    agent.look_at_disk();
+    runtime.cannot_list(None);
+    writes(&data, "prj_2/rev_2", 1_000);
+    agent.look_at_disk();
+    assert!(agent.apps.is_stopped("prj_2", "rev_2"), "it wrote since the last look that could tell");
+    assert!(!agent.apps.is_stopped("prj_1", "rev_1"), "it has printed nothing since");
 }
 
 #[test]
@@ -210,7 +232,7 @@ fn stops_nothing_above_the_floor_nor_an_app_that_wrote_nothing() {
     agent.look_at_disk();
     writes(&data, "prj_2/rev_2", 1_000);
     agent.look_at_disk();
-    assert_eq!(agent.apps.running_apps().len(), 2, "above the floor");
+    assert_eq!(agent.apps.running_apps().unwrap().len(), 2, "above the floor");
 
     let data = TempDir::new("floor-quiet");
     let agent = two_apps(&data, &runtime, 5);

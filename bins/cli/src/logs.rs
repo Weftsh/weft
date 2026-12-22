@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 
 use weft_contracts::{ApiError, ErrorCode, LogView, RouterLinks};
 
+use crate::ahead::read_ahead;
 use crate::client::segment;
 use crate::{Cli, Command, Open, connect, link, output};
 
@@ -66,7 +67,8 @@ fn follow(
 }
 
 /// With `--json`, the links themselves; otherwise every server's lines, merged by time as they are read. A server
-/// whose link could not be read is named, and the lines of the others are printed all the same.
+/// whose link could not be read is named, and the lines of the others are printed all the same. Each is read ahead: the
+/// one whose turn is last may wait for as long as the others take to print.
 fn whole_log(
     project: &str,
     links: RouterLinks,
@@ -89,7 +91,10 @@ fn whole_log(
     let mut readers = Vec::new();
     for link in links.links {
         match open(&link.url) {
-            Ok(body) => readers.push((link.server, BufReader::new(body))),
+            Ok(body) => {
+                let body: Box<dyn Read> = Box::new(read_ahead(body));
+                readers.push((link.server, BufReader::new(body)));
+            }
             Err(why) => failed.push(format!("{}: {why}", link.server)),
         }
     }
@@ -148,7 +153,7 @@ fn time(line: Option<&str>) -> &str {
 /// (`WEFT_LINKS_VIA`, `http://203.0.113.9:8080`) when given, with the link's host as the `Host`, for a server whose
 /// names do not resolve to it yet. What went wrong never repeats the link, since its grant opens the log for five
 /// minutes.
-pub(crate) fn open(url: &str, via: Option<&str>) -> Result<Box<dyn Read>, String> {
+pub(crate) fn open(url: &str, via: Option<&str>) -> Result<Box<dyn Read + Send>, String> {
     let agent: ureq::Agent =
         ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into();
     let request = match via.zip(url.strip_prefix("https://").and_then(|rest| rest.split_once('/'))) {

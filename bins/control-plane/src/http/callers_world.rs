@@ -213,7 +213,7 @@ impl World {
         }
     }
 
-    /// What a project has once it is served: a run, a bypass token, a share link and a domain.
+    /// What a project has once it is served: a run, a bypass token of each scope, a share link and a domain.
     async fn furnish(&mut self, project: &str) {
         let app = self.app.clone();
         let path = format!("/v1/projects/acme-{project}");
@@ -221,6 +221,9 @@ impl World {
         self.name(&format!("{project}_run"), id_of(&run));
         let bypass = post(&app, &format!("{path}/bypass-tokens"), json!({})).await;
         self.name(&format!("{project}_bypass"), id_of(&bypass));
+        let live = json!({"scope": "previews-and-production"});
+        let live = post(&app, &format!("{path}/bypass-tokens"), live).await;
+        self.name(&format!("{project}_live_bypass"), id_of(&live));
         post(&app, &format!("{path}/access/allow"), json!({"who": "share-links"})).await;
         post(&app, &format!("{path}/share"), json!({"branch": "feature"})).await;
         let links = authed(&app, Method::GET, &format!("{path}/share-links"), None).await.1;

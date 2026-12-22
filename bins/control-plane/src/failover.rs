@@ -68,6 +68,10 @@ pub async fn fail_over_every_failed_server<S: Stores, U: UptimeProbe>(
 ) -> Result<Vec<FailedOver>, String> {
     let passed = state.failing_over(probe, started).pass().await.map_err(|e| e.to_string())?;
     state.stranded.keep(&passed);
+    let told: Vec<_> = passed.iter().filter(|f| f.told.is_some()).map(|f| f.server.clone()).collect();
+    if !told.is_empty() {
+        crate::hooks::servers_offline(state, &told).await;
+    }
     for failed in &passed {
         if failed.moved.is_empty() && failed.dropped.is_empty() {
             continue;
