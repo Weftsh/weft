@@ -3,7 +3,7 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::time::Duration;
 
-use weft_adapter_config_vercel::VercelJson;
+use weft_adapter_config_vercel::{BuildOutputApi, VercelJson};
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
 use weft_domain::{RepoRef, RepoToken, RootDirectory};
@@ -71,7 +71,7 @@ fn built(root: Option<&str>, clones: impl Fn(&Path), builds: impl Fn(&Path)) -> 
         worker_only: false,
         deployment: crate::Deployment::default(),
     };
-    let configs: [&dyn ConfigSource; 1] = [&VercelJson];
+    let configs: [&dyn ConfigSource; 2] = [&BuildOutputApi, &VercelJson];
     let tools = BuildTools {
         source: &Leaves(clones),
         runner: &Leaves(builds),
