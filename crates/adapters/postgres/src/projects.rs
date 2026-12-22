@@ -146,16 +146,6 @@ impl ProjectStore for PgStores {
         row.as_ref().map(project).transpose()
     }
 
-    async fn named(&self, name: &ProjectSlug) -> Result<Option<Project>, ProjectStoreError> {
-        let row: Option<PgRow> =
-            sqlx::query(concat!("SELECT ", columns!(), " FROM projects WHERE name = $1"))
-                .bind(name.as_str())
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(unavailable)?;
-        row.as_ref().map(project).transpose()
-    }
-
     async fn by_scope(&self, scope: &str) -> Result<Option<Project>, ProjectStoreError> {
         // Scope is derived from the id (decision 0195); list and match until a column holds it.
         let rows: Vec<PgRow> = sqlx::query(concat!("SELECT ", columns!(), " FROM projects"))

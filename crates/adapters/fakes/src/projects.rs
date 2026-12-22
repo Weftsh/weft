@@ -28,10 +28,6 @@ impl ProjectStore for MemoryProjects {
         Ok(lock(&self.0).get(&(team.clone(), name.clone())).cloned())
     }
 
-    async fn named(&self, name: &ProjectSlug) -> Result<Option<Project>, ProjectStoreError> {
-        Ok(lock(&self.0).values().find(|p| p.name == *name).cloned())
-    }
-
     async fn by_scope(&self, scope: &str) -> Result<Option<Project>, ProjectStoreError> {
         Ok(lock(&self.0).values().find(|p| weft_domain::project_scope(&p.id) == scope).cloned())
     }
