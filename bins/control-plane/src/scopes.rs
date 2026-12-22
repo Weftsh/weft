@@ -198,16 +198,16 @@ async fn deployment_environment<S: Stores>(
     state.deployments().get(&project.id, &id).await.ok().flatten().map(|revision| revision.environment)
 }
 
-/// What the bypass token a request names opens, when it names one this project has.
+/// What the bypass token a request names by `id` opens, when it names one this project has.
 async fn bypass_scope<S: Stores>(
     state: &AppState<S>,
     team: &weft_domain::TeamId,
     name: &str,
-    token: Option<&str>,
+    id: Option<&str>,
 ) -> Option<TokenScope> {
     let project = state.projects().get(team, name).await.ok()?;
     let tokens = state.bypass().list(&project.id).await.ok()?;
-    tokens.into_iter().find(|kept| Some(kept.id.as_str()) == token).map(|kept| kept.scope)
+    tokens.into_iter().find(|kept| Some(kept.id.as_str()) == id).map(|kept| kept.scope)
 }
 
 const fn production_if(touches_production: bool) -> Reach {
