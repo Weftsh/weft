@@ -382,7 +382,7 @@ destination says none of its parameters hands them on in its query (`/blog/:slug
 `env` lists the project's variables its destination fills where it says `$NAME` (`"destination": "$API_ORIGIN/:path*"`,
 `"env": ["API_ORIGIN"]`), each environment's own value; a name it does not list is left as written, and the router is
 given only the variables some route lists (decision 0154). A rewrite's destination is a path of the app's own, from its
-root (`/docs/intro`): one that is neither a path nor an `https://` URL (`ftp://…`) stops the deploy.
+root (`/docs/intro`): one written any other way (`index.html`) is read from there too, with a warning.
 
 A build that leaves `.vercel/output` (Vercel's Build Output API v3, which SvelteKit's `adapter-vercel` and
 `adapter-auto` write, Astro's `@astrojs/vercel`, and Nitro and Nuxt when their config names Vercel's preset) is

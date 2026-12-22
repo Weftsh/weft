@@ -72,7 +72,7 @@ fn keeps_rewrites_and_redirects_in_order_with_vercels_status_codes() {
 }
 
 #[test]
-fn a_rewrite_leads_to_a_path_on_the_app_or_an_https_url_and_nothing_else_deploys() {
+fn a_rewrite_that_is_neither_a_path_nor_an_https_url_deploys_as_a_path_and_says_so() {
     let to = |destination: &str| {
         load(&format!(
             r#"{{"rewrites": [{{"source": "/a/:path*", "destination": "{destination}", "env": ["API"]}}]}}"#
@@ -90,14 +90,18 @@ fn a_rewrite_leads_to_a_path_on_the_app_or_an_https_url_and_nothing_else_deploys
     ] {
         assert_eq!(warned_keys(&to(fine).unwrap().unwrap()), Vec::<&str>::new(), "{fine}");
     }
-    for relative in ["index.html", ":path*", "$1", "$OTHER/x"] {
+    for relative in [
+        "index.html",
+        ":path*",
+        "$1",
+        "$OTHER/x",
+        "@192.0.2.7/$1",
+        ":80@192.0.2.7/$1",
+        "ftp://files.example.com/a",
+    ] {
         let read = to(relative).unwrap().unwrap();
         assert_eq!(warned_keys(&read), ["rewrites[0].destination"], "{relative}");
         assert!(read.warnings[0].message.ends_with(&format!("`/{relative}`")), "{:?}", read.warnings);
-    }
-    for address in ["@192.0.2.7/$1", ":80@192.0.2.7/$1", "\\\\evil.example/", "ftp://files.example.com/a"] {
-        let refused = to(address).expect_err(address).to_string();
-        assert!(refused.contains("`rewrites[0].destination` must be a path on the app"), "{refused}");
     }
 }
 

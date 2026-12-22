@@ -139,8 +139,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   directory on disk still answers those fallbacks on the first visit. The link fix had looked for
   `functions/` through `static/`, which every such deploy names but a build may omit on disk.
 - A rewrite in `vercel.json` leads only to a path of your own app. A destination with no slash at its start is read
-  from the site's root, as Vercel reads it, with a warning on the deploy; one that is neither a path nor an
-  `https://` URL stops the deploy.
+  from the site's root, as Vercel reads it, with a warning on the deploy.
 - A redirect, header rule or middleware in front of a path holds for every way of writing that path, and a redirect
   that tidies an address never leads off your site.
 - Files are sent as they are read, so many slow downloads of a large file no longer fill a server's memory.

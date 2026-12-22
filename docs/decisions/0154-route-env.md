@@ -41,9 +41,9 @@ its user alone. What is filled, from what, and what reaches the router?
   redirect's leads off the site only where the deploy names the other place the same way. What a request brings
   (`:path*`, `$1`, a condition's value) says which page of the place, never which place (`weft_domain`'s `Filled`).
   The router joins an app's address to a path as parts (`OriginForm`), never as text. A rewrite written as neither a
-  path nor an `http(s)` URL (`ftp://…`) stops the deploy, and one with no `/` at its start (`index.html`) is read from
-  the root, as on Vercel, with a warning. A rewrite to another host is still answered 502: the router asks no address
-  but the app's own for a rewrite.
+  path nor an `http(s)` URL (`index.html`, `ftp://…`) is read as a path from the root, as on Vercel, with a warning:
+  such a rewrite never reached the app, and stopping the deploy would take away the rest of it, which served. A
+  rewrite to another host is still answered 502: the router asks no address but the app's own for a rewrite.
 - **What is not filled.** A name `$` cannot say (a letter or `_`, then letters, digits and `_`) is left out of the list
   with a warning on the deploy. A vercel.json rule's `env` that is not a list of names stops the deploy, as Vercel's
   schema would; a build output route's or transform's is named on the deploy and the route or transform followed
