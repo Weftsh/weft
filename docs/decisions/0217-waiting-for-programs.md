@@ -23,7 +23,10 @@ once before, where it was found. How does the next one not happen?
   when it ends: the agent leaves, and systemd starts it again, as it does when one of its loops ends (`held.rs`). A
   listener refuses the connection it has no thread for and takes the next (`weft_os::answer_each`), for the agent's
   socket and its runtime service's alike.
-- **What a process prints is held to a size on the disk** (`weft_os::output`, decision 0185).
+- **What a process prints is held to a size on the disk** (`weft_os::output`, decision 0185): what was sent is let go
+  of, and of what was not, the newest 256 MB stay (`WAITING`). A project's whole log is held to that same constant
+  (decision 0085), so no line is lost that the server would have kept once it was sent, and a test in the agent holds
+  the two together. The disk's floor counts it as what the app wrote, as it does an app's files.
 - **Held by the Rust rule pack** (decision 0130): `child-waited-on-without-a-limit` finds std's own waits, which take no
   limit, in the agent and the git, process and runc adapters; `lasting-thread-nobody-watches` finds a thread whose body
   loops, started any other way. Neither reads through a call: a thread that calls a function that loops is not found.

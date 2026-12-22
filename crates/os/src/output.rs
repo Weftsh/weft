@@ -20,8 +20,10 @@ use rustix::fs::{FallocateFlags, fallocate};
 pub const TAIL: usize = 4096;
 /// The most read in one go, cut at the last whole line.
 const CHUNK: u64 = 1 << 20;
-/// What of an output waits to be taken at most: past it, the oldest goes. An hour of a megabyte a minute.
-const WAITING: u64 = 64 << 20;
+/// What of an output waits to be taken at most: past it, the oldest goes. As much as a server keeps of a project's whole
+/// log, which is held to this same constant (`bins/agent/src/whole_log.rs`, decision 0085): no line goes unsent that
+/// would have been kept once it was sent.
+pub const WAITING: u64 = 256 * 1024 * 1024;
 /// How much more than its end (`KEPT`) an output holds of what was taken before that is let go of.
 const TAKEN: u64 = 1 << 20;
 /// The end of an output always kept, whatever was taken, for [`tail`].
