@@ -2,6 +2,10 @@
 
 use std::fmt;
 
+/// The most custom domains one project has. Each is a certificate its router keeps, and a lookup and a handshake each
+/// time where it stands is read, so without a most one project's reads are as heavy as its owner likes.
+pub const MOST_DOMAINS: usize = 100;
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DomainError {
     #[error("`{0}` is not a domain name such as www.example.com")]

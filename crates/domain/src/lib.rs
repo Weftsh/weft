@@ -230,7 +230,7 @@ pub use connect::{
 };
 pub use cookie_site::{HOST_PREFIX, PreviewSite, own_cookie, public_suffix, site};
 pub use cron::{CronError, CronSchedule};
-pub use custom_domain::{CustomDomain, DomainError};
+pub use custom_domain::{CustomDomain, DomainError, MOST_DOMAINS};
 pub use default_routes::{DefaultRoutes, Fallback, PathHeaders};
 pub use deploy_spec::{
     BranchRules, BuildHook, BuildSettings, Conditions, ConfigKind, ConfigWarning, Cron, CronTask, DeploySpec,

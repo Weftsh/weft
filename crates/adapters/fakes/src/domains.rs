@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use weft_domain::{CustomDomain, ProjectId};
+use weft_domain::{CustomDomain, MOST_DOMAINS, ProjectId};
 use weft_ports::{DomainStore, DomainStoreError};
 
 use crate::lock;
@@ -14,11 +14,19 @@ pub struct MemoryDomains {
     failing: AtomicBool,
 }
 
+/// How many of the domains are `project`'s.
+fn has(owners: &BTreeMap<CustomDomain, ProjectId>, project: &ProjectId) -> usize {
+    owners.values().filter(|owner| *owner == project).count()
+}
+
 impl DomainStore for MemoryDomains {
     async fn add(&self, project: &ProjectId, domain: &CustomDomain) -> Result<(), DomainStoreError> {
         let mut owners = lock(&self.owners);
         if let Some(owner) = owners.get(domain) {
             return Err(DomainStoreError::Taken { domain: domain.clone(), project: owner.clone() });
+        }
+        if has(&owners, project) >= MOST_DOMAINS {
+            return Err(DomainStoreError::TooMany);
         }
         owners.insert(domain.clone(), project.clone());
         Ok(())
@@ -42,6 +50,9 @@ impl DomainStore for MemoryDomains {
         let mut owners = lock(&self.owners);
         if owners.get(domain) != Some(from) {
             return Ok(false);
+        }
+        if has(&owners, to) >= MOST_DOMAINS {
+            return Err(DomainStoreError::TooMany);
         }
         owners.insert(domain.clone(), to.clone());
         Ok(true)

@@ -49,7 +49,12 @@ pub(super) async fn with_records<S: Stores>(
     let statuses = match &state.domain_checks {
         Some(checks) if !domains.is_empty() => {
             let (host, reached) = records.production(project, now).await?;
-            checks.statuses(&domains, &host, &reached, now, fresh).await.into_iter().map(Some).collect()
+            checks
+                .statuses(&project.team, &domains, &host, &reached, now, fresh)
+                .await
+                .into_iter()
+                .map(Some)
+                .collect()
         }
         _ => vec![None; domains.len()],
     };

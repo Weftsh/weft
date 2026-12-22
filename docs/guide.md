@@ -542,7 +542,8 @@ stands as a visitor finds it (decision 0098): waiting for its record, pointing s
 here with its certificate not served yet, live, or through Cloudflare (see [Firewall and rate limits](#firewall-and-rate-limits)). The control plane asks DNS as a visitor's machine does (the first
 nameserver in `/etc/resolv.conf`, or `WEFT_DOMAIN_RESOLVER`, such as `1.1.1.1:53`), then asks HTTPS of production's
 own address with the domain's name (port 443, or `WEFT_DOMAIN_HTTPS_PORT`), never of an address the domain's owner
-chose. A domain belongs to one project, and the platform's own domains are never a project's to claim.
+chose. A domain belongs to one project, and the platform's own domains are never a project's to claim. A project has a
+hundred at most.
 
 A domain one of your team's projects has is moved by removing it there first. When a project of another team has
 added your domain, adding it is refused with the record that proves it is yours: TXT at `_weft.<domain>`, holding

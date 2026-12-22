@@ -7,16 +7,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::sync::Semaphore;
 use weft_adapter_fetch::HttpProbe;
 use weft_application::{Checked, Uptime};
 use weft_domain::{CHECK_MINUTE_MS, Project, ProjectId, UptimeChange};
 use weft_ports::{AbuseStore, Clock, UptimeProbe};
 
+use crate::side_by_side::side_by_side;
 use crate::state::{AppState, Stores};
 
 /// The analytics events of a production going down and coming back.
 pub const PRODUCTION_DOWN: &str = "production_down";
 pub const PRODUCTION_UP: &str = "production_up";
+
+/// The most productions checked together, each a socket for up to ten seconds: 3,000 a minute where none answers,
+/// and every one that does answer is done in well under a second.
+const MOST_AT_ONCE: usize = 500;
 
 /// The uptime use case over this control plane's stores.
 pub type UptimeOf<'a, S> = Uptime<
@@ -51,7 +57,7 @@ pub fn probe(via: Option<&str>) -> Result<HttpProbe, String> {
     }
 }
 
-/// One check of every production not yet checked this minute, all at once: what each found, or why it could
+/// One check of every production not yet checked this minute, side by side: what each found, or why it could
 /// not be made. One project's failure never keeps the others from their check.
 pub async fn check_every_production<S: Stores, B: UptimeProbe + 'static>(
     state: &AppState<S>,
@@ -76,18 +82,17 @@ pub async fn check_every_production<S: Stores, B: UptimeProbe + 'static>(
     // A private project (decision 0167) has no public address: outside, its names are not in DNS and the router answers
     // them 404, so a check from there would say nothing true of it, and could tell its team it is down.
     let due = due.into_iter().filter(|project| !taken_down.contains(&project.id) && !project.access.private);
-    let mut checks = tokio::task::JoinSet::new();
-    for project in due {
+    let checks = due.map(|project| {
         let (state, probe) = (state.clone(), Arc::clone(probe));
-        checks.spawn(async move {
+        async move {
             let checked = state.uptime().check(&project, &*probe, &*state.activity).await;
             if let Ok(Some(Checked { change: Some(change), .. })) = &checked {
                 tell(&state, &project, change);
             }
             (project, checked.map_err(|e| e.to_string()))
-        });
-    }
-    checks.join_all().await
+        }
+    });
+    side_by_side(&[Arc::new(Semaphore::new(MOST_AT_ONCE))], checks).await.into_iter().flatten().collect()
 }
 
 fn tell<S: Stores>(state: &AppState<S>, project: &Project, change: &UptimeChange) {

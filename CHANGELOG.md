@@ -180,6 +180,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   address IANA's registries leave to the public internet: every range they keep for something else is refused, written
   as IPv4 or inside IPv6. A webhook saved at such an address stays listed, and its deliveries say why they fail
   (decision 0111).
+- The control plane connects to a bucket or server a team names only at an address that is truly public: private IPv4
+  addresses written inside IPv6 ones (NAT64, 6to4) and the remaining reserved ranges are refused too (decision 0111).
+- A project has a hundred custom domains at most, and their checks run a few at a time, so one project with a great
+  many no longer slows every other team's. A project that already has more keeps them all; it adds another once it is
+  under a hundred (decision 0098).
 
 ## 0.1.9 (2026-12-21)
 
