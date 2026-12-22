@@ -66,19 +66,19 @@ export function Confirm({
       <AlertDialogBackdrop className="fixed inset-0 bg-black/40" />
       <AlertDialogContent
         className={cx(
-          "fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4",
+          "fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-md grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 gap-4",
           "rounded-lg border border-border bg-card p-6 text-foreground shadow-lg",
         )}
       >
-        <div className="grid min-w-0 gap-3">
-          <AlertDialogTitle className="break-words text-lg font-semibold">{title}</AlertDialogTitle>
-          {details ? <div className="break-words text-sm text-muted-foreground">{details}</div> : null}
-          <AlertDialogDescription className="break-words text-sm text-muted-foreground">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+          <AlertDialogTitle className="min-w-0 wrap-anywhere text-lg font-semibold">{title}</AlertDialogTitle>
+          {details ? <div className="min-w-0 wrap-anywhere text-sm text-muted-foreground">{details}</div> : null}
+          <AlertDialogDescription className="min-w-0 wrap-anywhere text-sm text-muted-foreground">
             {consequence}
           </AlertDialogDescription>
         </div>
-        <Field className="grid gap-1.5">
-          <FieldLabel className="text-sm font-medium">
+        <Field className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
+          <FieldLabel className="min-w-0 text-sm font-medium">
             Type <span className="break-all font-mono">{subject}</span> to confirm
           </FieldLabel>
           <Input
