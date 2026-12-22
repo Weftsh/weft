@@ -85,8 +85,7 @@ async fn every_keyless_message_is_counted_whatever_it_says() {
         }
         answered += 1;
     };
-    // A few more on a slow machine, as one comes back every fifth of a second.
-    assert!(answered >= 300, "{answered}");
+    assert_eq!(answered, 300, "the clock stands still, so none comes back");
     assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS, "after {answered}: {}", refused.body);
     assert!(refused.body.contains("rate_limited"), "{}", refused.body);
     assert_eq!(refused.headers[header::RETRY_AFTER], "1");

@@ -85,9 +85,28 @@ pub fn trusted_proxies(get: impl Fn(&str) -> Option<String>) -> Result<Vec<IpNet
         .collect()
 }
 
+/// The line the control plane logs as it starts: whose word it takes for who sent a request. Behind a proxy it was not
+/// told of, everybody shares one rate, and nothing else would say why.
+pub fn said(proxies: &[IpNet]) -> String {
+    if proxies.is_empty() {
+        return "who sent a request that names no caller is told by its connection: behind a proxy they are all one, \
+                until WEFT_TRUSTED_PROXIES names it"
+            .to_owned();
+    }
+    let named: Vec<String> = proxies.iter().map(ToString::to_string).collect();
+    format!("who sent a request is told by the X-Forwarded-For of {}", named.join(", "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_as_it_starts_whose_word_it_takes() {
+        assert!(said(&[]).contains("until WEFT_TRUSTED_PROXIES names it"));
+        let proxies = trusted_proxies(|_| Some("127.0.0.1, 10.0.0.0/8".to_owned())).unwrap();
+        assert!(said(&proxies).ends_with("X-Forwarded-For of 127.0.0.1, 10.0.0.0/8"), "{}", said(&proxies));
+    }
 
     fn trusting(proxies: &str) -> Visitors {
         Visitors::behind(trusted_proxies(|_| Some(proxies.to_owned())).unwrap())

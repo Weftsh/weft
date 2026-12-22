@@ -297,6 +297,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
     let (state, relay) = mail(check_domains(check_reputation(bill(state, config).await?, config))?)?;
     let env = |key: &str| std::env::var(key).ok();
     let proxies = weft_control_plane::visitors::trusted_proxies(env).map_err(anyhow::Error::msg)?;
+    eprintln!("{}", weft_control_plane::visitors::said(&proxies));
     let state = state.with_trusted_proxies(proxies);
     eprintln!("{}", weft_control_plane::egress::said(config, relay.as_deref(), &env));
     eprintln!("{}", weft_control_plane::cookie_reach::said(config));
