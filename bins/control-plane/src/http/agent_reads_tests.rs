@@ -1,7 +1,8 @@
 //! What a server's agent asks every few seconds reads its own team's rows alone (decision 0162), however many another
-//! team has: its routing table, a claim with nothing to do, its deliveries and its word on its apps.
+//! team has: its routing table, a claim with nothing to do or naming a build it lacks, its deliveries and its word on
+//! its apps.
 
-use weft_domain::{CustomDomain, ProjectId};
+use weft_domain::{CustomDomain, EnvTarget, ProjectId, RevisionId};
 use weft_ports::DomainStore;
 
 use super::*;
@@ -16,6 +17,25 @@ impl Plane {
     fn whole_reads(&self) -> [usize; 3] {
         let state = &self.state;
         [state.servers.whole_reads(), state.custom_domains.whole_reads(), state.reports.whole_reads()]
+    }
+
+    /// docs, whose production serves a preview srv_2 built, promoted before promotes placed anything: its production is
+    /// placed nowhere, so every server's table names it. Its id and that deployment's.
+    async fn docs_served_everywhere(&self) -> (ProjectId, RevisionId) {
+        let docs = json!({"name": "docs", "repo": "acme/docs"});
+        authed(&self.app, Method::POST, "/v1/projects", Some(docs)).await;
+        let feature = json!({"branch": "feature"});
+        let (_, started) =
+            authed(&self.app, Method::POST, "/v1/projects/docs/deployments", Some(feature)).await;
+        let hello = json!({"server": "srv_2", "address": "203.0.113.2"});
+        let (_, claimed) = agent(&self.app, "/v1/agent/claim", hello).await;
+        let report = format!("/v1/agent/jobs/{}/report", claimed["job"]["id"].as_str().unwrap());
+        let built = json!({"server": "srv_2", "succeeded": true, "commit": "d".repeat(40)});
+        assert_eq!(agent(&self.app, &report, built).await.0, StatusCode::OK);
+        let project = self.state.projects().get(&TeamId::first(), "docs").await.unwrap().id;
+        let revision = RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
+        self.state.deployments().promote(&project, &revision).await.unwrap();
+        (project, revision)
     }
 }
 
@@ -44,4 +64,22 @@ async fn what_an_agent_asks_every_few_seconds_reads_no_other_teams_rows() {
     }
     assert_eq!([plane.table("srv_1").await, plane.table("srv_2").await], before);
     assert_eq!(plane.whole_reads(), read, "a routing table read every team's");
+
+    let (docs, revision) = plane.docs_served_everywhere().await;
+    let read = plane.whole_reads();
+    let missing = json!([{"project": docs.as_str(), "revision": revision.as_str()}]);
+    for (server, handed) in [("srv_1", None), ("srv_2", Some(revision.as_str()))] {
+        let hello = json!({"server": server, "folder": "folder-2", "missing": missing});
+        let (status, answer) = agent(&plane.app, "/v1/agent/claim", hello).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(
+            answer["job"]["work"]["revision"].as_str(),
+            handed,
+            "built again where docs runs: {answer}"
+        );
+        assert_eq!(plane.whole_reads(), read, "{server}'s claim naming a build it lacks read every team's");
+    }
+    let placed = plane.state.servers.placements_of(&[docs]).await.unwrap();
+    let production = placed.iter().find(|p| p.environment == EnvTarget::Production).map(|p| &p.server);
+    assert_eq!(production, Some(&server("srv_2")), "and it is placed, with its previews");
 }

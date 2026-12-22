@@ -32,9 +32,11 @@ impl<
     /// spread to it, its commit is not known (a deploy from before
     /// commits were kept: deploy again), or `folder` is not a plain name. Asking again from the same folder
     /// yields the same job while it is queued or running, and in the round it gave up in; a rebuild that gave
-    /// up is queued again in the next round (decision 0039).
+    /// up is queued again in the next round (decision 0039). `ours` are its team's projects: an agent asks every few
+    /// seconds, so nothing here reads another team's rows (decision 0162).
     pub async fn rebuild(
         &self,
+        ours: &[Project],
         project: &Project,
         revision: &RevisionId,
         server: &ServerId,
@@ -48,7 +50,7 @@ impl<
         let Some(commit) = found.commit.clone() else { return Ok(None) };
         let environment = found.environment;
         let apps = self.deployments().runs_as(&found).await?;
-        if !self.runs_there(project, &apps, server).await? {
+        if !self.runs_there(ours, project, &apps, server).await? {
             return Ok(None);
         }
         let id =
@@ -82,6 +84,7 @@ impl<
     /// is placed first: until it is, every server's table routes it.
     async fn runs_there(
         &self,
+        ours: &[Project],
         project: &Project,
         apps: &[EnvTarget],
         server: &ServerId,
@@ -93,7 +96,7 @@ impl<
             self.servers.spreads_of(of).await?.iter().any(|s| &s.server == server && s.phase.runs());
         let mut placed = self.servers.placements_of(of).await?;
         if apps.contains(&production) && !placed.iter().any(|p| p.environment == production) {
-            self.place_production(project).await?;
+            self.place_production(ours, project).await?;
             placed = self.servers.placements_of(of).await?;
         }
         let placed_here = placed.iter().any(|p| apps.contains(&p.environment) && &p.server == server);

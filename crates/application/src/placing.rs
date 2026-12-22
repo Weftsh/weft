@@ -50,7 +50,7 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
     }
 
     /// The room each of `team`'s servers has beside `placements`, what booked moves hold on it and `spreads`.
-    async fn room(
+    pub(crate) async fn room(
         &self,
         team: &TeamId,
         placements: &[Placement],
@@ -58,37 +58,8 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
     ) -> Result<Vec<ServerCapacity>, ServerStoreError> {
         let records = self.servers.list(team).await?;
         let room = capacities(&records, placements, None, self.clock.now());
-        let room = with_bookings(room, &self.servers.moving().await?);
+        let room = with_bookings(room, &self.servers.moving_in(team).await?);
         Ok(with_spreads(room, spreads))
-    }
-
-    /// Places `project`'s production if it is placed nowhere, for a deployment made as a preview that production
-    /// comes to serve: on the server of the previews, which has its build, if production fits there; else where a
-    /// production deploy would go; and where that is nowhere, with the previews all the same, whose server runs it
-    /// already.
-    pub(crate) async fn place_production(
-        &self,
-        team: &TeamId,
-        project: &ProjectId,
-    ) -> Result<(), ServerStoreError> {
-        let environment = EnvTarget::Production;
-        let spreads = self.servers.spreads().await?;
-        let placements = self.servers.placements().await?;
-        let mut its = placements.iter().filter(|p| &p.project == project);
-        if its.clone().any(|p| p.environment == environment) {
-            return Ok(());
-        }
-        let previews = its.next().map(|p| p.server.clone());
-        let need = Need::for_environment(environment);
-        let room = self.room(team, &placements, &spreads).await?;
-        let there: Vec<_> = room.iter().filter(|c| Some(&c.id) == previews.as_ref()).cloned().collect();
-        let chosen = place(&need, &there).or_else(|_| place(&need, &room)).ok().or(previews);
-        if let Some(server) = chosen {
-            let (project, placed_at) = (project.clone(), self.clock.now());
-            let memory_mb = need.memory_mb;
-            self.servers.place(Placement { project, environment, server, memory_mb, placed_at }).await?;
-        }
-        Ok(())
     }
 
     /// The apps among `waiting`'s (all of them `team`'s) that `server`, one of `team`'s, may build now: those

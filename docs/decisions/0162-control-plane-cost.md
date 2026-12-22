@@ -87,6 +87,11 @@ them on a larger control plane, so the cost of each server falls as servers are 
   server. What holds it is no longer only the cost suite: the fakes count each read of a whole table, and a test finds
   none in what an agent asks every few seconds; and ast-grep's `every-teams-rows-in-an-agents-call` refuses such a read
   in the files that answer it.
+
+  Changed 22 December 2026: a claim that names a build its server lacks (decision 0036) read every team's placements,
+  moves and spreads where it first had to place a production placed nowhere, and again with each claim while that fitted
+  nowhere. It reads the project's own placements first, and the team's room from the team's own rows. A claim now reads
+  every team's only while a deploy of its own team waits to be built, to find its app a server.
 - The numbers are a shared runner's or a sandbox's, and the prices DigitalOcean's list prices on this date. A failure is
   read from `results.json` and `statements.tsv` and fixed like any other red gate, never by moving the target, which is
   the PRD's. `COST_SERVERS`, `COST_MINUTES` and `COST_SETTLE_SECONDS` make a run larger by hand.

@@ -175,7 +175,7 @@ fn runs_a_command_against_a_promoted_preview_on_the_server_that_built_it() {
     let world = World::new();
     world.deployed("main", "s1");
     let preview = world.deployed("feature", "s2");
-    block_on(world.builds().promote(&project(), &preview)).unwrap();
+    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
     let run = block_on(world.runs().start(&project(), None, command("ls"))).unwrap();
     assert_eq!((run.revision, run.server), (preview, server("s2")), "s1 may not have its build yet");
 }

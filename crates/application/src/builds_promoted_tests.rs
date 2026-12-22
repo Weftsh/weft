@@ -15,7 +15,7 @@ fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
     let world = World::new();
     let revision = live_on_s1(&world, &"c".repeat(40));
     let rebuild = |revision: &RevisionId, on: &str, folder: &str| {
-        block_on(world.builds().rebuild(&project(), revision, &server(on), folder)).unwrap()
+        block_on(world.builds().rebuild(&[project()], &project(), revision, &server(on), folder)).unwrap()
     };
     assert_eq!(rebuild(&revision, "s2", "f1"), None, "shop is placed on s1, not s2");
     assert_eq!(rebuild(&revision, "s1", "../../etc"), None, "a folder name that is not plain");
@@ -46,9 +46,10 @@ fn promoted(world: &World) -> RevisionId {
     called_in(world, "s2", 16384);
     called_in(world, "s3", 4096);
     let preview = preview_on(world, "s2");
-    let on_s1 = block_on(world.builds().rebuild(&project(), &preview, &server("s1"), "f0")).unwrap();
+    let on_s1 =
+        block_on(world.builds().rebuild(&[project()], &project(), &preview, &server("s1"), "f0")).unwrap();
     assert_eq!(on_s1, None, "a preview runs where the previews are, not on production's server");
-    block_on(world.builds().promote(&project(), &preview)).unwrap();
+    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
     assert_eq!(placed(world, EnvTarget::Production), Some(server("s1")), "a promote moves no app");
     preview
 }
@@ -59,7 +60,8 @@ fn placed(world: &World, environment: EnvTarget) -> Option<weft_domain::ServerId
 }
 
 fn rebuilt(world: &World, revision: &RevisionId, on: &str) -> Option<EnvTarget> {
-    let job = block_on(world.builds().rebuild(&project(), revision, &server(on), "f1")).unwrap()?;
+    let job =
+        block_on(world.builds().rebuild(&[project()], &project(), revision, &server(on), "f1")).unwrap()?;
     assert_eq!(job.kind.only_for(), Some(&server(on)));
     let JobKind::Build { environment, .. } = job.kind else { panic!("a build") };
     Some(environment)
@@ -136,9 +138,12 @@ fn places_a_production_that_never_built_where_its_promoted_preview_was_built() {
     let preview = preview_on(&world, "s1");
     assert_eq!(placed(&world, EnvTarget::Production), None, "nothing in production yet");
     let building = block_on(world.builds().deploy(&project(), "feature", None)).unwrap().0;
-    assert!(block_on(world.builds().promote(&project(), &building.id)).is_err(), "still building");
+    assert!(
+        block_on(world.builds().promote(&[project()], &project(), &building.id)).is_err(),
+        "still building"
+    );
     assert_eq!(placed(&world, EnvTarget::Production), None, "a promote that is refused places nothing");
-    block_on(world.builds().promote(&project(), &preview)).unwrap();
+    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")), "s1 has the build");
 }
 
@@ -153,7 +158,7 @@ fn places_a_promoted_preview_where_production_apps_go_when_its_own_server_takes_
         assert!(block_on(world.servers.label(&TeamId::first(), &server(id), labels)).unwrap());
     };
     label("s1", "preview");
-    block_on(world.builds().promote(&project(), &preview)).unwrap();
+    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s2")));
     assert_eq!(rebuilt(&world, &preview, "s2"), Some(EnvTarget::Preview), "which builds it again");
 }
@@ -163,7 +168,7 @@ fn places_a_promoted_preview_with_the_previews_when_production_fits_nowhere() {
     let world = World::new();
     called_in(&world, "s1", 300);
     let preview = preview_on(&world, "s1");
-    block_on(world.builds().promote(&project(), &preview)).unwrap();
+    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")), "s1 runs it already");
 }
 
@@ -177,4 +182,17 @@ fn places_a_preview_promoted_before_promotes_placed_anything_once_a_server_lacks
     assert_eq!(placed(&world, EnvTarget::Production), None);
     assert_eq!(rebuilt(&world, &preview, "s2"), None, "s2 was told to serve it, as every server was");
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")));
+}
+
+/// One waiting for a server that does not call holds up no other server's claims with every team's rows.
+#[test]
+fn a_claim_reads_where_apps_are_placed_only_while_a_deploy_waits() {
+    let world = World::new();
+    let preview = promoted(&world);
+    assert_eq!(rebuilt(&world, &preview, "s1"), Some(EnvTarget::Preview));
+    let read = world.servers.whole_reads();
+    let claim = |on: &str| block_on(world.builds().claim(&server(on), &TeamId::first(), |_| true)).unwrap();
+    assert_eq!(claim("s2"), None, "s1 alone builds it again");
+    assert!(claim("s1").is_some_and(|job| job.kind.revision() == &preview));
+    assert_eq!(world.servers.whole_reads(), read, "every team's placements, moves and spreads");
 }

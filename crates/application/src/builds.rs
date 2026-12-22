@@ -195,8 +195,12 @@ impl<
         let placing = Placing { servers: self.servers, clock: self.clock };
         // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
         let deploys: Vec<Job> = waiting.iter().filter(|job| job.kind.is_deploy()).cloned().collect();
-        let mut mine = placing.apps_for(server, team, &deploys).await?;
-        self.hand_to_move_target(server, &deploys, &mut mine).await?;
+        let mut mine = std::collections::BTreeSet::new();
+        // Where every team's apps are is read for a deploy alone: another job may wait long for a server that is away.
+        if !deploys.is_empty() {
+            mine = placing.apps_for(server, team, &deploys).await?;
+            self.hand_to_move_target(server, &deploys, &mut mine).await?;
+        }
         let records = self.servers.list(team).await?;
         let here: Vec<&Job> = deploys.iter().filter(|job| mine.contains(&app_of(job))).collect();
         let ahead = self.ahead(server, &records, bucket, &waiting, &here).await?;

@@ -180,7 +180,7 @@ async fn rebuild_missing<S: Stores>(
         let project = projects.iter().find(|p| p.id.as_str() == missing.project);
         let revision = weft_domain::RevisionId::parse(&missing.revision);
         if let (Some(project), Ok(revision)) = (project, revision) {
-            state.builds().rebuild(project, &revision, server, folder).await?;
+            state.builds().rebuild(&projects, project, &revision, server, folder).await?;
         }
     }
     Ok(())

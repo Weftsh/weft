@@ -3,8 +3,14 @@
 //! production was made as a preview has never built one as production's, so nothing placed it: every server would be
 //! told to serve it, and none to deliver its background jobs. It is placed as it is promoted.
 
-use weft_domain::{Project, Revision, RevisionId, RevisionStatus};
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
+use std::slice::from_ref;
+
+use weft_domain::{
+    EnvTarget, Need, Placement, Project, Revision, RevisionId, RevisionStatus, ServerCapacity, place,
+};
+use weft_ports::{
+    Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, ServerStoreError, SpreadStore,
+};
 
 use crate::builds::{BuildError, Builds};
 use crate::placing::Placing;
@@ -18,26 +24,73 @@ impl<
 > Builds<'_, Q, D, S, I, C>
 {
     /// Points `project`'s production at `revision`, and returns it. It is placed first, so no routing table names it
-    /// everywhere, and nothing is left to fail once production has moved.
-    pub async fn promote(&self, project: &Project, revision: &RevisionId) -> Result<Revision, BuildError> {
+    /// everywhere, and nothing is left to fail once production has moved. `ours` are its team's projects.
+    pub async fn promote(
+        &self,
+        ours: &[Project],
+        project: &Project,
+        revision: &RevisionId,
+    ) -> Result<Revision, BuildError> {
         if self.deployments().find(&project.id, revision).await?.status == RevisionStatus::Ready {
-            self.place_production(project).await?;
+            self.place_production(ours, project).await?;
         }
         Ok(self.deployments().promote(&project.id, revision).await?)
     }
 
     /// Points `project`'s production back at the deployment it served before, and returns it, placed first as above.
     /// A project that serves nothing has nothing to go back to, and is not placed for asking.
-    pub async fn rollback(&self, project: &Project) -> Result<Revision, BuildError> {
-        let standing = self.deployments().standing(std::slice::from_ref(&project.id)).await?;
+    pub async fn rollback(&self, ours: &[Project], project: &Project) -> Result<Revision, BuildError> {
+        let standing = self.deployments().standing(from_ref(&project.id)).await?;
         if standing.iter().any(|project| project.production.is_some()) {
-            self.place_production(project).await?;
+            self.place_production(ours, project).await?;
         }
         Ok(self.deployments().rollback(&project.id).await?)
     }
 
-    pub(crate) async fn place_production(&self, project: &Project) -> Result<(), BuildError> {
+    pub(crate) async fn place_production(
+        &self,
+        ours: &[Project],
+        project: &Project,
+    ) -> Result<(), BuildError> {
         let placing = Placing { servers: self.servers, clock: self.clock };
-        Ok(placing.place_production(&project.team, &project.id).await?)
+        Ok(placing.place_production(ours, project).await?)
+    }
+}
+
+impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
+    /// Places `project`'s production if it is placed nowhere, for a deployment made as a preview that production
+    /// comes to serve: on the server of the previews, which has its build, if production fits there; else where a
+    /// production deploy would go; and where that is nowhere, with the previews all the same, whose server runs it
+    /// already.
+    async fn place_production(&self, ours: &[Project], project: &Project) -> Result<(), ServerStoreError> {
+        let environment = EnvTarget::Production;
+        let its = self.servers.placements_of(from_ref(&project.id)).await?;
+        if its.iter().any(|p| p.environment == environment) {
+            return Ok(());
+        }
+        let previews = its.into_iter().next().map(|p| p.server);
+        let need = Need::for_environment(environment);
+        let room = self.room_beside(ours, project).await?;
+        let there: Vec<_> = room.iter().filter(|c| Some(&c.id) == previews.as_ref()).cloned().collect();
+        let chosen = place(&need, &there).or_else(|_| place(&need, &room)).ok().or(previews);
+        if let Some(server) = chosen {
+            let (project, placed_at) = (project.id.clone(), self.clock.now());
+            let memory_mb = need.memory_mb;
+            self.servers.place(Placement { project, environment, server, memory_mb, placed_at }).await?;
+        }
+        Ok(())
+    }
+
+    /// The room on each server of `project`'s team, beside what the apps of the team's projects, `ours`, take there: no
+    /// other team's are on them (decision 0041), so none is read (decision 0162).
+    async fn room_beside(
+        &self,
+        ours: &[Project],
+        project: &Project,
+    ) -> Result<Vec<ServerCapacity>, ServerStoreError> {
+        let ids: Vec<_> = ours.iter().map(|project| project.id.clone()).collect();
+        let spreads = self.servers.spreads_of(&ids).await?;
+        let placements = self.servers.placements_of(&ids).await?;
+        self.room(&project.team, &placements, &spreads).await
     }
 }
