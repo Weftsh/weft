@@ -134,6 +134,22 @@ Then("the live deploy timeline is a single flush hairline surface", async ({ pag
   await expect(card.locator("section")).toHaveCount(0);
 });
 
+Then("the live deploy timeline's header lines up with the steps under it", async ({ page }) => {
+  // The header is a Button given `px-0`: it kept its own side padding while the control's class won over the page's.
+  const words = await deployTimeline(page).evaluate((card) => {
+    const header = card.querySelector("button");
+    const steps = card.querySelector("[role=region]");
+    if (!header || !steps) return null;
+    const style = getComputedStyle(header);
+    const box = header.getBoundingClientRect();
+    return {
+      left: box.left + parseFloat(style.paddingLeft) - steps.getBoundingClientRect().left,
+      right: steps.getBoundingClientRect().right - box.right + parseFloat(style.paddingRight),
+    };
+  });
+  expect(words, "how far the header's words sit inside the steps").toEqual({ left: 0, right: 0 });
+});
+
 async function assertTopAligned(row: ReturnType<typeof newestDeploy>, buttonName: RegExp, label: string) {
   const header = row.locator("[data-deploy-header]");
   const button = row.getByRole("button", { name: buttonName });
