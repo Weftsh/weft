@@ -81,15 +81,12 @@ impl Apps {
             let Some((project, revision, process)) = split_id(&id) else { continue };
             let (text, next) = self.runtime.read_output(&id, sent.get(&id).copied().unwrap_or(0));
             let env = self.env(project, revision);
-            for line in text.lines() {
-                collected.lines.push(AgentLogLine {
-                    project: project.to_owned(),
-                    revision: revision.to_owned(),
-                    process: process.to_owned(),
-                    at: now_ms,
-                    text: redact(line, secrets(&env)),
-                });
-            }
+            collected.lines.extend(super::build_logs::lines(
+                &text,
+                (project, revision, process),
+                &env,
+                now_ms,
+            ));
             collected.reached.insert(id, next);
         }
         let builds = self.build_logs.collect(&sent, now_ms);

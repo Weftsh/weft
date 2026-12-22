@@ -80,6 +80,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - What an app prints no longer fills its server's disk. Each process keeps at most 64 MiB of output not yet sent (a
   line says how much is missing if it printed more), what was sent is let go of, and all of it goes when the app is
   stopped. A server short of disk counts it when it looks for the app that is filling it.
+- Private keys, certificates and other variables of several lines are taken out of build and app logs line by line.
+  Before, only a value printed on one line was.
 
 ## 0.1.9 (2026-12-21)
 
