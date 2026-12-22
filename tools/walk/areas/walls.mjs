@@ -36,11 +36,13 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("", 3000), H).serve_forever()
 `;
 const FROM = "FROM docker.io/library/python:3.13-alpine\n";
+// Of this run alone: before decision 0220 every build here shared one store, where the steps of a run before still are.
+const walked = `walk-${Date.now()}`;
 const Dockerfile = `${FROM}WORKDIR /app
 COPY probe.py .
-RUN python3 probe.py
+RUN python3 probe.py # ${walked}
 RUN echo "a slow step ran" && sleep 1
-RUN --mount=type=cache,target=/cache echo "$(date +%s%N)" >> /cache/builds && wc -l < /cache/builds > /app/kept.txt && echo "CACHED $(cat /app/kept.txt)"
+RUN --mount=type=cache,id=${walked},target=/cache echo "$(date +%s%N)" >> /cache/builds && wc -l < /cache/builds > /app/kept.txt && echo "CACHED $(cat /app/kept.txt)"
 COPY . .
 EXPOSE 3000
 CMD ["python3", "server.py"]
@@ -113,12 +115,11 @@ await step("another project's builds, and the same project's previews, find noth
   }
 }, { timeout: 400_000 });
 await step("a Dockerfile that leads out of the project is refused, one whose name ends in .in too, and production goes on", async () => {
-  await repo("walled2", { Dockerfile: { link: "../../../../../etc/passwd" }, "docker/out": { link: "../../../../../../etc/passwd" }, "a.txt": "x" });
-  const led = await deploy("walled2", [], mine());
+  await repo("walled2", { Dockerfile: { link: "/etc/passwd" }, "docker/out": { link: "/etc/passwd" }, "a.txt": "x" });
+  const led = await deploy("walled2", [], { ...mine(), status: "failed" });
+  write(`a Dockerfile that is a link out of the project: ${led.error ?? led.reason ?? JSON.stringify(led).slice(0, 400)}`);
+  includes(led.error ?? "", "Dockerfile", "why it failed");
   lacks(await buildLog("walled2", led.id), "root:x:0", "the build's log");
-  const got = await quietly(async () => box.visit(await address("walled2", mine()), "/Dockerfile"));
-  equal(got.status, 404, "the link, asked of the app");
-  write("a Dockerfile that is a link out of the project is no Dockerfile: the project is served as files, and the link is not");
   await ian.weft("projects update walled2 --dockerfile docker/out", { code: 0 });
   const named = await deploy("walled2", [], { ...mine(), status: "failed" });
   write(`named as the project's Dockerfile, it says: ${named.error ?? named.reason ?? JSON.stringify(named).slice(0, 400)}`);
