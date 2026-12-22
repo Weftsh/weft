@@ -107,6 +107,8 @@ pub(crate) const COUNT: usize = MIGRATIONS.len();
 
 pub(crate) async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    // Another control plane's migrations may take longer than a request waits for a lock.
+    sqlx::query("SET LOCAL lock_timeout = 0").execute(&mut *tx).await?;
     sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(LOCK).execute(&mut *tx).await?;
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS weft_migrations (version integer PRIMARY KEY, name text NOT NULL, \

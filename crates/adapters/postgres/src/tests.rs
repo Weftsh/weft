@@ -49,7 +49,7 @@ pub(super) fn run<F: Future>(future: F) -> F::Output {
 }
 
 /// Drives a test on a runtime of one thread, so a task it spawns runs only when the test waits on it.
-fn on_one_thread<F: Future>(future: F) -> F::Output {
+pub(super) fn on_one_thread<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(future)
 }
 

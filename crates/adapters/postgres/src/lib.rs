@@ -28,6 +28,7 @@ mod install_keys;
 mod installations;
 mod jobs;
 mod keyed;
+mod locks;
 mod logs;
 mod marketplace;
 mod marketplace_backups;
@@ -51,9 +52,10 @@ mod uploads;
 mod uptime;
 mod webhooks;
 
-pub use billing::PgBillingLock;
+use std::time::Duration;
+
 pub use changes::PgChangeFeed;
-pub use edges::PgEdgeLock;
+pub use locks::PgLock;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use weft_domain::Timestamp;
@@ -62,7 +64,12 @@ use weft_domain::Timestamp;
 #[derive(Debug, Clone)]
 pub struct PgStores {
     pool: PgPool,
+    locks: locks::Locks,
 }
+
+/// How long a call waits for a connection of the pool, and for a lock another call holds in Postgres, before it is
+/// refused: a request that cannot be answered says so while its caller still waits.
+const GIVES_UP: Duration = Duration::from_secs(10);
 
 impl PgStores {
     /// How many connections the pool opens at most when nothing says otherwise.
@@ -74,11 +81,23 @@ impl PgStores {
         Self::connect_with_max_connections(url, Self::DEFAULT_MAX_CONNECTIONS).await
     }
 
-    /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections.
+    /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections, and up to four
+    /// more while teams' locks are held (`locks`).
     pub async fn connect_with_max_connections(url: &str, max_connections: u32) -> Result<Self, sqlx::Error> {
-        let pool = PgPoolOptions::new().max_connections(max_connections).connect(url).await?;
+        let options = PgPoolOptions::new().max_connections(max_connections).acquire_timeout(GIVES_UP);
+        // Set once connected, not as it connects: poolers in front of a database refuse start-up settings.
+        let options = options.after_connect(|connection, _| {
+            Box::pin(async move {
+                sqlx::query("SELECT set_config('lock_timeout', $1, false)")
+                    .bind(GIVES_UP.as_millis().to_string())
+                    .execute(connection)
+                    .await
+                    .map(|_| ())
+            })
+        });
+        let pool = options.connect(url).await?;
         migrate::migrate(&pool).await?;
-        Ok(Self { pool })
+        Ok(Self { locks: locks::Locks::beside(&pool), pool })
     }
 }
 
