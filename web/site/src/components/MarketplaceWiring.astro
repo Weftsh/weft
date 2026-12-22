@@ -1,0 +1,80 @@
+---
+// What we are building for one app, beside its /marketplace/<slug> hero, drawn as MarketplaceNeon draws Neon: yours
+// already is solid, planned is dashed. What will run there is said once, in the page's own list.
+import { MARKETPLACE } from "../content-marketplace";
+import { joinFor } from "../content-marketplace-details";
+
+interface Props {
+  id: string;
+  name: string;
+}
+
+const { id, name } = Astro.props;
+const { by, port, outside } = joinFor(id);
+const alt = outside ? MARKETPLACE.drawing.outsideAlt(name, by, outside) : MARKETPLACE.drawing.besideAlt(name, by);
+---
+
+<figure class="plan-drawing">
+  <svg viewBox="22 14 524 292" role="img" aria-labelledby="plan-drawing-title">
+    <title id="plan-drawing-title">{alt}</title>
+    {outside ? (
+      <>
+        <g class="yours">
+          <rect x="24" y="44" width="300" height="258" rx="14" />
+          <rect class="inner" x="426" y="142" width="118" height="62" rx="8" />
+        </g>
+        <g class="planned">
+          <rect x="44" y="142" width="260" height="62" rx="8" />
+          <path class="thread" d="M304 173 C340 173 356 120 384 120 S404 173 426 173" />
+          <circle cx="304" cy="173" r="5" />
+        </g>
+        <g class="words">
+          <text class="quiet" x="174" y="30">
+            your server
+          </text>
+          <text x="174" y="178">
+            {name}
+          </text>
+          <text x="384" y="100">
+            {by}
+          </text>
+          <text x="485" y="178">
+            {outside}
+          </text>
+        </g>
+      </>
+    ) : (
+      <>
+        <g class="yours">
+          <rect x="24" y="44" width="520" height="258" rx="14" />
+          <rect class="inner" x="52" y="70" width="230" height="62" rx="8" />
+        </g>
+        <g class="planned">
+          <rect x="286" y="214" width="230" height="62" rx="8" />
+          <path class="thread" d="M112 132 C112 206 176 245 286 245" />
+          <circle cx="286" cy="245" r="5" />
+        </g>
+        <g class="words">
+          <text class="quiet" x="284" y="30">
+            your server
+          </text>
+          <text x="167" y="106">
+            your app
+          </text>
+          <text class="beside" x="160" y="184">
+            {by}
+          </text>
+          <text x="401" y={port ? 240 : 250}>
+            {name}
+          </text>
+          {port && (
+            <text class="quiet" x="401" y="262">
+              {`:${port}`}
+            </text>
+          )}
+        </g>
+      </>
+    )}
+  </svg>
+  <figcaption>{MARKETPLACE.drawing.caption}</figcaption>
+</figure>

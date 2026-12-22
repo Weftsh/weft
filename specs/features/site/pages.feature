@@ -29,6 +29,8 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens each page
     Then each page's footer links "Report abuse" to "/report"
     And each page's footer links the changelog and the roadmap, files the repository has
+    And each page's footer links "Marketplace" to "/marketplace"
+    And each page's footer links "Starter" to "/starter"
 
   Scenario: Every link to sign-in is a tracked call to action
     When a visitor opens each page
@@ -67,7 +69,20 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens "/starter"
     Then the page names the three starter apps and seven packages
     And it links to the MIT starter repository on GitHub
+    And the page says "nothing on the Marketplace can be installed yet"
+    And it promises no variable that Weft or its Marketplace sets
     And it fits a phone and a desktop without scrolling sideways
+
+  Scenario: A command on a page is copied as a shell runs it
+    # "$ git clone ..." pasted into a shell is "$: command not found". A command drawn as two paragraphs is copied with
+    # an empty line in it: the shell sent the first half, then answered "-H: command not found" to the second.
+    When a visitor opens "/starter"
+    Then its quick start is copied as the commands themselves, a line each
+    When a visitor opens "/tools"
+    Then its sample call, copied into a shell, is one "curl" that posts the sample
+    When a visitor opens "/server-hygiene"
+    Then its terminal's command is copied as "weft servers list"
+    And no page draws a command's prompt anywhere but on such a block
 
   Scenario: No page ships placeholder copy still in brackets
     # The Pricing page shipped the mockups' "[Team price]", then "Email for pricing" with no address to write to.
@@ -111,3 +126,5 @@ Feature: weft.sh: what every page of the marketing site promises
     And the page says "What Weft does not claim"
     And the page says "0-day protection"
     And the page says "One report to the control plane"
+    And its sample of a server's hygiene is one the API could answer
+    And its terminal prints the line "weft servers list" prints of that sample

@@ -3,39 +3,56 @@ import Base from "../layouts/Base.astro";
 import Cta from "../components/Cta.astro";
 import Faq from "../components/Faq.astro";
 import FinalCta from "../components/FinalCta.astro";
-import { HYGIENE } from "../content-hygiene";
+import HygieneProbe from "../components/HygieneProbe.astro";
+import { HYGIENE, HYGIENE_SAMPLE } from "../content-hygiene";
 import { NO_CARD, PAGES } from "../content";
 import "../styles/home.css";
 ---
 
 <Base page={PAGES.hygiene}>
-  <section class="wrap move-head" aria-labelledby="hygiene-title">
-    <p class="eyebrow">{HYGIENE.eyebrow}</p>
-    <h1 id="hygiene-title">{HYGIENE.headline}</h1>
-    <p class="lead">{HYGIENE.lead}</p>
-    <div class="cta-row">
-      <Cta position="hero" variant="large" icon />
-      <p class="price-line">{NO_CARD}</p>
+  <section class="wrap hero" aria-labelledby="hygiene-title">
+    <div class="hero-head">
+      <p class="eyebrow">{HYGIENE.eyebrow}</p>
+      <h1 id="hygiene-title">{HYGIENE.headline}</h1>
+    </div>
+    <div class="hero-body">
+      <div class="hero-copy">
+        <p class="lead">{HYGIENE.lead}</p>
+        <div class="cta-row">
+          <Cta position="hero" variant="large" icon />
+          <a class="secondary" href="#boundary" data-cta="hygiene-boundary" data-position="hero">
+            See the security boundary →
+          </a>
+        </div>
+        <p class="price-line">{NO_CARD}</p>
+      </div>
+      <HygieneProbe />
     </div>
   </section>
 
   <section id="probes" class="section-band" aria-labelledby="probes-title">
-    <div class="wrap section reveal">
-      <div class="hygiene-intro">
-        <h2 id="probes-title">{HYGIENE.probesTitle}</h2>
-        <p class="lead">{HYGIENE.probesLead}</p>
+    <div class="wrap section split hygiene-split reveal">
+      <div class="split-copy">
+        <div class="hygiene-intro">
+          <h2 id="probes-title">{HYGIENE.probesTitle}</h2>
+          <p class="lead">{HYGIENE.probesLead}</p>
+        </div>
+        <ol class="steps steps-down">
+          {HYGIENE.probes.map((probe, i) => (
+            <li>
+              <span class="num" aria-hidden="true">
+                {i + 1}
+              </span>
+              <h3>{probe.title}</h3>
+              <p>{probe.body}</p>
+            </li>
+          ))}
+        </ol>
       </div>
-      <ol class="steps steps-down">
-        {HYGIENE.probes.map((probe, i) => (
-          <li>
-            <span class="num" aria-hidden="true">
-              {i + 1}
-            </span>
-            <h3>{probe.title}</h3>
-            <p>{probe.body}</p>
-          </li>
-        ))}
-      </ol>
+      <figure class="hygiene-report">
+        <figcaption>Sample HygieneView · as servers.list sees it</figcaption>
+        <pre tabindex="0"><code>{JSON.stringify(HYGIENE_SAMPLE, null, 2)}</code></pre>
+      </figure>
     </div>
   </section>
 
@@ -118,10 +135,56 @@ import "../styles/home.css";
     max-width: 40em;
   }
 
+  .hygiene-report {
+    margin: 0;
+    padding: 24px 28px 26px;
+    border: 1px solid var(--rule);
+    border-radius: 14px;
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .hygiene-report figcaption {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    color: var(--muted);
+    font: italic 400 17px var(--serif);
+  }
+
+  .hygiene-report figcaption::before {
+    content: "";
+    width: 22px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--clay);
+  }
+
+  .hygiene-report pre {
+    margin: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    color: var(--ink);
+    font: 13.5px/1.7 var(--mono);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .split.hygiene-split {
+    align-items: start;
+  }
+
   .hygiene-surfaces {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: clamp(28px, 4vw, 48px);
+    border-top: 1px solid var(--ink);
+    padding-top: 8px;
+  }
+
+  .hygiene-surfaces > div {
+    padding-top: 28px;
   }
 
   .hygiene-surfaces p {

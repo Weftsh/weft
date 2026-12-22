@@ -1,41 +1,157 @@
 ---
 import Base from "../../layouts/Base.astro";
+import Commands from "../../components/Commands.astro";
+import Cta from "../../components/Cta.astro";
 import FinalCta from "../../components/FinalCta.astro";
 import { NO_CARD, PAGES, TOOLS } from "../../content";
+import "../../styles/home.css";
+
+const call = `curl -s https://weft.sh/api/tools/vps-size \\
+  -H 'content-type: application/json' \\
+  -d '{"framework": "next", "productions": 2, "database": "managed-postgres"}'`;
 ---
 
 <Base page={PAGES.tools}>
-  <section class="wrap page-head" aria-labelledby="tools-title">
-    <h1 id="tools-title">Tools</h1>
-    <p class="lead">
-      Small, keyless utilities for people and agents. Most have a page and a JSON API documented in{" "}
-      <a href="/llms.txt">llms.txt</a>; the rest work in your browser alone.
-    </p>
+  <section class="wrap hero tools-hero" aria-labelledby="tools-title">
+    <div class="hero-head">
+      <p class="eyebrow">Keyless tools</p>
+      <h1 id="tools-title">Size your server. Check your vercel.json.</h1>
+    </div>
+    <div class="hero-body">
+      <div class="hero-copy">
+        <p class="lead">
+          Small, keyless utilities for people and agents. Most have a page and a JSON API documented in{" "}
+          <a class="link" href="/llms.txt">
+            llms.txt
+          </a>
+          ; the rest work in your browser alone.
+        </p>
+        <div class="cta-row">
+          <Cta position="hero" variant="large" icon />
+          <a class="secondary" href="#catalog" data-cta="tools-catalog" data-position="hero">
+            Browse tools →
+          </a>
+        </div>
+        <p class="price-line">{NO_CARD}</p>
+      </div>
+      <figure class="tools-preview">
+        <figcaption>One call, as an agent sees it</figcaption>
+        <div class="log">
+          <Commands commands={[call]} />
+          <p style="--i:1">
+            <span class="tick" aria-hidden="true">
+              ✓
+            </span>
+            <span>droplet s-2vcpu-4gb</span>
+            <span class="note">$24/mo list</span>
+          </p>
+          <p style="--i:2">
+            <span class="tick" aria-hidden="true">
+              ✓
+            </span>
+            <span>Weft hosted</span>
+            <span class="note">$5/mo · 2 servers</span>
+          </p>
+          <p class="live" style="--i:3">
+            JSON · shareable card · no API key
+          </p>
+        </div>
+      </figure>
+    </div>
   </section>
 
-  <section class="wrap tools-list" aria-label="Available tools">
-    {TOOLS.map((tool) => (
-      <article class="tool-row">
-        <div>
-          <h2>
-            <a href={tool.href}>{tool.title}</a>
-          </h2>
-          <p>{tool.body}</p>
-        </div>
-        <p class="tool-api">{tool.api ? <code>{tool.api}</code> : "In your browser alone"}</p>
-      </article>
-    ))}
+  <section id="catalog" class="section-band" aria-label="Available tools">
+    <div class="wrap section reveal">
+      <div class="tools-list">
+        {TOOLS.map((tool, i) => (
+          <article class="tool-row">
+            <div>
+              <p class="tool-num" aria-hidden="true">
+                {String(i + 1).padStart(2, "0")}
+              </p>
+              <h2>
+                <a href={tool.href}>{tool.title}</a>
+              </h2>
+              <p>{tool.body}</p>
+            </div>
+            <p class="tool-api">{tool.api ? <code>{tool.api}</code> : "In your browser alone"}</p>
+          </article>
+        ))}
+      </div>
+    </div>
   </section>
 
   <FinalCta title="Ship on servers you own" note={NO_CARD} />
 </Base>
 
 <style>
+  .tools-hero h1 {
+    max-width: 11em;
+  }
+
+  .tools-preview {
+    max-width: 780px;
+    margin: 8px 0 0;
+    padding: 24px 30px 26px;
+    border: 1px solid var(--rule);
+    border-radius: 14px;
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .tools-preview figcaption {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    color: var(--muted);
+    font: italic 400 17px var(--serif);
+  }
+
+  .tools-preview figcaption::before {
+    content: "";
+    width: 22px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--clay);
+  }
+
+  .tools-preview .log {
+    max-width: 100%;
+    color: var(--ink);
+    font: 14.5px/1.95 var(--mono);
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .tools-preview .log p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    margin: 0;
+    min-width: 0;
+  }
+
+  .tools-preview .tick {
+    color: var(--clay-ink);
+  }
+
+  .tools-preview .note {
+    color: var(--muted);
+  }
+
+  .tools-preview .live {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--rule);
+    color: var(--clay-ink);
+    font-weight: 500;
+  }
+
   .tools-list {
     display: flex;
     flex-direction: column;
     gap: 0;
-    padding-bottom: 72px;
   }
 
   .tool-row {
@@ -43,7 +159,7 @@ import { NO_CARD, PAGES, TOOLS } from "../../content";
     grid-template-columns: 1fr auto;
     gap: 24px;
     align-items: end;
-    padding: 28px 0;
+    padding: 32px 0;
     border-top: 1px solid var(--rule);
   }
 
@@ -51,8 +167,14 @@ import { NO_CARD, PAGES, TOOLS } from "../../content";
     border-bottom: 1px solid var(--rule);
   }
 
+  .tool-num {
+    margin: 0 0 8px;
+    color: var(--clay-ink);
+    font: italic 400 22px/1 var(--serif);
+  }
+
   .tool-row h2 {
-    font: 500 22px/1.25 var(--sans);
+    font: 500 24px/1.25 var(--sans);
     letter-spacing: 0;
   }
 
@@ -79,6 +201,11 @@ import { NO_CARD, PAGES, TOOLS } from "../../content";
     .tool-row {
       grid-template-columns: 1fr;
       gap: 12px;
+    }
+
+    .tools-preview {
+      padding-left: 18px;
+      padding-right: 18px;
     }
   }
 </style>

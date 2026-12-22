@@ -1,0 +1,15 @@
+---
+// Commands to copy, as one block of text: a shell gets them as they are written here, however the page draws them. A
+// paragraph for each line is copied with an empty line between, which cuts a command that goes on after a `\`.
+interface Props {
+  commands: readonly string[];
+  /** Its place among the lines of the terminal it is in, which come into view one after another. */
+  place?: number;
+}
+const { commands, place = 0 } = Astro.props;
+---
+
+<pre
+  class="commands"
+  style={`--i:${place}`}
+><code>{commands.map((command, i) => [i > 0 && "\n", <span>{command}</span>])}</code></pre>

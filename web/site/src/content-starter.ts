@@ -8,7 +8,7 @@ export const STARTER_PAGE = {
   path: "/starter",
   title: "Nx monorepo starter for Weft · Weft",
   description:
-    "Clone an MIT Nx monorepo with Vite React UI, Hono API and BullMQ worker. Architecture gates and Marketplace env vars, ready for Weft.",
+    "Clone an MIT Nx monorepo with Vite React UI, Hono API and BullMQ worker. Architecture gates checked in CI, ready for Weft.",
 } as const;
 
 /** Listed under Docs → Guides (kept here so content.ts stays under the line limit). */
@@ -21,7 +21,7 @@ export const STARTER_DOCS = {
 export const STARTER = {
   eyebrow: "Nx monorepo starter",
   headline: "Web, API, and worker. Ready to deploy.",
-  lead: "An MIT-licensed Nx workspace wired for Weft Deploy: Vite + React UI, a Hono API, and a BullMQ worker, with architecture gates and Marketplace env vars already named.",
+  lead: "An MIT-licensed Nx workspace wired for Weft Deploy: Vite + React UI, a Hono API, and a BullMQ worker, with module boundaries that CI checks on every push.",
   cloneLabel: "Clone on GitHub",
   licenceNote:
     "The starter is MIT-licensed and ready to clone. Weft Deploy itself is open code (source-available under FSL-1.1-ALv2).",
@@ -73,15 +73,15 @@ export const STARTER = {
   ],
   deployTitle: "Deploy all three with the CLI",
   deployLead:
-    "weft/projects.json names each app's Dockerfile and marks the worker as worker_only, with Marketplace env vars ready to fill.",
+    "weft/projects.json names each app's Dockerfile and marks the worker as worker_only, with the variables each one reads for you to fill in.",
   deploy: [
     {
       title: "weft/projects.json",
       body: "dockerfile_path per app, plus worker_only bootstrap commands for the BullMQ worker.",
     },
     {
-      title: "Marketplace env vars",
-      body: "DATABASE_URL, REDIS_URL, LAGO_* and SVIX_* match Weft's standard Marketplace names.",
+      title: "Variables for services",
+      body: "DATABASE_URL, REDIS_URL, LAGO_* and SVIX_* are yours to set, for services you run or rent: nothing on the Marketplace can be installed yet.",
     },
     {
       title: "Local stand-ins",
@@ -97,6 +97,10 @@ export const STARTER = {
   quickTitle: "Quick start",
   quickLead:
     "Fork the starter on GitHub, so your project deploys your own copy. Then clone it, check architecture, sign in and make one project per app, with your GitHub login in place of YOUR-LOGIN. Before you deploy the API and the worker, set the variables .env.example names on each, with weft env set.",
+  /** After `weft env set`: a preview left on production's queue would take its jobs. */
+  quickFlag: "--environment production",
+  quickPreviews:
+    "keeps them from branch previews, which would otherwise share production's database and queue. Give previews values of their own.",
   commands: [
     "git clone https://github.com/YOUR-LOGIN/weft-starter",
     "cd weft-starter",
@@ -129,7 +133,7 @@ export const STARTER = {
     },
     {
       q: "What do Lago and Svix do here?",
-      a: "Lago is the billing meter the packages/billing library talks to. Svix delivers webhooks from packages/webhooks. Both are wired through Marketplace env vars.",
+      a: "Lago is the billing meter the packages/billing library talks to. Svix delivers webhooks from packages/webhooks. Run or rent both yourself, and set their variables on the API and the worker: neither can be installed from the Marketplace yet.",
     },
     {
       q: "Can coding agents deploy this?",

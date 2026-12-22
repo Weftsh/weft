@@ -110,3 +110,21 @@ export const HYGIENE = {
     move: "Moving from Vercel? →",
   },
 } as const;
+
+/** One server's hygiene as `servers.list` answers it (`HygieneView` in docs/openapi.json, which a scenario holds it to). */
+export const HYGIENE_SAMPLE = {
+  checked_at: 1734825600000,
+  standing: "attention",
+  summary: "2 security updates, reboot required",
+  security_updates_pending: 2,
+  updates_pending: 5,
+  reboot_required: true,
+  unattended_upgrades: "active",
+  ssh_password_auth: false,
+  firewall_active: true,
+  tls_cert_expires_in_days: 47,
+  agent_version: "0.2.0",
+  runtime_version: "0.2.0",
+  target_version: "0.2.0",
+  version_drift: false,
+} as const;

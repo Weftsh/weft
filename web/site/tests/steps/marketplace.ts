@@ -1,11 +1,12 @@
-// Marketplace landing page (specs/features/site/marketplace.feature): an index of the held JSON catalog.
+// The marketplace (specs/features/site/marketplace.feature): an index of the held JSON catalog, and each app's plan.
 
 import { expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { DESKTOP, PHONE, Then, When } from "./common";
+import { marketplaceAppPages } from "../../src/content-marketplace-details";
 import type { MarketplaceCatalog } from "../../src/data/marketplace";
+import { DESKTOP, PHONE, Then, When } from "./common";
 
 const catalogPath = fileURLToPath(new URL("../../src/data/marketplace-catalog.json", import.meta.url));
 const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as MarketplaceCatalog;
@@ -39,7 +40,8 @@ Then("it says once that none can be installed yet, and gives none a button", asy
   expect(catalog.apps.filter((app) => app.status === "available")).toEqual([]);
   await expect(page.getByText("None can be installed yet")).toHaveCount(1);
   await expect(page.locator("main").getByText("Coming soon")).toHaveCount(0);
-  await expect(page.locator("[data-marketplace-app]").locator("a, button")).toHaveCount(0);
+  const actions = "button, [role=button], a.btn, a.cta, a.button-quiet, a.link";
+  await expect(page.locator("[data-marketplace-app]").locator(actions)).toHaveCount(0);
 });
 
 Then("Postgres is said to be first, with its backups in the visitor's own bucket", async ({ page }) => {
@@ -64,10 +66,107 @@ Then("each app takes a few lines of the list and not a screen of it", async ({ p
   expect(await heightAnApp(page)).toBeLessThanOrEqual(130);
 });
 
-Then("the marketplace fits without scrolling sideways at 1280, 768, 414, 390 and 375", async ({ page }) => {
+const fits = async (page: Page) => {
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `overflow at ${width}px`).toBeLessThanOrEqual(0);
   }
+};
+
+Then("the marketplace fits without scrolling sideways at 1280, 768, 414, 390 and 375", async ({ page }) => fits(page));
+
+Then("each app's name leads to the plan for it, and is the only link beside it", async ({ page }) => {
+  for (const app of catalog.apps) {
+    const links = page.locator(`#${app.id} a`);
+    await expect(links).toHaveCount(1);
+    await expect(links).toHaveText(app.name);
+    await expect(links).toHaveAttribute("href", `/marketplace/${app.id}`);
+  }
+});
+
+/** What a plan says beside its app's name, before anything else on the page. */
+const saysItIsAPlan = async (page: Page, name: string) => {
+  const head = page.locator("main .hero-head");
+  await expect(head.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+  await expect(head.getByText("It cannot be installed yet")).toBeVisible();
+};
+
+Then(
+  "the page names {string} and says beside its name that it cannot be installed yet",
+  async ({ page }, name: string) => saysItIsAPlan(page, name),
+);
+
+Then("it says why to run it on your VPS, what will run there and how it will work", async ({ page }) => {
+  for (const name of [
+    "Why run it on your VPS",
+    "Self-hosted vs. managed",
+    "What will run on your server",
+    "How it will work on Weft",
+  ]) {
+    await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
+  }
+  await expect(page.getByText("postgres:16-alpine")).toBeVisible();
+  await expect(page.locator("dd code", { hasText: /^DATABASE_URL$/ })).toBeVisible();
+});
+
+Then("it gives no command to install it", async ({ page }) => {
+  await expect(page.locator("main")).not.toContainText("weft marketplace provision");
+});
+
+Then("the plan fits without scrolling sideways at 1280, 768, 414, 390 and 375", async ({ page }) => fits(page));
+
+When("a visitor opens each catalog app's page", async ({ page }) => {
+  for (const { path } of marketplaceAppPages(catalog.apps)) {
+    expect((await page.request.get(path)).status(), path).toBe(200);
+  }
+});
+
+Then("each names its app and says beside its name that it cannot be installed yet", async ({ page }) => {
+  for (const app of catalog.apps) {
+    await page.goto(`/marketplace/${app.id}`);
+    await saysItIsAPlan(page, app.name);
+    await expect(page.locator("main")).not.toContainText("weft marketplace provision");
+  }
+});
+
+Then("each has a title and a description of its own, and the description says it is planned", () => {
+  const pages = marketplaceAppPages(catalog.apps);
+  expect(new Set(pages.map((p) => p.title)).size).toBe(catalog.apps.length);
+  expect(new Set(pages.map((p) => p.description)).size).toBe(catalog.apps.length);
+  for (const { path, description } of pages) expect(description, path).toContain("planned for Weft");
+});
+
+/** Each app's page in turn, once its name says the page is that app's. */
+const onEachAppPage = async (page: Page, check: (app: MarketplaceCatalog["apps"][number]) => Promise<void>) => {
+  for (const app of catalog.apps) {
+    await page.goto(`/marketplace/${app.id}`);
+    await expect(page.getByRole("heading", { level: 1, name: app.name, exact: true })).toBeVisible();
+    await check(app);
+  }
+};
+
+Then("each opens on a drawing that names the app and says it is not built", async ({ page }) => {
+  await onEachAppPage(page, async (app) => {
+    const drawing = page.locator("main .hero figure").getByRole("img", { name: /Dashed, as planned and not built:/ });
+    await expect(drawing, app.id).toBeVisible();
+    // Neon's own drawing names what it runs.
+    await expect(drawing, app.id).toContainText(app.id === "neon" ? "Postgres 16" : app.name);
+  });
+});
+
+Then("no drawing gives a sentence of the list of what will run on the server", async ({ page }) => {
+  await onEachAppPage(page, async (app) => {
+    const drawn = await page.locator("main .hero figure").innerText();
+    const listed = await page.locator("dl.mkt-tech dd").allInnerTexts();
+    expect(listed.length, app.id).toBe(5);
+    for (const sentence of listed) expect(drawn, app.id).not.toContain(sentence);
+  });
+});
+
+Then("none says {string}, {string} or {string}", async ({ page }, one: string, two: string, three: string) => {
+  await onEachAppPage(page, async (app) => {
+    const text = await page.locator("main").innerText();
+    for (const word of [one, two, three]) expect(text, app.id).not.toMatch(new RegExp(`\\b${word}\\b`));
+  });
 });
