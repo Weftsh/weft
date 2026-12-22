@@ -103,7 +103,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   making was cut short is settled, and one retired is destroyed, whichever account it is in and whether or not that
   account's autoscaler is on.
 - A provider that will not destroy a server no longer stops the autoscaler: it goes on adding servers and looking after
-  the others, says once why that one still stands, and mails it to the team's alert addresses.
+  the others, says once why that one still stands, and mails it to the team's alert addresses, once however its answers
+  change.
 - A cloud account set to `dry-run` (`weft clouds scaling <provider> dry-run`) has nothing destroyed in it. Weft says
   which server it would have destroyed, and that the server is billed until you do.
 - `weft edge enable` turns edge mode on only once the provider has routed the address to a server. When it will not, the
