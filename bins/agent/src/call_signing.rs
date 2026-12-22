@@ -68,7 +68,7 @@ impl CallSigning {
 
     /// The control plane said it was `theirs` when this server's clock read `ours`. A `Date` header has whole seconds,
     /// so within a minute this server's own clock is kept; further, the gap is added to it until an answer says less.
-    fn heard_at(&self, theirs: u64, ours: u64) {
+    pub(crate) fn heard_at(&self, theirs: u64, ours: u64) {
         // The control plane's second had begun when it wrote it: half a second in, on the whole.
         let theirs = i64::try_from(theirs.saturating_add(500)).unwrap_or(i64::MAX);
         let gap = theirs.saturating_sub(i64::try_from(ours).unwrap_or(i64::MAX));
@@ -79,6 +79,11 @@ impl CallSigning {
     /// The time to sign at when this server's clock reads `ours`.
     fn now_ms(&self, ours: u64) -> u64 {
         ours.saturating_add_signed(self.offset_ms.load(Ordering::Relaxed))
+    }
+
+    /// A moment of this server's clock, `ours`, by the control plane's.
+    pub(crate) fn dated(&self, ours: u64) -> u64 {
+        ours
     }
 }
 

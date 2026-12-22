@@ -210,6 +210,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   or when servers of two teams or more, and at least a quarter of the teams that took it, cannot run it; and never once
   every server has had an hour with it. `weft agents rollout` and the API say which teams it is held back from
   (`held_back`). A server that calls in and never takes the release holds a stage up for an hour at most.
+- An agent release that was halted can be started again: have the control plane name the release before, then that one.
+  Restarting the control plane alone still undoes no halt, and `weft agents halt` says both.
 - A line with a NUL byte in it, or thousands of long lines at once, no longer stops every log of the server that printed
   it from being sent. A server sends its logs in smaller parts, remembers each as it is taken, and leaves out a part the
   control plane refuses, with a line in the project's logs that says so; the server's whole log still has it.
@@ -217,7 +219,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   its length is read as far as it goes. A server's whole log still keeps every line whole.
 - A server whose clock is wrong no longer wipes its project's metrics: what is kept is judged by the control plane's
   clock. A minute that has not come yet, or is more than a day old, is not kept, and a log line from the future is dated
-  when it arrives. The dashboard's logs page opens whatever time a line has.
+  when it arrives. The server's agent dates what it sends by the control plane's clock, so its metrics and logs are kept
+  under the right time all the same. The dashboard's logs page opens whatever time a line has.
 - One of a team's servers can no longer take the place of another by saying it is at the same address: the server that has
   said the address longest is believed while it calls in, and its connections are told by its own key. A new server given
   a removed server's address takes its place once the old one has been quiet for a minute (decision 0167).

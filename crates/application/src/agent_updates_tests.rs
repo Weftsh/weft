@@ -8,6 +8,9 @@ use weft_testkit::block_on;
 
 use super::*;
 
+#[path = "agent_updates_named_tests.rs"]
+mod named;
+
 const UNANSWERED: &str = "no claim was answered";
 
 struct World<R = MemoryRollouts> {
@@ -61,7 +64,7 @@ impl<R: RolloutStore> World<R> {
         block_on(self.servers.seen(server, &TeamId::first(), &report, self.clock.now())).unwrap();
         let unanswered = went_back.is_some_and(|(_, why)| why == UNANSWERED);
         let calling = Calling { server, team: &TeamId::first(), runs, updates_itself, went_back, unanswered };
-        block_on(self.updates().heard(calling)).unwrap()
+        block_on(self.updates().heard(calling)).unwrap().map(|told| told.instruction)
     }
 
     /// `seconds` go by with `server` asking for work each minute, as every server the control plane hears does.

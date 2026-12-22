@@ -53,6 +53,14 @@ pub struct RolloutOverview {
     pub cannot_update: Vec<ServerRecord>,
 }
 
+/// What a claim is answered with beside its job, and the release it is about: the one named last, which is not always
+/// this control plane's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateAnswer {
+    pub instruction: Instruction,
+    pub release: String,
+}
+
 #[derive(Debug)]
 pub struct AgentUpdates<'a, R: ?Sized, S: ?Sized, C: ?Sized> {
     pub rollouts: &'a R,
@@ -70,7 +78,7 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
     /// recorded first (healthy on the release, unhealthy if it went back from it), then any server silent too
     /// long after taking it, then the stages move on as far as they may. "Take it" is answered only once the
     /// rollout records that the server took it. What came of nobody being here to answer is held against no server.
-    pub async fn heard(&self, calling: Calling<'_>) -> Result<Option<Instruction>, AgentUpdateError> {
+    pub async fn heard(&self, calling: Calling<'_>) -> Result<Option<UpdateAnswer>, AgentUpdateError> {
         let listening_since =
             self.listening.lock().unwrap_or_else(PoisonError::into_inner).heard(self.seconds());
         for _ in 0..MOST_TRIES {
@@ -95,11 +103,13 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
             }
             // A new rollout is kept once it has a server to move, though none has taken it: how long it has waited
             // for the first is counted from then.
+            let told =
+                instruction.map(|instruction| UpdateAnswer { instruction, release: rollout.version.clone() });
             if rollout == before && (started || moved.is_empty()) {
-                return Ok(instruction);
+                return Ok(told);
             }
             if self.rollouts.save(&rollout, revision).await?.is_some() {
-                return Ok(instruction);
+                return Ok(told);
             }
         }
         Err(AgentUpdateError::Contended)

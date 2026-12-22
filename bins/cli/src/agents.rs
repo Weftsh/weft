@@ -100,3 +100,30 @@ pub(crate) fn ago(seconds: u64) -> String {
         _ => format!("{}d ago", seconds / 86_400),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn halted(why: &str) -> RolloutView {
+        serde_json::from_value(serde_json::json!({
+            "release": "1.4.0", "stage": "canary", "halted": true, "halted_because": why, "started_at": 0,
+            "moving": 1, "took": [], "cannot_update": [],
+        }))
+        .unwrap()
+    }
+
+    /// Restarting a control plane that names it changes nothing, which is what an operator would try first.
+    #[test]
+    fn says_how_a_halted_release_is_started_again() {
+        let said = text(&halted("halted with `weft agents halt`"), 0);
+        assert!(
+            said.starts_with("1.4.0 is halted (halted with `weft agents halt`). No server takes it"),
+            "{said}"
+        );
+        let again = "have the control plane name the release before (`WEFT_RELEASE_VERSION`), then 1.4.0 once a server \
+                     has called in";
+        assert!(said.contains(again), "{said}");
+        assert!(said.contains("Restarting it alone does not"), "{said}");
+    }
+}
