@@ -169,8 +169,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `weft login` and `weft logout` say when your saved tokens cannot be read, and leave the file as it is, instead of
   taking it for an empty one and losing the tokens in it.
 - `weft link` and `weft blobs get` never write through a link a repository put in the way of the file they write.
-- `weft login` finishes when the browser comes back, though it, or another program on the machine, holds another
-  connection open to it.
 - `weft dev` runs nothing that a teammate's setting names before your app starts: preview variables that steer the
   programs on your machine (`NODE_OPTIONS`, `BASH_ENV`, `npm_config_*` and the like) are left out and named, and
   `--allow-env NAME` gives the app one. A dev command set on the project, not in the repository, is shown and runs once
