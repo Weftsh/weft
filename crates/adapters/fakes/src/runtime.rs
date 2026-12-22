@@ -116,7 +116,11 @@ impl Runtime for MemoryRuntime {
                     lock(&self.output).insert(spec.id.clone(), output.clone());
                     ProcessStatus::Exited { code: Some(*code), output_tail: output.clone() }
                 }
-                None => ProcessStatus::Running,
+                None => {
+                    // It begins a new output, as every runtime's does.
+                    lock(&self.output).remove(&spec.id);
+                    ProcessStatus::Running
+                }
             };
             processes.insert(spec.id.clone(), (spec.clone(), status));
         }

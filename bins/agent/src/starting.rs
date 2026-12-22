@@ -2,7 +2,6 @@
 //! on its `PORT` before the router is told where it is.
 
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use weft_adapter_crypto::IdentityKey;
@@ -123,8 +122,9 @@ impl Apps {
     /// Starts `process` on `port`, if a web process; a started process begins a new output.
     fn spawn(&self, process: &WantedProcess, port: Option<u16>) -> Result<(), String> {
         let spec = self.process_spec(process, port)?;
+        self.keep_last_words(&process.id);
         self.runtime.start(&spec).map_err(|e| e.to_string())?;
-        self.sent.lock().unwrap_or_else(PoisonError::into_inner).remove(&process.id);
+        self.begins_output(&process.id);
         Ok(())
     }
 

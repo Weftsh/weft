@@ -157,9 +157,7 @@ impl Apps {
             .collect();
         for id in done {
             self.retiring_now().remove(&id);
-            if let Err(error) = self.runtime.stop(&id) {
-                eprintln!("{error}");
-            }
+            self.stop(&id);
         }
     }
 

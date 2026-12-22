@@ -41,6 +41,8 @@ mod env_files;
 mod filled;
 #[path = "freezing.rs"]
 mod freezing;
+#[path = "last_words.rs"]
+mod last_words;
 #[path = "limits.rs"]
 mod limits;
 #[path = "minutes.rs"]
@@ -82,6 +84,8 @@ pub(crate) struct Apps {
     down: Mutex<BTreeSet<String>>,
     /// How far each process's output has been sent to the control plane.
     sent: Mutex<BTreeMap<String, u64>>,
+    /// Which output of each process's that is of.
+    outputs: last_words::Outputs,
     clock: Box<dyn Clock + Send + Sync>,
     /// Processes that crashed lately: when each last started, how many crashes in a row, and when it may
     /// start again.
@@ -147,6 +151,7 @@ impl Apps {
             listening: Mutex::new(remembered.listening),
             down: Mutex::default(),
             sent: Mutex::new(remembered.sent),
+            outputs: last_words::Outputs::default(),
             replicas: Mutex::new(remembered.replicas),
             retiring: Mutex::default(),
             published: Mutex::default(),
@@ -347,15 +352,6 @@ impl Apps {
         };
         if let Err(reason) = self.keeper.save(&self.data_dir, snapshot) {
             eprintln!("{reason}");
-        }
-    }
-
-    fn stop(&self, id: &str) {
-        self.listening().remove(id);
-        self.down().remove(id);
-        self.retiring_now().remove(id);
-        if let Err(error) = self.runtime.stop(id) {
-            eprintln!("{error}");
         }
     }
 
