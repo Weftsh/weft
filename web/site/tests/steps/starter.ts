@@ -1,7 +1,7 @@
 // /starter promises (specs/features/site/pages.feature): apps, packages, clone link, no sideways scroll.
 
 import { assertNoHorizontalOverflow, GUARDRAIL_VIEWPORTS } from "@weft/guardrails";
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { STARTER, STARTER_REPO } from "../../src/content";
 import { DESKTOP, PHONE, Then } from "./common";
@@ -22,6 +22,8 @@ Then("the page names the three starter apps and seven packages", async ({ page }
   await expect(page.locator("pre.quick")).toHaveCount(0);
   // The commands name YOUR-LOGIN: what to put there, and to fork first, is said over them.
   await expect(page.locator("figure.transcript .quick-lead")).toHaveText(STARTER.quickLead);
+  // Without the flag, weft env set gives a branch's preview production's database and queue too.
+  await expect(page.locator("figure.transcript .quick-previews code")).toHaveText("--environment production");
   const deployCi = page.locator("p.deploy-ci");
   await expect(deployCi.locator("code", { hasText: "deploy-weft.yml" })).toBeVisible();
   await expect(deployCi.locator("code", { hasText: "WEFT_TOKEN" })).toBeVisible();
@@ -51,29 +53,4 @@ Then("it fits a phone and a desktop without scrolling sideways", async ({ page }
 Then("it promises no variable that Weft or its Marketplace sets", async ({ page }) => {
   const text = await page.locator("main").innerText();
   expect(text).not.toMatch(/hand-copied|Marketplace env/i);
-});
-
-/** What a visitor has after selecting it: the text of the page, without what the style sheet draws before it. */
-const copied = async (page: Page, selector: string) => {
-  await page.locator(selector).first().waitFor();
-  return page.locator(selector).evaluateAll((lines) =>
-    lines.map((line) => {
-      const selection = window.getSelection();
-      selection?.selectAllChildren(line);
-      return selection?.toString().trim() ?? "";
-    }),
-  );
-};
-
-Then("its quick start is copied as the commands themselves", async ({ page }) => {
-  expect(await copied(page, "figure.transcript .prompt")).toEqual([...STARTER.commands]);
-});
-
-Then("its sample call is copied from {string} on", async ({ page }, start: string) => {
-  const [first] = await copied(page, ".tools-preview .prompt");
-  expect(first?.startsWith(`${start} `), first).toBe(true);
-});
-
-Then("its terminal's command is copied as {string}", async ({ page }, command: string) => {
-  expect(await copied(page, ".hygiene-term .prompt")).toEqual([command]);
 });

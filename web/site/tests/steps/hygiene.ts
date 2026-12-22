@@ -31,7 +31,7 @@ Then("its sample of a server's hygiene is one the API could answer", async ({ pa
 
 Then("its terminal prints the line {string} prints of that sample", async ({ page }, command: string) => {
   const terminal = page.locator("figure.hygiene-term");
-  const asked = terminal.locator(".prompt span");
+  const asked = terminal.locator(".commands span");
   await expect(asked).toHaveText(command);
   // The prompt is drawn before the command, so it is not copied with it.
   expect(await asked.evaluate((line) => getComputedStyle(line, "::before").content)).toBe('"$ "');

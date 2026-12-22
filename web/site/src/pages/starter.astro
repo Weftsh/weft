@@ -1,5 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
+import Commands from "../components/Commands.astro";
 import Cta from "../components/Cta.astro";
 import Faq from "../components/Faq.astro";
 import FinalCta from "../components/FinalCta.astro";
@@ -109,12 +110,11 @@ import "../styles/home.css";
     <figure class="transcript">
       <figcaption>{STARTER.quickTitle}</figcaption>
       <p class="quick-lead">{STARTER.quickLead}</p>
+      <p class="quick-previews">
+        <code>{STARTER.quickFlag}</code> {STARTER.quickPreviews}
+      </p>
       <div class="log">
-        {STARTER.commands.map((line, i) => (
-          <p class="prompt" style={`--i:${i}`}>
-            <span class="typed">{line}</span>
-          </p>
-        ))}
+        <Commands commands={STARTER.commands} />
       </div>
       <p class="clone-again">
         <a class="secondary" href={STARTER_REPO} data-cta="clone-starter" data-position="quickstart">
@@ -224,10 +224,17 @@ import "../styles/home.css";
     color: var(--ink);
   }
 
-  .quick-lead {
+  .quick-lead,
+  .quick-previews {
     margin: 0 0 14px;
     color: var(--muted);
     font-size: 16px;
+  }
+
+  .quick-previews code {
+    font: 400 0.92em/1.4 var(--mono);
+    color: var(--ink);
+    white-space: nowrap;
   }
 
   .clone-again {

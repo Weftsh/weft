@@ -370,12 +370,24 @@
   gap: 0 12px;
 }
 
-.log .prompt {
+.log .prompt,
+.log .commands {
   color: var(--muted);
 }
 
+.log .commands {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log .commands code {
+  font: inherit;
+}
+
 /* The prompt is drawn, so a command is copied without it. */
-.typed::before {
+.log .commands span::before {
   content: "$ ";
 }
 
@@ -626,7 +638,8 @@
       animation-range: entry 0% entry 45%;
     }
 
-    .log p {
+    .log p,
+    .log .commands {
       animation: thread-in linear both;
       animation-timeline: view();
       animation-range: entry calc(20% + var(--i) * 8%) entry calc(60% + var(--i) * 8%);

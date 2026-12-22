@@ -212,7 +212,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   Server hygiene are in the footer and at /docs.
 - **/starter**, **/server-hygiene** and **/tools** open on what they are about: the starter's three apps, what a server's
   hygiene looks like as the agent reads it and `weft servers list` prints it, and a call an agent can copy.
-  A command is copied without the `$` drawn before it.
+  A command is copied as a shell runs it: without the `$` drawn before it, and with no empty line cutting it in two.
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
 - New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on

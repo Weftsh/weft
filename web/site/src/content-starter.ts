@@ -97,6 +97,10 @@ export const STARTER = {
   quickTitle: "Quick start",
   quickLead:
     "Fork the starter on GitHub, so your project deploys your own copy. Then clone it, check architecture, sign in and make one project per app, with your GitHub login in place of YOUR-LOGIN. Before you deploy the API and the worker, set the variables .env.example names on each, with weft env set.",
+  /** After `weft env set`: a preview left on production's queue would take its jobs. */
+  quickFlag: "--environment production",
+  quickPreviews:
+    "keeps them from branch previews, which would otherwise share production's database and queue. Give previews values of their own.",
   commands: [
     "git clone https://github.com/YOUR-LOGIN/weft-starter",
     "cd weft-starter",

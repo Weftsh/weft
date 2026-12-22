@@ -1,6 +1,7 @@
 ---
 // Patch-status terminal: the seven checks as the agent reads them, then the line `weft servers list` prints of them.
 import { HYGIENE_SAMPLE as sample } from "../content-hygiene";
+import Commands from "./Commands.astro";
 
 const lines = [
   { ok: false, name: "security_updates_pending" },
@@ -25,9 +26,9 @@ const lines = [
         <span class="note">{String(sample[line.name])}</span>
       </p>
     ))}
-    <p class="prompt asked" style={`--i:${lines.length}`}>
-      <span class="typed">weft servers list</span>
-    </p>
+    <div class="asked">
+      <Commands commands={["weft servers list"]} place={lines.length} />
+    </div>
     <p style={`--i:${lines.length + 1}`}>
       hygiene {sample.standing}: {sample.summary}
     </p>
@@ -79,10 +80,6 @@ const lines = [
     gap: 0 12px;
     margin: 0;
     min-width: 0;
-  }
-
-  .hygiene-term .prompt {
-    color: var(--muted);
   }
 
   .hygiene-term .asked {
