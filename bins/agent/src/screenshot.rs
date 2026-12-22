@@ -48,13 +48,14 @@ pub(crate) struct Camera<'a> {
 
 impl Camera<'_> {
     /// Takes `host`'s front page, a deployment of `revision`, past its sign-in with a grant made with the server's own
-    /// `key` at `now`; keeps the picture where the router serves it, and says its name, or why there is none.
+    /// `key`; keeps the picture where the router serves it, and says its name, or why there is none. `now` is asked once
+    /// Chrome's image is there: a server's first takes minutes to fetch, and a grant is good for two.
     pub(crate) fn take(
         &self,
         host: &str,
         revision: &RevisionId,
         key: &str,
-        now: Timestamp,
+        now: impl FnOnce() -> Timestamp,
     ) -> Result<ScreenshotToken, String> {
         let name = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-';
         if host.is_empty() || !host.chars().all(name) {
@@ -69,7 +70,7 @@ impl Camera<'_> {
         } else {
             return Err(format!("no screenshot: {} names no Chrome to run", self.image));
         };
-        let until = now.as_millis() / 1_000 + SMOKE_GRANT_SECONDS;
+        let until = now().as_millis() / 1_000 + SMOKE_GRANT_SECONDS;
         let grant = smoke_grant(host, until, |message| {
             HmacSha256::derived_from(key, SMOKE_GRANT_PURPOSE).sign(message)
         });
