@@ -30,7 +30,7 @@ use std::process::Command;
 
 use serde::Deserialize;
 use weft_domain::ImageConfig;
-use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder};
+use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder, LARGEST_REPO_FILE};
 
 pub use nofile::{OPEN_FILES, raise as raise_open_files};
 
@@ -148,8 +148,10 @@ impl Buildah {
             )?;
         // Only the build arguments the Dockerfile declares: buildah warns of the others by name, which put a
         // project's secret variable names in its build log.
-        let dockerfile = std::fs::read_to_string(build.context.join(build.dockerfile)).unwrap_or_default();
-        let declared = args::declared_only(build.args, &dockerfile);
+        let dockerfile = std::fs::File::open(build.context.join(build.dockerfile))
+            .and_then(|file| weft_folders::read_to(file, LARGEST_REPO_FILE))
+            .unwrap_or_default();
+        let declared = args::declared_only(build.args, &String::from_utf8_lossy(&dockerfile));
         let args = ArgFile::write(&declared)
             .map_err(|e| ImageBuildError::Unavailable(format!("build arguments: {e}")))?;
         registries::ensure_dockerhub_search();

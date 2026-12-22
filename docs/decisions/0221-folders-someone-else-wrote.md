@@ -33,7 +33,7 @@ that what the agent does in such a folder stays in it?
   stores, so a file of holes takes no room.
 - **Rules hold it** (decision 0130): `folder-by-path` finds a folder removed, copied, packed or unpacked by path in the
   agent, the application and the adapters that handle such folders, `read-without-a-limit` a file or stream read
-  whole, and `proc-off-linux` a `/proc` path in what the `weft` command is built of, which runs on macOS too.
+  whole (a checkout's or an image's file, whichever way it is read), and `proc-off-linux` a `/proc` path in what the `weft` command is built of, which runs on macOS too.
 
 ## Consequences
 
