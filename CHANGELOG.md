@@ -105,8 +105,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A provider that will not destroy a server no longer stops the autoscaler: it goes on adding servers and looking after
   the others, says once why that one still stands, and mails it to the team's alert addresses, once however its answers
   change.
-- A cloud account set to `dry-run` (`weft clouds scaling <provider> dry-run`) has nothing destroyed in it. Weft says
-  which server it would have destroyed, and that the server is billed until you do.
+- The autoscaler gives up on no server in a cloud account set to `dry-run` (`weft clouds scaling <provider> dry-run`).
+  It says which one it would have given up on and destroyed, and that the server is billed until you destroy it. A
+  server you removed is still destroyed there.
 - `weft edge enable` turns edge mode on only once the provider has routed the address to a server. When it will not, the
   command says why, the address is given back, and your apps stay where they were; before, every name went to an address
   that led nowhere. A server in a region the address cannot be routed to neither holds it nor stands by.
