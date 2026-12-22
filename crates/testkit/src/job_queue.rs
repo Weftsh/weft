@@ -251,7 +251,6 @@ pub async fn holds_a_project_to_the_most_it_may_have_waiting(queue: &impl JobQue
         queue.enqueue(build_job(&format!("job_{n}"), &format!("rev_{n}"), 1)).await.unwrap();
     }
     let run = queue.enqueue(run_job("run_1", "npm run seed", 1)).await.unwrap();
-    assert_eq!(queue.open(run.kind.app().0).await, Ok(MOST_WAITING_JOBS));
     let full = Err(JobQueueError::Full(MOST_WAITING_JOBS));
     assert_eq!(queue.enqueue(build_job("job_over", "rev_over", 2)).await, full);
     assert_eq!(queue.enqueue(run_job("run_over", "npm run seed", 2)).await, full);
@@ -265,9 +264,7 @@ pub async fn holds_a_project_to_the_most_it_may_have_waiting(queue: &impl JobQue
     let of_run = |job: &Job| job.id == run.id;
     queue.claim(&server("s2"), &mine(), at(0), LEASE, &of_run).await.unwrap().unwrap();
     assert_eq!(queue.enqueue(build_job("job_over", "rev_over", 2)).await, full, "one running still counts");
-    assert_eq!(queue.open(run.kind.app().0).await, Ok(MOST_WAITING_JOBS), "as it does here");
     queue.finish(&run.id, &server("s2"), at(1), Ok(())).await.unwrap();
-    assert_eq!(queue.open(run.kind.app().0).await, Ok(MOST_WAITING_JOBS - 1));
     assert_eq!(queue.enqueue(build_job("job_over", "rev_over", 2)).await.unwrap().id.as_str(), "job_over");
 }
 
@@ -279,7 +276,21 @@ pub async fn counts_against_a_project_only_the_work_asked_for_in_it(queue: &impl
     assert_eq!(rebuild.id.as_str(), "job_rebuild", "Weft's own work for the project is not counted");
     let other = queue.enqueue(theirs(build_job("job_other", "rev_other", 2))).await.unwrap();
     assert_eq!(other.id.as_str(), "job_other", "another project's room is its own");
-    assert_eq!(queue.open(other.kind.app().0).await, Ok(1));
+}
+
+/// What a deploy asks before anything of it is made: the same count `enqueue` refuses by.
+pub async fn says_how_much_work_asked_for_in_a_project_is_open(queue: &impl JobQueue) {
+    let run = queue.enqueue(run_job("run_1", "npm run seed", 1)).await.unwrap();
+    let project = run.kind.app().0;
+    queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    queue.enqueue(rebuild_job("job_rebuild", "f1", 1)).await.unwrap();
+    queue.enqueue(theirs(build_job("job_other", "rev_other", 2))).await.unwrap();
+    assert_eq!(queue.open(project).await, Ok(2), "neither Weft's own work nor another project's");
+    let of_run = |job: &Job| job.id == run.id;
+    queue.claim(&server("s1"), &mine(), at(0), LEASE, &of_run).await.unwrap().unwrap();
+    assert_eq!(queue.open(project).await, Ok(2), "one running is not over");
+    queue.finish(&run.id, &server("s1"), at(1), Ok(())).await.unwrap();
+    assert_eq!(queue.open(project).await, Ok(1));
 }
 
 #[macro_export]
@@ -301,7 +312,8 @@ macro_rules! job_queue_contract {
                 hands_out_only_what_the_caller_accepts_and_lists_what_waits,
                 reads_and_hands_out_only_the_jobs_of_the_projects_asked_about,
                 holds_a_project_to_the_most_it_may_have_waiting,
-                counts_against_a_project_only_the_work_asked_for_in_it);
+                counts_against_a_project_only_the_work_asked_for_in_it,
+                says_how_much_work_asked_for_in_a_project_is_open);
         }
     };
     ($make:expr) => {
@@ -321,7 +333,8 @@ macro_rules! job_queue_contract {
                 hands_out_only_what_the_caller_accepts_and_lists_what_waits,
                 reads_and_hands_out_only_the_jobs_of_the_projects_asked_about,
                 holds_a_project_to_the_most_it_may_have_waiting,
-                counts_against_a_project_only_the_work_asked_for_in_it);
+                counts_against_a_project_only_the_work_asked_for_in_it,
+                says_how_much_work_asked_for_in_a_project_is_open);
         }
     };
 }
