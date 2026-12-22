@@ -59,13 +59,14 @@ without being pointed at its own network?
   followed) and the checkout under `build/`, without `.git`, with its modes and links kept. A server asked to build a
   revision again (a new data folder, an app placed on it, decision 0036) unpacks that instead of cloning and
   building, so it runs the very build that was deployed, and the repository need not be reachable. The revision's
-  variables still come with its job from the control plane, sealed there; they are never put in the bucket. A bucket
-  the server cannot read is passed over with a line in the app's log, and the revision is built from its commit as
-  before. Unpacking writes nothing outside the build's folder: an entry that climbs out is not written, and an
-  archive whose `build` or `weft.json` is a link is refused. (Changed 21 December 2026: the app may be running in the
-  folder as it is packed, so nothing in it is reached by path (`0221-folders-someone-else-wrote.md`) and each file is
-  packed at the size it had when it was opened, whatever is written to it meanwhile; one that grew or shrank made the
-  whole archive unreadable. A file with holes is packed as what it stores, and a pipe or a socket is left out.)
+  variables still come with its job from the control plane, sealed there; Weft never puts them in the bucket, though
+  what a build or its app wrote of them into its own folder is in its pack ("Consequences"). A bucket the server cannot
+  read is passed over with a line in the app's log, and the revision is built from its commit as before. Unpacking
+  writes nothing outside the build's folder: an entry that climbs out is not written, and an archive whose
+  `build` or `weft.json` is a link is refused. (Changed 21 December 2026: the app may be running in the folder as it
+  is packed, so nothing in it is reached by path (`0221-folders-someone-else-wrote.md`) and each file is packed at
+  the size it had when it was opened, whatever is written to it meanwhile; one that grew or shrank made the whole
+  archive unreadable. A file with holes is packed as what it stores, and a pipe or a socket is left out.)
 
 ## Checked
 
@@ -95,7 +96,17 @@ without being pointed at its own network?
 
 - A build is kept once it is live, on a thread of its own, so going live waits for nothing; a server that loses
   its folder in the seconds before that builds the revision again from its commit. Snapshots of frozen apps do not
-  go to the bucket yet. Kept builds are never removed: a lifecycle rule on the bucket's `images/` prefix is the
+  go to the bucket yet. (Added 22 December 2026: the app runs in the folder that is packed, so what it wrote there in
+  those seconds goes along: a pid file, a settings file it writes as it starts. Where the bucket is away, that is what
+  it wrote until the bucket takes the build, and a server that takes the build back starts from it. Variables that a
+  build puts into its output, or an app into a file as it starts, are in the bucket that way. Every server of the team
+  can read them there, one that runs only another project's previews too, and so can whoever else holds the bucket's
+  key: the seal says who may put a build there, not who may read it (0227). Nothing from outside the folder can be in
+  it. Packing before the app starts would put the packing of every build into its deploy. Leaving out each file newer
+  than the build would leave out a page the app replaced and what its start wrote over the build's, and break it where it
+  is taken back. Not keeping what an app wrote into would lose a deploy from a folder, which no commit can build again. An
+  app that must not find such a file on another server removes it as it starts, or writes it in `/tmp`, which is not
+  kept.) Kept builds are never removed: a lifecycle rule on the bucket's `images/` prefix is the
   owner's way to age them out until Weft does.
 - A build the bucket does not take when it is made (the bucket down, out of reach or refusing, or the control plane
   unable to say which bucket) is noted on the server, in `<data>/keeping/`, which outlives a restart, and sent again

@@ -19,6 +19,7 @@
 //! `nofile` ulimit (decision 0204), so a real `npm install` does not hit `EMFILE`.
 
 mod args;
+mod base_images;
 mod bases;
 mod build;
 mod capped;
@@ -31,11 +32,13 @@ mod store;
 mod wall;
 
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Deserialize;
 use weft_domain::ImageConfig;
+use weft_domain::build_cache::BUILD_CACHE_LIMIT_BYTES;
 use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder};
 
 use self::store::{Store, Stores};
@@ -70,6 +73,10 @@ pub struct Buildah {
     /// The agent's data folder, as the system names it: what a build does not see but for what it is given.
     data: PathBuf,
     stores: Stores,
+    /// The most a store's cache mounts may take, in bytes.
+    caches_hold: u64,
+    /// What removes a folder: `weft_folders::remove`, but where a test has it cut short.
+    removes: fn(&Path) -> std::io::Result<()>,
 }
 
 impl Buildah {
@@ -81,7 +88,13 @@ impl Buildah {
 
     fn with_program(program: PathBuf, data: &Path) -> Self {
         let data = data.canonicalize().unwrap_or_else(|_| data.to_owned());
-        Self { program, stores: Stores::new(&data), data }
+        Self {
+            program,
+            stores: Stores::new(&data),
+            data,
+            caches_hold: BUILD_CACHE_LIMIT_BYTES,
+            removes: weft_folders::remove,
+        }
     }
 
     /// Stops the builds an agent before this one left running as it was stopped, whose steps go on with no one to
@@ -149,14 +162,20 @@ impl ImageBuilder for Buildah {
     fn build(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
         let built = self.build_image(build);
         // After every build, whether it succeeded, failed or was stopped: what it left unused goes now.
-        if let Some(store) = build.cache.folder().and_then(|folder| self.stores.of(&folder).ok()) {
-            self.prune(&store);
+        let store = build.cache.folder().and_then(|folder| self.stores.of(&folder).ok());
+        if let (Some(said), Some(log)) = (store.and_then(|store| self.prune(&store)), build.output) {
+            let _ =
+                std::fs::File::options().append(true).open(log).and_then(|mut log| writeln!(log, "{said}"));
         }
         built
     }
 
     fn prune_unused(&self) {
         self.prune_stores();
+    }
+
+    fn make_room(&self, enough: &dyn Fn() -> bool) -> bool {
+        self.remove_stores(enough)
     }
 }
 
@@ -204,10 +223,6 @@ impl From<OciConfig> for ImageConfig {
 
 #[cfg(test)]
 mod testing;
-
-#[cfg(test)]
-#[path = "prune_tests.rs"]
-mod prune_tests;
 
 #[cfg(test)]
 #[path = "context_tests.rs"]

@@ -576,6 +576,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Agents and servers
 
+- What Dockerfile builds keep on a server no longer grows without end. A project's `RUN --mount=type=cache` folders are
+  emptied after a build that leaves them past 5 GB, as a build command's cache is, and its log says so; a base image goes
+  once no build has started from it for 30 days; and a server short of disk gives up what makes the next Dockerfile build
+  fast before it stops any app (decision 0220).
+- A server short of disk removes the cached pages and images of deployments it no longer serves before it stops any app.
+  Nothing removed them, so over many deploys they could fill the disk until an app that had written little was stopped
+  (decision 0185).
 - A server that goes back from an agent release keeps that release from its own team's servers
   alone: every other team's servers take it as before. The release stops for everyone only when the operator halts it,
   or when servers of two teams or more, and at least a quarter of the teams that took it, cannot run it; and never once

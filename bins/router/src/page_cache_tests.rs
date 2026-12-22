@@ -94,7 +94,7 @@ async fn counts_the_answers_already_there_the_first_time() {
     {
         std::fs::write(dir.path().join(name), body).unwrap();
     }
-    cache.count(dir.path()).await;
+    cache.count(dir.path(), false).await;
     let tally = cache.tallies.lock().unwrap()[dir.path()].clone();
     assert_eq!(
         (tally.answers.len(), tally.bytes),
@@ -102,6 +102,20 @@ async fn counts_the_answers_already_there_the_first_time() {
         "what the agent brought back, not a write under way"
     );
     assert!(!dir.path().join("0a1b").exists(), "what no key finds again gives its room back");
+}
+
+/// The agent removes a revision's answers once it is no longer routed and the disk is short: routed again, it is not
+/// still full of them.
+#[tokio::test]
+async fn counts_afresh_a_revision_whose_answers_the_agent_removed() {
+    let (data, cache) = (TempDir::new("page-cache"), PageCache::default());
+    let dir = data.path().join("prj_1/rev_1");
+    assert!(keep(&cache, &dir, &key("blog?"), "one").await);
+    let others = (1..=MOST_ANSWERS).map(|n| format!("{n}-{n}"));
+    cache.tallies.lock().unwrap().get_mut(&dir).unwrap().answers.extend(others);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(keep(&cache, &dir, &key("blog?"), "one").await, "it keeps answers as before");
+    assert_eq!(cache.tallies.lock().unwrap()[&dir].answers.len(), 1);
 }
 
 #[tokio::test]
@@ -158,7 +172,7 @@ fn gives_back_the_room_of_an_answer_not_written_though_its_visitor_has_left() {
         go_on
     };
     runtime.block_on(async {
-        cache.count(&revision).await;
+        cache.count(&revision, false).await;
         let (before, turn, blog) = (room(), cache.wait_turn(&at).await, answer(&blog, "one"));
         let (mut look, mut write) = (Some(hold()), None);
         {

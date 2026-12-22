@@ -41,3 +41,7 @@ an hour while idle.
 Changed 21 December 2026: there is a store for each project's production and one for its previews (decision 0220), so a
 build under way holds up the pruning of its own store alone, by a lock in the agent's data folder, no longer in `/tmp`.
 A store is pruned only when a build has used it since it last was, and removed when none has for 30 days.
+
+Changed 22 December 2026: base images no build starts from any more go too, cache mounts have a limit, and under the
+floor of free disk whole stores go before an app is stopped, once no build that could be removed is left. What goes when,
+and what it costs, is in decision 0220, "What it may keep".

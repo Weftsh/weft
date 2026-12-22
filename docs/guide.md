@@ -478,10 +478,12 @@ when the agent is root, and beside the agent in the cgroup systemd hands its uni
 systemd 254 or later: Ubuntu 24.04, Debian 13). A preview
 promoted to production is raised to production's limits without a restart. Its disk is the server's, less a floor the
 agent keeps free, a tenth of the space and a twentieth of the files (`WEFT_DISK_FLOOR`, decision 0185): under it, the
-agent first prunes buildah's store of images earlier Dockerfile builds left unused (decision 0192), then removes builds over an hour old that nothing routes or runs, then stops the app that wrote most since it
-last looked, keeping its files. Its visitors are answered 503, its deployment reads failed, saying why, and it stays
-stopped, across a restart of the agent, until another deployment of it is served. Until there is room again nothing
-builds or starts there, and a deploy to the server fails saying how much of its disk is free.
+agent first prunes buildah's store of images earlier Dockerfile builds left unused (decision 0192), then removes the
+cached pages and images of deployments nothing routes or runs, then their builds over an hour old, then the layers and
+caches Dockerfile builds start from (the next one is slower), then stops the app that wrote most since it last looked,
+keeping its files. Its visitors are answered 503, its deployment reads failed, saying why, and it stays stopped, across
+a restart of the agent, until another deployment of it is served. Until there is room again nothing builds or starts
+there, and a deploy to the server fails saying how much of its disk is free.
 
 `WEFT_RUNTIME=gvisor` puts each process and build command under gVisor instead (`runsc` from gVisor's own repository,
 decision 0107: Ubuntu 26.04's own package crashes, and the agent refuses it as it starts): the same limits and the same
@@ -879,9 +881,11 @@ weft storage show                                       # the place and the key'
 ```
 
 Each server then keeps every build it makes in the bucket, and a server that lacks one (a new disk, an app moved
-to it) takes it from there instead of building again; variables stay with the control plane. A server runs, or builds
-from, only what the control plane sealed for the app's own servers: anything else it finds there it leaves, says so in
-the deployment's log, and builds the commit again. The apps' image and page
+to it) takes it from there instead of building again. Variables stay with the control plane, but a kept build is the
+app's whole folder, with what its build and the app, as it started, wrote into it, and every server of the team and
+anyone else with the bucket's key can read it: have an app that writes a secret to a file write it in `/tmp`, which is
+not kept. A server runs, or builds from, only what the control plane sealed for the app's own servers: anything else it
+finds there it leaves, says so in the deployment's log, and builds the commit again. The apps' image and page
 caches go there too, once a minute (the router's optimised images, and Next.js's optimised images, fetch cache and the
 pages it renders again), and come back with the build, so an image is made once and a page rendered again before a
 move is the page served after it (decision 0106). A control plane checks

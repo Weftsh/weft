@@ -103,8 +103,8 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
 
 ## Not yet
 
-- Answers are not pruned when their revision is no longer routed, as a revision's optimised images are not
-  (decisions 0022 and 0106).
+- Answers are not pruned from the team's bucket when their revision is no longer routed (decision 0106). On the server
+  they go when its disk runs short, as a revision's optimised images do (Changed 22 December 2026, decision 0185).
 - Next.js's `x-prerender-revalidate-if-generated`, which revalidates only what was rendered before, is not read. Next.js
   runs as its own server on Weft (decision 0075), where its own cache does this.
 
