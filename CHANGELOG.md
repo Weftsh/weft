@@ -99,6 +99,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
   choosing the code that runs, spending money, removing something and changing production. It still deploys
   previews and sets variables (decision 0042).
+- The heading of a running deploy or server setup lines up with the steps under it.
 - A link to the dashboard can no longer write a notice in Weft's name, and a very long line in a build's log
   no longer stops its page.
 
@@ -198,6 +199,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
+- Four new tools at weft.sh/tools, each working in your browser alone, with nothing you type sent anywhere:
+  - `/tools/paas-bill-calculator` adds up a month of your apps on Railway, Render and Heroku, at the prices they
+    publish, beside Weft on a server of yours, databases on every side, and says so where Weft costs more.
+  - `/tools/compose-to-weft` turns a `docker-compose.yml` into the `weft` commands that make its projects, and says what
+    stays behind.
+  - `/tools/env-linter` finds placeholders, short secrets and addresses only your laptop knows in a `.env`, then gives
+    the commands that set the rest, asking for each secret so none is left in your shell's history.
+  - `/tools/cron-healthcheck` reads a cron schedule in words with its next five runs, and writes its `platform.json`.
 - The header keeps to one row on a laptop: its button dropped onto a second where the fonts arrived late. Starter and
   Server hygiene are in the footer and at /docs.
 - **/starter**, **/server-hygiene** and **/tools** open on what they are about: the starter's three apps, what a server's
@@ -225,6 +234,17 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Deployed with Weft badge at `/badge.svg` and `/tools/badge` (Markdown and HTML copy helpers).
 - `/llms.txt` documents every keyless tool API; PostHog events tag `source: agent-api | web-widget` and
   `user_agent`.
+- The domain checker, its API and its MCP tool name the address an app answers at, `<project>-<scope>.weft.cx`, for a
+  custom domain's CNAME. They named `<project>.weft.sh`, where no app answers: if you made that record, `weft domains
+  list <project>` prints the right one (decision 0195).
+- weft.sh says only what you can use today: the Marketplace's page says none of its apps can be installed yet, Pricing
+  that SAML sign-in and SCIM are not built and Teams has no price, Move from Vercel that a sensitive variable has to be
+  set again. The push on the home page is one Weft really answered, and the starter's commands deploy all three of its
+  apps, the worker with no port to wait for.
+- A first visit to weft.sh on a home or office network is set in all four of the site's faces: its italic and its medium
+  came too late to be used, and the browser stood others in for them.
+- `weft projects create`, `get` and `update` print a Dockerfile's path apart from its label (they said
+  `dockerfileapps/web/Dockerfile`).
 
 ### CLI
 

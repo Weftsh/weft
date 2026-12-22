@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { cx } from "./cx.ts";
+import { cx, dressed } from "./cx.ts";
 
 /** Tint for a thin proportional meter: status classes for slow requests, or a calm share segment. */
 export type MeterTone = "neutral" | "client" | "server" | "share";
@@ -32,7 +32,7 @@ export function Meter({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(now)}
-      className={cx("h-1 overflow-hidden rounded-full bg-muted", className)}
+      className={dressed("own:h-1 own:overflow-hidden own:rounded-full own:bg-muted", className)}
     >
       <div className={cx("h-full rounded-full", FILLS[tone])} style={{ width: `${now}%` }} />
     </div>
@@ -59,12 +59,16 @@ export function StackMeter({
 }) {
   const parts = segments.filter((segment) => segment.share > 0);
   return (
-    <div role="img" aria-label={label} className={cx("flex h-2 overflow-hidden rounded-full bg-muted", className)}>
+    <div
+      role="img"
+      aria-label={label}
+      className={dressed("own:flex own:h-2 own:overflow-hidden own:rounded-full own:bg-muted", className)}
+    >
       {parts.map((segment) => (
         <div
           key={segment.key}
           title={segment.label}
-          className={cx("h-full min-w-px", segment.className ?? FILLS.share)}
+          className={dressed("own:h-full own:min-w-px", segment.className ?? FILLS.share)}
           style={{ flexGrow: segment.share, flexBasis: 0 }}
         />
       ))}
@@ -74,5 +78,5 @@ export function StackMeter({
 
 /** A labelled block that holds a meter and optional secondary copy. */
 export function MeterBlock({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx("grid min-w-0 gap-1", className)}>{children}</div>;
+  return <div className={dressed("own:grid own:min-w-0 own:gap-1", className)}>{children}</div>;
 }

@@ -166,7 +166,7 @@ async function refresh(el: HTMLElement): Promise<void> {
     (el.querySelector("#savings-percent") as HTMLElement).textContent = String(answer.savings.percent);
     compare.hidden = false;
     savings.hidden = false;
-    status.textContent = "Updated from POST /api/tools/vercel-savings";
+    status.textContent = "Updated.";
     last = answer;
     drawReceipt(document.querySelector("#receipt-canvas") as HTMLCanvasElement, answer);
   } catch (error) {

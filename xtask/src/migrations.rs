@@ -8,6 +8,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
+use crate::scan::strip_sql_comments;
+
 #[path = "migrations_registry.rs"]
 mod registry;
 
@@ -142,9 +144,8 @@ pub(crate) fn problems(name: &str, text: &str) -> Vec<String> {
 
 /// The statements of a migration, comments taken out, each on one line in upper case.
 fn statements(text: &str) -> Vec<String> {
-    let bare: String =
-        text.lines().map(|line| line.split("--").next().unwrap_or("")).collect::<Vec<_>>().join(" ");
-    bare.split(';')
+    strip_sql_comments(text)
+        .split(';')
         .map(|statement| statement.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase())
         .filter(|statement| !statement.is_empty())
         .collect()

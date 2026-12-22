@@ -17,16 +17,11 @@ const curlBody = ` -H 'content-type: application/json' -d '{"framework":"next","
     <div class="hero-body">
       <div class="hero-copy">
         <p class="lead">
-          Calculators and JSON APIs for people and agents — no key, CORS open, rate-limited. Each tool has a page and an
-          endpoint documented in{" "}
+          Small, keyless utilities for people and agents. Most have a page and a JSON API documented in{" "}
           <a class="link" href="/llms.txt">
             llms.txt
           </a>
-          . For curated apps on your servers, see the{" "}
-          <a class="link" href="/marketplace">
-            Marketplace
-          </a>
-          .
+          ; the rest work in your browser alone.
         </p>
         <div class="cta-row">
           <Cta position="hero" variant="large" icon />
@@ -81,16 +76,14 @@ const curlBody = ` -H 'content-type: application/json' -d '{"framework":"next","
               </h2>
               <p>{tool.body}</p>
             </div>
-            <p class="tool-api">
-              <code>{tool.api}</code>
-            </p>
+            <p class="tool-api">{tool.api ? <code>{tool.api}</code> : "In your browser alone"}</p>
           </article>
         ))}
       </div>
     </div>
   </section>
 
-  <FinalCta title="Ready to run it on your own box?" note={NO_CARD} />
+  <FinalCta title="Ship on servers you own" note={NO_CARD} />
 </Base>
 
 <style>
@@ -164,7 +157,7 @@ const curlBody = ` -H 'content-type: application/json' -d '{"framework":"next","
     padding-top: 10px;
     border-top: 1px dashed var(--rule);
     color: var(--clay-ink);
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .tools-list {

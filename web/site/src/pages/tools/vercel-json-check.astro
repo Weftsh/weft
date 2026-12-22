@@ -11,8 +11,8 @@ import { NO_CARD, PAGES } from "../../content";
     </p>
     <h1 id="vj-title">vercel.json compatibility</h1>
     <p class="lead">
-      Paste a <code>vercel.json</code> and see what Weft applies, what it maps to autoscaling, and what it still ignores
-      — using the same key map as the real deploy parser.
+      Paste a <code>vercel.json</code> and see what Weft applies, what it maps to autoscaling, and what it still
+      ignores. It reads the file as a deploy does.
     </p>
   </section>
 
@@ -88,7 +88,7 @@ import { NO_CARD, PAGES } from "../../content";
     </article>
   </section>
 
-  <FinalCta title="Ship on servers you own" note={NO_CARD} />
+  <FinalCta title="Deploy with the vercel.json you have" note={NO_CARD} />
 </Base>
 
 <style>
@@ -113,12 +113,6 @@ import { NO_CARD, PAGES } from "../../content";
     margin-bottom: 20px;
   }
 
-  /* Pricing uses full-width quiet buttons; tools rows stay intrinsic / side-by-side. */
-  .vj-presets .button-quiet,
-  .vj-share .button-quiet {
-    width: auto;
-  }
-
   .vj-editor-label {
     display: block;
     font: 500 14px/1.4 var(--sans);
@@ -134,7 +128,7 @@ import { NO_CARD, PAGES } from "../../content";
     padding: 16px;
     border: 1px solid var(--rule);
     border-radius: 4px;
-    background: var(--paper-2, #f7f5f0);
+    background: var(--card);
     color: var(--ink);
     font: 400 13px/1.45 var(--mono);
     resize: vertical;
@@ -156,7 +150,7 @@ import { NO_CARD, PAGES } from "../../content";
   }
 
   .vj-status[data-tone="error"] {
-    color: var(--clay-ink, #8a3b22);
+    color: var(--clay-ink);
   }
 
   .vj-card {
@@ -178,22 +172,20 @@ import { NO_CARD, PAGES } from "../../content";
 
   .vj-grade {
     margin: 0;
-    font: 500 40px/1 var(--serif, Newsreader, Georgia, serif);
+    font: 400 44px/1 var(--serif);
     letter-spacing: 0.02em;
   }
 
-  .vj-grade[data-grade="A"] {
-    color: #2f6b3a;
-  }
+  .vj-grade[data-grade="A"],
   .vj-grade[data-grade="B"] {
-    color: #3d6b2f;
+    color: var(--olive-ink);
   }
   .vj-grade[data-grade="C"] {
-    color: #6b5218;
+    color: var(--ink);
   }
   .vj-grade[data-grade="D"],
   .vj-grade[data-grade="F"] {
-    color: #8a3b22;
+    color: var(--clay-ink);
   }
 
   .vj-summary {
@@ -205,9 +197,9 @@ import { NO_CARD, PAGES } from "../../content";
   .vj-fatal {
     margin: 0 0 20px;
     padding: 12px 14px;
-    border-left: 3px solid #8a3b22;
-    color: #8a3b22;
-    background: color-mix(in srgb, #8a3b22 8%, transparent);
+    border-left: 3px solid var(--clay);
+    color: var(--clay-ink);
+    background: var(--card);
   }
 
   .vj-columns {
@@ -235,16 +227,10 @@ import { NO_CARD, PAGES } from "../../content";
   }
 
   .badge.supported {
-    color: #2f6b3a;
-  }
-  .badge.mapped {
-    color: #3d5a8a;
-  }
-  .badge.warned {
-    color: #6b5218;
+    color: var(--olive-ink);
   }
   .badge.unsupported {
-    color: #8a3b22;
+    color: var(--clay-ink);
   }
 
   .vj-columns ul {

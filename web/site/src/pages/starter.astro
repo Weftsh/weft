@@ -101,7 +101,7 @@ import "../styles/home.css";
         ))}
       </ol>
       <p class="deploy-ci">
-        A pre-wired GitHub Actions workflow (<code>{STARTER.deployCi.workflow}</code>) deploys to Weft with a{" "}
+        A GitHub Actions workflow (<code>{STARTER.deployCi.workflow}</code>) deploys to Weft with a{" "}
         <code>{STARTER.deployCi.token}</code> secret and optional <code>{STARTER.deployCi.apiUrl}</code> variable
         (defaults to <code>https://app.weft.sh</code>); on a fresh clone it skips cleanly until those are set.
       </p>
@@ -112,7 +112,7 @@ import "../styles/home.css";
       <div class="log">
         {STARTER.commands.map((line, i) => (
           <p class="prompt" style={`--i:${i}`}>
-            <span>$ {line}</span>
+            <span class="typed">{line}</span>
           </p>
         ))}
       </div>

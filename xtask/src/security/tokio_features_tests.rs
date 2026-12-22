@@ -50,3 +50,10 @@ fn a_crate_whose_tests_alone_have_tokio_is_asked_nothing() {
     assert_eq!(features(manifest, "dependencies"), None);
     assert_eq!(features("[dependencies]\ntokio-rustls.workspace = true\n", "dependencies"), None);
 }
+
+/// Cut at its first `#`, the line lost the features after the address, and the crate was refused what it asks for.
+#[test]
+fn reads_the_features_after_a_mark_in_a_string_and_none_in_a_comment() {
+    let asks = "[dependencies]# network\ntokio = { git = \"https://a.test/b#c\", features = [\"time\"] } # \"sync\"\n";
+    assert_eq!(features(asks, "dependencies"), Some(vec!["time".to_owned()]));
+}
