@@ -49,6 +49,18 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   taken down is deleted only once it is put back (decision 0193).
 
 ### Dashboard
+
+- The Feedback dialog takes the keyboard as it opens and gives it back as it closes.
+- Long webhook URLs wrap inside the one-time secret panel and Remove/Rotate confirm dialogs on a phone, with
+  no sideways scroll.
+- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
+  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
+- An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
+  choosing the code that runs, spending money, removing something and changing production. It still deploys
+  previews and sets variables (decision 0042).
+- A link to the dashboard can no longer write a notice in Weft's name, and a very long line in a build's log
+  no longer stops its page.
+
 ### Releases
 
 - A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
@@ -100,19 +112,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   wrote; and each deploys again what it changed, or says what it would change with `--dry-run`.
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
   catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
-
-### Dashboard
-
-- The Feedback dialog takes the keyboard as it opens and gives it back as it closes.
-- Long webhook URLs wrap inside the one-time secret panel and Remove/Rotate confirm dialogs on a phone, with
-  no sideways scroll.
-- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
-  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
-- An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
-  choosing the code that runs, spending money, removing something and changing production. It still deploys
-  previews and sets variables (decision 0042).
-- A link to the dashboard can no longer write a notice in Weft's name, and a very long line in a build's log
-  no longer stops its page.
 
 ### Docs
 
