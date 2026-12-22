@@ -13,6 +13,7 @@ use weft_ports::ActivityStore;
 
 use super::super::router;
 use super::app_key_tests::{claimed_env_in, key_in};
+use super::oauth::tests::{browser, let_in, send};
 use super::tests::{State, TOKEN, call, state};
 
 const SET: &str = "/v1/projects/shop/env/API_KEY";
@@ -211,4 +212,63 @@ async fn a_path_that_cannot_be_read_is_refused_and_not_written_down() {
     assert_eq!(trail(&state, "team_default").await.len(), before);
     let (status, said) = call(&app, Method::DELETE, "/v1/projects/caf%C3%A9%20%25", None, Some(&key)).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "one that can be is judged as any is: {said}");
+}
+
+/// An MCP client acts with all that its member may do, so what a planted line of a log had it do must not read as the
+/// person's own: the log names the client and its token, and so does the list a person revokes it from.
+#[tokio::test]
+async fn names_the_mcp_client_that_acted_beside_the_member_it_acted_for() {
+    let state = state();
+    let app = router(state.clone());
+    let client = let_in(&state, &app, "octocat").await;
+    let made = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "create_project", "arguments": {"name": "shop", "repo": "acme/shop"}}});
+    let bearer = format!("Bearer {client}");
+    let made =
+        send(&app, Method::POST, "/v1/mcp", &[("authorization", &bearer)], &made.to_string()).await.json();
+    assert_eq!(made["result"]["isError"], false, "{made}");
+    let team = TeamId::first();
+    let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
+    let own = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let blog = json!({"name": "blog", "repo": "acme/blog"});
+    assert_eq!(call(&app, Method::POST, "/v1/projects", Some(blog), Some(&own)).await.0, StatusCode::CREATED);
+
+    let (_, listed) = call(&app, Method::GET, "/v1/tokens", None, Some(&own)).await;
+    let clients: Vec<_> = listed.as_array().unwrap().iter().map(|t| t["client"].as_str()).collect();
+    assert_eq!(clients.iter().flatten().collect::<Vec<_>>(), [&"Claude Code"], "{listed}");
+    let id =
+        listed.as_array().unwrap().iter().find(|t| t["client"].is_string()).unwrap()["id"].as_str().unwrap();
+    let entries = trail(&state, "team_default").await;
+    let by: Vec<&str> =
+        entries.iter().filter(|e| e.what == "projects.create /v1/projects").map(|e| &*e.by).collect();
+    assert_eq!(by, ["octocat", format!("octocat, through \"Claude Code\" ({id})").as_str()], "{entries:?}");
+}
+
+/// Neither is an operation of the contract, and either is all its person may do for 90 days: who took one, and which.
+#[tokio::test]
+async fn writes_down_each_personal_token_made_and_never_the_token() {
+    let state = state();
+    let app = router(state.clone());
+    let client = let_in(&state, &app, "octocat").await;
+    let jar = browser(&state, "octocat", true).await;
+    let asked = "port=50123&state=abcdef0123456789abcd";
+    let back = send(&app, Method::POST, "/v1/auth/cli", &[("cookie", &jar)], asked).await.location();
+    let token = super::pages::form_field(back.split_once('?').unwrap().1, "token").unwrap();
+    // A code sent again makes no token, and a browser signed in as nobody takes none back: neither is written.
+    assert!(send(&app, Method::POST, "/v1/auth/cli", &[], asked).await.location().is_empty());
+    let entries = trail(&state, "team_default").await;
+    let said: Vec<(&str, &str)> =
+        entries.iter().filter(|e| e.what.contains(": token tok_")).map(|e| (&*e.by, &*e.what)).collect();
+    assert_eq!(said.len(), 2, "one line for each token made: {entries:?}");
+    assert!(
+        said.iter().all(|(by, what)| *by == "octocat" && what.ends_with("works for 90 days")),
+        "{said:?}"
+    );
+    assert!(said[0].1.starts_with("signed in with `weft login`: token tok_"), "{said:?}");
+    assert!(
+        said[1].1.starts_with("let an MCP client calling itself \"Claude Code\" act for them"),
+        "{said:?}"
+    );
+    let written = format!("{entries:?}");
+    assert!(!written.contains(&token) && !written.contains(&client), "{written}");
 }

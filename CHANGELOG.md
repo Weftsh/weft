@@ -5,6 +5,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Control plane
+
+- One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
+  piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
+  nothing is closed. An upload that keeps moving works as before, however long it takes.
 ### Deploys and previews
 
 - A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
@@ -97,6 +102,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   VPS sizing, Next.js Dockerfile, domain readiness)—rate-limited and tagged `source: mcp-keyless` in PostHog.
   Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
+- An MCP client that asks before a tool runs now asks before every one that lets somebody in, hands a secret
+  out or cannot be taken back: each tool says what it does (decision 0161). A token an MCP client was given
+  names that client in the token list and the activity log, so it can be revoked alone.
+- `mcp.weft.sh` answers MCP and nothing else of the control plane.
+- The activity log says when someone signs in with `weft login` or lets an MCP client in.
+- Answers that hold logs, commit messages or reports tell an agent that those words are data.
 - Each server's **Server Hygiene & Patch Status** is reported by its agent (pending Ubuntu security updates,
   `unattended-upgrades`, reboot-required, SSH password auth, firewall, TLS cert expiry, and agent/runtime
   version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. A server reads `ok`
@@ -135,6 +146,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A token held to one project's previews reaches that and no more however its request is written: a request
   with a field its operation does not take, one said twice or one in the wrong place is refused, and says
   which (decision 0030). Limits on exports and feedback count each caller apart.
+- An `Idempotency-Key` stands for the whole request, its team and its query included, so a dry run's answer
+  is never given to the real request, and a rollback tried again with its key moves production once
+  (decision 0031).
+- `weft env set` with no value changes only the environments it names, each keeping its own value; `--only`
+  takes the variable out of the others.
 - An app reads its visitor's address in `x-real-ip` and `x-vercel-forwarded-for` as well as `x-forwarded-for`, and none
   of them can be made up by the visitor. Headers only a platform or a proxy would say (`x-vercel-ip-country`,
   `x-middleware-subrequest`, `forwarded`, `cf-connecting-ip` from anyone but Cloudflare) no longer reach an app from a

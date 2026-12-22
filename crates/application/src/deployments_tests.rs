@@ -131,9 +131,9 @@ fn rolls_back_without_rebuilding_and_promotes_any_ready_revision() {
     let world = World::new();
     let first = world.built("main", true);
     let second = world.built("main", true);
-    assert_eq!(block_on(world.deployments().rollback(&project().id)), Ok(first.clone()));
+    assert_eq!(block_on(world.deployments().rollback(&project().id)).unwrap().id, first);
     assert_eq!(world.production(), Some(first));
-    assert_eq!(block_on(world.deployments().promote(&project().id, &second)), Ok(()));
+    assert_eq!(block_on(world.deployments().promote(&project().id, &second)).unwrap().id, second);
     assert_eq!(world.production(), Some(second));
 }
 
