@@ -35,6 +35,15 @@ fn project(name: &str) -> ProjectView {
 }
 
 #[test]
+fn prints_each_build_setting_a_space_from_its_name_however_long_that_is() {
+    let mut shop = project("shop");
+    shop.build.set(weft_domain::BuildSetting::Dockerfile, "docker/web").unwrap();
+    shop.build.set(weft_domain::BuildSetting::Node, "22").unwrap();
+    let shown = text(&Done::Project(shop));
+    assert!(shown.contains("\n  dockerfile docker/web\n") && shown.contains("\n  node    22"), "{shown}");
+}
+
+#[test]
 fn prints_a_created_project_with_its_url() {
     assert_eq!(
         text(&Done::Created(project("shop"))),

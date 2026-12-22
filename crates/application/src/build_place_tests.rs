@@ -3,15 +3,19 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::time::Duration;
 
+use weft_adapter_config_dockerfile::Dockerfile;
 use weft_adapter_config_vercel::{BuildOutputApi, VercelJson};
+use weft_adapter_fakes::MemoryFiles;
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
-use weft_domain::{RepoRef, RepoToken, RootDirectory};
+use weft_domain::{BuildSetting, ProjectBuild, RepoRef, RepoToken, RootDirectory};
 use weft_ports::{
-    CommandError, CommandOutcome, CommandRunner, CommandSpec, ConfigSource, Fetched, Source, SourceError,
+    CommandError, CommandOutcome, CommandRunner, CommandSpec, ConfigError, ConfigSource, Fetched, Source,
+    SourceError,
 };
 use weft_testkit::TempDir;
 
+use crate::deploy_config::resolve_deploy;
 use crate::server_build::{BuildOutcome, BuildRequest, BuildTools, run_build};
 
 /// What a clone, or a build command, leaves in the checkout.
@@ -180,5 +184,17 @@ fn looks_at_each_place_a_builds_commands_could_have_moved() {
     ] {
         let why = super::led_out(&files.clone().with_links_out(&[link]), &spec).unwrap();
         assert!(why.starts_with(&format!("{what} is {LEADS_OUT}")), "{why}");
+    }
+}
+
+/// It was served as a site of the repository's files, with no word of the Dockerfile.
+#[test]
+fn a_dockerfile_that_is_a_link_out_fails_the_deploy_wherever_it_is() {
+    let mut named = ProjectBuild::default();
+    named.set(BuildSetting::Dockerfile, "ci_cd/Dockerfile").unwrap();
+    for (path, settings) in [("Dockerfile", ProjectBuild::default()), ("ci_cd/Dockerfile", named)] {
+        let files = MemoryFiles::new(&[("index.html", "<h1>")]).with_links_out(&[path]);
+        let said = resolve_deploy(&[&Dockerfile], &PackageJson, &files, &settings);
+        assert_eq!(said.unwrap_err(), ConfigError::leads_out(path));
     }
 }

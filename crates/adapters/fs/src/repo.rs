@@ -2,7 +2,7 @@
 //!
 //! A repository, or the build that ran in it, can leave links. One that stays inside the checkout is followed, as
 //! git and the build followed it; one that leads out of it (to the agent's settings, say, which its user can read)
-//! reads as missing, however it got there, and so does everything in a folder that is itself such a link.
+//! is not read, however it got there, nor is anything in a folder that is itself such a link; `unread` names it.
 
 use std::fs::OpenOptions;
 use std::io::ErrorKind;
@@ -20,7 +20,7 @@ pub struct FsRepo {
     root: PathBuf,
     /// The checkout's top: the last parent.
     top: PathBuf,
-    /// The first file asked for, here or in a parent, that is too large to read.
+    /// The first file asked for, here or in a parent, that is there and is not read: too large, or a link out.
     unread: Arc<OnceLock<ConfigError>>,
 }
 
@@ -62,7 +62,12 @@ impl RepoFiles for FsRepo {
     /// Opened, then judged by what was opened (`path_of`), so a link swapped in after the check is no way out; opened
     /// without waiting, so a pipe left in a file's place cannot hold the agent.
     fn read(&self, path: &str) -> Option<Vec<u8>> {
-        let found = self.inside(path)?;
+        let Some(found) = self.inside(path) else {
+            if self.leads_out(path) {
+                self.unread.get_or_init(|| ConfigError::leads_out(path));
+            }
+            return None;
+        };
         let file = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
@@ -172,6 +177,11 @@ mod tests {
         link(Path::new("app"), "web");
         let repo = FsRepo::new(&checkout);
         assert_eq!(repo.read("Dockerfile"), None, "a link to a file outside");
+        assert_eq!(
+            repo.unread(),
+            Some(ConfigError::leads_out("Dockerfile")),
+            "and never taken for no Dockerfile"
+        );
         assert_eq!(repo.read("secrets/agent.env"), None, "a link to a folder outside");
         assert_eq!(repo.read("host/etc/hostname"), None, "a link to the root");
         assert!(!repo.exists("Dockerfile") && !repo.exists("secrets/agent.env"));

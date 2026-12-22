@@ -8,12 +8,13 @@ pub const LARGEST_REPO_FILE: u64 = 32 << 20;
 
 /// Files of one checked-out commit. Paths are relative to the repository root, with `/`.
 pub trait RepoFiles {
-    /// The file's bytes, or `None` if there is no such file, or it is larger than `LARGEST_REPO_FILE`: `unread` then
-    /// says so.
+    /// The file's bytes, or `None` if there is no such file, or it is larger than `LARGEST_REPO_FILE` or a link to
+    /// something outside the repository: `unread` then says so.
     fn read(&self, path: &str) -> Option<Vec<u8>>;
 
-    /// The first file asked of this checkout, here or in a parent, that is there and was too large to read. Whoever
-    /// decides by what it read asks this last: a file that was not read is never taken for one that is not there.
+    /// The first file asked of this checkout, here or in a parent, that is there and was not read: too large, or a link
+    /// that leads out. Whoever decides by what it read asks this last: a file that was not read is never taken for one
+    /// that is not there.
     fn unread(&self) -> Option<ConfigError> {
         None
     }
@@ -51,6 +52,12 @@ impl ConfigError {
     /// `file` holds more than `LARGEST_REPO_FILE`.
     pub fn too_large(file: &str) -> Self {
         let message = format!("larger than {} MB, more than Weft reads of one file", LARGEST_REPO_FILE >> 20);
+        Self::Invalid { file: file.to_owned(), message }
+    }
+
+    /// `file` is a link to something outside the repository.
+    pub fn leads_out(file: &str) -> Self {
+        let message = "a link that leads out of the repository: nothing outside it is read".to_owned();
         Self::Invalid { file: file.to_owned(), message }
     }
 }
