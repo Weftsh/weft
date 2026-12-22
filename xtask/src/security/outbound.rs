@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use super::Code;
+use crate::scan::strip_hash_comments;
 
 /// Who names the hosts an adapter connects to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,8 +146,8 @@ fn dependencies(manifest: &str) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = Vec::new();
     // Whether the lines being read each name a dependency, or all belong to the last one found.
     let (mut lists, mut of_one) = (false, false);
-    for line in manifest.lines() {
-        let line: String = line.split('#').next().unwrap_or_default().split_whitespace().collect();
+    for line in strip_hash_comments(manifest).lines() {
+        let line: String = line.split_whitespace().collect();
         let open = found.last_mut().filter(|(_, said)| said.matches('[').count() > said.matches(']').count());
         if let Some((_, said)) = open {
             said.push_str(&line);

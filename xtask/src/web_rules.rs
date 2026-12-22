@@ -7,6 +7,8 @@
 
 use std::path::Path;
 
+use crate::scan::strip_ts_comments;
+
 /// What a dashboard page may not contain, and what to use instead.
 const DASHBOARD_FORBIDDEN: [(&str, &str); 9] = [
     ("<button", "use `Button` from @weft/ui"),
@@ -43,8 +45,7 @@ pub(crate) fn violations(root: &Path, files: &[String]) -> Vec<String> {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
-        for (number, line) in text.lines().enumerate() {
-            let code = without_comment(line);
+        for (number, code) in strip_ts_comments(&text).lines().enumerate() {
             // Outside the dashboard's pages, only the UI SDK's import is refused (the last rule).
             let rules = if page { &DASHBOARD_FORBIDDEN[..] } else { &DASHBOARD_FORBIDDEN[8..] };
             for (needle, instead) in rules.iter().filter(|(needle, _)| appears(code, needle)) {
@@ -77,20 +78,6 @@ fn appears(code: &str, needle: &str) -> bool {
 
 fn is_code(file: &str) -> bool {
     [".ts", ".tsx", ".mjs", ".js"].iter().any(|ext| file.ends_with(ext))
-}
-
-/// The line before a `//` comment; a `//` inside a URL (`https://`) is not one.
-fn without_comment(line: &str) -> &str {
-    let mut from = 0;
-    while let Some(at) = line.get(from..).and_then(|rest| rest.find("//")) {
-        let at = from + at;
-        if line.get(..at).is_some_and(|before| before.ends_with(':')) {
-            from = at + 2;
-            continue;
-        }
-        return line.get(..at).unwrap_or(line);
-    }
-    line
 }
 
 #[cfg(test)]
@@ -179,11 +166,13 @@ mod tests {
 
     #[test]
     fn reads_past_a_url_but_not_past_a_comment() {
-        assert_eq!(without_comment("const a = \"https://x\"; // <button>"), "const a = \"https://x\"; ");
+        assert_eq!(strip_ts_comments("const a = \"https://x\"; // <button>"), "const a = \"https://x\"; ");
         let found = scan(&[(
             "web/dashboard/src/c.tsx",
             "// a <button> in a comment\nconst u = \"https://weft.sh\";\n",
         )]);
         assert!(found.is_empty(), "{found:?}");
+        let found = scan(&[("web/dashboard/src/f.tsx", "const from = \"//weft.sh\"; await fetch(from);\n")]);
+        assert!(matches!(found.as_slice(), [one] if one.contains("`fetch(`")), "{found:?}");
     }
 }

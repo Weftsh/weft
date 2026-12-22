@@ -13,6 +13,7 @@
 
 use super::super::{commands, ends_yaml_block, indent, key_value, unquote};
 use super::{Job, JobStep, jobs, steps};
+use crate::scan::strip_hash_comments;
 
 /// The workflows whose output runs somewhere: on every server, or as the hosted control plane.
 pub(super) const SHIPS: &[&str] = &["release.yml", "deploy-build.yml", "deploy.yml"];
@@ -93,9 +94,8 @@ fn unpinned(text: &str) -> Vec<(usize, String)> {
 
 fn triggers(text: &str) -> Vec<(usize, String)> {
     (1..)
-        .zip(text.lines())
+        .zip(strip_hash_comments(text).lines())
         .filter(|(_, line)| {
-            let line = line.split('#').next().unwrap_or_default();
             line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|word| word == "pull_request_target")
         })
         .map(|(at, _)| {
@@ -115,7 +115,7 @@ fn granted(lines: &[&str], depth: usize) -> Option<(usize, Vec<(String, String)>
     let at = lines.iter().position(|line| {
         indent(line) == depth && key_value(line.trim()).is_some_and(|(key, _)| key == "permissions")
     })?;
-    let plain = |text: &str| unquote(text.split(" #").next().unwrap_or_default().trim());
+    let plain = |text: &str| unquote(strip_hash_comments(text).trim());
     let beside = key_value(lines.get(at)?.trim()).map(|(_, value)| plain(value)).unwrap_or_default();
     if !beside.is_empty() && beside != "{}" {
         return Some((at, vec![(String::new(), beside)]));

@@ -1,0 +1,66 @@
+use super::*;
+
+#[test]
+fn a_comment_goes_and_the_line_numbers_stay() {
+    assert_eq!(strip_ts_comments("a(); // b()\n/* c()\n d() */e();\n"), "a(); \n \ne();\n");
+    assert_eq!(
+        strip_sql_comments("SELECT 1; -- 2\n/* a /* b */\n c */SELECT 3;"),
+        "SELECT 1; \n \nSELECT 3;"
+    );
+    assert_eq!(strip_hash_comments("# a\nb: c # d\n  # e\nf: g\n"), "\nb: c \n  \nf: g\n");
+}
+
+#[test]
+fn a_comment_mark_in_a_string_is_no_comment() {
+    for kept in [
+        r#"const a = "//cdn.weft.sh/x"; fetch(a);"#,
+        r"const a = '/*'; fetch(a); const b = '*/';",
+        "const a = `\n// ${b}\n`; fetch(a);",
+        r#"const a = "\"//"; fetch(a);"#,
+        r"const a = /^\/\//; fetch(a);",
+    ] {
+        assert_eq!(strip_ts_comments(kept), kept);
+    }
+    for kept in
+        ["SELECT '--'; DROP TABLE a;", "SELECT 'it''s -- /*'; DROP TABLE a;", "ALTER TABLE \"a--b\" DROP c;"]
+    {
+        assert_eq!(strip_sql_comments(kept), kept);
+    }
+    for kept in ["run: echo '# a' && b", r#"a = "\" # b" "#, "run: echo a#b", "colour: '#fff'"] {
+        assert_eq!(strip_hash_comments(kept), kept);
+    }
+}
+
+#[test]
+fn a_quote_in_a_comment_opens_no_string() {
+    assert_eq!(strip_ts_comments("// don't\na(); // b\n/* \" */c(); // `\nd();"), "\na(); \n c(); \nd();");
+    assert_eq!(strip_sql_comments("-- don't\nSELECT 1; -- 2"), "\nSELECT 1; ");
+    assert_eq!(strip_hash_comments("# don't\na: b # \"\nc: d # e"), "\na: b \nc: d ");
+}
+
+#[test]
+fn an_apostrophe_in_prose_is_no_string_or_costs_its_line_alone() {
+    assert_eq!(strip_hash_comments("name: don't # a\nb: c # d"), "name: don't \nb: c ");
+    assert_eq!(strip_ts_comments("<p>Don't</p> // a\nb(); // c"), "<p>Don't</p> // a\nb(); ");
+}
+
+#[test]
+fn an_address_in_a_pages_own_text_is_no_comment() {
+    let kept = "<p>https://weft.sh</p>; fetch(a);";
+    assert_eq!(strip_ts_comments(kept), kept);
+}
+
+#[test]
+fn a_block_comment_nobody_closes_takes_nothing_with_it() {
+    let kept = "const a = /[/*]/;\nfetch(a);";
+    assert_eq!(strip_ts_comments(kept), kept);
+}
+
+#[test]
+fn text_that_is_not_ascii_or_ends_early_is_read_to_its_end() {
+    assert_eq!(strip_ts_comments("é(\"é // ü\"); // é"), "é(\"é // ü\"); ");
+    assert_eq!(strip_ts_comments("a\\"), "a\\");
+    assert_eq!(strip_ts_comments("\"a\\"), "\"a\\");
+    assert_eq!(strip_sql_comments("'a -- b"), "'a -- b");
+    assert_eq!(strip_hash_comments(""), "");
+}
