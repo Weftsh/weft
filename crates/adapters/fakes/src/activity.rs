@@ -35,6 +35,8 @@ pub(crate) struct Log {
     pub(crate) refusing: Option<TeamId>,
 }
 
+pub(crate) const REFUSED: &str = "the fake log was told to refuse them";
+
 impl MemoryActivity {
     /// From now on `team`'s entries cannot be written, as when a store fails part of the way through a pass.
     pub fn refuse_for(&self, team: &TeamId) {
@@ -65,7 +67,7 @@ impl ActivityStore for MemoryActivity {
     async fn record(&self, entry: Activity) -> Result<(), ActivityStoreError> {
         let mut log = lock(&self.0);
         if log.refusing.as_ref() == Some(&entry.team) {
-            return Err(ActivityStoreError::Unavailable("the fake log was told to refuse them".to_owned()));
+            return Err(ActivityStoreError::Unavailable(REFUSED.to_owned()));
         }
         let (what, why) = (without_nul(entry.what), without_nul(entry.why));
         log.entries.push(Activity { what, why, ..entry });
