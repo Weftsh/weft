@@ -138,6 +138,7 @@ mod tests {
 
     #[test]
     fn every_app_is_html_with_csp() {
+        let banned = ["#f8fafc", "#0f172a", "#cbd5e1", "#7c3aed", "#0d9488", "#0369a1", "#059669", "#b45309"];
         for app in UI_APPS {
             assert!(app.html.contains("<!DOCTYPE html>") || app.html.contains("<html"), "{}", app.uri);
             assert!(
@@ -145,6 +146,20 @@ mod tests {
                 "{}",
                 app.uri
             );
+            assert!(
+                app.html.contains(r#"name="viewport""#) && app.html.contains("width=device-width"),
+                "{} missing viewport meta",
+                app.uri
+            );
+            assert!(app.html.contains("box-sizing: border-box"), "{} missing box-sizing", app.uri);
+            assert!(
+                app.html.contains("#f4f1ea") && app.html.contains("#1f1e1b") && app.html.contains("#d6cebd"),
+                "{} missing Weft design tokens",
+                app.uri
+            );
+            for hex in banned {
+                assert!(!app.html.contains(hex), "{} still uses off-system color {hex}", app.uri);
+            }
             let resource = as_resource(app);
             assert_eq!(resource["mimeType"], MCP_APP_MIME);
             assert!(resource["_meta"]["ui"]["csp"].is_object());

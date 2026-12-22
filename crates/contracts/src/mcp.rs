@@ -17,7 +17,8 @@ use crate::mcp_annotations;
 use crate::mcp_apps;
 use crate::mcp_capabilities::{self, ClientCapabilities};
 use crate::mcp_discover;
-use crate::mcp_request::{check_inputs, check_keyless_inputs, tool_error, writes};
+use crate::mcp_elicitation;
+use crate::mcp_request::{check_inputs_allowing_deferred, check_keyless_inputs, tool_error, writes};
 use crate::mcp_resources;
 use crate::mcp_skills;
 use crate::mcp_tasks;
@@ -293,7 +294,8 @@ enum CallKind {
 pub type Perform<'a> = dyn Fn(&Operation, &Map<String, Value>) -> Result<Value, ApiError> + 'a;
 
 /// The answer to one message, performing a tool's call with `call`; `None` for a notification.
-/// Stdio only: keyless tools and task methods are not performed here (tasks need the HTTP store).
+/// Stdio only: keyless tools are not performed here. Task methods return JSON-RPC `-32601`
+/// (async tasks need the HTTP MCP store).
 pub fn handle(message: &str, call: &Perform<'_>) -> Option<Value> {
     match step(message) {
         Step::Answer(answer) => Some(answer),
@@ -301,7 +303,8 @@ pub fn handle(message: &str, call: &Perform<'_>) -> Option<Value> {
             let outcome = call(tool_call.op, &tool_call.arguments);
             Some(tool_call.finish(outcome))
         }
-        Step::Keyless(_) | Step::Task(_) | Step::Notification => None,
+        Step::Task(task) => Some(task.fail(-32601, "async tasks are only available over HTTP MCP (/v1/mcp)")),
+        Step::Keyless(_) | Step::Notification => None,
     }
 }
 
@@ -358,7 +361,8 @@ fn checked_call(params: Option<&Value>, surface: Surface) -> Result<CallKind, Va
     if surface == Surface::Keyless {
         return Ok(CallKind::Operation(op, arguments, caps, responses, state));
     }
-    check_inputs(op.mcp_tool, op.inputs, writes(op), &arguments)?;
+    let deferred = mcp_elicitation::deferred_required(op, &caps);
+    check_inputs_allowing_deferred(op.mcp_tool, op.inputs, writes(op), &arguments, deferred)?;
     Ok(CallKind::Operation(op, arguments, caps, responses, state))
 }
 

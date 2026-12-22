@@ -70,9 +70,20 @@ pub fn check_inputs(
     takes_key: bool,
     arguments: &Map<String, Value>,
 ) -> Result<(), Value> {
-    if let Some(missing) =
-        inputs.iter().find(|i| i.required && !arguments.get(i.name).is_some_and(Value::is_string))
-    {
+    check_inputs_allowing_deferred(name, inputs, takes_key, arguments, &[])
+}
+
+/// Like `check_inputs`, but required names in `deferred` may be absent (filled later by elicitation).
+pub fn check_inputs_allowing_deferred(
+    name: &str,
+    inputs: &[crate::Input],
+    takes_key: bool,
+    arguments: &Map<String, Value>,
+    deferred: &[&str],
+) -> Result<(), Value> {
+    if let Some(missing) = inputs.iter().find(|i| {
+        i.required && !deferred.contains(&i.name) && !arguments.get(i.name).is_some_and(Value::is_string)
+    }) {
         return Err(tool_error(&format!("`{}` is required: {}", missing.name, missing.summary)));
     }
     let known = |k: &str| inputs.iter().any(|i| i.name == k) || (takes_key && k == IDEMPOTENCY_KEY_ARGUMENT);

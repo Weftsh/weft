@@ -176,6 +176,23 @@ fn speaks_json_rpc_for_notifications_unknown_methods_and_garbage() {
 }
 
 #[test]
+fn stdio_task_methods_return_method_not_found() {
+    let log = RefCell::new(Vec::new());
+    for method in ["tasks/get", "tasks/result", "tasks/cancel"] {
+        let answered = ask(
+            &json!({"jsonrpc": "2.0", "id": 7, "method": method, "params": {"taskId": "task_x"}}),
+            &echo(&log),
+        );
+        assert_eq!(answered["error"]["code"], -32601, "{method}");
+        assert!(
+            answered["error"]["message"].as_str().unwrap_or_default().contains("HTTP MCP"),
+            "{method}: {}",
+            answered["error"]["message"]
+        );
+    }
+}
+
+#[test]
 fn discover_advertises_2026_07_28_while_initialize_stays_legacy_compatible() {
     let log = RefCell::new(Vec::new());
     let discover = ask(&json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover"}), &echo(&log));

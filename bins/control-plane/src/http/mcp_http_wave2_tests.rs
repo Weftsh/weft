@@ -150,6 +150,7 @@ async fn legacy_client_deletes_without_elicitation_meta() {
 #[tokio::test]
 async fn set_env_elicits_url_mode_when_client_supports_it() {
     let mut state = state();
+    // Dashboard paths must come from public_url, never the MCP host.
     state.mcp_url = Some("https://mcp.weft.test".to_owned());
     let app = router(state.clone());
     let token = let_in(&state, &app, "octocat").await;
@@ -173,7 +174,8 @@ async fn set_env_elicits_url_mode_when_client_supports_it() {
     assert_eq!(result["resultType"], "input_required", "{}", elicited.body);
     assert_eq!(result["inputRequests"]["open_url"]["params"]["mode"], "url");
     let url = result["inputRequests"]["open_url"]["params"]["url"].as_str().unwrap();
-    assert!(url.contains("https://mcp.weft.test"), "{url}");
+    assert!(url.starts_with(&format!("{}/env", state.public_url.trim_end_matches('/'))), "{url}");
+    assert!(!url.contains("mcp.weft.test"), "{url}");
 }
 
 #[tokio::test]
@@ -233,4 +235,144 @@ async fn protocol_header_2026_07_28_is_accepted() {
     )
     .await;
     assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
+}
+
+#[tokio::test]
+async fn confirm_false_does_not_delete_project() {
+    let state = state();
+    let app = router(state.clone());
+    let token = let_in(&state, &app, "octocat").await;
+    let _ = mcp(
+        &app,
+        &token,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "create_project", "arguments": {"name": "shop", "repo": "acme/shop"}}}),
+    )
+    .await;
+    let asked = json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {
+            "name": "delete_project",
+            "arguments": {"name": "shop"},
+            "_meta": meta(&caps_form_url_tasks())
+        }
+    });
+    let elicited = mcp(&app, &token, &asked).await;
+    let state_token = elicited.json()["result"]["requestState"].as_str().unwrap().to_owned();
+    let declined = json!({
+        "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": {
+            "name": "delete_project",
+            "arguments": {"name": "shop"},
+            "requestState": state_token,
+            "inputResponses": {
+                "confirm": { "action": "accept", "content": { "confirm": false } }
+            },
+            "_meta": meta(&caps_form_url_tasks())
+        }
+    });
+    let again = mcp(&app, &token, &declined).await;
+    assert_eq!(again.json()["result"]["resultType"], "input_required", "{}", again.body);
+    let still = mcp(
+        &app,
+        &token,
+        &json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": {"name": "get_project", "arguments": {"name": "shop"}}}),
+    )
+    .await;
+    assert_eq!(still.json()["result"]["isError"], false, "{}", still.body);
+}
+
+#[tokio::test]
+async fn connect_cloud_elicits_region_when_missing() {
+    let state = state();
+    let app = router(state.clone());
+    let token = let_in(&state, &app, "octocat").await;
+    let asked = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {
+            "name": "connect_cloud",
+            "arguments": {
+                "provider": "hetzner",
+                "max_servers": "3",
+                "token": "hcloud-token-for-test"
+            },
+            "_meta": meta(&caps_form_url_tasks())
+        }
+    });
+    let elicited = mcp(&app, &token, &asked).await;
+    let result = &elicited.json()["result"];
+    assert_eq!(result["resultType"], "input_required", "{}", elicited.body);
+    assert_eq!(result["inputRequests"]["confirm"]["params"]["mode"], "form");
+    assert!(
+        result["inputRequests"]["confirm"]["params"]["requestedSchema"]["properties"]["region"].is_object(),
+        "{}",
+        elicited.body
+    );
+}
+
+#[tokio::test]
+async fn create_server_does_not_elicit_region() {
+    let state = state();
+    let app = router(state.clone());
+    let token = let_in(&state, &app, "octocat").await;
+    let asked = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {
+            "name": "create_server",
+            "arguments": { "provider": "hetzner" },
+            "_meta": meta(&caps_form_url_tasks())
+        }
+    });
+    let answered = mcp(&app, &token, &asked).await;
+    let result = &answered.json()["result"];
+    assert_ne!(result.get("resultType"), Some(&json!("input_required")), "{}", answered.body);
+}
+
+#[tokio::test]
+async fn other_caller_cannot_read_or_cancel_task() {
+    let mut state = state();
+    state.open_sign_up = true;
+    let app = router(state.clone());
+    let alice = let_in(&state, &app, "alice").await;
+    let bob = let_in(&state, &app, "bob").await;
+    let _ = mcp(
+        &app,
+        &alice,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "create_project", "arguments": {"name": "shop", "repo": "acme/shop"}}}),
+    )
+    .await;
+    let deploy = json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {
+            "name": "deploy",
+            "arguments": {"name": "shop", "branch": "main"},
+            "_meta": meta(&json!({ "extensions": { "io.modelcontextprotocol/tasks": {} } }))
+        }
+    });
+    let created = mcp(&app, &alice, &deploy).await;
+    assert_eq!(created.json()["result"]["resultType"], "task", "{}", created.body);
+    let task_id = created.json()["result"]["taskId"].as_str().unwrap().to_owned();
+    let bob_get = mcp(
+        &app,
+        &bob,
+        &json!({"jsonrpc": "2.0", "id": 3, "method": "tasks/get", "params": {"taskId": task_id}}),
+    )
+    .await;
+    assert!(bob_get.json()["error"].is_object(), "bob must not read alice task: {}", bob_get.body);
+    let bob_cancel = mcp(
+        &app,
+        &bob,
+        &json!({"jsonrpc": "2.0", "id": 4, "method": "tasks/cancel", "params": {"taskId": task_id}}),
+    )
+    .await;
+    assert!(bob_cancel.json()["error"].is_object(), "bob must not cancel alice task: {}", bob_cancel.body);
+    let alice_get = mcp(
+        &app,
+        &alice,
+        &json!({"jsonrpc": "2.0", "id": 5, "method": "tasks/get", "params": {"taskId": task_id}}),
+    )
+    .await;
+    assert!(alice_get.json()["result"]["status"].is_string(), "{}", alice_get.body);
 }

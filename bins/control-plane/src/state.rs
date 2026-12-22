@@ -152,6 +152,8 @@ pub struct AppState<S: Stores> {
     pub(crate) challenges_published: Arc<tokio::sync::watch::Sender<weft_domain::Challenges>>,
     /// The apps failed servers hold for want of a server, as the last failover pass left them (decision 0177).
     pub(crate) stranded: Arc<crate::stranded::Stranded>,
+    /// MCP async tasks for this control-plane process, scoped by team and caller.
+    pub(crate) mcp_tasks: crate::http::mcp_tasks_store::TaskStore,
 }
 
 impl<S: Stores> AppState<S> {
@@ -241,6 +243,7 @@ impl<S: Stores> AppState<S> {
             preview_wildcard: config.preview_wildcard,
             challenges_published: Arc::new(tokio::sync::watch::Sender::new(weft_domain::Challenges::new())),
             stranded: Arc::default(),
+            mcp_tasks: crate::http::mcp_tasks_store::TaskStore::default(),
         }
     }
 }
@@ -321,6 +324,7 @@ impl<S: Stores> Clone for AppState<S> {
             preview_wildcard: self.preview_wildcard,
             challenges_published: Arc::clone(&self.challenges_published),
             stranded: Arc::clone(&self.stranded),
+            mcp_tasks: self.mcp_tasks.clone(),
         }
     }
 }

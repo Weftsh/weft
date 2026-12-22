@@ -1,42 +1,51 @@
 //! Mid-call MCP elicitation: form confirmations, config choices, and URL mode for secrets/billing.
+//! `requestState` is HMAC-signed with the control plane's app-keys MessageAuth and bound to tool args.
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use weft_contracts::mcp::ToolCall;
 use weft_contracts::mcp_elicitation::{self, ElicitKind};
+use weft_contracts::mcp_request::{check_inputs, writes};
+use weft_domain::base64url;
+use weft_ports::MessageAuth;
 
 use crate::state::{AppState, Stores};
+
+const STATE_TTL_SECS: u64 = 600;
 
 /// When the client must answer an `input_required` round before the tool may run.
 pub(super) fn maybe_elicit<S: Stores>(state: &AppState<S>, call: &ToolCall) -> Option<Value> {
     let kind = mcp_elicitation::kind_for(call.op)?;
     let responses = call.input_responses.as_ref();
-    let state_ok = mcp_elicitation::state_matches(call.request_state.as_deref(), call.op.mcp_tool);
+    let state_ok = verify_request_state(state, call, kind);
     match kind {
         ElicitKind::DestructiveConfirm => {
-            if state_ok && mcp_elicitation::accepted_confirm(responses) {
+            if state_ok && mcp_elicitation::accepted_destructive(responses) {
                 return None;
             }
             // Legacy clients (no form elicitation): proceed as before so initialize-era tools keep working.
             if !call.capabilities.elicitation_form {
                 return None;
             }
-            Some(mcp_elicitation::destructive_confirm(call.op.mcp_tool, call.op.summary))
+            let token = mint_request_state(state, call, kind);
+            Some(mcp_elicitation::destructive_confirm(call.op.mcp_tool, call.op.summary, &token))
         }
         ElicitKind::ConfigChoice => {
-            if state_ok && mcp_elicitation::accepted_confirm(responses) {
+            if state_ok && mcp_elicitation::accepted_config(responses) {
                 return None;
             }
-            if call.arguments.contains_key("region") || call.arguments.contains_key("size") {
+            if call.arguments.contains_key("region") {
                 return None;
             }
             if !call.capabilities.elicitation_form {
                 return None;
             }
+            let token = mint_request_state(state, call, kind);
             Some(mcp_elicitation::config_choice(
                 call.op.mcp_tool,
-                "Choose a region for this server",
+                "Choose a region for this cloud account",
                 "region",
                 &["nbg1", "fsn1", "hel1", "ash", "hil", "sin", "fra1", "nyc1", "sfo3", "ams3"],
+                &token,
             ))
         }
         ElicitKind::SensitiveUrl => {
@@ -46,35 +55,137 @@ pub(super) fn maybe_elicit<S: Stores>(state: &AppState<S>, call: &ToolCall) -> O
             if !call.capabilities.elicitation_url {
                 return None;
             }
-            let base = state.mcp_url.as_deref().unwrap_or(state.public_url.as_str());
+            // Dashboard URLs come from public_url — never the MCP host.
+            let base = state.public_url.trim_end_matches('/');
             let path = match call.op.id {
                 "billing.checkout" | "billing.portal" => "/billing",
                 _ => "/env",
             };
             let url = format!("{base}{path}");
+            let token = mint_request_state(state, call, kind);
             Some(mcp_elicitation::sensitive_url(
                 call.op.mcp_tool,
                 "Open Weft to enter this sensitive value or complete billing. Secrets never pass through chat.",
                 &url,
+                &token,
             ))
         }
     }
 }
 
-/// Merge accepted form content (region/size) into tool arguments when present.
-pub(super) fn apply_elicited_fields(call: &mut ToolCall) {
-    let Some(responses) = call.input_responses.as_ref() else {
-        return;
-    };
-    let Some(content) =
-        responses.get(mcp_elicitation::CONFIRM_KEY).and_then(|e| e.get("content")).and_then(Value::as_object)
-    else {
-        return;
-    };
-    for (key, value) in content {
-        if key == "confirm" {
-            continue;
+/// Merge only allowlisted elicited keys into tool arguments, then re-validate with `check_inputs`.
+pub(super) fn apply_elicited_fields(call: &mut ToolCall) -> Result<(), Value> {
+    if let Some(responses) = call.input_responses.as_ref()
+        && let Some(content) = responses
+            .get(mcp_elicitation::CONFIRM_KEY)
+            .and_then(|e| e.get("content"))
+            .and_then(Value::as_object)
+    {
+        let allowed = mcp_elicitation::allowed_elicited_keys(call.op);
+        for (key, value) in content {
+            if key == "confirm" {
+                continue;
+            }
+            if !allowed.contains(&key.as_str()) {
+                continue;
+            }
+            // Also require the key on the operation's declared inputs.
+            if !call.op.inputs.iter().any(|i| i.name == key.as_str()) {
+                continue;
+            }
+            call.arguments.insert(key.clone(), value.clone());
         }
-        call.arguments.insert(key.clone(), value.clone());
+    }
+    check_inputs(call.op.mcp_tool, call.op.inputs, writes(call.op), &call.arguments)
+}
+
+fn mint_request_state<S: Stores>(state: &AppState<S>, call: &ToolCall, kind: ElicitKind) -> String {
+    let now = state.clock.now().as_millis() / 1000;
+    let claims = mcp_elicitation::state_claims(
+        call.op.mcp_tool,
+        mcp_elicitation::purpose_of(kind),
+        &Value::Object(call.arguments.clone()),
+        now.saturating_add(STATE_TTL_SECS),
+    );
+    sign_claims(state.app_keys.as_ref(), &claims)
+}
+
+fn verify_request_state<S: Stores>(state: &AppState<S>, call: &ToolCall, kind: ElicitKind) -> bool {
+    let Some(raw) = call.request_state.as_deref() else {
+        return false;
+    };
+    let Some(claims) = open_claims(state.app_keys.as_ref(), raw) else {
+        return false;
+    };
+    if claims.get("tool").and_then(Value::as_str) != Some(call.op.mcp_tool) {
+        return false;
+    }
+    if claims.get("purpose").and_then(Value::as_str) != Some(mcp_elicitation::purpose_of(kind)) {
+        return false;
+    }
+    let Some(exp) = claims.get("exp").and_then(Value::as_u64) else {
+        return false;
+    };
+    if state.clock.now().as_millis() / 1000 > exp {
+        return false;
+    }
+    bound_matches(claims.get("bound"), &call.arguments)
+}
+
+fn bound_matches(bound: Option<&Value>, args: &Map<String, Value>) -> bool {
+    let Some(bound) = bound.and_then(Value::as_object) else {
+        return false;
+    };
+    bound.iter().all(|(k, v)| args.get(k) == Some(v))
+}
+
+fn sign_claims(auth: &dyn MessageAuth, claims: &Value) -> String {
+    let bytes = serde_json::to_vec(claims).unwrap_or_default();
+    let sig = auth.sign(&bytes);
+    format!("{}.{}", base64url::encode(&bytes), base64url::encode(&sig))
+}
+
+fn open_claims(auth: &dyn MessageAuth, token: &str) -> Option<Value> {
+    let (payload_b64, sig_b64) = token.split_once('.')?;
+    let payload = base64url::decode(payload_b64)?;
+    let sig = base64url::decode(sig_b64)?;
+    if !auth.verify(&payload, &sig) {
+        return None;
+    }
+    serde_json::from_slice(&payload).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use weft_adapter_crypto::HmacSha256;
+    use weft_contracts::mcp_elicitation;
+
+    #[test]
+    fn forged_request_state_fails_verify() {
+        let auth = HmacSha256::ephemeral();
+        let claims = mcp_elicitation::state_claims(
+            "delete_project",
+            "destructive",
+            &json!({ "name": "shop" }),
+            9_999_999_999,
+        );
+        let good = sign_claims(&auth, &claims);
+        assert!(open_claims(&auth, &good).is_some());
+        let forged = format!(
+            "{}.{}",
+            base64url::encode(
+                &serde_json::to_vec(&mcp_elicitation::state_claims(
+                    "delete_project",
+                    "destructive",
+                    &json!({ "name": "other" }),
+                    9_999_999_999,
+                ))
+                .unwrap()
+            ),
+            good.split_once('.').unwrap().1
+        );
+        assert!(open_claims(&auth, &forged).is_none());
     }
 }

@@ -3,8 +3,6 @@
 //! clients keep working; modern clients use `server/discover` (`2026-07-28`) with elicitation, tasks, skills,
 //! and `ui://` apps.
 
-use std::sync::OnceLock;
-
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::State;
@@ -17,22 +15,18 @@ use weft_contracts::keyless_mcp::KeylessTool;
 use weft_contracts::mcp::{self, PROTOCOL_VERSIONS, Step, Surface, TaskMethod, ToolCall};
 use weft_contracts::mcp_tasks;
 use weft_contracts::{ApiError, ErrorCode, IDEMPOTENCY_KEY_HEADER, Method, Operation};
+use weft_domain::{Caller, TeamId};
 
 use super::Failure;
 use super::auth::{bearer, by_token, from_here, unauthorized};
 use super::mcp_http_elicit::{apply_elicited_fields, maybe_elicit};
-use super::mcp_tasks_store::TaskStore;
+use super::mcp_tasks_store::TaskOwner;
 use super::oauth::{MCP_KEYLESS_PATH, MCP_PATH, resource_metadata_for};
 use crate::state::{AppState, Stores};
 
 const LARGEST_ANSWER: usize = 16 << 20;
 const PROTOCOL_HEADER: &str = "mcp-protocol-version";
 const MCP_KEYLESS_SOURCE: &str = "mcp-keyless";
-
-fn task_store() -> &'static TaskStore {
-    static STORE: OnceLock<TaskStore> = OnceLock::new();
-    STORE.get_or_init(TaskStore::default)
-}
 
 /// `/v1/mcp` (auth) and `/v1/mcp/keyless` (no token): authenticated calls go to `api`, keyless to `tools`.
 pub(super) fn routes<S: Stores>(api: Router, tools: Router) -> Router<AppState<S>> {
@@ -88,21 +82,25 @@ async fn serve_auth<S: Stores>(
     let Some(token) = bearer(headers) else {
         return sign_in_first(state, headers, false);
     };
-    if let Err(refused) = by_token(state, token).await {
-        return if refused.status() == StatusCode::UNAUTHORIZED {
-            sign_in_first(state, headers, true)
-        } else {
-            refused
-        };
-    }
+    let (team, caller) = match by_token(state, token).await {
+        Ok(pair) => pair,
+        Err(refused) => {
+            return if refused.status() == StatusCode::UNAUTHORIZED {
+                sign_in_first(state, headers, true)
+            } else {
+                refused
+            };
+        }
+    };
     if let Err(response) = protocol_ok(headers) {
         return response;
     }
+    let owner = task_owner(&team, &caller);
     match mcp::step_on(body, Surface::Http) {
         Step::Answer(answer) => Json(answer).into_response(),
         Step::Notification => StatusCode::ACCEPTED.into_response(),
-        Step::Call(call) => Json(run_tool_call(state, api, token, call).await).into_response(),
-        Step::Task(task) => Json(run_task(task)).into_response(),
+        Step::Call(call) => Json(run_tool_call(state, api, token, owner, call).await).into_response(),
+        Step::Task(task) => Json(run_task(state, &owner, task)).into_response(),
         Step::Keyless(_) => {
             Failure::new(ErrorCode::InvalidInput, "keyless tools are at /v1/mcp/keyless").into_response()
         }
@@ -132,70 +130,86 @@ async fn serve_keyless<S: Stores>(
     }
 }
 
+fn task_owner(team: &TeamId, caller: &Caller) -> TaskOwner {
+    TaskOwner { team: team.to_string(), caller: caller.identity() }
+}
+
 async fn run_tool_call<S: Stores>(
     state: &AppState<S>,
     api: Router,
     token: &str,
+    owner: TaskOwner,
     mut call: ToolCall,
 ) -> Value {
     if let Some(elicited) = maybe_elicit(state, &call) {
         return call.reply(elicited);
     }
-    apply_elicited_fields(&mut call);
+    if let Err(error) = apply_elicited_fields(&mut call) {
+        return call.reply(error);
+    }
     if mcp_tasks::is_long_running(call.op) && call.capabilities.tasks {
-        return spawn_task(api, token, call).await;
+        return spawn_task(state, api, token, owner, call).await;
     }
     let outcome = perform(api, token, call.op, &call.arguments).await;
     call.finish(outcome)
 }
 
-async fn spawn_task(api: Router, token: &str, call: ToolCall) -> Value {
-    let store = task_store();
-    let created = store.create(&format!("Running {}", call.op.mcp_tool));
+async fn spawn_task<S: Stores>(
+    state: &AppState<S>,
+    api: Router,
+    token: &str,
+    owner: TaskOwner,
+    call: ToolCall,
+) -> Value {
+    let store = state.mcp_tasks.clone();
+    let created = store.create(owner, &format!("Running {}", call.op.mcp_tool), state.tokens.as_ref());
     let task_id = created.get("taskId").and_then(Value::as_str).unwrap_or_default().to_owned();
     let op = call.op;
     let arguments = call.arguments.clone();
     let token = token.to_owned();
     let reply = call.reply(created);
-    tokio::spawn(async move {
-        let outcome = perform(api, &token, op, &arguments).await;
-        match outcome {
-            Ok(value) => {
-                let result = json!({
-                    "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default() }],
-                    "isError": false
-                });
-                store.complete(&task_id, result);
+    let handle = tokio::spawn({
+        let store = store.clone();
+        let task_id = task_id.clone();
+        async move {
+            let outcome = perform(api, &token, op, &arguments).await;
+            match outcome {
+                Ok(value) => {
+                    let result = json!({
+                        "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default() }],
+                        "isError": false
+                    });
+                    store.complete(&task_id, result);
+                }
+                Err(error) => {
+                    store.fail(&task_id, &error.message);
+                }
             }
-            Err(error) => store.fail(&task_id, &error.message),
         }
     });
+    store.track(&task_id, handle);
     reply
 }
 
-fn run_task(task: mcp::TaskCall) -> Value {
-    let store = task_store();
+fn run_task<S: Stores>(state: &AppState<S>, owner: &TaskOwner, task: mcp::TaskCall) -> Value {
+    let store = &state.mcp_tasks;
     let task_id = task.task_id.clone();
     match task.method {
-        TaskMethod::Get => match store.get(&task_id) {
+        TaskMethod::Get => match store.get(owner, &task_id) {
             Some(result) => task.reply(result),
             None => task.fail(-32602, &format!("unknown task: {task_id}")),
         },
-        TaskMethod::Result => match store.result_only(&task_id) {
+        TaskMethod::Result => match store.result_only(owner, &task_id) {
             Some(Ok(result)) => task.reply(result),
             Some(Err(error)) => json!({ "jsonrpc": "2.0", "id": task.id, "error": error }),
             None => task.fail(-32602, &format!("unknown task: {task_id}")),
         },
-        TaskMethod::Cancel => {
-            if store.get(&task_id).is_none() {
-                return task.fail(-32602, &format!("unknown task: {task_id}"));
-            }
-            store.cancel(&task_id);
-            task.reply(mcp_tasks::ack())
-        }
+        TaskMethod::Cancel => match store.cancel(owner, &task_id) {
+            Some(_) => task.reply(mcp_tasks::ack()),
+            None => task.fail(-32602, &format!("unknown task: {task_id}")),
+        },
         TaskMethod::Update => {
-            // Elicitation mid-task is acknowledged; work continues without extra input for now.
-            if store.get(&task_id).is_none() {
+            if store.get(owner, &task_id).is_none() {
                 return task.fail(-32602, &format!("unknown task: {task_id}"));
             }
             let _ = task.input_responses;
