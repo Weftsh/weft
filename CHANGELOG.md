@@ -114,6 +114,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   and the team's own servers are not held to that (decision 0204).
 - A server's router no longer grows with every preview it has ever served: what it keeps of a deployment is let go of
   ten minutes after its last address is gone.
+- Revoking a share link or a bypass token, removing a member or protecting production also closes the WebSockets and
+  streams of events they had open, within seconds; before, those went on until they were closed (decision 0186).
 
 ## 0.1.9 (2026-12-21)
 

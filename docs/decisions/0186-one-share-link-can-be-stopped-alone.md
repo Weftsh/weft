@@ -27,7 +27,10 @@ link and not the others" and "saying who made each link" for later. How is one l
   project's access log as every refusal is, and a link let in is logged with its id. A router holds the table it last
   read, so a revoked link is refused from its next refresh, within seconds, and goes on being refused while the
   control plane is down after that. A browser that opened the link keeps the link itself, not a session, and is
-  refused with it.
+  refused with it. What it had open is closed with it (added 21 December 2026): a WebSocket or a stream of events goes
+  on after the request it came in on, so each router judges those again as it reads a changed table, and once a
+  minute, and closes the ones whose request it would turn away now. The same goes for a bypass token taken back, a
+  member removed, a policy narrowed and a link that runs out.
 - **The table lists a revoked link until a day after it runs out**, not until it runs out. A router judges a link's
   end by its own clock: if the control plane dropped a revoked link from the table as its own clock passed the link's
   end, a router whose clock is behind would read the link as still good and no longer revoked, and let it in again

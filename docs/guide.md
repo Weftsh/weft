@@ -575,9 +575,9 @@ routers check it on every request. For a reviewer without GitHub, `weft access a
 out; denying `share-links` stops every link at once (decision 0020). `weft share` names the new link's id;
 `weft share-links list shop` shows each link that has not run out (its branch, who made it, until when, and who
 revoked it), the project's logs name the link each visitor came in by, and `weft share-links revoke shop shl_…` stops
-that one alone, within seconds, in browsers that already opened it too (decision 0186). In the dashboard, Manage
-beside Share links on the project's Access tab lists the same links, revokes one once its id is typed, and makes new
-ones.
+that one alone, within seconds, in browsers that already opened it too (decision 0186); a WebSocket or a stream of
+events it opened is closed. In the dashboard, Manage beside Share links on the project's Access tab lists the same
+links, revokes one once its id is typed, and makes new ones.
 
 The app is told who opened it (decision 0059). A request the router let in by GitHub sign-in reaches the app with
 `x-weft-identity`, a JWT naming the person (`login`, `sub` `github:<login>`) for that host for a minute, signed with
