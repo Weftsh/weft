@@ -6,6 +6,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use crate::scan::strip_comments_preserving_newlines;
+
 const LIST: &str = "bins/control-plane/src/billing.rs";
 const GUIDE: &str = "docs/self-hosting.md";
 const SUITE: &str = "tools/stripe-test.sh";
@@ -25,7 +27,8 @@ pub(super) fn shape(root: &Path) -> Vec<String> {
 
 /// What the guide or the suite leaves out of the control plane's list, or names beside it.
 fn differ(list: &str, guide: &str, suite: &str) -> Vec<String> {
-    let handled = quoted(between(list, "const STRIPE_EVENTS", "];"), '"');
+    let list = strip_comments_preserving_newlines(list);
+    let handled = quoted(between(&list, "const STRIPE_EVENTS", "];"), '"');
     if handled.is_empty() {
         return vec![format!("{LIST}: no `STRIPE_EVENTS`, the events the webhook acts on")];
     }
@@ -86,6 +89,24 @@ mod tests {
         assert_eq!(found.len(), 2, "{found:?}");
         assert!(found.iter().all(|said| said.contains("leaves out [invoice.paid]")), "{found:?}");
         assert!(found[0].starts_with(GUIDE) && found[1].starts_with(SUITE), "{found:?}");
+    }
+
+    /// The list as Rust reads it: what a comment holds is no event, and ends neither an event nor the list.
+    #[test]
+    fn reads_no_more_of_the_list_than_rust_does() {
+        let guide = "so its endpoint sends `invoice.paid` and `checkout.session.completed` (the control plane lists them";
+        let suite = "EVENTS=invoice.paid,checkout.session.completed\n";
+        for comment in [
+            "// Stripe's \" is as good as its word.",
+            "// Once `];` ended the list here.",
+            "/* \"invoice.voided\", when it is acted on */",
+        ] {
+            let above = HANDLED.replacen("    \"invoice", &format!("    {comment}\n    \"invoice"), 1);
+            let beside = HANDLED.replacen("paid\",", &format!("paid\", {comment}"), 1);
+            for list in [above, beside] {
+                assert_eq!(differ(&list, guide, suite), Vec::<String>::new(), "{list}");
+            }
+        }
     }
 
     #[test]
