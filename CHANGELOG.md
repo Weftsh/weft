@@ -140,6 +140,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A token held to one project's previews reaches that and no more however its request is written: a request
   with a field its operation does not take, one said twice or one in the wrong place is refused, and says
   which (decision 0030). Limits on exports and feedback count each caller apart.
+- An `Idempotency-Key` stands for the whole request, its team and its query included, so a dry run's answer
+  is never given to the real request, and a rollback tried again with its key moves production once
+  (decision 0031).
+- `weft env set` with no value changes only the environments it names, each keeping its own value; `--only`
+  takes the variable out of the others.
 - An app reads its visitor's address in `x-real-ip` and `x-vercel-forwarded-for` as well as `x-forwarded-for`, and none
   of them can be made up by the visitor. Headers only a platform or a proxy would say (`x-vercel-ip-country`,
   `x-middleware-subrequest`, `forwarded`, `cf-connecting-ip` from anyone but Cloudflare) no longer reach an app from a
