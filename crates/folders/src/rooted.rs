@@ -22,11 +22,22 @@ pub fn folder_in_root(root: &Path, name: &str) -> Result<Folder> {
     }
 }
 
+/// How often the kernel is asked before its "try again" is taken for an answer: each try fails only where something was
+/// renamed on the server within it, and a build that writes beside this renames all the time.
+const TRIES: u32 = 1_000;
+
 fn found(root: &Folder, name: &str) -> Result<Folder> {
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
-    match openat2(root, name, flags, Mode::empty(), ResolveFlags::IN_ROOT | ResolveFlags::NO_MAGICLINKS) {
-        Ok(folder) => Ok(Folder::from(folder)),
-        Err(Errno::NOSYS) => root.folder(name),
-        Err(error) => Err(error.into()),
+    let resolve = ResolveFlags::IN_ROOT | ResolveFlags::NO_MAGICLINKS;
+    let mut tries = 1;
+    loop {
+        match openat2(root, name, flags, Mode::empty(), resolve) {
+            // Something was renamed, anywhere on the server, as the kernel followed a `..` of a link there: it cannot
+            // say that the way stayed inside, and asks to be asked again.
+            Err(Errno::AGAIN) if tries < TRIES => tries += 1,
+            Err(Errno::NOSYS) => return root.folder(name),
+            found => return found.map(Folder::from).map_err(Into::into),
+        }
+        std::thread::yield_now();
     }
 }

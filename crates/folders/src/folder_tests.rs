@@ -178,3 +178,27 @@ fn finds_a_folder_in_a_filesystem_as_a_process_whose_root_it_is_would() {
         assert!(found(leading_out).is_err(), "{leading_out} led out of the image");
     }
 }
+
+/// The kernel follows a `..` below a root only while nothing on the whole machine is renamed, and answers "try again".
+#[cfg(target_os = "linux")]
+#[test]
+fn finds_it_while_something_else_on_the_server_is_renamed_again_and_again() {
+    let dir = TempDir::new("folders-root-busy");
+    let root = dir.path().join("root");
+    std::fs::create_dir_all(root.join("srv/etc")).unwrap();
+    symlink("../../../srv/etc", root.join("etc")).unwrap();
+    let (one, other) = (dir.path().join("one"), dir.path().join("other"));
+    std::fs::write(&one, "").unwrap();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                std::fs::rename(&one, &other).unwrap();
+                std::fs::rename(&other, &one).unwrap();
+            }
+        });
+        let refused = (0..20_000).find_map(|_| crate::folder_in_root(&root, "etc").err());
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(refused.is_none(), "{refused:?}");
+    });
+}
