@@ -6,11 +6,15 @@
 //! - `:name` matches one segment; `:name?` an optional one; `:name*` zero or more; `:name+` one or more.
 //! - `:name(\\d+)` gives the parameter its own pattern; `(.*)` is an unnamed parameter, filled as `$1`.
 //! - Everything else is literal. `{...}` groups are not supported and are refused.
+//!
+//! It reads the canonical path, and what it says of a path is read in the canonical spelling too (`CanonicalPath`):
+//! `/caf%c3%a9` in a source is `/caf%C3%A9`.
 
 use std::collections::BTreeMap;
 
 use fancy_regex::Regex;
 
+use crate::canonical_path::{self, CanonicalPath};
 use crate::filled::Filled;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -52,7 +56,8 @@ impl PathPattern {
         while let Some(c) = chars.next() {
             match c {
                 '\\' => {
-                    body.push_str(&fancy_regex::escape(&chars.next().map(String::from).unwrap_or_default()));
+                    let escaped = chars.next().map(String::from).unwrap_or_default();
+                    body.push_str(&fancy_regex::escape(&canonical_path::literal(&escaped)));
                 }
                 '{' | '}' => return Err(fail("`{...}` groups are not supported")),
                 ':' if chars.peek().is_some_and(|n| n.is_ascii_alphanumeric() || *n == '_') => {
@@ -74,7 +79,13 @@ impl PathPattern {
                     keys.push(Key::Unnamed);
                     push_param(&mut body, &pattern, chars.next_if(|m| matches!(m, '?' | '*' | '+')));
                 }
-                _ => body.push_str(&fancy_regex::escape(&c.to_string())),
+                _ => {
+                    let mut literal = String::from(c);
+                    while let Some(n) = chars.next_if(|n| !matches!(n, '\\' | '{' | '}' | ':' | '(')) {
+                        literal.push(n);
+                    }
+                    body.push_str(&fancy_regex::escape(&canonical_path::literal(&literal)));
+                }
             }
         }
         body.push('$');
@@ -105,13 +116,13 @@ impl PathPattern {
         })
     }
 
-    /// What `path` captured, or `None` if the pattern does not match it, or gives up on it (a pattern that
-    /// backtracks without end on a path a visitor chose stops after a million steps).
-    pub fn captures(&self, path: &str) -> Option<Captures> {
-        let found = self.regex.captures(path).ok().flatten()?;
+    /// What `path` captured, as the visitor wrote it, or `None` if the pattern does not match it, or gives up on it (a
+    /// pattern that backtracks without end on a path a visitor chose stops after a million steps).
+    pub fn captures(&self, path: &CanonicalPath) -> Option<Captures> {
+        let found = self.regex.captures(path.as_str()).ok().flatten()?;
         let mut captures = Captures::default();
         for (index, key) in self.keys.iter().enumerate() {
-            let value = found.get(index + 1).map_or("", |m| m.as_str()).to_owned();
+            let value = found.get(index + 1).map(|m| path.as_written(m.range())).unwrap_or_default();
             if let Key::Named(name) = key {
                 captures.named.insert(name.clone(), value.clone());
             }
@@ -154,6 +165,7 @@ fn push_param(body: &mut String, pattern: &str, modifier: Option<char>) {
     } else {
         ""
     };
+    let pattern = canonical_path::pattern(pattern);
     let repeated = format!("((?:{pattern})(?:{prefix}(?:{pattern}))*)");
     let piece = match modifier {
         Some('?') => format!("(?:{prefix}({pattern}))?"),

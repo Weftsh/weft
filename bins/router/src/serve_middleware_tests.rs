@@ -138,3 +138,10 @@ async fn a_visitor_cannot_skip_or_impersonate_the_middleware() {
     let (_, headers, _) = send(&dir, "GET", "/old", Some("_middleware")).await;
     assert_eq!(headers["location"], "/about");
 }
+
+#[tokio::test]
+async fn the_middleware_judges_every_spelling_of_a_path_as_the_path_it_is() {
+    for path in ["/%62locked", "//blocked", "/./blocked", "/x/../blocked"] {
+        assert_eq!(ask(path).await.0, StatusCode::FORBIDDEN, "{path}");
+    }
+}

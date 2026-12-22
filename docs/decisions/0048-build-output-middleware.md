@@ -33,6 +33,9 @@ stop and pick up again?
 - **A visitor cannot step around it.** Their own `x-weft-function` is taken off before anything is called
   (decision 0023), and a header the middleware sets on the request replaces one the visitor sent: a test
   sends both.
+- **It is asked for the path the build is read by.** (Changed 21 December 2026.) The middleware is given the path in
+  its one spelling (`CanonicalPath`, decision 0049), not as the visitor wrote it, so what it checks and what the routes
+  and files after it read are one path. The function or page behind it is still given the visitor's own.
 - **A route the router cannot read is named on the deploy**, and when it names middleware the warning says
   its middleware does not run. It was logged only by the router before, which nobody reads at deploy time.
 - Middleware is an edge function, so it runs under Node in the function host until workerd does

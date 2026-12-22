@@ -115,6 +115,9 @@ async fn the_servers_own_browser_keeps_its_grant_in_a_cookie_and_gets_past_sign_
     let grant = grant(KEY, HOST, NOW_SECONDS + 120);
     let (status, headers, _) = get(&dir, &format!("/about?x=1&weft-smoke={grant}"), "127.0.0.1", &[]).await;
     assert_eq!((status, headers["location"].to_str().unwrap()), (StatusCode::SEE_OTHER, "/about?x=1"));
+    let elsewhere = format!("//evil.example/about?weft-smoke={grant}");
+    let (_, sent, _) = get(&dir, &elsewhere, "127.0.0.1", &[]).await;
+    assert_eq!(sent["location"], "/evil.example/about", "a path on this host, never another host");
     let cookie = headers["set-cookie"].to_str().unwrap();
     assert!(cookie.starts_with(&format!("weft_smoke={grant}; Path=/; Max-Age=120; HttpOnly")), "{cookie}");
     let sent = format!("theme=dark; weft_smoke={grant}");

@@ -15,18 +15,18 @@ pub(super) fn fill(
     env: &[(String, String)],
 ) -> Filled {
     // Each name, its value, and whether that is the deploy's own: a variable's, not what the request brought.
-    let mut names: Vec<(&str, &str, bool)> =
-        captured.iter().flat_map(|c| &c.named).map(|(n, v)| (n.as_str(), v.as_str(), false)).collect();
+    let mut names: Vec<(&str, String, bool)> =
+        captured.iter().flat_map(|c| &c.named).map(|(n, v)| (n.as_str(), v.clone(), false)).collect();
     if let Some(captured) = captured {
         for name in route.pattern.iter().flat_map(|pattern| pattern.capture_names().flatten()) {
             if !names.iter().any(|(known, ..)| *known == name) {
-                names.push((name, captured.source.name(name).map_or("", |m| m.as_str()), false));
+                names.push((name, captured.group_named(name), false));
             }
         }
     }
     for (name, value) in env {
         if !names.iter().any(|(known, ..)| *known == name) {
-            names.push((name, value, true));
+            names.push((name, value.clone(), true));
         }
     }
     names.sort_by_key(|(name, ..)| std::cmp::Reverse(name.len()));
@@ -51,12 +51,11 @@ pub(super) fn fill(
         };
         let digits = after.bytes().take_while(u8::is_ascii_digit).count();
         let group = (1..=digits).rev().find_map(|len| {
-            let index =
-                after[..len].parse::<usize>().ok().filter(|i| (1..captured.source.len()).contains(i))?;
-            Some((len, captured.source.get(index).map_or("", |m| m.as_str())))
+            let index = after[..len].parse::<usize>().ok().filter(|i| (1..captured.groups()).contains(i))?;
+            Some((len, captured.group(index)))
         });
         if let Some((len, value)) = group {
-            out.push_asked(value);
+            out.push_asked(&value);
             rest = &after[len..];
         } else {
             out.push_own("$");

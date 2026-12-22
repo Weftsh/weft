@@ -74,3 +74,7 @@ fn parse_query(text: &str) -> Vec<(String, String)> {
 #[cfg(test)]
 #[path = "routed_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "routed_spelling_tests.rs"]
+mod spelling_tests;

@@ -13,16 +13,17 @@
 //! destination's (decision 0153). A rewrite's or redirect's destination fills each `$NAME` its `env` lists from the
 //! project's variables it was compiled with (decision 0154).
 
-use crate::ConditionField;
 use crate::api_routes::{ApiRoutes, merge_query};
 use crate::condition_check::{Check, Judged};
 use crate::default_routes::Compiled as Defaults;
 use crate::deploy_spec::{Conditions, DeploySpec, RouteCondition, UrlStyle};
 use crate::route_pattern::{PathPattern, PatternError, fill, fill_with};
 use crate::url_style::canonical_path;
+use crate::{CanonicalPath, ConditionField};
 use std::collections::BTreeMap;
 
-/// The parts of a request that routes can look at. Header names are lowercase.
+/// The parts of a request that routes can look at. Header names are lowercase, and the path is as the visitor wrote
+/// it: `resolve` reads it in the one spelling every rule and file is held to.
 #[derive(Debug, Clone, Copy)]
 pub struct RouteRequest<'a> {
     pub path: &'a str,
@@ -51,6 +52,15 @@ pub enum RouteOutcome {
     },
     /// Nothing answers: a path under `/api` that no function takes.
     NotFound,
+}
+
+/// A request as the routes read it: its path in its one spelling, and nothing here holds the other.
+struct Asked<'a> {
+    path: CanonicalPath,
+    host: &'a str,
+    headers: &'a [(String, String)],
+    cookies: &'a [(String, String)],
+    query: &'a [(String, String)],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,14 +133,17 @@ impl RouteTable {
         })
     }
 
+    /// What answers `request`; `file_exists` is asked with paths in their one spelling (`CanonicalPath`).
     pub fn resolve(&self, request: &RouteRequest<'_>, file_exists: impl Fn(&str) -> bool) -> Resolution {
+        let &RouteRequest { path, host, headers, cookies, query } = request;
+        let request = &Asked { path: CanonicalPath::of(path), host, headers, cookies, query };
         let mut outcome = self.outcome(request, &file_exists);
         // The preset's headers first, so the deploy's own replace any of the same name.
         let mut headers: Vec<(String, String)> =
-            self.defaults.iter().flat_map(|defaults| defaults.headers(request.path)).collect();
-        let missed = outcome == RouteOutcome::Serve && !file_exists(request.path);
+            self.defaults.iter().flat_map(|defaults| defaults.headers(&request.path)).collect();
+        let missed = outcome == RouteOutcome::Serve && !file_exists(request.path.as_str());
         if let Some(fallback) =
-            self.defaults.as_ref().and_then(|d| d.fallback(request.path)).filter(|_| missed)
+            self.defaults.as_ref().and_then(|d| d.fallback(&request.path)).filter(|_| missed)
         {
             outcome = RouteOutcome::Rewrite { destination: fallback.page.clone() };
             headers.extend(fallback.headers.iter().cloned());
@@ -145,12 +158,12 @@ impl RouteTable {
         Resolution { headers, outcome }
     }
 
-    fn outcome(&self, request: &RouteRequest<'_>, file_exists: impl Fn(&str) -> bool) -> RouteOutcome {
-        if let Some(location) = canonical_path(request.path, &self.url_style) {
+    fn outcome(&self, request: &Asked<'_>, file_exists: impl Fn(&str) -> bool) -> RouteOutcome {
+        if let Some(location) = canonical_path(&request.path, &self.url_style) {
             return RouteOutcome::Redirect { location, status: 308 };
         }
         let slash = self.url_style.trailing_slash == Some(true);
-        if let Some(location) = self.api.as_ref().and_then(|api| api.clean_redirect(request.path, slash)) {
+        if let Some(location) = self.api.as_ref().and_then(|api| api.clean_redirect(&request.path, slash)) {
             return RouteOutcome::Redirect { location, status: 308 };
         }
         for (matcher, destination, status) in &self.redirects {
@@ -159,11 +172,11 @@ impl RouteTable {
                 return RouteOutcome::Redirect { location, status: *status };
             }
         }
-        if file_exists(request.path) {
+        if file_exists(request.path.as_str()) {
             return RouteOutcome::Serve;
         }
         let Some(api) = &self.api else { return self.rewritten(request).unwrap_or(RouteOutcome::Serve) };
-        if let Some(hit) = api.at(request.path) {
+        if let Some(hit) = api.at(&request.path) {
             return RouteOutcome::Function { name: hit.name, query: None };
         }
         if let Some(rewritten) = self.rewritten(request) {
@@ -171,7 +184,9 @@ impl RouteTable {
             let (path, query) =
                 destination.split_once('?').map_or((destination.as_str(), None), |(p, q)| (p, Some(q)));
             // A rewrite to a function calls it, unless a file is there: the filesystem comes first.
-            let called = (!file_exists(path)).then(|| api.at(path).or_else(|| api.routed(path))).flatten();
+            let path = CanonicalPath::of(path);
+            let missed = !file_exists(path.as_str());
+            let called = missed.then(|| api.at(&path).or_else(|| api.routed(&path))).flatten();
             // The router adds `query` over the visitor's: the destination's part leaves out what the visitor names.
             let under = query.map(|query| unnamed_by(query, request.query));
             return match called {
@@ -182,15 +197,15 @@ impl RouteTable {
                 None => rewritten,
             };
         }
-        match api.routed(request.path) {
+        match api.routed(&request.path) {
             Some(hit) => RouteOutcome::Function { name: hit.name, query: hit.query },
-            None if ApiRoutes::reserved(request.path) && !api.rest_to_app() => RouteOutcome::NotFound,
+            None if ApiRoutes::reserved(&request.path) && !api.rest_to_app() => RouteOutcome::NotFound,
             None => RouteOutcome::Serve,
         }
     }
 
     /// The first rewrite that applies. A request carries no fragment, so the destination asks for none.
-    fn rewritten(&self, request: &RouteRequest<'_>) -> Option<RouteOutcome> {
+    fn rewritten(&self, request: &Asked<'_>) -> Option<RouteOutcome> {
         self.rewrites.iter().find_map(|(matcher, destination)| {
             let captures = matcher.applies(request)?;
             let filled = fill_with(destination, &captures, &matcher.env.0).into_destination();
@@ -237,8 +252,8 @@ impl Matcher {
     /// What the source captured and the `has` conditions bound, a later one's over an earlier one's and either's
     /// over a segment's, when the path matches and every condition says the route applies: each `has` holds and no
     /// `missing` does, and none could not judge the request.
-    fn applies(&self, request: &RouteRequest<'_>) -> Option<crate::route_pattern::Captures> {
-        let mut captures = self.pattern.captures(request.path)?;
+    fn applies(&self, request: &Asked<'_>) -> Option<crate::route_pattern::Captures> {
+        let mut captures = self.pattern.captures(&request.path)?;
         let holds = |check: &Check| check.judge(values(check, request));
         for check in &self.has {
             let Judged::Holds(bound) = holds(check) else { return None };
@@ -250,7 +265,7 @@ impl Matcher {
 
 /// The values `request` holds for what `check` reads: the host, every header of its name in any case, every cookie
 /// of its name, or every query parameter whose name decodes to it, decoded.
-fn values(check: &Check, request: &RouteRequest<'_>) -> Vec<String> {
+fn values(check: &Check, request: &Asked<'_>) -> Vec<String> {
     let key = check.key().unwrap_or_default();
     let named = |pairs: &[(String, String)], same: &dyn Fn(&str) -> bool| {
         pairs.iter().filter(|(name, _)| same(name)).map(|(_, value)| value.clone()).collect()
