@@ -36,10 +36,11 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
   refusal is passed on in its own words, field by field, as `(invalid_input)`, and its rate limit as `(rate_limited)` with
   the seconds to wait; both came as one line saying the tool answered 400, or as `(internal)`. More than a tool takes is
   `(invalid_input)` too, with how much that is.
-- **Keyless calls POST `/api/tools/*` in process**, with `X-Weft-Tool-Source: mcp-keyless` so PostHog tags
-  `source: "mcp-keyless"`, and forward `x-forwarded-for`, `x-real-ip`, and `user-agent` so each caller keeps its
-  own IP rate-limit bucket. New keyless routes: `/api/tools/vps-size`, `/api/tools/nextjs-dockerfile`,
-  `/api/tools/domain-check`.
+- **Keyless calls POST `/api/tools/*` in process**, with `X-Weft-Tool-Source: mcp-keyless` so PostHog tags `source:
+  "mcp-keyless"`, and carry whose request it is so each caller keeps its own rate: decided where the call comes in,
+  from its connection or a proxy the operator named (`WEFT_TRUSTED_PROXIES`), and handed on as a value of the
+  program's own, never as `x-forwarded-for`, which anyone may send (changed 21 December 2026, decision 0211). New
+  keyless routes: `/api/tools/vps-size`, `/api/tools/nextjs-dockerfile`, `/api/tools/domain-check`.
 - **Typed keyless inputs.** Each keyless argument declares `string` / `number` / `boolean` / `json` in the MCP
   schema; bodies are built from that type (string fields never become numbers; numbers may parse numeric
   strings). Keyless tool argument names match the `/api/tools/*` handlers (e.g. `node_major`, `productions`).

@@ -1,0 +1,28 @@
+id: visitor-address-from-header
+language: Rust
+severity: error
+message: A visitor's address read from a header anyone may send
+note: |
+  A visitor writes any `X-Forwarded-For` they like, so an address taken from one is theirs to choose: a limit keyed by
+  it is no limit. `weft_domain::client_address` believes the header only from a proxy the operator named
+  (`WEFT_TRUSTED_PROXIES`), and `visitors.rs` alone asks it in the control plane. Take the address from there. The
+  router's headers stand in one table of its own (`router-header-named-apart`).
+files:
+  - bins/**/*.rs
+  - crates/**/*.rs
+ignores:
+  - bins/control-plane/src/visitors.rs
+  - bins/router/**
+  # The name of the header Cloudflare says a visitor's address in, which the router takes from Cloudflare's own alone.
+  - crates/domain/src/cloudflare.rs
+  - "**/*_tests.rs"
+  - "**/tests.rs"
+  - "**/tests/**"
+  - crates/features/**
+rule:
+  any:
+    - kind: string_literal
+      regex: (?i)^"(x-(forwarded-for|real-ip|client-ip|cluster-client-ip)|forwarded(-for)?|(true|fastly|fly)-client-ip|do-connecting-ip|cf-connecting-ip(v6)?)"$
+    - pattern: header::FORWARDED
+  not:
+    inside: { stopBy: end, kind: mod_item, has: { field: name, regex: ^tests$ } }

@@ -6,6 +6,8 @@
 use std::fs;
 use std::path::Path;
 
+use crate::team_sql::rust::code_only;
+
 const LLMS: &str = "web/site/src/pages/llms.txt.ts";
 /// Tool API sections live here so `llms.txt.ts` stays under the line limit (decision 0211).
 const LLMS_TOOLS: &str = "web/site/src/tools/llms-tools.ts";
@@ -21,6 +23,10 @@ const TOPOLOGY_NEEDLES: &[&str] = &[
     "https_port 4443",
     "auto_https disable_redirects",
     "bind 127.0.0.1",
+    // The visitor's own address, from nginx (decision 0211): with it lost, the tools' limit is one for everybody.
+    "proxy_protocol {",
+    "allow 127.0.0.1/32",
+    "fallback_policy skip",
     "https://weft.sh",
     "https://app.weft.sh",
     "handle /api/tools/*",
@@ -69,11 +75,31 @@ fn paths_in_llms(root: &Path) -> Result<Vec<String>, String> {
     Ok(paths)
 }
 
-fn caddy_matches_weft_sh(root: &Path) -> Vec<String> {
-    let text = match fs::read_to_string(root.join(CADDY)) {
-        Ok(text) => text,
-        Err(error) => return vec![format!("{CADDY}: {error}")],
+/// A Caddyfile without its comments: a rule taken out by a `#` is no rule. One starts a word, so the `#` of an address is
+/// kept.
+fn without_comments(caddyfile: &str) -> String {
+    let code = |line: &str| {
+        let comment = line
+            .match_indices('#')
+            .map(|(at, _)| line.split_at(at).0)
+            .find(|before| !before.ends_with(is_text));
+        comment.unwrap_or(line).to_owned() + "\n"
     };
+    caddyfile.lines().map(code).collect()
+}
+
+fn is_text(c: char) -> bool {
+    !c.is_whitespace()
+}
+
+fn caddy_matches_weft_sh(root: &Path) -> Vec<String> {
+    match fs::read_to_string(root.join(CADDY)) {
+        Ok(text) => caddy_rules_missing(&without_comments(&text)),
+        Err(error) => vec![format!("{CADDY}: {error}")],
+    }
+}
+
+fn caddy_rules_missing(text: &str) -> Vec<String> {
     let mut problems: Vec<String> = TOPOLOGY_NEEDLES
         .iter()
         .filter(|needle| !text.contains(*needle))
@@ -81,7 +107,7 @@ fn caddy_matches_weft_sh(root: &Path) -> Vec<String> {
             format!("{CADDY}: missing `{needle}` (weft-sh sits behind nginx SNI; Caddy must not bind 80/443)")
         })
         .collect();
-    problems.extend(referral_redirect_ok(&text));
+    problems.extend(referral_redirect_ok(text));
     problems
 }
 
@@ -119,8 +145,22 @@ fn site_serve_mirrors_caddy(root: &Path) -> Vec<String> {
         .collect()
 }
 
-fn control_plane_serves(root: &Path, path: &str) -> Result<(), String> {
-    let text = fs::read_to_string(root.join(TOOLS_MOD)).map_err(|e| format!("{TOOLS_MOD}: {e}"))?;
+/// Every tool is behind the one limit on what a visitor may ask of it: axum puts a `route_layer` on the routes before
+/// it alone, so a route added after it would have none.
+fn every_tool_is_limited(text: &str) -> Vec<String> {
+    // Only code, with no space or line's end in it, so that rustfmt may lay the call out as it likes.
+    let code: String = code_only(text).split_whitespace().collect();
+    let limit = code.find(".route_layer(middleware::from_fn_with_state(state.clone(),within_rate::<S>))");
+    match (limit, code.rfind(".route(")) {
+        (Some(limit), Some(last)) if last < limit => Vec::new(),
+        _ => vec![format!(
+            "{TOOLS_MOD}: every tool's `.route(` comes before the one `.route_layer(` that holds visitors to a rate \
+             (`within_rate`)"
+        )],
+    }
+}
+
+fn control_plane_serves(text: &str, path: &str) -> Result<(), String> {
     // Paths are string constants in tools/mod.rs (`"/api/tools/..."`).
     if !text.contains(&format!("\"{path}\"")) {
         return Err(format!(
@@ -148,10 +188,12 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
     }
     problems.extend(caddy_matches_weft_sh(root));
     problems.extend(site_serve_mirrors_caddy(root));
+    let tools = fs::read_to_string(root.join(TOOLS_MOD)).unwrap_or_default();
+    problems.extend(every_tool_is_limited(&tools));
     match paths_in_llms(root) {
         Ok(paths) => {
             for path in paths {
-                if let Err(error) = control_plane_serves(root, &path) {
+                if let Err(error) = control_plane_serves(&tools, &path) {
                     problems.push(error);
                 }
             }
@@ -184,6 +226,38 @@ mod tests {
         assert_eq!(referral_redirect_ok(&text), Vec::<String>::new());
         assert!(!root.join(FORBIDDEN_REDIRECTS).exists(), "{FORBIDDEN_REDIRECTS} must stay gone");
         assert_eq!(site_serve_mirrors_caddy(root), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_tool_outside_the_limit_is_refused() {
+        let limit = "        .route_layer(middleware::from_fn_with_state(state.clone(), within_rate::<S>))\n";
+        let route = "        .route(VPS_SIZE, post(vps_size::size::<S>))\n";
+        assert_eq!(every_tool_is_limited(&format!("{route}{limit}")), Vec::<String>::new());
+        assert_eq!(every_tool_is_limited(&format!("{route}{limit}{route}")).len(), 1, "added after it");
+        assert_eq!(every_tool_is_limited(route).len(), 1, "no limit at all");
+        let broken =
+            limit.replace("(state", "(\n            state").replace(" within", "\n            within");
+        assert_eq!(every_tool_is_limited(&format!("{route}{broken}")), Vec::<String>::new(), "over lines");
+        for said in
+            [format!("// it's off:{limit}"), format!("/* {limit} */"), format!("let x = \"{limit}\";\n")]
+        {
+            assert_eq!(every_tool_is_limited(&format!("{route}{said}")).len(), 1, "no code: {said}");
+        }
+        let gone = format!("{route}{limit}        // {route}");
+        assert_eq!(every_tool_is_limited(&gone), Vec::<String>::new(), "a route in a comment is none");
+    }
+
+    #[test]
+    fn a_caddyfile_rule_in_a_comment_is_no_rule() {
+        let rules: String =
+            TOPOLOGY_NEEDLES.iter().chain(REFERRAL_NEEDLES).map(|rule| format!("\t{rule}\n")).collect();
+        assert_eq!(caddy_rules_missing(&without_comments(&rules)), Vec::<String>::new());
+        for comment in ["#", "\t# ", "\ttls # the \"old\" way: "] {
+            let off = rules.replace("\tproxy_protocol {", &format!("{comment}proxy_protocol {{"));
+            let found = caddy_rules_missing(&without_comments(&off));
+            assert!(found.len() == 1 && found[0].contains("proxy_protocol {"), "{comment}: {found:?}");
+        }
+        assert_eq!(without_comments("redir /a#b 302 # why"), "redir /a#b 302 \n");
     }
 
     #[test]
