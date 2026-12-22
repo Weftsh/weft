@@ -57,13 +57,13 @@ mod share_links;
 mod storage;
 mod tables;
 mod tokens;
+mod typed;
 mod uptime;
 mod webhooks;
 mod whole;
 
 use std::io::{BufRead, Write};
 
-use clap::Parser;
 use weft_contracts::{ApiError, ErrorCode, ImportVercel, StartRun};
 
 pub use args::{
@@ -102,7 +102,8 @@ pub fn run_with(
     err: &mut dyn Write,
     open: Open<'_>,
 ) -> i32 {
-    let cli = match Cli::try_parse_from(argv) {
+    let argv: Vec<String> = argv.into_iter().collect();
+    let cli = match typed::command_line(&argv) {
         Ok(cli) => cli,
         Err(error) => {
             let rendered = error.render().to_string();

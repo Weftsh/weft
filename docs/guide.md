@@ -486,6 +486,7 @@ and given to builds and apps (decision 0006):
 ```sh
 weft env set hello DATABASE_URL postgres://...     # or pipe the value in, out of shell history
 weft env set hello DATABASE_URL x --dry-run        # what it would replace and deploy again; nothing changes
+weft env set hello SIGNING_KEY "-----BEGIN ..."    # a value may start with a dash; no error prints it back
 weft env list hello                                # names and environments, never values
 weft env pull hello --environment preview > .env   # a dotenv library or a shell reads it
 ```

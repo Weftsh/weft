@@ -105,6 +105,7 @@ pub(crate) fn env(
             client.get(&format!("/v1/projects/{}/env", segment(&project))).map(|l| Done::EnvList(project, l))
         }
         EnvCommand::Set { project, key, value, environment, dry_run, no_redeploy } => {
+            crate::typed::name(&key)?;
             let value = match value {
                 Some(typed) => typed.0,
                 None => read_value(input)?,

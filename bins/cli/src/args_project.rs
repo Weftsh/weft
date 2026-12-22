@@ -81,7 +81,9 @@ pub enum EnvCommand {
         project: String,
         /// The variable's name, such as DATABASE_URL
         key: String,
-        /// The value; read from standard input when left out, so it stays out of shell history
+        /// The value; read from standard input when left out, so it stays out of shell history. It may start
+        /// with a dash; one that is a flag of this command goes after `--`
+        #[arg(allow_hyphen_values = true)]
         value: Option<TypedValue>,
         /// production, preview, or both comma-separated [default: both]
         #[arg(long)]

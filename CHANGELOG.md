@@ -68,6 +68,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### CLI
 
+- `weft env set` takes a value that starts with a dash, such as a private key, and no error of `weft env` prints what
+  was typed: it used to refuse such a value and show it whole. A misspelt flag is still refused.
 - A file written by `weft env pull`, or mailed by an encrypted export, is safe to `source`: a value with a backtick, a
   `$(...)` or an `&` in it is quoted, where the shell used to run it or cut it short. Dotenv libraries read it as before.
 - `weft deploy --folder` packs only what is in the folder: nothing behind a link that leads out of it, and nothing
