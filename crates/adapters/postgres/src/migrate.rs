@@ -97,8 +97,8 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (90, "webhooks", include_str!("../migrations/0090_webhooks.sql")),
     (91, "words_of_removed_servers", include_str!("../migrations/0091_words_of_removed_servers.sql")),
     (92, "token_clients", include_str!("../migrations/0092_token_clients.sql")),
-    (95, "agent_rollout_teams", include_str!("../migrations/0095_agent_rollout_teams.sql")),
-    (96, "server_address_held", include_str!("../migrations/0096_server_address_held.sql")),
+    (93, "agent_rollout_teams", include_str!("../migrations/0093_agent_rollout_teams.sql")),
+    (94, "server_address_held", include_str!("../migrations/0094_server_address_held.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.
