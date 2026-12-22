@@ -12,29 +12,37 @@ pub(super) fn escape(text: &str) -> String {
 
 /// The one style of every page here, which its policy names.
 const STYLE: &str = "body{font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; \
-                     color: #111214} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 0; \
-                     background: #111214; color: #fff}";
+    color: #111214} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 1px solid #111214; \
+    background: #111214; color: #fff} button.quiet{background: #fff; color: #111214} .wrong{color: #a3260f} \
+    fieldset{border: 0; margin: 1.5rem 0; padding: 0} legend{padding: 0; margin-bottom: .25rem; font-weight: 600} \
+    fieldset label{display: flex; gap: .75rem; padding: .75rem 0; cursor: pointer} fieldset strong{display: block} \
+    fieldset input{flex: none; width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: #111214} \
+    fieldset > *{border-top: 1px solid #dcdcd8} fieldset > legend{border: 0} \
+    .some ul{list-style: none; margin: 0 0 .75rem; padding: 0 0 0 1.9rem; max-height: 16rem; overflow: auto} \
+    .some li label{padding: .4rem 0} \
+    @supports selector(:has(a)){.some:not(:has(input[type=radio]:checked)) ul{display: none}}";
 
 /// A page the control plane writes. It carries a policy that never looks at what it says (`page_policy::written`): no
 /// script runs on it, so a value somebody forgot to escape is text out of place, never a program.
 pub(super) struct Page {
     html: String,
     /// Where its form may send the browser on to, besides here.
-    forms_to: Option<String>,
+    forms_to: Vec<String>,
 }
 
 impl Page {
-    /// Lets the page's form send the browser on to a program on the person's own computer, `origin` (as
-    /// `http://127.0.0.1:4810`). Browsers hold a form's redirects to `form-action` as well as its first request, so the
-    /// CLI's sign-in page, answered by a 303 to the CLI, needs it.
-    pub(super) fn sending_forms_to(self, origin: &str) -> Self {
-        Self { forms_to: Some(origin.to_owned()), ..self }
+    /// Lets the page's form send the browser on to `origins`: a program on the person's own computer (as
+    /// `http://127.0.0.1:4810`), or the site of a client on the web. Browsers hold a form's redirects to `form-action` as
+    /// well as its first request, all the way to the next page, so the CLI's sign-in page, answered by a 303 to the CLI,
+    /// needs it.
+    pub(super) fn sending_forms_to(self, origins: Vec<String>) -> Self {
+        Self { forms_to: origins, ..self }
     }
 }
 
 impl IntoResponse for Page {
     fn into_response(self) -> Response {
-        let policy = page_policy::written(STYLE, self.forms_to.as_deref());
+        let policy = page_policy::written(STYLE, &self.forms_to);
         ([(header::CONTENT_SECURITY_POLICY, policy)], Html(self.html)).into_response()
     }
 }
@@ -47,7 +55,7 @@ pub(super) fn page(title: &str, body: &str) -> Page {
          <body><main><h1>{title}</h1>{body}</main></body></html>",
         title = escape(title)
     );
-    Page { html, forms_to: None }
+    Page { html, forms_to: Vec::new() }
 }
 
 /// Percent-encodes everything but unreserved characters, for a query string.
@@ -62,7 +70,17 @@ pub(super) fn query_value(text: &str) -> String {
 
 /// One field of an `application/x-www-form-urlencoded` body, decoded.
 pub(super) fn form_field(body: &str, name: &str) -> Option<String> {
-    let raw = body.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))?;
+    decoded(body.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))?)
+}
+
+/// Every value of a field a form sends once for each box ticked.
+pub(super) fn form_fields<'a>(body: &'a str, name: &'a str) -> impl Iterator<Item = String> + 'a {
+    // One that does not decode is kept as sent, so it is counted, and is nothing its reader knows.
+    let raw = body.split('&').filter_map(move |pair| pair.strip_prefix(name)?.strip_prefix('='));
+    raw.map(|raw| decoded(raw).unwrap_or_else(|| raw.to_owned()))
+}
+
+fn decoded(raw: &str) -> Option<String> {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -104,5 +122,6 @@ mod tests {
         assert_eq!(form_field(&body, "next").as_deref(), Some(value));
         assert_eq!(form_field("a=1+2", "a").as_deref(), Some("1 2"));
         assert_eq!(form_field("a=%zz", "a"), None);
+        assert_eq!(form_fields("a=1&b=2&a=3+4&a=%zz", "a").collect::<Vec<_>>(), ["1", "3 4", "%zz"]);
     }
 }

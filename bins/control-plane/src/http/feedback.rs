@@ -118,6 +118,7 @@ pub(super) async fn submit<S: Stores>(
             Caller::Operator => "operator",
             Caller::Member(_) => "member",
             Caller::Agent { .. } => "agent",
+            Caller::Reader { .. } => "reader",
             Caller::App(_) => "app",
         };
         let properties = BTreeMap::from([

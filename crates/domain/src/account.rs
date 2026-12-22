@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use crate::agent_token::{AgentScope, Reach};
 use crate::app_key::AppKey;
+use crate::client_access::{ClientGrant, Readable};
 use crate::env::EnvTarget;
 use crate::github::{GitHubAccount, GitHubLogin, GitHubUser};
 use crate::ids::TeamId;
@@ -112,9 +113,9 @@ pub struct ApiToken {
     pub expires_at: Timestamp,
     /// What makes it an agent's; a personal token has none.
     pub agent: Option<AgentGrant>,
-    /// The MCP client a member's token was given to (decision 0161), by the name that client gave itself: whoever holds it
-    /// acts as the member, and is a program all the same. None for `weft login`'s and for one kept before this was.
-    pub client: Option<String>,
+    /// The MCP client a member's token was given to, and what it was let do (decisions 0161 and 0241): whoever holds it is a
+    /// program, whatever it may do of what the member can. None for `weft login`'s and for one kept before this was.
+    pub client: Option<ClientGrant>,
 }
 
 impl ApiToken {
@@ -161,6 +162,14 @@ pub enum Caller {
         of: Option<GitHubLogin>,
         scope: AgentScope,
     },
+    /// An MCP client a member let in to read alone (decision 0241): its token's id, the name it gave itself, who let it
+    /// in, and what of their team it reads. It is never its member: what a member may do, it may not.
+    Reader {
+        id: String,
+        client: String,
+        of: GitHubLogin,
+        reads: Readable,
+    },
     /// An app's own key (`WEFT_TOKEN`, decision 0057): its team, project and environment.
     App(AppKey),
 }
@@ -173,17 +182,18 @@ impl Caller {
             Self::Operator | Self::Member(_) => Reach::Production,
             Self::Agent { scope, .. } => scope.reach,
             Self::App(key) if key.environment == EnvTarget::Production => Reach::Production,
-            Self::App(_) => Reach::Previews,
+            Self::Reader { .. } | Self::App(_) => Reach::Previews,
         }
     }
 
-    /// Who it is, across every team they act for: the operator, a member, one agent token, or one environment's app.
+    /// Who it is, across every team they act for: the operator, a member, one agent or client's token, or one environment's app.
     /// What is one team's is kept by the team too (`IdempotencyScope`).
     pub fn identity(&self) -> String {
         match self {
             Self::Operator => "operator".to_owned(),
             Self::Member(login) => format!("member:{login}"),
             Self::Agent { id, .. } => format!("agent:{id}"),
+            Self::Reader { id, .. } => format!("reader:{id}"),
             // Its team too: two teams may each have a project of the same name.
             Self::App(key) => format!("app:{}:{}:{}", key.team, key.project, key.environment.as_str()),
         }
@@ -197,6 +207,7 @@ impl Caller {
             Self::Member(login) => login.to_string(),
             Self::Agent { id, name, of: Some(login), .. } => format!("agent token {name} ({id}) of {login}"),
             Self::Agent { id, name, of: None, .. } => format!("agent token {name} ({id}) of the operator"),
+            Self::Reader { id, client, of, .. } => format!("{client:?} ({id}), which only reads for {of}"),
             Self::App(key) => format!("{}'s app ({})", key.project, key.environment.as_str()),
         }
     }

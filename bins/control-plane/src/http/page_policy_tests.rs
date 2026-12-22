@@ -68,7 +68,7 @@ fn a_page_sending_its_form_to_a_program_here_may_send_it_there_and_nowhere_else(
     let form = || page("Sign in the CLI", "<form method=post action=/v1/auth/cli></form>");
     let plain = page_policy_of(form());
     assert!(plain.contains("form-action 'self'; "), "{plain}");
-    let sending = page_policy_of(form().sending_forms_to("http://127.0.0.1:50123"));
+    let sending = page_policy_of(form().sending_forms_to(vec!["http://127.0.0.1:50123".to_owned()]));
     assert_eq!(sending, plain.replace("form-action 'self';", "form-action 'self' http://127.0.0.1:50123;"));
 }
 

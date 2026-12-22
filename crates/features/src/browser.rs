@@ -27,6 +27,47 @@ pub(crate) struct Browser {
     resolve: BTreeMap<String, String>,
     /// What the person answers a program that asks to be let in: `allow` or `deny` (decision 0161).
     lets_programs_in: &'static str,
+    /// And what they let it do (decision 0241).
+    lets: Lets,
+    /// The page that asked them, as it was shown last.
+    pub(crate) asked_on: Option<String>,
+}
+
+/// What a person lets a program do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Lets {
+    /// What the page has chosen already.
+    AsOffered,
+    Everything,
+    /// To read these projects alone, ticked by their names.
+    Read(Vec<String>),
+}
+
+impl Lets {
+    /// What the page's form sends once the person has chosen: the value of a radio button, and of each box they ticked.
+    fn fields(&self, body: &str) -> String {
+        let value = |input: &str| {
+            input.split_once("value=\"").and_then(|(_, rest)| rest.split('"').next()).unwrap().to_owned()
+        };
+        let inputs = || body.split("<input ").skip(1);
+        match self {
+            Self::AsOffered => {
+                let chosen =
+                    inputs().find(|input| input.contains("type=\"radio\"") && input.contains(" checked"));
+                format!("&access={}", value(chosen.expect("the page has nothing chosen")))
+            }
+            Self::Everything => "&access=full".to_owned(),
+            Self::Read(names) => {
+                let ticked = names.iter().map(|name| {
+                    let label = format!("<span>{name}</span>");
+                    let input =
+                        inputs().find(|input| input.contains("type=\"checkbox\"") && input.contains(&label));
+                    format!("&project={}", encode(&value(input.expect("the page offers no such project"))))
+                });
+                format!("&access=some{}", ticked.collect::<String>())
+            }
+        }
+    }
 }
 
 /// The page where someone asked onto a team says yes.
@@ -148,12 +189,25 @@ fn encode(text: &str) -> String {
 impl Browser {
     pub(crate) fn new() -> Self {
         let http = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into();
-        Self { http, cookies: BTreeMap::new(), resolve: BTreeMap::new(), lets_programs_in: "allow" }
+        Self {
+            http,
+            cookies: BTreeMap::new(),
+            resolve: BTreeMap::new(),
+            lets_programs_in: "allow",
+            lets: Lets::AsOffered,
+            asked_on: None,
+        }
     }
 
     /// The person says no to a program that asks to be let in.
     pub(crate) fn saying_no(mut self) -> Self {
         self.lets_programs_in = "deny";
+        self
+    }
+
+    /// The person lets a program that asks do what `lets` says.
+    pub(crate) fn letting(mut self, lets: Lets) -> Self {
+        self.lets = lets;
         self
     }
 
@@ -293,7 +347,7 @@ impl Browser {
     }
 
     /// Where the page `body` sends its form once the person has pressed its button, and what it sends.
-    fn pressed(&self, status: u16, body: &str) -> Option<(&'static str, String)> {
+    fn pressed(&mut self, status: u16, body: &str) -> Option<(&'static str, String)> {
         let has = |page: &str, to: &str| page.contains(&format!("action=\"{to}\""));
         if status != 200 {
             return None;
@@ -304,9 +358,12 @@ impl Browser {
         if let Some((first, _)) = body.split_once("</form>").filter(|(first, _)| has(first, JOIN)) {
             return Some((JOIN, hidden_fields(first)));
         }
-        let decision = self.lets_programs_in;
-        has(body, "/oauth/authorize")
-            .then(|| ("/oauth/authorize", format!("{}&decision={decision}", hidden_fields(body))))
+        if !has(body, "/oauth/authorize") {
+            return None;
+        }
+        self.asked_on = Some(body.to_owned());
+        let (decision, access) = (self.lets_programs_in, self.lets.fields(body));
+        Some(("/oauth/authorize", format!("{}{access}&decision={decision}", hidden_fields(body))))
     }
 
     /// Takes another browser's GitHub round trip as its own: the code arrives here, with none of its cookies.

@@ -924,11 +924,17 @@ Coding agents get the same operations as MCP tools, two ways (decision 0161). Th
 `/v1/mcp`: `claude mcp add --transport http weft https://<control plane>/v1/mcp` in Claude Code, or the same address in
 any MCP client that speaks HTTP. The first time it connects, the client opens your browser on the control plane, you
 sign in with GitHub if you have not, and a page asks whether that program, by the name it gave and the port on your
-computer it listens on, may act as you. Allow it and the client is handed a token of its own for 90 days, listed with
-your other tokens by the client's name, which stops working the moment you leave the team; `weft activity` says when you
-let it in, and names it beside you in every change it makes. It can do all that you can: for an agent that needs one
-project, make an agent token (`weft tokens create`) and have the client send it instead, as a client that cannot sign in
-does (CI, say): `Authorization: Bearer <token>`.
+computer it listens on, may be let in, and to do what: read every project, read those you tick, or do everything you
+can. Allow it and the client is handed a token of its own for 90 days, listed with your other tokens by the client's
+name and what it may do, which stops working the moment you leave the team or revoke it; `weft activity` says when you
+let it in, and names it beside you in every change it makes. For an agent that deploys one project, make an agent token
+(`weft tokens create`) and have the client send it instead, as a client that cannot sign in does (CI, say):
+`Authorization: Bearer <token>`.
+
+Claude on the web connects the same way (decision 0241): add a custom connector with the address
+`https://mcp.weft.sh/v1/mcp`, or your own control plane's `/v1/mcp` over HTTPS. The page then says that claude.ai asks,
+and has reading chosen already. A client that reads sees your projects, deployments, build logs, logs, metrics and uptime.
+It is offered no tool that changes anything, is refused every other call, and is never shown a variable, not even its name.
 
 A client that speaks MCP's newest revision (2026-07-28) gets more at the same address (decision 0238). Where it can put
 a question to you, it asks before a call that cannot be taken back, such as deleting a project, and shows what the call

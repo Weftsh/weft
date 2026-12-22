@@ -241,6 +241,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- **Claude on the web can read your projects** ([decision 0241](docs/decisions/0241-mcp-from-the-web-to-read.md)). Add your
+  control plane's MCP address there as a connector: a page says that claude.ai asks, and lets it read every project or
+  those you tick. It sees deployments, build logs, logs, metrics and uptime, can change nothing, and is never shown a
+  variable. An agent there can find out why a deploy failed.
+- Any MCP client you sign in can be let in to read alone. `weft tokens list` and the dashboard say what each may do.
 - MCP clients of the newest revision, 2026-07-28, work with Weft, beside every one that worked before
   ([decision 0238](docs/decisions/0238-mcp-newest-revision.md)).
   - One that can ask you does, before a tool deletes, replaces or hands something out, and shows you what it was given.

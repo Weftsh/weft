@@ -58,6 +58,7 @@ mod metrics;
 mod networks;
 mod oauth;
 mod oauth_consent;
+mod oauth_consent_page;
 mod openapi;
 mod page_policy;
 mod pages;
@@ -225,6 +226,8 @@ mod marketplace_tests;
 mod metrics_tests;
 #[cfg(test)]
 mod moves_tests;
+#[cfg(test)]
+mod oauth_web_tests;
 #[cfg(test)]
 mod older_agent_tests;
 #[cfg(test)]

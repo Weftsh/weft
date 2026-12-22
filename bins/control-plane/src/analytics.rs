@@ -115,6 +115,7 @@ pub(crate) async fn capture_operations<S: Stores>(
         Caller::Operator => "operator",
         Caller::Member(_) => "member",
         Caller::Agent { .. } => "agent",
+        Caller::Reader { .. } => "reader",
         Caller::App(_) => "app",
     };
     let mut properties = BTreeMap::from([("by".to_owned(), by.to_owned())]);
