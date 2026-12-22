@@ -80,6 +80,10 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
   towards the same 10,000 and 512 MB and finds none by its own names, so it keeps new answers only in the room they
   leave: a revision whose cache was full is served uncached there, each page rendered for each visitor, until the app
   is deployed again or the server is on this release again, which finds them as they were.
+- **What the router remembers of them** (22 December 2026): which files a revision keeps, and which of them are marked
+  stale, for as long as the routing table names it, as it does a build's routes. Once it does not, both go as the next
+  deployment is first asked for, and so do the answers still marked: after a rollback no mark would say they are stale.
+  The others stay, and are counted afresh.
 - The deploy no longer warns "not cached yet". It warns about the keys of a config Weft does not apply
   (`experimentalBypassFor`, `chain`, `onMiss`, `partialFallback`, `experimentalStreamingLambdaPath`), each by name.
 

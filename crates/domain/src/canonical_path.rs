@@ -170,35 +170,58 @@ pub(crate) fn literal(text: &str) -> String {
     characters(text).map(|(spelled, written)| if written == "/" { "/".to_owned() } else { spelled }).collect()
 }
 
-/// `src`, a regular expression a deploy wrote for paths, reading the canonical path: a percent-encoded byte in it, a
-/// space or a character outside ASCII is matched as the canonical path spells it. What a character class (`[...]`)
-/// lists is left as it is.
+/// `src`, a regular expression a deploy wrote for paths, reading the canonical path: a percent-encoded byte in it, and
+/// any other character it matches as itself where a path writes that encoded (a space, `é`, `\{`, a `%` that starts no
+/// byte), is matched as the canonical path spells it. What a character class (`[...]`) lists is left as it is, and so
+/// is a `%` whose digits the expression goes on to match (`%[0-9A-F]{2}`).
 pub(crate) fn pattern(src: &str) -> String {
     let (mut out, mut rest, mut class) = (String::with_capacity(src.len()), src.chars(), false);
     loop {
         let byte = escaped(rest.as_str()).filter(|_| !class);
-        let Some(c) = rest.next() else { return out };
-        match c {
-            '\\' => {
-                out.push(c);
-                out.extend(rest.next());
-                continue;
-            }
-            '[' => class = true,
-            ']' => class = false,
-            _ => {}
-        }
-        if class {
-            out.push(c);
-        } else if let Some(byte) = byte {
+        let Some(first) = rest.next() else { return out };
+        // A character after a backslash that stands for itself there, or means something of its own (`\d`).
+        let after = if first == '\\' { rest.next() } else { None };
+        class = match first {
+            '[' => true,
+            ']' => false,
+            _ => class,
+        };
+        if let Some(byte) = byte {
             out.push_str(&fancy_regex::escape(&spelled(byte)));
             rest.nth(1);
-        } else if c == ' ' || !c.is_ascii() {
-            out.push_str(&format!("(?:{})", literal(&c.to_string())));
+        } else if !class && spelled_otherwise(after.unwrap_or(first), after.is_some(), rest.as_str()) {
+            out.push_str(&format!("(?:{})", literal(&after.unwrap_or(first).to_string())));
         } else {
-            out.push(c);
+            out.push(first);
+            out.extend(after);
         }
     }
+}
+
+/// Whether a regular expression matches `c` as itself, a backslash before it or not, where a path writes it encoded:
+/// what comes after it in the expression is `rest`. `<` and `>` are left out, being also part of its syntax.
+fn spelled_otherwise(c: char, backslashed: bool, rest: &str) -> bool {
+    match c {
+        '%' => !digits_may_follow(rest),
+        ' ' | '"' | '#' | '`' => true,
+        '\\' | '?' | '{' | '}' => backslashed,
+        _ => !c.is_ascii(),
+    }
+}
+
+/// Whether the two digits of a byte may be matched by what comes after its `%` in a regular expression, `rest`: digits,
+/// or what can stand for one.
+fn digits_may_follow(rest: &str) -> bool {
+    let mut rest = rest.chars();
+    for _ in 0..2 {
+        match rest.next() {
+            Some(c) if c.is_ascii_hexdigit() => {}
+            Some('[' | '(' | '.') => return true,
+            Some('\\') => return rest.next().is_some_and(|c| c.is_ascii_alphanumeric()),
+            _ => return false,
+        }
+    }
+    true
 }
 
 #[cfg(test)]

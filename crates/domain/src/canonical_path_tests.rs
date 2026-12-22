@@ -82,7 +82,34 @@ fn a_pattern_reads_the_one_spelling_whatever_it_is_written_in() {
     assert_eq!(literal("/a b/%5Bid%5D/%2f"), "/a%20b/[id]/%2F");
 }
 
+/// `/100%` is the path `/100%25`, which a deploy's `^/100%$` stopped matching once every path had one spelling.
+#[test]
+fn a_percent_sign_that_starts_no_byte_is_matched_as_a_path_spells_one() {
+    for (src, one) in [
+        ("^/100%$", "^/100(?:%25)$"),
+        (r"^/100\%/x$", "^/100(?:%25)/x$"),
+        ("^/100%?/%2-%zz$", "^/100(?:%25)?/(?:%25)2-(?:%25)zz$"),
+        (r"^/[^%]+%\.txt$", r"^/[^%]+(?:%25)\.txt$"),
+        (r#"^/\{id\}"\#\?$"#, "^/(?:%7B)id(?:%7D)(?:%22)(?:%23)(?:%3F)$"),
+    ] {
+        assert_eq!(pattern(src), one, "{src}");
+    }
+    // The start of a byte still, where the expression goes on to match its digits.
+    for src in ["^/(?:[^%]|%[0-9A-F]{2})+$", r"^/%\d\d$", "^/a%2[0-9A-F]$", "^/%(?:20|2B)$", r"^/\%2\w%..$"] {
+        assert_eq!(pattern(src), src);
+    }
+}
+
 proptest! {
+    /// What a deploy writes for one path, every character standing for itself, matches the path.
+    #[test]
+    fn an_expression_written_for_a_path_matches_it(path in "(/[%2e3Cza\u{e9} \"#`{}?+$.()-]{0,6}[a%]){1,3}") {
+        let one = canonical(&path);
+        let written = format!("^{}$", pattern(&fancy_regex::escape(&path)));
+        let read = fancy_regex::Regex::new(&written).unwrap();
+        prop_assert!(read.is_match(&one).unwrap(), "{} for {} on {}", written, path, one);
+    }
+
     #[test]
     fn reading_a_path_again_changes_nothing(path in "(/|\\\\|%|2|e|E|5|c|f|\\.|a|\u{e9}| |\\?){0,16}") {
         let one = canonical(&path);

@@ -1,38 +1,83 @@
 id: shared-map-only-grows
 language: Rust
 severity: error
-message: The router keeps a map for as long as it runs, and nothing in this file ever takes an entry out
+message: The router keeps a map for as long as it runs, and nothing in this file ever takes an entry out of it
 note: |
   A router serves for weeks, and what it keys a map by (a revision, a host, a visitor's address) comes anew every day: the
   routes and the app entry of every revision ever served stayed until it stopped. Say beside the map where its entries
-  go: a `retain`, `remove`, `clear` or `extract_if` in the file that holds it, as compiled.rs lets go of the revisions no
-  route names, or a bound past which the oldest go, as gzip.rs and turns.rs have. A map whose keys are fixed while the
-  router runs says so in a `// ast-grep-ignore: shared-map-only-grows` above it.
+  go: a `retain`, `remove`, `clear` or `extract_if` of that field, in the file that holds it, as compiled.rs lets go of
+  the revisions no route names, or a bound past which the oldest go, as gzip.rs and turns.rs have. Taking something out
+  of another field's map, or out of what one entry holds, is none. A map whose keys are fixed while the router runs, or
+  whose entries go in another file, says so in a `// ast-grep-ignore: shared-map-only-grows` above it.
+  It sees that something takes entries out, not that every entry goes; and not a map inside a type of its own
+  (`Mutex<Kept>`), nor one handed on under another name than the field's.
 files:
   - bins/router/src/**/*.rs
 ignores:
   - bins/router/src/**/*_tests.rs
-rule:
-  kind: generic_type
-  regex: '^(std::sync::)?(Mutex|RwLock)<'
-  has:
-    stopBy: end
-    kind: type_identifier
-    regex: '^(HashMap|BTreeMap|HashSet|BTreeSet)$'
-  inside:
-    stopBy: end
+utils:
+  # What the lock around the field hands out.
+  held:
     any:
-      - kind: field_declaration
-      - kind: ordered_field_declaration_list
-  not:
-    inside:
-      kind: source_file
-      stopBy: end
-      has:
-        stopBy: end
-        any:
-          - pattern: $MAP.retain($$$)
-          - pattern: $MAP.remove($$$)
-          - pattern: $MAP.clear()
-          - pattern: $MAP.extract_if($$$)
-          - pattern: std::mem::take($$$)
+      - pattern: $OF.$FIELD.lock().$POISONED($$$)
+      - pattern: $OF.$FIELD.write().$POISONED($$$)
+  takes-out:
+    has: { field: field, regex: '^(retain|remove|clear|extract_if)$' }
+rule:
+  all:
+    - kind: generic_type
+      regex: '^(std::sync::)?(Mutex|RwLock)<'
+      has: { stopBy: end, kind: type_identifier, regex: '^(HashMap|BTreeMap|HashSet|BTreeSet)$' }
+    - any:
+        - all:
+            - inside: { stopBy: end, kind: field_declaration, has: { field: name, pattern: $FIELD } }
+            - not:
+                inside:
+                  kind: source_file
+                  stopBy: end
+                  has:
+                    stopBy: end
+                    any:
+                      # From the lock itself, or from a variable named as the field is.
+                      - all:
+                          - kind: field_expression
+                          - matches: takes-out
+                          - has: { field: value, any: [{ pattern: $FIELD }, { matches: held }] }
+                      # From a variable of another name that holds the lock.
+                      - kind: let_declaration
+                        all:
+                          - has: { field: pattern, pattern: $GUARD }
+                          - has: { field: value, matches: held }
+                          - inside:
+                              kind: block
+                              has:
+                                stopBy: end
+                                all:
+                                  - kind: field_expression
+                                  - matches: takes-out
+                                  - has: { field: value, pattern: $GUARD }
+                      # All of it at once: taken whole, or another put in its place.
+                      - kind: call_expression
+                        all:
+                          - has: { field: function, regex: '(^|::)mem::take$' }
+                          - has: { field: arguments, has: { stopBy: end, pattern: $FIELD } }
+                      - kind: assignment_expression
+                        has:
+                          field: left
+                          kind: unary_expression
+                          has: { any: [{ pattern: $FIELD }, { matches: held }] }
+        # A newtype's one field has no name: something in the type's own methods takes entries out.
+        - all:
+            - inside:
+                kind: ordered_field_declaration_list
+                inside: { kind: struct_item, has: { field: name, pattern: $NEWTYPE } }
+            - not:
+                inside:
+                  kind: source_file
+                  stopBy: end
+                  has:
+                    stopBy: end
+                    kind: impl_item
+                    all:
+                      - has: { field: type, pattern: $NEWTYPE }
+                      - has: { stopBy: end, all: [{ kind: field_expression }, { matches: takes-out }] }

@@ -2,7 +2,7 @@
 //! where each app listens (`<data>/upstreams.json`), both reloaded when they change, and each build's
 //! compiled routes (`<data>/builds/<project>/<revision>.deploy.json`, cached).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -336,7 +336,8 @@ impl RouterState {
 
     /// The routes of `route`'s build, compiled once.
     pub(crate) fn compiled(&self, route: &HostRoute) -> Result<Arc<Compiled>, String> {
-        self.compiled.of(&self.builds(route), route, || self.routes.held())
+        let forget = |named: &HashSet<String>| self.pages.forget(named);
+        self.compiled.of(&self.builds(route), route, || self.routes.held(), forget)
     }
 
     /// The files a build serves (`Serves`); none when their folder leaves the checkout (itself or by a link).

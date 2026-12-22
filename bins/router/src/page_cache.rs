@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex as KeyLock, OwnedMutexGuard};
 use weft_adapter_crypto::RandomTokens;
+use weft_contracts::Upstreams;
 use weft_domain::{CanonicalPath, kept_header, kept_status};
 use weft_ports::Tokens;
 
@@ -221,10 +222,31 @@ impl PageCache {
         self.tallies.lock().unwrap_or_else(PoisonError::into_inner).entry(dir.to_owned()).or_insert(counted);
     }
 
+    /// Lets go of what it remembers of every revision but those `named`, each by its project and itself (`shop/rev_1`).
+    /// The answers marked stale go from the disk as well: after a rollback, no mark would say that they are.
+    pub(crate) fn forget(&self, named: &HashSet<String>) {
+        let routed = |dir: &Path| {
+            let mut last = dir.iter().rev().filter_map(OsStr::to_str);
+            let (revision, project) = (last.next(), last.next());
+            let key = project.zip(revision).map(|(project, revision)| Upstreams::key(project, revision));
+            key.is_some_and(|key| named.contains(&key))
+        };
+        self.tallies.lock().unwrap_or_else(PoisonError::into_inner).retain(|dir, _| routed(dir));
+        let mut marked = self.marked.lock().unwrap_or_else(PoisonError::into_inner);
+        marked.retain(|file| {
+            let kept = file.parent().is_some_and(routed);
+            if !kept {
+                let _ = std::fs::remove_file(file);
+            }
+            kept
+        });
+    }
+
     /// Takes room for the file `name` of `new` bytes in place of its `old` (none: a new answer); whether there was room.
+    /// None in a revision let go of since it was counted: counted as empty, it would keep twice what it may.
     fn take(&self, dir: &Path, name: &str, old: Option<u64>, new: u64) -> bool {
         let mut tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
-        let tally = tallies.entry(dir.to_owned()).or_default();
+        let Some(tally) = tallies.get_mut(dir) else { return false };
         let answers = tally.answers.len() + usize::from(!tally.answers.contains(name));
         let bytes = tally.bytes.saturating_sub(old.unwrap_or(0)).saturating_add(new);
         if answers > MOST_ANSWERS || bytes > MOST_BYTES {
@@ -246,7 +268,7 @@ impl PageCache {
     /// Gives back the room [`Self::take`] took for a file that could not be written.
     fn give_back(&self, dir: &Path, name: &str, old: Option<u64>, new: u64) {
         let mut tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
-        let tally = tallies.entry(dir.to_owned()).or_default();
+        let Some(tally) = tallies.get_mut(dir) else { return };
         if old.is_none() {
             tally.answers.remove(name);
         }

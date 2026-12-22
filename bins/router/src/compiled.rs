@@ -26,12 +26,14 @@ pub(crate) struct CompiledBuilds(Mutex<HashMap<String, Arc<Compiled>>>);
 impl CompiledBuilds {
     /// The routes of `route`'s build, whose deploy the agent left in `builds`, its project's folder. As one more is
     /// compiled, those `newest`, the routing table, no longer names go: a request still being answered holds its own,
-    /// and a revision routed again is read again.
+    /// and a revision routed again is read again. `forget` is told what the table names, for what else is kept of a
+    /// revision to go with its routes.
     pub(crate) fn of(
         &self,
         builds: &Path,
         route: &HostRoute,
         newest: impl FnOnce() -> Arc<Loaded>,
+        forget: impl FnOnce(&HashSet<String>),
     ) -> Result<Arc<Compiled>, String> {
         let key = Upstreams::key(&route.project, &route.revision);
         if let Some(found) = self.0.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
@@ -41,6 +43,7 @@ impl CompiledBuilds {
         let table = newest();
         let named: HashSet<String> =
             table.every_route().map(|route| Upstreams::key(&route.project, &route.revision)).collect();
+        forget(&named);
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         kept.retain(|revision, _| named.contains(revision));
         kept.insert(key, Arc::clone(&compiled));

@@ -1,6 +1,9 @@
+use serde_json::json;
+use weft_domain::{ConfigKind, DeploySpec};
 use weft_testkit::TempDir;
 
 use super::*;
+use crate::state::RouterState;
 
 /// The key of `asked`, a function and its query key, at the path `/blog`.
 fn key(asked: &str) -> Key {
@@ -134,4 +137,57 @@ async fn marks_a_page_at_every_path_it_is_kept_at_and_no_other_page() {
     cache.mark(dir.path(), ("blog", ""), &keys[0].file(dir.path())).await;
     let marked = keys.map(|key| cache.marked(&key.file(dir.path())));
     assert_eq!(marked, [false, true, true, false, false], "all of its own but the one just rendered");
+}
+
+/// The folder of `revision`, once the newest table names it alone and a request for it has had its routes read.
+fn pushed(data: &Path, state: &RouterState, revision: &str) -> PathBuf {
+    let spec = serde_json::to_vec(&DeploySpec::empty(ConfigKind::Vercel)).unwrap();
+    crate::whole::write(&data.join(format!("builds/shop/{revision}.deploy.json")), &spec).unwrap();
+    let route =
+        json!({ "host": "shop.test", "project": "shop", "revision": revision, "environment": "production" });
+    let table = json!({ "routes": [route] }).to_string();
+    crate::whole::write(&data.join("routes.json"), table.as_bytes()).unwrap();
+    let table = state.routes.current(&data.join("routes.json"));
+    state.compiled(table.every_route().next().unwrap()).unwrap();
+    data.join("page-cache/shop").join(revision)
+}
+
+/// Every push is a revision: the name of each answer each one ever kept stayed in memory until the router stopped.
+#[tokio::test]
+async fn remembers_the_answers_of_no_revision_the_table_has_stopped_naming() {
+    let dir = TempDir::new("page-cache-pushes");
+    let (state, blog, data) = (RouterState::new(dir.path()), key("blog?"), key("data?"));
+    for n in 1..=20 {
+        let folder = pushed(dir.path(), &state, &format!("rev_{n}"));
+        assert!(
+            keep(&state.pages, &folder, &blog, "one").await
+                && keep(&state.pages, &folder, &data, "one").await
+        );
+        state.pages.mark(&folder, ("blog", ""), Path::new("")).await;
+    }
+    let (tallies, marked) =
+        (state.pages.tallies.lock().unwrap().len(), state.pages.marked.lock().unwrap().len());
+    assert_eq!((tallies, marked), (1, 1), "of twenty pushes, only the newest");
+    let back = pushed(dir.path(), &state, "rev_1");
+    assert!(PageCache::read(&data.file(&back), &data).await.is_some(), "rolled back, it finds what it kept");
+    assert_eq!(
+        PageCache::read(&blog.file(&back), &blog).await,
+        None,
+        "but nothing stale, which no mark says now"
+    );
+    state.pages.count(&back).await;
+    assert_eq!(state.pages.tallies.lock().unwrap()[&back].answers.len(), 1, "and counts it from the disk");
+}
+
+/// A revision may be let go of while an answer of it is on its way to the disk: counted as empty, it would keep twice
+/// what it may and a mark would miss all it had kept, were it ever routed again.
+#[tokio::test]
+async fn an_answer_under_way_as_its_revision_is_let_go_of_leaves_no_count_behind() {
+    let (dir, cache) = (TempDir::new("page-cache"), PageCache::default());
+    cache.count(dir.path()).await;
+    assert!(cache.take(dir.path(), "a-1", None, 5));
+    cache.tallies.lock().unwrap().clear();
+    cache.give_back(dir.path(), "a-1", None, 5);
+    assert!(!cache.take(dir.path(), "b-2", None, 5), "served, and not kept");
+    assert!(cache.tallies.lock().unwrap().is_empty());
 }

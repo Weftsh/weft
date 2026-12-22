@@ -157,8 +157,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   answers for nothing but images.
 - A server makes a few images at a time and keeps up to a gigabyte of them. While it is busy, your own image is
   sent at its original size, and one from another host is answered `503` for the browser to ask again.
-- The router keeps the routes only of the deployments an address leads to, where it kept in memory those of every one
-  it had ever served.
+- The router remembers the routes and the kept pages only of the deployments an address leads to, where it kept in
+  memory those of every one it had ever served.
 - A page a function renders once for everyone (SvelteKit's, Astro's and Gatsby's ISR) is rendered from the path and
   query it is kept by, so every visitor is sent the page of the address they asked for.
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,

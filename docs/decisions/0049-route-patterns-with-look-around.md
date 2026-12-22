@@ -34,10 +34,12 @@ engine should read them, and what happens to a pattern none can read?
   `CanonicalPath` is the path as a browser sends it: one slash between names, `.` and `..` resolved, what a browser
   writes as itself so written, every other byte as `%` and two upper-case digits. Redirects, rewrites, header rules, a
   build output's routes, middleware, files and functions all read that; what a pattern itself writes encoded
-  (`%5Bid%5D`, `caf%c3%a9`) is read in the same spelling. A slash inside a name (`%2F`) stays part of the name. What a
-  route captures is filled as the visitor wrote it, so `/tags/a%26b` into a query stays `a%26b`, and an app or a
-  function is sent the visitor's own path, as on Vercel. `cleanUrls`' and `trailingSlash`' redirects lead to the
-  canonical path, which starts with one slash, so each is on the site.
+  (`%5Bid%5D`, `caf%c3%a9`) is read in the same spelling, and so is a character it matches as itself where a path writes
+  it encoded: `^/100%$` matches `/100%`, whose one spelling is `/100%25` (22 December 2026). What a character class lists
+  is matched as it is written, and a `%` whose digits the pattern matches itself (`%[0-9A-F]{2}`) is a byte's. A slash
+  inside a name (`%2F`) stays part of the name. What a route captures is filled as the visitor wrote it, so `/tags/a%26b`
+  into a query stays `a%26b`, and an app or a function is sent the visitor's own path, as on Vercel. `cleanUrls`' and
+  `trailingSlash`' redirects lead to the canonical path, which starts with one slash, so each is on the site.
 
 Checked by tests on the route Next.js 14 writes for a matcher (its pages call the middleware; `/_next/static/`
 and `/favicon.ico` do not), on a look-behind with named captures, and on `/((?!api/).*)`; by the build output
