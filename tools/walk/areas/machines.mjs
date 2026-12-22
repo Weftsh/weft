@@ -124,7 +124,7 @@ await step("one that calls in while the provider lists no such server is not for
   check((await eli.weft(["servers", "create", cloud.kind])).code !== 0, "it said the server was made");
   const [[machine], [id]] = [await machines(cloud), await listed(cloud)];
   check(machine && id, "no machine at the provider, or none that Weft lists");
-  const quiet = await new Server({ id, key: await handed(cloud, machine), name: "e", address: "127.0.0.35" }).starts();
+  const quiet = await new Server({ id, key: await handed(cloud, machine), name: "lost", address: "127.0.0.35" }).starts();
   equal((await asked(cloud, `${cloud.list}/${machine.id}`, { method: "DELETE" })).status, 200, "gone from the provider's list");
   try {
     await until("it to call in", async () => online(id), { timeout: 30_000 });
