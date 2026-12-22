@@ -19,6 +19,8 @@ mod fuzz;
 mod gates;
 mod hygiene_root;
 mod images;
+mod legs;
+mod licence_words;
 mod map;
 mod mcp_hop;
 mod metadata;
@@ -31,6 +33,7 @@ mod public_leaks;
 mod rule_pack;
 mod rust_tests;
 mod scan;
+mod secret_shapes;
 mod security;
 mod semgrep;
 mod site;
@@ -59,7 +62,8 @@ cargo xtask <command>
   gates        every gate on every crate (skips tools this machine lacks, and says so)
   affected     the gates on what changed since --base (default origin/main): the quick loop
   ci           what CI runs: `affected` against --base, or everything without one; missing tools fail
-               `--leg rust|site|dashboard` runs one CI leg (decision 0208); default all
+               `--leg lint|rust|containers|coverage|site|dashboard` runs one CI leg (decisions 0208, 0215), and
+               `--part k/n` a part of the rust or the dashboard one; default all
   check        the static checks only, no compiling: architecture, file sizes, crate map, secrets, the Rust rule pack
   pre-commit   formatting, the static checks, clippy, and the web lint when a web file is staged: what the git hook runs
   map          print the crate map; `map --write` rewrites it in CLAUDE.md
@@ -69,13 +73,8 @@ cargo xtask <command>
   semgrep      Weft's Semgrep rules against their fixtures, then every file (needs .semgrep/requirements.txt's release)
   fuzz         every fuzz target under cargo-fuzz, five minutes each (`--time s`, or name targets; needs the pinned nightly)
   build-time   this tree and --base built clean, one after the other: more than a tenth slower needs a sign-off
-  needs-node   prints whether `ci --base` would run a web gate (true or false): CI sets up Node only then
-  needs-site   prints whether `ci --base` would run the marketing site gate
-  needs-dashboard  prints whether `ci --base` would run the dashboard gate
-  needs-criu   prints whether `ci --base` would run the container tests: CI installs CRIU only then
-  needs-buildah  prints whether `ci --base` would run the image builder's tests: CI sees to buildah only then
-  needs-semgrep  prints whether `ci --base` would run Semgrep: CI installs it only then
-  gate-minutes   prints how many minutes a rust CI leg may take for `ci --base` (browser legs have their own)
+  plan         which legs `ci --base` would run, in how many parts, and what they install, `name=value` a line: the
+               outputs of CI's plan job
 ";
 
 pub(crate) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -85,19 +84,14 @@ fn main() -> ExitCode {
     let root = workspace_root();
     let outcome = match args.first().map(String::as_str) {
         Some("gates") => gates::all(&root, gates::Mode::Local),
-        Some("affected") => match leg_flag(&args) {
-            Ok(leg) => {
-                let base = flag(&args, "--base").unwrap_or("origin/main");
-                gates::affected(&root, gates::Mode::Local, Some(base), leg)
-            }
-            Err(error) => Err(error),
-        },
-        Some("ci") => match leg_flag(&args) {
-            Ok(leg) => {
-                gates::affected(&root, gates::Mode::Ci, flag(&args, "--base").filter(|b| !b.is_empty()), leg)
-            }
-            Err(error) => Err(error),
-        },
+        Some("affected") => leg_flag(&args).and_then(|(leg, part)| {
+            let base = flag(&args, "--base").unwrap_or("origin/main");
+            gates::affected(&root, gates::Mode::Local, Some(base), leg, part)
+        }),
+        Some("ci") => leg_flag(&args).and_then(|(leg, part)| {
+            let base = flag(&args, "--base").filter(|base| !base.is_empty());
+            gates::affected(&root, gates::Mode::Ci, base, leg, part)
+        }),
         Some("check") => {
             gates::static_checks(&root).and_then(|()| rule_pack::check(&root, gates::Mode::Local))
         }
@@ -109,28 +103,7 @@ fn main() -> ExitCode {
         Some("fuzz") => fuzz::run(&root, args.get(1..).unwrap_or_default()),
         Some("build-time") => build_time::run(&root, args.get(1..).unwrap_or_default()),
         Some("semgrep") => semgrep::standalone(&root),
-        Some("needs-node") => affected::needs_node(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
-            .map(|yes| println!("{yes}")),
-        Some("needs-site") => affected::needs_site(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
-            .map(|yes| println!("{yes}")),
-        Some("needs-dashboard") => {
-            affected::needs_dashboard(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
-                .map(|yes| println!("{yes}"))
-        }
-        Some("needs-criu") => affected::needs_criu(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
-            .map(|yes| println!("{yes}")),
-        Some("needs-buildah") => {
-            affected::needs_buildah(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
-                .map(|yes| println!("{yes}"))
-        }
-        Some("gate-minutes") => {
-            affected::gate_minutes(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
-                .map(|minutes| println!("{minutes}"))
-        }
-        Some("needs-semgrep") => {
-            affected::needs_semgrep(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
-                .map(|yes| println!("{yes}"))
-        }
+        Some("plan") => plan(&root, flag(&args, "--base").filter(|b| !b.is_empty())),
         _ => {
             print!("{HELP}");
             return ExitCode::SUCCESS;
@@ -150,11 +123,17 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter().position(|arg| arg == name).and_then(|i| args.get(i + 1)).map(String::as_str)
 }
 
-fn leg_flag(args: &[String]) -> Result<gates::Leg> {
-    match flag(args, "--leg") {
-        Some(name) => gates::Leg::parse(name),
-        None => Ok(gates::Leg::All),
+fn leg_flag(args: &[String]) -> Result<(legs::Leg, legs::Part)> {
+    let leg = flag(args, "--leg").map_or(Ok(legs::Leg::All), legs::Leg::parse)?;
+    let part = flag(args, "--part").map_or(Ok(legs::Part::WHOLE), legs::Part::parse)?;
+    Ok((leg, part))
+}
+
+fn plan(root: &Path, base: Option<&str>) -> Result {
+    for (name, value) in legs::outputs(root, &affected::plan_since(root, base)?)? {
+        println!("{name}={value}");
     }
+    Ok(())
 }
 
 fn workspace_root() -> PathBuf {
