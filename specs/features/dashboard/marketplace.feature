@@ -1,19 +1,19 @@
 @browser
 Feature: The dashboard: marketplace catalog while Neon is Coming soon
-  A member browses the curated marketplace catalog. Everything in it is Coming soon until a server can run it, so the page
-  has no provision form and says that nothing can be provisioned yet (decision 0214).
+  A member finds the team's own services first, then the curated catalog. Everything in it is Coming soon until a server
+  can run it, so the page has no provision form, says that nothing can be provisioned yet, and shows nothing that works
+  only in a picture (decision 0214).
 
   Background:
     Given octocat is a member of the team
 
   Scenario: A member browses the marketplace catalog
     When I open the marketplace signed in as "octocat"
-    Then I see "Self-Hosted Neon"
-    And I see "Coming soon"
-    And I see "Compute on your server. History in your bucket."
-    And I see "Point-in-time restore"
-    And I see "Interactive preview"
-    And I see "DATABASE_URL"
+    Then the team's services come before the catalog
+    And I see "To use a database you already have, set DATABASE_URL in a project's Variables."
+    And I see "None of these can be provisioned yet."
+    And the catalog says of "Self-Hosted Neon" "Postgres on your server, DATABASE_URL set in your project, dumps to your own bucket"
+    And the page offers no control for what it cannot do yet
     And the marketplace page fits desktop and phone widths
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
@@ -22,10 +22,3 @@ Feature: The dashboard: marketplace catalog while Neon is Coming soon
     When I open the dashboard signed in as "octocat"
     Then the main nav leads to the marketplace
     And the list of projects leads to the marketplace
-
-  Scenario: The Self-Hosted Neon timeline preview stays honest
-    When I open the marketplace signed in as "octocat"
-    And I scrub the Neon restore timeline to hour 12
-    Then I see "Selected: now − 12h"
-    And the Neon clone action is disabled
-    And I see "Preview only — connect a live Self-Hosted Neon database to clone branches."

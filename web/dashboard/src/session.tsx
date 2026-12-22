@@ -62,43 +62,40 @@ function SignOut() {
 }
 
 /** The pages the header leads to; a project's page counts as Projects. */
-export type Page = "projects" | "servers" | "marketplace" | "team";
+export type Page = "Projects" | "Servers" | "Marketplace" | "Team";
 
-const PAGES: readonly { id: Page; label: string; href: string }[] = [
-  { id: "projects", label: "Projects", href: "/" },
-  { id: "servers", label: "Servers", href: SERVERS_HREF },
-  { id: "marketplace", label: "Marketplace", href: MARKETPLACE_HREF },
-  { id: "team", label: "Team", href: teamHref() },
+const PAGES: readonly { name: Page; href: string }[] = [
+  { name: "Projects", href: "/" },
+  { name: "Servers", href: SERVERS_HREF },
+  { name: "Marketplace", href: MARKETPLACE_HREF },
+  { name: "Team", href: teamHref() },
 ];
 
 function Header({ login, signedIn, page }: { login?: string | undefined; signedIn: boolean; page: Page }) {
   return (
     <header className="border-b border-border bg-card">
-      {/* Layout classes live in globals.css (`.shell-header*`) so long grid utilities stay out of the
-          shared JS budget. Wraps under brand below md; one row from md up. */}
-      <div className={signedIn ? "shell-header" : "shell-header shell-header--bare"}>
-        <a href="/" className="shell-header-brand">
-          <span aria-hidden="true" className="inline-block size-3 rotate-45 rounded-[2px] bg-accent" />
+      {/* On a phone the four links have a row of their own, below the name and Sign out: all of them fit it. */}
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-5 px-4 md:h-14">
+        <a href="/" className="flex h-12 items-center gap-2 font-semibold tracking-tight">
+          <span aria-hidden="true" className="size-3 rotate-45 rounded-[2px] bg-accent" />
           Weft
         </a>
         {signedIn ? (
           <>
-            <nav aria-label="Main" className="shell-header-nav">
+            <nav aria-label="Main" className="order-last flex w-full gap-5 text-sm md:order-none md:w-auto">
               {PAGES.map((link) => (
                 <a
-                  key={link.id}
+                  key={link.name}
                   href={link.href}
-                  aria-current={link.id === page ? "page" : undefined}
-                  className="shrink-0 text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+                  aria-current={link.name === page ? "page" : undefined}
+                  className="py-2 text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
                 >
-                  {link.label}
+                  {link.name}
                 </a>
               ))}
             </nav>
-            <div className="shell-header-account">
-              {login ? (
-                <span className="hidden max-w-36 truncate text-sm text-muted-foreground sm:inline">{login}</span>
-              ) : null}
+            <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+              <span className="truncate text-sm text-muted-foreground">{login}</span>
               <SignOut />
             </div>
           </>
@@ -135,7 +132,7 @@ function OnNoTeam({ message }: { message: string }) {
 }
 
 /** The page's frame; `children` is drawn only for a member, with who they are. */
-export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) => ReactNode; page?: Page }) {
+export function Shell({ children, page = "Projects" }: { children: (me: WhoAmI) => ReactNode; page?: Page }) {
   const session = useSession();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const signedIn = session.state === "member" || session.state === "on-no-team";
@@ -144,7 +141,7 @@ export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) 
       <AgentBridge />
       <Navigation />
       <Header login={session.state === "member" ? session.me.login : undefined} signedIn={signedIn} page={page} />
-      <main className="mx-auto min-w-0 max-w-5xl overflow-x-clip px-4 py-8">
+      <main className="mx-auto max-w-5xl overflow-x-clip px-4 py-8">
         {session.state === "loading" ? (
           <p aria-busy="true" className="text-sm text-muted-foreground">
             Loading…
@@ -156,7 +153,7 @@ export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) 
         {session.state === "member" ? children(session.me) : null}
       </main>
       {session.state === "member" ? (
-        <footer className="mx-auto flex min-w-0 max-w-5xl justify-end overflow-hidden px-4 pb-8">
+        <footer className="mx-auto flex max-w-5xl justify-end px-4 pb-8">
           <Button type="button" variant="ghost" size="sm" onClick={() => setFeedbackOpen(true)}>
             Feedback
           </Button>

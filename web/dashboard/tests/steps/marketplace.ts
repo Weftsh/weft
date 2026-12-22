@@ -1,4 +1,4 @@
-// Steps for the Marketplace page: browse the catalog and Self-Hosted Neon Phase 1 preview.
+// Steps for the Marketplace page (decision 0214): the team's services, then the catalog, all of it Coming soon.
 
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,12 +32,6 @@ When("I open the dashboard signed in as {string}", async ({ page }, login: strin
   await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
 });
 
-When("I scrub the Neon restore timeline to hour {int}", async ({ page }, hour: number) => {
-  const slider = page.getByRole("slider", { name: "Restore point on the preview timeline" });
-  await expect(slider).toBeVisible();
-  await slider.fill(String(hour));
-});
-
 Then("the list of projects leads to the marketplace", async ({ page }) => {
   const marketplace = page.getByRole("main").getByRole("link", { name: "Marketplace", exact: true });
   await expect(marketplace).toHaveAttribute("href", "/marketplace/");
@@ -58,8 +52,18 @@ Then("the main nav leads to the marketplace", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
 });
 
-Then("the Neon clone action is disabled", async ({ page }) => {
-  await expect(page.getByRole("button", { name: /Clone at/ })).toBeDisabled();
+Then("the team's services come before the catalog", async ({ page }) => {
+  await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["Your services", "Coming soon"]);
+});
+
+Then("the catalog says of {string} {string}", async ({ page }, name: string, summary: string) => {
+  const app = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true, level: 3 }) });
+  await expect(app.getByText(summary, { exact: true })).toBeVisible();
+});
+
+// With no service made and none that can be, a button, a field or a slider here would be a picture of one.
+Then("the page offers no control for what it cannot do yet", async ({ page }) => {
+  await expect(page.getByRole("main").locator("button, input, select, textarea")).toHaveCount(0);
 });
 
 Then("the marketplace page fits desktop and phone widths", async ({ page }) => {
@@ -73,13 +77,7 @@ Then("the marketplace page fits desktop and phone widths", async ({ page }) => {
   ] as const) {
     await page.setViewportSize({ width, height });
     await expect(page.getByRole("heading", { name: "Marketplace", level: 1 })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Self-Hosted Neon", level: 2 })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Coming soon", level: 2 })).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "Compute on your server. History in your bucket.", level: 2 }),
-    ).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Point-in-time restore", level: 2 })).toBeVisible();
-
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
 

@@ -22,16 +22,3 @@ export const BuildOutput = later(() => import("./build-output.tsx").then((m) => 
 export const RunningList = later(() => import("./running-list.tsx").then((m) => m.RunningList));
 export const NewProject = later(() => import("./new-project.tsx").then((m) => m.NewProject));
 export const NetworkCard = later(() => import("./network-card.tsx").then((m) => m.NetworkCard));
-
-export const MarketplaceServiceCard = later(() =>
-  import("./marketplace-service-card.tsx").then((m) => m.MarketplaceServiceCard),
-);
-export const MarketplaceCatalogCard = later(() =>
-  import("./marketplace-catalog-card.tsx").then((m) => m.MarketplaceCatalogCard),
-);
-export const MarketplaceNeonArchitecture = later(() =>
-  import("./marketplace-neon-architecture.tsx").then((m) => m.NeonArchitecture),
-);
-export const MarketplaceNeonTimeline = later(() =>
-  import("./marketplace-neon-timeline.tsx").then((m) => m.NeonTimeline),
-);

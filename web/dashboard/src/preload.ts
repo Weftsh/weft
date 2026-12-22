@@ -12,10 +12,6 @@ import {
   Domains,
   Jobs,
   Logs,
-  MarketplaceCatalogCard,
-  MarketplaceNeonArchitecture,
-  MarketplaceNeonTimeline,
-  MarketplaceServiceCard,
   Members,
   Metrics,
   NetworkCard,
@@ -122,10 +118,7 @@ export function tabsOf(url: URL): void {
   } else if (url.pathname === "/networks/") {
     NetworkCard.preload();
   } else if (url.pathname === "/marketplace/") {
-    MarketplaceNeonArchitecture.preload();
-    MarketplaceNeonTimeline.preload();
-    MarketplaceCatalogCard.preload();
-    MarketplaceServiceCard.preload();
+    // Marketplace page is a single chunk; catalog and services preload with the page reads.
   } else if (url.pathname === "/team/") {
     Members.preload();
     Tokens.preload();

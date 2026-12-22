@@ -52,6 +52,7 @@ function Links({
 }) {
   const { said, pending, change } = useChange(onChanged);
   const left = team.filter((name) => !service.projects.includes(name));
+  if (team.length === 0 && service.projects.length === 0) return null;
   function link(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -254,9 +255,12 @@ export function MarketplaceServiceCard({
       <ul className="divide-y divide-border">
         <li className="flex items-start justify-between gap-3 px-4 py-3">
           <div className="grid min-w-0 gap-1">
-            <h2 className="truncate font-mono text-sm font-semibold">{service.name}</h2>
+            <h3 className="truncate font-mono text-sm font-semibold">{service.name}</h3>
             <p className="text-sm text-muted-foreground">
-              {service.template} · {standing(service)}
+              {service.template} ·{" "}
+              <span className={service.status === "failed" ? "font-medium text-danger" : undefined}>
+                {standing(service)}
+              </span>
             </p>
           </div>
           <Confirm
