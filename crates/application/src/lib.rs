@@ -129,7 +129,7 @@ pub use background_jobs::{BackgroundJobs, JobsError};
 pub use billing::{Billing, PlanError, PlanMoved, PlanShown, STRIPE};
 pub use billing_stripe::{Checkout, Kept, Prompt, plan_words, plan_words_discounted};
 pub use blobs::{Blob, BlobListing, Blobs, BlobsError};
-pub use builds::{BuildError, BuildPolicy, Builds, DeployPlan};
+pub use builds::{BuildError, BuildPolicy, Builds, Claim, DeployPlan};
 pub use bypass::{Bypass, BypassError};
 pub use challenges::{CHALLENGE_LEASE, ChallengeError, ChallengeRequests, ChallengesPass, Wildcard};
 pub use cloud_sizes::SizesOffered;
@@ -168,7 +168,6 @@ pub use offline::{Offline, OfflineError, Told, WATCHER};
 pub use pinned::{Pinned, pinned_among, pinned_productions};
 pub use placing::{Placing, app_of};
 pub use pool::pool_of;
-pub use prebuilds::Claim;
 pub use preview_comments::{PreviewComments, PreviewNote, comment_body, marker};
 pub use processes::{
     ProcessPlan, STABLE_AFTER, WantedProcess, plan_processes, process_id, replica_id, restart_delay,

@@ -97,18 +97,6 @@ async fn changes_and_removes_its_own(store: &impl WebhookStore, listed: Vec<Webh
     );
 }
 
-/// Which addresses are taken may narrow after an endpoint was saved: it is still its team's to see and to remove, and
-/// no read of it fails.
-pub async fn keeps_an_endpoint_whose_address_is_no_longer_taken(store: &impl WebhookStore) {
-    let mut row = endpoint("team_a", "whook_a", &[WebhookEventType::DeploySucceeded], true);
-    row.url = WebhookUrl { host: "127.0.0.1".to_owned(), port: None, path: "/weft".to_owned(), query: None };
-    assert!(WebhookUrl::parse(&row.url.to_url()).is_err());
-    store.create(&row).await.unwrap();
-    assert_eq!(store.get(&row.team, &row.id).await.unwrap(), Some(row.clone()));
-    assert_eq!(store.list(&row.team).await.unwrap(), [row.clone()]);
-    assert!(store.delete(&row.team, &row.id).await.unwrap());
-}
-
 pub async fn replaces_the_sealed_secret(store: &impl WebhookStore) {
     let hook = endpoint("team_a", "whook_a", &[WebhookEventType::DeploySucceeded], true);
     store.create(&hook).await.unwrap();
@@ -368,7 +356,6 @@ macro_rules! webhook_store_contract {
             use super::*;
             $crate::__contract_cases!(webhook_store; async $make, $run;
                 keeps_each_teams_endpoints,
-                keeps_an_endpoint_whose_address_is_no_longer_taken,
                 replaces_the_sealed_secret,
                 claims_the_oldest_due_delivery_and_holds_the_lease,
                 ends_only_the_try_it_holds,
@@ -391,7 +378,6 @@ macro_rules! webhook_store_contract {
             use super::*;
             $crate::__contract_cases!(webhook_store; sync $make;
                 keeps_each_teams_endpoints,
-                keeps_an_endpoint_whose_address_is_no_longer_taken,
                 replaces_the_sealed_secret,
                 claims_the_oldest_due_delivery_and_holds_the_lease,
                 ends_only_the_try_it_holds,

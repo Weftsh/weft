@@ -335,8 +335,9 @@ where
         provider: &impl ComputeProvider,
         server: &CloudServer,
     ) -> Result<(), CloudError> {
-        let (_, token) = self.cloud().account(server.kind).await?;
-        let destroy = self.cloud().destroy_server(provider, server);
+        let cloud = self.cloud();
+        let (_, token) = cloud.account(server.kind).await?;
+        let destroy = cloud.destroy_server(provider, server);
         guarded(self.servers, provider, &token, server, self.clock.now(), destroy).await
     }
 }

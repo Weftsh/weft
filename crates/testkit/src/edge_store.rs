@@ -121,9 +121,20 @@ pub async fn ends_and_forgets_an_edge_only_at_its_revision(store: &(impl ServerS
     assert!(!store.forget_edge(&ours(), 2).await.unwrap(), "gone already");
 }
 
-pub async fn records_once_that_the_names_left_an_address_turned_off(store: &(impl ServerStore + EdgeStore)) {
+async fn two_called_in(store: &impl ServerStore) {
     called_in(store, "srv_1", &ours()).await;
     called_in(store, "srv_2", &ours()).await;
+}
+
+/// No name is recorded as having left the address by one that read each of these.
+async fn none_left(store: &impl EdgeStore, read: [(&EdgeRecord, &str); 2]) {
+    for (edge, why) in read {
+        assert!(!store.edge_names_left(edge, at(60)).await.unwrap(), "{why}");
+    }
+}
+
+pub async fn records_once_that_the_names_left_an_address_turned_off(store: &(impl ServerStore + EdgeStore)) {
+    two_called_in(store).await;
     let asked = edge(&ours(), "srv_1", "srv_2");
     assert!(!store.edge_names_left(&asked, at(20)).await.unwrap(), "no edge");
     let started = written(store.start_edge(&asked).await.unwrap());
@@ -131,8 +142,7 @@ pub async fn records_once_that_the_names_left_an_address_turned_off(store: &(imp
     let ended = written(store.end_edge(&ours(), 1, at(50)).await.unwrap());
     assert_eq!(ended.names_left, None);
     let another = EdgeRecord { address_id: "4712".into(), ..ended.clone() };
-    assert!(!store.edge_names_left(&another, at(60)).await.unwrap(), "another address");
-    assert!(!store.edge_names_left(&started, at(60)).await.unwrap(), "read before it was turned off");
+    none_left(store, [(&another, "another address"), (&started, "read before it was turned off")]).await;
     assert!(store.edge_names_left(&ended, at(70)).await.unwrap());
     assert!(!store.edge_names_left(&ended, at(80)).await.unwrap(), "once");
     assert_eq!(store.edge(&ours()).await.unwrap(), Some(EdgeRecord { names_left: Some(at(70)), ..ended }));
@@ -142,18 +152,14 @@ pub async fn records_once_that_the_names_left_an_address_turned_off(store: &(imp
 pub async fn records_that_the_names_left_an_address_no_server_holds_until_one_does(
     store: &(impl ServerStore + EdgeStore),
 ) {
-    called_in(store, "srv_1", &ours()).await;
-    called_in(store, "srv_2", &ours()).await;
+    two_called_in(store).await;
     written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
     let nobody = written(store.choose_edge(&ours(), 1, None, None).await.unwrap());
     let one = server("srv_1");
     let held = written(store.choose_edge(&ours(), 2, Some(&one), None).await.unwrap());
     let again = written(store.choose_edge(&ours(), 3, None, None).await.unwrap());
-    assert!(
-        !store.edge_names_left(&nobody, at(60)).await.unwrap(),
-        "names came back to it since that was read"
-    );
-    assert!(!store.edge_names_left(&held, at(60)).await.unwrap(), "nor by one that read it held");
+    let back = "names came back to it since that was read";
+    none_left(store, [(&nobody, back), (&held, "nor by one that read it held")]).await;
     assert!(store.edge_names_left(&again, at(70)).await.unwrap());
     let left = EdgeRecord { names_left: Some(at(70)), ..again };
     assert_eq!(store.edge(&ours()).await.unwrap(), Some(left));

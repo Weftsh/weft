@@ -5,7 +5,7 @@ use weft_ports::{EdgeStore, EdgeWritten};
 use super::*;
 
 /// A team's edge on its two servers: `srv_a` holding 95.217.0.50, `srv_b` standing by.
-fn edge_on(servers: &MemoryServers) -> weft_domain::EdgeRecord {
+pub(super) fn edge_on(servers: &MemoryServers) -> weft_domain::EdgeRecord {
     let record = weft_domain::EdgeRecord {
         team: TeamId::parse("team_a").unwrap(),
         cloud: weft_domain::CloudKind::Hetzner,

@@ -8,8 +8,8 @@ use weft_domain::{
 use weft_ports::{Clock, DeploymentStore, JobQueue, ServerStore};
 use weft_testkit::block_on;
 
+use crate::Claim;
 use crate::builds::{BuildPolicy, Builds};
-use crate::prebuilds::Claim;
 
 /// The app's server (`srv_app`, labelled `prod` and `preview`) and the build server (`srv_build`, labelled `build`).
 struct World {

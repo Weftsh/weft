@@ -5,11 +5,12 @@ use std::time::Duration;
 
 use weft_domain::abuse::TakenDownBy;
 use weft_domain::{
-    JobId, ProjectId, ProjectSlug, RevisionStatus, ServerId, TeamId, Timestamp, WebhookEndpointId,
-    WebhookEventType,
+    JobId, ProjectId, ProjectSlug, RevisionStatus, ServerId, TeamId, Timestamp, WebhookChange,
+    WebhookEndpointId, WebhookEventType,
 };
 use weft_ports::{
-    AbuseStore, BypassStore, DeploymentStore, HygieneStore, JobQueue, ProjectStore, ServerStore, WebhookStore,
+    AbuseStore, BypassStore, DeploymentStore, HygieneStore, JobQueue, ProjectStore, ServerStore,
+    WebhookMessage, WebhookStore,
 };
 use weft_testkit::project_store::project;
 
@@ -108,9 +109,10 @@ fn a_job_nobody_can_read_holds_up_no_other() {
         sql(&stores, "UPDATE jobs SET kind = 'export' WHERE id = 'job_1'").await;
         sql(&stores, "UPDATE jobs SET root_directory = '.. ' WHERE id = 'job_2'").await;
         let (now, lease) = (Timestamp::from_millis(10), Duration::from_secs(1));
+        let (server, projects) = (ServerId::parse("srv_a").unwrap(), [id("prj_1")]);
         let mut claimed = Vec::new();
         while let Some(job) =
-            JobQueue::claim(&stores, &ServerId::parse("srv_a").unwrap(), now, lease, &|_| true).await.unwrap()
+            JobQueue::claim(&stores, &server, &projects, now, lease, &|_| true).await.unwrap()
         {
             claimed.push(job);
         }
@@ -241,10 +243,16 @@ fn an_event_nobody_can_read_costs_itself_and_no_other_event_endpoint_or_team() {
         assert_eq!(listening.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["whook_1"]);
         assert_eq!(listening, WebhookStore::list(&stores, &team).await.unwrap());
 
-        let mut paused = listening.into_iter().next().unwrap();
-        assert_eq!(paused.events, [WebhookEventType::DeployFailed]);
-        (paused.enabled, paused.events) = (false, vec![WebhookEventType::DeploySucceeded]);
-        assert!(WebhookStore::update(&stores, &paused).await.unwrap());
+        assert_eq!(listening[0].events, [WebhookEventType::DeployFailed]);
+        let change = WebhookChange {
+            url: None,
+            events: Some(vec![WebhookEventType::DeploySucceeded]),
+            enabled: Some(false),
+        };
+        let at = Timestamp::from_millis(2);
+        let paused =
+            WebhookStore::change(&stores, &team, &listening[0].id, &change, at).await.unwrap().unwrap();
+        assert!(!paused.enabled);
         let (kept,): (Vec<String>,) =
             sqlx::query_as("SELECT events FROM webhook_endpoints WHERE id = 'whook_1'")
                 .fetch_one(&stores.pool)
@@ -257,7 +265,8 @@ fn an_event_nobody_can_read_costs_itself_and_no_other_event_endpoint_or_team() {
             let (team, endpoint) =
                 (TeamId::parse(team).unwrap(), WebhookEndpointId::parse(endpoint).unwrap());
             let event = WebhookEventType::DeployFailed;
-            WebhookStore::enqueue(&stores, &team, &endpoint, event, "msg_1", "{}", now).await.unwrap();
+            let message = WebhookMessage { event, msg_id: "msg_1", payload: "{}", due: now };
+            WebhookStore::enqueue(&stores, &team, &endpoint, &message, 10).await.unwrap();
         }
         sql(&stores, "UPDATE webhook_deliveries SET event = 'server.moved' WHERE team = 'team_1'").await;
         let claimed = WebhookStore::claim(&stores, now, Duration::from_secs(60), 10).await.unwrap();

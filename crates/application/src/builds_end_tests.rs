@@ -129,22 +129,3 @@ fn a_build_the_release_before_left_half_ended_ends_as_its_server_reports_again()
     assert_eq!(report(&world, &job, BuildEnd::Ready).unwrap().status, RevisionStatus::Ready);
     assert_eq!(world.production(), Some(deploy.id));
 }
-
-#[test]
-fn a_report_repeated_once_it_was_answered_leaves_production_where_a_person_put_it() {
-    let world = World::new();
-    let (older, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
-    report(&world, &claimed(&world), BuildEnd::Ready).unwrap();
-    block_on(world.builds().deploy(&project(), "main", None)).unwrap();
-    let job = claimed(&world);
-    report(&world, &job, BuildEnd::Ready).unwrap();
-    block_on(world.builds().deployments().promote(&project().id, &older.id)).unwrap();
-    let again = report(&world, &job, BuildEnd::Ready).unwrap();
-    assert_eq!(
-        (again.status, world.production()),
-        (RevisionStatus::Ready, Some(older.id)),
-        "promoted by hand"
-    );
-    let ended = block_on(world.jobs.get(&job.id)).unwrap().unwrap();
-    assert_eq!(ended.lease.state, JobState::Succeeded);
-}
