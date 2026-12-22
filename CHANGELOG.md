@@ -155,8 +155,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   and writes them once there is room, for up to 15 minutes; its apps are scaled as before meanwhile (decision 0099).
 - One address may hold 8,192 of the 65,536 connections a server's router has room for, so no one visitor can take them
   all; a proxy in `WEFT_TRUSTED_PROXIES`, Cloudflare and the team's own servers are not held to that (decision 0204).
-- A server's router no longer grows with every preview it has ever served: what it keeps of a deployment is let go of
-  ten minutes after its last address is gone.
+- Ten minutes after a deployment's last address is gone, its server's router lets go of what it knew of its visits
+  (when the last one was, whether the app slept) and of which of its cached pages were out of date. That grew with
+  every preview the server had ever served, and with it a report the router writes every second.
 - Revoking a share link or a bypass token, removing a member or protecting production also closes what they had open,
   within seconds: WebSockets, streams of events, and any other answer still arriving that gave no length.
   Before, those went on until they ended by themselves (decision 0186).

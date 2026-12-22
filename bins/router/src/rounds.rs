@@ -1,7 +1,7 @@
-//! What the router goes over again as the routing table changes, and once a minute besides: what it keeps for each
-//! revision, let go of once no route names it, and whoever still holds a connection open, judged again
-//! (`preview::let_in`). A router serves for weeks and a preview for an afternoon: what it kept of each once grew until
-//! the router was started again, and so did the report it writes every second.
+//! What the router goes over again as the routing table changes, and once a minute besides: what it knows of each
+//! revision's visits (`lifecycle`) and of its cached pages (`page_cache`), let go of once no route names it, and
+//! whoever still holds a connection open, judged again (`preview::let_in`). A router serves for weeks and a preview for
+//! an afternoon: both once grew until the router was started again, and so did the report it writes every second.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
