@@ -18,7 +18,7 @@ export const TOOL_PAGES = {
     path: "/tools/vercel-json-check",
     title: "vercel.json compatibility checker · Weft",
     description:
-      "Paste a vercel.json and see which keys Weft supports, maps, warns on, or still ignores — same map as the deploy parser.",
+      "Paste a vercel.json and see which keys Weft supports, maps, warns on, or still ignores, as a deploy reads it.",
   },
   vpsSize: {
     path: "/tools/vps-size",
@@ -30,7 +30,7 @@ export const TOOL_PAGES = {
     path: "/tools/domain-check",
     title: "Custom domain / SSL / CAA readiness · Weft",
     description:
-      "See the DNS and CAA records a custom domain needs for Weft HTTPS — advice only, no probe of your host.",
+      "See the DNS and CAA records a custom domain needs for HTTPS on Weft. It only gives advice, and never connects to your host.",
   },
   nextjsDockerfile: {
     path: "/tools/nextjs-dockerfile",
@@ -70,7 +70,7 @@ export const TOOLS = [
   {
     id: "domain-check",
     title: "Domain / SSL / CAA",
-    body: "The DNS and CAA records a custom domain needs for Weft HTTPS. Stateless advice — never probes your host.",
+    body: "The DNS and CAA records a custom domain needs for Weft HTTPS. Advice only: it never connects to your host.",
     href: "/tools/domain-check",
     api: "POST /api/tools/domain-check",
   },
