@@ -29,4 +29,5 @@ Weft answer, and where?
 - Remote images (`domains`, `remotePatterns`): done in decision 0026.
 - AVIF, and lossy WebP.
 - The cache in the customer's bucket (the PRD's `image-cache/`), taken by a server that takes the app: done in
-  decision 0106. Pruning it is not.
+  decision 0106. Pruning it there is not; on the server, what was kept for a revision no longer routed goes when the disk
+  runs short (Changed 22 December 2026, decision 0185).

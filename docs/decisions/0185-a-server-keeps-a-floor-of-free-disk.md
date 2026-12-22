@@ -25,6 +25,16 @@ snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (
   made more than an hour ago, run by no process and not waiting to be kept in the team's bucket (0046), oldest first,
   until the disk is above the floor, each with what was kept beside it (its variables, its log). A rollback to one builds
   it again, from the team's bucket or from the same commit, as on a server that never had it (0036).
+- **What the router keeps for revisions gone goes before those builds** (Changed 22 December 2026: nothing removed it,
+  so over many deploys it added up until an app that had written little was stopped for it). Beside a build the router
+  keeps the answers of its prerendered functions (`page-cache/<project>/<revision>`, 0148, up to 512 MB) and the images
+  it made and fetched (`image-cache/...`, 0022, 0026). Under the floor those of revisions no table here routes and no
+  process runs go, the longest unwritten first, until the disk is above it (`bins/agent/src/disk_caches.rs`), and a
+  build that is removed takes its own along. A routed revision's stay. A rollback to a revision whose pages went
+  renders each again at its first visit. The router may still be writing there: it writes each file whole, so it
+  answers without keeping, or makes the folder again and counts afresh what is in it. The model
+  (`specs/tla/DiskFloor.tla`) is as it was: it is of what starts and stops an app's processes at once, and none of its
+  actors reads, waits for or is stopped by these folders.
 - **Then it stops the writer.** From twice the floor down, it measures each running app's folder (each file changed
   since its build was kept there, its size and how many, no folder left out as 0082 leaves out caches) every ten
   seconds, and at every look under the floor; at its first look under the floor it stops the app whose folder grew most

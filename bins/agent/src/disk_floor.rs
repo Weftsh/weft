@@ -1,9 +1,10 @@
 //! The floor of free disk the agent keeps (decision 0185): the filesystem its data folder is on, where every app's
 //! folder, build, snapshot and log is, looked at every second. Under twice the floor it measures what each running app
 //! has written, so that at its first look under the floor it knows which app grew most since. Under the floor it removes
-//! the builds Weft can make again, oldest first, and then stops the app whose folder grew most in what is short since
-//! the look before. The app stays stopped, with its files, until a deploy (`Apps::stop_for_disk`,
-//! `specs/tla/DiskFloor.tla`), and nothing new (a build, a one-off command, a command cron) starts meanwhile.
+//! what Weft can make again (what the router kept for revisions gone, `disk_caches`, then builds, oldest first), and
+//! then stops the app whose folder grew most in what is short since the look before. The app stays stopped, with its
+//! files, until a deploy (`Apps::stop_for_disk`, `specs/tla/DiskFloor.tla`), and nothing new (a build, a one-off
+//! command, a command cron) starts meanwhile.
 //!
 //! A stop is written down before the app's processes stop, so the next agent does not start it again; on a disk an app
 //! has filled, that needs room. The agent keeps a reserve for it, a file whose space is taken, let go of just before it
@@ -125,9 +126,9 @@ fn free_disk(path: &Path) -> Option<FreeDisk> {
 
 impl Agent {
     /// One look at the disk, as the agent takes every second (decision 0185): above twice the floor, nothing but the
-    /// reserve, where it leaves the disk above the floor; under it, what the apps wrote; under the floor, the builds Weft can make again go first, and if that is
-    /// not enough, the running app whose folder grew most in what is short since it was last measured is stopped, with
-    /// its files kept.
+    /// reserve, where it leaves the disk above the floor; under it, what the apps wrote; under the floor, what Weft can
+    /// make again goes first, and if that is not enough, the running app whose folder grew most in what is short since
+    /// it was last measured is stopped, with its files kept.
     pub fn look_at_disk(&self) {
         let watch = &self.floor;
         let data = &self.config.data_dir;
@@ -151,12 +152,14 @@ impl Agent {
             }
             Standing::Short(what, refusal) => (what, refusal),
         };
-        // What buildah's store holds that no build uses goes before any build kept here (decision 0192).
-        let pruned = self.prune_images();
-        let freed = self.free_builds();
-        if pruned || freed {
-            let Some(still) = watch.short() else { return };
-            (what, refusal) = still;
+        // What is least missed goes first: what buildah's store holds that no build uses (decision 0192), what the
+        // router keeps for revisions gone, then their builds.
+        let frees: [fn(&Self) -> bool; 3] = [Self::prune_images, Self::free_caches, Self::free_builds];
+        for frees in frees {
+            if frees(self) {
+                let Some(still) = watch.short() else { return };
+                (what, refusal) = still;
+            }
         }
         let now = self.measured();
         if let Some(app) = grew_most(&before.written, &now.written, what) {
@@ -194,15 +197,11 @@ impl Agent {
     /// process and not waiting to be kept in the team's bucket, oldest first, until the disk is above the floor.
     /// Whether it removed any. Nothing without a routing table, which says what may go.
     fn free_builds(&self) -> bool {
-        let Some(table) = self.last_routes() else { return false };
-        let routed: BTreeSet<String> =
-            table.every_route().map(|route| Upstreams::key(&route.project, &route.revision)).collect();
+        let Some(in_use) = self.in_use() else { return false };
         let data = &self.config.data_dir;
-        // Not told what runs, it removes nothing: a build may be the one an app is running from.
-        let Some(running) = self.apps.running_apps() else { return false };
         let mut removed = false;
         for (_, key) in removable_builds(data, SystemTime::now()) {
-            if routed.contains(&key) || running.contains(&key) {
+            if in_use.contains(&key) {
                 continue;
             }
             if self.floor.short().is_none() {
@@ -218,6 +217,15 @@ impl Agent {
             }
         }
         removed
+    }
+
+    /// The revisions the last routing table names and those a process here runs, as `<project>/<revision>`. None
+    /// without a table, or not told what runs: then nothing may go, as it may be what an app is running from.
+    pub(crate) fn in_use(&self) -> Option<BTreeSet<String>> {
+        let table = self.last_routes()?;
+        let mut in_use = self.apps.running_apps()?;
+        in_use.extend(table.every_route().map(|route| Upstreams::key(&route.project, &route.revision)));
+        Some(in_use)
     }
 }
 
@@ -244,7 +252,8 @@ fn removable_builds(data_dir: &Path, now: SystemTime) -> Vec<(SystemTime, String
 }
 
 /// Removes a build: its `<revision>.deploy.json` first, so the agent reads the build as missing from then on, then
-/// its folder, then what was kept beside it (`<revision>.env.json`, its variables, its log and the rest).
+/// its folder, then what was kept beside it (`<revision>.env.json`, its variables, its log and the rest) and what the
+/// router keeps for it.
 fn remove_build(data_dir: &Path, project: &str, revision: &str) -> std::io::Result<()> {
     let builds = data_dir.join("builds").join(project);
     std::fs::remove_file(builds.join(format!("{revision}.deploy.json")))?;
@@ -259,7 +268,7 @@ fn remove_build(data_dir: &Path, project: &str, revision: &str) -> std::io::Resu
             std::fs::remove_file(file.path())?;
         }
     }
-    Ok(())
+    crate::disk_caches::remove(data_dir, project, revision)
 }
 
 /// Keeps the reserve: a file of `RESERVE_BYTES` whose blocks are allocated, not one with holes in it. Where the

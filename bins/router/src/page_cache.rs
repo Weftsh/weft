@@ -194,8 +194,8 @@ impl PageCache {
         let Ok(mut bytes) = serde_json::to_vec(answer) else { return false };
         bytes.push(b'\n');
         bytes.extend_from_slice(&answer.body);
-        self.count(dir).await;
         let old = tokio::fs::metadata(file).await.ok().map(|meta| meta.len());
+        self.count(dir, old.is_some()).await;
         let new = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         let Some(room) = self.take(dir, old, new) else { return false };
         let path = file.clone();
@@ -208,12 +208,18 @@ impl PageCache {
     }
 
     /// Counts what `dir` holds, the first time it is asked: answers the agent brought back from the bucket included.
-    async fn count(&self, dir: &Path) {
-        if self.tallies.lock().unwrap_or_else(PoisonError::into_inner).contains_key(dir) {
+    /// Again once the folder is gone, which this makes: the agent removes those of revisions no longer routed when the
+    /// disk runs short, and one routed again would keep nothing, counted as full of what is not there. An answer already
+    /// in its place, `there`, says that it is not gone.
+    async fn count(&self, dir: &Path, there: bool) {
+        let counted = self.tallies.lock().unwrap_or_else(PoisonError::into_inner).contains_key(dir);
+        if counted && (there || tokio::fs::metadata(dir).await.is_ok()) {
             return;
         }
         let at = dir.to_owned();
-        let counted = tokio::task::spawn_blocking(move || {
+        let tally = tokio::task::spawn_blocking(move || {
+            // Where it cannot be made, no answer can be kept either, and that is said.
+            let _ = std::fs::create_dir_all(&at);
             let entries = std::fs::read_dir(at).into_iter().flatten().flatten();
             let kept = entries.filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'));
             let sizes: Vec<u64> = kept.filter_map(|entry| Some(entry.metadata().ok()?.len())).collect();
@@ -223,8 +229,13 @@ impl PageCache {
                 said: false,
             }
         });
-        let counted = counted.await.unwrap_or_default();
-        self.tallies.lock().unwrap_or_else(PoisonError::into_inner).entry(dir.to_owned()).or_insert(counted);
+        let tally = tally.await.unwrap_or_default();
+        let mut tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
+        if counted {
+            tallies.insert(dir.to_owned(), tally);
+        } else {
+            tallies.entry(dir.to_owned()).or_insert(tally);
+        }
     }
 
     /// Takes room for a file of `new` bytes in place of one of `old` (none: a new answer), if there is any.

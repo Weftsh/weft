@@ -288,3 +288,6 @@ fn takes_its_reserve_again_only_where_that_leaves_the_disk_above_its_floor() {
 
 #[path = "image_prune_tests.rs"]
 mod image_prune_tests;
+
+#[path = "disk_caches_tests.rs"]
+mod disk_caches_tests;
