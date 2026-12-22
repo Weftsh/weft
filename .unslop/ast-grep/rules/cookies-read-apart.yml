@@ -1,0 +1,22 @@
+id: cookies-read-apart
+language: Rust
+severity: error
+message: A request's cookies are read outside the module that reads them byte by byte
+note: |
+  A cookie an app's page sets may hold bytes no header's text may (a name, a city). `to_str` then fails for the whole
+  `Cookie` header, so one such cookie signed a visitor out and took every other from their app. `cookies.rs`, the
+  router's and the control plane's, each reads a cookie by its name among bytes, by the name it has over HTTPS
+  (decision 0173): read cookies there.
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests/**"
+  - "crates/features/**"
+  - bins/router/src/cookies.rs
+  - bins/control-plane/src/http/cookies.rs
+rule:
+  any:
+    - pattern: $HEADERS.get($NAME)
+    - pattern: $HEADERS.get_all($NAME)
+constraints:
+  NAME:
+    regex: ^((http::)?header::)?COOKIE$|^(?i:"cookie")$

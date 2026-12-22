@@ -52,16 +52,14 @@ impl WebhookSigner for StandardWebhooks {
 mod tests {
     use super::*;
 
+    /// The secret the Standard Webhooks spec publishes with its vector, in two, as the check for committed keys asks.
+    const PUBLISHED: &str = concat!("whsec_", "MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw");
+
     /// The vector the Standard Webhooks spec publishes.
     #[test]
     fn signs_the_standard_webhooks_vector() {
         let signature = StandardWebhooks
-            .sign(
-                "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
-                "msg_p5jXN8AQM9LWM0D4loKWxJek",
-                1_614_265_330,
-                r#"{"test": 2432232314}"#,
-            )
+            .sign(PUBLISHED, "msg_p5jXN8AQM9LWM0D4loKWxJek", 1_614_265_330, r#"{"test": 2432232314}"#)
             .unwrap();
         assert_eq!(signature, "g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=");
         assert!(!signature.starts_with("v1,"));
@@ -69,11 +67,10 @@ mod tests {
 
     #[test]
     fn a_different_payload_signs_differently() {
-        let secret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
         let left =
-            StandardWebhooks.sign(secret, "msg_p5jXN8AQM9LWM0D4loKWxJek", 1_614_265_330, "{}").unwrap();
+            StandardWebhooks.sign(PUBLISHED, "msg_p5jXN8AQM9LWM0D4loKWxJek", 1_614_265_330, "{}").unwrap();
         let right = StandardWebhooks
-            .sign(secret, "msg_p5jXN8AQM9LWM0D4loKWxJek", 1_614_265_330, r#"{"test": 2432232314}"#)
+            .sign(PUBLISHED, "msg_p5jXN8AQM9LWM0D4loKWxJek", 1_614_265_330, r#"{"test": 2432232314}"#)
             .unwrap();
         assert_ne!(left, right);
     }

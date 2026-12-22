@@ -1,6 +1,7 @@
 //! Each project's minutes kept on the server (decision 0099): `<data>/metrics/<project>/<day>.jsonl`, a line per
 //! deployment and minute, appended as each minute is handed over. Whenever a day's first file is made, every
-//! project's files older than 14 days go, and a project's oldest days past 64 MB.
+//! project's files older than 14 days go, and a project's oldest days past 64 MB; a day whose own file has reached
+//! that takes no more.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
@@ -18,6 +19,15 @@ const MOST_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Appends each of `ended` to its project's file for its day, then sweeps if a day's file was made.
 pub(crate) fn keep(data_dir: &Path, ended: Vec<(String, KeptMinute)>, now_ms: u64) -> std::io::Result<()> {
+    keep_within(data_dir, ended, now_ms, MOST_BYTES)
+}
+
+fn keep_within(
+    data_dir: &Path,
+    ended: Vec<(String, KeptMinute)>,
+    now_ms: u64,
+    most_bytes: u64,
+) -> std::io::Result<()> {
     let mut lines: BTreeMap<PathBuf, String> = BTreeMap::new();
     for (project, minute) in ended {
         // A folder is only ever a project's id, whatever a routing table says.
@@ -31,7 +41,12 @@ pub(crate) fn keep(data_dir: &Path, ended: Vec<(String, KeptMinute)>, now_ms: u6
     }
     let mut made = false;
     for (path, text) in lines {
-        made |= !path.exists();
+        // The sweep never takes the newest day, so the day being written holds itself to the project's room.
+        let written = std::fs::metadata(&path).map(|file| file.len());
+        if written.as_ref().is_ok_and(|bytes| *bytes >= most_bytes) {
+            continue;
+        }
+        made |= written.is_err();
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }

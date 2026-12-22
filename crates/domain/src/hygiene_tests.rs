@@ -1,5 +1,27 @@
+use proptest::prelude::*;
+
 use super::*;
 use crate::Timestamp;
+
+/// A server every check was read on, and found well.
+fn well() -> ServerHygiene {
+    ServerHygiene {
+        server: ServerId::parse("srv_a").unwrap(),
+        at: Timestamp::from_millis(1),
+        security_updates_pending: Some(0),
+        updates_pending: Some(3),
+        reboot_required: false,
+        unattended_upgrades: UnattendedStanding::Active,
+        ssh_password_auth: Some(false),
+        firewall_active: Some(true),
+        tls_cert_expires_in_days: None,
+        agent_version: Some("0.1.9".into()),
+        runtime_version: None,
+        target_version: Some("0.1.9".into()),
+        version_drift: false,
+        cve_summary: None,
+    }
+}
 
 #[test]
 fn standing_is_attention_when_security_updates_pending() {
@@ -91,4 +113,90 @@ fn standing_is_unknown_when_only_agent_version_and_none_cve() {
         cve_summary: Some(CveSummary { source: "none".into(), findings: 0, note: Some("optional".into()) }),
     };
     assert_eq!(hygiene.standing(), HygieneStanding::Unknown);
+}
+
+#[test]
+fn standing_is_unknown_when_patch_status_was_not_learned() {
+    // Debian has no update-notifier: all else on the server is well, and nobody knows what waits to be patched.
+    let debian = ServerHygiene { security_updates_pending: None, updates_pending: None, ..well() };
+    assert_eq!(debian.standing(), HygieneStanding::Unknown);
+}
+
+#[test]
+fn a_valid_certificate_alone_does_not_make_a_server_ok() {
+    let hygiene = ServerHygiene {
+        security_updates_pending: None,
+        updates_pending: None,
+        unattended_upgrades: UnattendedStanding::Unknown,
+        ssh_password_auth: None,
+        firewall_active: None,
+        tls_cert_expires_in_days: Some(60),
+        ..well()
+    };
+    assert_eq!(hygiene.standing(), HygieneStanding::Unknown);
+}
+
+#[test]
+fn a_server_read_whole_and_found_well_is_ok_with_no_certificate_and_ordinary_updates_waiting() {
+    assert_eq!(well().standing(), HygieneStanding::Ok);
+}
+
+#[test]
+fn what_needs_attention_is_said_even_when_other_checks_are_not_known() {
+    let hygiene = ServerHygiene { security_updates_pending: None, ssh_password_auth: Some(true), ..well() };
+    assert_eq!(hygiene.standing(), HygieneStanding::Attention);
+    // The files say what is configured, never whether it is running.
+    let open = ServerHygiene { firewall_active: Some(false), ..hygiene };
+    assert_eq!(open.summary(), "SSH passwords on, no firewall configured (patch status not known)");
+}
+
+prop_compose! {
+    /// Any report at all, each check read or not. Built field by field with no `..`, so a check added to the report
+    /// must be given a value here, and the promise below then holds it too.
+    fn any_report()(
+        counts in (proptest::option::of(0u32..3), proptest::option::of(0u32..3)),
+        flags in (any::<bool>(), any::<bool>()),
+        unattended in 0u8..3,
+        ssh in any::<Option<bool>>(),
+        firewall in any::<Option<bool>>(),
+        tls in proptest::option::of(-5i64..90),
+        cve in proptest::option::of((any::<bool>(), 0u32..3)),
+    ) -> ServerHygiene {
+        ServerHygiene {
+            server: ServerId::parse("srv_a").unwrap(),
+            at: Timestamp::from_millis(1),
+            security_updates_pending: counts.0,
+            updates_pending: counts.1,
+            reboot_required: flags.0,
+            unattended_upgrades: match unattended {
+                0 => UnattendedStanding::Active,
+                1 => UnattendedStanding::Inactive,
+                _ => UnattendedStanding::Unknown,
+            },
+            ssh_password_auth: ssh,
+            firewall_active: firewall,
+            tls_cert_expires_in_days: tls,
+            agent_version: None,
+            runtime_version: None,
+            target_version: None,
+            version_drift: flags.1,
+            cve_summary: cve.map(|(ran, findings)| CveSummary {
+                source: if ran { "osv" } else { "none" }.into(),
+                findings,
+                note: None,
+            }),
+        }
+    }
+}
+
+proptest! {
+    /// `ok` is a claim about a server, so it takes an answer to every check it rests on, each a good one.
+    #[test]
+    fn never_says_ok_while_a_check_is_unknown(report in any_report()) {
+        let read_whole = report.security_updates_pending.is_some()
+            && report.unattended_upgrades != UnattendedStanding::Unknown
+            && report.ssh_password_auth.is_some()
+            && report.firewall_active.is_some();
+        prop_assert!(report.standing() != HygieneStanding::Ok || read_whole, "{report:?}");
+    }
 }

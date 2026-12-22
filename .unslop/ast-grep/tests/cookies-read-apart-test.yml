@@ -1,0 +1,17 @@
+id: cookies-read-apart
+valid:
+  - |
+    fn session(headers: &HeaderMap) { crate::cookies::cookie(headers, SESSION); }
+  - |
+    fn set(headers: &HeaderMap) { headers.get_all(header::SET_COOKIE); headers.get("set-cookie"); }
+invalid:
+  - |
+    fn cookies(headers: &HeaderMap) -> Vec<(String, String)> {
+        headers.get(header::COOKIE).and_then(|v| v.to_str().ok()).map(pairs).unwrap_or_default()
+    }
+  - |
+    fn cookies(headers: &HeaderMap) {
+        headers.get_all(header::COOKIE).iter().filter_map(|value| value.to_str().ok());
+    }
+  - |
+    fn cookies(headers: &HeaderMap) { headers.get("cookie"); }
