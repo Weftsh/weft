@@ -2,8 +2,10 @@
 //! domains. DigitalOcean has no comments on records, so Weft marks each name it keeps the way Route 53 does:
 //! a TXT record beside the name's A and AAAA records, holding `MARK`. Weft reads, changes and removes only
 //! names with that mark; a name where the owner has records of the same kinds is refused, never taken over.
-//! The token needs `domain:read` and `domain:create` on each domain. The values of DNS-01 challenges are TXT
-//! records of their own beside `CHALLENGE_MARK` (`challenges.rs`).
+//! Each record is a call of its own, so the mark is the first made and the last removed: cut off anywhere, what is
+//! left at a name is still known for Weft's, and the next pass finishes it.
+//! The token needs `SCOPES` on each domain. The values of DNS-01 challenges are TXT records of their own beside
+//! `CHALLENGE_MARK` (`challenges.rs`).
 
 mod api;
 mod challenges;
@@ -11,10 +13,11 @@ mod challenges;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Value, json};
-use weft_domain::{Challenges, RECORD_TTL_SECONDS, Zone};
-use weft_ports::{Dns, DnsError};
+use weft_domain::RECORD_TTL_SECONDS;
+use weft_ports::{Allowance, Dns, DnsError, DnsListing};
 
 use api::{Api, Call, NO_SUCH_RECORD, blocking};
 
@@ -25,6 +28,10 @@ pub const API: &str = "https://api.digitalocean.com/v2";
 
 /// The TXT value beside every name Weft keeps.
 pub const MARK: &str = "Kept by Weft: points an app's name at the servers that run it";
+
+/// What the token must be allowed on the domains that hold Weft's names (each call's `security`, in DigitalOcean's
+/// OpenAPI document): with no `domain:delete`, no name would ever be moved or taken down.
+pub(crate) const SCOPES: &str = "domain:read, domain:create and domain:delete";
 
 /// The kinds of record Weft keeps at a name; one of the owner's of these kinds at a name keeps Weft off it.
 pub(crate) const KINDS: [&str; 4] = ["A", "AAAA", "TXT", "CNAME"];
@@ -72,19 +79,17 @@ impl DigitalOcean {
 }
 
 impl Dns for DigitalOcean {
-    async fn published(&self) -> Result<Zone, DnsError> {
+    /// For one token; and 250 a minute, over which it says how long to wait.
+    const ALLOWANCE: Option<Allowance> = Some(Allowance { calls: 5_000, within: Duration::from_secs(3_600) });
+
+    async fn listed(&self) -> Result<DnsListing, DnsError> {
         let inner = Arc::clone(&self.inner);
-        blocking(move || inner.forgetting_zones_on_error(|inner| inner.published())).await
+        blocking(move || inner.forgetting_zones_on_error(|inner| inner.listed())).await
     }
 
     async fn publish(&self, name: &str, addresses: &BTreeSet<IpAddr>) -> Result<(), DnsError> {
         let (inner, name, addresses) = (Arc::clone(&self.inner), lowercase(name), addresses.clone());
         blocking(move || inner.forgetting_zones_on_error(|inner| inner.publish(&name, &addresses))).await
-    }
-
-    async fn challenges(&self) -> Result<Challenges, DnsError> {
-        let inner = Arc::clone(&self.inner);
-        blocking(move || inner.forgetting_zones_on_error(|inner| inner.challenges())).await
     }
 
     async fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
@@ -111,22 +116,28 @@ impl Inner {
         done
     }
 
-    fn published(&self) -> Result<Zone, DnsError> {
-        let mut zone = Zone::new();
+    fn listed(&self) -> Result<DnsListing, DnsError> {
+        let (mut found, before) = (DnsListing::default(), self.api.calls());
         let mut listed = BTreeSet::new();
         for domain in &self.domains {
             let id = self.zone(domain)?;
             if !listed.insert(id.clone()) {
                 continue;
             }
-            for (name, records) in self.every_name(&id)? {
-                let addresses = addresses(&records);
-                if is_ours(&records) && self.domain_of(&name).is_some() && !addresses.is_empty() {
-                    zone.insert(name, addresses);
+            for (name, records) in
+                self.every_name(&id)?.into_iter().filter(|(n, _)| self.domain_of(n).is_some())
+            {
+                if let Some(values) = challenges::at(&name, &records) {
+                    found.challenges.insert(name.clone(), values);
+                }
+                // A mark alone is a name half made or half removed: listed with no address, so that it is finished.
+                if is_ours(&records) {
+                    found.names.insert(name, addresses(&records));
                 }
             }
         }
-        Ok(zone)
+        found.calls = self.api.calls().wrapping_sub(before);
+        Ok(found)
     }
 
     /// Brings the name's A and AAAA records to `addresses`, and its mark with them.
@@ -155,23 +166,21 @@ impl Inner {
             }
         }
         if addresses.is_empty() {
-            for record in &at {
-                let ours = (record.kind == "TXT" && record.data == MARK)
-                    || matches!(record.kind.as_str(), "A" | "AAAA");
-                if ours {
-                    self.api.call(
-                        Call::Delete,
-                        &format!("/domains/{zone}/records/{}", record.id),
-                        &[NO_SUCH_RECORD],
-                    )?;
-                }
+            // The mark last: an address left without it would pass for the owner's, and never be removed.
+            let addresses = at.iter().filter(|r| matches!(r.kind.as_str(), "A" | "AAAA"));
+            for record in addresses.chain(at.iter().filter(|r| r.is_mark())) {
+                self.remove_record(&zone, record.id)?;
             }
             return Ok(());
+        }
+        if !ours {
+            // And first, for the same reason.
+            self.create_record(&zone, name, "TXT", MARK)?;
         }
         let mut kept = BTreeSet::new();
         let mut extra = Vec::new();
         for record in &at {
-            if record.kind == "TXT" && record.data == MARK {
+            if record.is_mark() {
                 continue;
             }
             let Ok(address) = record.data.parse::<IpAddr>() else {
@@ -191,13 +200,14 @@ impl Inner {
             let kind = if address.is_ipv4() { "A" } else { "AAAA" };
             self.create_record(&zone, name, kind, &address.to_string())?;
         }
-        if !at.iter().any(|r| r.kind == "TXT" && r.data == MARK) {
-            self.create_record(&zone, name, "TXT", MARK)?;
-        }
         for id in extra {
-            self.api.call(Call::Delete, &format!("/domains/{zone}/records/{id}"), &[NO_SUCH_RECORD])?;
+            self.remove_record(&zone, id)?;
         }
         Ok(())
+    }
+
+    fn remove_record(&self, zone: &str, id: u64) -> Result<(), DnsError> {
+        self.api.call(Call::Delete, &format!("/domains/{zone}/records/{id}"), &[NO_SUCH_RECORD]).map(|_| ())
     }
 
     fn create_record(&self, zone: &str, name: &str, kind: &str, data: &str) -> Result<(), DnsError> {
@@ -238,7 +248,7 @@ impl Inner {
             }
         }
         Err(DnsError::Refused(format!(
-            "DigitalOcean has no domain holding {domain} that this token can see: add it, or give the token domain:read and domain:create on it"
+            "DigitalOcean has no domain holding {domain} that this token can see: add it, or give the token {SCOPES} on it"
         )))
     }
 
@@ -302,6 +312,11 @@ impl Inner {
 }
 
 impl Record {
+    /// Whether this is the TXT record that says the name is Weft's.
+    fn is_mark(&self) -> bool {
+        self.kind == "TXT" && self.data == MARK
+    }
+
     fn read(record: &Value, zone: &str) -> Option<Self> {
         let text = |key: &str| record.get(key).and_then(Value::as_str);
         let id = record.get("id").and_then(Value::as_u64)?;
@@ -314,7 +329,7 @@ impl Record {
 }
 
 fn is_ours(records: &[Record]) -> bool {
-    records.iter().any(|r| r.kind == "TXT" && r.data == MARK)
+    records.iter().any(Record::is_mark)
 }
 
 fn addresses(records: &[Record]) -> BTreeSet<IpAddr> {

@@ -1,14 +1,15 @@
 //! `AbuseStore` on Postgres (decision 0089). A report made again is counted on the open one by an upsert on the
 //! partial unique index of open reports; the reputation check's takedown is one conditional upsert, so a restore
-//! that lands while it runs is never undone (`specs/tla/Takedown.tla`, whose must-fail config reads first).
+//! that lands while it runs is never undone (`specs/tla/Takedown.tla`, whose must-fail config reads first). It and a
+//! restore are made in one transaction with the word that tells the project's team.
 
 use sqlx::postgres::PgRow;
-use sqlx::{FromRow, Row};
+use sqlx::{FromRow, Postgres, Row, Transaction};
 use weft_domain::abuse::{
     NewReport, Report, ReportReason, ReportState, ReportedAddress, Reporter, Said, Takedown, TakenDownBy,
 };
 use weft_domain::{ProjectId, ProjectSlug, TeamId, Timestamp};
-use weft_ports::{AbuseStore, AbuseStoreError};
+use weft_ports::{AbuseStore, AbuseStoreError, TellsOfTakedowns, Word};
 
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
@@ -100,6 +101,17 @@ fn takedown(row: (String, String, String, i64)) -> Result<Takedown, AbuseStoreEr
         reason,
         at: timestamp(at),
     })
+}
+
+/// Keeps what `tx` changed with `word`, or neither.
+async fn told(mut tx: Transaction<'static, Postgres>, word: &Word) -> Result<(), AbuseStoreError> {
+    let said = crate::tells::say(&mut tx, word).await;
+    match said.is_ok() {
+        true => tx.commit().await.map_err(unavailable)?,
+        // Asked for, not left to the drop: the project's row is locked until it is done.
+        false => tx.rollback().await.map_err(unavailable)?,
+    }
+    said.map_err(unavailable)
 }
 
 impl PgStores {
@@ -211,42 +223,6 @@ impl AbuseStore for PgStores {
         tx.commit().await.map_err(unavailable)
     }
 
-    async fn take_down_unless_cleared(&self, takedown: &Takedown) -> Result<bool, AbuseStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        Self::hold(&mut tx, &takedown.project).await?;
-        // One write: the row a restore changes is locked and its standing judged afresh as it is written.
-        let took: Option<(String,)> = sqlx::query_as(
-            "INSERT INTO takedowns (project, down, cleared, taken_by, reason, taken_at) \
-             VALUES ($1, true, false, $2, $3, $4) ON CONFLICT (project) DO UPDATE SET down = true, \
-             taken_by = EXCLUDED.taken_by, reason = EXCLUDED.reason, taken_at = EXCLUDED.taken_at \
-             WHERE NOT takedowns.down AND NOT takedowns.cleared RETURNING project",
-        )
-        .bind(takedown.project.as_str())
-        .bind(takedown.by.as_str())
-        .bind(&takedown.reason)
-        .bind(millis(takedown.at))
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        if took.is_none() {
-            tx.rollback().await.map_err(unavailable)?;
-            return Ok(false);
-        }
-        Self::close_reports_of(&mut tx, &takedown.project).await?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(true)
-    }
-
-    async fn restore(&self, project: &ProjectId) -> Result<bool, AbuseStoreError> {
-        let done =
-            sqlx::query("UPDATE takedowns SET down = false, cleared = true WHERE project = $1 AND down")
-                .bind(project.as_str())
-                .execute(&self.pool)
-                .await
-                .map_err(unavailable)?;
-        Ok(done.rows_affected() == 1)
-    }
-
     async fn taken_down(&self) -> Result<Vec<Takedown>, AbuseStoreError> {
         let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
             "SELECT project, taken_by, reason, taken_at FROM takedowns WHERE down ORDER BY taken_at DESC, project",
@@ -279,5 +255,59 @@ impl AbuseStore for PgStores {
         .await
         .map_err(unavailable)?;
         row.map(takedown).transpose()
+    }
+}
+
+impl TellsOfTakedowns<PgStores> for PgStores {
+    async fn take_down_unless_cleared(
+        &self,
+        _activity: &PgStores,
+        takedown: &Takedown,
+        word: &Word,
+    ) -> Result<bool, AbuseStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        Self::hold(&mut tx, &takedown.project).await?;
+        // One write: the row a restore changes is locked and its standing judged afresh as it is written.
+        let took: Option<(String,)> = sqlx::query_as(
+            "INSERT INTO takedowns (project, down, cleared, taken_by, reason, taken_at) \
+             VALUES ($1, true, false, $2, $3, $4) ON CONFLICT (project) DO UPDATE SET down = true, \
+             taken_by = EXCLUDED.taken_by, reason = EXCLUDED.reason, taken_at = EXCLUDED.taken_at \
+             WHERE NOT takedowns.down AND NOT takedowns.cleared RETURNING project",
+        )
+        .bind(takedown.project.as_str())
+        .bind(takedown.by.as_str())
+        .bind(&takedown.reason)
+        .bind(millis(takedown.at))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if took.is_none() {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(false);
+        }
+        Self::close_reports_of(&mut tx, &takedown.project).await?;
+        told(tx, word).await?;
+        Ok(true)
+    }
+
+    async fn restore(
+        &self,
+        _activity: &PgStores,
+        project: &ProjectId,
+        word: &Word,
+    ) -> Result<bool, AbuseStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let done =
+            sqlx::query("UPDATE takedowns SET down = false, cleared = true WHERE project = $1 AND down")
+                .bind(project.as_str())
+                .execute(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        if done.rows_affected() == 0 {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(false);
+        }
+        told(tx, word).await?;
+        Ok(true)
     }
 }

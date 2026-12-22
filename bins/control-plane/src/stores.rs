@@ -8,12 +8,12 @@ use weft_adapter_postgres::PgStores;
 use weft_application::Autoscaling;
 use weft_ports::AppKeyStore;
 use weft_ports::{
-    AbuseStore, ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore,
-    BypassStore, ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore,
-    EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue,
-    KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
-    ProjectStore, ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
-    SpreadStore, StorageStore, UploadStore, UptimeStore, WebhookStore,
+    ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore, BypassStore,
+    ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore, EnvStore,
+    HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions,
+    KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore, ProjectStore,
+    ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
+    StorageStore, TellsOfServers, TellsOfTakedowns, TellsOfUptime, UploadStore, WebhookStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
@@ -28,6 +28,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
         + SealedValues
         + KeyedServers
         + InstallKeyStore
+        + TellsOfServers<Self::Activity>
         + 'static;
     type Env: EnvStore + SealedValues + 'static;
     type Logs: LogStore + 'static;
@@ -42,7 +43,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     /// What each app did by the minute (decision 0054).
     type Metrics: MetricStore + 'static;
     /// Each production's uptime checks, standing and outages (decision 0055).
-    type Uptime: UptimeStore + 'static;
+    type Uptime: TellsOfUptime<Self::Activity> + 'static;
     /// Each project's background jobs and their deliveries (decision 0057).
     type BackgroundJobs: BackgroundJobStore + 'static;
     /// The agent rollout every control plane on the store shares (decision 0069).
@@ -54,7 +55,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     /// Each team's daily allowance of projects and servers (decision 0088).
     type Allowances: AllowanceStore + 'static;
     /// Reports of abuse and the projects taken down (decision 0089).
-    type Abuse: AbuseStore + 'static;
+    type Abuse: TellsOfTakedowns<Self::Activity> + 'static;
     /// Folders uploaded to deploy (decision 0096).
     type Uploads: UploadStore + 'static;
     /// What each server last said of the apps it serves (decision 0097).

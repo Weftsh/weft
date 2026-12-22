@@ -309,6 +309,27 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `weft dev` reads its folder on macOS, where it found no `package.json` or `vercel.json` in any.
 - A Dockerfile app whose image has a link for `/etc` gets its `hosts`, `hostname` and `resolv.conf` where the link leads
   in the image. One whose link leads out of it does not start, and says why.
+- Weft's own name server answers a malformed query with no more than was sent, and one host holds at most eight of its
+  TCP connections, a minute each, so that there is always room for others (decision 0050).
+- `weft servers destroy` never loses a server you pay for: where your cloud has not said yet whether it made the server,
+  it says so and to try again in up to ten minutes, and then finds the server and removes it; one still booting goes at
+  once, and no app is placed on it as it does (decision 0038).
+- A name Weft publishes in an operator's DigitalOcean domain is never left behind, pointing at a server that is gone,
+  when a change is cut off half way. The operator's token needs **domain:delete** besides `domain:read` and
+  `domain:create`, or no name moves or goes (decision 0195).
+- The control plane stops, to be started again, when its name server or what tells it of other control planes' changes
+  has ended, where it went on and said it was well (decisions 0043 and 0050).
+- One busy team no longer holds up everyone's names: the operator's Cloudflare, Route 53 or DigitalOcean is asked for
+  the names Weft holds only when one of them would change, with calls to spare, and what is taken down goes first
+  (decision 0050).
+- A server that goes offline and a production that goes down are told to the team, in its activity log and by mail,
+  though the control plane or its database failed at that moment (decisions 0055 and 0074).
+- An app the reputation check takes down, and one the operator puts back, are told to the team the same way
+  (decision 0089).
+- A build that ran out of tries is always shown as failed, and a finished production build always goes live, though the
+  control plane or its database failed at that moment; builds left "Building" for ever by it before are ended too
+  (decision 0040).
+- The control plane's memory no longer grows with every custom domain anyone ever checked.
 - CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run

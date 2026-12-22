@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use weft_domain::abuse::{NewReport, Report, ReportState, Said, Takedown};
 use weft_domain::reputation::Threat;
 use weft_domain::{ProjectId, ProjectSlug, Timestamp};
-use weft_ports::{AbuseStore, AbuseStoreError, ReputationError, UrlReputation};
+use weft_ports::{AbuseStore, AbuseStoreError, ReputationError, TellsOfTakedowns, UrlReputation, Word};
 
-use crate::lock;
+use crate::{MemoryActivity, lock};
 
 #[derive(Debug, Clone)]
 struct Standing {
@@ -109,25 +109,6 @@ impl AbuseStore for MemoryAbuse {
         Ok(())
     }
 
-    async fn take_down_unless_cleared(&self, takedown: &Takedown) -> Result<bool, AbuseStoreError> {
-        let mut held = lock(&self.0);
-        if held.standings.get(&takedown.project).is_some_and(|s| s.down || s.cleared) {
-            return Ok(false);
-        }
-        held.close_reports_of(&takedown.project);
-        let standing = Standing { takedown: takedown.clone(), down: true, cleared: false };
-        held.standings.insert(takedown.project.clone(), standing);
-        Ok(true)
-    }
-
-    async fn restore(&self, project: &ProjectId) -> Result<bool, AbuseStoreError> {
-        let mut held = lock(&self.0);
-        let Some(standing) = held.standings.get_mut(project).filter(|s| s.down) else { return Ok(false) };
-        standing.down = false;
-        standing.cleared = true;
-        Ok(true)
-    }
-
     async fn taken_down(&self) -> Result<Vec<Takedown>, AbuseStoreError> {
         self.1.fetch_add(1, Ordering::SeqCst);
         Ok(lock(&self.0).down(|_| true))
@@ -139,6 +120,39 @@ impl AbuseStore for MemoryAbuse {
 
     async fn takedown_of(&self, project: &ProjectId) -> Result<Option<Takedown>, AbuseStoreError> {
         Ok(lock(&self.0).standings.get(project).filter(|s| s.down).map(|s| s.takedown.clone()))
+    }
+}
+
+impl TellsOfTakedowns<MemoryActivity> for MemoryAbuse {
+    async fn take_down_unless_cleared(
+        &self,
+        activity: &MemoryActivity,
+        takedown: &Takedown,
+        word: &Word,
+    ) -> Result<bool, AbuseStoreError> {
+        let mut held = lock(&self.0);
+        if held.standings.get(&takedown.project).is_some_and(|s| s.down || s.cleared) {
+            return Ok(false);
+        }
+        activity.say(word).map_err(AbuseStoreError::Unavailable)?;
+        held.close_reports_of(&takedown.project);
+        let standing = Standing { takedown: takedown.clone(), down: true, cleared: false };
+        held.standings.insert(takedown.project.clone(), standing);
+        Ok(true)
+    }
+
+    async fn restore(
+        &self,
+        activity: &MemoryActivity,
+        project: &ProjectId,
+        word: &Word,
+    ) -> Result<bool, AbuseStoreError> {
+        let mut held = lock(&self.0);
+        let Some(standing) = held.standings.get_mut(project).filter(|s| s.down) else { return Ok(false) };
+        activity.say(word).map_err(AbuseStoreError::Unavailable)?;
+        standing.down = false;
+        standing.cleared = true;
+        Ok(true)
     }
 }
 
@@ -195,6 +209,7 @@ mod tests {
     use super::*;
 
     weft_testkit::abuse_store_contract!((MemoryAbuse::default(), ()));
+    weft_testkit::tells_of_takedowns_contract!(((MemoryAbuse::default(), MemoryActivity::default()), ()));
 
     fn canned() -> (FakeReputation, ()) {
         let reputation = FakeReputation::default();

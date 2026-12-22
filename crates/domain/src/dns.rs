@@ -59,8 +59,10 @@ pub fn zone_changes(published: &Zone, wanted: &Zone, ours: OurDomains<'_>) -> Ve
         .filter(|name| ours.holds(name))
         .filter_map(|name| {
             let want = wanted.get(name).cloned().unwrap_or_default();
+            // Published at no address: what a change cut off left, to finish or to remove.
+            let half_made = published.get(name).is_some_and(BTreeSet::is_empty);
             let have = published.get(name).cloned().unwrap_or_default();
-            (want != have).then(|| ZoneChange { name: name.clone(), addresses: want })
+            (half_made || want != have).then(|| ZoneChange { name: name.clone(), addresses: want })
         })
         .collect()
 }

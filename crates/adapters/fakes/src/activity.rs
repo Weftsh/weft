@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 
 use weft_domain::{Activity, AlertAddress, EmailAddress, TeamAlertSettings, TeamId, Timestamp};
 use weft_ports::{ActivityStore, ActivityStoreError};
@@ -10,7 +11,11 @@ use weft_ports::{ActivityStore, ActivityStoreError};
 use crate::lock;
 
 #[derive(Debug, Default)]
-pub struct MemoryActivity(pub(crate) Mutex<Log>);
+pub struct MemoryActivity(
+    pub(crate) Mutex<Log>,
+    /// Whether the next word is not written (`fail_next_word`).
+    pub(crate) AtomicBool,
+);
 
 #[derive(Debug, Default)]
 pub(crate) struct Log {

@@ -34,8 +34,8 @@ pub enum Publisher {
     /// `WEFT_ROUTE53_SECRET_ACCESS_KEY`, with `WEFT_ROUTE53_SESSION_TOKEN` for a temporary key), through Route
     /// 53's API or the one `WEFT_ROUTE53_API_URL` names.
     Route53 { credentials: Credentials, api: String },
-    /// In the operator's DigitalOcean domains (`WEFT_DIGITALOCEAN_DNS_TOKEN`, a token with domain:read and
-    /// domain:create on them), through DigitalOcean's API or the one `WEFT_DIGITALOCEAN_DNS_API_URL` names
+    /// In the operator's DigitalOcean domains (`WEFT_DIGITALOCEAN_DNS_TOKEN`, a token with domain:read, domain:create
+    /// and domain:delete on them), through DigitalOcean's API or the one `WEFT_DIGITALOCEAN_DNS_API_URL` names
     /// (decision 0195).
     DigitalOcean { token: String, api: String },
 }
@@ -60,14 +60,17 @@ impl std::fmt::Debug for Publisher {
     }
 }
 
-/// The least time between passes through Cloudflare's API. Each pass lists the zone once; Cloudflare allows
-/// 1,200 calls in five minutes, and a pass every two seconds makes 150 with room for every change.
+/// The least time between passes through Cloudflare's API. Each pass lists the zone once, 5,000 records a call;
+/// Cloudflare allows 1,200 calls in five minutes, and a pass every two seconds makes 150 with room for every change. A
+/// larger zone's passes are further apart, through any provider: listing takes half its allowance at most
+/// (`weft_ports::Allowance`, which each says for itself).
 pub const CLOUDFLARE_SETTLE: Duration = Duration::from_secs(2);
 
 /// The same through Route 53's, which takes five calls a second for a whole AWS account, other tools' included.
 pub const ROUTE53_SETTLE: Duration = Duration::from_secs(5);
 
-/// The same through DigitalOcean's Domains API (5,000 calls an hour for a token).
+/// The same through DigitalOcean's Domains API, which takes 5,000 calls an hour for a token and lists 200 records a
+/// call: passes are further apart once Weft has more than a page there, a hundred names or so.
 pub const DIGITALOCEAN_SETTLE: Duration = Duration::from_secs(2);
 
 impl Settings {

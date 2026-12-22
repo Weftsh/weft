@@ -1,13 +1,13 @@
 //! Uptime checks on Postgres (decision 0055): a minute is claimed by inserting its row, and a check moves the
-//! project's standing in a transaction that holds an advisory lock on the project, so two control planes
-//! recording at once take turns (`specs/tla/Uptime.tla`'s compare-and-set).
+//! project's standing, and tells its team, in a transaction that holds an advisory lock on the project, so two
+//! control planes recording at once take turns (`specs/tla/Uptime.tla`'s compare-and-set).
 
 use sqlx::{Postgres, Transaction};
 use weft_domain::{
     Check, Found, KEPT_OUTAGES, KEPT_UPTIME_CHECKS, Outage, ProjectId, Timestamp, UptimeChange,
     UptimeStanding, UptimeStatus,
 };
-use weft_ports::{UptimeRecord, UptimeStore, UptimeStoreError};
+use weft_ports::{Recorded, TellsOfUptime, UptimeRecord, UptimeStore, UptimeStoreError, Word};
 
 use crate::PgStores;
 
@@ -171,32 +171,6 @@ impl UptimeStore for PgStores {
         Ok(claimed.rows_affected() == 1)
     }
 
-    async fn record(
-        &self,
-        project: &ProjectId,
-        check: Check,
-    ) -> Result<Option<UptimeChange>, UptimeStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('uptime:' || $1, 0))")
-            .bind(project.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        keep(&mut tx, project, &check).await?;
-        let prior = standing_of(&mut *tx, project).await?;
-        let mut change = None;
-        if let Some(applied) = UptimeStanding::apply(prior.as_ref(), &check) {
-            stand(&mut tx, project, &applied.standing).await?;
-            if let Some(told) = &applied.change {
-                mark(&mut tx, project, told).await?;
-            }
-            change = applied.change;
-        }
-        forget(&mut tx, project, check.at).await?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(change)
-    }
-
     async fn read(&self, project: &ProjectId, since: u64) -> Result<UptimeRecord, UptimeStoreError> {
         let checks: Vec<CheckRow> = sqlx::query_as(
             "SELECT minute, at, status, why, took_ms FROM uptime_checks \
@@ -226,5 +200,41 @@ impl UptimeStore for PgStores {
                 })
                 .collect(),
         })
+    }
+}
+
+impl TellsOfUptime<PgStores> for PgStores {
+    async fn record(
+        &self,
+        _: &PgStores,
+        project: &ProjectId,
+        check: &Check,
+        told: Option<&(UptimeChange, Word)>,
+    ) -> Result<Recorded, UptimeStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('uptime:' || $1, 0))")
+            .bind(project.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        keep(&mut tx, project, check).await?;
+        let prior = standing_of(&mut *tx, project).await?;
+        let mut change = None;
+        if let Some(applied) = UptimeStanding::apply(prior.as_ref(), check) {
+            if let Some(made) = &applied.change {
+                let Some((_, word)) = told.filter(|(of, _)| of == made) else {
+                    tx.rollback().await.map_err(unavailable)?;
+                    let ever_healthy = applied.standing.ever_healthy;
+                    return Ok(Recorded::Untold { change: made.clone(), ever_healthy });
+                };
+                mark(&mut tx, project, made).await?;
+                crate::tells::say(&mut tx, word).await.map_err(unavailable)?;
+            }
+            stand(&mut tx, project, &applied.standing).await?;
+            change = applied.change;
+        }
+        forget(&mut tx, project, check.at).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(Recorded::Kept(change))
     }
 }

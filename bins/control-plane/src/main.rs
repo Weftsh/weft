@@ -314,6 +314,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
             .map_err(|e| anyhow::anyhow!("reading the sealed values to check the secret key: {e}"))?;
         eprintln!("{}", weft_control_plane::rekeying::said(keys, &standing).map_err(anyhow::Error::msg)?);
     }
+    let asked_to_stop = signalled();
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     eprintln!("weft control plane on http://{}", listener.local_addr()?);
     if config.agent_token.is_none() {
@@ -323,19 +324,24 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
         .map_err(anyhow::Error::msg)?;
     let mut loops = Loops::of(&state, probe);
     weft_control_plane::telemetry::start(&state, telemetry, &mut loops);
-    // Answers until the control plane stops.
-    let _names = publish_names(&state, config, &mut loops).await?;
+    let mut name_server = publish_names(&state, config, &mut loops).await?;
     let changes = state.changes.clone();
-    let (failed, failure) = tokio::sync::oneshot::channel();
+    let (stopped, how) = tokio::sync::oneshot::channel();
     let stopping = async move {
-        tokio::select! {
-            () = signalled() => eprintln!("weft control plane stopping: answering what is in flight"),
-            ended = loops.first_ended() => drop(failed.send(ended)),
+        let ended = tokio::select! {
+            () = asked_to_stop => None,
+            ended = loops.first_ended() => Some(ended),
+            ended = name_server.first_ended() => Some(ended),
+        };
+        if ended.is_none() {
+            eprintln!("weft control plane stopping: answering what is in flight");
         }
         changes.close();
+        // Names are answered for as long as anything is.
+        drop(stopped.send((ended, name_server)));
     };
     weft_control_plane::serving::serve(listener, router(state), stopping).await;
-    if let Ok(ended) = failure.await {
+    if let Ok((Some(ended), _)) = how.await {
         // What runs the control plane starts it again once it ends: one that served on without the loop never was.
         anyhow::bail!("{ended}, so the control plane stops, to be started again");
     }

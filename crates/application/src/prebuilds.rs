@@ -165,8 +165,8 @@ impl<
                 return Ok(());
             }
         }
-        crate::traced_jobs::Traced(self.jobs).finish(&job.id, server, now, outcome).await?;
-        Ok(())
+        let closed = crate::traced_jobs::Traced(self.jobs).finish(&job.id, server, now, outcome).await?;
+        self.told(&closed).await
     }
 
     /// Ends a prebuild's deployment as the prebuild ended, while the deploy's job still waits: failed or skipped

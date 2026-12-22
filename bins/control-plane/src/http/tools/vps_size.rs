@@ -161,7 +161,7 @@ fn track<S: Stores>(state: &AppState<S>, result: &VpsResult, source: super::Tool
         ]),
         at: state.clock.now(),
     };
-    tokio::spawn(async move {
+    crate::loops::aside(async move {
         if let Err(error) = analytics.capture_boxed(vec![event]).await {
             eprintln!("{EVENT} tracking: {error}");
         }

@@ -30,6 +30,15 @@ worked. How do customer apps get a dedicated default domain, collision-free host
   `weft.cx`). Names are still published in one place only. The reconcile loop already points each name at the
   app's server or the team's edge address, and removes it when the project is gone — including when a project
   moves or edge mode toggles.
+  Changed 21 December 2026: DigitalOcean keeps no owner beside a record, so a name is Weft's by a TXT mark, and each
+  record is a call of its own. The mark was made after the addresses and removed before them, so a control plane that
+  stopped, or DigitalOcean failing, between the two left an address that looked like the operator's own: never moved,
+  never taken down, pointing at a server someone else may rent next. The mark is now the first made and the last
+  removed, a name with a mark and no address is listed and finished by the next pass (`specs/tla/Names.tla`), and the
+  token is said to need `domain:delete` too, without which no name moves or goes. Route 53 changes a name in one
+  batch and Cloudflare marks each record itself: neither had the gap, and the same test holds all three. An address
+  left before this has no mark and Weft cannot tell it from yours: look once for A and AAAA records in the shape of
+  Weft's names with no TXT beside them, and remove those of projects that are gone.
 - **HTTPS stays HTTP-01 per host** on the router (decision 0018): once DNS answers, ACME issues for
   `<project>-<scope>.weft.cx` as it does for any other name in the routing table. Verified custom domains still
   win as the shown production URL and the uptime target (canonical domain).

@@ -1,5 +1,6 @@
 //! `ActivityStore` on Postgres: an append-only table, each team's entries read newest first.
 
+use sqlx::PgExecutor;
 use weft_domain::{Activity, TeamId, Timestamp};
 use weft_ports::{ActivityStore, ActivityStoreError};
 
@@ -9,21 +10,23 @@ fn unavailable(error: impl std::fmt::Display) -> ActivityStoreError {
     ActivityStoreError::Unavailable(error.to_string())
 }
 
-impl ActivityStore for PgStores {
-    async fn record(&self, entry: Activity) -> Result<(), ActivityStoreError> {
-        sqlx::query(
-            "INSERT INTO activity (team, at, by_whom, what, why, done) VALUES ($1, $2, $3, $4, $5, $6)",
-        )
+/// Writes `entry` in its team's log, through the pool or in a transaction with what it tells of.
+pub(crate) async fn log(to: impl PgExecutor<'_>, entry: &Activity) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO activity (team, at, by_whom, what, why, done) VALUES ($1, $2, $3, $4, $5, $6)")
         .bind(entry.team.as_str())
         .bind(millis(entry.at))
         .bind(&entry.by)
         .bind(&entry.what)
         .bind(&entry.why)
         .bind(entry.done)
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(())
+        .execute(to)
+        .await?;
+    Ok(())
+}
+
+impl ActivityStore for PgStores {
+    async fn record(&self, entry: Activity) -> Result<(), ActivityStoreError> {
+        log(&self.pool, &entry).await.map_err(unavailable)
     }
 
     async fn recent_by(

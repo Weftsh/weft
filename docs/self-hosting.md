@@ -196,9 +196,9 @@ temporary key) for a key allowed `route53:ListHostedZonesByName`, `route53:ListR
 `route53:ChangeResourceRecordSets` and nothing more: each name Weft keeps there has a TXT record beside it that
 says so, Weft never changes a name without one, and a name where you have records of your own is left to you
 (the control plane's log says which). If they are DigitalOcean Domains (as `weft.cx` is on the hosted plane),
-set `WEFT_DIGITALOCEAN_DNS_TOKEN` to a personal access token that can read and write DNS for that zone
-(optional `WEFT_DIGITALOCEAN_DNS_API_URL` for a stand-in): each name Weft keeps has a TXT mark beside it the
-same way Route 53 does. Names are published in one of these places, never two.
+set `WEFT_DIGITALOCEAN_DNS_TOKEN` to a personal access token with the scopes `domain:read`, `domain:create` and
+`domain:delete` (optional `WEFT_DIGITALOCEAN_DNS_API_URL` for a stand-in): each name Weft keeps has a TXT mark beside
+it the same way Route 53 does. Names are published in one of these places, never two.
 Where the control plane publishes names (any of these) and sign-up is closed, the routing table offers the
 operator's servers the previews wildcard, `*.<previews domain>`, to prove by DNS-01: a server's agent hands each
 challenge's value to the control plane (`PUT /v1/agent/challenges`), which publishes it where the names go,
@@ -214,7 +214,7 @@ On the hosted machine, `/etc/weft/control-plane.env` needs at least:
 WEFT_PLATFORM_DOMAIN=weft.cx
 WEFT_PREVIEWS_DOMAIN=preview.weft.cx
 WEFT_PUBLIC_URL=https://app.weft.sh
-WEFT_DIGITALOCEAN_DNS_TOKEN=<token with Domains read/write on weft.cx>
+WEFT_DIGITALOCEAN_DNS_TOKEN=<token with domain:read, domain:create and domain:delete>
 ```
 
 `WEFT_PUBLIC_URL` stays on `app.weft.sh`. Do not set `WEFT_DNS_LISTEN`, `WEFT_CLOUDFLARE_TOKEN`, or

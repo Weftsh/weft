@@ -16,7 +16,7 @@ use weft_ports::{
     EdgeStore, MoveStore, ProjectStore, ProjectStoreError, ServerStore, ServerStoreError, SpreadStore,
 };
 
-use crate::challenges::{ChallengesPass, publish_challenges};
+use crate::challenges::{ChallengesPass, kept_challenges, publish_challenges};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NamesError {
@@ -50,14 +50,18 @@ impl From<AbuseStoreError> for NamesError {
     }
 }
 
-/// What one pass did: the names it changed, in name order, and those the publisher refused, each with why
-/// (a name its owner holds at the provider, say), which the next pass tries again; and what it did to the values of
-/// DNS-01 challenges (decision 0101).
+/// What one pass did: the names it changed, those it removed first and each in name order, and those the publisher
+/// refused, each with why (a name its owner holds at the provider, say), which the next pass tries again; and what it
+/// did to the values of DNS-01 challenges (decision 0101).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pass {
     pub changed: Vec<ZoneChange>,
     pub refused: Vec<(ZoneChange, DnsError)>,
     pub challenges: ChallengesPass,
+    /// The zone it brought what is published to.
+    pub wanted: Zone,
+    /// The calls to the provider's API that listing what was published took.
+    pub calls: u32,
 }
 
 #[derive(Debug)]
@@ -83,7 +87,8 @@ where
     A: AbuseStore,
 {
     /// One pass: what is published is read first, then where apps run, and each name that differs is set or
-    /// removed. What it changed, in name order, and what the publisher refused. A pass that fails part way (the
+    /// removed. What it changed, and what the publisher refused. The names to remove go first, a project taken down
+    /// among them, so that they never wait on how many others are to be made. A pass that fails part way (the
     /// publisher cannot be reached) leaves the rest for the next, which
     /// reads what is published again rather than trusting what it did (`specs/tla/Names.tla`): another
     /// control plane may have changed it since.
@@ -99,9 +104,47 @@ where
     /// The values of DNS-01 challenges go first, since a router waits on them: what is published is read, then
     /// what servers keep, and each value brought in or taken out on its own (`crate::challenges`).
     pub async fn reconcile(&self, now: Timestamp) -> Result<Pass, NamesError> {
-        let published = self.dns.published().await?;
-        let challenges = self.dns.challenges().await?;
-        let challenges = publish_challenges(self.dns, self.servers, challenges, now).await?;
+        let published = self.dns.listed().await?;
+        let challenges = publish_challenges(self.dns, self.servers, published.challenges, now).await?;
+        let (switched, leaving) = self.to_record().await?;
+        let wanted = self.wanted(now).await?;
+        let mut pass = Pass { challenges, calls: published.calls, ..Pass::default() };
+        let changes = zone_changes(&published.names, &wanted, self.domains);
+        let (removed, set): (Vec<_>, Vec<_>) = changes.into_iter().partition(ZoneChange::removes);
+        for change in removed.into_iter().chain(set) {
+            match self.dns.publish(&change.name, &change.addresses).await {
+                Ok(()) => pass.changed.push(change),
+                // One name refused (its owner holds it at the provider) holds back no other.
+                Err(refused @ DnsError::Refused(_)) => pass.refused.push((change, refused)),
+                // A provider that cannot be reached will not take the next name either.
+                Err(down @ (DnsError::Unavailable(_) | DnsError::Limited { .. })) => return Err(down.into()),
+            }
+        }
+        for id in &switched {
+            self.servers.names_moved(id, now).await?;
+        }
+        for (project, server) in &leaving {
+            self.servers.names_left(project, server, now).await?;
+        }
+        pass.wanted = wanted;
+        Ok(pass)
+    }
+
+    /// Whether a pass now would find what `last` left, by the stores alone: no name to point elsewhere, no challenge's
+    /// value to bring in or take away, nothing to record. Most of what changes for a team moves no name (a job its
+    /// app reports, a build that starts), and asking the provider for all it holds after each would spend what it
+    /// allows. What someone else changed at the provider is not seen here: that is for the pass every so often.
+    pub async fn settled(&self, last: &Pass, now: Timestamp) -> Result<bool, NamesError> {
+        let kept = kept_challenges(self.servers, now).await?;
+        let (switched, leaving) = self.to_record().await?;
+        Ok(switched.is_empty()
+            && leaving.is_empty()
+            && kept == last.challenges.published
+            && self.wanted(now).await? == last.wanted)
+    }
+
+    /// The moves and the leaving spreads whose names have not been recorded as pointing where they should.
+    async fn to_record(&self) -> Result<(Vec<MoveId>, Vec<(ProjectId, ServerId)>), NamesError> {
         let switched: Vec<MoveId> = self
             .servers
             .moving()
@@ -118,24 +161,7 @@ where
             .filter(|s| s.phase == SpreadPhase::Leaving && s.left_at.is_none())
             .map(|s| (s.project, s.server))
             .collect();
-        let wanted = self.wanted(now).await?;
-        let mut pass = Pass { challenges, ..Pass::default() };
-        for change in zone_changes(&published, &wanted, self.domains) {
-            match self.dns.publish(&change.name, &change.addresses).await {
-                Ok(()) => pass.changed.push(change),
-                // One name refused (its owner holds it at the provider) holds back no other.
-                Err(refused @ DnsError::Refused(_)) => pass.refused.push((change, refused)),
-                // A provider that cannot be reached will not take the next name either.
-                Err(down @ DnsError::Unavailable(_)) => return Err(down.into()),
-            }
-        }
-        for id in &switched {
-            self.servers.names_moved(id, now).await?;
-        }
-        for (project, server) in &leaving {
-            self.servers.names_left(project, server, now).await?;
-        }
-        Ok(pass)
+        Ok((switched, leaving))
     }
 
     /// The zone as it should be: every project's names on our domains (production while something is live,

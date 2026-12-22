@@ -8,7 +8,7 @@
 //! store's own: they answer nothing, so they leave nothing (decision 0178). A production with a serving spread
 //! elsewhere is made at home there, where it already serves, and the spread ends in the same compare-and-set.
 //! A pass whose own move took tells the team the server went offline, by the store's compare-and-set
-//! (`ServerStore::failed`), and mails it as the offline look does: a server back within the minute is otherwise never
+//! (`TellsOfServers::failed`), and mails it as the offline look does: a server back within the minute is otherwise never
 //! told (`specs/tla/ServerOffline.tla`, `FailureTold`). It is told back once its agent calls again.
 
 use core::net::IpAddr;
@@ -21,7 +21,7 @@ use weft_domain::{
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore, DomainStoreError, EdgeStore,
     MoveStore, ProjectStore, ProjectStoreError, RolloutStore, ServerStore, ServerStoreError, SpreadStore,
-    UptimeProbe,
+    TellsOfServers, UptimeProbe, Word,
 };
 
 use crate::connection_alerts::{self, ConnectionAlertError};
@@ -101,7 +101,7 @@ pub struct FailingOver<'a, S: ?Sized, P: ?Sized, A: ?Sized, D: ?Sized, U: ?Sized
 
 impl<S, P, A, D, U, C, R> FailingOver<'_, S, P, A, D, U, C, R>
 where
-    S: ServerStore + MoveStore + SpreadStore + EdgeStore + ?Sized,
+    S: ServerStore + MoveStore + SpreadStore + EdgeStore + TellsOfServers<A> + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + AlertStore + ?Sized,
     D: DomainStore + ?Sized,
@@ -188,31 +188,28 @@ where
     }
 
     /// The team told now that `failed` went offline, when the store marks it so as last seen when judged failed: none
-    /// when a look or another pass told them first, whatever its agent has done since. Written to the activity log at
-    /// once; the alert mail is deferred as the offline look's is (decisions 0100 and 0196).
+    /// when a look or another pass told them first, whatever its agent has done since. Kept with that mark, both or
+    /// neither; the alert mail is deferred as the offline look's is (decisions 0100 and 0196).
     async fn tell_offline(
         &self,
         failed: &ServerRecord,
         now: Timestamp,
         unanswered: &Unanswered,
     ) -> Result<Option<Activity>, FailoverError> {
-        let Some(last) = self.servers.failed(&failed.id, failed.last_seen).await? else { return Ok(None) };
-        let apps = not_reached(&self.servers.placements().await?, &failed.id, unanswered.clone());
+        if failed.offline_since.is_some() {
+            return Ok(None);
+        }
+        let (servers, activity, rollouts, last) =
+            (self.servers, self.activity, self.rollouts, failed.last_seen);
+        let apps = not_reached(&servers.placements().await?, &failed.id, unanswered.clone());
         let (what, why) = went_offline(&failed.id, last, now, apps);
         let entry =
             Activity { team: failed.team.clone(), at: now, by: WATCHER.to_owned(), what, why, done: true };
-        self.activity.record(entry.clone()).await?;
-        connection_alerts::enqueue_offline(
-            self.activity,
-            self.servers,
-            self.rollouts,
-            failed,
-            &entry,
-            last,
-            now,
-        )
-        .await?;
-        Ok(Some(entry))
+        let mail =
+            connection_alerts::offline_mail(activity, servers, rollouts, failed, &entry, last, now).await?;
+        let word = Word { entry, mail };
+        let told = servers.failed(activity, &failed.id, last, &word).await?;
+        Ok(told.then_some(word.entry))
     }
 
     /// Each spread on `failed` dropped, by the store's own step, with an entry for each: it answers nothing now, so

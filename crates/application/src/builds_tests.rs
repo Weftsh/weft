@@ -375,6 +375,7 @@ fn asks_for_a_rebuild_that_gave_up_again_in_the_next_round_and_never_two_at_once
     assert_eq!(rebuild().id, again.id, "still waiting a round later: never queued beside itself");
 }
 
+mod builds_end_tests;
 #[path = "builds_lease_tests.rs"]
 mod lease;
 #[path = "builds_move_tests.rs"]
