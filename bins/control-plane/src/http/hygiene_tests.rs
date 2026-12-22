@@ -2,7 +2,7 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::json;
-use weft_domain::{AgentReport, ServerId, TeamId, Timestamp};
+use weft_domain::{AgentReport, ServerId, Standing, TeamId, Timestamp};
 use weft_ports::ServerStore;
 
 use super::tests::{TOKEN, agent, call, state};
@@ -100,6 +100,71 @@ async fn a_clean_report_stands_ok_without_version_drift() {
     let srv = list.as_array().unwrap().iter().find(|s| s["id"] == "srv_1").unwrap();
     assert_eq!(srv["hygiene"]["standing"], "ok");
     assert_eq!(srv["hygiene"]["version_drift"], false);
+    assert_eq!(srv["hygiene"]["summary"], "0 security updates");
+    assert!(srv["hygiene"].get("unknown").is_none(), "{list}");
+}
+
+#[tokio::test]
+async fn a_report_that_could_not_read_every_check_names_them_in_the_list_and_in_diagnose() {
+    let state = state();
+    let (server, team) = (ServerId::parse("srv_1").unwrap(), TeamId::first());
+    state
+        .servers
+        .seen(&server, &team, &AgentReport::new("0.1.0", Some(1024)), Timestamp::from_millis(1_000))
+        .await
+        .unwrap();
+    let app = crate::router(state);
+    // What an agent from before this said of a Debian server: no update-notifier, and all it could read is well.
+    let debian = json!({
+        "server": "srv_1",
+        "hygiene": {
+            "reboot_required": false, "unattended_upgrades": "active", "ssh_password_auth": false,
+            "tls_cert_expires_in_days": 60, "agent_version": "0.1.0"
+        }
+    });
+    let (status, body) = agent(&app, "/v1/agent/hygiene", debian).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, list) = call(&app, Method::GET, "/v1/servers", None, Some(TOKEN)).await;
+    let (_, diagnosis) = call(&app, Method::GET, "/v1/servers/srv_1/diagnose", None, Some(TOKEN)).await;
+    for hygiene in [&list[0]["hygiene"], &diagnosis["server"]["hygiene"]] {
+        assert_eq!(hygiene["standing"], "unknown", "{hygiene}");
+        assert_eq!(hygiene["unknown"], json!(["security_updates_pending", "firewall_active"]));
+        assert_eq!(hygiene["summary"], "patch status and firewall not known");
+    }
+}
+
+/// The words a server says of itself are shown to everyone who reads it, in a terminal too, and whoever has its key
+/// writes them.
+#[tokio::test]
+async fn keeps_a_servers_words_cut_to_a_line_a_person_reads() {
+    let app = crate::router(state());
+    let forged = format!("0.1.9\u{1b}[2K\r\nsrv_2  online{}", "!".repeat(100_000));
+    let hello = json!({ "server": "srv_1", "version": forged });
+    let (status, body) = agent(&app, "/v1/agent/claim", hello).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let hygiene = json!({
+        "server": "srv_1",
+        "hygiene": {
+            "reboot_required": false, "unattended_upgrades": forged, "agent_version": forged,
+            "runtime_version": forged, "cve_summary": { "source": forged, "findings": 1, "note": forged }
+        }
+    });
+    let (status, body) = agent(&app, "/v1/agent/hygiene", hygiene).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (_, shown) = call(&app, Method::GET, "/v1/servers/srv_1/diagnose", None, Some(TOKEN)).await;
+    let (server, hygiene) = (&shown["server"], &shown["server"]["hygiene"]);
+    for (said, most) in [
+        (&server["agent_version"], 64),
+        (&hygiene["agent_version"], 64),
+        (&hygiene["runtime_version"], 64),
+        (&hygiene["cve_summary"]["source"], 32),
+        (&hygiene["cve_summary"]["note"], 300),
+    ] {
+        let said = said.as_str().unwrap_or_else(|| panic!("nothing said in {shown:.2000}"));
+        assert!(said.starts_with("0.1.9 [2K  srv_2  online"), "{said:.80}");
+        assert!(said.chars().count() <= most && !said.chars().any(char::is_control), "{said:.80}");
+    }
 }
 
 #[tokio::test]
@@ -185,4 +250,29 @@ async fn another_teams_hygiene_stays_off_this_teams_servers_list() {
     let (_, list) = call(&app, Method::GET, "/v1/servers", None, Some(TOKEN)).await;
     let srv = list.as_array().unwrap().iter().find(|s| s["id"] == "srv_1").unwrap();
     assert!(srv.get("hygiene").is_none(), "another team's hygiene must not surface: {list}");
+}
+
+#[tokio::test]
+async fn a_removed_server_shows_nothing_it_said() {
+    let state = state();
+    let app = crate::router(state.clone());
+    let server = ServerId::parse("srv_1").unwrap();
+    let hello = json!({"server": "srv_1", "version": "0.1.0", "memory_mb": 2048});
+    agent(&app, "/v1/agent/claim", hello).await;
+    let well = json!({"reboot_required": false, "unattended_upgrades": "active", "security_updates_pending": 0,
+                      "ssh_password_auth": false, "firewall_active": true});
+    agent(&app, "/v1/agent/hygiene", json!({"server": "srv_1", "hygiene": well})).await;
+    let tls = json!([{"host": "shop.example.com", "state": "refused", "detail": "no answer"}]);
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": [], "tls": tls})).await;
+    let shown = async || call(&app, Method::GET, "/v1/servers/srv_1/diagnose", None, Some(TOKEN)).await.1;
+    let before = shown().await;
+    assert_eq!(before["server"]["hygiene"]["standing"], "ok", "{before}");
+    assert_eq!(before["tls"][0]["host"], "shop.example.com");
+    let (active, draining) = (Standing::Active, Standing::Draining);
+    assert!(state.servers.stand(&server, active, draining, false).await.unwrap());
+    assert!(state.servers.retire(&server).await.unwrap());
+    let after = shown().await;
+    assert_eq!(after["server"]["status"], "removed");
+    assert!(after["server"].get("hygiene").is_none(), "{after}");
+    assert!(after.get("tls").and_then(|tls| tls.as_array()).is_none_or(Vec::is_empty), "{after}");
 }

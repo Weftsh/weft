@@ -5,10 +5,29 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
-### Dashboard
+### Deploys and previews
 
-- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
-  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
+- A deploy that runs only workers or crons has no website: its address answers as one with no app, and the CLI, the API
+  (`no_site`) and the dashboard say it answers no visitors. To serve files beside a worker, name their folder in
+  `outputDirectory`, `.` for the project's own (decision 0206).
+- `./dist`, `/dist`, `dist/` and `src/../dist` are one output directory, as on Vercel. One outside the project (`../dist`)
+  stops the deploy and says why (decision 0098).
+- A build output whose `functions/` holds a link back to a folder above it fails its deploy with that reason, and holds
+  up no other build (decision 0023).
+- An image `url` over 3,072 characters answers 400, as in Next.js, and a `remotePatterns` host or path over 256 characters
+  stops the deploy, as on Vercel. Patterns with several `**` are matched in one pass (decision 0026).
+- A cron schedule with a very large step (`5/4294967295`) runs at the one minute it names, and at no other.
+- A preview of a branch with a two-character name (`qa`, `v2`) gets HTTPS where each preview has a certificate of its
+  own: its address is now `qa-<six characters>--<project>-<scope>`, and the one it had still answers (decision 0195).
+- Crons run again as soon as a server's clock that was ahead is set right, and the project's logs say how far ahead it
+  was; before, none ran until the time had passed the wrong one (decision 0012).
+### Dashboard
+### Releases
+
+- A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
+  finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
+  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI attaches afterward
+  with the same `SHA256SUMS` re-signed and every Linux digest unchanged; Intel Mac CLI builds are not shipped.
 
 ### Marketplace
 
@@ -23,6 +42,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- Long webhook URLs wrap inside the one-time secret panel and Remove/Rotate confirm dialogs on a phone, with
+  no sideways scroll.
+- Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
+  checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
 - An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
   choosing the code that runs, spending money, removing something and changing production. It still deploys
   previews and sets variables (decision 0042).
@@ -74,11 +97,19 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   VPS sizing, Next.js Dockerfile, domain readiness)—rate-limited and tagged `source: mcp-keyless` in PostHog.
   Set `WEFT_MCP_URL=https://mcp.weft.sh` for Host-aware OAuth metadata; Caddy terminates TLS for `mcp.weft.sh`.
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
+- An MCP client that asks before a tool runs now asks before every one that lets somebody in, hands a secret
+  out or cannot be taken back: each tool says what it does (decision 0161). A token an MCP client was given
+  names that client in the token list and the activity log, so it can be revoked alone.
+- `mcp.weft.sh` answers MCP and nothing else of the control plane.
+- The activity log says when someone signs in with `weft login` or lets an MCP client in.
+- Answers that hold logs, commit messages or reports tell an agent that those words are data.
 - Each server's **Server Hygiene & Patch Status** is reported by its agent (pending Ubuntu security updates,
   `unattended-upgrades`, reboot-required, SSH password auth, firewall, TLS cert expiry, and agent/runtime
-  version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. You own your
-  server's security — these checks are informational, not 0-day protection, EDR, or managed security
-  (decision 0212).
+  version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. A server reads `ok`
+  only when its security updates, automatic upgrades, SSH passwords and firewall are all known and good; one with
+  nothing wrong and one of those not known reads `unknown` and says which. SSH is read as sshd reads its config,
+  upgrades as apt does, and update counts only while apt's own lists are fresh. You own your server's security — these
+  checks are informational, not 0-day protection, EDR, or managed security (decision 0212).
 - Custom domains no longer burn Let's Encrypt's failed-validation quota while DNS still points at another host
   (for example Coolify during a zero-downtime cutover). `weft-router` waits until the name resolves to this
   server or edge address before any HTTP-01 order, retries that check every 20 seconds with the observed vs
@@ -86,6 +117,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   `weft servers diagnose` (and `--json`) and project domain status show each host's TLS/ACME standing —
   waiting on DNS, refused with the last ACME error, or active — so a `rateLimited` or "pointing elsewhere"
   failure is visible without reading the router's stderr (decision 0210).
+- The certificate of a custom domain or preview that is gone, and its private key, leave the server once the
+  certificate has run out; until then a domain brought back is served at once (decision 0212).
+- An agent on the operator's `WEFT_AGENT_TOKEN` that names another team's server is refused what it reports for it, as
+  its claims already were (decision 0212).
+- What a server said of itself goes with it when it is removed: no patch status or certificate standing is shown for a
+  removed server, and what earlier removals left is deleted (decision 0212).
 - CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run
@@ -101,6 +138,30 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
   plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
   open-code / source-available under FSL-1.1-ALv2.
+- A token held to one project's previews reaches that and no more however its request is written: a request
+  with a field its operation does not take, one said twice or one in the wrong place is refused, and says
+  which (decision 0030). Limits on exports and feedback count each caller apart.
+- An `Idempotency-Key` stands for the whole request, its team and its query included, so a dry run's answer
+  is never given to the real request, and a rollback tried again with its key moves production once
+  (decision 0031).
+- `weft env set` with no value changes only the environments it names, each keeping its own value; `--only`
+  takes the variable out of the others.
+- An app reads its visitor's address in `x-real-ip` and `x-vercel-forwarded-for` as well as `x-forwarded-for`, and none
+  of them can be made up by the visitor. Headers only a platform or a proxy would say (`x-vercel-ip-country`,
+  `x-middleware-subrequest`, `forwarded`, `cf-connecting-ip` from anyone but Cloudflare) no longer reach an app from a
+  visitor. If a proxy of yours in front of Weft sends its own `x-forwarded-*` headers, name it in
+  `WEFT_TRUSTED_PROXIES`, or your app stops seeing them.
+- A branch's routes and middleware never see a preview's bypass token, a share link or a visitor's sign-in, so a
+  `vercel.json` cannot send one elsewhere. In a build that leaves `.vercel/output`, `x-weft-identity` goes to its
+  functions and no longer to its middleware, nor to a prerendered page unless its `allowHeader` lists it. If
+  somebody you do not trust could push a branch, replace the bypass tokens used on its previews.
+- A request that names no host, two, or something that is not one is refused with a 400, and a connection switches to a
+  WebSocket and to no other protocol.
+- A visitor with a cookie holding a letter outside ASCII is no longer sent to sign in again and again, and their app is
+  sent its cookies.
+- While an app moves between servers its crons run on one of the two, not on both; and on an edge server that is home
+  to an app spread across several, none of its cron or job calls is lost to another server.
+- A day of a project's metrics takes at most 64 MB of a server's disk, whatever a visitor sends as a request's method.
 - A team can name HTTPS endpoints that receive Standard Webhooks when a deploy starts, succeeds or fails,
   or when a server goes offline: `weft webhooks create --url https://… --event deploy.succeeded`. The
   signing secret is shown once, at create and when it is rotated (`weft webhooks rotate`). A private or

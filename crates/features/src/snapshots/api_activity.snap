@@ -23,7 +23,7 @@ GET /v1/activity
     "by": "the operator's token",
     "done": true,
     "what": "tokens.create /v1/tokens",
-    "why": ""
+    "why": "project shop"
   },
   {
     "at": 1000,

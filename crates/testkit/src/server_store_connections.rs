@@ -1,6 +1,7 @@
-//! The `ServerStore` contract's cases on servers connected over SSH and the key Weft holds for each.
+//! The `ServerStore` contract's cases on whose a server is, and on servers connected over SSH and the key Weft holds
+//! for each.
 
-use weft_domain::{ConnectionKey, ServerConnection, SshTarget, Timestamp};
+use weft_domain::{AgentReport, ConnectionKey, ServerConnection, SshTarget, Timestamp};
 use weft_ports::ServerStore;
 
 use super::{ours, server, team};
@@ -92,4 +93,18 @@ pub async fn rotates_revokes_and_makes_a_key_anew_by_compare_and_set(store: &imp
     let again = key("ssh-ed25519 DDDD weft@srv_a");
     assert!(store.swap_key(&a, &s, None, Some(again.clone())).await.unwrap());
     assert_eq!(held(store).await, Some(again));
+}
+
+/// The team whose agent first called for it, whoever calls after and once it is retired too; none for one connected and
+/// never heard of.
+pub async fn says_whose_each_server_is(store: &impl ServerStore) {
+    let (theirs, gone, silent) = (server("srv_theirs"), server("srv_gone"), server("srv_silent"));
+    let at = Timestamp::from_millis(5);
+    assert!(store.seen(&theirs, &team("team_b"), &AgentReport::new("0.1.0", None), at).await.unwrap());
+    assert!(!store.seen(&theirs, &ours(), &AgentReport::new("6.6.6", None), at).await.unwrap());
+    assert!(store.bury(&gone, &ours(), at).await.unwrap());
+    store.connect(connection("srv_silent", "203.0.113.7")).await.unwrap();
+    assert_eq!(store.team_of(&theirs).await.unwrap(), Some(team("team_b")));
+    assert_eq!(store.team_of(&gone).await.unwrap(), Some(ours()));
+    assert_eq!(store.team_of(&silent).await.unwrap(), None);
 }

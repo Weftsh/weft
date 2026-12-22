@@ -10,6 +10,7 @@ pub const BYPASS_COOKIE: &str = "weft_bypass";
 
 /// The body of `bypass.create`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateBypass {
     /// `previews` (the default), or `previews-and-production`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -1,0 +1,9 @@
+id: personal-token-unlogged
+valid:
+  - 'async fn f() { personal_tokens::for_the_cli(&state, &team, &login).await?; }'
+  - 'async fn f() { personal_tokens::for_a_client(&state, &team, &login, &client).await?; }'
+invalid:
+  # As `weft login` and the MCP sign-in made one until 21 December 2026.
+  - 'async fn f() { match state.accounts().issue_token(&team, &login).await { Ok(issued) => {} Err(_) => {} } }'
+  - 'async fn f() { let (status, answer) = match state.accounts().issue_token(&team, &login).await {}; }'
+  - 'async fn f() { state.accounts().issue_client_token(&team, &login, &client).await?; }'

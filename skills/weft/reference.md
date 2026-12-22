@@ -1048,8 +1048,9 @@ Set an environment variable for production, previews or both, and deploy again w
 | --- | --- | --- |
 | `name` | required | The project's name |
 | `key` | required | The variable's name: letters, digits and `_`, such as DATABASE_URL |
-| `value` | required | The value, kept encrypted; empty keeps the sealed value when editing scopes |
+| `value` | required | The value, kept encrypted; empty, each environment named keeps the one it has |
 | `environments` | optional | production, preview, or both comma-separated (default: both) |
+| `only` | flag | Take the value away from every environment not named |
 | `dry_run` | flag | Say what would happen, and change nothing |
 | `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
@@ -1087,7 +1088,7 @@ Copy variables from another project on the same team, resealing server-side (nev
 
 - HTTP: `POST /v1/projects/{name}/env/copy-from`
 - MCP tool: `copy_env_from`
-- Token: one that reaches the project; production's when it sets production
+- Token: one that reaches the project; production's for production's values
 
 | Input | | What it is |
 | --- | --- | --- |

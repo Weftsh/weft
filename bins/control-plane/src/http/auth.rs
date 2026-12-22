@@ -5,13 +5,18 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use weft_application::{AppKeys, SessionCaller};
+use weft_application::{AppKeys, Holder, SessionCaller};
 use weft_contracts::ErrorCode;
 use weft_domain::{Caller, TeamId};
 
 use super::cookies::{self, SESSION};
 use super::{Failure, Team, same};
 use crate::state::{AppState, Stores};
+
+/// Marks a request a browser's session asks, in its extensions: a secret no session is given is refused it further in
+/// (`weft_contracts::secrets`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BySession;
 
 /// The operator's token, the personal token of someone still on its team, an agent token that has not run
 /// out (held to its scope further in), or the session of a browser signed in as a member. A bearer token wins
@@ -22,9 +27,19 @@ pub(super) async fn require_token<S: Stores>(
     next: Next,
 ) -> Response {
     let found = match bearer(request.headers()) {
-        Some(token) => by_token(&state, token).await,
+        Some(token) => by_token(&state, token).await.map(|held| {
+            // The activity log tells the member from the program that acts as them.
+            if let Some(through) = held.through {
+                request.extensions_mut().insert(through);
+            }
+            (held.team, held.caller)
+        }),
         None => match cookies::read(request.headers(), SESSION, &state.public_url) {
-            Some(session) => by_session(&state, request.method(), request.headers(), session).await,
+            Some(session) => {
+                let found = by_session(&state, request.method(), request.headers(), session).await;
+                request.extensions_mut().insert(BySession);
+                found
+            }
             None => Err(unauthorized()),
         },
     };
@@ -46,20 +61,18 @@ pub(super) async fn require_token<S: Stores>(
     response
 }
 
-pub(super) async fn by_token<S: Stores>(
-    state: &AppState<S>,
-    token: &str,
-) -> Result<(TeamId, Caller), Response> {
+pub(super) async fn by_token<S: Stores>(state: &AppState<S>, token: &str) -> Result<Holder, Response> {
+    let itself = |team, caller| Holder { team, caller, through: None };
     if same(token.as_bytes(), state.token.as_bytes()) {
-        return Ok((TeamId::first(), Caller::Operator));
+        return Ok(itself(TeamId::first(), Caller::Operator));
     }
     // An app's own key is known by its signature, and production's by its generation too (decision 0187); what it
     // may do is held further in.
     if let Some(key) = (AppKeys { auth: state.app_keys.as_ref() }).check(token) {
         super::app_key::taken(state, &key).await?;
-        return Ok((key.team.clone(), Caller::App(key)));
+        return Ok(itself(key.team.clone(), Caller::App(key)));
     }
-    match state.accounts().caller_for(token).await {
+    match state.accounts().holder_of(token).await {
         Ok(Some(found)) => Ok(found),
         Ok(None) => Err(unauthorized()),
         Err(error) => Err(Failure::from(error).into_response()),

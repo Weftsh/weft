@@ -1,0 +1,24 @@
+id: count-for-everybody
+valid:
+  # Counts held by the state, each against whoever asks.
+  - |
+    const EXPORTS: Quota = Quota { what: "env.export", each: 20, together: 200 };
+  - |
+    pub struct AppState { pub(crate) quotas: Arc<Quotas> }
+  # Made once, and the same from then on.
+  - |
+    static DOCUMENT: LazyLock<String> = LazyLock::new(weft_contracts::openapi::written);
+  # Counts by address.
+  - |
+    static LIMITER: LazyLock<IpRateLimiter> = LazyLock::new(IpRateLimiter::new);
+invalid:
+  # The export's, as it stood.
+  - |
+    static EXPORT_SEEN: PerMinute = PerMinute { minute: AtomicU32::new(0), count: AtomicU32::new(0) };
+  # The browser errors' and feedback's.
+  - |
+    static CLIENT_ERRORS_SEEN: PerMinute = PerMinute { minute: AtomicU32::new(0), count: AtomicU32::new(0) };
+  - |
+    static FEEDBACK_SEEN: PerMinute = PerMinute { minute: AtomicU32::new(0), count: AtomicU32::new(0) };
+  - |
+    static SENT: Mutex<u32> = Mutex::new(0);

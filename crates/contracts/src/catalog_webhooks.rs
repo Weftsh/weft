@@ -1,6 +1,7 @@
 //! Outbound Standard Webhooks (decision 0209), listed in `OPERATIONS`. A team names HTTPS endpoints and Weft
 //! POSTs signed events there. The routes are `/v1/hooks`, not `/v1/webhooks`, which GitHub and Stripe already use.
 
+use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
 const ID: Input =
@@ -9,6 +10,7 @@ const ID: Input =
 pub(crate) const LIST: Operation = Operation {
     id: "webhooks.list",
     guard: Guard::Team,
+    effect: Effect::READS,
     method: Method::Get,
     path: "/v1/hooks",
     cli: &["webhooks"],
@@ -20,6 +22,7 @@ pub(crate) const LIST: Operation = Operation {
 pub(crate) const CREATE: Operation = Operation {
     id: "webhooks.create",
     guard: Guard::Team,
+    effect: Effect::OPENS.every_time().outside(),
     method: Method::Post,
     path: "/v1/hooks",
     cli: &["webhooks", "create"],
@@ -44,6 +47,7 @@ pub(crate) const CREATE: Operation = Operation {
 pub(crate) const SHOW: Operation = Operation {
     id: "webhooks.show",
     guard: Guard::Team,
+    effect: Effect::READS,
     method: Method::Get,
     path: "/v1/hooks/{id}",
     cli: &["webhooks", "show"],
@@ -55,6 +59,7 @@ pub(crate) const SHOW: Operation = Operation {
 pub(crate) const UPDATE: Operation = Operation {
     id: "webhooks.update",
     guard: Guard::Team,
+    effect: Effect::OVERWRITES.outside(),
     method: Method::Put,
     path: "/v1/hooks/{id}",
     cli: &["webhooks", "update"],
@@ -86,6 +91,7 @@ pub(crate) const UPDATE: Operation = Operation {
 pub(crate) const DELETE: Operation = Operation {
     id: "webhooks.delete",
     guard: Guard::Team,
+    effect: Effect::OVERWRITES,
     method: Method::Delete,
     path: "/v1/hooks/{id}",
     cli: &["webhooks", "delete"],
@@ -97,6 +103,7 @@ pub(crate) const DELETE: Operation = Operation {
 pub(crate) const ROTATE: Operation = Operation {
     id: "webhooks.rotate",
     guard: Guard::Team,
+    effect: Effect::OVERWRITES.every_time(),
     method: Method::Post,
     path: "/v1/hooks/{id}/rotate",
     cli: &["webhooks", "rotate"],
@@ -108,6 +115,7 @@ pub(crate) const ROTATE: Operation = Operation {
 pub(crate) const TEST: Operation = Operation {
     id: "webhooks.test",
     guard: Guard::Team,
+    effect: Effect::ADDS.every_time().outside(),
     method: Method::Post,
     path: "/v1/hooks/{id}/test",
     cli: &["webhooks", "test"],
@@ -127,6 +135,7 @@ pub(crate) const TEST: Operation = Operation {
 pub(crate) const DELIVERIES: Operation = Operation {
     id: "webhooks.deliveries",
     guard: Guard::Team,
+    effect: Effect::READS,
     method: Method::Get,
     path: "/v1/hooks/{id}/deliveries",
     cli: &["webhooks", "deliveries"],

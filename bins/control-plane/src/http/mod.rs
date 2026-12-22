@@ -55,6 +55,7 @@ mod oauth_consent;
 mod openapi;
 mod page_policy;
 mod pages;
+mod personal_tokens;
 mod preview_sign_in;
 mod production_key;
 pub(crate) mod projects;
@@ -86,7 +87,10 @@ pub(crate) mod tools;
 mod uploads;
 mod uptime;
 
+pub(crate) use self::auth::BySession;
 pub(crate) use self::failure::Failure;
+#[cfg(test)]
+use self::routes::operations;
 pub use self::routes::router;
 pub(crate) use self::team::Team;
 
@@ -104,6 +108,8 @@ pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |diff, (x, y)| diff | (x ^ y)) == 0
 }
 
+#[cfg(test)]
+mod open_bodies_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -203,9 +209,13 @@ mod metrics_tests;
 #[cfg(test)]
 mod moves_tests;
 #[cfg(test)]
+mod operation_inputs_tests;
+#[cfg(test)]
 mod router_links_tests;
 #[cfg(test)]
 mod runs_tests;
+#[cfg(test)]
+mod scope_attack_tests;
 #[cfg(test)]
 mod server_list_tests;
 #[cfg(test)]

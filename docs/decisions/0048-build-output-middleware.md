@@ -24,6 +24,8 @@ stop and pick up again?
   - `x-middleware-request-<name>`: the request goes on with that header set, which is how middleware tells
     the page who is signed in. With `x-middleware-override-headers`, the request keeps only the headers it
     lists (and its host and the router's own `x-forwarded-*`).
+    Changed 21 December 2026: who signed in (`x-weft-identity`) stays too, as whatever the router says itself does,
+    whatever the middleware lists or sets (decision 0216).
   - Anything else (a redirect, a 401, a page) is the visitor's answer, with the `x-middleware-*` headers
     taken off.
   When it goes on, the middleware's other headers go on the final answer; `set-cookie` is added beside the

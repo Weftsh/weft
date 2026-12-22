@@ -1,0 +1,26 @@
+id: call-under-job-lock
+language: Rust
+severity: error
+message: A call to the control plane is made with the lock a job is worked on under held
+note: |
+  House-keeping takes `self.working` when it is free, to leave a job's new processes alone. The next claim waits for
+  that lock before it starts renewing its lease (30 s), so whatever is done meanwhile must end by itself: a call waits
+  up to 50 s for a control plane slow to answer, and the job is taken away. Do what needs the lock in a function of its
+  own and call once it has let go. A job's own work holds the lock with `lock()` and calls as it must.
+files:
+  - bins/agent/src/**/*.rs
+ignores:
+  - bins/agent/src/**/*_tests.rs
+rule:
+  any:
+    - pattern: $AGENT.client.$CALL($$$ARGS)
+    - pattern: $AGENT.$SHIPS($$$ARGS)
+  inside:
+    stopBy: end
+    kind: function_item
+    has:
+      stopBy: end
+      pattern: $_.working.try_lock()
+constraints:
+  SHIPS:
+    regex: ^ship_

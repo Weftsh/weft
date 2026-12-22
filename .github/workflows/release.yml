@@ -1,35 +1,42 @@
-# Makes a release (decision 0060). Started by hand, as the CI budget asks of anything heavy: Actions, Release,
-# Run workflow, with the version to tag. It builds static musl binaries for x86-64 and arm64 Linux (the agent and
-# router every server downloads, decision 0016, and the control plane with the CLI and the dashboard, for
-# self-hosting) and the CLI for macOS; packs each the same way every time; writes SHA256SUMS and an SBOM; attests
-# every file's provenance with this workflow's own identity (`gh attestation verify <file> --repo Weftsh/weft`);
-# signs SHA256SUMS with Weft's release key, which every agent checks before it takes a release (decision 0069); and
-# publishes them with the two install scripts (the CLI's, and self-hosting's) as the release v<version>. It needs the
-# WEFT_RELEASE_SIGNING_KEY secret (an Ed25519 private key, PEM, kept in the `release` environment, which only main and
-# release/v* may use) and the WEFT_RELEASE_PUBLIC_KEY variable (its raw public key, hex), and publishes nothing without them. Once the release is out, it publishes the app SDK, @weft/app,
-# to npm at the same version with npm's provenance via Trusted Publishing / GitHub OIDC (decision 0105): no
-# long-lived NPM_TOKEN. Bootstrap once (claim `@weft` / first publish, then on npmjs.com link a Trusted Publisher to
-# repo Weftsh/weft, workflow release.yml). A misconfigured publisher fails that job red; the GitHub release stands.
-# A version needs its own section in CHANGELOG.md, which becomes the
-# release's notes (decision 0110): rename `## Unreleased` to `## <version> (<date>)` in a commit before starting.
-# It is started on main, or on a branch named release/v<version> (main as it was, with that section opened, while main
-# moves on). And the commit must have passed the heavy suites a release waits on (decision 0174): run Heavy suites on it first
-# with `-f 'inputs[suites]=conformance upgrade load'`.
+# Makes a release (decision 0060, staged Apple Silicon CLI in 0216, supply chain in 0215).
+# Started by hand, as the CI budget asks of anything heavy: Actions, Release, Run workflow, with the version to tag.
+# It builds static musl binaries for x86-64 and arm64 Linux (the agent and router every server downloads, decision
+# 0016, and the control plane with the CLI and the dashboard, for self-hosting) and, in parallel, the CLI for Apple
+# Silicon macOS only (`aarch64-apple-darwin`; no Intel Mac build). Linux publish does not wait on macOS runners
+# (run 50930661479: macos-latest queued for 16 minutes and cancelled the release before agents could upgrade). As
+# soon as check, dashboard, sdk and the Linux musl builds succeed, it packs and signs them (decision 0215: pack holds
+# no key; sign alone holds WEFT_RELEASE_SIGNING_KEY in the `release` environment), writes SHA256SUMS and an SBOM,
+# attests every file's provenance with this workflow's own identity (`gh attestation verify <file> --repo Weftsh/weft`),
+# and publishes the signed GitHub Release so live weft-agent servers can auto-upgrade. A later job attaches the Apple
+# Silicon CLI tarball, extends SHA256SUMS without changing any Linux hash (`bash tools/release/extend-sums.sh`), and
+# re-signs (decision 0216). It needs the WEFT_RELEASE_SIGNING_KEY secret (an Ed25519 private key, PEM, kept in the
+# `release` environment, which only main and release/v* may use) and the WEFT_RELEASE_PUBLIC_KEY variable (its raw
+# public key, hex), and publishes nothing without them. Once the Linux release is out, it publishes the app SDK,
+# @weft/app, to npm at the same version with npm's provenance via Trusted Publishing / GitHub OIDC (decision 0105):
+# no long-lived NPM_TOKEN. Bootstrap once (claim `@weft` / first publish, then on npmjs.com link a Trusted Publisher
+# to repo Weftsh/weft, workflow release.yml). A misconfigured publisher fails that job red; the GitHub release stands.
+# A version needs its own section in CHANGELOG.md, which becomes the release's notes (decision 0110): rename
+# `## Unreleased` to `## <version> (<date>)` in a commit before starting. It is started on main, or on a branch named
+# release/v<version> (main as it was, with that section opened, while main moves on). And the commit must have passed
+# the heavy suites a release waits on (decision 0174): run Heavy suites on it first with
+# `-f 'inputs[suites]=conformance upgrade load'`.
 #
 # With `rehearse` ticked it makes, packs, sums and signs everything as a release would, installs the CLI from what it
 # packed, and keeps it all as the run's artifact, publishing nothing: no tag, no release, no attestation, nothing on
 # npm (whose publish it runs with --dry-run). It needs none of the secrets: it signs with Weft's key when it is set,
-# checking it as a release does (from main or a release's branch), and otherwise with a key made for the run; its notes are `## Unreleased`, and the
-# heavy suites a release waits on are not asked for. So the first release is not the first time this workflow runs:
+# checking it as a release does (from main or a release's branch), and otherwise with a key made for the run; its notes
+# are `## Unreleased`, and the heavy suites a release waits on are not asked for. So the first release is not the first
+# time this workflow runs:
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/release.yml/dispatches -f ref=main \
 #     -f 'inputs[version]=0.0.0-rehearsal' -f 'inputs[rehearse]=true'
 #
 # What a release signs runs as root on every server, so who can touch it is kept small (decision 0215): the jobs that
 # build and pack, which run what dependencies brought, hold no key and may change nothing; the jobs that hold one
-# (`sign`, with the signing key, `publish` and `npm`, with this repository's word) run no dependency's code, use only
-# GitHub's own actions, and check what they were handed against the signature. Nothing here is built from a cache,
-# which any job on main can write: what makes it quick is that each target's servers' programs and its people's are
-# built side by side. `cargo xtask check` holds all of it (xtask/src/workflows_supply.rs).
+# (`sign`, with the signing key; `publish-macos`, which re-signs after attaching the Apple Silicon CLI; `publish` and
+# `npm`, with this repository's word) run no dependency's code, use only GitHub's own actions, and check what they were
+# handed against the signature. Nothing here is built from a cache, which any job on main can write: what makes it
+# quick is that each target's servers' programs and its people's are built side by side. `cargo xtask check` holds all
+# of it (xtask/src/workflows_supply.rs, xtask/src/workflows_release.rs).
 name: Release
 
 on:
@@ -139,7 +146,7 @@ jobs:
           echo "::error::not yet passed on $GITHUB_SHA:$missing. Run them on it first: gh api -X POST repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/dispatches -f ref=$GITHUB_REF_NAME -f 'inputs[suites]=${missing# }'"
           exit 1
 
-  build:
+  build-linux:
     needs: check
     strategy:
       matrix:
@@ -160,16 +167,7 @@ jobs:
             os: ubuntu-latest
             part: people
             packages: -p weft-control-plane -p weft-cli
-          - target: x86_64-apple-darwin
-            os: macos-latest
-            part: people
-            packages: -p weft-cli
-          - target: aarch64-apple-darwin
-            os: macos-latest
-            part: people
-            packages: -p weft-cli
-    # Linux targets honour WEFT_LINUX_RUNNER; macOS stays on GitHub's macOS runners.
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && (vars.WEFT_LINUX_RUNNER || 'ubuntu-latest') || matrix.os }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 40
     env:
       TARGET: ${{ matrix.target }}
@@ -184,8 +182,7 @@ jobs:
           persist-credentials: false
       - name: The toolchain pinned in rust-toolchain.toml, for the target
         run: rustup show active-toolchain && rustup target add "$TARGET"
-      - if: runner.os == 'Linux'
-        uses: taiki-e/setup-cross-toolchain-action@be8cad6b026df20e8391bf21ae06f34a569cf34a # v1.46.1
+      - uses: taiki-e/setup-cross-toolchain-action@be8cad6b026df20e8391bf21ae06f34a569cf34a # v1.46.1
         with:
           target: ${{ matrix.target }}
       # Built from nothing, with no cache (decision 0215): every job on main can write one, tests and all.
@@ -212,6 +209,39 @@ jobs:
           name: bin-${{ matrix.part }}-${{ matrix.target }}
           path: out/
           if-no-files-found: error
+
+  # Apple Silicon macOS CLI only: never in `publish`'s needs; no Intel Mac target (decision 0216).
+  build-macos:
+    needs: check
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      TARGET: aarch64-apple-darwin
+      WEFT_VERSION: ${{ inputs.version }}
+      WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: The toolchain pinned in rust-toolchain.toml, for Apple Silicon
+        run: rustup show active-toolchain && rustup target add "$TARGET"
+      # Built from nothing, with no cache (decision 0215).
+      - name: Build
+        run: |
+          target_flags="CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_RUSTFLAGS"
+          export RUSTFLAGS="${RUSTFLAGS:-} ${!target_flags:-} --remap-path-prefix=$GITHUB_WORKSPACE=/weft --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
+          cargo build --release --locked --target "$TARGET" -p weft-cli
+      - name: Keep the binary
+        run: |
+          mkdir -p out
+          cp "target/$TARGET/release/weft" out/
+          ls -l out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bin-people-aarch64-apple-darwin
+          path: out/
+          if-no-files-found: error
+
 
   dashboard:
     needs: check
@@ -270,7 +300,7 @@ jobs:
           if-no-files-found: error
 
   pack:
-    needs: [build, dashboard]
+    needs: [build-linux, dashboard]
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
@@ -308,7 +338,7 @@ jobs:
             cp -R built/dashboard "$bins/dashboard"
             pack "weft-control-plane-$VERSION-$target.tar.gz" "$bins" weft-control-plane weft dashboard
           done
-          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin; do
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
             pack "weft-cli-$VERSION-$target.tar.gz" "built/bin-people-$target" weft
           done
           # The install scripts say which release they came with.
@@ -346,6 +376,7 @@ jobs:
           name: dist
           path: dist
       - name: Sign SHA256SUMS, which an agent checks before it takes a release (decision 0069)
+        id: sign
         working-directory: dist
         env:
           WEFT_RELEASE_SIGNING_KEY: ${{ secrets.WEFT_RELEASE_SIGNING_KEY }}
@@ -363,9 +394,12 @@ jobs:
               exit 1
             }
             # A rehearsal without Weft's key: one for this run alone, which no agent was built with, so what it signs
-            # is taken by none.
+            # is taken by none. publish-macos reuses it to extend SHA256SUMS (decision 0216).
             (umask 077 && openssl genpkey -algorithm ed25519 -out "$keys/signing.pem")
             WEFT_RELEASE_PUBLIC_KEY="$(public_of "$keys/signing.pem")"
+            echo "$WEFT_RELEASE_PUBLIC_KEY" > "$RUNNER_TEMP/rehearsal-public-key"
+            cp "$keys/signing.pem" "$RUNNER_TEMP/rehearsal-signing.pem"
+            echo "rehearsal_key=true" >> "$GITHUB_OUTPUT"
           else
             (umask 077 && printf '%s\n' "$WEFT_RELEASE_SIGNING_KEY" > "$keys/signing.pem")
           fi
@@ -385,6 +419,21 @@ jobs:
             dist/SHA256SUMS
             dist/SHA256SUMS.sig
           if-no-files-found: error
+      # Full Linux dist with signed sums for publish-macos (never includes NOTES.md; decision 0216).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist-linux
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ inputs.rehearse && steps.sign.outputs.rehearsal_key == 'true' }}
+        with:
+          name: rehearsal-signing
+          path: |
+            ${{ runner.temp }}/rehearsal-signing.pem
+            ${{ runner.temp }}/rehearsal-public-key
+          if-no-files-found: error
+          retention-days: 1
 
   # What a rehearsal made, installed and kept: it runs the program just built, so it may change nothing.
   rehearsal:
@@ -464,19 +513,116 @@ jobs:
           # And nothing beside them that no sum names.
           diff <(cut -c67- SHA256SUMS | LC_ALL=C sort) <(ls | grep -vxF -e SHA256SUMS -e SHA256SUMS.sig | LC_ALL=C sort)
       - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        if: ${{ !inputs.rehearse }}
         with:
           subject-path: dist/*
       - uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2.4.0
+        if: ${{ !inputs.rehearse }}
         with:
           subject-path: dist/*.tar.gz
           sbom-path: dist/weft-${{ inputs.version }}.spdx.json
       - name: The release, with everything signed for
+        if: ${{ !inputs.rehearse }}
         env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ contains(inputs.version, '-') }}
         run: |
           gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "v$VERSION" --notes-file notes/NOTES.md --prerelease="$PRERELEASE"
+
+  # Attaches the Apple Silicon CLI after the Linux release (or a rehearsal's stand-in) is ready (decision 0216).
+  publish-macos:
+    needs: [publish, build-macos, rehearsal]
+    # After the Linux release, or a rehearsal's stand-in for it; never after a job that failed.
+    if: >-
+      !cancelled() && needs.build-macos.result == 'success' &&
+      (needs.publish.result == 'success' || (inputs.rehearse && needs.rehearsal.result == 'success'))
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/v')) && 'release' || 'rehearsal' }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/release/extend-sums.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist-linux
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bin-people-aarch64-apple-darwin
+          path: built/bin-people-aarch64-apple-darwin
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: ${{ inputs.rehearse }}
+        continue-on-error: true
+        with:
+          name: rehearsal-signing
+          path: rehearsal-signing
+      - name: Pack the Apple Silicon CLI
+        run: |
+          epoch="$(git log -1 --format=%ct)"
+          chmod 0755 built/bin-people-aarch64-apple-darwin/weft
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" \
+            -C built/bin-people-aarch64-apple-darwin -cf - weft |
+            gzip -9n > "dist/weft-cli-$VERSION-aarch64-apple-darwin.tar.gz"
+          ls -l "dist/weft-cli-$VERSION-aarch64-apple-darwin.tar.gz"
+      - name: Extend and re-sign SHA256SUMS without changing Linux hashes (decision 0216)
+        env:
+          WEFT_RELEASE_SIGNING_KEY: ${{ secrets.WEFT_RELEASE_SIGNING_KEY }}
+          WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
+        run: |
+          keys="$(mktemp -d)"
+          trap 'rm -rf "$keys"' EXIT
+          if [ -n "$WEFT_RELEASE_SIGNING_KEY" ]; then
+            (umask 077 && printf '%s\n' "$WEFT_RELEASE_SIGNING_KEY" > "$keys/signing.pem")
+            public="$WEFT_RELEASE_PUBLIC_KEY"
+          elif [ -f rehearsal-signing/rehearsal-signing.pem ]; then
+            cp rehearsal-signing/rehearsal-signing.pem "$keys/signing.pem"
+            public="$(cat rehearsal-signing/rehearsal-public-key)"
+          else
+            echo "::error::no signing key: set WEFT_RELEASE_SIGNING_KEY, or rehearse with the key the sign job made"
+            exit 1
+          fi
+          before="$(awk '/unknown-linux-musl/ { print }' dist/SHA256SUMS | LC_ALL=C sort)"
+          bash tools/release/extend-sums.sh dist "$keys/signing.pem" "$public"
+          after="$(awk '/unknown-linux-musl/ { print }' dist/SHA256SUMS | LC_ALL=C sort)"
+          [ "$before" = "$after" ] || {
+            echo "::error::Linux lines of SHA256SUMS changed while attaching the Apple Silicon CLI"
+            exit 1
+          }
+          grep -F "weft-cli-$VERSION-aarch64-apple-darwin.tar.gz" dist/SHA256SUMS
+          ! grep -F "x86_64-apple-darwin" dist/SHA256SUMS
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        if: ${{ !inputs.rehearse }}
+        with:
+          subject-path: |
+            dist/weft-cli-${{ inputs.version }}-aarch64-apple-darwin.tar.gz
+            dist/SHA256SUMS
+            dist/SHA256SUMS.sig
+      - name: Attach the Apple Silicon CLI and the re-signed sums to the release
+        if: ${{ !inputs.rehearse }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Archive first, then the sums that name it (decision 0216).
+          gh release upload "v$VERSION" "dist/weft-cli-$VERSION-aarch64-apple-darwin.tar.gz" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "v$VERSION" dist/SHA256SUMS dist/SHA256SUMS.sig \
+            --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ inputs.rehearse }}
+        with:
+          name: rehearsal-macos-${{ inputs.version }}
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
 
   npm:
     needs: [sdk, publish, rehearsal]

@@ -65,7 +65,7 @@ fn runs_the_functions_it_gives_to_bun_on_bun() {
 fn reads_the_routes_the_static_files_and_the_node_functions() {
     let spec = BuildOutputApi.load(&sveltekit()).unwrap().unwrap();
     assert_eq!(spec.source, ConfigKind::BuildOutput);
-    assert_eq!(spec.build.output_directory.as_deref(), Some(".vercel/output/static"));
+    assert_eq!(spec.build.output_directory, Some(".vercel/output/static".into()));
     let output = spec.output.clone().unwrap();
     assert_eq!(output.functions, ["api/edge", "fn"], "an edge function is run too");
     let limits: Vec<(&str, u64)> = output.time_limits.iter().map(|(k, v)| (k.as_str(), *v)).collect();
@@ -178,4 +178,46 @@ fn reads_the_variables_a_route_fills_and_says_what_it_cannot_read() {
             ("routes[2].env", "`B.C` is not a name `$` can say, so it is never filled"),
         ]
     );
+}
+
+/// A build output with links in `functions/` that lead back above themselves, as a build script can leave them: every
+/// folder there holds two such links and one function. Counts what is listed and fails once that is out of hand.
+struct Looped {
+    files: MemoryFiles,
+    listed: std::cell::Cell<usize>,
+}
+
+impl RepoFiles for Looped {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        self.files.read(path)
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        self.files.exists(path)
+    }
+
+    fn list(&self, dir: &str) -> Vec<String> {
+        self.listed.set(self.listed.get() + 1);
+        assert!(self.listed.get() < 1_000, "still walking after 1,000 folders, now in {dir}");
+        ["again", "back", "fn.func"].map(str::to_owned).to_vec()
+    }
+
+    fn parent(&self) -> Option<Box<dyn RepoFiles + '_>> {
+        None
+    }
+}
+
+#[test]
+fn a_folder_of_functions_that_leads_back_into_itself_fails_the_deploy_and_is_not_walked_for_ever() {
+    let files = MemoryFiles::new(&[(FILE, r#"{"version": 3}"#)]);
+    let refused = BuildOutputApi.load(&Looped { files, listed: std::cell::Cell::new(0) }).unwrap_err();
+    assert!(refused.to_string().contains("functions/ goes more than 32 folders deep"), "{refused}");
+}
+
+#[test]
+fn reads_a_function_as_deep_as_a_site_nests_them() {
+    let nested = vec!["a"; LIMITS.deep - 1].join("/");
+    let path = format!(".vercel/output/functions/{nested}/page.func/index.js");
+    let spec = BuildOutputApi.load(&MemoryFiles::new(&[(FILE, r#"{"version": 3}"#), (&path, "")])).unwrap();
+    assert_eq!(spec.unwrap().output.unwrap().functions, [format!("{nested}/page")]);
 }

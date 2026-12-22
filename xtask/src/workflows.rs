@@ -12,9 +12,14 @@ use std::path::Path;
 
 #[path = "workflows_jobs.rs"]
 mod jobs;
+#[path = "workflows_sh.rs"]
+mod sh_scripts;
 
 /// Where the workflows are.
 pub(crate) const DIR: &str = ".github/workflows";
+
+/// What asks GitHub for main's runs and would take a fork's for one.
+pub(crate) use jobs::trusts_a_forks_run;
 
 const CI_YML: &str = "ci.yml";
 
@@ -51,6 +56,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
             problems(text)
                 .into_iter()
                 .chain(jobs::problems(name, text))
+                .chain(sh_scripts::problems(root, text))
                 .map(|(line, problem)| format!("{DIR}/{name}:{line}: {problem}")),
         );
         if name == CI_YML {

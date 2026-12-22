@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use weft_domain::{EnvTarget, Project, production_host};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateProject {
     pub name: String,
     /// `owner/name` on GitHub.
@@ -25,6 +26,7 @@ pub struct CreateProject {
 /// A change to a project's settings: each field given is changed, the root directory and production branch from
 /// the next deploy.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateProject {
     /// Where in the repository the project lives; empty for the repository's root.
     #[serde(default, skip_serializing_if = "Option::is_none")]

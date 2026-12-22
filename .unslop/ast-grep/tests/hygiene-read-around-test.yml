@@ -1,0 +1,22 @@
+id: hygiene-read-around
+valid:
+  - 'fn f(root: &Path) { let main = host_files::file(&root.join("etc/ssh/sshd_config")); }'
+  - 'fn f(root: &Path) -> bool { host_files::is_there(&root.join("var/run/reboot-required")) == Some(true) }'
+  - 'fn f(found: Option<u32>) -> bool { found.is_some() }'
+  - 'use crate::host_files;'
+invalid:
+  # As it was: a drop-in that could not be read was passed over, and a file shut to the agent was one not there.
+  - |
+    fn ssh_password_auth(root: &Path) -> Option<bool> {
+        let entries = std::fs::read_dir(root.join("etc/ssh/sshd_config.d")).ok()?;
+        for path in entries.flatten().map(|entry| entry.path()) {
+            if let Ok(text) = std::fs::read_to_string(&path) && let Some(v) = sshd_password_auth(&text) {
+                return Some(v);
+            }
+        }
+        None
+    }
+  - 'fn f(root: &Path) -> bool { root.join("var/run/reboot-required").exists() }'
+  - 'fn f(root: &Path) { let text = fs::read_to_string(root); }'
+  - 'fn f(root: &Path) { let file = File::open(root); }'
+  - 'use std::{fs, path::Path};'

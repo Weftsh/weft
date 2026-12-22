@@ -208,7 +208,7 @@ mod tests {
         assert_eq!(spec.source, ConfigKind::Vercel);
         assert!(spec.url_style.clean_urls);
         assert_eq!(spec.build.build_command.as_deref(), Some("pnpm exec astro build"));
-        assert_eq!(spec.build.output_directory.as_deref(), Some("dist"));
+        assert_eq!(spec.build.output_directory, Some("dist".into()));
     }
 
     #[test]
@@ -269,7 +269,7 @@ mod tests {
         let spec = resolve_deploy(&SOURCES, &PackageJson, &files, &settings).unwrap().unwrap();
         assert_eq!(spec.build.build_command.as_deref(), Some("make site"), "vercel.json wins");
         assert_eq!(spec.build.install_command.as_deref(), Some("pnpm install --prod=false"));
-        assert_eq!(spec.build.output_directory.as_deref(), Some("public"), "over the framework's dist");
+        assert_eq!(spec.build.output_directory, Some("public".into()), "over the framework's dist");
         assert_eq!(spec.build.framework.as_deref(), Some("astro"));
         let warning = &spec.warnings[0];
         assert_eq!((warning.file.as_str(), warning.key.as_str()), ("vercel.json", "buildCommand"));
@@ -284,7 +284,7 @@ mod tests {
         let spec = resolve_deploy(&SOURCES, &PackageJson, &files, &settings).unwrap().unwrap();
         assert_eq!(spec.source, ConfigKind::Detected);
         assert_eq!(spec.build.build_command.as_deref(), Some("mkdir -p out"));
-        assert_eq!(spec.build.output_directory.as_deref(), Some("out"));
+        assert_eq!(spec.build.output_directory, Some("out".into()));
         assert!(spec.warnings.is_empty());
     }
 
@@ -293,7 +293,7 @@ mod tests {
         let files = MemoryFiles::new(&[("package.json", r#"{"scripts": {"start": "node server.js"}}"#)]);
         let settings = project(&[(weft_domain::BuildSetting::Output, "dist")]);
         let spec = resolve_deploy(&SOURCES, &PackageJson, &files, &settings).unwrap().unwrap();
-        assert_eq!(spec.build.output_directory.as_deref(), Some("dist"));
+        assert_eq!(spec.build.output_directory, Some("dist".into()));
         assert_eq!(spec.web(), None);
     }
 

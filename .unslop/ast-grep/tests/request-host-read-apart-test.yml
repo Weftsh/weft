@@ -1,0 +1,20 @@
+id: request-host-read-apart
+valid:
+  - |
+    fn asked(request: &Request) { crate::entry::asked_host(request.headers()); }
+  - |
+    fn told(request: &mut Request, host: HeaderValue) { request.headers_mut().insert(header::HOST, host); }
+  - |
+    fn other(headers: &HeaderMap) { headers.get(header::ACCEPT); headers.get(HOSTED); }
+invalid:
+  - |
+    fn host(request: &Request) -> &str {
+        let host = request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
+        host.split(':').next().unwrap_or_default()
+    }
+  - |
+    fn host(headers: &HeaderMap) { headers.get_all(HOST).iter(); }
+  - |
+    fn host(headers: &HeaderMap) { headers.get("Host"); }
+  - |
+    fn host(request: &Request) { request.uri().authority(); }

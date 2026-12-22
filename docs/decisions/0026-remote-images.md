@@ -18,6 +18,9 @@ remote images fetched, and what keeps that safe?
   and `**` across them (any when absent), and an exact `search`. A `domains` entry allows any URL on exactly
   that host. URLs with credentials in them, IPv6 literals and anything but `http` and `https` are refused,
   and so are protocol-relative ones (the router cannot know what the page used).
+  Changed 21 December 2026: patterns are matched in one pass over the URL (`weft_domain::glob`), which branch patterns
+  and `functions` patterns use too: at most a step for each piece of the pattern and each character. A `url` of more than
+  3,072 characters answers 400, as in Next.js, and a pattern of more than 256 stops the deploy, as on Vercel.
 - **Fetched through a port** (`ImageFetcher`), with an adapter of its own (`weft-adapter-fetch`, over hyper
   and rustls with the system's certificate authorities) and a fake, both passing one contract that tries
   the attack. The adapter's resolver looks each name up once and gives the connector only public addresses,
