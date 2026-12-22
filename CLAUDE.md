@@ -725,6 +725,10 @@ down gets paid for again.
 - `main` went red on a merge of two pull requests that were both green and conflicted in no line (#105 on top of #115, 22
   December 2026): #105 brought the check that lists what reads a request's body, and #115 had raised four such limits
   since #105's CI ran. Seconds of `cargo xtask check` on the two together find it: see "From a feature to main", step 10.
+- `https.feature`'s "answers over HTTPS" then failed on CI with the same words after no bytes at all (run 51062250512):
+  cucumber polls every scenario on one thread, and the step's own TLS client ran on it, so another scenario's step that
+  kept that thread busy held up its handshake past the ten seconds the router gives one. A client a features step runs
+  is spawned (`tokio::spawn`), away from that thread (`ask` in `crates/features/src/steps/https.rs`).
 
 ## Map
 
