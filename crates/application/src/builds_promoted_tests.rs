@@ -29,7 +29,8 @@ fn called_in(world: &World, id: &str, memory_mb: u64) {
 }
 
 fn called_in_from(world: &World, id: &str, memory_mb: u64, release: &str) {
-    let report = AgentReport::new(release, Some(memory_mb));
+    let router_version = Some(release.to_owned());
+    let report = AgentReport { router_version, ..AgentReport::new(release, Some(memory_mb)) };
     block_on(world.servers.seen(&server(id), &TeamId::first(), &report, Timestamp::from_millis(1_000)))
         .unwrap();
 }

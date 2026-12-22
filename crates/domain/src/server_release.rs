@@ -5,10 +5,12 @@ use crate::server::ServerRecord;
 impl ServerRecord {
     /// Whether production may leave this server while the previews that run the same revision, a promoted preview, stay
     /// on it. Its agent and its router both have to tell the two apart (decision 0071), as every release after 0.1.11
-    /// does: one before takes them for one app, and holds production's visitors for a stop that never comes.
+    /// does: one before takes them for one app, and holds production's visitors for a stop that never comes. A router up
+    /// to 0.1.10 does not say what it runs, so beside an agent of a release, one that says nothing is taken for that old.
     pub fn parts_a_promoted_preview(&self) -> bool {
         let after = |version: &str| release(version).is_none_or(|release| release > [0, 1, 11]);
-        after(&self.agent_version) && self.router_version.as_deref().is_none_or(after)
+        let router = self.router_version.as_deref();
+        after(&self.agent_version) && router.map_or_else(|| release(&self.agent_version).is_none(), after)
     }
 }
 
@@ -36,9 +38,10 @@ mod tests {
             let (id, now) = (ServerId::parse("srv_1").unwrap(), Timestamp::from_millis(0));
             ServerRecord::new(id, TeamId::first(), &report, now).parts_a_promoted_preview()
         };
-        assert!(parts("0.1.12", Some("0.1.12")) && parts("0.2.0-rc.1", None) && parts("1.0.0", None));
-        assert!(parts("0.0.0", Some("0.0.0")), "a build that is no release is as new as this one");
+        assert!(parts("0.1.12", Some("0.1.12")) && parts("0.2.0-rc.1", Some("1.0.0")));
+        assert!(parts("0.0.0", Some("0.0.0")) && parts("0.0.0", None), "no release: as new as this one");
         assert!(!parts("0.1.11", None) && !parts("0.1.2", Some("0.1.12")));
         assert!(!parts("0.1.12", Some("0.1.11")), "its router serves by the release before");
+        assert!(!parts("0.1.12", None), "a router that says no release is of one before 0.1.11");
     }
 }
