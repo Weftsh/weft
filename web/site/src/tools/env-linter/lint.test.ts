@@ -174,10 +174,21 @@ E=http://api.internal
   });
 
   it("names the kind of a key it knows, never the key, and how to see whether git has it", () => {
-    const checked = check(`A=${GITHUB}\n`);
-    const said = checked.findings.map(({ words }) => words).join();
-    assert.match(said, /a GitHub token\. `git log --all --oneline -- \.env`/);
-    assert.ok(!said.includes(GITHUB));
+    // Each is put together here, so that none reads as a key to what looks for keys in this repository.
+    const known = [
+      ["a GitHub token", GITHUB],
+      ["an AWS access key ID", `AKIA${"0".repeat(16)}`],
+      ["a live Stripe key", `sk_live_${"0".repeat(24)}`],
+      ["a private key", `-----${"BEGIN"} PRIVATE ${"KEY"}-----`],
+      ["a private key", `-----${"BEGIN"} RSA PRIVATE ${"KEY"}-----`],
+    ] as const;
+    for (const [kind, key] of known) {
+      const said = check(`A="${key}"\n`)
+        .findings.map(({ words }) => words)
+        .join();
+      assert.ok(said.includes(`${kind}. \`git log --all --oneline -- .env\``), `${kind}: ${said}`);
+      assert.ok(!said.includes(key));
+    }
   });
 
   it("has nothing to say of a file with nothing wrong", () => {

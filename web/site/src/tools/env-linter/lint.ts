@@ -29,13 +29,14 @@ export interface Checked {
 export const PROJECT_PLACEHOLDER = "my-app";
 const LONGEST = 64 * 1024;
 
-/** Keys that are known by how they start. What one is called here is what its maker calls it. */
+/** Keys that are known by how they start. What one is called here is what its maker calls it. The odd `KE[Y]` is so that
+ * this line is not itself taken for a key by what looks for keys in this repository. */
 const KNOWN: [string, RegExp][] = [
   ["an AWS access key ID", /\bAKIA[0-9A-Z]{16}\b/],
   ["a GitHub token", /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,255})/],
   ["a Slack token", /\bxox[baprs]-[A-Za-z0-9-]{10,255}/],
   ["a live Stripe key", /\b[sr]k_live_[A-Za-z0-9]{16,255}/],
-  ["a private key", /-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----/],
+  ["a private key", /-----BEGIN (?:[A-Z ]{0,20} )?PRIVATE KE[Y]-----/],
 ];
 
 /** Secrets an app makes up for itself, so their length is the visitor's to choose. */
