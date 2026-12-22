@@ -12,11 +12,7 @@ import { at, clock, iso } from "./when.ts";
 function Line({ line }: { line: LogLine }) {
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-3 py-0.5">
-      <time
-        className="text-muted-foreground tabular-nums"
-        dateTime={iso(line.at)}
-        title={at(line.at)}
-      >
+      <time className="text-muted-foreground tabular-nums" dateTime={iso(line.at)} title={at(line.at)}>
         {clock(line.at)}
       </time>
       <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{line.text}</span>
