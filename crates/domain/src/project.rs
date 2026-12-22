@@ -62,6 +62,9 @@ impl fmt::Display for RepoRef {
 #[error("the root directory must be a directory inside the repository, such as web/site: `{0}` is not")]
 pub struct RootDirectoryError(String);
 
+/// What a directory nobody can read begins with (`RootDirectory::unreadable`).
+const UNREADABLE: &str = "(cannot be read: ";
+
 /// Where in the repository a project lives (Vercel's Root Directory): `web/site`. Its config files are read
 /// there, its commands run there, and what it serves is found there. Always a directory inside the
 /// repository: never absolute, never `..`, never `.git`.
@@ -94,12 +97,19 @@ impl RootDirectory {
         if fine { Ok(Some(Self(path.to_owned()))) } else { Err(refused()) }
     }
 
-    /// Stands for a directory kept in words this release cannot read. A deploy looks for it, does not find it and says
-    /// so with its name, where the repository's root in its place would build and serve what nobody asked for.
+    /// Stands for a directory kept in words this release cannot read. Every build of the project fails with it by name,
+    /// from its repository or from a folder (`is_unreadable`), where the repository's root in its place would build and
+    /// serve what nobody asked for.
     pub fn unreadable(kept: &str) -> Self {
         let plain = |c: &char| c.is_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_');
         let named: String = kept.chars().filter(plain).take(50).collect();
-        Self(format!("(cannot be read: {})", named.trim()))
+        Self(format!("{UNREADABLE}{})", named.trim()))
+    }
+
+    /// Whether it stands for one nobody can read: said by its words, which go from the control plane to the server that
+    /// builds as any other directory's do.
+    pub fn is_unreadable(&self) -> bool {
+        self.0.starts_with(UNREADABLE)
     }
 
     pub fn as_str(&self) -> &str {
@@ -301,7 +311,9 @@ mod tests {
                 "{kept:?} reads back"
             );
             assert!(!stands.as_str().contains('/'), "{stands}");
+            assert!(stands.is_unreadable(), "{stands}");
         }
+        assert!(!RootDirectory::parse("(site)/web").unwrap().unwrap().is_unreadable());
         assert_eq!(RootDirectory::unreadable(".. ").to_string(), "(cannot be read: ..)");
     }
 }
