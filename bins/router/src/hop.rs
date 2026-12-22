@@ -17,18 +17,6 @@ use weft_adapter_crypto::RouterKey;
 /// The name a router asks another for, by SNI, to reach the channel rather than an app.
 pub(crate) const HOP_NAME: &str = "hop.weft.internal";
 
-/// The header a call carries over the channel: the revision whose app made it, which the router it reaches believes
-/// only from the server that runs that revision, by its own table.
-pub(crate) const HOP_CALLER: &str = "x-weft-hop-caller";
-
-/// The header a visitor's request carries over the channel when the router at an app's old server or an edge server
-/// sends it on: the visitor's address, which the router it reaches believes only from a server its table says forwards
-/// to it, by the key it proved itself with.
-pub(crate) const HOP_VISITOR: &str = "x-weft-hop-visitor";
-
-/// Beside `HOP_VISITOR`: `https` when the visitor came over TLS, else `http`.
-pub(crate) const HOP_PROTO: &str = "x-weft-hop-proto";
-
 /// What a router proves itself with in the channel: its key, and a certificate for `HOP_NAME` that holds it.
 pub struct HopKey {
     certificate: CertificateDer<'static>,

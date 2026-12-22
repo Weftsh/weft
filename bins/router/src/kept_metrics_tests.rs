@@ -99,3 +99,23 @@ fn counts_the_line_another_router_kept_of_a_minute_beside_this_ones() {
     let both: Vec<u64> = together(vec![theirs], vec![ours]).iter().map(|m| m.all.totals.requests).collect();
     assert_eq!(both, [3, 2], "a router that stopped part way through the minute kept its count first");
 }
+
+#[test]
+fn a_day_that_has_taken_its_projects_room_takes_no_more() {
+    let dir = weft_testkit::TempDir::new("kept-metrics-full");
+    let keep = |project: &str, requests| {
+        keep_within(dir.path(), vec![(project.to_owned(), minute(NOW, "rev_1", requests))], NOW, 1).unwrap();
+    };
+    keep("prj_shop", 1);
+    keep("prj_shop", 2);
+    keep("prj_blog", 3);
+    let kept = |project: &str| {
+        let project = ProjectId::parse(project).unwrap();
+        read(dir.path(), &project, 0).iter().map(|m| m.all.totals.requests).collect::<Vec<u64>>()
+    };
+    assert_eq!(
+        (kept("prj_shop"), kept("prj_blog")),
+        (vec![1], vec![3]),
+        "and no other project's stops for it"
+    );
+}
