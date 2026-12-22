@@ -2,7 +2,6 @@
 //! locks, servers first, then placements, then moves, then spreads, as one transaction would.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
 
 use weft_domain::moves::busy;
 use weft_domain::{
@@ -91,7 +90,7 @@ impl MoveStore for MemoryServers {
     }
 
     async fn moving(&self) -> Result<Vec<Move>, ServerStoreError> {
-        self.9.fetch_add(1, Ordering::SeqCst);
+        self.9.one_more();
         Ok(in_flight(&lock(&self.3), |_| true))
     }
 

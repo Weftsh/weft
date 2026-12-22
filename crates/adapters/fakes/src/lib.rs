@@ -52,6 +52,7 @@ mod networks;
 mod object_store;
 mod projects;
 mod pull_requests;
+mod reads;
 mod referrals;
 mod remote_shell;
 mod repo_files;
