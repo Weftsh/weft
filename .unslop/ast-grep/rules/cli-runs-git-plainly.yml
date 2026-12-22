@@ -1,0 +1,23 @@
+id: cli-runs-git-plainly
+language: Rust
+severity: error
+message: The CLI starts git in a folder that may be someone else's without telling it to run nothing the folder names
+note: |
+  Git takes its settings from the repository it finds, and some name programs it runs (`core.fsmonitor`): a clone can
+  carry such a repository inside it as ordinary files (decision 0096, changed 21 December 2026). Start git with
+  `crate::git::git(folder)`, or `crate::git::printed` for what it prints.
+files:
+  - bins/cli/src/**/*.rs
+ignores:
+  - bins/cli/src/git.rs
+  - bins/cli/src/**/*_tests.rs
+rule:
+  any:
+    - pattern: Command::new("git")
+    - pattern: std::process::Command::new("git")
+    - pattern: process::Command::new("git")
+  not:
+    inside:
+      stopBy: end
+      kind: mod_item
+      follows: { kind: attribute_item, regex: "^#\\[cfg\\(test\\)\\]$" }

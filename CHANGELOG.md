@@ -156,6 +156,25 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - `weft login` finishes when the browser comes back, though it, or another program on the machine, holds another
   connection open to it.
+- `weft env set` takes a value that starts with a dash, such as a private key, and no error of `weft env` prints what
+  was typed: it used to refuse such a value and show it whole. A misspelt flag is still refused.
+- A file written by `weft env pull`, or mailed by an encrypted export, is safe to `source`: the shell used to run what
+  a value has in backticks, cut it short at an `&` and read `\n` for a line break. Next.js and Vite read a value with a
+  `$` in it as before. They no longer add a backslash before a `"` or a `\` in a value with no `$` or `'`, and now do
+  before a backtick in one that has either. A value with an `&` is now in quotes, and one of several lines on several,
+  which a reader that takes each line as it stands, such as `docker run --env-file`, sees.
+- `weft deploy --folder` packs only what is in the folder: nothing behind a link that leads out of it, and nothing
+  `.gitignore` leaves out where git cannot read the checkout, which it now refuses with git's own words instead of
+  packing every file. `weft link`, `weft dev` and `weft deploy --folder` run no program a folder's git settings name.
+- `weft login` and `weft logout` say when your saved tokens cannot be read, and leave the file as it is, instead of
+  taking it for an empty one and losing the tokens in it.
+- `weft link` and `weft blobs get` never write through a link a repository put in the way of the file they write.
+- `weft login` finishes when the browser comes back, though it, or another program on the machine, holds another
+  connection open to it.
+- `weft dev` runs nothing that a teammate's setting names before your app starts: preview variables that steer the
+  programs on your machine (`NODE_OPTIONS`, `BASH_ENV`, `npm_config_*` and the like) are left out and named, and
+  `--allow-env NAME` gives the app one. A dev command set on the project, not in the repository, is shown and runs once
+  you say so with `--accept-command`; it is remembered until it changes.
 
 ### Platform
 
@@ -350,6 +369,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   the release's sums. For builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key (decision 0189).
 - A control plane built without Weft's release key says so as it starts, and warns with each server it installs that
   the release's signature was not checked (decision 0189).
+- The `vercel.json` checker's answer stays small however long a file's names are and however many keys it has: each list
+  holds its first 200 notes and says when there are more, and the grade and the counts are still of every key. A deploy
+  lists its first 49 warnings the same way.
 
 ## 0.1.9 (2026-12-21)
 

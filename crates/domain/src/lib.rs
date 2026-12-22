@@ -45,6 +45,7 @@ pub mod cloud_tag;
 pub mod cloudflare;
 pub mod commit_note;
 mod condition_check;
+pub mod config_warning;
 pub mod connect;
 pub mod cookie_site;
 pub mod cron;
@@ -60,6 +61,7 @@ pub mod dns_challenge;
 pub mod domain_proof;
 pub mod domain_record;
 pub mod domain_status;
+mod dotenv;
 pub mod edge;
 pub mod env;
 pub mod failover;
@@ -88,7 +90,9 @@ pub mod ip_net;
 pub mod job;
 pub mod lifecycle;
 pub mod limits;
+mod local_env;
 pub mod local_path;
+mod lockdown;
 pub mod machine_id;
 pub mod marketplace;
 pub mod metric_route;
@@ -140,6 +144,7 @@ pub mod smoke;
 pub mod spreads;
 pub mod storage;
 pub mod time;
+mod told;
 pub mod toolchain;
 pub mod transforms;
 pub mod upload;
@@ -154,8 +159,6 @@ pub mod webhook_sign;
 pub mod webhook_url;
 pub mod webhooks;
 
-mod lockdown;
-
 pub use access::{
     AccessPolicy, AllowedBy, BypassToken, Decision, Denied, Environment, GitHubIdentity, TokenScope, Visitor,
     decide,
@@ -169,19 +172,6 @@ pub use address::is_public;
 pub use agent_token::{
     AgentScope, DEFAULT_DAYS, MOST_DAYS, Needs, Reach, Refused, TokenError, allows, check_token_name,
     expires_at,
-};
-pub use alert_fatigue::{
-    ACME_TLS_GRACE, ALERT_BURST_WINDOW, ALERT_FLAP_COOLDOWN, ALERTS_PER_BURST, DEFAULT_DOWNTIME_ALERT_DELAY,
-    DEPLOY_ALERT_GRACE, MAX_DOWNTIME_ALERT_DELAY, MIN_DOWNTIME_ALERT_DELAY, OFFLINE_ALERT_AFTER,
-    PLANNED_MAINTENANCE_GRACE, burst_digest_entry, burst_digest_key, clamp_downtime_delay, coalesce_offline,
-    coalesce_recovery, downtime_alert_due, flap_allows, in_acme_tls_grace, in_planned_maintenance,
-    incident_project, incident_server, is_burst_digest, is_connection_incident, is_tls_issuance_failure,
-    is_uptime_incident, offline_alert_due, offline_alert_prefix, server_incident_key, uptime_incident_key,
-};
-pub use alert_settings::{ResolvedAlertPrefs, TeamAlertSettings, resolve_alert_prefs};
-pub use alerts::{
-    ALERT_LEASE, ALERTS_PER_HOUR, Alert, AlertAddress, AlertEnd, CONFIRM_WITHIN, EmailAddress,
-    EmailAddressError, GIVE_UP_AFTER, MOST_ALERT_ADDRESSES, Mail, alert_mail, confirmation_mail, retry_in,
 };
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use analytics::{ATTRIBUTION, Captured, funnel};
@@ -227,6 +217,7 @@ pub use cloud::{
 };
 pub use cloud_tag::{CLOUD_TAG, do_firewall_tags, sanitize_do_tag, team_do_tag};
 pub use commit_note::{COMMIT_NOTE_BYTES, CommitNote, commit_body, commit_title, held_message};
+pub use config_warning::{ConfigWarning, MOST_WARNINGS, shown_name};
 pub use connect::{
     Arch, ConnectionKey, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError,
     check_server,
@@ -236,9 +227,8 @@ pub use cron::{CronError, CronSchedule};
 pub use custom_domain::{CustomDomain, DomainError};
 pub use default_routes::{DefaultRoutes, Fallback, PathHeaders};
 pub use deploy_spec::{
-    BranchRules, BuildHook, BuildSettings, Conditions, ConfigKind, ConfigWarning, Cron, CronTask, DeploySpec,
-    FunctionRule, HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind,
-    UrlStyle,
+    BranchRules, BuildHook, BuildSettings, Conditions, ConfigKind, Cron, CronTask, DeploySpec, FunctionRule,
+    HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind, UrlStyle,
 };
 pub use discount::{Discount, discount_words, discounted, running};
 pub use disk_floor::{DiskFloor, DiskFloorError, FreeDisk, Short, Written, grew_most};
@@ -250,6 +240,7 @@ pub use dns_challenge::{
 };
 pub use domain_record::{DnsRecord, Production, RecordType, name_in_zone, points_by_address, records_for};
 pub use domain_status::{DomainStatus, Pointing, Resolved, can_have_public_certificate, pointing, to_ask};
+pub use dotenv::dotenv_line;
 pub use edge::{EdgeRecord, Unfit};
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};
 pub use firewall::{
@@ -295,6 +286,7 @@ pub use job::{
 };
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
+pub use local_env::LocalEnv;
 pub use local_path::LocalPath;
 pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
 pub use machine_id::{MachineId, MachineIdError};
@@ -368,6 +360,7 @@ pub use smoke::{InvalidScreenshotToken, LONGEST_SMOKE_NOTE, SCREENSHOT_PATH, Scr
 pub use spreads::{LEAVE_WINDOW, NoSpread, Spread, SpreadEvent, SpreadPhase};
 pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use time::Timestamp;
+pub use told::*;
 pub use toolchain::{
     DEFAULT_NODE_MAJOR, ManagerAsk, ManagerTool, ManagerVersion, NodeAsk, NodeRelease, NodeWanted, Toolchain,
     ToolchainAsk, choose_node, node_platform, pnpm_for_lockfile,
@@ -384,16 +377,3 @@ pub use vercel_env::{DeployUrls, VercelEnv, env_prefix, prefixed, previous_commi
 pub use vercel_routes::{HighRedirect, HighRewrite, RefusedSource, Transformed, transformed};
 pub use version_range::{Range, RangeError, Version};
 pub use wake::{AppMode, IllegalModeChange, ModeEvent, next_mode, should_freeze};
-pub use webhook_events::{
-    MOST_WEBHOOKS, WEBHOOK_DELIVERIES_KEPT, WEBHOOK_GIVE_UP_AFTER, WEBHOOK_LEASE, WEBHOOK_POST_WITHIN,
-    WebhookEventType, webhook_retry_after,
-};
-pub use webhook_sign::{
-    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, msg_id_fits, signed_content,
-    v1_signature_header,
-};
-pub use webhook_url::{WebhookUrl, WebhookUrlError};
-pub use webhooks::{
-    WebhookDelivery, WebhookDeliveryEnd, WebhookDeliveryStatus, WebhookEndpoint, WebhookEndpointId,
-    event_payload,
-};
