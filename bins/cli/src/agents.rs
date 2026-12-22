@@ -62,7 +62,8 @@ fn headline(view: &RolloutView) -> String {
         let why = view.halted_because.as_deref().unwrap_or("halted");
         return format!(
             "{release} is halted ({why}). No server takes it from now on, and those that did go back to the \
-             version they ran before."
+             version they ran before.\nTo start it again, have the control plane name the release before \
+             (`WEFT_RELEASE_VERSION`), then {release} once a server has called in. Restarting it alone does not."
         );
     }
     let Some(stage) = view.stage.as_deref() else {

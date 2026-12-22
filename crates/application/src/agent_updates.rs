@@ -2,7 +2,7 @@
 //! rollout and its kill switch. Each change reads the rollout, changes it and saves it by compare-and-set, and
 //! reads it again when another control plane saved first (`specs/tla/AgentUpdate.tla`).
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use weft_domain::{
     Instruction, Listening, Moved, Rollout, RolloutError, ServerId, ServerRecord, Stage, TAKE_WITHIN_SECONDS,
@@ -39,8 +39,8 @@ pub struct Calling<'a> {
     pub unanswered: bool,
 }
 
-/// The rollout as the operator sees it: the release the control plane names, its rollout once one has started,
-/// why no server takes it any more (halted, or held back from every team it moves), what it waits for otherwise,
+/// The rollout as the operator sees it: the release named last, its rollout once a server has it or is to have it, why no
+/// server takes it any more (halted, or held back from every team it moves), what it waits for otherwise,
 /// the servers it moves in the order the stages reach them, and those on another version that cannot update
 /// themselves.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,8 +68,8 @@ pub struct AgentUpdates<'a, R: ?Sized, S: ?Sized, C: ?Sized> {
     pub clock: &'a C,
     /// The release the control plane's servers run (`WEFT_RELEASE_VERSION`).
     pub release: &'a str,
-    /// When the claims this control plane hears began, kept for as long as it runs: how long it was away is what no
-    /// store can say.
+    /// When the claims this control plane hears began, and whether its release was ever the one rolled out, kept for as
+    /// long as it runs: how long it was away, and which release was named after which, are what no store can say.
     pub listening: &'a Mutex<Listening>,
 }
 
@@ -79,8 +79,10 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
     /// long after taking it, then the stages move on as far as they may. "Take it" is answered only once the
     /// rollout records that the server took it. What came of nobody being here to answer is held against no server.
     pub async fn heard(&self, calling: Calling<'_>) -> Result<Option<UpdateAnswer>, AgentUpdateError> {
-        let listening_since =
-            self.listening.lock().unwrap_or_else(PoisonError::into_inner).heard(self.seconds());
+        let (listening_since, listening) = {
+            let mut listening = self.listening();
+            (listening.heard(self.seconds()), *listening)
+        };
         for _ in 0..MOST_TRIES {
             let now = self.seconds();
             let Current { mut rollout, revision, started } = self.current(now).await?;
@@ -89,9 +91,10 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
                 calling.unanswered && rollout.excuse(calling.server, version, now, listening_since)
             });
             rollout.heard(calling.server, calling.runs, calling.went_back.filter(|_| !excused));
-            rollout.overdue(now, listening_since);
+            rollout.overdue(now, &listening);
             let moved = self.moved(&rollout).await?;
             rollout.settle(&moved, now);
+            rollout.idle(&moved, now);
             let server = (calling.server, calling.team);
             let instruction = if calling.updates_itself {
                 rollout.instruction(server, calling.runs, &moved, now)
@@ -101,14 +104,10 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
             if instruction == Some(Instruction::Take) {
                 rollout.took(server, calling.runs, now);
             }
-            // A new rollout is kept once it has a server to move, though none has taken it: how long it has waited
-            // for the first is counted from then.
             let told =
                 instruction.map(|instruction| UpdateAnswer { instruction, release: rollout.version.clone() });
-            if rollout == before && (started || moved.is_empty()) {
-                return Ok(told);
-            }
-            if self.rollouts.save(&rollout, revision).await?.is_some() {
+            // A new one is kept though no server has to move: that ends the rollout it takes the place of, a halted one too.
+            if rollout == before && started || self.save(&rollout, revision).await? {
                 return Ok(told);
             }
         }
@@ -124,39 +123,64 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
                 return self.overview().await;
             }
             rollout.kill();
-            if self.rollouts.save(&rollout, revision).await?.is_some() {
+            if self.save(&rollout, revision).await? {
                 return self.overview().await;
             }
         }
         Err(AgentUpdateError::Contended)
     }
 
-    /// Where the rollout to the control plane's release stands.
+    /// Where the rollout to the release named last stands.
     pub async fn overview(&self) -> Result<RolloutOverview, AgentUpdateError> {
-        let started = self.rollouts.current().await?.map(|(r, _)| r).filter(|r| r.version == self.release);
-        let rollout = started.clone().unwrap_or_else(|| Rollout::new(self.release, self.seconds()));
+        let Current { rollout, started, .. } = self.current(self.seconds()).await?;
         let fleet = self.servers.fleet(self.since(&rollout)).await?;
         let moved = rollout.moves(movable(&fleet, &rollout));
         let cannot_update = fleet
             .into_iter()
-            .filter(|r| !r.updates_itself && r.agent_version != self.release)
+            .filter(|r| !r.updates_itself && r.agent_version != rollout.version)
             .filter(|r| !rollout.taken().contains_key(&r.id))
             .collect();
-        let stopped = rollout.stopped(&moved);
-        let waiting = started.as_ref().filter(|_| stopped.is_none());
+        let (release, stopped) = (rollout.version.clone(), rollout.stopped(&moved));
+        // One in the store with nobody to move and nobody who took it has nothing to say.
+        let under_way = started && (rollout.halted || !moved.is_empty());
+        let rollout = under_way.then_some(rollout);
+        let waiting = rollout.as_ref().filter(|_| stopped.is_none());
         let waiting = waiting.and_then(|rollout| waiting_on(rollout, &moved, self.seconds()));
-        let release = self.release.to_owned();
-        Ok(RolloutOverview { release, rollout: started, stopped, waiting, moved, cannot_update })
+        Ok(RolloutOverview { release, rollout, stopped, waiting, moved, cannot_update })
     }
 
-    /// The rollout to the release: the stored one, or a new one in its place when the stored one moved to another
-    /// release (saved over it, at its revision).
+    /// The rollout to work on: the stored one, where it is to the release this control plane names or to one another
+    /// named after it did; or else a new one, to take the stored one's place (saved over it, at its revision).
+    /// Whether this one's release was ever there is looked up before the store is read, and again after: another claim
+    /// may have put it there in between.
     async fn current(&self, now: u64) -> Result<Current, AgentUpdateError> {
-        let stored = self.rollouts.current().await?;
-        let revision = stored.as_ref().map(|(_, revision)| *revision);
-        let stored = stored.map(|(rollout, _)| rollout).filter(|rollout| rollout.version == self.release);
-        let started = stored.is_some();
-        Ok(Current { rollout: stored.unwrap_or_else(|| Rollout::new(self.release, now)), revision, started })
+        loop {
+            let named = self.listening().named();
+            let stored = self.rollouts.current().await?;
+            let revision = stored.as_ref().map(|(_, revision)| *revision);
+            let stored = stored.map(|(rollout, _)| rollout);
+            if let Some(rollout) = stored.filter(|rollout| named || rollout.version == self.release) {
+                self.listening().name();
+                return Ok(Current { rollout, revision, started: true });
+            }
+            if named == self.listening().named() {
+                return Ok(Current { rollout: Rollout::new(self.release, now), revision, started: false });
+            }
+        }
+    }
+
+    /// Saves over what was read at `revision`: whether it did, or another control plane saved first. What is saved is
+    /// the rollout to this one's release, or its release was there before.
+    async fn save(&self, rollout: &Rollout, revision: Option<u64>) -> Result<bool, AgentUpdateError> {
+        let saved = self.rollouts.save(rollout, revision).await?.is_some();
+        if saved {
+            self.listening().name();
+        }
+        Ok(saved)
+    }
+
+    fn listening(&self) -> MutexGuard<'_, Listening> {
+        self.listening.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The servers the rollout moves, in the order the stages reach them. Only a rollout still in its first stages
@@ -180,7 +204,7 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
     /// by the few that called first.
     fn since(&self, rollout: &Rollout) -> Timestamp {
         let now = self.seconds();
-        let listening = self.listening.lock().unwrap_or_else(PoisonError::into_inner).since(now);
+        let listening = self.listening().since(now);
         let quiet = now.saturating_sub(TAKE_WITHIN_SECONDS);
         let since = if listening > quiet {
             quiet.min(rollout.started_at.saturating_sub(TAKE_WITHIN_SECONDS))

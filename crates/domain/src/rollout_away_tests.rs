@@ -39,11 +39,32 @@ fn counts_a_servers_silence_only_while_there_was_a_control_plane_to_call() {
     let mut rollout = rollout();
     // The control plane went away as the servers took the release, and is back eleven minutes later.
     let back = TOOK_AT + 660;
-    rollout.overdue(back, back);
-    rollout.overdue(back + TAKE_WITHIN_SECONDS - 1, back);
+    let mut listening = Listening::default();
+    rollout.overdue(back, &listening);
+    for at in (back..back + TAKE_WITHIN_SECONDS).step_by(30) {
+        listening.heard(at);
+        rollout.overdue(at, &listening);
+    }
     assert_eq!(unhealthy(&rollout), 0, "they had nobody to call");
-    rollout.overdue(back + TAKE_WITHIN_SECONDS, back);
+    rollout.overdue(back + TAKE_WITHIN_SECONDS, &listening);
     assert_eq!(unhealthy(&rollout), 2, "ten minutes of a control plane that hears the others");
+}
+
+/// The team's one other server builds for minutes at a time, and calls between: no ten minutes of calls ever pass, and
+/// the release went to the next server though nobody had come back on it.
+#[test]
+fn counts_a_servers_silence_in_the_end_though_few_others_call() {
+    let mut rollout = rollout();
+    let mut listening = Listening::default();
+    let silent = TOOK_AT + 3 * TAKE_WITHIN_SECONDS;
+    for at in (TOOK_AT..silent).step_by(180) {
+        listening.heard(at);
+        rollout.overdue(at, &listening);
+    }
+    assert_eq!(unhealthy(&rollout), 0, "not yet");
+    listening.heard(silent);
+    rollout.overdue(silent, &listening);
+    assert_eq!(unhealthy(&rollout), 2);
 }
 
 #[test]
