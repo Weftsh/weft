@@ -578,3 +578,12 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - A dashboard scenario failed once in a full run at its first step, "hetzner refused the token: unable to authenticate", and
   passed alone: its token was random hex, the stand-in refused any that starts with `bad`, and one in 4,096 does. The
   stand-ins refuse `bad-`, which hex never holds. A word that means "refuse me" is one a made-up value cannot spell.
+- A build's wall failed for an agent that is not root, on servers and CI's runner and not here: `mount -o remount,bind,ro`
+  in a user namespace is "Operation not permitted" where it would drop a `nosuid`, `nodev` or `noexec` the server's mount
+  has, and binding `/proc/sys` alone is "wrong fs type" where binfmt_misc is mounted in it. Name the options a mount has
+  beside `ro`, and bind with what is mounted inside (`crates/adapters/buildah/src/wall.sh`). To see it here: `unshare -m`,
+  remount `/sys` and `/proc` with those options, mount binfmt_misc, then run the tests as an ordinary user.
+- Three of `weft-adapter-buildah`'s tests passed here (24.04, buildah 1.33) and failed on CI (26.04, 1.42), which keeps
+  a step's cache mounts to folders of its own and refuses a bind mount out of the build's. To run them with 26.04's here:
+  unpack its `buildah`, `libgpgme45`, `libsubid5`, `libassuan9`, `libc6` and `netavark` from `archive.ubuntu.com` into one
+  folder, sums checked, and in `unshare -m` mount an overlay of its `usr` over `/usr`. Install none of them.

@@ -1,14 +1,15 @@
 //! What a step finds that is given more than its cache mount: buildah joins what a mount asks for to a folder of its own
-//! as it stands, and mounts whatever that comes to, so a step may come by all that buildah itself sees.
+//! as it stands, and mounts whatever that comes to, so a step may come by all that buildah itself sees. Ubuntu 26.04's
+//! (1.42) keeps most of them to its own folders, or refuses them; 24.04's (1.33) does not.
 
 use std::path::Path;
 
 use weft_domain::build_cache::{CacheKind, ImageCache};
 
-use super::testing::{Own, SHOP, With};
+use super::testing::{Built, Own, SHOP, With};
 
 /// Mounts that ask for more than a folder of the build's: up from it, from the top, and by a link a step before made.
-const MOUNTS: [&str; 8] = [
+const MOUNTS: [&str; 7] = [
     "type=cache,id=../../../../../../../../../../../..",
     "type=cache,id=/../../../../../../../../../../../..",
     "type=cache,id=a/top",
@@ -16,12 +17,14 @@ const MOUNTS: [&str; 8] = [
     "type=cache,from=before,source=/top",
     "type=cache,from=before,source=../../../../../../../../../../../..",
     "type=bind,from=before,source=/top,rw",
-    "type=bind,source=../../../../../../../../../../../..,rw",
 ];
 
-/// A Dockerfile that runs `step` for each `$s` of `/s0` to `/s7`, where `MOUNTS` are.
-fn with_each_mount(step: &str) -> String {
-    let mounts = MOUNTS.iter().enumerate().map(|(at, mount)| format!("--mount={mount},target=/s{at} "));
+/// One buildah may refuse: 1.42 reads all it leads to first, which its user may not.
+const REFUSABLE: [&str; 1] = ["type=bind,source=../../../../../../../../../../../..,rw"];
+
+/// A Dockerfile that runs `step` for each `$s` of `/s0`, `/s1` and on, where `mounts` are.
+fn with_each_mount(mounts: &[&str], step: &str) -> String {
+    let mounts = mounts.iter().enumerate().map(|(at, mount)| format!("--mount={mount},target=/s{at} "));
     let mounts: String = mounts.collect();
     format!(
         "FROM localhost/base AS before\n\
@@ -49,9 +52,13 @@ fn no_step_changes_a_base_image_another_projects_build_starts_from() {
     let base = own.data().join("image-builds/base/localhost+base/store");
     let step =
         format!("for layer in $s{}/overlay/*/diff; do echo 2>/dev/null >$layer/left; done", base.display());
-    let theirs = own.checkout("theirs", &[("Dockerfile", &with_each_mount(&step))]);
     let other = ImageCache::Project("prj_other", CacheKind::Previews);
-    own.build_as(&theirs, With { cache: other, ..With::default() }).config.unwrap();
+    let theirs = |mounts: &[&str]| {
+        let checkout = own.checkout("theirs", &[("Dockerfile", &with_each_mount(mounts, &step))]);
+        own.build_as(&checkout, With { cache: other, ..With::default() }).config
+    };
+    theirs(&MOUNTS).unwrap();
+    let _refused_or_not = theirs(&REFUSABLE);
     let ours = own.checkout("ours", &[("Dockerfile", "FROM localhost/base\nCOPY Dockerfile /\n")]);
     let built = own.build(&ours);
     assert!(built.rootfs.join("Dockerfile").exists(), "{built:?}");
@@ -73,18 +80,32 @@ fn a_step_finds_nothing_of_another_build_or_of_the_server_and_changes_only_what_
     ];
     files.iter().for_each(|file| std::fs::write(file, "s3cr3t").unwrap());
     let step = looking_for(&files.each_ref().map(|file| file.as_path()));
-    let checkout = own.checkout("shop", &[("Dockerfile", &with_each_mount(&step))]);
-    let built = own.build_as(&checkout, With { cache: PREVIEWS, ..With::default() });
-    assert_eq!(built.file("found").trim(), "", "found by a step");
+    let build = |mounts: &[&str]| {
+        let checkout = own.checkout("shop", &[("Dockerfile", &with_each_mount(mounts, &step))]);
+        (own.build_as(&checkout, With { cache: PREVIEWS, ..With::default() }), checkout)
+    };
+    let (built, checkout) = build(&MOUNTS);
+    let mounts = built.file("mounts");
+    // A cache mount that asks for more leads out of buildah's folder of them, or stays in it.
+    let first = mounts.lines().find(|line| line.contains(" /s0 ")).unwrap();
+    assert!(first.contains("/buildah-cache-") || mounts.contains(" /s0/usr ro"), "which is it? {mounts}");
+    finds_nothing(&own, &built, &checkout);
+    let (built, checkout) = build(&REFUSABLE);
+    if built.config.is_ok() {
+        finds_nothing(&own, &built, &checkout);
+    }
     assert!(files.iter().all(|file| !file.with_file_name("left").exists()), "left by a step");
+}
 
-    // All a step may write, of what buildah sees.
+/// The step that was looking found nothing, and may write only what is its own build's, of what buildah sees.
+fn finds_nothing(own: &Own, built: &Built, checkout: &Path) {
+    assert_eq!(built.file("found").trim(), "", "found by a step");
     let (data, previews) = (own.data(), own.store(PREVIEWS));
     let mine = [
         previews.root(),
         previews.tmp(),
         previews.dir().join("run"),
-        checkout,
+        checkout.to_path_buf(),
         data.join(".weft-image-out-"),
     ];
     let mine: Vec<String> = mine.iter().map(|path| path.display().to_string()).collect();
@@ -100,5 +121,4 @@ fn a_step_finds_nothing_of_another_build_or_of_the_server_and_changes_only_what_
         (options.split(',').any(|option| option == "rw") && !its_own(at)).then_some(at)
     });
     assert_eq!(writable.collect::<Vec<_>>(), Vec::<&str>::new(), "a step may write there");
-    assert!(mounts.contains(" /s0/usr ro"), "no mount reached further than its own folder: {mounts}");
 }
