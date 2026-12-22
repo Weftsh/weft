@@ -81,6 +81,15 @@ fn refuses_a_job_that_may_write_what_no_decision_gave_it() {
     assert!(said("ci.yml", &workflow(all)).contains("may write `write-all`"));
 }
 
+/// A comment stands anywhere in YAML: one in the first column ended every block read here, and hid what came after it.
+#[test]
+fn reads_on_past_a_comment_in_the_first_column() {
+    let job = "# Why.\n    permissions:\n# Why.\n      contents: write\n    steps: []\n";
+    assert!(said("ci.yml", &workflow(job)).contains("job `job` may write `contents`"));
+    let top = workflow("    steps: []\n").replace("  contents: read", "# Why.\n  contents: write");
+    assert!(said("ci.yml", &top).contains("the whole workflow may `contents: write`"));
+}
+
 #[test]
 fn refuses_a_trigger_that_runs_a_strangers_code_with_our_secrets() {
     for on in
