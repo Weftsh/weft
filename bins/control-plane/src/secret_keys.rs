@@ -19,6 +19,8 @@ const APP_KEYS: &str = "weft app keys v1";
 const DOMAIN_PROOFS: &str = weft_domain::domain_proof::PURPOSE;
 /// And the fingerprints of requests sent with an idempotency key (decision 0031), which are kept in the clear.
 const FINGERPRINTS: &str = "weft idempotency fingerprints v1";
+/// And what an MCP client is given to bring back, a question's state and a task's name (decision 0238).
+const MCP_STATES: &str = "weft mcp request states v1";
 
 pub const KEY: &str = "WEFT_SECRET_KEY";
 pub const NEXT: &str = "WEFT_SECRET_KEY_NEXT";
@@ -51,6 +53,7 @@ pub struct SecretKeys {
     pub app_keys: Arc<KeyRing<dyn MessageAuth>>,
     pub domain_proofs: Arc<KeyRing<dyn MessageAuth>>,
     pub fingerprints: Arc<KeyRing<dyn MessageAuth>>,
+    pub mcp_states: Arc<KeyRing<dyn MessageAuth>>,
     pub signer: Arc<KeyRing<dyn Signer>>,
     /// The operator said to start though some values are under no key it holds (`WEFT_SECRET_KEY_LOST`): they stay
     /// as they are, unread, and are counted.
@@ -73,6 +76,7 @@ struct Derived {
     apps: HmacSha256,
     proofs: HmacSha256,
     fingerprints: HmacSha256,
+    mcp_states: HmacSha256,
     signer: Ed25519Signer,
 }
 
@@ -86,6 +90,7 @@ impl Derived {
             apps: HmacSha256::of(&key, APP_KEYS),
             proofs: HmacSha256::of(&key, DOMAIN_PROOFS),
             fingerprints: HmacSha256::of(&key, FINGERPRINTS),
+            mcp_states: HmacSha256::of(&key, MCP_STATES),
             signer: Ed25519Signer::derived_from(&key),
         })
     }
@@ -130,6 +135,7 @@ impl SecretKeys {
             app_keys: Arc::new(ring(phase, own.apps(), other.map(Split::apps))),
             domain_proofs: Arc::new(ring(phase, own.proofs(), other.map(Split::proofs))),
             fingerprints: Arc::new(ring(phase, own.fingerprints(), other.map(Split::fingerprints))),
+            mcp_states: Arc::new(ring(phase, own.mcp_states(), other.map(Split::mcp_states))),
             signer: Arc::new(ring(phase, own.signer(), other.map(Split::signer))),
             lost,
             recorded: Recorded::default(),
@@ -174,6 +180,7 @@ struct Split {
     apps: Arc<dyn MessageAuth>,
     proofs: Arc<dyn MessageAuth>,
     fingerprints: Arc<dyn MessageAuth>,
+    mcp_states: Arc<dyn MessageAuth>,
     signer: Arc<dyn Signer>,
 }
 
@@ -186,6 +193,7 @@ impl Split {
             apps: Arc::new(derived.apps),
             proofs: Arc::new(derived.proofs),
             fingerprints: Arc::new(derived.fingerprints),
+            mcp_states: Arc::new(derived.mcp_states),
             signer: Arc::new(derived.signer),
         }
     }
@@ -208,6 +216,10 @@ impl Split {
 
     fn fingerprints(&self) -> Keyed<dyn MessageAuth> {
         Keyed::new(self.id.clone(), Arc::clone(&self.fingerprints))
+    }
+
+    fn mcp_states(&self) -> Keyed<dyn MessageAuth> {
+        Keyed::new(self.id.clone(), Arc::clone(&self.mcp_states))
     }
 
     fn signer(&self) -> Keyed<dyn Signer> {

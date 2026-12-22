@@ -573,3 +573,5 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   near it had changed: the scenarios' run had grown to 200 s on the runner and 7.8 GB, and starting a process costs what
   its parent holds. Every copy of the control plane's `AppState` copied all it held; it is one pointer now. The run fails
   if it ends holding 2 GB. To see what fills such a process, count the text in its heap (`/proc/<pid>/maps`, then `mem`).
+- Commits from a second clone or a worktree of it went in unformatted and CI's lint found it: the commit hook is turned on
+  once per clone, not by the repository. `git config --get core.hooksPath` says `.githooks` where it runs.

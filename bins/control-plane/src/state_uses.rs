@@ -139,7 +139,7 @@ impl<S: Stores> AppState<S> {
             projects: &self.projects,
             platform_domains: [&self.domains.platform, &self.domains.previews],
             resolver: self.domain_checks.as_ref().map(crate::domain_checks::DomainChecking::resolver),
-            proofs: &*self.domain_proofs,
+            proofs: &*self.macs.domain_proofs,
             activity: &*self.activity,
             clock: &*self.clock,
         }
@@ -238,7 +238,7 @@ impl<S: Stores> AppState<S> {
             store: &self.idempotency,
             sealer: &*self.sealer,
             clock: &*self.clock,
-            fingerprints: &*self.fingerprints,
+            fingerprints: &*self.macs.fingerprints,
         }
     }
 
