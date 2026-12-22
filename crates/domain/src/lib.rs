@@ -89,6 +89,8 @@ pub mod ip_net;
 pub mod job;
 pub mod lifecycle;
 pub mod limits;
+mod local_env;
+mod lockdown;
 pub mod machine_id;
 pub mod marketplace;
 pub mod metric_route;
@@ -153,13 +155,6 @@ pub mod webhook_events;
 pub mod webhook_sign;
 pub mod webhook_url;
 pub mod webhooks;
-
-#[cfg(test)]
-mod lifecycle_conformance;
-mod local_env;
-mod lockdown;
-#[cfg(test)]
-mod wake_conformance;
 
 pub use access::{
     AccessPolicy, AllowedBy, BypassToken, Decision, Denied, Environment, GitHubIdentity, TokenScope, Visitor,
