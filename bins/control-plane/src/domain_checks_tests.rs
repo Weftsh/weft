@@ -76,10 +76,10 @@ async fn lets_go_of_the_checks_too_old_to_answer_with() {
     let checking = Shared::default().checking();
     let here = reached("95.217.0.10");
     let named: Vec<CustomDomain> = (0..50).map(|n| domain(&format!("made-up-{n}.example"))).collect();
-    checking.statuses(&named, "shop.weft.sh", &here, AT, false).await;
+    checking.statuses(&acme(), &named, "shop.weft.sh", &here, AT, false).await;
     let held = || checking.kept.lock().unwrap().len();
     assert_eq!(held(), 50);
-    checking.statuses(&[domain("shop.com")], "shop.weft.sh", &here, AT.plus(KEPT_FOR), false).await;
+    checking.statuses(&acme(), &[domain("shop.com")], "shop.weft.sh", &here, AT.plus(KEPT_FOR), false).await;
     assert_eq!(held(), 1, "one asked about lately, not every name anyone made up");
 }
 
