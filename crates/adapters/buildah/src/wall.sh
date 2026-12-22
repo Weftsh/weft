@@ -46,6 +46,9 @@ while read -r _ _ _ _ at options _; do
   esac
 done </proc/self/mountinfo
 mount --all --fstab "$own/writes"
+# The kernel's settings, to be read alone. What the server has mounted in them (binfmt_misc) is left out for root; a user
+# namespace may not leave it out, and has no say in it.
+mount --bind /proc/sys "$root/proc/sys" 2>/dev/null || mount --rbind /proc/sys "$root/proc/sys"
 
 if [ -f "$own/resolv.conf" ] && [ -e /etc/resolv.conf ]; then
   # Where it is a link, it leads to a folder of the server's that is not there.

@@ -149,9 +149,8 @@ impl Behind<'_> {
         for device in DEVICES.iter().map(Path::new).filter(|device| device.exists()) {
             self.mount(&mut lines, device, device, FILE);
         }
-        let (proc, settings) = (Path::new("/proc"), Path::new("/proc/sys"));
+        let proc = Path::new("/proc");
         self.mount(&mut lines, proc, proc, FOLDER);
-        self.mount(&mut lines, settings, settings, FILE);
         self.writes.iter().for_each(|path| self.mount(&mut lines, path, path, FOLDER));
         lines
     }
