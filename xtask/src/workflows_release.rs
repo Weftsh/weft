@@ -1,5 +1,6 @@
 //! Release workflow graph: Linux publish must not wait on macOS CLI builds (decision 0216;
-//! run 50930661479 cancelled `publish` after `macos-latest` sat in queue).
+//! run 50930661479 cancelled `publish` after `macos-latest` sat in queue). After decision 0215 the
+//! Linux path is `build-linux` → `pack` → `sign` → `publish`; macOS attaches after `publish`.
 
 use super::Job;
 
@@ -22,28 +23,28 @@ pub(super) fn release_problems(name: &str, text: &str) -> Vec<(usize, String)> {
 
 fn missing_jobs(jobs: &[Job]) -> Vec<(usize, String)> {
     let mut found = Vec::new();
-    if !jobs.iter().any(|j| j.name == "publish") {
-        found.push((1, format!("release.yml has no `publish` job: {WHY}")));
-    }
-    if !jobs.iter().any(|j| j.name == "build-macos") {
-        found.push((1, format!("release.yml has no `build-macos` job: {WHY}")));
-    }
-    if !jobs.iter().any(|j| j.name == "publish-macos") {
-        found.push((
-            1,
+    for (name, why) in [
+        ("publish", format!("release.yml has no `publish` job: {WHY}")),
+        ("build-linux", format!("release.yml has no `build-linux` job: {WHY}")),
+        ("build-macos", format!("release.yml has no `build-macos` job: {WHY}")),
+        (
+            "publish-macos",
             format!(
                 "release.yml has no `publish-macos` job that attaches CLI builds after Linux publish: {WHY}"
             ),
-        ));
+        ),
+        ("pack", "`pack` must exist so Linux archives are made before signing (decision 0215)".into()),
+        ("sign", "`sign` must exist so the release key stays off build/pack jobs (decision 0215)".into()),
+    ] {
+        if !jobs.iter().any(|j| j.name == name) {
+            found.push((1, why));
+        }
     }
     found
 }
 
 fn publish_graph(jobs: &[Job]) -> Vec<(usize, String)> {
     let mut found = Vec::new();
-    let Some(publish) = jobs.iter().find(|j| j.name == "publish") else {
-        return found;
-    };
     if let Some(build_macos) = jobs.iter().find(|j| j.name == "build-macos")
         && !mentions_macos(build_macos)
     {
@@ -52,6 +53,32 @@ fn publish_graph(jobs: &[Job]) -> Vec<(usize, String)> {
             format!("`build-macos` must run on macos-latest (or say so in its body): {WHY}"),
         ));
     }
+    if let Some(pack) = jobs.iter().find(|j| j.name == "pack") {
+        if !pack.needs.iter().any(|n| n == "build-linux") {
+            found.push((
+                pack.line,
+                format!("`pack` must need `build-linux` so Linux archives wait only on Linux builds: {WHY}"),
+            ));
+        }
+        if !pack.needs.iter().any(|n| n == "dashboard") {
+            found.push((pack.line, "`pack` must need `dashboard` (control-plane archives pack it)".into()));
+        }
+        for needed in &pack.needs {
+            if let Some(dep) = jobs.iter().find(|j| j.name == *needed)
+                && (dep.name == "build-macos" || mentions_macos(dep))
+            {
+                found.push((pack.line, format!("`pack` must not need `{needed}`: {WHY}")));
+            }
+        }
+    }
+    if let Some(sign) = jobs.iter().find(|j| j.name == "sign")
+        && !sign.needs.iter().any(|n| n == "pack")
+    {
+        found.push((sign.line, "`sign` must need `pack` (decision 0215)".into()));
+    }
+    let Some(publish) = jobs.iter().find(|j| j.name == "publish") else {
+        return found;
+    };
     for needed in &publish.needs {
         let Some(dep) = jobs.iter().find(|j| j.name == *needed) else {
             found.push((publish.line, format!("`publish` needs unknown job `{needed}`")));
@@ -61,16 +88,11 @@ fn publish_graph(jobs: &[Job]) -> Vec<(usize, String)> {
             found.push((publish.line, format!("`publish` must not need `{needed}`: {WHY}")));
         }
     }
-    if !publish.needs.iter().any(|n| n == "build-linux") {
+    if !publish.needs.iter().any(|n| n == "sign") {
         found.push((
             publish.line,
-            format!(
-                "`publish` must need `build-linux` so the Linux release waits only on Linux builds: {WHY}"
-            ),
+            format!("`publish` must need `sign` so the Linux release waits on signed Linux sums: {WHY}"),
         ));
-    }
-    if !publish.needs.iter().any(|n| n == "dashboard") {
-        found.push((publish.line, "`publish` must need `dashboard` (control-plane archives pack it)".into()));
     }
     found
 }
@@ -110,11 +132,10 @@ fn macos_targets(text: &str) -> Vec<(usize, String)> {
     if !text.contains("aarch64-apple-darwin") {
         found.push((1, format!("release.yml must build aarch64-apple-darwin: {WHY}")));
     }
-    // `sh tools/release/extend-sums.sh` ignores the bash shebang; dash rejects `<<<` / `\xNN` (PR #121).
-    // Do not substring-match `sh tools/…` inside `bash tools/…`.
+    // `sh … extend-sums.sh` ignores the bash shebang; dash rejects `<<<` / `\xNN` (PR #121).
     if text.lines().any(|line| {
         let t = line.trim();
-        !t.starts_with('#') && invokes_extend_sums_with_sh(t)
+        !t.is_empty() && !t.starts_with('#') && invokes_extend_sums_with_sh(t)
     }) {
         found.push((
             1,
@@ -123,7 +144,15 @@ fn macos_targets(text: &str) -> Vec<(usize, String)> {
             ),
         ));
     }
-    if text.contains("extend-sums.sh") && !text.contains("bash tools/release/extend-sums.sh") {
+    let invokes_with_bash = text.lines().any(|line| {
+        let t = line.trim();
+        !t.is_empty() && !t.starts_with('#') && t.contains("bash tools/release/extend-sums.sh")
+    });
+    let mentions_script = text.lines().any(|line| {
+        let t = line.trim();
+        !t.is_empty() && !t.starts_with('#') && t.contains("tools/release/extend-sums.sh")
+    });
+    if mentions_script && !invokes_with_bash {
         found.push((1, format!("release.yml must run `bash tools/release/extend-sums.sh`: {WHY}")));
     }
     found
@@ -134,8 +163,18 @@ fn invokes_extend_sums_with_sh(line: &str) -> bool {
     let Some(at) = line.find("tools/release/extend-sums.sh") else {
         return false;
     };
-    let before = line[..at].trim_end();
-    before.ends_with(" sh") || before == "sh" || before.ends_with(";sh") || before.ends_with("|sh")
+    // Drop a leading `./` (or similar) so `sh ./tools/…` looks like `sh` then the script.
+    let before = line[..at].trim_end().trim_end_matches(['.', '/']).trim_end();
+    // `bash tools/…` ends with `bash`, not `sh`. Catch `/bin/sh`, `sh -e`, `sh ./tools/…`, bare `sh`.
+    let tokens: Vec<&str> = before.split_whitespace().collect();
+    if tokens.last().is_some_and(|last| *last == "bash" || last.ends_with("/bash")) {
+        return false;
+    }
+    // Flags between `sh` and the script: `sh -e`, `sh -eu`, …
+    let Some(sh_at) = tokens.iter().rposition(|t| *t == "sh" || t.ends_with("/sh")) else {
+        return false;
+    };
+    tokens.get(sh_at + 1..).is_some_and(|rest| rest.iter().all(|t| t.starts_with('-')))
 }
 
 /// A line that would ship or build an Intel Mac CLI (not a comment or a `! grep` guard).

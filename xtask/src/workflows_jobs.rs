@@ -9,6 +9,13 @@ mod ci_gates;
 
 #[path = "workflows_npm.rs"]
 mod npm;
+#[path = "workflows_steps.rs"]
+mod steps;
+#[path = "workflows_supply.rs"]
+mod supply;
+
+/// What two workflows say that must agree.
+pub(super) use steps::deploys_what_ci_passes;
 
 #[path = "workflows_release.rs"]
 mod release;
@@ -21,6 +28,7 @@ pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
     }
     found.extend(release::release_problems(name, text));
     found.extend(npm::npm_oidc_problems(text));
+    found.extend(supply::problems(name, text));
     found
 }
 
@@ -317,48 +325,5 @@ fn parse_needs(value: &str, at: &mut usize, lines: &[&str], key_indent: usize) -
 }
 
 #[cfg(test)]
-mod unit {
-    use super::*;
-
-    #[test]
-    fn parse_needs_inline_list() {
-        let lines: &[&str] = &[];
-        let mut at = 0;
-        assert_eq!(parse_needs("[plan, rust, site]", &mut at, lines, 4), vec!["plan", "rust", "site"]);
-    }
-
-    #[test]
-    fn jobs_reads_gates_and_oidc() {
-        let text = r#"
-jobs:
-  plan:
-    runs-on: ubuntu-latest
-    steps:
-      - run: true
-  gates:
-    if: always() && !cancelled()
-    needs: [plan]
-    steps:
-      - env:
-          PLAN: ${{ needs.plan.result }}
-        run: "[ \"$PLAN\" = success ]"
-  npm:
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-      - run: npm publish --access public
-"#;
-        let parsed = jobs(text);
-        assert_eq!(parsed.iter().map(|j| j.name.as_str()).collect::<Vec<_>>(), ["plan", "gates", "npm"]);
-        let gates = parsed.iter().find(|j| j.name == "gates").unwrap();
-        assert_eq!(gates.needs, ["plan"]);
-        assert!(gates.if_condition.as_deref().unwrap().contains("always()"));
-        assert!(gates.body.contains("needs.plan.result"));
-        let npm = parsed.iter().find(|j| j.name == "npm").unwrap();
-        assert!(npm.id_token_write);
-        assert!(npm.steps.iter().any(|s| s.run.as_deref().is_some_and(|r| r.contains("npm publish"))));
-    }
-}
+#[path = "workflows_jobs_tests.rs"]
+mod unit;

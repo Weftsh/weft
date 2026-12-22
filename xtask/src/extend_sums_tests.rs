@@ -104,19 +104,41 @@ fn keeps_linux_hashes_when_macos_cli_is_added() {
 
 #[test]
 fn refuses_to_run_under_sh_when_dash_or_bashisms_break() {
-    // Ubuntu runners' `/bin/sh` is dash: `<<<` and `\xNN` fail. The workflow must use `bash`.
-    let scratch = scratch("sh");
+    // Ubuntu runners' `/bin/sh` is dash: `<<<` (line 32) and `\xNN` are bash-only. `sh -n` parses the
+    // whole script and fails on that redirection; a live `sh` run is set up past empty-dir / short-key
+    // exits so it cannot succeed for the old dummy-arg reason either.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let script = root.join("tools/release/extend-sums.sh");
+    let n = Command::new("sh").args(["-n"]).arg(&script).output().expect("sh -n");
+    let n_err = String::from_utf8_lossy(&n.stderr);
+    assert!(
+        !n.status.success()
+            && (n_err.contains("redirection unexpected")
+                || n_err.contains("Syntax error")
+                || n_err.contains("<<<")),
+        "sh -n must refuse extend-sums.sh's bashisms (exit ok={} stderr={n_err})",
+        n.status.success()
+    );
+
+    let scratch = scratch("sh");
+    let dist = scratch.dir.join("dist");
+    std::fs::create_dir_all(&dist).unwrap();
+    std::fs::write(dist.join("SHA256SUMS"), b"deadbeef  install.sh\n").unwrap();
+    std::fs::write(dist.join("SHA256SUMS.sig"), b"sig").unwrap();
+    let hex64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     let out = Command::new("sh")
         .arg(&script)
-        .args([scratch.dir.to_str().unwrap(), "missing.pem", "00"])
+        .args([dist.to_str().unwrap(), "missing.pem", hex64])
         .output()
         .expect("sh");
+    let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         !out.status.success(),
-        "sh must not succeed on extend-sums.sh (stdout={} stderr={})",
+        "sh must not succeed on extend-sums.sh (stdout={} stderr={stderr})",
         String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !stderr.contains("SHA256SUMS is missing") && !stderr.contains("public key must be 64"),
+        "failure must be past the early checks the old empty-dir/00 args hit; stderr={stderr}"
     );
 }
