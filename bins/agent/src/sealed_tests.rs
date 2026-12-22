@@ -50,6 +50,13 @@ impl Sealing {
         Self::with(Vec::new(), Arc::new(|_, _, _| panic!("it has no such route")))
     }
 
+    /// One of whose archives a server takes back no more than `most` bytes.
+    pub(crate) fn taking_at_most(most: u64) -> Self {
+        let mut bucket = Self::default();
+        bucket.bucket.largest = most;
+        bucket
+    }
+
     fn with(keys: Vec<String>, sealer: Sealer) -> Self {
         let store = Arc::new(MemoryStore::default());
         let bucket = TeamBucket::new(Arc::clone(&store) as Arc<dyn Shelf>, keys, sealer);
@@ -222,6 +229,26 @@ fn what_the_control_plane_will_not_seal_is_not_kept() {
     assert!(matches!(full.keep_bytes(&build("rev_1"), Vec::new()), Err(Unkept::Away(_))));
 }
 
+/// Its seal says nothing until all of it is digested, so an archive is fetched no further than its largest size. One that
+/// packs to more is not sent, as no server would take it back.
+#[test]
+fn an_archive_larger_than_is_taken_back_is_refused_before_it_is_sent() {
+    let bucket = Sealing::taking_at_most("a build".len() as u64 + TRAILER as u64);
+    let dir = TempDir::new("sealed-large");
+    let from = dir.path().join("from");
+    std::fs::write(&from, b"a build!").unwrap();
+    let refused = bucket.keep_file(&build("rev_1"), &from, None).unwrap_err();
+    assert!(matches!(&refused, Unkept::Unfit(why) if why.contains("8 bytes")), "{refused:?}");
+    assert_eq!(bucket.holds(&build("rev_1")), None);
+    std::fs::write(&from, b"a build").unwrap();
+    bucket.keep_file(&build("rev_1"), &from, None).unwrap();
+    assert_eq!(taken(&bucket, &build("rev_1"), &dir).unwrap(), b"a build", "as large as it may be");
+    // As a build's is kept: refused by its size alone, before five gigabytes of nothing are read.
+    File::create(&from).unwrap().set_len(LARGEST_ARCHIVE).unwrap();
+    let refused = Sealing::default().keep_file(&build("rev_2"), &from, None).unwrap_err();
+    assert!(matches!(refused, Unkept::Unfit(_)), "{refused:?}");
+}
+
 /// Whoever holds the bucket's key decides how large what it puts there is. It is read no further than it may be.
 #[test]
 fn reads_no_more_of_an_object_than_it_may_hold() {
@@ -232,8 +259,9 @@ fn reads_no_more_of_an_object_than_it_may_hold() {
         revision: RevisionId::parse("rev_1").unwrap(),
     };
     bucket.plant(&list, vec![b' '; (LARGEST_LIST + 1) as usize]);
-    let refused = bucket.take_bytes(&list).unwrap_err();
-    assert!(refused.contains("larger than"), "{refused}");
+    // The bucket answered: what is there is only not the control plane's, as anything else it did not seal.
+    let Taken::Unsealed(why) = bucket.take_bytes(&list).unwrap() else { panic!("taken") };
+    assert!(why.contains("larger than"), "{why}");
     bucket.plant(&list, b"evil!".to_vec());
     let refused = bucket.take_listed(&list.key(), 4, &sha256_hex(b"evil")).unwrap_err();
     assert!(refused.contains("larger than the 4 bytes"), "{refused}");

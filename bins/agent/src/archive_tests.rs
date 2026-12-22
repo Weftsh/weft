@@ -1,9 +1,13 @@
 use std::os::unix::fs::{PermissionsExt, symlink};
 
+use weft_contracts::seals::{Seal, TRAILER};
+use weft_domain::kept::KeptObject;
 use weft_domain::{ConfigKind, DeploySpec};
-use weft_testkit::TempDir;
+use weft_ports::ObjectStore;
+use weft_testkit::{TempDir, block_on};
 
 use super::*;
+use crate::sealed::tests::Sealing;
 
 fn built() -> Built {
     Built {
@@ -118,6 +122,39 @@ fn an_archive_with_no_manifest_or_a_linked_one_is_not_a_build() {
         assert!(refused.to_string().contains("has no weft.json"), "{refused}");
         assert!(!workdir.exists());
     }
+}
+
+/// An agent of the release before looks for no seal, and unpacks what the bucket holds as it is there, its seal still at
+/// the end: with these functions as they are, which are that release's own (v0.1.9), for a build and for a cache.
+#[test]
+fn a_sealed_archive_unpacks_with_its_seal_still_on_as_the_release_before_unpacks_it() {
+    let (dir, bucket) = (TempDir::new("archive-sealed"), Sealing::default());
+    let as_it_is_there = |object: &KeptObject| {
+        let bytes = block_on(ObjectStore::get(&*bucket.store, &object.key())).unwrap().unwrap();
+        let fetched = dir.path().join("fetched.tar.gz");
+        std::fs::write(&fetched, &bytes).unwrap();
+        assert!(Seal::read(&bytes[bytes.len() - TRAILER..]).is_some(), "its seal is still on");
+        fetched
+    };
+    let (workdir, packed) = (dir.path().join("rev_1"), dir.path().join("packed.tar.gz"));
+    checkout(&workdir);
+    pack(&workdir, &built(), &packed).unwrap();
+    let build = crate::shelf::build_of("prj_1", "rev_1").unwrap();
+    bucket.keep_file(&build, &packed, Some("job_1")).unwrap();
+    let elsewhere = dir.path().join("elsewhere");
+    assert_eq!(unpack(&as_it_is_there(&build), &elsewhere).unwrap(), built());
+    assert_eq!(std::fs::read_to_string(elsewhere.join("index.html")).unwrap(), "<h1>v1</h1>");
+    assert_eq!(std::fs::read_to_string(elsewhere.join("node_modules/left-pad/index.js")).unwrap(), "pad");
+
+    pack_folder(&workdir, &packed).unwrap();
+    let cache = KeptObject::BuildCache {
+        project: weft_domain::ProjectId::parse("prj_1").unwrap(),
+        kind: weft_domain::build_cache::CacheKind::Production,
+    };
+    bucket.keep_file(&cache, &packed, Some("job_1")).unwrap();
+    let folder = dir.path().join("cache");
+    unpack_folder(&as_it_is_there(&cache), &folder).unwrap();
+    assert_eq!(std::fs::read_to_string(folder.join("node_modules/left-pad/index.js")).unwrap(), "pad");
 }
 
 /// A build cache (decision 0079): packed with nothing to say what was built, and unpacked in place of a folder.

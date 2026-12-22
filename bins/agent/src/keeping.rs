@@ -109,7 +109,7 @@ pub(crate) fn keep(
             let _ = std::fs::remove_file(note(data_dir, project, revision));
             Ok(())
         }
-        Err(Unkept::Refused(reason)) => {
+        Err(Unkept::Refused(reason) | Unkept::Unfit(reason)) => {
             let _ = std::fs::remove_file(note(data_dir, project, revision));
             Err(reason)
         }

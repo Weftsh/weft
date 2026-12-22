@@ -21,13 +21,23 @@ use crate::bucket_watch::Watched;
 use crate::sealed::{Taken, TeamBucket, Unkept};
 use crate::{Agent, keeping};
 
+/// What there was to hold of an object.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Held {
+    Nothing,
+    /// It is larger than whoever asked holds. The bucket answered all the same.
+    Larger,
+    Whole(Vec<u8>),
+}
+
 /// A bucket as the agent's threads use it: whole files in and out, blocking.
 pub(crate) trait Shelf: Send + Sync {
     fn put_file(&self, key: &ObjectKey, from: &Path) -> Result<(), String>;
     fn get_file(&self, key: &ObjectKey, to: &Path) -> Result<bool, String>;
     fn put(&self, key: &ObjectKey, bytes: Vec<u8>) -> Result<(), String>;
-    /// The object at `key`, held whole: at most `most` bytes of it, for anyone may have put it there.
-    fn get(&self, key: &ObjectKey, most: u64) -> Result<Option<Vec<u8>>, String>;
+    /// The object at `key`, held whole where it is at most `most` bytes, for anyone may have put it there: no more than
+    /// one past them is read.
+    fn get(&self, key: &ObjectKey, most: u64) -> Result<Held, String>;
     fn delete(&self, key: &ObjectKey) -> Result<(), String>;
     fn list(&self, prefix: &str) -> Result<Vec<ObjectKey>, String>;
 }
@@ -37,12 +47,12 @@ impl<T: ObjectStore> Shelf for T {
         block_on(ObjectStore::put(self, key, bytes)).map_err(|e| e.to_string())
     }
 
-    fn get(&self, key: &ObjectKey, most: u64) -> Result<Option<Vec<u8>>, String> {
-        let found = block_on(ObjectStore::get(self, key)).map_err(|e| e.to_string())?;
-        if found.as_ref().is_some_and(|bytes| bytes.len() as u64 > most) {
-            return Err(format!("{key} is larger than the {most} bytes it may be"));
+    fn get(&self, key: &ObjectKey, most: u64) -> Result<Held, String> {
+        match block_on(ObjectStore::get_at_most(self, key, most)) {
+            Ok(found) => Ok(found.map_or(Held::Nothing, Held::Whole)),
+            Err(refused) if refused.is_too_long(most) => Ok(Held::Larger),
+            Err(error) => Err(error.to_string()),
         }
-        Ok(found)
     }
 
     fn delete(&self, key: &ObjectKey) -> Result<(), String> {
@@ -203,7 +213,7 @@ pub(crate) fn pack_and_put(
         })
         .map_err(|error| match error.kind() {
             // What no server could take back is not kept, now or later.
-            std::io::ErrorKind::InvalidData => Unkept::Refused(error.to_string()),
+            std::io::ErrorKind::InvalidData => Unkept::Unfit(error.to_string()),
             _ => Unkept::Away(error.to_string()),
         })
         .and_then(|()| bucket.keep_file(object, &packed, job));

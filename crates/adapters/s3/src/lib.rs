@@ -16,7 +16,9 @@ use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use weft_domain::ObjectKey;
-use weft_ports::{ObjectStore, StoreError, StoreOperation};
+use weft_ports::{ObjectStore, StoreError, StoreOperation, copy_at_most, read_at_most};
+
+use crate::limits::LARGEST_FILE;
 
 /// Where a bucket is: its S3 endpoint (`https://s3.eu-central-1.amazonaws.com`,
 /// `https://fra1.digitaloceanspaces.com`, `https://<account>.r2.cloudflarestorage.com`, ...), region and name.
@@ -127,13 +129,13 @@ impl S3Store {
         }
     }
 
-    fn get_now(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+    fn get_now(&self, key: &str, most: u64) -> Result<Option<Vec<u8>>, StoreError> {
         let full = self.full(key);
         let url = self.bucket.get_object(Some(&self.credentials), &full).sign(SIGNED_FOR);
         let response = self.http.get(url.as_str()).call();
         match answered(StoreOperation::Get, response) {
             Ok(mut response) => {
-                let bytes = response.body_mut().with_config().limit(u64::MAX).read_to_vec();
+                let bytes = read_at_most(response.body_mut().as_reader(), most);
                 bytes.map(Some).map_err(|e| unavailable(StoreOperation::Get, e.to_string()))
             }
             Err(Missing) => Ok(None),
@@ -153,7 +155,7 @@ impl S3Store {
         }
     }
 
-    fn get_file_now(&self, key: &str, to: &Path) -> Result<bool, StoreError> {
+    fn get_file_now(&self, key: &str, to: &Path, most: u64) -> Result<bool, StoreError> {
         let full = self.full(key);
         let url = self.bucket.get_object(Some(&self.credentials), &full).sign(SIGNED_FOR);
         let mut response = match answered(StoreOperation::Get, self.http.get(url.as_str()).call()) {
@@ -163,8 +165,7 @@ impl S3Store {
         };
         let part = part_beside(to);
         let copied = std::fs::File::create(&part).and_then(|mut file| {
-            let mut body = response.body_mut().with_config().limit(u64::MAX).reader();
-            std::io::copy(&mut body, &mut file)?;
+            copy_at_most(response.body_mut().as_reader(), &mut file, most).map_err(std::io::Error::other)?;
             file.sync_all()
         });
         match copied.and_then(|()| std::fs::rename(&part, to)) {
@@ -353,9 +354,13 @@ impl ObjectStore for S3Store {
         blocking(StoreOperation::Put, move || store.put_now(&key, &bytes))
     }
 
-    fn get(&self, key: &ObjectKey) -> impl Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
+    fn get_at_most(
+        &self,
+        key: &ObjectKey,
+        most: u64,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
         let (store, key) = (self.clone(), key.to_string());
-        blocking(StoreOperation::Get, move || store.get_now(&key))
+        blocking(StoreOperation::Get, move || store.get_now(&key, most))
     }
 
     fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send {
@@ -375,11 +380,12 @@ impl ObjectStore for S3Store {
 
     fn get_file(&self, key: &ObjectKey, to: &Path) -> impl Future<Output = Result<bool, StoreError>> + Send {
         let (store, key, to) = (self.clone(), key.to_string(), to.to_owned());
-        blocking(StoreOperation::Get, move || store.get_file_now(&key, &to))
+        blocking(StoreOperation::Get, move || store.get_file_now(&key, &to, LARGEST_FILE))
     }
 }
 
 mod blobs;
+mod limits;
 
 #[cfg(test)]
 #[cfg(feature = "bucket")]

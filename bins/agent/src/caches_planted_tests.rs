@@ -37,6 +37,19 @@ fn never_puts_back_a_file_or_a_list_another_server_planted() {
     assert_eq!(list.files["app/blog.html"].sha256, sha256_hex(b"page"));
 }
 
+/// One no control plane sealed counts for nothing, however large it is: it must not keep the app's own list out.
+#[test]
+fn a_list_too_large_to_be_one_is_written_over() {
+    let (data, bucket) = (TempDir::new("caches-large-list"), Sealing::default());
+    file(&built(&data, &next_app()), ".next/server/app/blog.html", b"page", SystemTime::now());
+    let large = vec![b' '; (8 << 20) + 1];
+    block_on(ObjectStore::put(&*bucket.store, &list_of(CacheArea::Pages).key(), large)).unwrap();
+    assert!(back_in(&bucket, &TempDir::new("caches-large-back")).unsealed.is_some());
+    let sent = keep(&bucket, AT, &here(&data), &mut Known::default()).unwrap();
+    assert_eq!(sent.files, 1);
+    assert_eq!(back_in(&bucket, &TempDir::new("caches-large-next")).files, 1);
+}
+
 /// An app that was broken into writes its own `page.js`: that stays on its server and in its bucket's build, and is no
 /// cache for the next server to run.
 #[test]

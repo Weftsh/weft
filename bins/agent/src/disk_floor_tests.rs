@@ -39,10 +39,14 @@ fn build(data: &Path, project: &str, revision: &str, age: Duration) {
     let kept = builds.join(format!("{revision}.deploy.json"));
     std::fs::write(&kept, serde_json::to_vec(&spec).unwrap()).unwrap();
     aged(&kept, age);
-    // What an agent keeps beside a build: its variables, its log, and the variables of its routes and of Vercel.
-    for (beside, holds) in
-        [("env.json", r#"{"API_KEY":"sk_live_1"}"#), ("build.log", "built\n"), ("route-env.json", "{}")]
-    {
+    // What an agent keeps beside a build: its variables, its log, the variables of its routes and of Vercel, and the key
+    // the bucket's copy is sealed under.
+    for (beside, holds) in [
+        ("env.json", r#"{"API_KEY":"sk_live_1"}"#),
+        ("build.log", "built\n"),
+        ("route-env.json", "{}"),
+        ("kept", "a key"),
+    ] {
         std::fs::write(builds.join(format!("{revision}.{beside}")), holds).unwrap();
     }
     std::fs::write(builds.join(format!("{revision}.vercel.json")), "{}").unwrap();
@@ -108,7 +112,7 @@ fn removes_the_oldest_build_nothing_routes_runs_or_waits_to_keep_until_the_disk_
     assert!(!kept(data, "prj_2", "rev_a"), "the oldest went, its folder too");
     assert_eq!(beside(data, "prj_2", "rev_a"), Vec::<String>::new(), "and its variables and log with it");
     assert!(kept(data, "prj_2", "rev_b"), "once there is room, nothing more goes");
-    assert_eq!(beside(data, "prj_2", "rev_b").len(), 5);
+    assert_eq!(beside(data, "prj_2", "rev_b").len(), 6);
 }
 
 #[test]

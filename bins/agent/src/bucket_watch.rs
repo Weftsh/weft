@@ -12,7 +12,7 @@ use weft_contracts::AgentBucket;
 use weft_domain::{BucketArea, ObjectKey};
 
 use crate::Agent;
-use crate::shelf::Shelf;
+use crate::shelf::{Held, Shelf};
 
 const MINUTE_MS: u64 = 60_000;
 
@@ -148,7 +148,7 @@ impl Shelf for Watched {
         self.watch.saw(Kind::Write, self.shelf.put(key, bytes))
     }
 
-    fn get(&self, key: &ObjectKey, most: u64) -> Result<Option<Vec<u8>>, String> {
+    fn get(&self, key: &ObjectKey, most: u64) -> Result<Held, String> {
         self.watch.saw(Kind::Read, self.shelf.get(key, most))
     }
 

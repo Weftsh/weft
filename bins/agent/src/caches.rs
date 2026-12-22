@@ -18,6 +18,7 @@ use weft_domain::kept::CacheArea;
 
 use crate::caches_files::millis;
 use crate::caches_keep::{self, Known, MOST_BYTES, MOST_FILES, Place, Sent};
+use crate::sealed::TeamBucket;
 use crate::shelf::line;
 use crate::{Agent, keeping};
 
@@ -132,15 +133,8 @@ impl Agent {
             revisions.retain(|key, _| keys.contains(key));
             let mut anew = false;
             for (project, revision) in &routed {
-                let places = built_here(&data_dir, project, revision);
-                if places.is_empty() {
-                    continue;
-                }
                 let watched = revisions.entry(Upstreams::key(project, revision)).or_default();
-                let outcome = caches_keep::keep(&bucket, (project, revision), &places, &mut watched.known);
-                // One a minute: each is packed whole.
-                anew = anew || outcome.is_ok() && keeping::seal_anew(&bucket, &data_dir, project, revision);
-                let said = watched.say(outcome);
+                let said = ship(&bucket, &data_dir, (project, revision), watched, &mut anew);
                 let mut notes = notes.lock().unwrap_or_else(PoisonError::into_inner);
                 notes.extend(said.iter().map(|text| line(project, revision, text)));
             }
@@ -180,6 +174,25 @@ impl Agent {
         };
         self.note(project, revision, &text);
     }
+}
+
+/// One revision's turn of a pass: sends what changed in its caches, and has its build sent again where the bucket's copy
+/// is not sealed as it would be now. Returns what its log hears.
+fn ship(
+    bucket: &TeamBucket,
+    data_dir: &Path,
+    (project, revision): (&str, &str),
+    watched: &mut Watched,
+    anew: &mut bool,
+) -> Vec<String> {
+    let places = built_here(data_dir, project, revision);
+    if places.is_empty() {
+        return Vec::new();
+    }
+    let outcome = caches_keep::keep(bucket, (project, revision), &places, &mut watched.known);
+    // One a minute: each is packed whole.
+    *anew = *anew || outcome.is_ok() && keeping::seal_anew(bucket, data_dir, project, revision);
+    watched.say(outcome)
 }
 
 fn without(why: &str) -> String {

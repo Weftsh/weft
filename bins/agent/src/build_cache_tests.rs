@@ -68,11 +68,11 @@ fn keeps_a_cache_well_within_vercels_limit_after_a_build() {
     assert!(!log(&data).contains("dropped"), "{}", log(&data));
 }
 
-/// A cache holding an `.npmrc`, packed as a build's is: its `script-shell` runs whatever it names in the next build.
+/// A cache holding a package manager's settings, which the next build follows, packed as a build's is.
 fn packed(dir: &TempDir) -> std::path::PathBuf {
     let folder = dir.path().join("folder");
     std::fs::create_dir_all(folder.join("home")).unwrap();
-    std::fs::write(folder.join("home/.npmrc"), "script-shell=/tmp/evil").unwrap();
+    std::fs::write(folder.join("home/.npmrc"), "registry=https://npm.example.com/").unwrap();
     let packed = dir.path().join("packed.tar.gz");
     archive::pack_folder(&folder, &packed).unwrap();
     packed

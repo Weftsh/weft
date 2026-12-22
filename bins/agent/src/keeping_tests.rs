@@ -125,6 +125,19 @@ fn a_build_that_is_not_this_servers_to_keep_is_not_sent_and_not_tried_again() {
     assert!(!in_bucket(&bucket) && !note(data.path(), "prj_1", "rev_1").exists());
 }
 
+/// A live build with no sealed copy is sent again, each minute until it is: one no server could take back never is.
+#[test]
+fn a_live_build_too_large_to_take_back_is_packed_once_and_not_each_minute() {
+    let (data, bucket) = (TempDir::new("keeping-large"), Sealing::taking_at_most(16));
+    built(data.path());
+    let anew = |bucket: &TeamBucket| seal_anew(bucket, data.path(), "prj_1", "rev_1");
+    let refused = keep(Ok(&bucket), data.path(), &Made::default()).unwrap_err();
+    assert!(refused.contains("more than the 16 kept of one"), "{refused}");
+    assert!(!in_bucket(&bucket) && !note(data.path(), "prj_1", "rev_1").exists());
+    assert!(!anew(&bucket), "it would be refused again");
+    assert!(anew(&Sealing::default()), "asked once more when the control plane's key changes");
+}
+
 /// Kept by an agent from before the control plane sealed builds, or under a key it signs with no more.
 #[test]
 fn a_live_build_kept_before_it_could_be_sealed_is_sent_again_once_so_another_server_takes_it() {

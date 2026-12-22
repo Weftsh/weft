@@ -56,10 +56,10 @@ impl ObjectStore for Opened {
         }
     }
 
-    async fn get(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, StoreError> {
+    async fn get_at_most(&self, key: &ObjectKey, most: u64) -> Result<Option<Vec<u8>>, StoreError> {
         match self {
-            Self::S3(store) => store.get(key).await,
-            Self::Fake(store) => store.get(key).await,
+            Self::S3(store) => store.get_at_most(key, most).await,
+            Self::Fake(store) => store.get_at_most(key, most).await,
         }
     }
 

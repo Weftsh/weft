@@ -7,7 +7,7 @@ use weft_domain::{BucketArea, ConfigKind, DeploySpec, ImageConfig, ObjectKey, Pr
 use weft_ports::{ObjectStore, StoreOperation};
 use weft_testkit::{TempDir, block_on};
 
-use super::{Caches, Watched, places};
+use super::{Caches, Watched, places, ship};
 use crate::caches_files::{millis, read_exactly};
 use crate::caches_keep::{Kept, Known, LARGEST, MOST_BYTES, Manifest, Sent, keep, put_back};
 use crate::sealed::Taken;
@@ -292,6 +292,20 @@ fn a_bucket_that_refuses_is_tried_again_and_its_log_told_once() {
     );
     let quiet = keep(&bucket, AT, &here(&data), &mut watched.known);
     assert!(watched.say(quiet).is_empty());
+}
+
+/// Kept before it could be sealed, its build is for another server to start from: whether its caches reached the bucket
+/// says nothing of that.
+#[test]
+fn a_build_waits_to_be_sealed_whatever_became_of_its_caches() {
+    let (data, bucket) = (TempDir::new("caches-anew"), Sealing::default());
+    built(&data, &next_app());
+    file(&data.path().join("page-cache/prj_1/rev_1"), "0a1b", b"a kept page", SystemTime::now());
+    bucket.store.deny(StoreOperation::Put);
+    let mut anew = false;
+    let said = ship(&bucket, data.path(), AT, &mut Watched::default(), &mut anew);
+    assert!(said[0].starts_with("could not keep its caches"), "{said:?}");
+    assert!(anew && crate::keeping::waits(data.path(), AT.0, AT.1));
 }
 
 #[test]

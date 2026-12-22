@@ -17,7 +17,7 @@ use weft_domain::ObjectKey;
 use weft_domain::kept::{Contents, KeptObject};
 use weft_ports::SignatureCheck;
 
-use crate::shelf::Shelf;
+use crate::shelf::{Held, Shelf};
 
 /// Asks the control plane to seal an object holding `Contents`, made by the job named where one made it.
 pub(crate) type Sealer =
@@ -29,6 +29,8 @@ pub(crate) struct TeamBucket {
     shelf: Arc<dyn Shelf>,
     keys: Vec<String>,
     sealer: Sealer,
+    /// `LARGEST_ARCHIVE`, or less in a test.
+    largest: u64,
 }
 
 /// What reading an object back found.
@@ -45,13 +47,15 @@ pub(crate) enum Taken<T> {
 pub(crate) enum Unkept {
     /// The control plane does not seal it for this server, and will not when asked again.
     Refused(String),
+    /// No server could take it back, now or later: it is larger than what is read of one.
+    Unfit(String),
     /// The bucket or the control plane could not be reached, or did not take it.
     Away(String),
 }
 
 impl std::fmt::Display for Unkept {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (Self::Refused(why) | Self::Away(why)) = self;
+        let (Self::Refused(why) | Self::Unfit(why) | Self::Away(why)) = self;
         f.write_str(why)
     }
 }
@@ -77,15 +81,21 @@ impl Drop for Checked {
 /// The most an object held whole may be: the list of an app's caches, 4,000 names of at most a kilobyte.
 const LARGEST_LIST: u64 = 8 << 20;
 
+/// The most an archive kept here may be, its seal included: as much as S3 takes in one request, which is how each is
+/// sent, and all that is fetched of one (`S3Store::get_file`). Its seal says whose it is only once all of it has been
+/// digested, so its size is what bounds an object nobody sealed. A project's build cache is dropped at as much.
+const LARGEST_ARCHIVE: u64 = 5 << 30;
+
 const NO_SEAL: &str = "nothing says the control plane sealed it";
 const NOT_ITS_SEAL: &str = "its seal is not the control plane's for what it holds";
+const TOO_LARGE: &str = "it is larger than anything the control plane seals there";
 const SEALS_NOTHING: &str = "this server's control plane is older than its agent and seals nothing yet";
 
 impl TeamBucket {
     /// `keys` are the control plane's, the one it seals with first. None where it is older than sealing: what is kept
     /// carries no seal then, as an agent as old kept it, and nothing here is taken back.
     pub(crate) fn new(shelf: Arc<dyn Shelf>, keys: Vec<String>, sealer: Sealer) -> Self {
-        Self { shelf, keys, sealer }
+        Self { shelf, keys, sealer, largest: LARGEST_ARCHIVE }
     }
 
     /// The control plane's key a build kept now is sealed under, when it seals.
@@ -115,18 +125,20 @@ impl TeamBucket {
 
     /// The file at `key`, which must be the one a sealed list names.
     pub(crate) fn take_listed(&self, key: &ObjectKey, size: u64, sha256: &str) -> Result<Vec<u8>, String> {
-        let bytes = self.shelf.get(key, size)?.ok_or_else(|| format!("{key} is no longer in the bucket"))?;
-        if bytes.len() as u64 != size || sha256_hex(&bytes) != sha256 {
-            return Err(format!("{key} is not what its manifest says"));
+        match self.shelf.get(key, size)? {
+            Held::Whole(bytes) if bytes.len() as u64 == size && sha256_hex(&bytes) == sha256 => Ok(bytes),
+            Held::Whole(_) => Err(format!("{key} is not what its manifest says")),
+            Held::Larger => Err(format!("{key} is larger than the {size} bytes its manifest gives")),
+            Held::Nothing => Err(format!("{key} is no longer in the bucket")),
         }
-        Ok(bytes)
     }
 
     pub(crate) fn delete(&self, key: &ObjectKey) -> Result<(), String> {
         self.shelf.delete(key)
     }
 
-    /// Keeps the file at `from`, which `job` made, as `object`: sealed, the seal written at the file's end.
+    /// Keeps the file at `from`, which `job` made, as `object`: sealed, the seal written at the file's end. One larger
+    /// than would be taken back is not kept.
     pub(crate) fn keep_file(
         &self,
         object: &KeptObject,
@@ -134,6 +146,14 @@ impl TeamBucket {
         job: Option<&str>,
     ) -> Result<(), Unkept> {
         let away = |e: std::io::Error| Unkept::Away(e.to_string());
+        let bytes = std::fs::metadata(from).map_err(away)?.len();
+        if bytes.saturating_add(TRAILER as u64) > self.largest.max(u64::MAX) {
+            // BEFORE
+            let most = self.largest;
+            return Err(Unkept::Unfit(format!(
+                "it packs to {bytes} bytes, more than the {most} kept of one"
+            )));
+        }
         if !self.keys.is_empty() {
             let (sha256, bytes) = File::open(from).and_then(sha256_of).map_err(away)?;
             let seal = self.seal(object, &sha256, bytes, job)?;
@@ -169,13 +189,15 @@ impl TeamBucket {
         })
     }
 
-    /// The bytes kept as `object`, without their seal.
+    /// The bytes kept as `object`, without their seal. More of them than a list may be are none the control plane sealed.
     pub(crate) fn take_bytes(&self, object: &KeptObject) -> Result<Taken<Vec<u8>>, String> {
         if self.keys.is_empty() {
             return self.left(object);
         }
-        let Some(mut bytes) = self.shelf.get(&object.key(), LARGEST_LIST)? else {
-            return Ok(Taken::Nothing);
+        let mut bytes = match self.shelf.get(&object.key(), LARGEST_LIST)? {
+            Held::Whole(bytes) => bytes,
+            Held::Larger => return Err(format!("{TOO_LARGE}: larger than")), // BEFORE
+            Held::Nothing => return Ok(Taken::Nothing),
         };
         let Some(length) = bytes.len().checked_sub(TRAILER) else { return Ok(Taken::Unsealed(NO_SEAL)) };
         let trailer = bytes.split_off(length);

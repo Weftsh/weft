@@ -23,11 +23,16 @@ there by a server that runs or built that app?
   unpack: `archive` unpacks a build or a cache from a `Checked` file alone, and only `sealed.rs` makes one, so an object
   with no seal, another object's seal or a seal of another key is left where it is. The agent's `TeamBucket` hands out
   nothing else of the bucket, and the rule pack's `archive-opened-unchecked` finds an archive opened anywhere but there.
-- **Nothing larger than it may be.** What is held whole has a limit, and is not used past it: 8 MB for a manifest, and
-  for a cached file the size its sealed manifest gives. An archive is read to disk and refused before anything of it is unpacked; the
-  revision is then built here and not fetched again. A build whose `weft.json` would be more than an agent reads back
-  (32 MB) is not kept. What an agent stopped mid-way leaves, archives half fetched, packed or unpacked, goes as the
-  next one starts.
+- **Nothing larger than it may be.** What is held whole is read up to a most and one byte more, which `ObjectStore`'s
+  `get_at_most` is given by whoever asks: 8 MB for a manifest, and for a cached file the size its sealed manifest gives. A
+  manifest larger than that is none the control plane sealed: it counts for nothing, and the app's next one is written over
+  it. An archive goes to disk, and no more than 5 GB of it: S3's own most for an object sent in one request, as each of
+  these is, and what a project's build cache is dropped at (decision 0155). A build or a cache that packs to more is not
+  sent, and its log says so. The seal at an archive's end is not looked at first: it says which object it is of only
+  beside the digest of everything before it, so a look at it alone would refuse nothing that was made to pass. An archive
+  is refused before anything of it is unpacked; the revision is then built here and not fetched again. A build whose
+  `weft.json` would be more than an agent reads back (32 MB) is not kept. What an agent stopped mid-way leaves, archives
+  half fetched, packed or unpacked, goes as the next one starts.
 - **Sealed for the app's own servers.** The control plane seals an object for a server that its project's production or
   previews, whichever the object is of, is placed on, moving to or spread to; or for the server that holds the build job
   named, or finished it in the last day, for that project, that environment and, for a build, that revision. So a build
