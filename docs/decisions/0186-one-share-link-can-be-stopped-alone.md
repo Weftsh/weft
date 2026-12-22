@@ -44,6 +44,11 @@ link and not the others" and "saying who made each link" for later. How is one l
 - **Links made before this have no id.** They work until they run out, 30 days at most, and turning share links off
   stops them as it stops every link.
 
+- **A project has 750 at most** (`MAX_SHARE_LINKS`, 21 December 2026), counted and written in one step, as the table
+  may have to list every one of them as revoked. So a link counts for as long as the table would list it, until a day
+  after it runs out, revoked or not, and revoking one makes no room. One more is refused as a conflict, saying from when
+  the next can be made: the day after the first of them runs out. A project that has more keeps them all.
+
 ## Why
 
 A share link is for someone without GitHub, so it is passed around by hand: in a chat, an email, a ticket. Stopping

@@ -19,9 +19,12 @@ impl ShareLinkStore for MemoryShareLinks {
         (most, ends_after): (usize, Timestamp),
     ) -> Result<(), ShareLinkStoreError> {
         let mut links = lock(&self.links);
-        let kept = links.iter().filter(|(of, link)| of == project && link.expires_at > ends_after).count();
-        if kept >= most {
-            return Err(ShareLinkStoreError::Full(kept));
+        let theirs = links.iter().filter(|(of, link)| of == project && link.expires_at > ends_after);
+        let mut ends: Vec<Timestamp> = theirs.map(|(_, link)| link.expires_at).collect();
+        ends.sort();
+        if let Some(over) = ends.len().checked_sub(most) {
+            let last = ends.get(over).copied().unwrap_or(ends_after);
+            return Err(ShareLinkStoreError::Full { kept: ends.len(), ends: last });
         }
         links.push((project.clone(), link));
         Ok(())
