@@ -28,6 +28,7 @@ impl Agent {
                 let _in = span.enter();
                 self.keep_renewing(job, &finished, &lost);
             });
+            scope.spawn(|| self.keep_rules(&finished));
             let mut worked = work::Worked::default();
             let outcome = self.work(job, &mut worked);
             finished.store(true, Ordering::SeqCst);

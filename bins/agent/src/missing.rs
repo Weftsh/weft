@@ -23,9 +23,24 @@ pub(crate) fn folder_id(data_dir: &Path) -> Option<String> {
     Some(id)
 }
 
+impl crate::Agent {
+    /// The builds this server lacks of what it is to serve: first those production waits for, which `table` names
+    /// another in place of (`standing_in`), then those `table` routes here.
+    pub(crate) fn missing(&self, table: &RoutingTable) -> Vec<MissingBuild> {
+        let mut lacking = self.standing_in.asked();
+        for build in missing(&self.config.data_dir, table) {
+            if !lacking.contains(&build) {
+                lacking.push(build);
+            }
+        }
+        lacking.truncate(MOST);
+        lacking
+    }
+}
+
 /// The revisions `table` routes here that have no build in `data_dir`: not one whose app moved off this server,
 /// whose requests the router sends on to where it runs now (decision 0071).
-pub(crate) fn missing(data_dir: &Path, table: &RoutingTable) -> Vec<MissingBuild> {
+fn missing(data_dir: &Path, table: &RoutingTable) -> Vec<MissingBuild> {
     let routed: BTreeSet<(&str, &str)> = table
         .every_route()
         .filter(|r| !matches!(r.moving, Some(RouteMove::Forwarding { .. })))

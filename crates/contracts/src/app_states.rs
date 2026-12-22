@@ -31,6 +31,10 @@ pub struct ReportedApp {
     /// How long it may go unvisited before it freezes; absent when it never freezes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freeze_after_seconds: Option<u64>,
+    /// The deployment production points at, while the server has no build of it and serves this one in its place
+    /// (decision 0036).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stands_in_for: Option<crate::ReportedStandIn>,
 }
 
 /// The body of `POST /v1/agent/apps`: everything the server serves now.
@@ -196,6 +200,7 @@ mod tests {
             awake: weft_domain::Awake::Stopped,
             last_visit: None,
             freeze_after: None,
+            stands_in_for: None,
         };
         let view = AppView::of(&server, &app, Timestamp::from_millis(0));
         assert_eq!(view.state, "failed");

@@ -59,6 +59,7 @@ pub(super) async fn record<S: Stores>(
                 awake,
                 last_visit: app.last_visit.map(Timestamp::from_millis),
                 freeze_after: app.freeze_after_seconds.map(std::time::Duration::from_secs),
+                stands_in_for: app.stands_in_for.and_then(weft_contracts::ReportedStandIn::kept),
             });
         }
     }

@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-use weft_domain::{Awake, ProjectId, SaidTls, ServerApp, ServerApps, ServerId, ServerTls, TeamId, Timestamp};
+use weft_domain::{
+    Awake, ProjectId, SaidTls, ServerApp, ServerApps, ServerId, ServerTls, StandsInFor, TeamId, Timestamp,
+};
 use weft_ports::AppStateStore;
 
 /// 6 December 2026, in milliseconds.
@@ -19,6 +21,7 @@ fn app(revision: &str, awake: Awake) -> ServerApp {
         awake,
         last_visit: Some(NOW.minus(Duration::from_secs(600))),
         freeze_after: Some(Duration::from_secs(900)),
+        stands_in_for: None,
     }
 }
 
@@ -43,6 +46,19 @@ pub async fn keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen(sto
     let word = said("srv_a", NOW, vec![production, unseen]);
     store.record(&team("team_a"), word.clone()).await.unwrap();
     assert_eq!(store.read(&team("team_a"), NOW).await.unwrap(), [word]);
+}
+
+/// One served while its server builds the deployment production points at (decision 0036), before a build of it there
+/// failed and after.
+pub async fn keeps_the_deployment_an_app_is_served_in_place_of(store: &impl AppStateStore) {
+    let stands_in =
+        |failed: Option<&str>| StandsInFor { revision: "rev_9".to_owned(), failed: failed.map(Into::into) };
+    for failed in [None, Some("npm run build exited 1")] {
+        let app = ServerApp { stands_in_for: Some(stands_in(failed)), ..app("rev_1", Awake::Running) };
+        let word = said("srv_a", NOW, vec![app]);
+        store.record(&team("team_a"), word.clone()).await.unwrap();
+        assert_eq!(store.read(&team("team_a"), NOW).await.unwrap(), [word]);
+    }
 }
 
 pub async fn keeps_what_a_server_says_of_its_certificates_whatever_it_serves(store: &impl AppStateStore) {
@@ -148,6 +164,7 @@ macro_rules! app_state_store_contract {
             $crate::__contract_cases!(app_state_store; async $make, $run;
                 keeps_a_servers_word_and_reads_it_back,
                 keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen,
+                keeps_the_deployment_an_app_is_served_in_place_of,
                 keeps_what_a_server_says_of_its_certificates_whatever_it_serves,
                 keeps_a_servers_last_word_in_place_of_all_it_said_before, never_puts_an_older_word_back,
                 reads_only_the_words_said_since, keeps_each_server_apart, keeps_teams_apart,
@@ -161,6 +178,7 @@ macro_rules! app_state_store_contract {
             $crate::__contract_cases!(app_state_store; sync $make;
                 keeps_a_servers_word_and_reads_it_back,
                 keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen,
+                keeps_the_deployment_an_app_is_served_in_place_of,
                 keeps_what_a_server_says_of_its_certificates_whatever_it_serves,
                 keeps_a_servers_last_word_in_place_of_all_it_said_before, never_puts_an_older_word_back,
                 reads_only_the_words_said_since, keeps_each_server_apart, keeps_teams_apart,

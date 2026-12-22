@@ -59,6 +59,7 @@ mod shelf;
 mod smoke;
 mod socket;
 mod split_runtime;
+mod standing_in;
 mod systems;
 mod this_server;
 mod toolchains;
@@ -69,7 +70,7 @@ mod work;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use weft_adapter_system::SystemClock;
-use weft_contracts::{ApiError, ErrorCode, RoutingTable};
+use weft_contracts::{ApiError, RoutingTable};
 use weft_ports::{CommandRunner, ImageBuilder, Runtime, Source};
 
 use crate::apps::Apps;
@@ -141,6 +142,8 @@ pub struct Agent {
     hygiene: hygiene::HygieneSent,
     /// What the caches of the apps built here sent to the team's bucket (decision 0106).
     caches: caches::Caches,
+    /// The productions served by the revision before, while the one they were pointed at is built (decision 0036).
+    standing_in: standing_in::StandingIn,
     /// The floor of free disk kept on this server (decision 0185).
     floor: Arc<disk_floor::FloorWatch>,
 }
@@ -206,6 +209,7 @@ impl Agent {
             states: app_states::StatesSent::default(),
             hygiene: hygiene::HygieneSent::default(),
             caches: caches::Caches::default(),
+            standing_in: standing_in::StandingIn::default(),
             floor,
         }
     }
@@ -237,7 +241,7 @@ impl Agent {
         let table = self.last_routes();
         // A routed revision with no build here (a new data folder, or an app moving here) is built here, from the
         // team's bucket or again from its commit.
-        let missing = table.as_ref().map(|t| missing::missing(&self.config.data_dir, t)).unwrap_or_default();
+        let missing = table.as_ref().map(|t| self.missing(t)).unwrap_or_default();
         // How far each move this server takes part in has got; a claim is not held while one waits on it.
         let moves = table.as_ref().map(|t| moves::reports(t, &*self.apps)).unwrap_or_default();
         let hold = hold.filter(|_| !table.as_ref().is_some_and(moves::acting));
@@ -319,23 +323,6 @@ impl Agent {
     fn last_routes(&self) -> Option<RoutingTable> {
         let bytes = std::fs::read(self.config.data_dir.join("routes.json")).ok()?;
         serde_json::from_slice(&bytes).ok()
-    }
-
-    /// Writes the control plane's routing table to `<data>/routes.json` for the router, atomically, so the
-    /// router never reads half a file. If the control plane cannot be reached, the last table stays, and the
-    /// router keeps serving it.
-    fn refresh_routes(&self) -> Result<RoutingTable, ApiError> {
-        let (table, etag) = self.client.routes()?;
-        let written = std::fs::create_dir_all(&self.config.data_dir).and_then(|()| {
-            let json = serde_json::to_vec_pretty(&table).map_err(std::io::Error::other)?;
-            let temp = self.config.data_dir.join(".routes.json.tmp");
-            std::fs::write(&temp, json)?;
-            std::fs::rename(&temp, self.config.data_dir.join("routes.json"))
-        });
-        written.map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write routes.json: {e}")))?;
-        *self.etag.lock().unwrap_or_else(PoisonError::into_inner) = etag;
-        edge::write_addresses(&self.config.data_dir, table.edge.as_ref());
-        Ok(table)
     }
 }
 

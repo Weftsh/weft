@@ -1,9 +1,9 @@
 //! `weft servers list` as people read it: each server's state, memory and apps, and under it what moves onto or off
 //! it and what it still forwards; and `weft deployments list`'s failed builds.
 
-use weft_contracts::{DomainRecord, DomainView, MoveView, ServerView};
+use weft_contracts::{DeploymentView, DomainRecord, DomainView, MoveView, ServerView};
 
-use super::{deployments, servers};
+use super::{deployments, live, servers};
 
 #[test]
 fn shows_each_server_with_how_long_ago_it_called() {
@@ -252,4 +252,39 @@ fn says_which_servers_a_spread_production_runs_on_its_home_first() {
     assert!(starting.contains("\n    running on srv_1; srv_2 starting\n"), "{starting}");
     let alone = production(serde_json::json!([]));
     assert!(!alone.contains("running on"), "{alone}");
+}
+
+#[test]
+fn says_what_production_is_served_by_until_its_server_has_the_build() {
+    let shown = |over: serde_json::Value| {
+        let mut row = serde_json::json!({
+            "id": "rev_2", "branch": "feature", "status": "ready", "production": true,
+            "url": "https://shop.test", "created_at": 1
+        });
+        if !over.is_null() {
+            row["moving_over"] = over;
+        }
+        serde_json::from_value::<DeploymentView>(row).unwrap()
+    };
+    assert_eq!(
+        live("shop", &shown(serde_json::Value::Null)),
+        "shop now serves rev_2 (feature)\n  url   https://shop.test"
+    );
+    assert_eq!(
+        live("shop", &shown(serde_json::json!({"server": "srv_1"}))),
+        "shop's production is now rev_2 (feature)\n  url   https://shop.test\n  srv_1 serves it once it has its build: `weft deployments list shop` says when"
+    );
+    let building = serde_json::json!({"server": "srv_1", "serves": "rev_1"});
+    let listed = deployments(&[shown(building.clone())]);
+    let line = "srv_1 is building it; until it is ready, it goes on serving rev_1";
+    assert!(listed.contains(&format!("https://shop.test\n    {line}\n")), "{listed}");
+    let answered = live("shop", &shown(building));
+    assert!(answered.ends_with(&format!("\n  {line}: `weft deployments list shop` says when")), "{answered}");
+    let failed =
+        serde_json::json!({"server": "srv_1", "serves": "rev_1", "failed": "`npm ci` exited with 1"});
+    let listed = deployments(&[shown(failed)]);
+    assert!(
+        listed.contains("\n    srv_1 could not build it and tries again; until it can, it goes on serving rev_1\n    why: `npm ci` exited with 1\n"),
+        "{listed}"
+    );
 }

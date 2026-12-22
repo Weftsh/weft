@@ -42,6 +42,37 @@ refuses to run twice kept the app from starting on the server it moved to. A dep
 release command writes into its build folder is therefore on the server that first built it alone, as it is with
 spreads (decision 0178).
 
+Changed 22 December 2026: while production's server builds the deployment production was pointed at, it goes on serving
+the one it served before. It stopped serving that one at once and answered 503, "This app is not ready on this server
+yet", until the build ended: minutes for a preview promoted from another server, and for a rollback to a deployment
+whose build the disk floor had removed; and for good where the build failed.
+
+- **The agent holds it, not the control plane.** Production points at the new deployment at once, as before. The agent
+  writes the `routes.json` its router reads: where it has no build of what the control plane's table names for
+  production, it names the deployment that file named before, if its build is still there
+  (`bins/agent/src/standing_in.rs`). Everything here that runs by the table follows it: the older deployment's
+  processes, crons, workers and background jobs (each delivered with that deployment's own key), and none of the new
+  one's. Moving the alias only once the server says it has the build would have needed a second pointer on every reader
+  of the first, and a rule for a promote, a rollback and a new build that arrive meanwhile.
+- **Only the deployment is held.** The table written is the newest one: who may see it, its firewall, its domains, and
+  whether it is served at all. A project made private, taken down or deleted is so at once, also while its build runs,
+  when the agent holds no claim that would say so: it then reads the rules every two seconds, and changes no app.
+- **It moves over as a deploy does.** The new build's web processes start and answer first, as many replicas as serve
+  production then; the table names them; and the older deployment's processes are let go of by the router and stopped.
+  Its workers stop before the new one's start, so two deployments' workers never run at once as production's.
+- **A build that fails is said.** The agent tells the control plane which deployment it serves in the other's place and
+  why the build failed, with what it says of its apps (decision 0097). `weft deployments list` and the dashboard say it
+  on the deployment production points at, `weft promote` says where to look, and the activity log has a line for the
+  first failure. It is built again as any missing build is, within ten minutes.
+- **Both ways between releases.** An older agent does as it did, and an older control plane passes over what it does not
+  know. A server moving an app away holds nothing new, one it is moving to serves nothing before it arrives, and a
+  spread leaves its visitors to a server that runs the new deployment, as before (decision 0178); while none does, it
+  goes on serving the older one too, and is listed as `catching up`.
+
+A server whose build is there switches at once, as before. What is left: a call that the older deployment makes to an
+app on *another* server is refused there until production has moved over, as that server's table names the new one.
+`specs/tla/Promotion.tla` holds what must never happen, with the version before as `must-fail-gap`.
+
 ## Why
 
 - The server already knows what it should serve (its routing table) and what it has (its disk). Asking on the

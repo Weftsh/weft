@@ -289,7 +289,7 @@ pub(super) async fn report<S: Stores>(
         state.deployments().describe(&revision.project, &revision.id, running).await?;
     }
     if let Some(why) = failed {
-        move_failed(&state, &agent.team, &server, &job, &revision, &why).await?;
+        rebuild_failed(&state, &agent.team, &server, &job, &revision, &why).await?;
     }
     // A deploy's folder goes once its build has ended (decision 0096); a prebuild's report ends nothing.
     if revision.status != RevisionStatus::Building {
@@ -305,8 +305,9 @@ pub(super) async fn report<S: Stores>(
 }
 
 /// A rebuild of `revision` that failed on a server an app it runs as was moving to is that move's stage failing
-/// (decision 0071): the move is cancelled and the app stays where it was.
-async fn move_failed<S: Stores>(
+/// (decision 0071): the move is cancelled and the app stays where it was. Where production was only pointed at it, the
+/// activity log says so.
+async fn rebuild_failed<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
@@ -319,6 +320,9 @@ async fn move_failed<S: Stores>(
     let apps = state.deployments().runs_as(revision).await?;
     if &again.server == server && state.moving(team).stage_failed(server, project, &apps, why).await? {
         state.changes.announce(Some(team)).await;
+    }
+    if apps.contains(&EnvTarget::Production) {
+        super::standing_in::failed(state, team, server, revision, why).await?;
     }
     Ok(())
 }

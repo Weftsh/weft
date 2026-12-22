@@ -122,6 +122,10 @@ pub struct DeploymentView {
     /// web processes besides, oldest first. Empty while it runs on its home alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs_on: Vec<RunsOnView>,
+    /// On the deployment production points at, while the server production runs on has no build of it (decision 0036):
+    /// what that server goes on serving until it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moving_over: Option<crate::MovingOverView>,
     /// A live multi-step timeline of this deploy (decision 0194): coarse from status and waits; fine events later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<TimelineView>,
@@ -134,7 +138,8 @@ pub struct RunsOnView {
     /// `home`, the server it is placed on, which builds it and runs its crons, workers and jobs; or, for a spread
     /// running its web processes alone, `starting` (its names do not point at it yet), `serving`, `sending on` (its
     /// names point at it, but it runs none of this deployment yet, so its router sends this deployment's visitors on to
-    /// a server running it), or `leaving` (its names have left it, and it stops once nothing can still send to it).
+    /// a server running it), `catching up` (it serves the deployment before until it has this one's build, decision
+    /// 0036), or `leaving` (its names have left it, and it stops once nothing can still send to it).
     pub runs_as: String,
 }
 
@@ -175,6 +180,7 @@ impl DeploymentView {
             disk_writes: None,
             app: None,
             runs_on: Vec::new(),
+            moving_over: None,
             timeline: None,
         };
         view.refresh_timeline(revision.created_at);

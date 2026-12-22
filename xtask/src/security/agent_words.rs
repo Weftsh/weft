@@ -45,6 +45,7 @@ const HELD: &[(&str, &str)] = &[
     ("ReportedApp.project", "one of the team's own projects, or left out"),
     ("ReportedApp.revision", "one of the project's own deployments, or left out"),
     ("ReportedApp.state", "parsed as one of an app's states"),
+    ("ReportedStandIn.revision", "parsed as a revision's id (`ReportedStandIn::kept`)"),
     ("Running", "`Running::bounded`"),
     ("SmokeReport.server", "parsed as a server's id"),
     ("SmokeReport.project", "one of the team's own projects, or refused"),

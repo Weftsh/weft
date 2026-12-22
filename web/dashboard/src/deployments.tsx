@@ -12,7 +12,7 @@ import { call, type Deployment, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 
-import { APP_STATUS, appNote, runsOn } from "./app-words.ts";
+import { APP_STATUS, appNote, movingOver, runsOn } from "./app-words.ts";
 import { CommitOnRow } from "./commit-on-row.tsx";
 import { DeployRunTimeline } from "./deploy-run-timeline.tsx";
 import { later } from "./later.tsx";
@@ -110,6 +110,8 @@ interface RowProps {
   readonly isPrivate?: boolean;
   /** Open build output without a click (the project's very first deployment). */
   readonly openBuildAtFirst?: boolean;
+  /** What production's server serves until it has this deployment's build (decision 0036). */
+  readonly over?: string;
   /** The paths the app's background jobs go to, on production's row. */
   readonly jobs?: readonly string[];
   /** What moves production from this row: promoting it, or rolling back from it. */
@@ -122,7 +124,7 @@ interface RowProps {
   };
 }
 
-function Row({ name, deployment, address, isPrivate, openBuildAtFirst, jobs, move }: RowProps) {
+function Row({ name, deployment, address, isPrivate, openBuildAtFirst, over, jobs, move }: RowProps) {
   const building = deployment.status === "building";
   const finished = deployment.status === "ready" || deployment.status === "failed";
   const [runDetails, setRunDetails] = useState(false);
@@ -153,6 +155,11 @@ function Row({ name, deployment, address, isPrivate, openBuildAtFirst, jobs, mov
         ) : null}
         {deployment.runs_on && runsOn(deployment.runs_on) ? (
           <p className="text-sm text-muted-foreground">{runsOn(deployment.runs_on)}</p>
+        ) : null}
+        {over ? (
+          <p className="text-sm text-muted-foreground">
+            <Words text={over} />
+          </p>
         ) : null}
         {building && deployment.waits ? (
           <p className="text-sm text-muted-foreground">
@@ -217,8 +224,10 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
   const [error, setError] = useState<string>();
   const { data, reload } = list;
   const building = data?.some((d) => d.status === "building") ?? false;
-  // An idle app's "freezes in" counts down, and a waking one is soon running: read again while either is shown.
-  const settling = data?.some((d) => d.app?.state === "idle" || d.app?.state === "waking") ?? false;
+  // An idle app's "freezes in" counts down, a waking one is soon running, and a build production waits for ends: read
+  // again while any is shown.
+  const settling =
+    data?.some((d) => d.app?.state === "idle" || d.app?.state === "waking" || d.moving_over !== undefined) ?? false;
   useEffect(() => {
     if (!building && !settling) return;
     const next = setTimeout(reload, building ? 2000 : 30_000);
@@ -250,7 +259,11 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
       return { label: "Roll back", names: "Roll back", confirm: ROLLS_BACK, act: back };
     }
     if (deployment.status !== "ready") return undefined;
-    const promote = () => call("deployments.promote", { name, id: deployment.id });
+    const promote = async () => {
+      const live = await call("deployments.promote", { name, id: deployment.id });
+      // Production's server builds it first, and says what it serves meanwhile in a moment.
+      if (live.moving_over) setTimeout(reload, 3000);
+    };
     const which = [deployment.branch, deployment.commit?.slice(0, 7), deployment.id].filter(Boolean).join(" ");
     return { label: "Promote", names: `Promote ${which}`, confirm: MOVES_PRODUCTION, act: act(promote) };
   };
@@ -319,6 +332,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
               openBuildAtFirst={
                 data.length === 1 && (deployment.status === "building" || deployment.status === "ready")
               }
+              over={deployment.moving_over ? movingOver(deployment.moving_over, data) : undefined}
               jobs={deployment.production ? jobPaths : undefined}
               move={moveFrom(deployment)}
             />

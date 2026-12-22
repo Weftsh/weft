@@ -80,6 +80,7 @@ mod share_links;
 mod sign_in;
 mod smoke;
 mod ssh_keys;
+mod standing_in;
 mod storage;
 mod team;
 mod tokens;
@@ -220,6 +221,8 @@ mod server_list_tests;
 mod smoke_tests;
 #[cfg(test)]
 mod spreads_tests;
+#[cfg(test)]
+mod standing_in_tests;
 #[cfg(test)]
 mod uploads_tests;
 #[cfg(test)]

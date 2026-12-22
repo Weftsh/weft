@@ -61,7 +61,10 @@ impl Agent {
         };
         let done =
             self.apps.build_logs.start(&self.config.data_dir, project, revision, env).and_then(|log| {
-                let done = self.build_and_launch(job, &log, worked);
+                // Production may be served by the revision before until this one is built and answers.
+                let done = self.while_standing_in((project, revision), || {
+                    self.build_and_launch(job, &log, worked).map_err(|why| redact(&why, secrets(env)))
+                });
                 self.apps.build_logs.finish(project, revision);
                 done
             });
@@ -118,12 +121,16 @@ impl Agent {
         if table.as_ref().is_some_and(|table| crate::moves::held_back(table).contains(&key)) {
             return Ok(());
         }
-        let replicas = self.apps.replicas_of_live(table.as_ref(), project, *production);
-        let spread = crate::apps::is_spread(table.as_ref(), project, revision);
-        self.apps.launch((project, revision), &spec, replicas, *production, spread, Some(log))?;
+        // What production waits for starts as production, as many replicas as serve it now, and its web alone: the
+        // workers of the revision that stands in for it run until it is served (decision 0036).
+        let waited = self.standing_in.waits_for(project, revision);
+        let production = *production || waited;
+        let replicas = self.apps.replicas_of_live(table.as_ref(), project, production);
+        let web_alone = waited || crate::apps::is_spread(table.as_ref(), project, revision);
+        self.apps.launch((project, revision), &spec, replicas, production, web_alone, Some(log))?;
         say(log, "weft:progress step=cutover done");
         // A preview is smoke-tested once it is routed to the server that runs it (decision 0084).
-        if crate::smoke::due(*production, worked.fresh, *again) {
+        if crate::smoke::due(production, worked.fresh, *again) {
             let noted = crate::smoke::later(&self.config.data_dir, project, revision, self.apps.now());
             if let Err(why) = noted {
                 tracing::warn!("{why}");

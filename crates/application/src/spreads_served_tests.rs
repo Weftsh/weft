@@ -64,6 +64,7 @@ impl World {
                 awake: *awake,
                 last_visit: None,
                 freeze_after: None,
+                stands_in_for: None,
             })
             .collect();
         let said = ServerApps { server: server(on), at: NOW, apps, tls: ServerTls::default() };

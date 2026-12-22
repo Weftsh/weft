@@ -1051,6 +1051,17 @@
           "id": {
             "type": "string"
           },
+          "moving_over": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MovingOverView",
+                "description": "On the deployment production points at, while the server production runs on has no build of it (decision 0036):\nwhat that server goes on serving until it has."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "production": {
             "description": "Whether production serves this deployment now.",
             "type": "boolean"
@@ -2568,6 +2579,33 @@
         ],
         "type": "object"
       },
+      "MovingOverView": {
+        "description": "On the deployment production points at, what production's server serves until it has its build (decision 0036).",
+        "properties": {
+          "failed": {
+            "description": "Why its last build of this deployment failed; it tries again, and goes on serving `serves` meanwhile.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "server": {
+            "description": "The server that has no build of this deployment yet.",
+            "type": "string"
+          },
+          "serves": {
+            "description": "The deployment it goes on serving until then; absent in the answer to a promote, before the server has said.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "server"
+        ],
+        "type": "object"
+      },
       "NetworkDeleted": {
         "description": "What `networks.delete` did.",
         "properties": {
@@ -3381,7 +3419,7 @@
         "description": "One of the servers a production spread across the team's servers runs on (decision 0178).",
         "properties": {
           "runs_as": {
-            "description": "`home`, the server it is placed on, which builds it and runs its crons, workers and jobs; or, for a spread\nrunning its web processes alone, `starting` (its names do not point at it yet), `serving`, `sending on` (its\nnames point at it, but it runs none of this deployment yet, so its router sends this deployment's visitors on to\na server running it), or `leaving` (its names have left it, and it stops once nothing can still send to it).",
+            "description": "`home`, the server it is placed on, which builds it and runs its crons, workers and jobs; or, for a spread\nrunning its web processes alone, `starting` (its names do not point at it yet), `serving`, `sending on` (its\nnames point at it, but it runs none of this deployment yet, so its router sends this deployment's visitors on to\na server running it), `catching up` (it serves the deployment before until it has this one's build, decision\n0036), or `leaving` (its names have left it, and it stops once nothing can still send to it).",
             "type": "string"
           },
           "server": {
