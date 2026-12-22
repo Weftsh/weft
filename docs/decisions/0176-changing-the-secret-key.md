@@ -120,3 +120,7 @@ hashed, which is how `openssl rand -hex 32` writes it, so no key in use changes.
 before is still taken while it stays written so. A job's delivery carries the key made from the bytes, so an app
 deployed under such a key takes its jobs again from its next deploy: a revision's record names its key by the bytes
 too, and cannot say which text it was hashed from.
+
+Going back a release: the control plane before this one knows only what a key in capitals signed itself, so it refuses
+every server installed and every app built since the new one started, until the new one runs again. A key in lower case
+signs the same in both, and nothing happens.
