@@ -12,6 +12,7 @@ use weft_ports::{BlobStore, MOST_HELD, ObjectStore, StoreError};
 use weft_testkit::endless::Endless;
 
 use super::{KEY, S3Location, S3Store, SECRET, key, run};
+use crate::Turn;
 use crate::limits::MOST_PAGES;
 
 fn at(endpoint: &str) -> S3Store {
@@ -37,6 +38,8 @@ fn reads_no_more_of_an_object_without_end_than_it_was_asked_for() {
         let refused = at(&bucket.url).get_at_most(&key("probe"), 4096).await;
         assert_eq!(said(refused), "it sent more than the 4096 bytes it may");
         bucket.assert_cut_off_at(4096);
+        // Another bucket, as the first has counted its longest answer already and would pass with that.
+        let bucket = Endless::start();
         assert!(at(&bucket.url).get(&key("held")).await.is_err());
         bucket.assert_cut_off_at(MOST_HELD);
     });
@@ -109,24 +112,42 @@ fn gives_up_on_a_listing_sent_a_byte_at_a_time() {
     });
 }
 
+fn turn(counted: &Arc<Semaphore>, none_left: &'static str) -> Turn {
+    Turn { counted: Arc::clone(counted), none_left: Arc::new(|| none_left.to_owned()) }
+}
+
 /// The threads calls run on are the whole process's: a team whose bucket never answers holds its own turns, not them.
 #[test]
 fn holds_a_turn_until_the_call_itself_has_ended_and_refuses_what_finds_none() {
     run(async {
-        let turn = Arc::new(Semaphore::new(1));
+        let one = Arc::new(Semaphore::new(1));
         let slow = trickling();
-        let store = at(&slow).answering_within(Duration::from_millis(400)).taking_turns([Arc::clone(&turn)]);
+        let its_own = || [turn(&one, "its own are all under way")];
+        let store = at(&slow).answering_within(Duration::from_millis(400)).taking_turns(its_own());
         // Whoever asked goes away at once; the call it left behind still holds the thread, and the turn.
         let left = tokio::time::timeout(Duration::from_millis(50), store.list("")).await;
         assert!(left.is_err());
-        assert_eq!(turn.available_permits(), 0);
-        let impatient =
-            at(&slow).answering_within(Duration::from_millis(20)).taking_turns([Arc::clone(&turn)]);
-        assert_eq!(
-            said(impatient.list("").await),
-            "too many calls to this bucket are still waiting on its answers"
-        );
-        let waited = tokio::time::timeout(Duration::from_secs(10), turn.acquire()).await;
+        assert_eq!(one.available_permits(), 0);
+        let impatient = at(&slow).answering_within(Duration::from_millis(20)).taking_turns(its_own());
+        assert_eq!(said(impatient.list("").await), "its own are all under way");
+        let waited = tokio::time::timeout(Duration::from_secs(10), one.acquire()).await;
         assert!(waited.is_ok(), "the call ended and kept its turn");
+    });
+}
+
+/// A team whose bucket answers well is not told its own bucket is slow when what ran out is everybody's.
+#[test]
+fn a_call_that_finds_no_turn_says_which_there_was_none_of() {
+    run(async {
+        let (own, everyones) = (Arc::new(Semaphore::new(1)), Arc::new(Semaphore::new(1)));
+        let store = at("http://127.0.0.1:9")
+            .answering_within(Duration::from_millis(20))
+            .taking_turns([turn(&own, "its own are taken"), turn(&everyones, "everybody's are taken")]);
+        let held = everyones.acquire().await.unwrap();
+        assert_eq!(said(store.list("").await), "everybody's are taken");
+        assert_eq!(own.available_permits(), 1, "it gave its own back as it gave up");
+        drop(held);
+        let _held = own.acquire().await.unwrap();
+        assert_eq!(said(store.list("").await), "its own are taken");
     });
 }

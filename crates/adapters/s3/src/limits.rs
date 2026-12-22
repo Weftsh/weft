@@ -17,8 +17,11 @@ pub(crate) const ANSWERS_WITHIN: Duration = Duration::from_secs(30);
 /// The most a single request may take, a large snapshot's upload included.
 pub(crate) const LONGEST: Duration = Duration::from_secs(30 * 60);
 
-/// The slowest link worth waiting on, in bytes a second: what a call that moves an object held in memory is timed by.
-const SLOWEST: u64 = 128 * 1024;
+/// The slowest link worth waiting on, in bytes a second (32 KB, a quarter of a megabit): what a call that moves an
+/// object held in memory is timed by. An agent on a home's uplink keeps its largest cache file, 32 MB, in the 17 minutes
+/// that takes, and only what is over 57 MB meets `LONGEST` first. What the control plane itself reads of a team's bucket
+/// is a few kilobytes, so nothing there is waited on for much over `ANSWERS_WITHIN`.
+const SLOWEST: u64 = 32 * 1024;
 
 /// S3's own most for an object sent in one request, as Weft sends each of its own: nothing larger is one of them.
 pub(crate) const LARGEST_FILE: u64 = 5 * 1024 * 1024 * 1024;
@@ -62,28 +65,58 @@ pub(crate) fn endless(within: &str) -> StoreError {
     unavailable(StoreOperation::List, format!("the bucket's listing did not end {within}"))
 }
 
+/// One of the turns a store's calls each take: what counts them, and what a call that waited in vain for one says. Whose
+/// calls hold it is known to whoever made it, not here.
+#[derive(Clone)]
+pub struct Turn {
+    pub counted: Arc<Semaphore>,
+    pub none_left: Arc<dyn Fn() -> String + Send + Sync>,
+}
+
+impl std::fmt::Debug for Turn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Turn").field("counted", &self.counted).finish_non_exhaustive()
+    }
+}
+
 /// The turns a store's calls take: one of each, held until the call has ended, not only until whoever asked has gone.
 /// Each call holds a thread for as long as the bucket makes it wait, so a process that opens buckets others named holds
 /// each of them to a few at once.
-pub(crate) type Turns = Arc<[Arc<Semaphore>]>;
+pub(crate) type Turns = Arc<[Turn]>;
 
-/// Waits for `operation`'s turns, no longer than a bucket has to answer.
+/// Waits for `operation`'s turns, no longer than a bucket has to answer; past that, says which there was none of.
 pub(crate) async fn take(
     turns: &Turns,
     operation: StoreOperation,
     within: Duration,
 ) -> Result<Vec<OwnedSemaphorePermit>, StoreError> {
-    let taking = async {
-        let mut held = Vec::with_capacity(turns.len());
-        for turn in turns.iter() {
-            held.push(Arc::clone(turn).acquire_owned().await.ok()?);
-        }
-        Some(held)
-    };
+    let mut held = Vec::with_capacity(turns.len());
     if turns.is_empty() {
-        return Ok(Vec::new());
+        return Ok(held);
     }
-    tokio::time::timeout(within, taking).await.ok().flatten().ok_or_else(|| {
-        unavailable(operation, "too many calls to this bucket are still waiting on its answers".to_owned())
-    })
+    let until = tokio::time::Instant::now() + within;
+    for turn in turns.iter() {
+        match tokio::time::timeout_at(until, Arc::clone(&turn.counted).acquire_owned()).await {
+            Ok(Ok(taken)) => held.push(taken),
+            _ => return Err(unavailable(operation, (turn.none_left)())),
+        }
+    }
+    Ok(held)
+}
+
+#[cfg(test)]
+mod tests {
+    use weft_ports::MOST_HELD;
+
+    use super::*;
+
+    /// An agent on a slow uplink still keeps the largest file its caches may hold (32 MB, decision 0106).
+    #[test]
+    fn a_call_has_time_for_what_it_moves_over_a_slow_link() {
+        const MB: u64 = 1024 * 1024;
+        assert_eq!(time_for(0), ANSWERS_WITHIN);
+        assert_eq!(time_for(4096), ANSWERS_WITHIN, "a probe is not waited on for longer than its answer");
+        assert_eq!(time_for(32 * MB), Duration::from_secs(30 + 1024));
+        assert_eq!(time_for(MOST_HELD), LONGEST, "and none past the most of any call");
+    }
 }

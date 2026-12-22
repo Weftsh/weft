@@ -167,6 +167,19 @@ fn reads_every_page_of_a_long_zone() {
 }
 
 #[test]
+fn gives_up_on_a_zone_that_always_has_another_page() {
+    run(async {
+        let (dns, account) = make().await;
+        account.lock().unwrap().always_another_page = true;
+        let Err(DnsError::Unavailable(why)) = dns.published().await else {
+            panic!("a list without end is none")
+        };
+        assert_eq!(why, format!("Route 53 listed more than {MOST_PAGES} pages of ZWEFT's records"));
+        assert_eq!(account.lock().unwrap().pages_listed, MOST_PAGES);
+    });
+}
+
+#[test]
 fn says_the_key_was_refused_and_what_it_needs() {
     run(async {
         let (_, account) = make().await;
@@ -305,5 +318,15 @@ fn never_follows_a_redirect_off_its_api_and_so_never_hands_a_session_token_there
         let dns = Route53::at(&vendor.url, credentials, &["weft.test"]);
         assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
         vendor.assert_nothing_followed();
+    });
+}
+
+#[test]
+fn reads_no_more_of_an_answer_without_end_than_its_most() {
+    run(async {
+        let vendor = weft_testkit::endless::Endless::start();
+        let dns = Route53::at(&vendor.url, key(KEY_ID), &["weft.test"]);
+        assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
+        vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });
 }

@@ -52,8 +52,10 @@ forms in which an IPv6 address carries an IPv4 one.
   an address that carries an IPv4 one is judged by that one too. A property test tries every range's ends and every
   way to carry a private address.
 - **A crate that opens a connection says who names the host.** `cargo xtask check` (`xtask/src/security/outbound.rs`)
-  holds a list of every crate with a client of its own: one whose host comes from a customer must judge each address
-  as it resolves and connect to the one it judged, and a crate that is on no list fails until it is put on one.
+  holds a list of every adapter with a client of its own: one whose host comes from a customer must judge each address
+  as it resolves and connect to the one it judged, and an adapter that is on no list fails until it is put on one. That
+  it has a client is read from its Cargo.toml (ureq, hyper-util, russh, lettre, instant-acme, sqlx, tokio's `net`), and
+  a socket opened with tokio or the standard library alone from its code.
 - **What was saved is still read.** The table narrows what is taken from now on, so a webhook's URL is read back by its
   form alone (`WebhookUrl::saved`): one at an address now refused fails its own deliveries, is still its team's to see
   and to remove, and never stops another's (decision 0209).
@@ -66,17 +68,27 @@ A review found that where the control plane may reach was held, and how much cam
 everywhere. Buckets, servers, git hosts and certificate authorities are other people's machines: what one of them sends,
 or never sends, is not for the control plane, or another team, to pay for.
 
-- **Every answer is read up to a most.** `weft_ports::read_at_most`, `text_at_most` and `copy_at_most` are the way
-  through: 10 MB for a vendor's JSON or XML, 64 KB for one read only to say what went wrong, 64 MB for an object held
-  whole, 5 GB for one written to a file, 1 MB for what a command prints over SSH. Past it the call fails and says so.
-  The router's and the ACME client's, over hyper, are `Limited` the same way.
+- **Every answer is read up to a most.** `weft_ports::read_at_most`, `text_at_most`, `copy_at_most` and, for what is
+  shown as it comes (`weft logs --whole`), `at_most` are the way through: 10 MB for a vendor's JSON or XML, 64 KB for
+  one read only to say what went wrong, 64 MB for an object held whole, 5 GB for one written to a file, 1 MB for what
+  a command prints over SSH. Past it the call fails and says so. The router's and the ACME client's, over hyper, are
+  `Limited` the same way.
 - **Every call has a deadline**, set where its client is made. The S3 client gives each call its own: 30 s, and longer
-  by the size of what it moves, and 30 s for a whole listing. SSH's sign-in is inside its connect limit, and git and
-  all it started are killed as one group 20 minutes in.
-- **Every listing has a last page**: 100 for a bucket, 1,000 for a vendor's records.
+  by the size of what it moves at 32 KB a second, the slowest link worth waiting on, up to 30 minutes (a server at the
+  end of a home's uplink keeps its caches in the bucket too), and 30 s for a whole listing. SSH's sign-in is inside
+  its connect limit, and git and all it started are killed as one group 20 minutes in.
+- **Every listing has a last page**: 100 for a bucket, 1,000 for a DNS provider's records, 50 for a cloud's.
 - **A team holds at most 8 of the control plane's threads with its bucket, and all teams 256 of tokio's 512**
   (`bins/control-plane/src/team_turns.rs`). A deadline alone was not enough: requests that each wait 30 s add up faster
-  than they end.
+  than they end. A call that finds none for 30 s says whose it waited for: its own team's, or everybody's, when the
+  control plane is busy with other teams' buckets, which its log says once each time they run out.
 - **Held by rules**: Semgrep's `body-read-without-a-most`, and ast-grep's `http-client-without-a-deadline` and
-  `listing-with-no-last-page`. The tests are each adapter's against `weft_testkit::endless::Endless`, a vendor whose
-  answer never ends.
+  `listing-with-no-last-page`.
+- **And by tests.** `weft_testkit::endless::Endless` is a vendor whose answer never ends: the bucket's client, the
+  certificate authority's, the one the three clouds share, Cloudflare's, DigitalOcean's domains', Route 53's,
+  GitHub's, Stripe's, Vercel's and Web Risk's each meet it and take no more than their most. The bucket's, the clouds'
+  and the three DNS providers' listings each meet one that always names another page. Git meets a host that never
+  answers and a commit message of megabytes, and SSH a server that never finishes the sign-in and a command that
+  prints for ever. PostHog's answers are read no further than their status and the mail relay's by its client alone,
+  and no test sends either one without end; nor does one try the 512 MB a toolchain may be, which `read_at_most` holds
+  like the rest.

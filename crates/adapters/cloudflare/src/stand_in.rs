@@ -38,6 +38,9 @@ pub(crate) struct Account {
     pub(crate) lists_lag: bool,
     /// Another control plane removes each record just before a delete reaches it.
     pub(crate) removed_elsewhere: bool,
+    /// Every list says there is another page, whatever it holds.
+    pub(crate) always_another_page: bool,
+    pub(crate) pages_listed: u64,
 }
 
 pub(crate) type Shared = Arc<Mutex<Account>>;
@@ -109,7 +112,8 @@ async fn list(
     if let Err(refused) = allowed(&headers) {
         return refused;
     }
-    let account = account.lock().unwrap();
+    let mut account = account.lock().unwrap();
+    account.pages_listed += 1;
     if let Err(unknown) = known(&account, &zone) {
         return unknown;
     }
@@ -125,6 +129,7 @@ async fn list(
         q.get("per_page").and_then(|p| p.parse().ok()).unwrap_or(100).min(account.page_size).max(1);
     let page: usize = q.get("page").and_then(|p| p.parse().ok()).unwrap_or(1);
     let pages = all.len().div_ceil(per_page).max(1);
+    let pages = if account.always_another_page { page + 1 } else { pages };
     let shown: Vec<Value> = all.iter().skip((page - 1) * per_page).take(per_page).cloned().collect();
     let info = json!({"page": page, "per_page": per_page, "count": shown.len(), "total_count": all.len(),
                       "total_pages": pages});

@@ -9,12 +9,10 @@ use std::fmt;
 use std::future::Future;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use rusty_s3::actions::{ListObjectsV2, ListObjectsV2Response};
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
-use tokio::sync::Semaphore;
 use ureq::unversioned::transport::DefaultConnector;
 use weft_domain::ObjectKey;
 use weft_ports::{
@@ -107,11 +105,11 @@ impl S3Store {
         self
     }
 
-    /// The same store, each of its calls taking a turn of every one of `turns` for as long as it holds a thread:
-    /// what keeps a bucket that answers nothing, or answers slowly for ever, from taking every thread of a process
-    /// that opens buckets others named.
+    /// The same store, each of its calls taking one of every one of `turns`, in their order, for as long as it holds a
+    /// thread: what keeps a bucket that answers nothing, or answers slowly for ever, from taking every thread of a
+    /// process that opens buckets others named.
     #[must_use]
-    pub fn taking_turns(mut self, turns: impl IntoIterator<Item = Arc<Semaphore>>) -> Self {
+    pub fn taking_turns(mut self, turns: impl IntoIterator<Item = Turn>) -> Self {
         self.turns = turns.into_iter().collect();
         self
     }
@@ -375,6 +373,8 @@ impl ObjectStore for S3Store {
 mod blobs;
 mod limits;
 mod only;
+
+pub use limits::Turn;
 
 #[cfg(test)]
 #[cfg(feature = "bucket")]

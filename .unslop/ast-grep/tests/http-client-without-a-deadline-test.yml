@@ -2,7 +2,12 @@ id: http-client-without-a-deadline
 valid:
   - 'fn f() -> ureq::Agent { ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(LIMIT)).build().into() }'
   - 'fn f() { let mut config = ureq::Agent::config_builder().timeout_global(Some(TIME_LIMIT)); }'
+  - 'use ureq::Agent; fn f() -> Agent { Agent::config_builder().timeout_global(Some(LIMIT)).build().into() }'
 invalid:
+  - 'use ureq::Agent; fn f() -> Agent { Agent::config_builder().http_status_as_error(false).build().into() }'
+  - 'fn f() -> ureq::Agent { ureq::agent() }'
+  - 'fn f() -> ureq::Agent { ureq::Agent::new_with_defaults() }'
+  - 'use ureq::Agent; fn f() -> Agent { Agent::new_with_defaults() }'
   - 'fn new(base: &str) -> Self { let agent = ureq::Agent::config_builder().http_status_as_error(false).build().into(); Self { agent } }'
   - 'pub(crate) fn bucket() -> ureq::Agent { ureq::Agent::config_builder().http_status_as_error(false).build().into() }'
   - 'fn f() { let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into(); }'

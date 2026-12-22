@@ -87,7 +87,9 @@ pub use billing::{
     NewCheckout, Subscription,
 };
 pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until};
-pub use bounded::{MOST_ANSWER, MOST_PAGES, MOST_REFUSAL, Unread, copy_at_most, read_at_most, text_at_most};
+pub use bounded::{
+    AtMost, MOST_ANSWER, MOST_PAGES, MOST_REFUSAL, Unread, at_most, copy_at_most, read_at_most, text_at_most,
+};
 pub use build_cache::{BuildCache, BuildCacheError};
 pub use bypass::{BypassStore, BypassStoreError};
 pub use certificates::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate, Publishing};

@@ -5,6 +5,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 
 use weft_contracts::{ApiError, ErrorCode, LogView, RouterLinks};
+use weft_ports::at_most;
 
 use crate::client::segment;
 use crate::{Cli, Command, Open, connect, link, output};
@@ -144,7 +145,8 @@ fn time(line: Option<&str>) -> &str {
     line.and_then(|line| line.split(' ').next()).unwrap_or_default()
 }
 
-/// The most one server's answer may be: twice the whole log it keeps of a project (decision 0085), its largest.
+/// The most one server's answer may be: twice the whole log it keeps of a project (decision 0085), its largest. Past it
+/// the log has broken off, and says so: a log cut there in silence reads as one that ends there.
 const MOST_OF_A_SERVER: u64 = 512 * 1024 * 1024;
 
 /// How long one server's answer may take to read, someone paging through it among them.
@@ -155,6 +157,10 @@ const READ_WITHIN: std::time::Duration = std::time::Duration::from_secs(6 * 60 *
 /// names do not resolve to it yet. What went wrong never repeats the link, since its grant opens the log for five
 /// minutes.
 pub(crate) fn open(url: &str, via: Option<&str>) -> Result<Box<dyn Read>, String> {
+    open_at_most(url, via, MOST_OF_A_SERVER)
+}
+
+fn open_at_most(url: &str, via: Option<&str>, most: u64) -> Result<Box<dyn Read>, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0)
@@ -169,7 +175,7 @@ pub(crate) fn open(url: &str, via: Option<&str>) -> Result<Box<dyn Read>, String
     };
     match request.call() {
         Ok(response) if response.status() == 200 => {
-            Ok(Box::new(response.into_body().into_reader().take(MOST_OF_A_SERVER)))
+            Ok(Box::new(at_most(response.into_body().into_reader(), most)))
         }
         Ok(response) => Err(format!("its router answered {}", response.status().as_u16())),
         Err(error) => {
