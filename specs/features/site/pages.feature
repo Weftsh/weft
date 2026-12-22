@@ -46,10 +46,9 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens each page on a desktop and on a phone
     Then axe finds nothing wrong on any of them
 
-  Scenario: Every page fits a phone without scrolling sideways, and opens with the home page's room
+  Scenario: Every page fits a phone without scrolling sideways
     When a visitor opens each page on a phone
     Then no page scrolls sideways
-    And every page's hero has the room the home page's has, and no section meant in two halves is one
 
   Scenario: Without an analytics key, no page fetches anything from anywhere else
     When a visitor opens each page and waits for it to settle
@@ -70,7 +69,19 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens "/starter"
     Then the page names the three starter apps and seven packages
     And it links to the starter's repository only once anyone can open it
+    And it promises no variable that Weft or its Marketplace sets
+    And each variable it sets is for production, and it says what a preview gets
     And it fits a phone and a desktop without scrolling sideways
+
+  Scenario: A command on a page is copied without the prompt drawn before it
+    # "$ git clone ..." pasted into a shell is "$: command not found".
+    When a visitor opens "/starter"
+    Then its commands are copied as the commands themselves
+    When a visitor opens "/tools"
+    Then its sample call is copied from "curl" on
+    When a visitor opens "/server-hygiene"
+    Then its first terminal's command is copied as "weft servers list"
+    And its report's command is copied on one line, as "weft --json servers list" and what reads it
 
   Scenario: No page ships placeholder copy still in brackets
     # The Pricing page shipped the mockups' "[Team price]", then "Email for pricing" with no address to write to.
@@ -115,3 +126,5 @@ Feature: weft.sh: what every page of the marketing site promises
     And the page says "What Weft does not claim"
     And the page says "0-day protection"
     And the page says "the report goes to the control plane on a call of its own"
+    And its report of a server's hygiene is one the API could answer
+    And its terminal prints the line "weft servers list" prints of that report

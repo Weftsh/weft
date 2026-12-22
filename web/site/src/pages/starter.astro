@@ -63,7 +63,12 @@ import "../styles/home.css";
       <p class="lead">{STARTER.deployLead}</p>
     </div>
     <Annotated title={STARTER.file} lines={STARTER.commands} />
-    <p class="deploy-ci">
+    <p class="beside">
+      A preview of a branch gets none of these values, so it does not run on production's data. Give previews values of
+      their own with <code>{STARTER.previews.own}</code>, or turn a project's previews off with{" "}
+      <code>{STARTER.previews.off}</code>.
+    </p>
+    <p class="beside deploy-ci">
       The starter can also deploy from GitHub Actions: <code>{STARTER.deployCi.workflow}</code> deploys main once its
       checks have passed. It needs a <code>{STARTER.deployCi.token}</code> secret, and a{" "}
       <code>{STARTER.deployCi.apiUrl}</code> variable if you run Weft yourself. Until the secret is set it does nothing.
@@ -101,13 +106,13 @@ import "../styles/home.css";
     font: 400 14px/1.4 var(--mono);
   }
 
-  .deploy-ci {
+  .beside {
     max-width: 46em;
     color: var(--muted);
     font-size: 16px;
   }
 
-  .deploy-ci code {
+  .beside code {
     color: var(--ink);
     font: 400 0.92em/1.4 var(--mono);
     overflow-wrap: anywhere;

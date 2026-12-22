@@ -27,7 +27,7 @@ const jsonLd = {
       position: i + 1,
       name: app.name,
       description: app.summary,
-      url: new URL(marketplaceAppPage(app)?.path ?? `${MARKETPLACE_PAGE.path}#${app.id}`, SITE.url).toString(),
+      url: new URL(marketplaceAppPage(app).path, SITE.url).toString(),
     })),
   },
 };
@@ -54,13 +54,7 @@ const jsonLd = {
             {need.apps.map((app) => (
               <li class="mkt-app" id={app.id} data-marketplace-app>
                 <h3>
-                  {marketplaceAppPage(app) ? (
-                    <a class="link" href={`${MARKETPLACE_PAGE.path}/${app.id}`}>
-                      {app.name}
-                    </a>
-                  ) : (
-                    app.name
-                  )}
+                  <a href={marketplaceAppPage(app).path}>{app.name}</a>
                 </h3>
                 <p>{app.summary}</p>
               </li>

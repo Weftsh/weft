@@ -12,34 +12,39 @@ interface Props {
 
 const { title, captured, without, marked } = Astro.props;
 
-let asked = "";
-const lines = captured
-  .split("\n")
-  .filter((line) => line !== "" && !line.startsWith("#") && !(without && line.includes(without)))
-  .map((line) => {
-    // A command goes on after a backslash, and until each quote it opened is closed.
-    const prompt = asked !== "" || line.startsWith("$ ");
-    const command = asked + line;
-    const more = prompt && (line.endsWith("\\") || (command.split("'").length - 1) % 2 === 1);
-    asked = more ? command : "";
-    const text = line.trimStart();
-    const found = prompt ? undefined : marked?.exec(text);
-    const at = found ? found.index : text.length;
-    return {
-      prompt,
-      indent: line.length - text.length,
-      before: text.slice(0, at),
-      mark: found?.[0],
-      after: text.slice(at + (found?.[0].length ?? 0)),
-    };
-  });
+// A command goes on after a backslash, and until each quote it opened is closed. Its lines are one, so that a command
+// over several is copied as it was typed, with no empty line after a backslash.
+const goesOn = (said: string | undefined) =>
+  said?.startsWith("$ ") && (said.endsWith("\\") || (said.split("'").length - 1) % 2 === 1);
+
+const said: string[] = [];
+for (const line of captured.split("\n")) {
+  if (line === "" || line.startsWith("#") || (without && line.includes(without))) continue;
+  const last = said.at(-1);
+  if (goesOn(last)) said[said.length - 1] = `${last}\n${line}`;
+  else said.push(line);
+}
+
+const lines = said.map((line) => {
+  const prompt = line.startsWith("$ ");
+  const text = prompt ? line.slice(2) : line.trimStart();
+  const found = prompt ? undefined : marked?.exec(text);
+  const at = found ? found.index : text.length;
+  return {
+    prompt,
+    indent: prompt ? 0 : line.length - text.length,
+    before: text.slice(0, at),
+    mark: found?.[0],
+    after: text.slice(at + (found?.[0].length ?? 0)),
+  };
+});
 ---
 
 <figure class="transcript">
   <figcaption>{title}</figcaption>
   <div class="log">
     {lines.map((line, i) => (
-      <p class={line.prompt ? "prompt" : undefined} style={`--i:${i};--indent:${line.indent}`}>
+      <p class={line.prompt ? "prompt typed" : undefined} style={`--i:${i};--indent:${line.indent}`}>
         <code>
           {line.before}
           {line.mark && <span class="mark">{line.mark}</span>}
@@ -71,7 +76,7 @@ const lines = captured
 
   @media (max-width: 560px) {
     .log p {
-      white-space: normal;
+      white-space: pre-line;
     }
   }
 </style>
