@@ -1,6 +1,6 @@
 [package]
 name = "weft-os"
-description = "What the adapters and bins share of the operating system they run on: another program waited on for no longer than a limit, stopped at it with everything it started, and the file a process's output goes to, read in whole lines as it grows and held to a size on the disk"
+description = "What the adapters and bins share of the operating system they run on: another program waited on for no longer than a limit, stopped at it with everything it started, the file a process's output goes to, read in whole lines as it grows and held to a size on the disk, and a private folder of their own in a folder others can write in, made exclusively under a name nobody can guess, and gone once it is dropped"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

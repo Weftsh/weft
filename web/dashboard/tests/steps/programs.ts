@@ -2,16 +2,15 @@
 // their pages' policies and all (decisions 0013, 0120 and 0161). Each program is played by a listener on this computer
 // (`program`); the code it is handed is exchanged as that program does, and neither it nor the token is printed.
 
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { URL, test } from "./fixtures.ts";
+import { challengeOf } from "./program.ts";
 
 const { Given, When, Then } = createBdd(test);
-
-const challengeOf = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
 
 /** What the CLI made for this sign-in, as `weft login` does: what it checks the answer against and proves its code with. */
 let made = { state: "", verifier: "" };

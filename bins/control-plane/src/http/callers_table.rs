@@ -77,6 +77,7 @@ fn may(words: &str) -> Vec<Who> {
         "blog's production" => [vec![Who::AgentOfBlog], from(Who::MembersBrowser)].concat(),
         "production, no browser" => but_a_browser(from(Who::ProductionAgent)),
         "people" => from(Who::MembersBrowser),
+        "people, no browser" => from(Who::Member),
         "members" => vec![Who::MembersBrowser, Who::Member],
         "operator" => vec![Who::Operator],
         other => panic!("the table says `{other}` may ask: who is that?"),

@@ -27,14 +27,24 @@ pub(crate) fn declared_only(args: &[(String, String)], text: &str) -> Vec<(Strin
         .collect()
 }
 
-/// The names of the ARGs 'text' declares. Read as Docker reads the file: parser directives first (the escape
-/// character), comments and blank lines left out, continued lines joined, a heredoc's body skipped, and
-/// 'ONBUILD ARG' left out, since it is for images built from this one.
+/// The names of the ARGs 'text' declares, one an instruction (`ARG <name>[=<default>]`); not 'ONBUILD ARG', which is
+/// for images built from this one.
 pub(crate) fn declared(text: &str) -> BTreeSet<String> {
+    let names = instructions(text).into_iter().filter_map(|instruction| {
+        let mut words = instruction.split_whitespace();
+        let name = words.next().filter(|word| word.eq_ignore_ascii_case("ARG")).and(words.next())?;
+        name.split('=').next().filter(|name| !name.is_empty()).map(str::to_owned)
+    });
+    names.collect()
+}
+
+/// Each instruction of 'text' on one line. Read as Docker reads the file: parser directives first (the escape
+/// character), comments and blank lines left out, continued lines joined, and a heredoc's body skipped.
+pub(crate) fn instructions(text: &str) -> Vec<String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut escape = '\\';
     let mut started = false;
-    let mut names = BTreeSet::new();
+    let mut instructions = Vec::new();
     let mut lines = text.lines().peekable();
     let mut heredocs: Vec<String> = Vec::new();
     while let Some(raw) = lines.next() {
@@ -91,22 +101,11 @@ pub(crate) fn declared(text: &str) -> BTreeSet<String> {
                 break;
             }
         }
-        let joined = joined.trim();
-        heredocs = heredoc_ends(joined);
-        let mut words = joined.split_whitespace();
-        let instruction = words.next().unwrap_or_default();
-        if !instruction.eq_ignore_ascii_case("ARG") {
-            continue;
-        }
-        // ARG <name>[=<default>]: one name an instruction.
-        if let Some(name) = words.next() {
-            let name = name.split('=').next().unwrap_or_default();
-            if !name.is_empty() {
-                names.insert(name.to_owned());
-            }
-        }
+        let joined = joined.trim().to_owned();
+        heredocs = heredoc_ends(&joined);
+        instructions.push(joined);
     }
-    names
+    instructions
 }
 
 const BACKTICK: &str = "\u{60}";

@@ -9,30 +9,17 @@
 //! connection to the server's own address (an app asking for its own public URL, which DNS points at its server)
 //! would stay inside, where nothing listens.
 
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
-use weft_domain::APP_PORTS;
+pub(crate) use weft_domain::container_network::{DNS, outward};
+use weft_domain::container_network::{PROXIES, resolver};
 use weft_ports::ProcessSpec;
 
 use crate::runtime::RuncRuntime;
 
-/// Where a container's DNS queries go, and its gateway: pasta answers there with the server's own resolver.
-pub(crate) const DNS: &str = "169.254.1.1";
-
-/// The container's own addresses in its network: link-local and a unique local one, which no server has.
-pub(crate) const ADDRESSES: [&str; 2] = ["169.254.1.2", "fd77:6566:7400::2"];
-
-/// The size of the IPv4 network those are in, which `DNS` is in too.
-pub(crate) const NETMASK: &str = "16";
-
 /// The file in a container's bundle shown to it as `/etc/resolv.conf`.
 pub(crate) const RESOLVER: &str = "resolv.conf";
-
-/// The settings that name a proxy the agent passes on (`host::PASSED`): one on the server's loopback is reached
-/// through the container's own.
-const PROXIES: [&str; 4] = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
 
 /// The port an app calls another of its team's on, as `http://<project>.internal` (decision 0167): its own loopback's,
 /// which pasta forwards to the app's caller port on the server's, where the router takes the call as this app's.
@@ -117,64 +104,6 @@ pub(crate) fn not_proxying_calls(passed: &[(String, String)]) -> Vec<(String, St
         }
     }
     settings
-}
-
-/// The ports on the server's loopback a container may reach: the proxies `passed` names there, then `reach`; never
-/// a port an app may be given.
-pub(crate) fn outward(passed: &[(String, String)], reach: &[u16]) -> Vec<u16> {
-    let proxies = passed
-        .iter()
-        .filter(|(name, _)| PROXIES.contains(&name.as_str()))
-        .filter_map(|(_, url)| on_loopback(url));
-    let (low, high) = APP_PORTS;
-    let mut ports: Vec<u16> = proxies
-        .chain(reach.iter().copied())
-        .filter(|port| *port != 0 && !(low..=high).contains(port))
-        .collect();
-    ports.sort_unstable();
-    ports.dedup();
-    ports
-}
-
-/// The port of a proxy's URL whose host is the server's loopback: the one it names, or its scheme's (`http` when it
-/// names none); nothing for a proxy anywhere else.
-pub(crate) fn on_loopback(url: &str) -> Option<u16> {
-    let (scheme, rest) = url.trim().split_once("://").map_or(("http", url.trim()), |(s, r)| (s, r));
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let address = authority.rsplit_once('@').map_or(authority, |(_, address)| address);
-    let (host, port) = match address.strip_prefix('[') {
-        Some(v6) => {
-            let (host, after) = v6.split_once(']')?;
-            (host, after.strip_prefix(':'))
-        }
-        None => address.rsplit_once(':').map_or((address, None), |(host, port)| (host, Some(port))),
-    };
-    let loopback =
-        host.eq_ignore_ascii_case("localhost") || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
-    if !loopback {
-        return None;
-    }
-    match port {
-        Some(port) => port.parse().ok(),
-        None if scheme.eq_ignore_ascii_case("https") => Some(443),
-        None => Some(80),
-    }
-}
-
-/// What a container's `/etc/resolv.conf` says, from the server's: its queries go to `DNS`, where pasta answers with
-/// the server's resolver, which a container cannot reach (`127.0.0.53`, systemd-resolved's, is the server's loopback);
-/// the server's search domains and options stay.
-pub(crate) fn resolver(server: &str) -> String {
-    let kept = server.lines().filter(|line| {
-        let word = line.split_whitespace().next().unwrap_or_default();
-        matches!(word, "search" | "domain" | "options")
-    });
-    let mut text = format!("nameserver {DNS}\n");
-    for line in kept {
-        text.push_str(line.trim());
-        text.push('\n');
-    }
-    text
 }
 
 /// Writes `resolver` into `bundle`, readable by whoever the container runs as, whatever the agent's umask.

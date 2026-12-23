@@ -16,7 +16,8 @@ use std::process::{Child, Command, Stdio};
 
 use clap::Args;
 use weft_contracts::{ApiError, EnvValues, ErrorCode, ProjectView};
-use weft_domain::{BranchLabel, LocalEnv};
+use weft_domain::BranchLabel;
+use weft_domain::local_env::LocalEnv;
 
 use crate::args::Cli;
 use crate::client::segment;

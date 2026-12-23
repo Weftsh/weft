@@ -5,7 +5,7 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::time::Duration;
 
 use super::tests::{Fixture, fixture};
-use crate::network::attacks::{ASK, METADATA, came_to, free_app_port, refused_every_metadata_address};
+use crate::network::attacks::{ASK, came_to, free_app_port, metadata, refused_every_metadata_address};
 
 /// Tries each `host:port` it is given and says, a line each, whether it reached it.
 const TRY: &str = "\
@@ -56,7 +56,7 @@ fn a_build_never_reaches_a_clouds_metadata_service() {
 pub(crate) fn reaches_no_metadata_service(fixture: &Fixture) {
     let checkout = fixture.checkout("rev_1");
     std::fs::write(checkout.join("ask.py"), ASK).unwrap();
-    let command = format!("python3 ask.py {}", METADATA.join(" "));
+    let command = format!("python3 ask.py {}", metadata().join(" "));
     let outcome = fixture.run_in(&checkout, &command, Duration::from_secs(60));
     assert!(outcome.succeeded, "{}", outcome.output_tail);
     refused_every_metadata_address(&outcome.output_tail);

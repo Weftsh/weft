@@ -18,7 +18,7 @@ use super::{Explained, fixture_with};
 use crate::check::{ANYWHERE, CHECK, GRACE};
 use crate::config::NOBODY;
 use crate::isolation::{Forwards, Joined, Joins, connect};
-use crate::network::attacks::{ASK_AGAIN, PROBE, answers, came_to, free_app_port};
+use crate::network::attacks::{ASK_AGAIN, PROBE, answers, came_to, free_app_port, refuses_nothing_as_before};
 use crate::runtime::tests::{build, eventually, spec};
 use crate::{Engine, RuncRuntime};
 
@@ -183,12 +183,7 @@ fn refuses_a_clouds_metadata_service_again_as_the_agents_user() {
     eventually(|| said(0).as_deref() == Some("EACCES"));
     let kept = std::fs::read_to_string(runtime.bundle(&app.id).join("holder.pid")).unwrap();
     let holder = crate::procs::Proc::read(&kept).unwrap().pid;
-    // As an earlier agent's network was: nothing refused.
-    let flushed = Command::new("nsenter")
-        .args(["--target", &holder.to_string(), "--net", "ip", "route", "flush", "type", "prohibit"])
-        .status()
-        .unwrap();
-    assert!(flushed.success());
+    refuses_nothing_as_before(holder);
     let since = weft_os::output::read(&log, 0).1;
     eventually(|| said(since).is_some_and(|line| line != "EACCES"));
     let again = as_nobody(&crate::network::refusing_again(holder, false)).output().unwrap();

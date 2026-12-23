@@ -10,11 +10,14 @@ note: |
   `// ast-grep-ignore: child-waited-on-without-a-limit` on the line before, with why.
 files:
   - bins/agent/src/**/*.rs
+  - crates/adapters/buildah/src/**/*.rs
   - crates/adapters/git/src/**/*.rs
   - crates/adapters/process/src/**/*.rs
   - crates/adapters/runc/src/**/*.rs
 ignores:
   - "**/*_tests.rs"
+  # The helpers of the buildah adapter's own tests, compiled for them alone.
+  - crates/adapters/buildah/src/testing.rs
   # `cp` of a build within one server's disk, for a one-off command.
   - bins/agent/src/one_off.rs
 rule:

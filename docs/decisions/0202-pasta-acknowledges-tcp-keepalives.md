@@ -61,3 +61,12 @@ including servers already provisioned, through the normal agent upgrade path?
 - By hand on an Ubuntu 24.04 server that still had `0.0~git20240220`: the same keep-alive probe dropped at
   ~11–16 s; after the pinned `0.0~git20260120` package and a restart of the app's pasta, the same probe stayed
   open past 30 s.
+
+Changed 21 December 2026: the package an agent run by root downloads to upgrade pasta goes to a folder made for it alone,
+its name random and closed to everyone else (`weft_os::PrivateDir`), where it went to one in
+`/tmp` named for the process.
+
+Changed 23 December 2026: a pasta that prints nothing has its version read from its package (`dpkg-query`). Debian 13's
+writes `--version` to a buffer and leaves with `_exit`, so through a pipe it says nothing: since this decision the
+install stopped on Debian 13, and an agent there made no network. An old pasta, or one whose package is not known either,
+is refused as before.

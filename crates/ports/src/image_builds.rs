@@ -2,6 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use weft_domain::ImageConfig;
+use weft_domain::build_cache::ImageCache;
 
 /// An image to build from a Dockerfile (decision 0077), and where its filesystem goes.
 #[derive(Debug, Clone, Copy)]
@@ -13,6 +14,9 @@ pub struct ImageBuild<'a> {
     /// The image's name in the builder's own store, the same for every build of a project, so the next build
     /// reuses the layers this one made.
     pub tag: &'a str,
+    /// Whose layers and cache mounts it starts from and leaves for the next one: a build reads and changes nothing
+    /// that one with another left, by any name or path.
+    pub cache: ImageCache<'a>,
     /// Build arguments: the project's build variables. As with Docker, only the `ARG`s the Dockerfile declares
     /// see them.
     pub args: &'a [(String, String)],
@@ -47,4 +51,12 @@ pub trait ImageBuilder: Send + Sync {
     /// project's, so its next build starts from its layers, and the base images those builds start from) and
     /// anything a build under way uses. Does nothing where the builder keeps no store of its own.
     fn prune_unused(&self) {}
+
+    /// Gives up the images it keeps only for a build to come (one builds started from, which nothing it holds is made
+    /// from any more), the one used longest ago first, until `enough` says that there is room, and nothing a build
+    /// under way uses. A build that needs one fetches it again. Whether it gave up anything: never where the builder
+    /// keeps no store of its own.
+    fn make_room(&self, _enough: &dyn Fn() -> bool) -> bool {
+        false
+    }
 }

@@ -1,5 +1,5 @@
 // What a token reaches and how long it lasts, in the CLI's words (`weft tokens`), so the page and the terminal say
-// the same.
+// the same; and the command that makes one, held to what the API takes.
 
 import type { Token } from "@weft/sdk";
 
@@ -31,4 +31,46 @@ export function stops(token: Token, now = Date.now()): string {
   if (token.expires_at <= now) return "stopped";
   const days = Math.ceil((token.expires_at - now) / DAY_MS);
   return days === 1 ? "for 1 more day" : `for ${days} more days`;
+}
+
+/** How many days a token works for unless said, and at most: the domain's `DEFAULT_DAYS` and `MOST_DAYS`. */
+export const DEFAULT_DAYS = "30";
+const MOST_DAYS = 365;
+
+/** Why the API would refuse `name`, in its words (the domain's `check_token_name`); nothing while none is typed. */
+export function wrongName(name: string): string | undefined {
+  const typed = name.trim();
+  if (!typed || /^[A-Za-z0-9._-]{1,40}$/.test(typed)) return undefined;
+  return `“${typed}” is not a token name: 1 to 40 letters, digits, “-”, “_” or “.”`;
+}
+
+/** Why the API would refuse `days`, in its words; nothing while none is typed, which is the default. */
+export function wrongDays(days: string): string | undefined {
+  const typed = days.trim();
+  if (!typed) return undefined;
+  if (!/^[0-9]+$/.test(typed)) return `“${typed}” is not a number of days`;
+  const count = Number(typed);
+  return count >= 1 && count <= MOST_DAYS ? undefined : `a token works for 1 to ${MOST_DAYS} days, not ${typed}`;
+}
+
+/** What the form asks for, as typed. */
+export interface NewToken {
+  readonly name: string;
+  readonly project: string;
+  readonly days: string;
+  readonly production: boolean;
+}
+
+/** The command that makes the token, saying only what is not the default; nothing until the API would take it. */
+export function makeCommand({ name, project, days, production }: NewToken): string | undefined {
+  const called = name.trim();
+  if (!called || !project || wrongName(name) || wrongDays(days)) return undefined;
+  const count = String(Number(days.trim() || DEFAULT_DAYS));
+  // A name may start with a dash, which the CLI would read as a flag of its own.
+  const named = called.startsWith("-") ? `--name=${called}` : `--name ${called}`;
+  return [
+    `weft tokens create ${named} --project ${project}`,
+    ...(production ? ["--reach production"] : []),
+    ...(count === DEFAULT_DAYS ? [] : [`--days ${count}`]),
+  ].join(" ");
 }

@@ -8,7 +8,7 @@
 //! (decisions 0214 and 0209). The tables: `ROUTES`, only what a request needs (method, path, and the names of the
 //! inputs its path does not hold), for every operation a browser's session may be allowed, which the SDK's client
 //! reads and so every page carries; `OPERATOR_ROUTES`, the same for what only the operator's token may do, which no
-//! session ever is, and `TOKEN_ROUTES`, for what hands out a secret no session is given (`secrets::HANDS_OUT`), so no
+//! session ever is, and `TOKEN_ROUTES`, for what no session may ask for (`secrets::refused_to_a_session`), so no
 //! page sends either: a module of its own, since a bundler keeps a module's used exports together; and `OPERATIONS`,
 //! with every summary, which stays out of a page that does not describe operations.
 
@@ -49,7 +49,7 @@ pub fn typescript() -> String {
     out.push_str("/** What only the operator's token may do: no browser's session is ever allowed it. */\n");
     let _ = writeln!(out, "export type OperatorOperationId = {};\n", operator.join(" | "));
     let ids: Vec<String> = OPERATIONS.iter().filter(|op| token_only(op)).map(|op| quoted(op.id)).collect();
-    out.push_str("/** What hands out a secret no browser's session is given: a token's alone. */\n");
+    out.push_str("/** What is refused to every browser's session: a token's alone. */\n");
     let _ = writeln!(out, "export type TokenOperationId = {};\n", ids.join(" | "));
     out.push_str("/** What a browser's session may be allowed, as a member of a team. */\n");
     out.push_str(
@@ -106,8 +106,8 @@ pub fn marketplace_operations_typescript() -> String {
     out
 }
 
-/// `web/sdk/src/operator-routes.ts`: the routes of what only the operator's token may do, and of what hands a token
-/// a secret no session is given, which no page sends.
+/// `web/sdk/src/operator-routes.ts`: the routes of what only the operator's token may do, and of what is
+/// refused to every session, which no page sends.
 pub fn operator_routes_typescript() -> String {
     let mut out = String::from(
         "// Generated from weft_contracts::OPERATIONS: do not edit. After changing an operation, run\n\
@@ -121,7 +121,7 @@ pub fn operator_routes_typescript() -> String {
         out.push_str(&route(op));
     }
     out.push_str(
-        "};\n\n/** The routes of what hands out a secret no browser's session is given, so no page sends it. */\n\
+        "};\n\n/** The routes of what is refused to every browser's session, so no page sends it. */\n\
          export const TOKEN_ROUTES: { readonly [Id in TokenOperationId]: readonly [Method, string, ...string[]] } = {\n",
     );
     for op in OPERATIONS.iter().filter(|op| token_only(op)) {
@@ -151,7 +151,7 @@ fn operator_only(op: &Operation) -> bool {
     op.guard == Guard::Operator
 }
 
-/// Whether `op` hands out a secret no browser's session is given (`secrets::HANDS_OUT`).
+/// Whether `op` is refused to every browser's session (`secrets::refused_to_a_session`).
 fn token_only(op: &Operation) -> bool {
     crate::secrets::refused_to_a_session(op.id).is_some()
 }

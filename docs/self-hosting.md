@@ -433,8 +433,11 @@ writes afresh (all but `WEFT_PUBLIC_ADDRESS`), and `systemctl restart weft-agent
 setting. It holds 1 MiB of the disk in `disk-reserve` in its data folder, let go of so that what it records as it stops
 an app is written even on a full disk.
 
-Under the floor, the agent first prunes buildah's store of the images earlier Dockerfile builds left unused, keeping each project's latest image and its base images (decision 0192), then removes the builds over an hour old that nothing routes or runs, oldest first, each with its
-variables and its log, and then, if the disk is still short, stops the app that wrote most since it last looked:
+Under the floor, the agent first prunes buildah's stores (`image-builds` in its data folder) of the images earlier
+Dockerfile builds left unused, keeping each project's latest image and the base images those are made from (decision
+0192), and removes the other base images, the one unused longest first, until there is room (decision 0220). Then it
+removes the builds over an hour old that nothing routes or runs, oldest first, each with its variables and its log, and
+then, if the disk is still short, stops the app that wrote most since it last looked:
 `journalctl -u weft-agent` says which, `weft logs <project>` and its deployment say why, and its visitors are answered
 503. What it wrote stays in its build's folder, `/var/lib/weft/builds/<project id>/<revision>` as the journal names
 them. Until there is room again
@@ -442,6 +445,10 @@ nothing builds or starts on the server, and each deploy to it fails saying how m
 running go on serving. Once there is room, a deploy starts the project's new deployment; the stopped one stays stopped,
 across restarts of the agent, and is forgotten once nothing routes it. A build, `weft run` or cron already running when
 the disk crosses the floor runs on to its time limit.
+
+An agent that Weft's script did not install, run as root or from a home outside its data folder, leaves the one store
+all Dockerfile builds shared before decision 0220 where it is: clear it once, as that agent's user, with
+`buildah rmi --all`, which takes what anyone built there by hand too.
 
 ### A certificate is not issued
 

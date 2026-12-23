@@ -126,7 +126,7 @@ or the dashboard done. Nothing of it is counted: the browser cannot reach the an
 | 61 | An offline server is told once: two control planes on one Postgres (migration 44), srv_p's agent stopped with SIGSTOP; the team told once in the activity log that it went offline, its app still served through the router, a deploy waiting, the Servers page saying what offline means at desktop and phone widths; the agent resumed, the team told once it is back, the waiting deploy built | 2026-12-05 | Pass (decision 0074) |
 | 62 | A Next.js app: the real Next.js 15.5 with no deploy config, built in a container and served through the router: a page, a route handler, an ISR page rendered again in its container, `/_next/image` answering WebP from its cache, then frozen after a minute idle and woken by the next request | 2026-12-05 | Pass (decision 0075) |
 | 63 | An app's port closed to all but its server: this tree's agent and router as release 0.3.0 installed by the real install script under the systemd stand-in, `weft-firewall` loaded before the agent; a Node app listening on every address answered on the server's own address only while the rules were off, the router and `127.0.0.1` always; a reinstall left one set of rules and the app serving; `weft-uninstall` took the rules off | 2026-12-05 | Pass (decision 0076) |
-| 64 | An app built from its Dockerfile: acme/box (node:22-alpine, an `ARG`, a `RUN chown`, `EXPOSE 3000`) built with buildah and run in runc behind pasta, by an agent run as an ordinary user, then as root, then installed by the real install script as `weft`; the build argument baked in, port 3000 reached through the router, no agent token or server folder inside, the control plane out of reach, redeploys with every request answered, frozen and woken, and `weft-uninstall` taking the user and its subordinate ids | 2026-12-05 | Pass (decision 0077) |
+| 64 | An app built from its Dockerfile: acme/box (node:22-alpine, an `ARG`, a `RUN chown`, `EXPOSE 3000`) built with buildah and run in runc behind pasta, by an agent run as an ordinary user, then as root, then installed by the real install script as `weft`; the build argument baked in, port 3000 reached through the router, no agent token or server folder inside, the control plane out of reach, redeploys with every request answered, frozen and woken, and `weft-uninstall` taking the user and its subordinate ids | 2026-12-22 | Pass (decisions 0077, 0220) |
 | 65 | Apps held to their limits by an agent that is not root: as `wefttry` on this sandbox's cgroup v1, the agent saying why its apps and builds hold no limits and still serving acme/box from its container (200); as root, each held to its limits; the cgroup systemd hands an installed agent checked by the runc adapter's tests on CI | 2026-12-05 | Pass (decision 0078) |
 | 66 | The build cache, with the real Next.js app of flow 62: the first build started from nothing and kept npm's downloads (168 MB) and `.next/cache` (48 MB); the next put `.next/cache` back and installed in 6 s against 8; a preview started from a copy of production's, a build with `VERCEL_FORCE_NO_BUILD_CACHE=1` from nothing; with a moto bucket, what each build kept reached it a second after the build, and a server with no cache took production's from it for a production build and for a preview | 2026-12-05 | Pass (decision 0079) |
 | 67 | What's running: acme/jobsy's web process, worker and cron, from its `platform.json`, listed under its build by the CLI, `--json` and MCP's `list_deployments`, and on the dashboard's production row with its background jobs; a branch whose `platform.json` gives `processes.web` a number failing its build in words | 2026-12-05 | Pass, after a fix found by looking (a cron's schedule broke across two lines on a phone) |
@@ -625,9 +625,9 @@ December 2026.
 
 Then the Team page (`/team/`), with a second browser. Members lists hubot ("you"). Add `monalisa`: "Added monalisa:
 they can sign in with GitHub, use the API and open previews.", and monalisa, signing in elsewhere, sees the team's
-projects; remove monalisa, typing that login, and on reload monalisa sees "You are not on a team yet". On Tokens, make
-`claude` for `shop` for 3 days: "Made claude (tok_…): it reaches previews of shop, for 3 more days.", and the token
-given to the real CLI as `WEFT_TOKEN` answers `weft whoami` as that agent and lists shop's variables, but `weft
+projects; remove monalisa, typing that login, and on reload monalisa sees "You are not on a team yet". On Tokens, run
+the command the page writes for `claude` on `shop` for 3 days: "Made claude (tok_…): it reaches previews of shop, for
+3 more days.", and the token given to the real CLI as `WEFT_TOKEN` answers `weft whoami` as that agent and lists shop's variables, but `weft
 members list` is refused ("an agent token cannot do this") and so is `weft projects get mono` ("this token reaches
 shop only"). After a reload the row says "Reaches previews of shop, for 3 more days · hubot's" and the token is
 gone from the page; revoke it, typing its id, and `weft whoami` with it is refused. Activity lists those four
@@ -637,8 +637,11 @@ December 2026.
 
 The Team page as redesigned, signed in as octocat. Members leads with its list; "Add a member" opens the form in
 place: add `hubot` and both are listed. Tokens, with none, shows its form open at first under "New token", with
-what a token reaches above it; make `claude` for `shop` for 7 days: the list reads "Reaches previews of shop, for 7
-more days · octocat's, made just now", as `$W tokens list` does. Activity reads as sentences, newest first: "octocat
+what a token reaches above it; "two words" as the name is refused under the field, and `claude` for `shop` for 7 days
+writes `weft tokens create --name claude --project shop --days 7`. Run where octocat ran `$W login`, it prints the
+token; within seconds, without a reload, the list reads "Reaches previews of shop, for 7 more days ·
+octocat's, made just now", as `$W tokens list` does. Closing "Advanced" over 400 days leaves it open, with its reason. The page's own session, asked in its console for `POST /v1/tokens` or a project's `/runs`, answers 403 and
+names the command, and Activity marks both refused (last run 23 December 2026). Activity reads as sentences, newest first: "octocat
 made a token", "octocat added a member", "the operator's token disconnected hetzner", "octocat rolled shop back",
 "the operator's token made a project (4 times)" for four in a row; hovering one shows what the log keeps
 (`tokens.create /v1/tokens`). At 390 px each time sits under its sentence. Last run 3 December 2026.
@@ -1539,6 +1542,16 @@ ready within a minute, through the router on port 80: "built with GREETING=hello
 PORT=3000; os Alpine Linux v3.25; agent token not seen", with pasta, the holder and `node` running as `weft`.
 `weft-uninstall` stopped them all and took the user, its subordinate ids, `/var/lib/weft` and its image store with it,
 leaving the control plane's own files in `/etc/weft` as they were. Last run 5 December 2026.
+
+Run again on 22 December 2026 with decision 0220's wall, as an ordinary user and then as root, the Dockerfile given two
+more steps: one adding a line to a file in `RUN --mount=type=cache,target=/cache`, one asking with `wget` for the
+control plane at 127.0.0.1, for `169.254.169.254` and for `100.100.100.200`, listing the agent's data folder and
+counting the variables named `WEFT_`. Both runs answered alike: ready after 8.8 s and 10.1 s; the control plane
+"Connection refused", the other two "Permission denied", the data folder "No such file or directory", no such variable.
+A second commit was ready in 4.6 s and 4.8 s on cached layers, the cache folder holding the first build's line; all 390
+and 400 requests during it were 200; the app answered with its agent stopped, and once it was back. The same script on
+`main` ran the apps as plain processes: its pasta could not give a network an IPv6 address on this kernel, which has no
+IPv6, and the build step reached the control plane.
 
 ### 65. Apps held to their limits by an agent that is not root
 

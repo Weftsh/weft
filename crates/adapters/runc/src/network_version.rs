@@ -21,7 +21,8 @@ pub(crate) fn date_in(version: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
-/// What `pasta --version` prints on its first line, with `path` as its PATH.
+/// What `pasta --version` prints on its first line, with `path` as its PATH. Debian 13's prints nothing through a pipe:
+/// it writes to a buffer and leaves with `_exit` (passt 2025_05_03, `conf.c`), so its package is asked instead.
 pub(crate) fn version_line(path: &str) -> Result<String, String> {
     let mut version = Command::new("pasta");
     version.env_clear().env("PATH", path).arg("--version");
@@ -31,10 +32,24 @@ pub(crate) fn version_line(path: &str) -> Result<String, String> {
         return Err(format!("pasta --version failed ({})", out.status));
     }
     let line = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("").to_owned();
-    if line.is_empty() {
-        return Err("pasta --version printed nothing".to_owned());
+    if line.is_empty() { package_line(path) } else { Ok(line) }
+}
+
+/// The line a pasta that printed nothing would have printed, from the version of the package it came in.
+fn package_line(path: &str) -> Result<String, String> {
+    let nothing = "pasta --version printed nothing";
+    let mut query = Command::new("dpkg-query");
+    query.env_clear().env("PATH", path).args(["-W", "-f", "${Version}", "passt"]);
+    let out = weft_os::output_within(&mut query, crate::cli::QUICK)
+        .map_err(|e| format!("{nothing}, and dpkg-query cannot run: {e}"))?;
+    let version = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    if !out.status.success() || version.is_empty() {
+        return Err(format!(
+            "{nothing}, and dpkg-query knows no version of its package, passt ({})",
+            out.status
+        ));
     }
-    Ok(line)
+    Ok(format!("pasta {version}"))
 }
 
 /// Whether the pasta found on `PATH` acknowledges TCP keep-alives. On Ubuntu 24.04 as root, upgrades the package
@@ -78,6 +93,30 @@ mod tests {
         assert_eq!(date_in("pasta 0.0~git20260120.386b5f5-1"), Some(20260120));
         assert_eq!(date_in("passt 0.0~git20250503.587980c-2"), Some(20250503));
         assert_eq!(date_in("pasta without a date"), None);
+    }
+
+    /// Debian 13's pasta writes its version to a buffer and leaves with `_exit`, so through a pipe it says nothing
+    /// (passt 2025_05_03, `conf.c`): its package says which one it is.
+    #[test]
+    fn asks_the_package_of_a_pasta_that_says_nothing_through_a_pipe() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = weft_testkit::TempDir::new("pasta-says-nothing");
+        let path = format!("{}:/usr/bin:/bin", dir.path().display());
+        let stand_in = |name: &str, script: &str| {
+            let file = dir.path().join(name);
+            std::fs::write(&file, script).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        stand_in("pasta", "#!/bin/sh\nexit 0\n");
+        stand_in(
+            "dpkg-query",
+            "#!/bin/sh\n[ \"$*\" = '-W -f ${Version} passt' ] || exit 2\nprintf '%s' 0.0~git20250503.587980c-2\n",
+        );
+        assert_eq!(version_line(&path), Ok("pasta 0.0~git20250503.587980c-2".to_owned()));
+
+        stand_in("dpkg-query", "#!/bin/sh\nexit 1\n");
+        let err = version_line(&path).unwrap_err();
+        assert!(err.contains("printed nothing"), "{err}");
     }
 
     #[test]
