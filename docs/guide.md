@@ -939,7 +939,8 @@ Coding agents get the same operations as MCP tools, two ways (decision 0161). Th
 any MCP client that speaks HTTP. The first time it connects, the client opens your browser on the control plane, you
 sign in with GitHub if you have not, and a page asks whether that program, by the name it gave and the port on your
 computer it listens on, may be let in, and to do what: read every project, read those you tick, or do everything you
-can. Allow it and the client is handed a token of its own for 90 days, listed with your other tokens by the client's
+can. For everything you can, GitHub then asks which account you are, and only yours lets it in; reading takes no more than
+the one click. Allow it and the client is handed a token of its own for 90 days, listed with your other tokens by the client's
 name and what it may do, which stops working the moment you leave the team or revoke it; `weft activity` says when you
 let it in, and names it beside you in every change it makes. For an agent that deploys one project, make an agent token
 (`weft tokens create`) and have the client send it instead, as a client that cannot sign in does (CI, say):

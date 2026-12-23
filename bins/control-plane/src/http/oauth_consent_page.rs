@@ -128,7 +128,7 @@ impl Asked<'_> {
             FULL,
             !reads,
             "Do everything you can",
-            "Deploy, change and delete, and read variables, on everything your team has here.",
+            "Deploy, change and delete, and read variables, on everything your team has here. GitHub asks you to confirm.",
         );
         format!("<fieldset><legend>What may it do?</legend>{every}{some}{all}</fieldset>")
     }

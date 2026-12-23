@@ -115,3 +115,29 @@ of `initialize` and its versions is what a client of 2025-11-25 and before is st
 
 Decision 0241 answers what this one left open: a code may go to two pages on the web too, and a person may let a client in
 to read alone.
+
+## Changed 23 December 2026: full access is confirmed at GitHub
+
+A browser's session says who somebody was when it was made, not who sits there now, and a script that runs on a page of
+the dashboard has it too. "Do everything you can" gave either a client a token good for 90 days. Now "Allow" with that
+choice goes through GitHub, however lately the browser signed in, as `weft login` does (decision 0013, "`weft login` is
+confirmed at GitHub"). It is the same code, `asked_at_github.rs`.
+
+- **What was on the page is sealed** (`ClientAsked`): the client id, the redirect, the challenge, the client's `state`, the
+  resource and what the person chose. When the browser is back, it is checked again as it was for the page.
+- **When GitHub names the account that pressed "Allow"**, the client gets its code with its own `state`, and exchanges it
+  as before.
+- **Somebody else, a return after ten minutes or a second one, and anything changed on the way** get a page that says why
+  and to start again from the program. The client is sent nothing.
+- **A person who left the team meanwhile**: the client gets `access_denied`, as one who was on no team when they pressed
+  "Allow" does.
+- **The code is in no page of ours.** While the browser goes on, its cookie keeps what the code is for, sealed, and the code
+  itself is sealed only in the redirect to the client. Sealed twice, the largest would not fit the 4096 bytes a browser
+  keeps. Taking that cookie twice gives the same code, which is exchanged once.
+
+Reading, of every project or of some, and "Deny" answer at once, as before: a client that reads changes nothing and is
+shown no variable (decision 0241).
+
+The order, and what goes wrong without each part of it, is `specs/tla/AskedAtGitHub.tla`, where this is one of the kinds of
+request. `oauth_github_tests.rs` tries its broken versions on this request. What decision 0013 leaves open is open here
+too. A person who is signed out goes to GitHub twice: to sign in, and to confirm.

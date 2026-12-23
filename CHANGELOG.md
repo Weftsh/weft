@@ -15,6 +15,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - With PostHog set, a 5xx answer names what failed: no database connection to be had, a lock, or something else.
 - **`weft login` gets its token once GitHub confirms who pressed "Sign the CLI in"**, also in a browser that is signed in
   already. GitHub asks which account you are, and only the one that asked is let through (decision 0013).
+- **An MCP client that may do everything you can is let in once GitHub confirms who pressed "Allow"**, also in a browser
+  that is signed in already. The client gets its code only when GitHub names the account that asked. Letting one in to
+  read stays one click. Tests hold each way this could go wrong, from a model of it (decision 0161).
 
 ### Dashboard
 

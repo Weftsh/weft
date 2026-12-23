@@ -4763,6 +4763,15 @@ address with no token, listed it as "! Needs authentication"; it refuses to read
 Claude Code session, so the token was not handed to it, and never went on a command line. With octocat removed, a
 `ping` with the token answered 401. The control plane's log held nothing of the code or the token.
 
+Run again on 2026-12-23, once full access went through GitHub. Chrome, signed out, signed in as octocat and pressed "Allow"
+with "Do everything you can": the stand-in asked which account it was, and the listener had heard nothing yet. As octocat,
+the listener got the code with its own state; it was exchanged once (`scope` `team`), and `whoami` and `create_project`
+worked. As "monalisa", Chrome stayed on "Not confirmed: octocat asked, and GitHub says that you are monalisa" and the
+listener heard nothing. "Read every project" went from the button straight to the listener (`scope` `read`, and
+`create_project` refused), and "Deny" with everything chosen gave `access_denied` at once. A client at claude.ai's address,
+let do everything, was sent its code there after GitHub (Chrome had no internet, so the address was read and not opened).
+The page and the refusal scroll sideways at neither 1280 nor 375 px, and the logs held no code and no token.
+
 ### 142. Every app in a network of its own
 
 Each app process, build and one-off command runs in a network pasta makes for it (decision 0166): it reaches its own
