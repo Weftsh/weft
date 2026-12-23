@@ -40,10 +40,11 @@ pub(crate) fn affected(root: &Path, mode: Mode, base: Option<&str>, leg: Leg, pa
         None => Plan::EVERYTHING,
     };
     legs::describe(changed.as_deref(), &plan, leg, part);
-    // Changelog and migration edits are plan-wide: every CI leg checks them so a skipped browser leg cannot hide one.
-    if let Some(why) = changed.as_deref().and_then(changelog::missing) {
-        return Err(why.into());
+    // CI asks this once, in its plan job (`main.rs`): the legs have no history to answer from.
+    if let (Mode::Local, Some(base)) = (mode, base) {
+        changelog::hold(root, changelog::Change::Since(base))?;
     }
+    // Migration edits are plan-wide: every CI leg checks them so a skipped browser leg cannot hide one.
     if let (Some(base), Some(_)) = (base, &changed) {
         let edits = migrations::edited(root, base)?;
         if !edits.is_empty() {

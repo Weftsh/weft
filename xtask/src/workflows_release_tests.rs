@@ -1,4 +1,5 @@
 use super::release_problems;
+use crate::changelog::repo::{CHANGELOG, Repo};
 
 /// The shape release.yml must keep: Linux publish never waits on macos-latest (decision 0216).
 const GOOD: &str = r#"
@@ -209,4 +210,75 @@ fn signs_the_mac_build_with_sums_that_name_it_alone() {
     assert_eq!(names, ["weft-cli-9.9.9-aarch64-apple-darwin.tar.gz"]);
     assert!(!dist.join("SHA256SUMS").exists(), "what the agents read is not its business");
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// The Release workflow's first job, from its changelog on, for a commit of `repo` with 0.1.0 out: what it says, whether
+/// it lets the release start, and the notes it made. `gh` stands in for GitHub's.
+fn first_job(repo: &Repo, commit: &str, version: &str, rehearse: bool) -> (String, bool, String) {
+    let text = include_str!("../../.github/workflows/release.yml");
+    let jobs = super::super::jobs(text);
+    let job = jobs.iter().find(|job| job.name == "check").unwrap();
+    let asks =
+        |run: &&str| run.contains("changelog.sh") || run.contains("release-") || run.contains("git fetch");
+    let steps: Vec<_> = job.steps.iter().filter_map(|step| step.run.as_deref()).filter(asks).collect();
+    assert_eq!(steps.len(), 4, "{steps:?}");
+
+    let sha = repo.git(&["rev-parse", commit]);
+    repo.git(&["branch", "-f", "released", commit]);
+    repo.git(&["config", "uploadpack.allowFilter", "true"]);
+    repo.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+    let clone = repo.shallow("released", "1");
+    clone.git(&["tag", "-d", "v0.1.0"]);
+    clone.write("bin/gh", "#!/bin/sh\necho v0.1.0\n");
+    let mut said = String::new();
+    let env = clone.dir.join("env");
+    for step in steps {
+        if rehearse && step.contains("changelog.sh check") {
+            continue;
+        }
+        let before = std::fs::read_to_string(&env).unwrap_or_default();
+        let ran = std::process::Command::new("bash")
+            .args(["-eo", "pipefail", "-c", &format!("chmod +x bin/gh; PATH=$PWD/bin:$PATH\n{step}")])
+            .current_dir(&clone.dir)
+            .env("VERSION", version)
+            .env("REHEARSE", rehearse.to_string())
+            .env("BEFORE", before.trim().trim_start_matches("BEFORE="))
+            .env("GITHUB_REPOSITORY", "Weftsh/weft")
+            .env("GITHUB_SHA", &sha)
+            .env("GITHUB_ENV", &env)
+            .output()
+            .unwrap();
+        said.push_str(&String::from_utf8([ran.stdout, ran.stderr].concat()).unwrap());
+        if !ran.status.success() {
+            return (said, false, String::new());
+        }
+    }
+    (said, true, std::fs::read_to_string(clone.dir.join("notes/NOTES.md")).unwrap())
+}
+
+#[test]
+fn a_release_starts_only_with_every_note_in_its_section_and_a_rehearsal_lists_them() {
+    let repo = Repo::new("first-job");
+    for (number, branch) in [(1, "a"), (2, "b")] {
+        repo.branch(branch, "v0.1.0", &[&format!("Changelog: What {branch} gives.")]);
+        repo.merge("main", number, branch);
+    }
+    let (said, ok, notes) = first_job(&repo, "main", "0.0.0-rehearsal", true);
+    assert!(ok, "{said}");
+    assert!(notes.starts_with("\n- Waiting.\n"), "what still stands under Unreleased comes first: {notes}");
+    assert!(
+        notes.contains("- #1 Title of a\n  - What a gives.\n- #2 Title of b\n  - What b gives.\n"),
+        "{notes}"
+    );
+
+    let release = |section: &str| {
+        repo.write("CHANGELOG.md", &CHANGELOG.replace("- Waiting.", section));
+        repo.commit("0.2.0's section");
+        first_job(&repo, "main", "0.2.0", false)
+    };
+    let (said, ok, _) = release("## 0.2.0 (2026-12-24)\n\n- One (#1).");
+    assert!(!ok && said.contains("::error::the section of 0.2.0 in CHANGELOG.md leaves out #2"), "{said}");
+    let (said, ok, notes) = release("## 0.2.0 (2026-12-24)\n\n- Both (#1, #2).");
+    assert!(ok, "{said}");
+    assert_eq!(notes, "\n- Both (#1, #2).\n\n");
 }

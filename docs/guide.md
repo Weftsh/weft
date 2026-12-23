@@ -808,7 +808,8 @@ Blobs are a project's files in the team's own bucket, under `blobs/<project id>/
 `weft blobs put shop --file avatar.png --path avatars/ada.png` and `weft blobs get shop --path avatars/ada.png --out
 copy.png` move the bytes straight between this machine and the bucket, by a URL the control plane signs for that one
 file (a PUT for 15 minutes, a GET for an hour unless `--expires` says between a second and 7 days), so no file passes
-through Weft. `weft blobs url` prints such a URL for a browser or a colleague, and `weft blobs list` and `rm` list and
+through Weft. Each moves a file of 5 GiB at most, S3's own limit for one piece, and says so of a larger one before any of
+it is sent or fetched. `weft blobs url` prints such a URL for a browser or a colleague, and `weft blobs list` and `rm` list and
 remove. Paths are letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`. The app does the same with its
 `WEFT_TOKEN`, production's alone: a preview runs any branch's code, so its key cannot reach production's files. A team
 with no bucket is told to connect one (decision 0058).

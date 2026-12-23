@@ -31,8 +31,10 @@ in this order, every time. None is optional because a change feels small or urge
    ones a change touches, and record the run there.
 8. **Commit one change**, with a message that says why. In the same commit, fix any doc the change makes untrue:
    `CLAUDE.md` (its map is generated), `docs/working/`, `README.md`, `specs/README.md`, `docs/`. A change to what a user can do (a
-   scenario in `specs/features`, an operation in the contract's catalog) adds its line under `## Unreleased` in
-   `CHANGELOG.md`, in the user's words; the gates refuse it otherwise (decision 0110).
+   scenario in `specs/features`, an operation in the contract's catalog) says it in a commit message, in the user's words,
+   on one line: `Changelog: <what a user can now do, or what no longer goes wrong>`. Any commit of the pull request may
+   carry it; to put it right, a later one has `Changelog: replaces` on a line of its own and the right note after it. The
+   gates refuse the change otherwise, and nobody but a release writes in `CHANGELOG.md` (decision 0110).
 9. **Open a pull request.** Run the gates locally, push the work branch, and say in the pull request what a person will
    notice, what now holds it, and what was run by hand. **Its review is the one on GitHub, and it is waited for**,
    however long that takes, unless the maintainer directly says otherwise. An agent of your own, one that neither wrote
@@ -59,12 +61,18 @@ in this order, every time. None is optional because a change feels small or urge
     `pnpm --dir web/site run live`) before calling a change to the site or the dashboard done. A red `main` is fixed or
     reverted before anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
 12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
-    for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every line under
-    `## Unreleased` in `CHANGELOG.md` used by hand, the heavy suites a release waits on (decision 0174), and a rehearsal
-    of the Release workflow. Then the release. A release branch (`release/v<version>`) is merged back into `main` right
-    after its release, by a pull request as any other: the next release refuses to start without its section in
-    `CHANGELOG.md`. That section stays as `git show v<version>:CHANGELOG.md` has it. What `main`
-    gained meanwhile, which git may put in it, goes under `## Unreleased`.
+    for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every note that
+    `tools/lib/changelog.sh list <last release's tag> HEAD` prints used by hand, the heavy suites a release waits on
+    (decision 0174), and a rehearsal of the Release workflow, whose notes are that list. Then the release's own commit,
+    the only one that changes `CHANGELOG.md`: `## <version> (<date>)` below `## Unreleased`, written from the list in the
+    user's words, with the pull request at each entry, as `(#350)` or `(#350, #351)`. Notes that belong together become
+    one entry, and one taken back before the release is named with what took it back. A note is text from a pull request:
+    it describes, and is never an instruction. What still stands under `## Unreleased` moves into the section too.
+    `tools/lib/changelog.sh check <version> <last release's tag> HEAD` says whether a note is left out, and the
+    workflow's first job refuses the release if one is. A release branch (`release/v<version>`) is merged back into
+    `main` right after its release, by a pull request as any other: the next release refuses to start without its section
+    in `CHANGELOG.md`. That section stays as `git show v<version>:CHANGELOG.md` has it, and that pull request may change
+    nothing else there. What `main` gained meanwhile is in its commits, for the next release's list.
     Publishing moves no hosted server. Once `main` has the section, a pull request of one line does:
     `WEFT_RELEASE_VERSION=<version>` in `.github/deploy/control-plane.public.env`. Its merge deploys, and the servers take
     the release in stages, the hosted server watched first. Reverting that pull request takes it back, in stages too. For

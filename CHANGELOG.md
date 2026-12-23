@@ -1,7 +1,7 @@
 # Changelog
 
-What changed in each release of Weft Deploy, for the people who use it. The newest release is first; what has
-landed since the last one is under Unreleased. How it is kept: [decision 0110](docs/decisions/0110-changelog-roadmap-cla-openapi.md).
+What changed in each release of Weft Deploy, for the people who use it. The newest release is first. A release writes
+its own section, and no other change writes here: [decision 0110](docs/decisions/0110-changelog-roadmap-cla-openapi.md).
 
 ## Unreleased
 
@@ -49,6 +49,22 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   server that does can, and never from a quiet server whose router answers. Until your servers have this release's
   agent, the address moves as before, but a quiet server whose router answers keeps it past 0.1.13's five minutes
   (decision 0086).
+
+### Apps
+
+- An app that was just deployed no longer answers "This app is not answering" to its first visitors now and then, on a
+  server that runs apps as plain processes, without containers. The agent could take another program's answer on the
+  app's port for the app's own, and send visitors there before the app listened.
+- When an app does not answer, the router's log on the server names the address it tried.
+
+### CLI
+
+- **`weft blobs put` and `weft blobs get` say that a file is over 5 GiB before any of it is sent or downloaded**, with its
+  size, and exit with 3. An upload was refused by the bucket only once it had begun, and a download stopped after 5 GiB
+  with "cannot write". 5 GiB is S3's own limit for a file sent in one piece.
+- **A large file on a slow link is no longer cut off after 12 hours**: `weft blobs put` and `get` wait as long as the
+  file's size takes at 32 KB a second, and two minutes more. A small one is given up on after those two minutes where
+  the bucket has stopped answering, not after 12 hours.
 
 ## 0.1.13 (2026-12-23)
 
