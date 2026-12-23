@@ -88,7 +88,7 @@ export function Plan() {
       <Card>
         <div className="grid gap-4 sm:flex sm:items-center sm:justify-between">
           <div className="grid min-w-0 gap-1">
-            <h2 id="plan-heading" className="text-base font-semibold break-words">
+            <h2 id="plan-heading" className="text-base font-semibold">
               {headline(view.says)}
             </h2>
             <p className="text-sm text-muted-foreground">{details(view)}</p>

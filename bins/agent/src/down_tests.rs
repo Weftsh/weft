@@ -83,8 +83,8 @@ fn leaves_out_a_web_process_that_exits_and_sends_it_again_once_it_runs() {
 fn leaves_out_at_once_an_address_nothing_answers_on() {
     let data = TempDir::new("agent-down-unanswered");
     let listening = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let (up, gone) =
-        (listening.local_addr().unwrap().to_string(), format!("127.0.0.1:{}", weft_testkit::free_port()));
+    let closed = weft_testkit::closed_port();
+    let (up, gone) = (listening.local_addr().unwrap().to_string(), closed.address().to_string());
     let before = Upstreams {
         upstreams: [
             ("prj_1/rev_1".to_owned(), vec![up.clone(), gone.clone()]),

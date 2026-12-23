@@ -62,6 +62,14 @@ fn says_stripe_refused_a_key_it_does_not_know_and_never_says_the_key() {
     });
 }
 
+/// The pass over every plan acts on `Refused`: only `BillingEvents` tells a key that may not do a thing apart.
+#[test]
+fn a_403_is_a_refusal_in_stripes_words_to_every_call_of_the_billing_provider() {
+    let no = "HTTP/1.1 403 Forbidden\r\ncontent-length: 33\r\nconnection: close\r\n\r\n{\"error\": {\"message\": \"Not you\"}}";
+    let said = run(Stripe::at(&answering(no), KEY, PLAN).subscription("sub_1"));
+    assert_eq!(said, Err(weft_ports::BillingError::Refused("Not you".to_owned())));
+}
+
 /// A 404 is Stripe's word that it has no such thing only with Stripe's own code: a checkout forgets a plan on that word.
 #[test]
 fn a_404_that_is_not_stripes_is_not_a_subscription_gone() {

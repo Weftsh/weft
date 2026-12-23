@@ -3,7 +3,8 @@ Feature: Builds on build servers
   `prod` or `preview`, and connects its own bucket. Each deploy is then built on a build server and kept in the
   bucket, and the server its app runs on takes it from there; the deploy is ready once that server has it. A build
   that fails on a build server fails the deploy, and the app's server builds nothing. With no bucket, or no build
-  server online, a deploy is built where its app runs, as before.
+  server online, a deploy is built where its app runs, as before. A team that labels nothing by hand gains from the
+  bucket too: a deploy whose server is at work on another job is built on one that is idle.
 
   Background:
     Given the control plane is running
@@ -117,6 +118,135 @@ Feature: Builds on build servers
       Then srv_build is given the build of shop to build ahead
       When srv_build2 asks for work
       Then srv_build2 is given the build of blog to build ahead
+
+    Scenario: A build server is given the build at once while the app's server is at work
+      Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+      And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+      And srv_app runs shop, built on srv_build
+      And srv_app is running a one-off command of shop
+      When I run `weft deploy shop`
+      And srv_build asks for work
+      Then srv_build is given the build of shop to build ahead
+
+  Rule: A deploy whose server is at work on another job is built on an idle one
+
+    Background:
+      Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+      And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+      And I ran `weft projects create blog --repo acme/blog`
+      And srv_1, with 4096 MB and nothing labelled by hand, calls in
+      And srv_1 says its processor is x86_64
+      And srv_1 runs shop
+      And srv_1 runs blog
+      And srv_2, with 8192 MB and nothing labelled by hand, calls in
+      And srv_2 says its processor is x86_64
+
+    Scenario: An idle server builds for a busy one, which takes the build and keeps the app
+      Given srv_1 is building blog
+      When I run `weft deploy shop`
+      And srv_2 asks for work
+      Then srv_2 is given the build of shop to build ahead
+      When srv_2 reports the build done
+      And srv_1 reports the build done
+      And srv_1 asks for work
+      Then srv_1 is given the build of shop to run
+      When srv_1 reports the build done
+      Then `weft deployments list shop` shows the latest deployment as "ready"
+      And `weft servers list` shows "shop" on srv_1
+
+    Scenario: The app's server comes back while the idle one is still building, and leaves the deploy to it
+      Given srv_1 is building blog
+      When I run `weft deploy shop`
+      And srv_2 asks for work
+      And srv_1 reports the build done
+      And srv_1 asks for work
+      Then srv_1 is given nothing
+
+    Scenario: The idle server goes away in the middle, and the app's server builds the deploy itself
+      Given srv_1 is building blog
+      When I run `weft deploy shop`
+      And srv_2 asks for work
+      Then srv_2 is given the build of shop to build ahead
+      When srv_1 reports the build done
+      And two minutes pass
+      And srv_1 asks for work
+      Then srv_1 is given the build of shop to run
+      When srv_1 reports the build done
+      Then `weft deployments list shop` shows the latest deployment as "ready"
+
+    Scenario: Two deploys of one app are built one after the other
+      Given srv_3, with 4096 MB and nothing labelled by hand, calls in
+      And srv_3 says its processor is x86_64
+      And srv_1 is building blog
+      When I run `weft deploy shop`
+      And I run `weft deploy shop`
+      And srv_2 asks for work
+      Then srv_2 is given the build of shop to build ahead
+      When srv_3 asks for work
+      Then srv_3 is given nothing
+
+    Scenario: A second deploy waits while the app's server builds the first, and is built ahead once that has ended
+      Given srv_1 is building shop
+      When I run `weft deploy blog`
+      And I run `weft deploy shop`
+      And srv_2 asks for work
+      Then srv_2 is given the build of blog to build ahead
+      When srv_2 reports the build done
+      And srv_2 asks for work
+      Then srv_2 is given nothing
+      When srv_1 reports the build done
+      And srv_1 asks for work
+      Then srv_1 is given the build of blog to run
+      When srv_2 asks for work
+      Then srv_2 is given the build of shop to build ahead
+
+    Scenario: Without the team's bucket, a deploy waits for its own server
+      Given I ran `weft storage disconnect`
+      And srv_1 is building blog
+      When I run `weft deploy shop`
+      And srv_2 asks for work
+      Then srv_2 is given nothing
+      When srv_1 reports the build done
+      And srv_1 asks for work
+      Then srv_1 is given the build of shop to run
+
+    Scenario: An idle server with another kind of processor is given nothing
+      Given srv_2 says its processor is aarch64
+      And srv_1 is building blog
+      When I run `weft deploy shop`
+      And srv_2 asks for work
+      Then srv_2 is given nothing
+
+    Scenario Outline: A server that has not said its kind of processor neither helps nor is helped
+      Given <server> does not say its processor
+      And srv_1 is building blog
+      When I run `weft deploy shop`
+      And srv_2 asks for work
+      Then srv_2 is given nothing
+
+      Examples:
+        | server |
+        | srv_1  |
+        | srv_2  |
+
+    Scenario: An idle server builds its own deploy before another server's
+      Given I ran `weft projects create docs --repo acme/docs`
+      And srv_2 runs docs
+      And srv_1 is building blog
+      When I run `weft deploy shop`
+      And I run `weft deploy docs`
+      And srv_2 asks for work
+      Then srv_2 is given the build of docs to run
+      When srv_2 reports the build done
+      And srv_2 asks for work
+      Then srv_2 is given the build of shop to build ahead
+
+    Scenario: A server that does not carry the label build builds for nobody else
+      Given I ran `weft servers label srv_2 prod`
+      And srv_1 is building blog
+      When I run `weft deploy shop`
+      And srv_2 asks for work
+      Then srv_2 is given nothing
 
   Rule: Real servers hand the build over in the team's bucket
 

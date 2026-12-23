@@ -72,6 +72,15 @@ impl Plane {
         assert_eq!(status, StatusCode::OK, "{kept}");
     }
 
+    /// `server` says it has yet to build `newest` and serves shop's first deployment meanwhile.
+    async fn is_behind(&self, server: &str, newest: &str) {
+        let apps = json!([{"project": self.project, "revision": self.revision, "state": "running",
+                           "stands_in_for": {"revision": newest}}]);
+        let (status, kept) =
+            agent(&self.app, "/v1/agent/apps", json!({"server": server, "apps": apps})).await;
+        assert_eq!((status, &kept["kept"]), (StatusCode::OK, &json!(1)), "{kept}");
+    }
+
     /// shop's spread on srv_2 is made, as the autoscaler makes one.
     async fn spread(&self) {
         let now = self.state.clock.now();
@@ -198,6 +207,39 @@ async fn a_spread_of_a_production_made_private_since_runs_nowhere_but_its_home()
     let (home, _) = plane.table("srv_1").await;
     let private = &home["private"].as_array().unwrap()[0];
     assert!(private.get("servers").is_none(), "{private}");
+}
+
+#[tokio::test]
+async fn production_says_every_one_of_its_servers_that_has_yet_to_build_it() {
+    let plane = plane().await;
+    let (_, started) = authed(&plane.app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let (_, claimed) = agent(&plane.app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    let job = claimed["job"]["id"].as_str().unwrap();
+    let built = json!({"server": "srv_1", "succeeded": true, "commit": "d".repeat(40)});
+    agent(&plane.app, &format!("/v1/agent/jobs/{job}/report"), built).await;
+    let newest = started["id"].as_str().unwrap();
+    let production = async || {
+        let (_, list) = authed(&plane.app, Method::GET, "/v1/projects/shop/deployments", None).await;
+        assert_eq!((&list[0]["id"], &list[0]["production"]), (&started["id"], &json!(true)), "{list}");
+        (list[0].get("moving_over").cloned(), list[0].get("also_moving_over").cloned())
+    };
+    let behind = |server: &str| json!({"server": server, "serves": plane.revision});
+    plane.is_behind("srv_1", newest).await;
+    assert_eq!(production().await, (Some(behind("srv_1")), None), "it runs on its home alone");
+
+    plane.spread().await;
+    assert_eq!(production().await, (Some(behind("srv_1")), None), "srv_2 has said nothing");
+    plane.is_behind("srv_2", newest).await;
+    assert_eq!(
+        production().await,
+        (Some(behind("srv_1")), Some(json!([behind("srv_2")]))),
+        "both are behind"
+    );
+
+    let project = ProjectId::parse(&plane.project).unwrap();
+    let srv_2 = ServerId::parse("srv_2").unwrap();
+    assert!(plane.state.servers.advance_spread(&project, &srv_2, SpreadEvent::End).await.unwrap());
+    assert_eq!(production().await, (Some(behind("srv_1")), None), "srv_2's last word outlives its spread");
 }
 
 #[tokio::test]

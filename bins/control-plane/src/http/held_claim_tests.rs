@@ -295,3 +295,6 @@ async fn a_routing_table_carries_only_its_own_teams_bypass_tokens() {
     let (status, _) = call(&app, Method::GET, "/v1/projects/shop/bypass-tokens", None, Some(&theirs)).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "another team does not see this team's tokens");
 }
+
+#[path = "held_claim_ahead_tests.rs"]
+mod ahead;

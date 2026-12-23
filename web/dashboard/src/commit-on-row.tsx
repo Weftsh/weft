@@ -40,7 +40,7 @@ export function CommitOnRow({ deployment }: { readonly deployment: Deployment })
       {body && open ? (
         <pre
           id={bodyId}
-          className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 font-mono text-xs text-foreground"
+          className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 font-mono text-xs text-foreground"
         >
           {body}
         </pre>

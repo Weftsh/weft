@@ -41,6 +41,8 @@ pub const UNTOLD_AFTER: Duration = Duration::from_secs(60);
 ///   project's, nor stops at a job it cannot read: one team's queue costs no other team's claims anything.
 /// - `leased` lists the jobs of `projects` under a lease that lives at `now`, oldest first, each with the server that
 ///   holds it (`Lease::holder`): who is at work, whatever the job is.
+/// - `unended` lists the deploys' own builds of `projects` that have not ended, or whose end is not told, in the order
+///   they were queued: what may still end a deployment. A deployment whose build is not among them is ended by nothing.
 /// - `open` counts what is asked for in `project` and queued or running: what `enqueue` holds to its most.
 /// - `renew` and `finish` succeed only for the server holding a live lease.
 /// - `expire` fails the jobs whose last attempt ran out of lease, and returns them.
@@ -92,6 +94,9 @@ pub trait JobQueue: Send + Sync {
         projects: &[ProjectId],
         now: Timestamp,
     ) -> impl Future<Output = Result<Vec<Job>, JobQueueError>> + Send;
+
+    fn unended(&self, projects: &[ProjectId])
+    -> impl Future<Output = Result<Vec<Job>, JobQueueError>> + Send;
 
     fn open(&self, project: &ProjectId) -> impl Future<Output = Result<usize, JobQueueError>> + Send;
 

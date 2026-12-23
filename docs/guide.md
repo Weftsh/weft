@@ -122,6 +122,15 @@ behind NAT: add `WEFT_PUBLIC_ADDRESS=<its public address>` to `/etc/weft/agent.e
 weft-agent`, once, as installing Weft on it again keeps that line. That is where Weft points the names of the apps it
 serves (decision 0050).
 
+You need not label anything for a deploy to skip a queue: once a bucket is connected, a deploy whose server is at work
+on another build or a `weft run` is built at once on one of your servers that has nothing to do, and the app's server
+takes it from the bucket and puts it live. The app stays where it is. The idle server has to carry `build`, as every
+server does until you label it, and to have the same kind of processor. The build **and the `release:` command** then
+run on that other server: a database that lets in only the app's server has to let in your other servers too. To stop
+it, label servers without `build` (`weft servers label srv_2 prod,preview`): one without `build` never builds for
+others, and if none of your servers carries it, each builds its own. Two deploys of one app are always built one after
+the other, so their `release:` commands never overlap.
+
 ### Servers in your own cloud account
 
 To let Weft create servers in your own cloud account instead (decision 0021):

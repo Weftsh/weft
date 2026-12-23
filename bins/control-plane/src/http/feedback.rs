@@ -16,6 +16,7 @@ use weft_domain::{Caller, Captured, TeamId};
 
 use super::auth;
 use super::cookies::{self, SESSION};
+use crate::errors::because;
 use crate::quotas::Quota;
 use crate::state::{AppState, Stores};
 
@@ -74,7 +75,7 @@ async fn caller_for<S: Stores>(
         Ok(SessionCaller::OnNoTeam(_) | SessionCaller::TooNew(_) | SessionCaller::Invited(_)) => {
             Err(StatusCode::FORBIDDEN.into_response())
         }
-        Err(_) => Err(StatusCode::SERVICE_UNAVAILABLE.into_response()),
+        Err(error) => Err(because(&error, StatusCode::SERVICE_UNAVAILABLE)),
     }
 }
 
