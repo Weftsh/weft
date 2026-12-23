@@ -1,7 +1,7 @@
 //! What `WEFT_FEATURE=<name>` asks for: only the features whose file name holds it. A name for which this runner has
 //! no scenario ran none of them and passed, and nothing said which runner does have them. Now that fails and says so.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -17,8 +17,9 @@ pub(crate) struct Only {
 #[derive(Debug, Default)]
 struct Met {
     ran: bool,
-    /// Each file asked for with a scenario that is not this runner's, and what runs that one.
-    elsewhere: BTreeMap<String, String>,
+    /// Each file asked for with a scenario that is not this runner's, with its folder, and what runs that one. Two
+    /// folders have a file of one name, and one file may be run in two ways: each is kept.
+    elsewhere: BTreeSet<(String, String)>,
 }
 
 impl Only {
@@ -38,7 +39,7 @@ impl Only {
             met.ran = true;
             return true;
         };
-        met.elsewhere.insert(file.into_owned(), elsewhere);
+        met.elsewhere.insert((under_features(path), elsewhere));
         false
     }
 
@@ -50,8 +51,8 @@ impl Only {
         }
         if met.elsewhere.is_empty() {
             return Some(format!(
-                "WEFT_FEATURE={name} ran nothing: no file in specs/features has {name:?} in its name. Give a part of \
-                 one, as `find specs/features -name '*.feature'` lists them"
+                "WEFT_FEATURE={name} ran nothing: no scenario is in a file with {name:?} in its name. Give a part of the \
+                 name of one that `grep -rlE '^ *Scenario' specs/features` lists; the others hold a description alone"
             ));
         }
         let files: Vec<String> = met.elsewhere.iter().map(|(file, how)| format!("  {file}: {how}")).collect();
@@ -60,6 +61,12 @@ impl Only {
             files.join("\n")
         ))
     }
+}
+
+/// The file at `path` as it is named under `specs/features`: `dashboard/guardrails.feature`.
+fn under_features(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    path.rsplit_once("specs/features/").map_or(&*path, |(_, file)| file).to_owned()
 }
 
 /// What runs a scenario of the feature at `path` that is tagged `tag`, where that is not this runner.
@@ -107,9 +114,36 @@ mod tests {
     }
 
     #[test]
-    fn a_name_in_no_file_is_refused() {
-        let said = said("replicsa", &[REPLICAS, TIMELINE]).unwrap();
-        assert!(said.contains("no file in specs/features has \"replicsa\""), "{said}");
+    fn files_of_one_name_in_two_folders_are_both_named() {
+        // `WEFT_FEATURE=guardrails` named web/site alone, which passed without the dashboard's.
+        let site: (&str, &[&str]) = ("/weft/specs/features/site/guardrails.feature", &["browser"]);
+        let dashboard: (&str, &[&str]) = ("/weft/specs/features/dashboard/guardrails.feature", &["browser"]);
+        for met in [[site, dashboard], [dashboard, site]] {
+            let said = said("guardrails", &met).unwrap();
+            assert!(said.contains("\n  dashboard/guardrails.feature: "), "{said}");
+            assert!(said.contains("in web/dashboard `"), "{said}");
+            assert!(said.contains("\n  site/guardrails.feature: "), "{said}");
+            assert!(said.contains("in web/site `"), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_file_run_in_two_ways_names_both() {
+        let path = "specs/features/dashboard/later.feature";
+        let said =
+            said("later", &[(path, &["browser"]), (path, &["pending"]), (path, &["browser"])]).unwrap();
+        assert!(said.contains("@pending"), "{said}");
+        assert_eq!(said.matches("in web/dashboard `").count(), 1, "{said}");
+    }
+
+    #[test]
+    fn a_name_that_met_no_scenario_is_refused_without_saying_there_is_no_such_file() {
+        // error-tracking.feature holds a description alone, so the runner never meets it; replicsa is a typing mistake.
+        for name in ["error-tracking", "replicsa"] {
+            let said = said(name, &[REPLICAS, TIMELINE]).unwrap();
+            assert!(said.contains(&format!("no scenario is in a file with {name:?} in its name")), "{said}");
+            assert!(!said.contains("no file"), "{said}");
+        }
     }
 
     #[test]
