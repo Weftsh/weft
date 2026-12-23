@@ -395,6 +395,36 @@ class WithoutAnAnswer(Asked):
         self.hub.before = {4: lambda: setattr(self.hub, "fails", "GET")}
         self.assertRegex(self.ask("building", 7), "^error 7 GitHub did not answer")
 
+    def test_a_claim_that_fails_after_its_reaction_leaves_none_and_can_be_asked_for_again(self):
+        # Its calls after the reaction, which is the third: the locks, the item, when the label was put on.
+        for place in (4, 5, 6):
+            with self.subTest(place=place):
+                self.hub.item(7, "building")
+                self.hub.asked = []
+                self.not_answered(place)
+                self.assertRegex(self.ask("building", 7), "^error 7 GitHub did not answer GET ")
+                self.assertEqual(self.hub.eyes[7], [])
+                self.assertEqual(self.ask("building", 7), "mine 7")
+
+    def test_a_claim_that_gives_way_and_does_not_come_off_at_first_is_none(self):
+        self.hub.before = {4: lambda: self.hub.items[7].update(labels=[])}
+        self.not_answered(6)
+        self.assertRegex(self.ask("building", 7), "^error 7 GitHub did not answer DELETE ")
+        self.assertEqual(self.hub.eyes[7], [])
+
+    def test_a_claim_that_cannot_be_taken_back_is_named(self):
+        self.hub.before = {4: lambda: setattr(self.hub, "fails", ".")}
+        said = self.ask("building", 7)
+        self.assertRegex(said, "^error 7 GitHub did not answer GET .*reaction 101 of repos/x/y/issues/7, may still be on it")
+        self.assertEqual([r["id"] for r in self.hub.eyes[7]], [101])
+
+    def not_answered(self, place):
+        """GitHub does not answer that one call, and answers the next."""
+        self.hub.before |= {
+            place: lambda: setattr(self.hub, "fails", "."),
+            place + 1: lambda: setattr(self.hub, "fails", None),
+        }
+
     def test_an_answer_that_is_cut_off_or_no_answer_of_githubs_is_none(self):
         ok = "HTTP/2.0 200 OK\r\n\r\n"
         for printed, code in [("", 0), ("{}", 0), (ok + '{"state": "op', 0), (ok + "[]", 1), (ok, 0), (ok + "3", 0)]:

@@ -159,6 +159,19 @@ def claim(repo, label, number, account):
         raise Failed(f"FACTORY_ACCOUNT is {account}, and gh acts as {by(mine)}")
     if code != 201:
         return "taken"
+    try:
+        return settle(item, label, mine, account)
+    except Failed as why:
+        # Whoever asked is told of an error and stops, and restart.py takes a claim that stays for an agent at work.
+        try:
+            take_back(item, mine)
+        except Failed:
+            raise Failed(f"{why}. The claim it made, reaction {mine['id']} of {item}, may still be on it: take it off") from why
+        raise
+
+
+def settle(item, label, mine, account):
+    """Whether the claim just made holds. If not, it is taken back."""
     # It may have been moved on since it was read, and its next agent must not find it held. Or the label is being put on
     # again, or was, which ends this claim: the locks are read before the label, and that before when it was put on.
     held = [lock for lock in locks(item) if by(lock).lower() in (account.lower(), ACTIONS)]

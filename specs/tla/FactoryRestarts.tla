@@ -9,8 +9,10 @@
 (* the item and the claim there is, puts on its "eyes", and then looks     *)
 (* whether somebody holds a lock on the item, whether the label is on, and *)
 (* whether it was put on again since. Any of these: it gives its claim     *)
-(* back and stops. How several claim at once, and a stale claim's removal, *)
-(* are FactoryClaims.tla, so here that removal is one step.                *)
+(* back and stops. So it does when GitHub does not answer one of these     *)
+(* looks: its agent is told of an error, and is a start that slipped too.  *)
+(* How several claim at once, and a stale claim's removal, are             *)
+(* FactoryClaims.tla, so here that removal is one step.                    *)
 (*                                                                         *)
 (* The script runs on GitHub every ten minutes, one run at a time. When    *)
 (* the label has been on for an hour and no claim is newer, it puts on its *)
@@ -27,13 +29,14 @@
 (* run, "forgets" leaves a label off that a stopped run took off, "alone"  *)
 (* looks for no lock but its own account's, "unread" does not read again   *)
 (* once it has the lock, "blind" claims without a look at the locks,       *)
-(* "late" claims without a look at when the label was put on, and "any"    *)
-(* puts back a label whoever took it off.                                  *)
+(* "late" claims without a look at when the label was put on, "keeps"      *)
+(* leaves the claim of an agent that was told of an error, and "any" puts  *)
+(* back a label whoever took it off.                                       *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
-    MaxSlips,   \* how many starts are lost or late
+    MaxSlips,   \* how many starts are lost or late, or claim and are told of an error
     MaxStops,   \* how often the script is stopped before it is done
     MaxPuts,    \* more than the label is ever put on: TypeOK holds that
     Mode
@@ -126,6 +129,13 @@ LooksWhenPutOn(k) ==
     /\ start[k] = "there"
     /\ Goes(k, IF Mode = "late" \/ (eyes = k /\ eyesPut = puts) THEN "work" ELSE "undo")
     /\ UNCHANGED <<item, late, eyes, eyesPut, slips, stops, hands>>
+
+(* GitHub does not answer the look that is next. *)
+GivesUp(k) ==
+    /\ start[k] \in {"eyed", "unlocked", "there"} /\ slips < MaxSlips
+    /\ slips' = slips + 1
+    /\ Goes(k, IF Mode = "keeps" THEN "stopped" ELSE "undo")
+    /\ UNCHANGED <<item, late, eyes, eyesPut, stops, hands>>
 
 GivesBack(k) ==
     /\ start[k] = "undo"
@@ -269,7 +279,7 @@ CoordSteps ==
 
 -----------------------------------------------------------------------------
 Next ==
-    \/ \E k \in Starts : AgentSteps(k) \/ Slips(k) \/ Finishes(k)
+    \/ \E k \in Starts : AgentSteps(k) \/ Slips(k) \/ GivesUp(k) \/ Finishes(k)
     \/ TimePasses
     \/ ScriptSteps \/ ScriptStops
     \/ CoordSteps

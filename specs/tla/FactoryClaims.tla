@@ -11,7 +11,8 @@
 (* who ask at once and "there already" to the others. Then it reads the    *)
 (* item again: the label may have come off since it looked, or was put on  *)
 (* again, and then its claim has run out already. Either: it gives it      *)
-(* back. Any asker may be gone after any step.                             *)
+(* back. So it does when GitHub does not answer that look, and stops with  *)
+(* an error. Any asker may be gone after any step.                         *)
 (*                                                                         *)
 (* Left out here: an asker also gives its claim back when a mover holds    *)
 (* the lock. That only makes fewer of them "mine", for the ten minutes a   *)
@@ -137,14 +138,20 @@ LooksAgain(a) ==
     /\ Goes(a, IF Old \in labels /\ ~(putOf[read[a]] < puts) THEN "mine" ELSE "undo")
     /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, read, moves>>
 
+(* GitHub does not answer that look. *)
+FailsToLook(a) ==
+    /\ asker[a] = "created"
+    /\ Goes(a, "error")
+    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, read, moves>>
+
 GivesBack(a) ==
-    /\ asker[a] = "undo"
+    /\ asker[a] \in {"undo", "error"}
     /\ eyes' = IF eyes = read[a] THEN 0 ELSE eyes
-    /\ Goes(a, IF Refused(a) THEN "gone" ELSE "idle")
+    /\ Goes(a, IF Refused(a) \/ asker[a] = "error" THEN "gone" ELSE "idle")
     /\ Reads(a, 0)
     /\ UNCHANGED <<labels, puts, ids, putOf, hour, moves>>
 
-(* Its session ends, or GitHub does not answer it: the reaction it may have made stays. *)
+(* Its session ends, or GitHub does not answer that it made or removed a reaction: one it made stays. *)
 IsGone(a) ==
     /\ asker[a] # "gone"
     /\ Goes(a, "gone")
@@ -233,7 +240,7 @@ Steps(a) ==
     \/ Reacts(a) \/ LooksAgain(a) \/ GivesBack(a)
 
 Next ==
-    \/ \E a \in Askers : Steps(a) \/ IsGone(a)
+    \/ \E a \in Askers : Steps(a) \/ FailsToLook(a) \/ IsGone(a)
     \/ HourPasses
     \/ \E m \in Movers :
         \/ MoverLooks(m) \/ Locks(m) \/ RemovesLock(m) \/ MoverLooksAgain(m)
@@ -249,7 +256,7 @@ TypeOK ==
     /\ puts \in 1..MaxPuts
     /\ ids \in 0..MaxIds /\ eyes \in 0..ids
     /\ hour \subseteq 1..MaxIds
-    /\ asker \in [Askers -> {"idle", "item", "claimed", "stale", "free", "created", "undo", "mine", "gone"}]
+    /\ asker \in [Askers -> {"idle", "item", "claimed", "stale", "free", "created", "undo", "error", "mine", "gone"}]
     /\ mover \in [Movers -> {"idle", "looked", "stale", "again", "locked", "holds", "off", "undo", "adds", "moved",
                              "refused", "failed"}]
     /\ lock \in Movers \cup {"none"}

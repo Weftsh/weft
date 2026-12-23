@@ -123,6 +123,19 @@ class ALostStart(Restarting):
         self.hub.eyes[7] = [self.hub.reaction(70), *(self.hub.reaction(5, login=who) for who in ("reader", "nobody"))]
         self.assertEqual(self.ran(), "again 7 needs-qa")
 
+    def test_a_claim_github_did_not_let_finish_is_no_start(self):
+        # An agent told `error` stops. The third call of its claim puts the reaction on.
+        for place in (4, 5, 6):
+            with self.subTest(place=place):
+                self.hub.pull(7, "needs-qa")
+                self.hub.asked = []
+                self.hub.before = {
+                    place: lambda: setattr(self.hub, "fails", "."),
+                    place + 1: lambda: setattr(self.hub, "fails", None),
+                }
+                self.assertEqual(self.an_agent("needs-qa", "7"), "error")
+                self.assertEqual(self.ran(), "again 7 needs-qa")
+
     def test_without_act_it_only_says_so(self):
         self.hub.pull(7, "needs-qa")
         self.assertRegex(self.ran(act=False), "^would 7 put needs-qa on again")

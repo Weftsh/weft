@@ -107,7 +107,7 @@ usage=$(git show origin/main:tools/factory/usage.py) && python3 -I -c "$usage"
 A label starts its agent once, and that start can be lost, or late: agents have waited 35 minutes for their machine. So
 every ten minutes `restart.py` looks at every open pull request as it is. One that has `needs-qa`, `needs-fix` or
 `review-pass` for an hour, and that no agent claimed since, gets that label taken off and put on again, and so every hour
-until one comes (decision 0254).
+until one comes (decision 0255).
 
 - **It leaves alone**: a draft, a pull request from a fork or with `hold`, one with a line that begins `Waits for #N` (in its
   text, or in a comment by one of us) while #N is open, a label somebody else took off, and everything during `stop-all`.

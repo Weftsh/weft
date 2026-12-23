@@ -1,4 +1,4 @@
-# Puts a pull request's label on again when the agent it should start did not come within an hour (decision 0254). The
+# Puts a pull request's label on again when the agent it should start did not come within an hour (decision 0255). The
 # script says what it leaves alone. It goes by what GitHub says at that moment and keeps nothing, so a run that is late,
 # skipped or cut off costs only time.
 #
