@@ -15,6 +15,7 @@ use weft_ports::{GitHubError, SentFor};
 use super::cookies::{self, OAUTH, SESSION};
 use super::pages::{escape, page};
 use super::{asked_at_github, join};
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 
 /// The page that says who is signed in, which `weft login` and the features read.
@@ -82,6 +83,10 @@ fn refused(status: StatusCode, title: &str, message: &str) -> Response {
     (status, page(title, &format!("<p>{}</p>", escape(message)))).into_response()
 }
 
+fn unavailable(title: &str, error: &impl std::fmt::Display) -> Response {
+    because(error, refused(StatusCode::SERVICE_UNAVAILABLE, title, &error.to_string()))
+}
+
 pub(super) fn not_set_up() -> Response {
     refused(
         StatusCode::NOT_FOUND,
@@ -137,9 +142,7 @@ fn nobody_named(error: &GitHubError) -> Response {
             let why = format!("GitHub said {why}: start signing in again.");
             refused(StatusCode::BAD_REQUEST, "Sign-in refused", &why)
         }
-        GitHubError::Unavailable(_) => {
-            refused(StatusCode::SERVICE_UNAVAILABLE, "GitHub is unreachable", &error.to_string())
-        }
+        GitHubError::Unavailable(_) => unavailable("GitHub is unreachable", error),
     }
 }
 
@@ -191,7 +194,7 @@ async fn callback<S: Stores>(
     };
     let token = match state.accounts().sign_in(user.clone()).await {
         Ok(token) => token,
-        Err(error) => return refused(StatusCode::SERVICE_UNAVAILABLE, "Sign-in failed", &error.to_string()),
+        Err(error) => return unavailable("Sign-in failed", &error),
     };
     // A refresh (decision 0072), or signing in again: the new session takes the old one's place, which ends.
     if let Some(old) = cookies::read(&headers, SESSION, &state.public_url)
@@ -244,7 +247,7 @@ async fn sign_out<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMa
     if let Some(token) = cookies::read(&headers, SESSION, &state.public_url)
         && let Err(error) = state.accounts().sign_out(token).await
     {
-        return refused(StatusCode::SERVICE_UNAVAILABLE, "Not signed out", &error.to_string());
+        return unavailable("Not signed out", &error);
     }
     redirect("/", &[cookies::set(SESSION, "", 0, &state.public_url)])
 }
