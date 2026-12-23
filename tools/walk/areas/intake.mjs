@@ -318,7 +318,7 @@ await step("the Feedback dialog takes the keyboard as it opens, and gives it bac
   check(await button.evaluate((one) => one === document.activeElement), "the keyboard is not back on the Feedback button");
   write("(browser) opened with Enter, the dialog has the keyboard; Escape closes it, and the Feedback button has it again");
   await page.context().close();
-}, { known: "the dialog opens with the keyboard left on the page behind it (web/dashboard/src/feedback-modal.tsx)" });
+});
 await close();
 await m.die();
 done();

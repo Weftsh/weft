@@ -164,7 +164,7 @@ await step("a dry run gives up on no server: the log says which one it would, on
   check(lines.some((line) => /gave up on/.test(line)), "the log does not say that it gave up on it");
   for (const s of (await listed(cloud))) await quietly(() => eli.weft(["servers", "destroy", s], { code: 0 }));
   await none(cloud);
-}, { timeout: 300_000, known: "a dry run gave up on a server whose agent never called in, and destroyed it (#184)" });
+}, { timeout: 300_000 });
 await step("the autoscaler, switched on while one is removed, ends with as many machines as Weft lists", async () => {
   const [cloud] = CLOUDS;
   const id = await make(cloud);

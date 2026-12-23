@@ -33,7 +33,7 @@ await step("a folder's preview promoted in a project with no production is serve
   await ivo.weft(["promote", "ah-first", one.id], { code: 0 });
   await answers(tries, "ah-first", "first from a folder");
   write("production answers from the server for previews");
-}, { timeout: 200_000, known: "production is placed where a production deploy would go, which has no build of the folder and cannot make one: 503 until a rollback (#158)" });
+}, { timeout: 200_000 });
 await step("where production runs on another server, that one goes on with what it served, and the same folder deployed to production goes live there", async () => {
   await repo("ah-shop", files("shop v1"));
   await ivo.weft("projects create ah-shop --repo acme/ah-shop", { code: 0 });
@@ -49,7 +49,7 @@ await step("where production runs on another server, that one goes on with what 
   await answers(live, "ah-shop", "shop from a folder");
   await ivo.weft(["promote", "ah-shop", first.id], { code: 0 });
   await answers(live, "ah-shop", "shop v1");
-}, { timeout: 250_000, known: "production's server names the folder's build at once, has none and can make none: 503 until a rollback (#158, #166)" });
+}, { timeout: 250_000 });
 const S3 = "http://127.0.0.1:5056";
 const ran = (text) => text.split("\n").filter((l) => /RELEASE RAN$/.test(l.trim()) && !l.includes("echo")).length;
 await step("a deploy built ahead on the team's build server runs its release command once, and is live on the server that built nothing", async () => {
@@ -82,7 +82,7 @@ await step("rolled back on that server once its build is gone, a deployment come
   await sleep(2000);
   const all = (await quietly(() => ivo.weft(["deployments", "logs", "ah-rel", before.id, "--lines", "1000"], { max: 1e6 }))).out;
   equal(ran(all), 1, "times the first deployment's release ran");
-}, { timeout: 250_000, known: "a release command runs again on each server that takes or makes the build again (#158)" });
+}, { timeout: 250_000 });
 for (const box of [live, tries, builds]) await box?.stop();
 await weft("whoami");
 done();

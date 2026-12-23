@@ -80,6 +80,8 @@ export function calls(area, transcript) {
     if (STARTS.test(line)) {
       end();
       if (line.startsWith("== ")) step = line.slice(3);
+      // What an area does before its first step stands under the area's own name.
+      else if (line.startsWith("# ")) step ??= line.slice(2);
       else if (/^(>|\$|mcp>)/.test(line)) block = [line];
     } else if (block && (line === "" || /^( {2}|> ?|< |\$ {3}|mcp< )/.test(line))) block.push(line);
     else end();

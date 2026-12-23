@@ -21,7 +21,8 @@ export function bits(text) {
 export function random(text) {
   const found = [];
   for (const [word] of text.matchAll(/[A-Za-z0-9+_-]{22,}/g)) {
-    if (/^[0-9a-f]{24,}$/.test(word)) found.push(word);
+    // One letter over and over is a name a step made up.
+    if (/^[0-9a-f]{24,}$/.test(word) && bits(word) > 1) found.push(word);
     else if (/\d/.test(word) && /[a-z]/.test(word) && /[A-Z]/.test(word) && bits(word) > 4.1) found.push(word);
   }
   return found;
@@ -31,6 +32,7 @@ test("a key made at random is told from words", () => {
   assert.equal(random("the key is xtRufgYSMIzaY06nLw-i4NsKLjHfO8Rtv_gpAVTlMmg here").length, 1);
   assert.equal(random(`id ${"0f1e2d3c4b5a69788796a5b4c3d2e1f0"}`).length, 1);
   assert.deepEqual(random("schibsted-grotesk-latin-400-normal WEFT_ROUTER_TLS_LISTEN x86_64-unknown-linux-musl WEFT_API_LIMIT"), []);
+  assert.deepEqual(random(`/_weft/screenshots/${"a".repeat(32)}.png`), []);
 });
 for (const file of files) {
   test(`${file} holds nothing that reads as a secret, and nothing left to normalise`, () => {

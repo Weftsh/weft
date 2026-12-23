@@ -70,7 +70,13 @@ export async function repo(name, files, { branch = "main", message = "v1" } = {}
   if (fs.existsSync(was)) await git(bare, "fetch", "-q", was, "+refs/*:refs/was/*");
   return work;
 }
+/** `folder`, which a step before this one made: with none, that step failed, and what follows is not for the checkout. */
+function made(folder) {
+  if (!path.isAbsolute(folder ?? "")) throw new Failed("no folder to work in: the step that was to make it failed");
+  return folder;
+}
 export function put(folder, files) {
+  made(folder);
   for (const [name, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(`${folder}/${name}`), { recursive: true });
     if (typeof text.link === "string") {
@@ -82,7 +88,7 @@ export function put(folder, files) {
   }
 }
 export async function git(cwd, ...args) {
-  const ran = await quietly(() => run("git", args, { cwd, env: { GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" } }));
+  const ran = await quietly(() => run("git", args, { cwd: made(cwd), env: { GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" } }));
   if (ran.code !== 0) throw new Failed(`git ${args.join(" ")}: ${ran.all}`);
   return ran.out.trim();
 }

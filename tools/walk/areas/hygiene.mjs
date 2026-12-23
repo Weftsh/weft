@@ -122,7 +122,7 @@ await step("updated and restarted, the server that was behind is said to be ok",
 await step("someone who asked to be told by webhook when a server needs attention is told", async () => {
   const list = (await nora.weft(["--json", "webhooks", "deliveries", hook], { code: 0 })).json();
   equal(list.map((d) => d.event), ["server.hygiene_alert"], "deliveries of server.hygiene_alert since a server was found to need attention");
-}, { known: "nothing raises `server.hygiene_alert`: it can be subscribed to (crates/domain/src/webhook_events.rs) and no code emits it; `backup.completed` neither, as decision 0209 says" });
+});
 await close();
 for (const one of [behind, kept, shut]) await one?.die();
 done();

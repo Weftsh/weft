@@ -37,7 +37,7 @@ function tree() {
   for (const [name, does] of [["cargo", CARGO], ["pnpm", PNPM]]) { put(`stand-ins/${name}`, `#!/bin/sh\nset -e\n${does}\n`); fs.chmodSync(path.join(at, "stand-ins", name), 0o755); }
   put("tools/walk/run.sh", `#!/bin/bash\nset -e\n${RUN}\n`);
   fs.chmodSync(path.join(at, "tools/walk/run.sh"), 0o755);
-  put("tools/walk/recorded.test.mjs", "");
+  for (const tests of ["recorded", "shop"]) put(`tools/walk/${tests}.test.mjs`, "");
   for (const file of ["walk.sh", "walk/walked.sh"]) fs.copyFileSync(path.join(HERE, "..", file), path.join(at, "tools", file));
   commit("one");
   put("target/built", "");

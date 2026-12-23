@@ -58,7 +58,7 @@ await step("weft login hears the browser past a connection to its port that says
   left.end();
   await left.ended;
   equal(left.token(), undefined, "a token of a sign-in nobody finished");
-}, { timeout: 60_000, known: "weft login reads one connection at a time, so one that says nothing keeps the browser from it (#164)" });
+}, { timeout: 60_000 });
 await step("nothing the browser's history keeps of it signs anybody in", async () => {
   const last = new URL(back.been.at(-1));
   write(`the last address it was at holds: ${[...last.searchParams.keys()].join(", ")}`);
@@ -70,7 +70,7 @@ await step("nothing the browser's history keeps of it signs anybody in", async (
   check(again.status >= 400 && again.status < 500, `the code was answered ${again.status} once more`);
   lacks(again.text, "weft_", "what it was answered");
   write(`the code found there is answered ${again.status}`);
-}, { known: "weft login hands the token over in the address the browser goes to, which its history keeps (#174)" });
+});
 await step("an older weft signs in to this control plane too", async () => {
   const older = `${RELEASES}/bin/0.1.0/weft`;
   if (!fs.existsSync(older)) notHere("no older weft: tools/walk/releases.sh <tree> <folder> <the programs before>, then WALK_RELEASES=<folder>");
@@ -110,7 +110,6 @@ async function opens(login) {
   await page.getByRole("button", { name: "Join si-ola's team" }).waitFor({ timeout: 10_000 });
   return page;
 }
-const ASKED = "someone added to a team is on it at once, with nobody asking them (#173)";
 await step("someone asked onto a team who opens its preview first is asked as they sign in, presses Join, and lands in the preview", async () => {
   const page = await opens("si-pia");
   await settled(page);
@@ -126,7 +125,7 @@ await step("someone asked onto a team who opens its preview first is asked as th
   equal(page.met.filter((m) => !/\b401\b/.test(m)), [], "what the browser refused, or met");
   includes((await ola.weft("members list", { code: 0 })).out, "si-pia", "who is on the team");
   await page.context().close();
-}, { known: ASKED });
+});
 await step("someone who starts a team of their own there instead is still kept out of the preview, and may join for it", async () => {
   const page = await opens("si-rex");
   await page.getByRole("button", { name: "Start a team of my own" }).click();
@@ -142,6 +141,6 @@ await step("someone who starts a team of their own there instead is still kept o
   lacks(await page.locator("main").innerText(), "si-app", "the projects of the team they go on acting for");
   equal(page.met.filter((m) => !/\b401\b/.test(m)), [], "what the browser refused, or met");
   await page.context().close();
-}, { known: ASKED });
+});
 await close();
 done();

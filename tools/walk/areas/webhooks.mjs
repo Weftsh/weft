@@ -57,7 +57,7 @@ await step("an address IANA keeps for something else than the public internet is
   }
   equal(taken, [], "addresses taken that lead nowhere public");
   write(`${kept.length} refused`);
-}, { known: "only the ranges a private network uses were refused, and an address inside IPv6 was read as public (#195)" });
+});
 await step("a test is queued and tried, and a name that leads inside a network is never called", async () => {
   await ann.weft(["webhooks", "test", first], { code: 0 });
   await ann.weft(["webhooks", "test", first, "--event", "server.offline"], { code: 0 });
@@ -84,7 +84,7 @@ await step("a test is an event the webhook asked for; an address longer than one
   } finally {
     await ann.weft(["webhooks", "delete", id], { code: 0 });
   }
-}, { known: "a test always sent `deploy.succeeded`, and `backup.completed`, which nothing sends, could be asked for (#199)" });
+});
 await step("one added before an address was held to today's rules stays: it is listed, shown, turned off, turned on and removed as any other", async () => {
   const old = {
     "a reserved address": "https://192.0.0.8/hook",

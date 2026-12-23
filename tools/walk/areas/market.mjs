@@ -56,7 +56,7 @@ await step("the activity log says of a service deleted that was not there that n
   write(`the activity log: ${line ?? "nothing of mk-db"}`);
   check(!line || line.includes("(nothing there, not done)"), "it reads as if a service had been deleted");
   check(line, "it says nothing of what was asked");
-}, { known: "the activity log keeps a delete that found nothing as one that deleted something (#168)" });
+});
 await step("weft secret-key status counts a service's password and its backups' key, sealed under a key that is gone", async () => {
   const { url, psql, gone } = await database("weft_walk_market");
   const { start, op } = ownControl(4799);
@@ -72,7 +72,7 @@ await step("weft secret-key status counts a service's password and its backups' 
     await stop();
     await gone();
   }
-}, { known: "a change of the secret key leaves marketplace services' secrets out, and its status does not count them (#168)" });
+});
 await step("an agent asks for each of them over MCP and is told the same, and one held to a project may not ask", async () => {
   const agent = await agentWith(mia.token);
   equal((await agent.call("list_marketplace_services")).json(), [], "services");
