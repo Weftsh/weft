@@ -4,6 +4,7 @@
   claim.py REPO LABEL NUMBER            claim that one
   claim.py REPO LABEL next              claim the next free one: urgent ones first, then the oldest
   claim.py REPO LABEL NUMBER --to NEW   move it from LABEL to NEW
+  claim.py REPO LABEL NUMBER --to LABEL put LABEL on again, to start its agent once more
 
 Claim before you begin on an item, and move it as the last thing you do. Several agents may start on one item, and
 only one of them is told "mine". An item has one claim: where a label starts two kinds of agent side by side, only the
@@ -11,7 +12,8 @@ kind that moves the item claims it.
 
 It prints one line, the answer and then the item:
   mine   it is yours, for an hour or until its label is put on again
-  taken  somebody else has it, or is moving it right now: stop
+  taken  somebody else has it, or is moving it right now: stop. Asked to put LABEL on again: it was put on, or claimed,
+         less than ten minutes ago
   gone   it is closed, a draft, an epic, or no longer has LABEL: stop. Nothing was changed
   none   "next" found nothing that is free
   moved  LABEL is off and NEW is on
@@ -27,6 +29,10 @@ Run it from main (docs/working/factory.md). It needs `gh`, and no other file of 
 # kind, the "rocket" reaction, for the few calls it makes. It takes the old label off first: GitHub starts an agent for
 # all the labels an item has, so the new one goes on last and alone. The order of the calls is
 # specs/tla/FactoryClaims.tla: change that first.
+#
+# GitHub keeps one reaction of each kind for each account, so the lock of restart.py, which runs on GitHub as another
+# account, keeps nobody else from having one: each looks for the other's after it put on its own. A claim looks for both,
+# because a label that is put on again ends it. That is specs/tla/FactoryRestarts.tla.
 
 import argparse
 import contextlib
@@ -39,13 +45,20 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 
+# The account of a script that runs on GitHub (restart.py).
+ACTIONS = "github-actions[bot]"
+# At most ten calls of a minute are made with a lock, and seldom more than one of them is slow: whoever made one this old
+# is gone. So is the look of whoever then asks for a label to be put on again.
+TEN_MINUTES = timedelta(minutes=10)
+
+
 class Failed(Exception):
     """Why there is no answer but `error`."""
 
 
-def github(method, path, field=None, missing_is_fine=False):
+def github(method, path, *fields, missing_is_fine=False):
     """The status and the body GitHub answers with. Anything but a whole answer that says yes is a failure."""
-    asked = ["gh", "api", "-i", "-X", method, path, *(["-f", field] if field else [])]
+    asked = ["gh", "api", "-i", "-X", method, path, *(part for field in fields for part in ("-f", field))]
     try:
         ran = subprocess.run(asked, capture_output=True, text=True, timeout=60, check=False)
         head, _, body = ran.stdout.replace("\r\n", "\n").partition("\n\n")
@@ -112,6 +125,17 @@ def by(reaction):
     return (reaction["user"] or {}).get("login", "")
 
 
+def last_put_on(item, label):
+    """When the label was put on last, or "" if it never was."""
+    events = every(f"{item}/events")
+    return max((e["created_at"] for e in events if e["event"] == "labeled" and e["label"]["name"] == label), default="")
+
+
+def locks(item):
+    """The locks there are that still count, whoever made them. A stranger can leave a reaction too."""
+    return [r for r in every(f"{item}/reactions") if r["content"] == "rocket" and not older(r, TEN_MINUTES)]
+
+
 def claim(repo, label, number, account):
     item = f"repos/{repo}/issues/{number}"
     if not claimable(read(item, dict), label):
@@ -122,10 +146,7 @@ def claim(repo, label, number, account):
         if reaction["content"] == "eyes" and by(reaction).lower() == account.lower()
     ]
     if ours:
-        put_on = [
-            e["created_at"] for e in every(f"{item}/events") if e["event"] == "labeled" and e["label"]["name"] == label
-        ]
-        since = max(put_on, default="")
+        since = last_put_on(item, label)
         if not all(ran_out(reaction, since) for reaction in ours):
             return "taken"
         for reaction in ours:
@@ -138,11 +159,29 @@ def claim(repo, label, number, account):
         raise Failed(f"FACTORY_ACCOUNT is {account}, and gh acts as {by(mine)}")
     if code != 201:
         return "taken"
-    # It may have been moved on since it was read, and its next agent must not find it held.
-    if claimable(read(item, dict), label):
+    try:
+        return settle(item, label, mine, account)
+    except Failed as why:
+        # Whoever asked is told of an error and stops, and restart.py takes a claim that stays for an agent at work.
+        try:
+            take_back(item, mine)
+        except Failed:
+            raise Failed(f"{why}. The claim it made, reaction {mine['id']} of {item}, may still be on it: take it off") from why
+        raise
+
+
+def settle(item, label, mine, account):
+    """Whether the claim just made holds. If not, it is taken back."""
+    # It may have been moved on since it was read, and its next agent must not find it held. Or the label is being put on
+    # again, or was, which ends this claim: the locks are read before the label, and that before when it was put on.
+    held = [lock for lock in locks(item) if by(lock).lower() in (account.lower(), ACTIONS)]
+    there = claimable(read(item, dict), label)
+    since = last_put_on(item, label) if there else ""
+    # A lock from before the label was put on is what a mover left that is gone.
+    if there and mine["created_at"] >= since and all(lock["created_at"] < since for lock in held):
         return "mine"
     take_back(item, mine)
-    return "gone"
+    return "taken" if there else "gone"
 
 
 def take_off(item, old, new):
@@ -156,20 +195,31 @@ def take_off(item, old, new):
     return code != 404
 
 
-def move(repo, old, number, new):
+def not_just_now(item, label, account):
+    """Whether the label was neither put on nor claimed in the last ten minutes, that is, since whoever asks looked."""
+    if not in_state(read(item, dict), label):
+        return False
+    put_on = {"created_at": last_put_on(item, label)}
+    claims = [r for r in every(f"{item}/reactions") if r["content"] == "eyes" and by(r) == account]
+    return all(older(made, TEN_MINUTES) for made in (put_on, *claims))
+
+
+def move(repo, old, number, new, holds=lambda account: account == ACTIONS, still=None):
+    """`holds` says whether another account's lock counts. `still` is asked once the lock is there, and may refuse."""
     item = f"repos/{repo}/issues/{number}"
     if not in_state(read(item, dict), old):
         return "gone"
     code, lock = github("POST", f"{item}/reactions", "content=rocket")
-    # Four calls of a minute at most are made with the lock, so whoever made one this old is gone. That the label was put
-    # on again ends no lock: its mover may still be at work.
-    if code != 201 and older(lock, timedelta(minutes=10)):
+    # That the label was put on again ends no lock: its mover may still be at work.
+    if code != 201 and older(lock, TEN_MINUTES):
         take_back(item, lock)
         code, lock = github("POST", f"{item}/reactions", "content=rocket")
     if code != 201:
         return "taken"
+    still = still or (lambda: old != new or not_just_now(item, old, by(lock)))
     try:
-        off = take_off(item, old, new)
+        free = not any(by(other) != by(lock) and holds(by(other)) for other in locks(item)) and still()
+        off = free and take_off(item, old, new)
     except Failed:
         # What failed first is what to tell. A lock that stays because of this one runs out by itself.
         with contextlib.suppress(Failed):
@@ -177,7 +227,7 @@ def move(repo, old, number, new):
         raise
     if not off:
         take_back(item, lock)
-        return "gone"
+        return "gone" if free else "taken"
     try:
         take_back(item, lock)
         github("POST", f"{item}/labels", f"labels[]={new}")

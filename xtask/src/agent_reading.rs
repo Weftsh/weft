@@ -29,7 +29,27 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
             problems.push(format!("{file}: no `tools:` line, so it starts with every tool there is"));
         }
     }
+    problems.extend(share_a_number(files));
     problems
+}
+
+/// Decisions with one number: two pull requests that each took the next one merge without a conflict, and what
+/// cites that number then means either.
+fn share_a_number(files: &[String]) -> Vec<String> {
+    let mut first = std::collections::BTreeMap::new();
+    let mut problems = Vec::new();
+    for file in files {
+        let Some(number) = decision(file) else { continue };
+        if let Some(other) = first.insert(number, file) {
+            problems.push(format!("{file}: {other} has this number too, so take the next free one"));
+        }
+    }
+    problems
+}
+
+/// The number of a decision, from its file's name.
+fn decision(file: &str) -> Option<u32> {
+    file.strip_prefix("docs/decisions/")?.split('-').next()?.parse().ok()
 }
 
 fn most(file: &str) -> Option<usize> {
@@ -39,8 +59,7 @@ fn most(file: &str) -> Option<usize> {
     if file.starts_with(".claude/agents/") {
         return Some(AGENT);
     }
-    let number = file.strip_prefix("docs/decisions/")?.split('-').next()?.parse::<u32>().ok()?;
-    (number >= DECISIONS_FROM).then_some(DECISION)
+    (decision(file)? >= DECISIONS_FROM).then_some(DECISION)
 }
 
 /// Whether an agent's settings, between its first two `---`, say which tools it has.
