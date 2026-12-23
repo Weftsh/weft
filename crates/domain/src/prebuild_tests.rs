@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::connect::Arch;
 use crate::ids::TeamId;
 
 const NOW: u64 = 1_000_000;
@@ -22,6 +23,7 @@ fn record(id: &str, labelled: &str, builds_ahead: bool) -> ServerRecord {
         last_seen: now(),
         memory_mb: Some(4096),
         cpus: Some(2),
+        arch: None,
         address: None,
         standing: Standing::Active,
         labels: labels(labelled),
@@ -67,8 +69,31 @@ fn hands_builds_over_only_from_a_server_without_build_with_a_bucket_and_a_build_
     assert!(!hands_builds_over(&id("srv_new"), &team, true, now()), "not on record: every label");
     let away = [team[0].clone(), ServerRecord { last_seen: Timestamp::from_millis(0), ..team[1].clone() }];
     assert!(!hands_builds_over(&id("srv_a"), &away, true, now()), "no build server online: it builds itself");
-    let itself = [record("srv_a", "prod", true)];
-    assert!(!build_server_online(&id("srv_a"), &itself, now()), "a server is not its own build server");
+    let itself = [record("srv_a", "build", true)];
+    assert!(!hands_builds_over(&id("srv_a"), &itself, true, now()), "a server is not its own build server");
+    assert!(!may_build_for(&itself[0], &itself[0], now()), "nor when it carries the label");
+}
+
+#[test]
+fn a_build_server_builds_for_a_server_unless_their_processors_are_known_to_differ() {
+    let (x86, arm) = (Some(Arch::X86_64), Some(Arch::Aarch64));
+    for (apps, builds, may) in [
+        (x86, x86, true),
+        (x86, arm, false),
+        (arm, x86, false),
+        (x86, None, true),
+        (None, arm, true),
+        (None, None, true),
+    ] {
+        let team = [
+            ServerRecord { arch: apps, ..record("srv_a", "prod,preview", false) },
+            ServerRecord { arch: builds, ..record("srv_b", "build", true) },
+        ];
+        assert_eq!(may_build_for(&team[1], &team[0], now()), may, "{builds:?} for {apps:?}");
+        assert_eq!(hands_builds_over(&id("srv_a"), &team, true, now()), may, "{builds:?} for {apps:?}");
+    }
+    let away = ServerRecord { last_seen: Timestamp::from_millis(0), ..record("srv_b", "build", true) };
+    assert!(!may_build_for(&away, &record("srv_a", "prod", false), now()), "nor while it is offline");
 }
 
 #[test]

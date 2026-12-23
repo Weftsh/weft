@@ -243,7 +243,7 @@ pub use commit_note::{COMMIT_NOTE_BYTES, CommitNote, commit_body, commit_title, 
 pub use config_warning::{ConfigWarning, MOST_WARNINGS, shown_name};
 pub use connect::{
     Arch, ConnectionKey, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError,
-    check_server,
+    check_server, known_to_differ,
 };
 pub use cookie_site::{HOST_PREFIX, PreviewSite, own_cookie, public_suffix, site};
 pub use cron::{CronError, CronSchedule};
@@ -323,7 +323,7 @@ pub use placement::{
     LabelError, Need, NoPlacement, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Placement, ServerCapacity,
     ServerLabel, capacities, place,
 };
-pub use prebuild::{build_server_online, builds_for_others, built_on, hands_builds_over, prebuild_failed};
+pub use prebuild::{builds_for_others, built_on, hands_builds_over, may_build_for, prebuild_failed};
 pub use prerender::{BYPASS_COOKIE, Freshness, Prerender, REVALIDATE_HEADER, kept_header, kept_status};
 pub use preset::{FUNCTIONS_PRELOAD, NITRO_SERVER, Preset, SERVER_HOST};
 pub use price::MonthlyPrice;

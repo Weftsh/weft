@@ -113,6 +113,7 @@ fn record(id: &str, last_seen_ms: u64, memory_mb: Option<u64>) -> ServerRecord {
         last_seen: Timestamp::from_millis(last_seen_ms),
         memory_mb,
         cpus: None,
+        arch: None,
         address: None,
         standing: crate::server::Standing::Active,
         labels: ServerLabel::every(),

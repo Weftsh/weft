@@ -61,6 +61,7 @@ impl ServerStore for MemoryServers {
         record.last_seen = now;
         record.memory_mb = report.memory_mb;
         record.cpus = report.cpus;
+        record.arch = report.arch;
         record.router_key.clone_from(&report.router_key);
         record.router_version.clone_from(&report.router_version);
         record.address = report.address;
@@ -245,6 +246,7 @@ impl ServerStore for MemoryServers {
             last_seen: Timestamp::from_millis(0),
             memory_mb: None,
             cpus: None,
+            arch: None,
             address: None,
             standing: Standing::Retired,
             labels: ServerLabel::every(),

@@ -2897,6 +2897,15 @@ srv_build's agent stopped, the next deploy of main waited until srv_build counte
 it itself ("kept this build in the team's bucket, for any server that lacks it") and served `shop v2 at /`; `weft servers
 list` showed srv_build offline. Last run 6 December 2026.
 
+Run on 23 December 2026 with two kinds of processor, on `up.sh`'s stack with moto: srv_a as the app's server and srv_build,
+real agents on x86_64, and srv_arm played with `curl` as an agent that says `"arch": "aarch64"` and builds for others.
+With srv_arm the only one labelled `build`, srv_a built shop's deploy itself, and srv_arm, asking all the while, was given
+nothing. With srv_build beside it, srv_build built the next one ahead and srv_arm was given nothing again. Once srv_arm
+said `riscv64`, or no kind, as an agent of a release before, it was given the build, as before. Then the autoscaler, with
+the Hetzner stand-in: the server Weft made (x86_64) ran shop, and the only other with room was aarch64: "autoscaler: kept
+srv_…: shop's production fits on no other server (srv_own has room, but another kind of processor than srv_…)". When that one
+said x86_64, the next look drained the server and booked shop onto it.
+
 ### 82. Crons that run a command
 
 A control plane on :4790 with data in memory, and one real agent with its router started under `umask 022` with its

@@ -15,6 +15,7 @@ fn server(id: &str, state: PoolState, total: u64, reserved: u64, apps: u32) -> P
         apps,
         takes_spreads: false,
         labels: ServerLabel::every(),
+        arch: None,
         load: ServerLoad::default(),
     }
 }

@@ -6,6 +6,7 @@ use std::time::Duration;
 use core::net::IpAddr;
 
 use crate::bucket_away::BucketAway;
+use crate::connect::Arch;
 use crate::failover::Unanswered;
 use crate::held::Held;
 use crate::ids::{ServerId, TeamId};
@@ -31,6 +32,8 @@ pub struct ServerRecord {
     pub memory_mb: Option<u64>,
     /// Its processors, as its agent last said (decision 0093); `None` from an agent that cannot tell.
     pub cpus: Option<u32>,
+    /// Its processor's kind, as its agent last said (decision 0094); `None` when it said none Weft knows.
+    pub arch: Option<Arch>,
     /// Where it is reached, as its agent last said: where DNS points its apps' names (decision 0050).
     pub address: Option<IpAddr>,
     /// Whether apps may be placed on it (decision 0025). Its agent's calls never change this.
@@ -81,6 +84,8 @@ pub struct AgentReport {
     pub memory_mb: Option<u64>,
     /// The server's processors; `None` from an agent that cannot tell.
     pub cpus: Option<u32>,
+    /// The kind of the server's processor; `None` from an agent that says none Weft knows.
+    pub arch: Option<Arch>,
     /// The server's public address; `None` from an agent that cannot tell.
     pub address: Option<IpAddr>,
     /// Whether the agent can take a release itself (decision 0069): built with Weft's release key, and run from
@@ -117,6 +122,7 @@ impl AgentReport {
             agent_version: agent_version.to_owned(),
             memory_mb,
             cpus: None,
+            arch: None,
             address: None,
             updates_itself: false,
             router_down: false,
@@ -177,6 +183,7 @@ impl ServerRecord {
             last_seen: at,
             memory_mb: report.memory_mb,
             cpus: report.cpus,
+            arch: report.arch,
             address: report.address,
             standing: Standing::Active,
             labels: ServerLabel::every(),

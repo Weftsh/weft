@@ -23,6 +23,7 @@ fn server(name: &str) -> ServerRecord {
         last_seen: Timestamp::from_millis(NOW - 5_000),
         memory_mb: Some(4096),
         cpus: None,
+        arch: None,
         address: None,
         standing: Standing::Active,
         labels: ServerLabel::every(),

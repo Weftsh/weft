@@ -162,6 +162,10 @@ Two kinds of specification live here, and both are executable.
 
 ## What `BuildServers` claims
 
+The model's build servers are those that may build for the app's server: labelled `build`, their agents building for
+others, and not known to have another kind of processor (`may_build_for`, decision 0094). Queueing the prebuild, claiming
+it and waiting for it all ask that function, so `EventuallyEnds` holds for a team with servers of both kinds.
+
 - `ReadyMeansTaken`: a deployment is ready only once the server that runs it has its build; `must-fail-ready` makes it
   ready as the build server finishes, and production goes live on a server with no build.
 - `RunsOnlyWhatWasBuilt`: the app's server runs a build a server made of the revision, whatever another server wrote

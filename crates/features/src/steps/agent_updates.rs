@@ -150,6 +150,7 @@ async fn claim(world: &Weft, server: &str, runs: &str, went_back: Option<WentBac
         version: Some(runs.into()),
         memory_mb: None,
         cpus: None,
+        arch: None,
         address: None,
         folder: None,
         missing: Vec::new().into(),

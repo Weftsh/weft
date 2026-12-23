@@ -1,7 +1,7 @@
 //! The `ServerStore` contract's cases on what a server's agent says of it on each call: whether it takes spreads
-//! (decision 0178), and the release its router runs (decision 0115).
+//! (decision 0178), the release its router runs (decision 0115), and its processor's kind (decision 0094).
 
-use weft_domain::{AgentReport, Timestamp};
+use weft_domain::{AgentReport, Arch, Timestamp};
 use weft_ports::ServerStore;
 
 use super::{ours, server, team};
@@ -39,5 +39,16 @@ pub async fn keeps_what_its_router_runs_as_its_agent_said_last(store: &impl Serv
         store.seen(&server("srv_1"), &ours(), &report, Timestamp::from_millis(at)).await.unwrap();
         let kept = store.list(&ours()).await.unwrap().remove(0);
         assert_eq!((kept.agent_version.as_str(), kept.router_version.as_deref()), (agent, router));
+    }
+}
+
+/// A server's processor is of the kind its agent said on its last call, and of none known once it says none.
+pub async fn keeps_its_processors_kind_as_its_agent_said_last(store: &impl ServerStore) {
+    let mut at = 0;
+    for arch in [None, Some(Arch::X86_64), Some(Arch::Aarch64), None] {
+        at += 1_000;
+        let report = AgentReport { arch, ..AgentReport::new("0.1.0", Some(2048)) };
+        store.seen(&server("srv_1"), &ours(), &report, Timestamp::from_millis(at)).await.unwrap();
+        assert_eq!(store.list(&ours()).await.unwrap().remove(0).arch, arch);
     }
 }

@@ -1,6 +1,6 @@
 //! The autoscaler and apps moving off the servers it made (decision 0071).
 
-use weft_domain::{CustomDomain, Move, MoveCause, MoveEvent, MoveId, MovePhase};
+use weft_domain::{Arch, CustomDomain, Move, MoveCause, MoveEvent, MoveId, MovePhase};
 use weft_ports::DomainStore;
 
 use super::*;
@@ -78,6 +78,31 @@ fn keeps_a_server_whose_production_a_custom_domain_on_its_address_pins() {
     world.pinned();
     assert_eq!(world.tick(), None, "nothing it may move off");
     assert_eq!(world.standing(&made.id), Standing::Active);
+    assert!(block_on(world.servers.moving()).unwrap().is_empty());
+}
+
+/// The only other server has another kind of processor, where the app's build may not run (decision 0094).
+#[test]
+fn keeps_a_server_whose_app_has_room_only_on_another_kind_of_processor_and_says_why_once() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let made = world.made_running_an_app();
+    for (server, arch) in [(&id("srv_own"), Arch::Aarch64), (&made.id, Arch::X86_64)] {
+        let report = AgentReport { arch: Some(arch), ..AgentReport::new("0.1.0", Some(4096)) };
+        block_on(world.servers.seen(server, &world.team, &report, world.clock.now())).unwrap();
+    }
+    let entry = world.tick().expect("it says");
+    let made = made.id;
+    assert_eq!(
+        (entry.what, entry.done),
+        (
+            format!(
+                "kept {made}: prj_1's production fits on no other server (srv_own has room, but another kind of \
+                 processor than {made}): {made} keeps it"
+            ),
+            false
+        )
+    );
+    assert_eq!((world.standing(&made), world.tick()), (Standing::Active, None), "said once");
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
 }
 

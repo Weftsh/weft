@@ -1,7 +1,7 @@
 //! What an agent's call says of its server, as the server store keeps it.
 
 use weft_contracts::AgentHello;
-use weft_domain::AgentReport;
+use weft_domain::{AgentReport, Arch};
 
 /// The most of why the team's bucket does not answer a server that is kept: enough to read, never enough to fill the
 /// store (decision 0169).
@@ -13,6 +13,8 @@ pub(crate) fn report(hello: &AgentHello) -> AgentReport {
     AgentReport {
         bucket_away: hello.bucket_away.as_ref().map(|why| why.chars().take(LONGEST_REASON).collect()),
         cpus: hello.cpus,
+        // A kind no release of Weft is built for is as good as not said: it refuses nothing.
+        arch: hello.arch.as_deref().and_then(Arch::parse),
         // As a router reads the address a connection comes from: an IPv4 one said as IPv6 is no other address.
         address: hello.address.map(|address| address.to_canonical()),
         // One that does not say what it runs is never told to take a release: nothing may wait for it to.
@@ -44,7 +46,7 @@ mod tests {
     fn keeps_every_word_its_agent_said_of_the_server() {
         let key = format!("ed25519:{}", "0f".repeat(32));
         let hello: AgentHello = serde_json::from_value(serde_json::json!({
-            "server": "srv_a", "version": "0.3.0", "memory_mb": 2048, "cpus": 4, "address": "203.0.113.7",
+            "server": "srv_a", "version": "0.3.0", "memory_mb": 2048, "cpus": 4, "arch": "aarch64", "address": "203.0.113.7",
             "updates_itself": true, "router_down": true, "edge_ready": true, "builds_ahead": true,
             "edge_address": "95.217.0.50",
             "plain_processes": true, "router_key": key, "spreads": true, "router_version": "0.2.9",
@@ -55,6 +57,7 @@ mod tests {
             (report.agent_version.as_str(), report.memory_mb, report.cpus),
             ("0.3.0", Some(2048), Some(4))
         );
+        assert_eq!(report.arch, Some(Arch::Aarch64));
         assert_eq!(report.address, Some("203.0.113.7".parse().unwrap()));
         assert!(report.updates_itself && report.router_down && report.edge_ready && report.builds_ahead);
         assert_eq!(report.edge_address, Some("95.217.0.50".parse().unwrap()));
@@ -62,6 +65,17 @@ mod tests {
         assert!(report.takes_spreads, "it runs a production as a spread");
         assert_eq!(report.router_key, Some(key));
         assert_eq!(report.router_version.as_deref(), Some("0.2.9"), "its router did not move with it");
+    }
+
+    #[test]
+    fn a_kind_of_processor_it_does_not_know_is_taken_as_not_said() {
+        for (said, kept) in
+            [("x86_64", Some(Arch::X86_64)), ("riscv64", None), ("", None), ("x86_64, or so", None)]
+        {
+            let hello: AgentHello =
+                serde_json::from_value(serde_json::json!({ "server": "srv_a", "arch": said })).unwrap();
+            assert_eq!(report(&hello).arch, kept, "{said}");
+        }
     }
 
     #[test]

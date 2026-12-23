@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    AgentReport, ConnectionKey, NeedsPlan, Placement, ProjectId, ServerCap, ServerConnection, ServerId,
+    AgentReport, Arch, ConnectionKey, NeedsPlan, Placement, ProjectId, ServerCap, ServerConnection, ServerId,
     ServerLabel, ServerRecord, SshTarget, Standing, TeamId, Timestamp, without_nul,
 };
 use weft_ports::{ServerStore, ServerStoreError};
@@ -58,11 +58,12 @@ impl ServerStore for PgStores {
         let done = sqlx::query(
             "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself, \
              router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes, takes_spreads, bucket_away_since, \
-             bucket_away_why, address_held, address_since, router_key_held, router_key_since, router_version, edge_address) \
+             bucket_away_why, address_held, address_since, router_key_held, router_key_since, router_version, arch, \
+             edge_address) \
              VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $15, \
              CASE WHEN $14::text IS NULL THEN NULL ELSE $4 END, $14, \
              $6, CASE WHEN $6::text IS NULL THEN NULL ELSE $4 END, \
-             $12, CASE WHEN $12::text IS NULL THEN NULL ELSE $4 END, $16, $17) \
+             $12, CASE WHEN $12::text IS NULL THEN NULL ELSE $4 END, $16, $17, $18) \
              ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
              last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, cpus = EXCLUDED.cpus, \
              address = EXCLUDED.address, \
@@ -73,6 +74,7 @@ impl ServerStore for PgStores {
              bucket_away_since = CASE WHEN EXCLUDED.bucket_away_why IS NULL THEN NULL \
              ELSE COALESCE(servers.bucket_away_since, EXCLUDED.bucket_away_since) END, \
              bucket_away_why = EXCLUDED.bucket_away_why, router_version = EXCLUDED.router_version, \
+             arch = EXCLUDED.arch, \
              address_since = CASE \
              WHEN EXCLUDED.address IS NULL OR EXCLUDED.address = servers.address_held THEN servers.address_since \
              WHEN servers.address_held IS NULL AND EXCLUDED.address = servers.address THEN servers.last_seen \
@@ -103,6 +105,7 @@ impl ServerStore for PgStores {
         .bind(report.bucket_away.clone().map(without_nul))
         .bind(report.takes_spreads)
         .bind(&report.router_version)
+        .bind(report.arch.map(Arch::as_str))
         .bind(report.edge_address.map(|a| a.to_string()))
         .execute(&self.pool)
         .await
