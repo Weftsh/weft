@@ -94,6 +94,9 @@ test("ids, times and hashes are written as what they are", () => {
     ["msg_deploy_failed_rev_k3vq9x2m7d4ha8nf", "msg_deploy_failed_rev_<id>"],
     ["msg_server_hygiene_alert_srv_k3vq9x2m7d4ha8nf_1797934913280", "msg_server_hygiene_alert_srv_<id>_<ms>"],
     ["at 2026-12-22T01:02:03.456Z, 3 minutes ago", "at <time>, <ago>"],
+    ["pl-shop previews; 1 running, 2 idle; room for 14 more", "pl-shop previews; <3 running or idle>; room for 14 more"],
+    ["pl-shop previews; 2 running, 1 idle; room for 14 more", "pl-shop previews; <3 running or idle>; room for 14 more"],
+    ["hygiene; 1 running, 1 stopped for filling the disk; room", "hygiene; <1 running or idle>, 1 stopped for filling the disk; room"],
     ["Tue, 22 Dec 2026 01:02:03 GMT", "<time>"],
     ["built in 12.4s", "built in <n> s"],
     ["https://main--shop-k3vq9x2m.preview.weft.localhost/", "https://main--shop-<scope>.preview.weft.localhost/"],
@@ -128,5 +131,6 @@ test("what an app and its author say is left as it is", () => {
     "shop v1 GET /items/42?page=3 200", "error: no project `srv_browser`", "repo    acme/shop", "exit 7, 512 MB, 3 replicas",
     "x-vercel-cache: PRERENDER", "GREETING=hello", "content-type: text/html; charset=utf-8", "20 of 100 requests", "node:22-alpine",
     "what production's last build kept on this server", "Node 22.24.0 is what it asks for", "the lever, pulled twice",
+    "3 running, 1 idle",
   ]) assert.equal(normalise(said), said);
 });

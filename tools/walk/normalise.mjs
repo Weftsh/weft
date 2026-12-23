@@ -52,6 +52,8 @@ const RULES = [
   [/\b\d+(\.\d+)?\s?s\b/g, "<n> s"],
   [/\b\d+(\.\d+)? seconds?\b/g, "<n> seconds"],
   [/(\\?"(?:seq|next|millis|expires_in|freezes_in_seconds)\\?": ?)\d+/g, "$1<n>"],
+  // Which of a server's apps are idle just then is by when each was last asked; how many it has is not.
+  [/(?<=; )\d+ (?:running|idle)(?:, \d+ idle)?(?=[;,])/g, (states) => `<${states.match(/\d+/g).reduce((sum, n) => sum + Number(n), 0)} running or idle>`],
   // What a build runs on: whether its server had it already is by who built there before, srv_a being every area's, and
   // which Node of a major is the newest is by the day.
   [/\bNode (\d+)\.\d+\.\d+(?=, (?:fetched from [a-z.]+|kept on this server)(?:$|["\\\s]))/gm, "Node $1.<n>"],
