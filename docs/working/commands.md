@@ -61,7 +61,9 @@ root: under `sudo -n` when the gates are not root (decision 0047), with nftables
 app's port (decision 0076), pasta (`passt`) for an image app's network (decision 0077), and CRIU for its snapshot tests (Ubuntu's own package
 from 26.04, CRIU's PPA on 24.04; left out where root lacks the capabilities CRIU needs, decision 0052), and gVisor's
 `runsc` for its tests under gVisor (`with_runsc::`, gVisor's own repository's: Ubuntu 26.04's crashes; left out where it is missing, decision 0107), and
-`sshd` (`openssh-server`) and `ip netns` for the test that a server Weft makes is locked down (decision 0108). `weft-features` runs a build output's function host under Node 18 or
+`sshd` (`openssh-server`) and `ip netns` for the test that a server Weft makes is locked down (decision 0108). `xtask`'s own
+tests run production's Caddyfile on the Caddy weft.sh has, and fail without it: `caddy` 2.6.x on the PATH (Ubuntu 24.04's package, or
+the release `.github/workflows/ci.yml` takes). `weft-features` runs a build output's function host under Node 18 or
 later (every CI runner has it). The web packages (`web/site`, `web/dashboard`) need Node (pinned in `web/.node-version`),
 pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
 `gates` run skips a gate or crate whose tool is missing and says so; CI never skips.
