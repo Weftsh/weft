@@ -60,6 +60,27 @@ test("a deployment production's server has yet to build says what is served mean
   assert.equal(movingOver({ server: "srv_1" }, list), "Not built on srv_1 yet.", "before its server has said");
 });
 
+test("where production runs on several servers, only the visitors of the one behind get the deployment before", () => {
+  const over = { server: "srv_b", serves: "rev_a" };
+  const list = [{ id: "rev_a", branch: "main", commit: "707f7f3a91" }];
+  const servers = [
+    { server: "srv_a", runs_as: "home" },
+    { server: "srv_b", runs_as: "catching up" },
+  ] as const;
+  assert.equal(
+    movingOver(over, list, servers),
+    "Not built on srv_b yet. Until it is, srv_b's visitors get main@707f7f3.",
+  );
+  assert.equal(
+    movingOver({ ...over, failed: "npm run build exited 1" }, list, servers),
+    "srv_b could not build it, and tries again. Until it can, srv_b's visitors get main@707f7f3. " +
+      "Why: npm run build exited 1",
+  );
+  assert.equal(movingOver({ server: "srv_b" }, list, servers), "Not built on srv_b yet.");
+  const alone = "Not built on srv_b yet. Until it is, visitors get main@707f7f3.";
+  assert.equal(movingOver(over, list, []), alone, "on its home alone, all visitors are that server's");
+});
+
 test("a production spread across servers says which, its home first, and those not serving", () => {
   const on = (server: string, runs_as: "home" | "starting" | "serving" | "leaving") => ({ server, runs_as });
   assert.equal(runsOn([on("srv_1", "home"), on("srv_2", "serving")]), "Running on srv_1 and srv_2.");

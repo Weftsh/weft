@@ -27,6 +27,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   server that does can, and never from a quiet server whose router answers. Until your servers have this release's
   agent, the address moves as before, but a quiet server whose router answers keeps it past 0.1.13's five minutes
   (decision 0086).
+- **While one of production's servers has yet to build a deployment, the dashboard says that only that server's visitors
+  get the one before.** It said so of all visitors, also where the other servers served the new one already.
 
 ## 0.1.13 (2026-12-23)
 

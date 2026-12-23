@@ -334,7 +334,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
               openBuildAtFirst={
                 data.length === 1 && (deployment.status === "building" || deployment.status === "ready")
               }
-              over={deployment.moving_over ? movingOver(deployment.moving_over, data) : undefined}
+              over={deployment.moving_over ? movingOver(deployment.moving_over, data, deployment.runs_on) : undefined}
               jobs={deployment.production ? jobPaths : undefined}
               move={moveFrom(deployment)}
             />

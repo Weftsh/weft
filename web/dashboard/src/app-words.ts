@@ -66,14 +66,17 @@ export function fits(room: RoomLeft): string {
 }
 
 /** What visitors get until production's server has the build of the deployment production points at (decision 0036),
- * named by its branch and commit, as its row is, for no row shows its id; and why the server's last build failed. */
+ * named by its branch and commit, as its row is, for no row shows its id; and why the server's last build failed. Where
+ * production runs on several servers the others may serve the new one already, so it is only that server's visitors. */
 export function movingOver(
   { server, serves, failed }: NonNullable<Deployment["moving_over"]>,
   deployments: readonly Pick<Deployment, "id" | "branch" | "commit">[],
+  servers: readonly RunsOn[] = [],
 ): string {
   const row = deployments.find((d) => d.id === serves);
   const before = row === undefined ? serves : source(row);
-  const until = (end: string) => (before === undefined ? "" : ` Until it ${end}, visitors get ${before}.`);
+  const visitors = servers.length < 2 ? "visitors" : `${server}'s visitors`;
+  const until = (end: string) => (before === undefined ? "" : ` Until it ${end}, ${visitors} get ${before}.`);
   return failed === undefined
     ? `Not built on ${server} yet.${until("is")}`
     : `${server} could not build it, and tries again.${until("can")} Why: ${failed}`;

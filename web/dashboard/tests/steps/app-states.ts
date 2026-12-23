@@ -92,6 +92,42 @@ Then(
   },
 );
 
+Given(
+  "production of {string} runs on {string} and the test server, which says it has yet to build the newest and serves the one before",
+  async ({ page, request }, name: string, home: string) => {
+    const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { id: string };
+    const [newest, before] = (await asOperator(request, "GET", `/v1/projects/${name}/deployments`)) as { id: string }[];
+    if (!newest || !before) throw new Error(`${name} has fewer than two deployments`);
+    const stands_in_for = { revision: newest.id };
+    const apps = [{ project: project.id, revision: before.id, state: "running", stands_in_for }];
+    await asAgent(request, "/v1/agent/apps", { server: SERVER, apps });
+    // The server's word is the control plane's own answer. Only the autoscaler spreads a production, after minutes of
+    // load, so the servers it runs on are put into that answer here (`crates/features` holds a real spread).
+    const runs_on = [
+      { server: home, runs_as: "home" },
+      { server: SERVER, runs_as: "catching up" },
+    ];
+    await page.route(`**/v1/projects/${name}/deployments`, async (route) => {
+      const response = await route.fetch();
+      // Asked for before the person signs in, it is refused.
+      if (!response.ok()) return route.fulfill({ response });
+      const list = (await response.json()) as { id: string }[];
+      const json = list.map((deployment) => (deployment.id === newest.id ? { ...deployment, runs_on } : deployment));
+      return route.fulfill({ response, json });
+    });
+  },
+);
+
+Then(
+  "the newest deployment says that until the test server has built it, only its visitors get the one before",
+  async ({ page }) => {
+    const said = rows(page).first().getByText(`Not built on ${SERVER} yet.`);
+    await expect(said).toHaveText(
+      new RegExp(`^Not built on ${SERVER} yet\\. Until it is, ${SERVER}'s visitors get main@[0-9a-f]{7}\\.$`),
+    );
+  },
+);
+
 Then("the server {string} says how many more productions and projects' previews fit", async ({ page }, id: string) => {
   await expect(row(page, id)).toContainText(/ · room for [\d,]+ more productions or [\d,]+ more projects' previews/);
 });
