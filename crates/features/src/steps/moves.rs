@@ -19,7 +19,12 @@ pub(super) const ANSWER: &str = "hello at /";
 
 /// shop is deployed, and runs on the one server it is placed on.
 pub(super) async fn deploy_shop(world: &mut Weft, on: &str) {
-    let outcome = weft(world, "weft deploy shop", TOKEN).await;
+    deploy_shop_by(world, "weft deploy shop", on).await;
+}
+
+/// shop is deployed by `command`, and runs on the one server it is placed on.
+pub(super) async fn deploy_shop_by(world: &mut Weft, command: &str, on: &str) {
+    let outcome = weft(world, command, TOKEN).await;
     assert_eq!(outcome.code, 0, "{outcome:?}");
     eventually_served_by(world, on).await;
     watch(world).await;

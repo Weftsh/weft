@@ -78,6 +78,7 @@ use it. `cargo xtask check` holds this table to what is there.
 | --- | --- | --- |
 | `claim.py` | Every agent that a label starts, except the reviewer when `needs-qa` starts it beside QA: an item has one claim, and there it is QA's. That reviewer neither claims nor moves | Before it begins, to claim the issue or pull request (`mine`, or stop), and as the last thing it does, to move it to its next label |
 | `merge.py` | The merger | On each pull request it claimed: `--act` to merge the commit it looked at or hand it on, `--to-fixer "why"` when it cannot repair it. Its last line says what to do next |
+| `pictures.py` | QA tester | When a change has something to look at: it makes the page of the before and after pictures, and lists the files to publish. The pictures lie in a folder outside the repository |
 
 Run them from `main`, whatever branch you are on. A branch may hold an older script, or a change to one that nobody
 reviewed, and all agents must claim by the same rules for a claim to hold. Each script is one file, so a copy is enough:

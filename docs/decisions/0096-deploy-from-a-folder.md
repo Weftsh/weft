@@ -78,7 +78,7 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
   who wants none of a team's code on its side asks teams to connect a bucket first.
 - A deployment from a folder has no commit, so it is never built again from source on another server (decision
   0036): it lives on the server that built it, and moving its app to another server needs the folder deployed again.
-  With a bucket its build is kept there (decision 0046), and any server is to take it from there: see the amendment.
+  With a bucket its build is kept there (decision 0046), and any server takes it from there: see the amendments.
 - No incremental uploads: each deploy sends the whole archive, as `git push` of a new repository would. Uploading only
   what changed (Vercel hashes each file) is later.
 
@@ -87,6 +87,25 @@ taken from the bucket only inside a build job, and a server that lacks a deploym
 deployment has a commit to build again (decision 0036), so a deployment made from a folder runs only on the server it
 was first deployed on, with a bucket or without one. That is a gap, not the intent: a server is to be told to take such
 a build from the bucket, and to refuse the job, never to clone the branch in its place, where the bucket lacks it.
+
+Amended 23 December 2026: that gap is closed. For a team with a bucket, a server that lacks a deployment made from a
+folder is given the same rebuild job as for any other, with no commit in it, so such an app moves, spreads and fails
+over as one deployed from a commit does.
+
+- **Taken, never made.** The agent takes the build from the bucket, checked against its seal (decision 0227). Where the
+  bucket lacks it, its seal is not good, or the bucket cannot be read, the job fails and says which, and nothing is
+  cloned. A move onto that server is then cancelled with those words, and the app goes on where it was; otherwise the
+  server asks again in the next ten-minute round (decision 0039), since the copy is sent on a thread of its own and
+  again each minute until the bucket takes it.
+- **Only an agent that says so is asked** (`takes_folders`, with every call). One from before would clone the branch.
+  No job is queued as such an agent asks, and one queued before a server went back to an older release is refused as it
+  is claimed.
+- **With no bucket nothing changed**: only the server that built it runs it.
+- **A promote places production as before**, with the previews, whose server has the build for certain.
+
+`specs/tla/Rebuild.tla` has a revision with no commit, whose copy comes to the bucket late or never and which any server
+of the team may write over: the server runs only what was deployed, and has it once the copy is there to stay
+(`RebuildFolderMC`); `must-fail-branch` builds the branch instead.
 
 ## Changed 21 December 2026: what folders may take of the control plane
 

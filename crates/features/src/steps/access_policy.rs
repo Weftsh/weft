@@ -1,9 +1,24 @@
 //! `access-policy.feature`: a project's own policy, set with `weft access` and checked by the router.
 
 use cucumber::{given, then, when};
+use weft_domain::{AccessPolicy, Grantee, TeamId};
 
 use super::preview_sign_in::open_as;
 use crate::world::Weft;
+
+/// Written to the store: each is one `weft access allow`, and the scenario is about the ones after them. The team's
+/// members, whom a new project lets in, are one of them.
+#[given(regex = r"^(\S+)'s access policy names (\d+)$")]
+async fn the_policy_names(world: &mut Weft, project: String, count: usize) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let fill = |policy: &mut AccessPolicy| {
+        for n in 1..count {
+            policy.allow(&Grantee::User(format!("person-{n}")));
+        }
+    };
+    let changed = state.projects().change_access(&TeamId::first(), &project, fill).await.unwrap();
+    assert_eq!(changed.access.grantees().len(), count);
+}
 
 #[when(regex = r#"^(\S+) of the GitHub org (\S+) opens "([^"]+)" and signs in with GitHub$"#)]
 async fn an_org_member_opens(world: &mut Weft, login: String, org: String, target: String) {
