@@ -69,6 +69,23 @@ An issue or pull request has one of these at a time. `epic` marks the parent of 
 | Scoreboard | every morning | One message to the maintainer: what waits for them, what is stuck, what is off target | Changes anything |
 | Inbox watcher | off, until its mailbox label is there | Turns alert mails into issues on the board | Reads any other mail |
 
+## The scripts
+
+What the agents do the same way every time is a script in `tools/factory/`, with its tests beside it. `--help` says how to
+use it. `cargo xtask check` holds this table to what is there.
+
+| Script | Who uses it | When |
+| --- | --- | --- |
+| `claim.py` | Every agent that a label starts, except the reviewer when `needs-qa` starts it beside QA: an item has one claim, and there it is QA's. That reviewer neither claims nor moves | Before it begins, to claim the issue or pull request (`mine`, or stop), and as the last thing it does, to move it to its next label |
+
+Run them from `main`, whatever branch you are on. A branch may hold an older script, or a change to one that nobody
+reviewed, and all agents must claim by the same rules for a claim to hold. Each script is one file, so a copy is enough:
+
+```sh
+git fetch -q origin main && dir=$(mktemp -d) && git show origin/main:tools/factory/claim.py > "$dir/claim.py"
+FACTORY_ACCOUNT=<the account the factory acts as> python3 "$dir/claim.py" --help
+```
+
 ## Limits
 
 - **Five pull requests.** While five or more are open and ready, nothing new is built: those are fixed and merged first.
@@ -96,7 +113,7 @@ Two kinds of change ask more of a verdict:
 - A change to the rules, the checks or the pipeline needs the reviewer's `Architecture: sound`: what made it necessary, what
   it lets through that was refused before, whether it keeps the layers, and whether we would still want it in two years.
   `tools/factory-check.sh` holds the list: `CLAUDE.md`, `REVIEW.md`, `docs/working/`, `architecture.json`, `xtask/`, `.github/`, the
-  scripts in `tools/`, and what configures a linter, a test run or the toolchain.
+  scripts in `tools/`, `tools/lib/` and `tools/factory/`, and what configures a linter, a test run or the toolchain.
 
 ## What holds it
 

@@ -5,6 +5,7 @@
 import { expect, type Page, type Route } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { forPeriodShown } from "../period-shown.ts";
 import { test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
@@ -42,6 +43,11 @@ function sameAsLast({ waiting, asked }: Held): Route[] {
   return waiting.filter((route) => route.request().url() === asked.at(-1));
 }
 
+/** The reads on their way for what the page shows now, oldest first: none for a period it showed before. */
+function forWhatIsShown(page: Page, { waiting }: Held): Route[] {
+  return waiting.filter((route) => forPeriodShown(route.request().url(), page.url()));
+}
+
 async function holdBack(page: Page, what: string): Promise<void> {
   const url = READS[what];
   if (!url) throw new Error(`no read is called "${what}"`);
@@ -75,13 +81,13 @@ async function holdBack(page: Page, what: string): Promise<void> {
 async function oldest(page: Page, what: string): Promise<Route> {
   const now = heldBack(page, what);
   const onItsWay = async () => {
-    if (sameAsLast(now).length === 0) await page.clock.runFor(5000);
-    return sameAsLast(now).length;
+    if (forWhatIsShown(page, now).length === 0) await page.clock.runFor(5000);
+    return forWhatIsShown(page, now).length;
   };
   await expect
     .poll(onItsWay, { message: `the page asks for the ${what}`, intervals: [100], timeout: 15_000 })
     .toBeGreaterThan(0);
-  const [route] = sameAsLast(now);
+  const [route] = forWhatIsShown(page, now);
   if (!route) throw new Error(`no ${what} is on its way`);
   now.waiting = now.waiting.filter((other) => other !== route);
   return route;
@@ -142,7 +148,7 @@ When("{int} seconds pass", async ({ page }, seconds: number) => {
 });
 
 When("the page asks for the {string}", async ({ page }, what: string) => {
-  await expect.poll(() => heldBack(page, what).waiting.length).toBeGreaterThan(0);
+  await expect.poll(() => forWhatIsShown(page, heldBack(page, what)).length).toBeGreaterThan(0);
 });
 
 When("the {string} come(s)", async ({ page }, what: string) => {

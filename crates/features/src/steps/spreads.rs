@@ -15,6 +15,7 @@ use weft_ports::{Clock as _, ServerStore, SpreadStore};
 
 use super::builds::{answer_from, ask};
 use super::moves::{ANSWER, SHOP, deploy_shop};
+use super::places::channel_at;
 use super::pool::{WITHIN, join_at, pool, runs_a_process_of, server};
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
@@ -24,11 +25,10 @@ pub(super) async fn joins(world: &mut Weft, id: &str, memory_mb: u64, cpus: u32)
     super::autoscaling_load::enough_minutes_have_been(world);
     let count = world.pool.as_ref().map_or(0, |p| p.servers.len());
     let address = IpAddr::V4(Ipv4Addr::new(127, 0, 0, u8::try_from(count + 1).unwrap()));
-    // The first router's HTTPS port, which every router after it shares, as on servers.
-    let port = world.pool.as_ref().and_then(|p| p.https_port).unwrap_or_else(weft_testkit::free_port);
     world.processors.retain(|(server, _)| server != id);
     world.processors.push((id.to_owned(), cpus));
-    join_at(world, id, memory_mb, address, Some(SocketAddr::new(address, port))).await;
+    let channel = channel_at(world, address);
+    join_at(world, id, memory_mb, address, Some(channel)).await;
 }
 
 #[given(regex = r"^(srv_\d+) with (\d+) MB and (\d+) processors runs shop's production, taking spreads$")]
