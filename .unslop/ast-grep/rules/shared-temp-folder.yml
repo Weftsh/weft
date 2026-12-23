@@ -1,0 +1,64 @@
+id: shared-temp-folder
+language: Rust
+severity: error
+message: The server's shared temporary folder is used directly, where another user can take a name first
+note: |
+  Every user on a server writes in `/tmp`: a file or folder made there under a name that can be guessed may already be
+  someone else's, or a link to somewhere else. Make a folder with `weft_os::PrivateDir`, which nobody else can foresee
+  or open, and put the file in it; what must stay between runs (a lock, a cache) goes in the agent's data folder. Tests
+  use `weft_testkit::TempDir`.
+rule:
+  any:
+    # Asked of the system, called or handed on, by its full name or brought in by a `use`.
+    - kind: scoped_identifier
+      regex: ^(::)?(std::)?env::temp_dir$
+    - kind: use_declaration
+      regex: \benv::\{[^;]*\btemp_dir\b
+    # A name spelled out under it: `create_dir_all("/tmp/weft-x")`, `Path::new("/var/tmp/x")`, `format!("/tmp/{id}")`.
+    - kind: string_content
+      regex: ^/(var/)?tmp/.
+    # The folder itself, made a path or given a name, for one to be joined to: `Path::new("/tmp").join("weft.lock")`. What
+    # a program is told of a container's own `/tmp` is neither.
+    - kind: string_literal
+      regex: ^"/(var/)?tmp/?"$
+      any:
+        - inside: { kind: arguments, inside: { kind: call_expression, not: { has: { field: function, kind: field_expression } } } }
+        - inside: { any: [ { kind: const_item }, { kind: static_item }, { kind: let_declaration } ] }
+      # Handed to `PrivateDir::in_folder` as it is, for a folder nobody can foresee to be made in it.
+      not:
+        inside:
+          kind: arguments
+          inside:
+            kind: call_expression
+            has: { field: function, regex: ^Path::new$ }
+            nthChild: 1
+            inside:
+              kind: arguments
+              inside: { kind: call_expression, has: { field: function, regex: '(^|::)PrivateDir::in_folder$' } }
+  not:
+    any:
+      - inside:
+          stopBy: end
+          kind: mod_item
+          follows:
+            stopBy: { not: { kind: attribute_item } }
+            kind: attribute_item
+            regex: ^#\[cfg\(test\)\]$
+      - inside:
+          stopBy: end
+          kind: function_item
+          follows:
+            stopBy: { not: { kind: attribute_item } }
+            kind: attribute_item
+            regex: ^#\[(cfg\(test\)|(tokio::)?test\b)
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests.rs"
+  - "**/tests/**"
+  - "crates/os/src/private_dir.rs"
+  - "crates/testkit/**"
+  - "crates/features/**"
+  - "crates/fuzz/**"
+  - "fuzz/**"
+  - "crates/adapters/fakes/**"
+  - "xtask/**"

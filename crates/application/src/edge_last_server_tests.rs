@@ -14,7 +14,7 @@ impl World {
             block_on(world.servers.stand(&last.id, Standing::Active, Standing::Draining, false)).unwrap()
         );
         let refused = world.destroy(&last).unwrap_err().to_string();
-        assert!(refused.contains("takes it off this server"), "{refused}");
+        assert!(refused.contains("until the cloud has moved it to another server"), "{refused}");
         world.look(published);
         assert_eq!((world.pair(), world.routed_to()), ((None, None), Some(last.id.clone())));
         (world, last)
@@ -22,7 +22,7 @@ impl World {
 
     fn look(&self, published: bool) {
         let edge = Edge { published, ..self.edge() };
-        block_on(edge.choose_servers()).unwrap();
+        self.choose();
         block_on(edge.bring_provider(&self.cloud)).unwrap();
     }
 

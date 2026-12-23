@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
 use serde_json::json;
-use weft_adapter_fakes::ManualClock;
+use weft_adapter_fakes::{FakeGitHub, ManualClock};
 use weft_contracts::OPERATIONS;
 use weft_domain::{Activity, TeamId};
 use weft_ports::ActivityStore;
 
 use super::super::router;
 use super::app_key_tests::{claimed_env_in, key_in};
+use super::asked_at_github::tests::{confirmed_at_github, person};
 use super::oauth::tests::{browser, let_in, send};
 use super::tests::{State, TOKEN, call, state};
 
@@ -248,13 +249,15 @@ async fn names_the_mcp_client_that_acted_beside_the_member_it_acted_for() {
 /// Neither is an operation of the contract, and either is all its person may do for 90 days: who took one, and which.
 #[tokio::test]
 async fn writes_down_each_personal_token_made_and_never_the_token() {
-    let state = state();
+    let github = Arc::new(FakeGitHub::default());
+    let state = state().with_github(Arc::clone(&github));
     let app = router(state.clone());
     let client = let_in(&state, &app, "octocat").await;
     let jar = browser(&state, "octocat", true).await;
     let asked = "port=50123&state=abcdef0123456789abcd";
     let from_the_page = [("cookie", jar.as_str()), ("origin", "http://cp.weft.test")];
-    let back = send(&app, Method::POST, "/v1/auth/cli", &from_the_page, asked).await.location();
+    let sent = send(&app, Method::POST, "/v1/auth/cli", &from_the_page, asked).await;
+    let back = confirmed_at_github(&app, &github, &jar, &sent, person("octocat")).await;
     let token = super::pages::form_field(back.split_once('?').unwrap().1, "token").unwrap();
     // A code sent again makes no token, and a browser signed in as nobody takes none back: neither is written.
     assert!(send(&app, Method::POST, "/v1/auth/cli", &[], asked).await.location().is_empty());

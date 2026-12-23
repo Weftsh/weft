@@ -55,7 +55,7 @@ const P = "store";
 let host;
 /** The project's log lines since the start, as text, writing nothing down. */
 const logs = (args = []) => quietly(async () => (await weft(["logs", P, "--lines", "1000", ...args], { code: 0, max: 1e7 })).out);
-const said = (what, wanted, options) => until(`the logs to say ${wanted}`, async () => (await logs()).split("\n").find((l) => (wanted instanceof RegExp ? wanted.test(l) : l.includes(wanted))), { timeout: 40_000, ...options }).then((l) => (write(`${what}: ${l.replace(/^.*?\d\d:\d\d(:\d\d)?\S*\s+/, "")}`), l));
+const said = (what, wanted, options) => until(`the logs to say ${wanted}`, async () => (await logs()).split("\n").find((l) => (wanted instanceof RegExp ? wanted.test(l) : l.includes(wanted))), { timeout: 40_000, ...options }).then((l) => (write(`${what}: ${l.replace(/^.*?\d\d:\d\d(:\d\d)?\S*\s+/, "").replace(/^web(-\d+)?\s+/, "web ")}`), l));
 let password;
 
 await step("a server with variables set before its first deploy goes live with them", async () => {
@@ -139,10 +139,9 @@ await step("weft logs --follow prints new lines as they come", async () => {
   const child = spawn(W, ["logs", P, "--follow"], { env: { ...process.env, WEFT_API_URL: CP, WEFT_TOKEN: operator(), WEFT_CONFIG_DIR: `${SCRATCH}/no-config` } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
-  await sleep(1500);
-  await quietly(() => visit(host, "/followed"));
   try {
-    await until("the followed line", async () => out.includes("GET /followed"), { timeout: 20_000 });
+    // It says nothing of when it began to follow, so there is a visit until one shows.
+    await until("the followed line", async () => (await visit(host, "/followed")) && out.includes("GET /followed"), { timeout: 20_000, every: 1000 });
   } finally {
     child.kill("SIGINT");
   }
@@ -189,7 +188,7 @@ await step("weft run runs a command once with the app's variables, and ends with
 });
 await step("a cron calls the app each minute as Vercel's does, with the project's CRON_SECRET", async () => {
   await said("cron", /\/api\/tick answered 200/, { timeout: 90_000, every: 1000 });
-  await said("the app", "tick as vercel-cron/1.0 authorization right", { timeout: 20_000 });
+  await said("one of the app's replicas", "tick as vercel-cron/1.0 authorization right", { timeout: 20_000 });
 }, { timeout: 130_000 });
 await step("metrics count its requests, and --full reads its busiest routes and slowest requests from its server", async () => {
   const metrics = await until("the minutes to arrive", async () => {

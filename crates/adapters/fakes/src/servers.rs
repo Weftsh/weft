@@ -32,6 +32,8 @@ pub struct MemoryServers(
     pub(crate) crate::reads::Reads,
     /// What a test has another control plane commit between two reads (`crate::between`).
     pub(crate) crate::between::Between,
+    /// How often one team's servers or its edge were read, and what a test has happen after (`crate::between`).
+    pub(crate) crate::between::Looks,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -59,6 +61,7 @@ impl ServerStore for MemoryServers {
         record.last_seen = now;
         record.memory_mb = report.memory_mb;
         record.cpus = report.cpus;
+        record.arch = report.arch;
         record.router_key.clone_from(&report.router_key);
         record.router_version.clone_from(&report.router_version);
         record.address = report.address;
@@ -75,7 +78,8 @@ impl ServerStore for MemoryServers {
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {
-        Ok(lock(&self.0).values().filter(|s| &s.team == team).cloned().collect())
+        let theirs = lock(&self.0).values().filter(|s| &s.team == team).cloned().collect();
+        Ok(self.looked(theirs))
     }
 
     async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
@@ -241,6 +245,7 @@ impl ServerStore for MemoryServers {
             last_seen: Timestamp::from_millis(0),
             memory_mb: None,
             cpus: None,
+            arch: None,
             address: None,
             standing: Standing::Retired,
             labels: ServerLabel::every(),

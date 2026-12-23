@@ -49,6 +49,15 @@ export async function github(page, login) {
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
 }
+/** Reads the preview `page` is at once its server has heard that they are let in: within seconds, and until then it says to reload. */
+export async function letIn(page) {
+  await until("the preview's server to hear who was let in", async () => {
+    if (!/Someone just let in is let in as soon as .* reload in a moment/s.test(await words(page))) return true;
+    page.met = page.met.filter((m) => !/\b403\b/.test(m));
+    await page.reload();
+    return false;
+  }, { timeout: 15_000, every: 1000 });
+}
 /** Signs in to the dashboard as `login`, who does `before` ahead of saying yes to a team that asked them. */
 export async function signIn(page, login, { at = "http://127.0.0.1:4700/", before } = {}) {
   await page.goto(at);

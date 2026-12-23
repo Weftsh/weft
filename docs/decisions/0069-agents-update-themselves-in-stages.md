@@ -19,7 +19,7 @@ what halts it all?
   plane moves them to it through a rollout: one at a time per control plane, started when it sees the version it
   names is not the one its last rollout moved to. Nothing moves a release by itself: a self-hosted control plane
   pins one version, as the PRD's table says, and moving it is a change of that setting, made in stages. The hosted
-  control plane is moved the same way.
+  control plane is moved the same way, by a pull request that changes one line (decision 0245).
 - **Stages**: the canary (1% of the servers the rollout moves, at least one), then early (10%, at least one), then
   all. Which servers fall in which stage is fixed by a hash of each server's id, so the same servers go first each
   time. The servers a rollout moves are those that called in within the last ten minutes on another version and

@@ -4,6 +4,8 @@
 
 #[path = "callers_asking.rs"]
 mod asking;
+#[path = "callers_session_tests.rs"]
+mod session;
 #[path = "callers_table.rs"]
 mod table;
 #[path = "callers_world.rs"]

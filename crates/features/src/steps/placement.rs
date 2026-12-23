@@ -20,10 +20,21 @@ pub(super) async fn agent_call(
     path: String,
     body: Option<serde_json::Value>,
 ) -> String {
+    agent_call_with(world, AGENT_TOKEN.to_owned(), method, path, body).await
+}
+
+/// The same, by an agent whose key is `key`: a server's own is refused once the server is retired, the operator's never.
+pub(super) async fn agent_call_with(
+    world: &Weft,
+    key: String,
+    method: &'static str,
+    path: String,
+    body: Option<serde_json::Value>,
+) -> String {
     let url = format!("{}{path}", world.api.clone().expect("the control plane is not running"));
     tokio::task::spawn_blocking(move || {
         let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
-        let bearer = format!("Bearer {AGENT_TOKEN}");
+        let bearer = format!("Bearer {key}");
         let response = match body {
             Some(body) => agent.post(&url).header("Authorization", &bearer).send_json(body),
             None if method == "GET" => agent.get(&url).header("Authorization", &bearer).call(),
@@ -40,11 +51,13 @@ pub(super) async fn agent_call(
 pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
     let memory_mb = world.other_servers.iter().find(|(id, _)| id == server).map(|(_, mb)| *mb);
     let cpus = world.processors.iter().find(|(id, _)| id == server).map(|(_, cpus)| *cpus);
+    let arch = world.processor_kinds.iter().find(|(id, _)| id == server).map(|(_, kind)| kind.clone());
     let hello = AgentHello {
         server: server.into(),
         version: Some("0.1.0".into()),
         memory_mb,
         cpus,
+        arch,
         address: None,
         folder: None,
         missing: Vec::new().into(),

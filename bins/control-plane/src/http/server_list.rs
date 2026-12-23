@@ -19,7 +19,7 @@ use super::Team;
 use super::agent::unavailable;
 use super::drain::forwarded;
 use super::failure::Failure;
-use super::servers::add_key;
+use super::servers::{add_key, install_command};
 use crate::state::{AppState, Stores};
 
 /// An app as a person names it: `shop`, or `shop previews`.
@@ -180,6 +180,7 @@ fn of_record(
         apps: held.apps,
         labels: record.labels.iter().map(|l| l.as_str().to_owned()).collect(),
         add_key: None,
+        install_command: None,
         ssh_key: ssh.map(key_held),
         moving: held.moving,
         forwards: held.forwards,
@@ -222,6 +223,7 @@ fn not_installed(c: &ServerConnection) -> ServerView {
         apps: Vec::new(),
         labels: Vec::new(),
         add_key: add_key(c),
+        install_command: install_command(c),
         ssh_key: Some(key_held(c)),
         moving: Vec::new(),
         forwards: Vec::new(),
@@ -250,6 +252,7 @@ fn provisioning(c: &CloudServer) -> ServerView {
         apps: Vec::new(),
         labels: Vec::new(),
         add_key: None,
+        install_command: None,
         ssh_key: None,
         moving: Vec::new(),
         forwards: Vec::new(),

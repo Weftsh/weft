@@ -1,7 +1,7 @@
 // A team's own servers: connected, installed, told apart, filled, emptied, failed and removed, with the mail that says so.
 import fs from "node:fs";
 import { area, ask, check, CP, deploy, done, E, equal, hostOf, includes, lacks, notHere, quietly, repo, run, SCRATCH, sha256, sleep, step, TREE, until, weft, write } from "../lib.mjs";
-import { installKey, newcomer, server, settings } from "../team.mjs";
+import { alone, installKey, newcomer, server, settings } from "../team.mjs";
 
 area("servers", "A team's own servers");
 const kai = await newcomer("sv-kai");
@@ -32,7 +32,9 @@ await step("the server comes online with its own key, and a key opens nothing fo
   const call = (key, id) => ask(`${CP}/v1/agent/routes?server=${id}`, { headers: { authorization: `Bearer ${key}`, "x-weft-server": id }, who: "an agent" });
   const good = await call(b.key, b.id);
   write(`its routes with its key: ${good.status}`);
-  equal((await call(b.key.slice(0, -1) + (b.key.endsWith("A") ? "B" : "A"), b.id)).status, 401, "with one letter changed");
+  // Not its last letter, some of whose bits stand for nothing.
+  const [before, letter, after] = [b.key.slice(0, -9), b.key.at(-9), b.key.slice(-8)];
+  equal((await call(before + (letter === "A" ? "B" : "A") + after, b.id)).status, 401, "with one letter changed");
   check((await call(b.key, "srv_a")).status !== 200, "its key read srv_a's routes");
   const lines = (await quietly(() => kai.weft("servers list", { code: 0 }))).out;
   lacks(lines, "srv_a", "the team's servers, which name the operator's");
@@ -58,14 +60,14 @@ await step("on a server whose kernel has no IPv6, apps still run each in a conta
   const data = `${E}/data-plain`;
   fs.mkdirSync(data, { recursive: true });
   fs.chmodSync(data, 0o711);
-  const ran = await quietly(() => run("unshare", ["--mount", "--propagation", "private", "sh", "-c", 'umount /usr/bin/pasta; umask 022; exec timeout 12 "$0"', `${TREE}/target/debug/weft-agent`], {
+  const ran = await alone(() => quietly(() => run("unshare", ["--mount", "--propagation", "private", "sh", "-c", 'umount /usr/bin/pasta; umask 022; exec timeout 12 "$0"', `${TREE}/target/debug/weft-agent`], {
     cwd: E,
     env: { WEFT_CONTROL_PLANE: "http://127.0.0.1:9", WEFT_SERVER_ID: "srv_plain", WEFT_AGENT_TOKEN: "x".repeat(40), WEFT_DATA_DIR: data, WEFT_GIT_BASE: "http://127.0.0.1:4701", WEFT_MEMORY_MB: "1024", WEFT_TOKEN: "" },
-  }));
+  })));
   const said = ran.all.split("\n").filter((l) => /^(apps|builds) run/.test(l));
   write(said.join("\n"));
   check(said.length === 2 && said.every((l) => / run in containers/.test(l)), said.join("; "));
-}, { known: "crates/adapters/runc/src/network.rs always gives pasta an IPv6 address, which it cannot set where the kernel has no IPv6; the agent then runs apps and builds as plain processes of its own user, isolated from nothing, and says so only in its log" });
+});
 await step("diagnose says what it finds of a server, and what it could not ask over SSH", async () => {
   await kai.weft(["servers", "diagnose", b.id]);
 });
@@ -110,7 +112,7 @@ await step("a server's key is changed over SSH, or by installing it again: the a
   const { key } = await installKey(kai, b.id);
   await b.stop(["running"]);
   fs.rmSync(`${b.data}/server-key`);
-  b.agent(key);
+  await b.starts(key);
   await until("the agent to call in with a new key of its own", async () => fs.existsSync(`${b.data}/server-key`) && (await one(b.id)).status !== "offline", { timeout: 40_000 });
   write(`installed again, its agent holds a key of its own again, the same as before: ${b.held() === own}`);
   equal((await at(own, "someone with a copy of its own key")).status, 401, "its own key, sent by another");

@@ -59,7 +59,7 @@ Submit at [https://grok.com/marketplace/submit-a-plugin](https://grok.com/market
 1. Create a Weft team on `https://app.weft.sh` with a GitHub user dedicated to directory review (e.g. `weft-mcp-reviewer`).
 2. Connect at least one non-production server and one disposable project (or use keyless tools only for smoke).
 3. For OAuth: register as a public MCP client against `https://app.weft.sh/oauth/register` with a loopback redirect (`http://127.0.0.1:<port>/callback`). Consent happens on `app.weft.sh`; tokens are 90-day personal tokens.
-4. For token-only reviewers: `weft tokens create --name directory-review` (or dashboard Tokens) and send `Authorization: Bearer wft_…` to `https://mcp.weft.sh/v1/mcp`. Prefer an **agent token scoped to one project** for write tests.
+4. For token-only reviewers: `weft tokens create --name directory-review` (the dashboard's Team > Tokens writes the command) and send `Authorization: Bearer wft_…` to `https://mcp.weft.sh/v1/mcp`. Prefer an **agent token scoped to one project** for write tests.
 5. Smoke: `POST /v1/mcp` `initialize` without token → 401 + `WWW-Authenticate`; `POST /v1/mcp/keyless` `tools/list` / `vercel_savings` without token → 200; `whoami` on `/v1/mcp` with token → 200.
 
 ---

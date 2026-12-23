@@ -7,6 +7,7 @@
 //! account's limit (`CloudStore::reserve`, a compare-and-set), so two control planes ticking at once, or the
 //! autoscaler and a person, never pass the limit (`specs/tla/Autoscaler.tla`).
 
+use std::future::Future;
 use weft_domain::autoscale::decide;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Job, MoveCause,
@@ -21,7 +22,7 @@ use weft_ports::{
 };
 
 use crate::clouds::{CloudError, Clouds};
-use crate::edge::guarded;
+use crate::edge_leaving::guarded;
 use crate::moving::{MoveError, Moving};
 use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
@@ -205,7 +206,8 @@ where
         let kind = account.kind.as_str();
         Ok(match decision {
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
-            Scaling::Hold(_) => None,
+            // `decide` never says to even out yet: nothing is booked for it before the booking asks the rule again.
+            Scaling::Hold(_) | Scaling::Even { .. } => None,
             Scaling::Spread { .. } | Scaling::EndSpread { .. } => self.spread_act(decision, pool).await?,
             Scaling::ScaleOut => match self.scale_out(account.kind, provider, release).await {
                 Ok((server, _)) => {
@@ -237,12 +239,24 @@ where
             }
             Scaling::Destroy(id) => {
                 let Some(server) = made.iter().find(|m| &m.id == id) else { return Ok(None) };
-                if !self.servers.retire(id).await? {
-                    return Ok(None);
+                let cloud = self.cloud();
+                let leave = async {
+                    if !self.servers.retire(id).await? {
+                        return Ok(None);
+                    }
+                    // What its provider says against it is said, and mailed, by the upkeep of the next look.
+                    let gone = cloud.destroy_server(provider, server).await.is_ok();
+                    Ok(Some(if gone { destroyed(server) } else { format!("retired {id}, to remove it") }))
+                };
+                match self.leaving(provider, server, leave).await {
+                    Ok(left) => left.map(|what| (what, true)),
+                    // The address came to it since the look began: the next one keeps it.
+                    Err(AutoscaleError::Clouds(CloudError::InEdge { .. })) => None,
+                    Err(AutoscaleError::Clouds(error)) => {
+                        Some((format!("kept {id}, which runs no apps: {error}"), false))
+                    }
+                    Err(error) => return Err(error),
                 }
-                // What its provider says against it is said, and mailed, by the upkeep of the next look.
-                let gone = self.destroy_server(provider, server).await.is_ok();
-                Some((if gone { destroyed(server) } else { format!("retired {id}, to remove it") }, true))
             }
         })
     }
@@ -339,16 +353,29 @@ where
         Ok(entry)
     }
 
-    /// Destroys `server`, but not while the team's edge names it or its address leads visitors to it (`guarded`).
+    /// Destroys `server`, retired already, but not while the team's edge keeps it (`leaving`).
     pub(crate) async fn destroy_server(
         &self,
         provider: &impl ComputeProvider,
         server: &CloudServer,
     ) -> Result<(), CloudError> {
+        self.leaving(provider, server, self.cloud().destroy_server(provider, server)).await
+    }
+
+    /// Does `leave`, which retires `server` or destroys it, but not while the team's edge names it or its address leads
+    /// visitors to it (`guarded`).
+    pub(crate) async fn leaving<T, E: From<CloudError>>(
+        &self,
+        provider: &impl ComputeProvider,
+        server: &CloudServer,
+        leave: impl Future<Output = Result<T, E>>,
+    ) -> Result<T, E> {
         let cloud = self.cloud();
-        let (_, token) = cloud.account(server.kind).await?;
-        let destroy = cloud.destroy_server(provider, server);
-        guarded(self.servers, provider, &token, server, self.clock.now(), destroy).await
+        let account = async {
+            let (_, token) = cloud.account(server.kind).await?;
+            Ok((token, self.clouds.servers(self.team).await?))
+        };
+        guarded(self.servers, provider, account, server, self.clock.now(), leave).await
     }
 }
 
@@ -359,7 +386,9 @@ fn would(decision: &Scaling, kind: &str) -> String {
         Scaling::Drain(id) => format!("would move apps off {id} and remove it"),
         Scaling::Undrain(id) => format!("would keep {id}, which was being removed"),
         Scaling::Destroy(id) => format!("would destroy {id}"),
-        Scaling::Relieve { from, to, .. } => format!("would move an app off {from} to {to}"),
+        Scaling::Relieve { from, to, .. } | Scaling::Even { from, to, .. } => {
+            format!("would move an app off {from} to {to}")
+        }
         Scaling::Spread { from, to, .. } => format!("would spread an app from {from} to {to}"),
         Scaling::EndSpread { server, .. } => format!("would end an app's spread on {server}"),
         Scaling::Hold(reason) => format!("would hold: {reason:?}"),

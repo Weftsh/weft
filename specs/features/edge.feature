@@ -60,14 +60,45 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     Then the command fails with exit code 5
     And it says "digitalocean is not connected"
 
-  Scenario: When the holder goes quiet, the standby takes the address
+  Scenario: When the holder goes quiet and its router does not answer either, the standby takes the address
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
+    And I ran `weft edge enable --cloud hetzner`
+    When the 4096 MB server's agent stops calling for two minutes
+    And the 4096 MB server's router does not answer either
+    And Weft looks at its servers
+    Then the cloud routes 95.217.0.50 to the 2048 MB server
+    And `weft edge` says "held by the 2048 MB server, with nothing standing by", each server by its id
+    And `weft activity` says once "the 2048 MB server took the edge address 95.217.0.50 from the 4096 MB server: the 4096 MB server went offline and its router was not reached", each server by its id
+
+  Scenario: A holder whose agent alone is quiet keeps the address for five minutes, as its router answers visitors
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
     And I ran `weft edge enable --cloud hetzner`
     When the 4096 MB server's agent stops calling for two minutes
     And Weft looks at its servers
+    Then the cloud routes 95.217.0.50 to the 4096 MB server
+    And `weft edge` says "held by the 4096 MB server, with the 2048 MB server standing by", each server by its id
+    When the 4096 MB server's agent stops calling for three minutes
+    And Weft looks at its servers
     Then the cloud routes 95.217.0.50 to the 2048 MB server
-    And `weft edge` says "held by the 2048 MB server, with nothing standing by", each server by its id
-    And `weft activity` says once "the 2048 MB server took the edge address 95.217.0.50 from the 4096 MB server: the 4096 MB server went offline", each server by its id
+    And `weft activity` says once "the 2048 MB server took the edge address 95.217.0.50 from the 4096 MB server: the 4096 MB server's agent has not called for 5 minutes", each server by its id
+
+  Scenario: While no server's agent calls, the names stay at the edge address of a holder whose router answers
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft edge enable --cloud hetzner`
+    When no server's agent calls for ten minutes
+    And Weft looks at its servers
+    Then "shop.weft.test" resolves to 95.217.0.50
+    And the cloud routes 95.217.0.50 to the 4096 MB server
+    When the 4096 MB server's router does not answer either
+    And Weft looks at its servers
+    Then the cloud routes 95.217.0.50 to the 2048 MB server
+    And "shop.weft.test" resolves to 95.217.0.50
+    When the 2048 MB server's router does not answer either
+    And Weft looks at its servers
+    Then "shop.weft.test" resolves to 95.217.0.10
 
   Scenario: When the holder's router stops, the standby takes the address
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
@@ -98,6 +129,7 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
     And I ran `weft edge enable --cloud hetzner`
     When the 4096 MB server's agent stops calling for two minutes
+    And the 4096 MB server's router does not answer either
     And Weft looks at its servers
     Then `weft edge` says "held by the 2048 MB server, with the 1024 MB server standing by", each server by its id
 
@@ -109,12 +141,72 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     Then the cloud routes 95.217.0.50 to the 2048 MB server
     And `weft edge` says "held by the 2048 MB server, with the 1024 MB server standing by", each server by its id
 
+  Scenario: A draining holder goes on passing requests while the cloud has not moved the address
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft edge enable --cloud hetzner`
+    When I drain the 4096 MB server
+    And Weft looks at the edge, and the cloud does not answer when it is asked to move the address
+    Then `weft edge` says "held by the 2048 MB server, with nothing standing by", each server by its id
+    And the cloud routes 95.217.0.50 to the 4096 MB server
+    And the 8192 MB server's routing table believes the visitor's address from the 4096 and 2048 MB servers
+    When the 4096 MB server asks for its routing table
+    Then it carries the edge address 95.217.0.50
+    And it passes shop.weft.test to 95.217.0.10
+    When Weft looks at its servers
+    And Weft looks at its servers
+    Then the cloud routes 95.217.0.50 to the 2048 MB server
+    When the 4096 MB server asks for its routing table
+    Then it carries no edge address
+
+  Scenario: The autoscaler removes an old holder only once the cloud has moved the address
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft edge enable --cloud hetzner`
+    When I drain the 4096 MB server
+    And Weft looks at the edge, and the cloud does not answer when it is asked to move the address
+    And the autoscaler looks at the pool
+    And I run `weft deploy shop`
+    And the server takes its next job
+    And the 4096 MB server asks for its routing table
+    Then the cloud routes 95.217.0.50 to the 4096 MB server
+    And it carries the edge address 95.217.0.50
+    And it passes shop.weft.test to 95.217.0.10
+    When Weft looks at its servers
+    And Weft looks at its servers
+    And the autoscaler looks at the pool
+    Then the cloud routes 95.217.0.50 to the 2048 MB server
+    And `weft activity` says once "destroyed the 4096 MB server", each server by its id
+
+  Scenario: A server a person removes goes on passing requests until the cloud has moved the address
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft edge enable --cloud hetzner`
+    When I destroy the 4096 MB server
+    Then the command fails with exit code 6
+    And it says "it answers there until the cloud has moved it to another server"
+    When Weft looks at the edge, and the cloud does not answer when it is asked to move the address
+    And I run `weft deploy shop`
+    And the server takes its next job
+    And the 4096 MB server asks for its routing table
+    Then the cloud routes 95.217.0.50 to the 4096 MB server
+    And it passes shop.weft.test to 95.217.0.10
+    When Weft looks at its servers
+    And Weft looks at its servers
+    And I destroy the 4096 MB server
+    Then the command succeeds
+    And the cloud routes 95.217.0.50 to the 2048 MB server
+
   Scenario: Weft removes no server the edge names when the pool has room to spare
     Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
     And I ran `weft edge enable --cloud hetzner`
     When the autoscaler looks at the pool
     Then `weft activity` says once "autoscaler: draining the 1024 MB server, which runs no apps, to remove it", each server by its id
     And `weft edge` says "held by the 4096 MB server, with the 2048 MB server standing by", each server by its id
+    When the autoscaler looks at the pool
+    Then `weft activity` says once "destroyed the 1024 MB server", each server by its id
 
   Scenario: The edge servers pass on requests for apps that run elsewhere
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
@@ -129,6 +221,19 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     And it passes shop.co.uk to 95.217.0.10
     And the 8192 MB server's routing table believes the visitor's address from the 4096 and 2048 MB servers
     And the 8192 MB server's routing table knows the 4096 and 2048 MB servers' routers by their keys
+
+  Scenario: A server that may come to hold the address can pass on every app before anything fails
+    Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft edge enable --cloud hetzner`
+    When the 1024 MB server asks for its routing table
+    Then it carries the edge address 95.217.0.50
+    And it passes shop.weft.test to 95.217.0.10
+    And the 8192 MB server's routing table believes the visitor's address from the 2048 and 1024 MB servers
+    And the 8192 MB server's routing table knows the 2048 and 1024 MB servers' routers by their keys
+    And `weft edge` says "held by the 4096 MB server, with the 2048 MB server standing by", each server by its id
 
   Scenario: The edge servers pass a spread production's visitors to each of its servers in turn
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB, taking spreads

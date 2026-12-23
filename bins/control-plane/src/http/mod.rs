@@ -4,6 +4,7 @@
 
 mod abuse;
 mod access;
+mod add_member;
 mod agent;
 mod agent_caller;
 mod agent_report;
@@ -13,6 +14,7 @@ mod allowance;
 mod api_limits;
 mod app_key;
 mod app_states;
+mod asked_at_github;
 mod auth;
 mod billing;
 mod blobs;
@@ -37,7 +39,7 @@ mod drain;
 mod edge;
 mod env;
 mod env_export;
-mod failure;
+pub(crate) mod failure;
 mod failure_servers;
 mod feedback;
 mod firewall;
@@ -88,6 +90,7 @@ mod share_links;
 mod sign_in;
 mod smoke;
 mod ssh_keys;
+mod standing_in;
 mod storage;
 mod team;
 mod tokens;
@@ -159,7 +162,12 @@ mod reused_login_tests;
 mod referrals_tests;
 
 #[cfg(test)]
+mod env_export_age_tests;
+#[cfg(test)]
 mod env_security_tests;
+
+#[cfg(test)]
+mod session_server_tests;
 
 #[cfg(test)]
 mod session_tests;
@@ -199,6 +207,8 @@ mod abuse_tests;
 #[cfg(test)]
 mod access_tests;
 #[cfg(test)]
+mod add_member_tests;
+#[cfg(test)]
 mod agent_updates_tests;
 #[cfg(test)]
 mod app_states_tests;
@@ -227,6 +237,8 @@ mod metrics_tests;
 #[cfg(test)]
 mod moves_tests;
 #[cfg(test)]
+mod oauth_github_tests;
+#[cfg(test)]
 mod oauth_web_tests;
 #[cfg(test)]
 mod older_agent_tests;
@@ -246,6 +258,8 @@ mod server_list_tests;
 mod smoke_tests;
 #[cfg(test)]
 mod spreads_tests;
+#[cfg(test)]
+mod standing_in_tests;
 #[cfg(test)]
 mod uploads_tests;
 #[cfg(test)]

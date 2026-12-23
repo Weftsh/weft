@@ -1,5 +1,4 @@
-//! Which servers may hold a team's edge address, which a pass chooses (the model's `Eligible` and `Chosen`), and
-//! what the activity log says of it.
+//! Which servers may hold a team's edge address, and which a pass chooses (the model's `Eligible` and `Chosen`).
 
 use std::collections::BTreeSet;
 
@@ -22,6 +21,7 @@ fn server(name: &str) -> ServerRecord {
         last_seen: Timestamp::from_millis(NOW - 5_000),
         memory_mb: Some(4096),
         cpus: None,
+        arch: None,
         address: None,
         standing: Standing::Active,
         labels: ServerLabel::every(),
@@ -48,6 +48,7 @@ fn record(holder: Option<&str>, standby: Option<&str>) -> EdgeRecord {
         region: Some("fsn1".into()),
         holder: holder.map(id),
         standby: standby.map(id),
+        routes: Default::default(),
         revision: 1,
         since: Timestamp::from_millis(0),
         ending: None,
@@ -132,6 +133,83 @@ fn a_server_that_cannot_add_the_address_holds_one_only_where_the_provider_needs_
     assert_eq!(fit(&unready, true, CloudKind::DigitalOcean), Ok(()));
 }
 
+/// The model's `May`, held for every reason a server cannot hold the address: only those that pass by themselves, its
+/// agent out of reach, its router down and the cloud not having said which machine it is, take no part away.
+#[test]
+fn a_server_has_a_part_in_the_edge_while_it_may_hold_the_address_or_the_edge_names_it() {
+    let quiet = |server| ServerRecord { last_seen: Timestamp::from_millis(0), ..server };
+    let servers = [
+        server("srv_holder"),
+        ServerRecord { standing: Standing::Draining, ..server("srv_standby") },
+        server("srv_fit"),
+        quiet(server("srv_offline")),
+        ServerRecord { router_down: true, ..server("srv_routerless") },
+        server("srv_unsaid"),
+        ServerRecord { standing: Standing::Draining, ..server("srv_draining") },
+        ServerRecord { standing: Standing::Retired, ..server("srv_retired") },
+        ServerRecord { labels: [ServerLabel::parse("preview").unwrap()].into(), ..server("srv_previews") },
+        ServerRecord { edge_ready: false, ..server("srv_unready") },
+        server("srv_ssh"),
+        server("srv_ash"),
+        server("srv_vultr"),
+    ];
+    let in_ash = ["srv_ash"].map(|name| made_in(name, "ash"));
+    let unsaid = CloudServer { machine: None, ..made_in("srv_unsaid", "fsn1") };
+    let vultr = CloudServer { kind: CloudKind::Vultr, ..made_in("srv_vultr", "fsn1") };
+    let elsewhere = ["srv_ssh", "srv_ash", "srv_vultr", "srv_unsaid"].map(id);
+    let here = servers.iter().filter(|s| !elsewhere.contains(&s.id));
+    let made: Vec<CloudServer> =
+        here.map(|s| made_in(s.id.as_str(), "nbg1")).chain(in_ash).chain([unsaid, vultr]).collect();
+    let having = |edge: &EdgeRecord| {
+        let having = with_a_part(edge, &servers, &made).into_iter();
+        having.map(|id| id.to_string()).collect::<Vec<_>>()
+    };
+    let edge = record(Some("srv_holder"), Some("srv_standby"));
+    let may = ["srv_fit", "srv_holder", "srv_offline", "srv_routerless"];
+    assert_eq!(having(&edge), [&may[..], &["srv_standby", "srv_unsaid"]].concat());
+    let unnamed = record(None, None);
+    assert_eq!(
+        having(&unnamed),
+        [&may[..], &["srv_unsaid"]].concat(),
+        "the standby drains, and is named no more"
+    );
+    let routes = ["srv_holder", "srv_draining", "srv_previews", "srv_ssh"].map(id).into();
+    let mut routed = [&may[..], &["srv_draining", "srv_previews", "srv_unsaid"]].concat();
+    routed.sort_unstable();
+    assert_eq!(
+        having(&EdgeRecord { routes, ..unnamed }),
+        routed,
+        "visitors arrive where the address is, whatever became of the server, while it has a machine"
+    );
+    let long_ago = EdgeRecord { region: None, ..edge };
+    assert_eq!(
+        having(&long_ago),
+        having(&record(Some("srv_holder"), Some("srv_standby"))),
+        "in its holder's region"
+    );
+    let gone = record(Some("srv_gone"), None);
+    assert!(!having(&gone).contains(&"srv_gone".to_owned()), "one the team no longer has");
+}
+
+/// The model's `Before`, and what `Reconcile` leaves of it: only a read of the address at the holder drops a server.
+#[test]
+fn an_address_may_be_routed_where_it_was_asked_for_until_it_is_read_at_the_holder() {
+    let read = |holder: Option<&str>, routes: &[&str], at: Option<&str>| {
+        let edge = EdgeRecord { routes: routes.iter().map(|s| id(s)).collect(), ..record(holder, None) };
+        let after = edge.routes_read(at.map(id).as_ref()).into_iter();
+        after.map(|id| id.to_string()).collect::<Vec<_>>()
+    };
+    let (a, b, c) = (Some("srv_a"), Some("srv_b"), Some("srv_c"));
+    assert_eq!(read(b, &["srv_a"], a), ["srv_a", "srv_b"], "it is about to be asked for");
+    assert_eq!(read(b, &["srv_a", "srv_b"], a), ["srv_a", "srv_b"], "whatever the provider said");
+    assert_eq!(read(c, &["srv_a", "srv_b"], a), ["srv_a", "srv_b", "srv_c"], "the move to b may still run");
+    assert_eq!(read(b, &["srv_a", "srv_b"], b), ["srv_b"], "it is there");
+    assert_eq!(read(b, &["srv_a"], None), ["srv_a", "srv_b"], "at no server of Weft's");
+    assert_eq!(read(a, &[], a), ["srv_a"], "an edge from before this was kept");
+    assert_eq!(read(None, &[], a), ["srv_a"], "with nobody to hold it");
+    assert!(read(None, &[], None).is_empty());
+}
+
 #[test]
 fn orders_fit_servers_by_free_memory_then_id() {
     let capacity = |name: &str, total: u64, reserved: u64| ServerCapacity {
@@ -170,39 +248,52 @@ fn sorts_out_the_servers_that_may_hold_it_by_free_memory_and_says_why_the_others
     let made = [&made[..], &[made_in("srv_6", "ash"), unsaid]].concat();
     let all = [roomy, busy, small, draining, elsewhere, away, server("srv_7")];
     let now = Timestamp::from_millis(NOW);
-    let (fit, unfit) = sort_out(&all, &[placed], &made, CloudKind::Hetzner, Some("fsn1"), now);
+    let SortedOut { fit, quiet, unfit } =
+        sort_out(&all, &[placed], &made, CloudKind::Hetzner, Some("fsn1"), now);
     assert_eq!(fit, [id("srv_1"), id("srv_3"), id("srv_2")], "8192 free, then 2048, then 1024");
     assert_eq!(unfit.get(&id("srv_4")), Some(&Unfit::Leaving));
     assert_eq!(unfit.get(&id("srv_5")), Some(&Unfit::Elsewhere));
     assert_eq!(unfit.get(&id("srv_6")), Some(&Unfit::AnotherRegion));
     assert_eq!(unfit.get(&id("srv_7")), Some(&Unfit::NotSaidYet), "it calls in, its create's answer lost");
-    assert_eq!(unfit.len(), 4);
+    assert_eq!((unfit.len(), quiet), (4, vec![]));
 }
 
 #[test]
 fn keeps_a_fit_holder_and_standby() {
     let fit = [id("srv_3"), id("srv_1"), id("srv_2")];
-    assert_eq!(choose(Some(&id("srv_1")), Some(&id("srv_2")), &fit), (Some(id("srv_1")), Some(id("srv_2"))));
+    assert_eq!(
+        choose(Some(&id("srv_1")), Some(&id("srv_2")), &fit, &[]),
+        (Some(id("srv_1")), Some(id("srv_2")))
+    );
 }
 
 #[test]
 fn promotes_the_standby_when_the_holder_is_unfit_and_takes_the_next_server_to_stand_by() {
     let fit = [id("srv_3"), id("srv_2")];
-    assert_eq!(choose(Some(&id("srv_1")), Some(&id("srv_2")), &fit), (Some(id("srv_2")), Some(id("srv_3"))));
-    assert_eq!(choose(Some(&id("srv_1")), Some(&id("srv_2")), &[id("srv_2")]), (Some(id("srv_2")), None));
+    assert_eq!(
+        choose(Some(&id("srv_1")), Some(&id("srv_2")), &fit, &[]),
+        (Some(id("srv_2")), Some(id("srv_3")))
+    );
+    assert_eq!(
+        choose(Some(&id("srv_1")), Some(&id("srv_2")), &[id("srv_2")], &[]),
+        (Some(id("srv_2")), None)
+    );
 }
 
 #[test]
 fn replaces_an_unfit_standby_and_takes_the_first_fit_server_when_both_are_unfit() {
     let fit = [id("srv_3"), id("srv_1")];
-    assert_eq!(choose(Some(&id("srv_1")), Some(&id("srv_2")), &fit), (Some(id("srv_1")), Some(id("srv_3"))));
+    assert_eq!(
+        choose(Some(&id("srv_1")), Some(&id("srv_2")), &fit, &[]),
+        (Some(id("srv_1")), Some(id("srv_3")))
+    );
     let others = [id("srv_4"), id("srv_3")];
     assert_eq!(
-        choose(Some(&id("srv_1")), Some(&id("srv_2")), &others),
+        choose(Some(&id("srv_1")), Some(&id("srv_2")), &others, &[]),
         (Some(id("srv_4")), Some(id("srv_3")))
     );
-    assert_eq!(choose(Some(&id("srv_1")), Some(&id("srv_2")), &[]), (None, None));
-    assert_eq!(choose(None, None, &[id("srv_2")]), (Some(id("srv_2")), None));
+    assert_eq!(choose(Some(&id("srv_1")), Some(&id("srv_2")), &[], &[]), (None, None));
+    assert_eq!(choose(None, None, &[id("srv_2")], &[]), (Some(id("srv_2")), None));
 }
 
 #[test]
@@ -212,7 +303,7 @@ fn the_holder_and_the_standby_are_never_one_server() {
             for fit in
                 [vec![], vec![id("srv_1")], vec![id("srv_2"), id("srv_1")], vec![id("srv_3"), id("srv_2")]]
             {
-                let (h, s) = choose(holder.map(id).as_ref(), standby.map(id).as_ref(), &fit);
+                let (h, s) = choose(holder.map(id).as_ref(), standby.map(id).as_ref(), &fit, &[]);
                 assert!(h.is_none() || h != s, "{holder:?} {standby:?} {fit:?}: {h:?} {s:?}");
                 assert!(h.iter().chain(&s).all(|server| fit.contains(server)), "only fit servers");
             }
@@ -258,52 +349,31 @@ fn names_its_holder_and_standby_and_no_other_server() {
     assert!(!edge.names(&id("srv_3")));
 }
 
+/// `EdgeAddressToldMC.must-fail-retired` and `must-fail-arriving`: one that left would be told no more where the apps run.
 #[test]
-fn says_who_took_the_address_and_why() {
-    let before = record(Some("srv_1"), Some("srv_2"));
-    let offline = |server: &ServerId| (server == &id("srv_1")).then_some(Unfit::Offline);
-    let (what, why) = changed(&before, Some(&id("srv_2")), Some(&id("srv_3")), &offline).unwrap();
-    assert_eq!(what, "srv_2 took the edge address 203.0.113.50 from srv_1: srv_1 went offline");
-    assert_eq!(why, "srv_3 stands by");
-    let routerless = |_: &ServerId| Some(Unfit::RouterDown);
-    let (what, why) = changed(&before, Some(&id("srv_2")), None, &routerless).unwrap();
-    assert_eq!(what, "srv_2 took the edge address 203.0.113.50 from srv_1: srv_1's router stopped answering");
-    assert_eq!(why, "nothing stands by");
-    let (what, why) = changed(&before, None, None, &routerless).unwrap();
-    assert_eq!(what, "no server can take the edge address 203.0.113.50: srv_1's router stopped answering");
-    assert_eq!(why, "each name points at its own server until one can");
+fn keeps_a_server_until_nobody_is_led_to_it() {
+    let now = Timestamp::from_millis(NOW);
+    let routes: BTreeSet<ServerId> = ["srv_1", "srv_2", "srv_3"].map(id).into();
+    let moving = EdgeRecord { routes, ..record(Some("srv_1"), Some("srv_4")) };
+    let kept = |edge: &EdgeRecord| {
+        let all = ["srv_1", "srv_2", "srv_3", "srv_4", "srv_5"];
+        all.into_iter().filter(|s| edge.keeps(&id(s), now)).collect::<Vec<_>>()
+    };
+    assert_eq!(kept(&moving), ["srv_1", "srv_2", "srv_3", "srv_4"]);
+    let arrived = EdgeRecord { routes: [id("srv_1")].into(), ..moving.clone() };
+    assert_eq!(kept(&arrived), ["srv_1", "srv_4"]);
+    let nobody = EdgeRecord { holder: None, standby: None, ..moving };
+    assert_eq!(kept(&nobody), ["srv_1", "srv_2", "srv_3"], "the names lead there still");
+    let left_at = |seconds: u64| EdgeRecord {
+        names_left: Some(Timestamp::from_millis(NOW - seconds * 1_000)),
+        ..nobody.clone()
+    };
+    assert_eq!(kept(&left_at(119)).len(), 3, "resolvers may still hold it");
+    assert!(kept(&left_at(120)).is_empty());
 }
 
-#[test]
-fn says_who_stands_by_when_only_the_standby_changed_and_nothing_when_neither_did() {
-    let before = record(Some("srv_1"), Some("srv_2"));
-    let leaving = |_: &ServerId| Some(Unfit::Leaving);
-    let (what, why) = changed(&before, Some(&id("srv_1")), Some(&id("srv_3")), &leaving).unwrap();
-    assert_eq!(
-        (what.as_str(), why.as_str()),
-        ("srv_3 stands by for the edge address 203.0.113.50", "srv_2 is leaving the pool")
-    );
-    let (what, _) = changed(&before, Some(&id("srv_1")), None, &leaving).unwrap();
-    assert_eq!(what, "nothing stands by for the edge address 203.0.113.50");
-    let none = |_: &ServerId| None;
-    assert_eq!(changed(&before, Some(&id("srv_1")), Some(&id("srv_2")), &none), None);
-    let single = record(Some("srv_1"), None);
-    assert_eq!(
-        choose(Some(&id("srv_1")), None, &[id("srv_2"), id("srv_1")]),
-        (Some(id("srv_1")), Some(id("srv_2")))
-    );
-    assert_eq!(
-        changed(&single, Some(&id("srv_1")), Some(&id("srv_2")), &none),
-        Some(("srv_2 stands by for the edge address 203.0.113.50".into(), "nothing stood by".into()))
-    );
-}
+#[path = "edge_quiet_tests.rs"]
+mod quiet;
 
-#[test]
-fn says_when_edge_mode_is_turned_on_and_off() {
-    let address: IpAddr = "203.0.113.50".parse().unwrap();
-    let (what, why) = turned_on(address, &id("srv_1"), Some(&id("srv_2")));
-    assert_eq!(what, "edge mode is on: every app answers at 203.0.113.50, held by srv_1");
-    assert_eq!(why, "srv_2 stands by to take it");
-    assert_eq!(turned_on(address, &id("srv_1"), None).1, "nothing stands by yet");
-    assert_eq!(turned_off(address).0, "edge mode is off: 203.0.113.50 is given back");
-}
+#[path = "edge_words_tests.rs"]
+mod said;

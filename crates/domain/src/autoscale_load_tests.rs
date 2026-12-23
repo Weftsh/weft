@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::ServerId;
+use crate::placement::ServerLabel;
 
 /// What `percent` of `cpus` processors give in a minute, in milliseconds.
 pub(crate) fn cpu(percent: u64, cpus: u32) -> u64 {
@@ -40,6 +41,8 @@ pub(crate) fn loaded(id: &str, cpus: u32, percents: &[u64], apps: Vec<AppLoad>) 
         memory_reserved_mb: 512 * u64::try_from(apps.len()).unwrap(),
         apps: u32::try_from(apps.len()).unwrap(),
         takes_spreads: false,
+        labels: ServerLabel::every(),
+        arch: None,
         load: ServerLoad { cpus: Some(cpus), cpu_ms, apps },
     }
 }

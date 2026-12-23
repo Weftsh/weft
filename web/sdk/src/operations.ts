@@ -154,8 +154,8 @@ export type OperationId = keyof Inputs;
 /** What only the operator's token may do: no browser's session is ever allowed it. */
 export type OperatorOperationId = "abuse.list" | "abuse.takedown" | "abuse.restore" | "abuse.dismiss" | "agents.rollout" | "agents.halt" | "secret_key.status";
 
-/** What hands out a secret no browser's session is given: a token's alone. */
-export type TokenOperationId = "env.pull";
+/** What is refused to every browser's session: a token's alone. */
+export type TokenOperationId = "env.pull" | "runs.create" | "members.add" | "servers.install_script" | "tokens.create";
 
 /** What a browser's session may be allowed, as a member of a team. */
 export type SessionOperationId = Exclude<OperationId, OperatorOperationId | TokenOperationId>;
@@ -241,17 +241,14 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "bypass.revoke": ["DELETE", "/v1/projects/{name}/bypass-tokens/{id}"],
   "logs.get": ["GET", "/v1/projects/{name}/logs", "after?", "lines?"],
   "logs.whole": ["GET", "/v1/projects/{name}/logs/whole"],
-  "runs.create": ["POST", "/v1/projects/{name}/runs", "command", "deployment?"],
   "runs.get": ["GET", "/v1/projects/{name}/runs/{id}", "after?"],
   "metrics.get": ["GET", "/v1/projects/{name}/metrics", "deployment?", "minutes?"],
   "metrics.full": ["GET", "/v1/projects/{name}/metrics/full"],
   "uptime.get": ["GET", "/v1/projects/{name}/uptime"],
   "auth.whoami": ["GET", "/v1/me"],
-  "members.add": ["POST", "/v1/members", "login"],
   "members.list": ["GET", "/v1/members"],
   "members.remove": ["DELETE", "/v1/members/{login}"],
   "servers.connect": ["POST", "/v1/servers", "host", "user?", "port?"],
-  "servers.install_script": ["GET", "/v1/servers/{id}/install-script"],
   "servers.install": ["POST", "/v1/servers/{id}/install", "password?"],
   "servers.list": ["GET", "/v1/servers"],
   "servers.diagnose": ["GET", "/v1/servers/{id}/diagnose"],
@@ -260,7 +257,6 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "servers.undrain": ["POST", "/v1/servers/{id}/undrain"],
   "servers.rotate_key": ["POST", "/v1/servers/{id}/rotate-key"],
   "servers.revoke_key": ["POST", "/v1/servers/{id}/revoke-key"],
-  "tokens.create": ["POST", "/v1/tokens", "name", "project", "reach?", "days?"],
   "tokens.list": ["GET", "/v1/tokens"],
   "tokens.revoke": ["DELETE", "/v1/tokens/{id}"],
   "alerts.list": ["GET", "/v1/alerts"],
@@ -344,8 +340,8 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "deployments.create": { id: "deployments.create", method: "POST", path: "/v1/projects/{name}/deployments", does: "adds", summary: "Deploy a branch of a project; production's branch goes live when its build is ready, unless a newer deploy is live or production was rolled back", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "branch", summary: "The branch to deploy (default: the production branch)", required: false, flag: false }, { name: "commit", summary: "The commit to deploy, by its full id (default: the branch's latest)", required: false, flag: false }, { name: "upload", summary: "A folder uploaded with uploads.create, in place of a commit: what `weft deploy --folder` sends", required: false, flag: false }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }] },
   "deployments.list": { id: "deployments.list", method: "GET", path: "/v1/projects/{name}/deployments", does: "reads", summary: "List a project's deployments, newest first, with the one production serves", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
   "deployments.logs": { id: "deployments.logs", method: "GET", path: "/v1/projects/{name}/deployments/{id}/logs", does: "reads", summary: "Read what a deployment's build printed, with secrets redacted: the newest 2,000 lines of each of a project's 50 newest builds", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "id", summary: "The deployment's id", required: true, flag: false }, { name: "after", summary: "Only lines after this one (a `seq`, or `next` from the last read), to follow the build", required: false, flag: false }, { name: "lines", summary: "How many lines at most: the newest, or the first after `after` (default and at most 2000)", required: false, flag: false }] },
-  "deployments.promote": { id: "deployments.promote", method: "POST", path: "/v1/projects/{name}/deployments/{id}/promote", does: "overwrites", summary: "Point production at a ready deployment, without rebuilding", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "id", summary: "The deployment's id", required: true, flag: false }] },
-  "projects.rollback": { id: "projects.rollback", method: "POST", path: "/v1/projects/{name}/rollback", does: "overwrites", summary: "Move production back to the deployment it served before, without rebuilding; it stays there until a deployment is promoted", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
+  "deployments.promote": { id: "deployments.promote", method: "POST", path: "/v1/projects/{name}/deployments/{id}/promote", does: "overwrites", summary: "Point production at a ready deployment, without rebuilding while its server has its build", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "id", summary: "The deployment's id", required: true, flag: false }] },
+  "projects.rollback": { id: "projects.rollback", method: "POST", path: "/v1/projects/{name}/rollback", does: "overwrites", summary: "Move production back to the deployment it served before, without rebuilding while its server has its build; it stays there until a deployment is promoted", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
   "env.list": { id: "env.list", method: "GET", path: "/v1/projects/{name}/env", does: "reads", summary: "List a project's environment variables and the environments each is set for, never their values", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
   "env.set": { id: "env.set", method: "PUT", path: "/v1/projects/{name}/env/{key}", does: "overwrites", summary: "Set an environment variable for production, previews or both, and deploy again what each runs", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "key", summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL", required: true, flag: false }, { name: "value", summary: "The value, kept encrypted; empty, each environment named keeps the one it has", required: true, flag: false }, { name: "environments", summary: "production, preview, or both comma-separated (default: both)", required: false, flag: false }, { name: "only", summary: "Take the value away from every environment not named", required: false, flag: true }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }, { name: "no_redeploy", summary: "Change the variable only: what runs keeps its values until its next deploy", required: false, flag: true }] },
   "env.unset": { id: "env.unset", method: "DELETE", path: "/v1/projects/{name}/env/{key}", does: "overwrites", summary: "Remove an environment variable from every environment, and deploy again what each runs", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "key", summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL", required: true, flag: false }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }, { name: "no_redeploy", summary: "Change the variable only: what runs keeps its values until its next deploy", required: false, flag: true }] },

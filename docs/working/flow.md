@@ -54,9 +54,19 @@ in this order, every time. None is optional because a change feels small or urge
     by a merge commit, so any one can be reverted alone (`git revert -m 1`). Several that must land together go up as one
     landing branch that takes each in as a merge commit of its own; how its conflicts were resolved is reviewed too. A
     merge to `main` deploys the control plane, the dashboard and weft.sh once its CI passes (`deploy.yml`):
-    `tools/ci-wait.sh` waits for that run, then see that the deploy is green and its feature answers there. A red `main`
-    is fixed or reverted before anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
+    `tools/ci-wait.sh` waits for that run, then see that the deploy is green and its feature answers there. After a deploy,
+    look at the live pages' pictures (the `live-pictures` of the `live.yml` run that follows it, or
+    `pnpm --dir web/site run live`) before calling a change to the site or the dashboard done. A red `main` is fixed or
+    reverted before anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
 12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
     for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every line under
     `## Unreleased` in `CHANGELOG.md` used by hand, the heavy suites a release waits on (decision 0174), and a rehearsal
-    of the Release workflow. Then the release, the hosted server watched first as it takes it.
+    of the Release workflow. Then the release. A release branch (`release/v<version>`) is merged back into `main` right
+    after its release, by a pull request as any other: the next release refuses to start without its section in
+    `CHANGELOG.md`. That section stays as `git show v<version>:CHANGELOG.md` has it. What `main`
+    gained meanwhile, which git may put in it, goes under `## Unreleased`.
+    Publishing moves no hosted server. Once `main` has the section, a pull request of one line does:
+    `WEFT_RELEASE_VERSION=<version>` in `.github/deploy/control-plane.public.env`. Its merge deploys, and the servers take
+    the release in stages, the hosted server watched first. Reverting that pull request takes it back, in stages too. For
+    a bad release, `weft agents halt` comes first: every server that took it goes back at once. The root runtime service
+    stays on the newer release either way (decision 0245).

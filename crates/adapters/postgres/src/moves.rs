@@ -4,8 +4,8 @@
 //! the app on the server it lands on becoming its home in the same transaction (decision 0178).
 
 use weft_domain::{
-    EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerId, SpreadPhase,
-    TeamId, Timestamp, without_nul,
+    EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, ProjectId, ServerId,
+    SpreadPhase, TeamId, Timestamp, without_nul,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
@@ -120,10 +120,12 @@ async fn may_book(tx: &mut Tx, booking: &Move) -> Result<bool, ServerStoreError>
     let target_takes_it = exists(
         tx,
         sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM servers WHERE id = $1 AND standing = 'active' AND team = $2)",
+            "SELECT EXISTS (SELECT 1 FROM servers WHERE id = $1 AND standing = 'active' AND team = $2 \
+             AND (labels IS NULL OR $3 = ANY (string_to_array(labels, ','))))",
         )
         .bind(booking.to.as_str())
-        .bind(booking.team.as_str()),
+        .bind(booking.team.as_str())
+        .bind(Need::for_environment(booking.environment).label.as_str()),
     )
     .await?;
     let in_the_way = exists(

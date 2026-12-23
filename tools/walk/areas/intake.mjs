@@ -141,7 +141,7 @@ await step("a caller that asks nothing, stops half way or reads nothing is let g
     holds: [(await place(rosa, "in-room", 95 * MB)).json().url, (await place(rosa, "in-room", 95 * MB, "b".repeat(64))).json().url],
     waits: (await place(rosa, "in-room", 95 * MB, "c".repeat(64))).json().url,
   }));
-  const put_ = (one, who, at, length) => one.socket.write(head("PUT", at, { authorization: `Bearer ${who.token}`, "content-length": length }));
+  const put_ = (one, who, at, length, more = {}) => one.socket.write(head("PUT", at, { authorization: `Bearer ${who.token}`, "content-length": length, ...more }));
   const ended = (one, seconds) => Promise.race([one.closed, sleep(seconds * 1000 * PATIENCE)]);
   const about = (one, from, to, what) => {
     write(`(a socket) ${what}: ${one.ended ? `let go after about ${from} s` : "still held"}${one.status() ? `, answered ${one.status()} ${one.body().slice(0, 200)}` : ", answered nothing"}`);
@@ -190,16 +190,21 @@ await step("a caller that asks nothing, stops half way or reads nothing is let g
       await sleep(70_000);
       one.first = one.said;
       if (!one.ended) one.socket.write(head("GET", "/healthz", {}));
-      await sleep(1000);
+      await until("its second answer", async () => one.ended || one.said.length > one.first.length, { timeout: 10_000, every: 100 });
       one.socket.destroy();
     })(),
     (async () => {
       const holding = made.holds.map((at) => {
         const one = connection();
-        put_(one, rosa, at, 95 * MB);
-        return [one, trickled(one, Buffer.alloc(3 * MB, "x"), 12 * 1024)];
+        put_(one, rosa, at, 95 * MB, { expect: "100-continue" });
+        return one;
       });
-      await sleep(2000);
+      // Each is told to go on once there is room for it: from then on it holds that room.
+      await until("her first two to be told to go on", async () => holding.every((one) => one.said.startsWith("HTTP/1.1 100 Continue\r\n\r\n")), { timeout: 20_000, every: 50 });
+      for (const one of holding) {
+        one.said = "";
+        trickled(one, Buffer.alloc(3 * MB, "x"), 12 * 1024);
+      }
       const one = (kinds.waits = connection());
       put_(one, rosa, made.waits, 95 * MB);
       const from = Date.now();
@@ -209,8 +214,8 @@ await step("a caller that asks nothing, stops half way or reads nothing is let g
       kinds.calm = { status: sent.status, took: Date.now() - from };
       await until("the third to be answered", async () => one.status(), { timeout: 80_000, every: 200 }).catch(() => {});
       one.after = (Date.now() - from) / 1000;
-      kinds.holding = holding.map(([held]) => held.ended === undefined);
-      for (const [held] of [...holding, [one]]) held.socket.destroy();
+      kinds.holding = holding.map((held) => held.ended === undefined);
+      for (const held of [...holding, one]) held.socket.destroy();
     })(),
   ])));
   about(kinds.silent, 30, 36, "a connection that says nothing");
@@ -259,7 +264,7 @@ await step("an address that asks too much of the tools anyone may use waits, tol
   equal((await ada.api("GET", "/v1/me")).status, 200, "someone signed in");
   await sleep((wait + 1) * 1000);
   check((await size("127.0.0.33")).status !== 429, "it is refused after it waited as told");
-}, { known: "a visitor of the tools that need no key is told apart by a header, not by their connection (#181)" });
+});
 const feedback = (who, message = "it works", more = {}) => who.api("POST", "/v1/feedback", { category: "idea", message, page: "/projects?x=1" }, more);
 await step("feedback is taken from someone signed in, on the dashboard, 20 a minute; what else they do goes on", async () => {
   equal((await feedback(ada)).status, 204, "one");

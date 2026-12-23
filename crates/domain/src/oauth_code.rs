@@ -30,10 +30,37 @@ pub struct IssuedCode {
 /// `ClientAccess` as a code carries it: never left out, so a code that does not say is no code.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Granted {
+pub(super) enum Granted {
     Everything,
     ReadsEvery,
     Reads(Vec<String>),
+}
+
+impl From<&ClientAccess> for Granted {
+    fn from(access: &ClientAccess) -> Self {
+        match access {
+            ClientAccess::Full => Self::Everything,
+            ClientAccess::Read(Readable::Every) => Self::ReadsEvery,
+            ClientAccess::Read(Readable::These(chosen)) => {
+                Self::Reads(chosen.iter().map(|id| id.as_str().to_owned()).collect())
+            }
+        }
+    }
+}
+
+impl Granted {
+    /// What the person let the client do; `None` for one that names no projects where it should.
+    pub(super) fn access(&self) -> Option<ClientAccess> {
+        Some(match self {
+            Self::Everything => ClientAccess::Full,
+            Self::ReadsEvery => ClientAccess::Read(Readable::Every),
+            Self::Reads(chosen) => {
+                let ids: Option<BTreeSet<ProjectId>> =
+                    chosen.iter().map(|id| ProjectId::parse(id).ok()).collect();
+                ClientAccess::Read(Readable::these(ids?)?)
+            }
+        })
+    }
 }
 
 /// Who allowed a client in, for which team, and to do what.
@@ -54,13 +81,7 @@ impl IssuedCode {
             login: by.person.login().to_string(),
             github_id: by.person.id(),
             team: by.team.to_owned(),
-            access: match by.access {
-                ClientAccess::Full => Granted::Everything,
-                ClientAccess::Read(Readable::Every) => Granted::ReadsEvery,
-                ClientAccess::Read(Readable::These(chosen)) => {
-                    Granted::Reads(chosen.iter().map(|id| id.as_str().to_owned()).collect())
-                }
-            },
+            access: Granted::from(by.access),
             expires_at: now.as_millis().saturating_add(CODE_SECONDS * 1000),
             nonce,
         }
@@ -69,14 +90,6 @@ impl IssuedCode {
     /// What the person let the client do; `None` for a code that names no projects where it should.
     #[must_use]
     pub fn access(&self) -> Option<ClientAccess> {
-        Some(match &self.access {
-            Granted::Everything => ClientAccess::Full,
-            Granted::ReadsEvery => ClientAccess::Read(Readable::Every),
-            Granted::Reads(chosen) => {
-                let ids: Option<BTreeSet<ProjectId>> =
-                    chosen.iter().map(|id| ProjectId::parse(id).ok()).collect();
-                ClientAccess::Read(Readable::these(ids?)?)
-            }
-        })
+        self.access.access()
     }
 }

@@ -1,0 +1,53 @@
+---
+// What weft.sh answers at an address with no page: Caddy serves it with the 404 (.github/deploy/Caddyfile). Its picture
+// is the home page's loom, with one thread that stops before it is across.
+import Base from "../layouts/Base.astro";
+import { NOT_FOUND } from "../content";
+---
+
+<Base page={NOT_FOUND.page} indexed={false}>
+  <section class="wrap page-head" aria-labelledby="not-found-title">
+    <svg class="loose" viewBox="0 0 240 96" width="240" height="96" aria-hidden="true" focusable="false">
+      <path class="warp" d="M40 4v88M144 4v88M196 4v88"></path>
+      <path
+        class="thread"
+        d="M4 48C16 48 28 43 40 43S80 53 92 53S132 43 144 43C158 43 164 47 168 55S176 72 186 70"
+      ></path>
+      <path class="warp" d="M92 4v88"></path>
+    </svg>
+    <h1 id="not-found-title">{NOT_FOUND.headline}</h1>
+    <p class="lead">{NOT_FOUND.lead}</p>
+    <ul class="ways-on">
+      {NOT_FOUND.links.map((link) => (
+        <li>
+          <a class="link" href={link.href}>
+            {link.label}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+</Base>
+
+<style>
+  .loose {
+    fill: none;
+    stroke-linecap: round;
+  }
+  .warp {
+    stroke: var(--ink);
+    stroke-width: 1.5;
+  }
+  .thread {
+    stroke: var(--clay);
+    stroke-width: 5;
+  }
+  .ways-on {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 28px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+</style>

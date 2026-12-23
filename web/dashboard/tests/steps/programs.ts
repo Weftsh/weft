@@ -2,16 +2,15 @@
 // their pages' policies and all (decisions 0013, 0120 and 0161). Each program is played by a listener on this computer
 // (`program`); the code it is handed is exchanged as that program does, and neither it nor the token is printed.
 
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { URL, test } from "./fixtures.ts";
+import { challengeOf } from "./program.ts";
 
 const { Given, When, Then } = createBdd(test);
-
-const challengeOf = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
 
 /** What the CLI made for this sign-in, as `weft login` does: what it checks the answer against and proves its code with. */
 let made = { state: "", verifier: "" };
@@ -27,6 +26,12 @@ When("I open the CLI's sign-in page and sign in with GitHub as {string}", async 
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Sign in the CLI" })).toBeVisible();
+});
+
+When("I choose {string} at GitHub, which asks which account I am", async ({ page }, login: string) => {
+  await expect(page.getByRole("heading", { name: "Choose an account" })).toBeVisible();
+  await page.getByLabel("GitHub login").fill(login);
+  await page.getByRole("button", { name: "Sign in" }).click();
 });
 
 Then("the CLI exchanges the code it is handed for a token that works as octocat", async ({ program, request }) => {

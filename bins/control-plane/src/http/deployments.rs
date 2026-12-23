@@ -5,7 +5,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use weft_contracts::{DeployPlan, DeploymentView, RunsOnView, StartDeploy, url_of};
+use weft_contracts::{DeployPlan, DeploymentView, MovingOverView, RunsOnView, StartDeploy, url_of};
 use weft_domain::{
     Awake, EnvTarget, Project, ProjectId, Revision, RevisionId, RevisionStatus, ServerApps, ServerId,
     SpreadPhase,
@@ -125,8 +125,8 @@ pub(super) async fn rollback<S: Stores>(
     Ok(live(&state, &project, &target, true).await)
 }
 
-/// The deployment production serves now that it was pointed at `moved`. It has moved, so an answer there is: where the
-/// rest about it cannot be read, what it was pointed at (decision 0031).
+/// The deployment production points at now that it was moved to `moved`, and whether its server serves it yet. It has
+/// moved, so an answer there is: where the rest about it cannot be read, what it was pointed at (decision 0031).
 async fn live<S: Stores>(
     state: &AppState<S>,
     project: &Project,
@@ -134,11 +134,14 @@ async fn live<S: Stores>(
     rolled_back: bool,
 ) -> Json<DeploymentView> {
     let all = views(state, project).await.unwrap_or_default();
-    Json(all.into_iter().find(|d| d.production).unwrap_or_else(|| {
+    let mut view = all.into_iter().find(|d| d.production).unwrap_or_else(|| {
         let mut view = DeploymentView::of(project, moved, true, &state.domains);
         view.rolled_back = rolled_back;
         view
-    }))
+    });
+    // What cannot be read of its server is left out, as the rest is.
+    let _ = super::standing_in::pointed(state, project, moved, &mut view).await;
+    Json(view)
 }
 
 async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<DeploymentView>, Failure> {
@@ -157,6 +160,7 @@ async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<
         view.app = apps.remove(&r.id.to_string());
         if production {
             view.runs_on = runs_on(state, project, &r.id, &words).await?;
+            view.moving_over = MovingOverView::of(&words, &project.id, r.id.as_str());
         }
         views.push(view);
     }
@@ -171,7 +175,7 @@ async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<
 /// The servers `project`'s production runs on while it is spread across them (decision 0178): its home, then each
 /// spread starting, serving or leaving, oldest first. None while it runs on its home alone. A serving spread whose
 /// server says it does not run `live` yet (a deploy's build not fetched or made there) is `sending on`, as its router
-/// sends that revision's visitors on to a server running it.
+/// sends that revision's visitors on to a server running it, or `catching up` where it says it serves the one before.
 async fn runs_on<S: Stores>(
     state: &AppState<S>,
     project: &Project,
@@ -192,6 +196,7 @@ async fn runs_on<S: Stores>(
     let home = RunsOnView { server: home.server.to_string(), runs_as: "home".to_owned() };
     let spread = spreads.into_iter().map(|s| {
         let runs_as = match s.phase {
+            SpreadPhase::Serving if stands_in(words, &s.server, &project.id, live) => "catching up",
             SpreadPhase::Serving if !runs_live(words, &s.server, &project.id, live) => "sending on",
             phase => phase.as_str(),
         };
@@ -209,6 +214,15 @@ fn runs_live(words: &[ServerApps], server: &ServerId, project: &ProjectId, live:
         app.project == *project
             && app.revision == live.as_str()
             && !matches!(app.awake, Awake::Waking | Awake::Stopped)
+    })
+}
+
+/// Whether `server` last said it serves another deployment of `project` in place of `live` (decision 0036).
+fn stands_in(words: &[ServerApps], server: &ServerId, project: &ProjectId, live: &RevisionId) -> bool {
+    let of_it = words.iter().filter(|word| word.server == *server).flat_map(|word| &word.apps);
+    of_it.into_iter().any(|app| {
+        app.project == *project
+            && app.stands_in_for.as_ref().is_some_and(|other| other.revision == live.as_str())
     })
 }
 

@@ -17,7 +17,6 @@ import { useRef, useState } from "react";
 import { inStates } from "./app-words.ts";
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
-import { ProvisionRunTimeline } from "./provision-run-timeline.tsx";
 import { ServerHygiene } from "./server-hygiene.tsx";
 import { forwards, moving, offlineWords, roomOn, takes, type Room } from "./server-words.ts";
 import { serverNeedsTimeline } from "./run-timeline.ts";
@@ -32,6 +31,10 @@ const RemoveServer = later(() => import("./remove-server.tsx").then((m) => m.Rem
 const SshKey = later(() => import("./ssh-key.tsx").then((m) => m.SshKey));
 const DrainServer = later(() => import("./drain-server.tsx").then((m) => m.DrainServer));
 const UndrainServer = later(() => import("./drain-server.tsx").then((m) => m.UndrainServer));
+const ProvisionRunTimeline = later(
+  () => import("./provision-run-timeline.tsx").then((m) => m.ProvisionRunTimeline),
+  true,
+);
 const DiagnoseServer = later(() => import("./diagnose-server.tsx").then((m) => m.DiagnoseServer));
 
 const TONES: Record<string, Tone> = {
@@ -227,6 +230,7 @@ export function ServerRow({ server, peers, cloud, edge, onChanged, onRemoved }: 
           id={server.id}
           user={server.host?.split("@")[0]}
           addKey={server.add_key}
+          installCommand={server.install_command}
           onInstalled={(done) => {
             setInstalled(done);
             onChanged();

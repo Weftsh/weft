@@ -12,15 +12,16 @@ use axum::http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::{
-    FakeBuckets, FakeCloud, FakeGitHubApp, FakeHost, FakeServers, FakeStripe, MemoryInstallations,
-    MemoryMailer, PLAN_PRICE, TestSshKeys,
+    FakeBuckets, FakeCloud, FakeGitHubApp, FakeHost, FakeServers, FakeStripe, ManualClock,
+    MemoryInstallations, MemoryMailer, PLAN_PRICE, TestSshKeys,
 };
 use weft_application::marketplace::password_context;
 use weft_domain::marketplace::{
     Dump, MarketplaceName, MarketplaceService, ServiceStatus, Sha256Hex, TemplateId, WorkEnd,
 };
 use weft_domain::{
-    AccountKind, ClientAccess, CloudKind, Installation, Readable, ServiceId, TeamId, Timestamp,
+    AccountKind, ClientAccess, CloudKind, Installation, Readable, SESSION_LENGTH, ServiceId, TeamId,
+    Timestamp,
 };
 use weft_ports::{CheckoutState, ImportedProject, InstallationStore, MarketplaceStore};
 
@@ -50,11 +51,12 @@ const ARCHIVE: &str = "a folder, packed";
 /// What the server at `SSH_HOST` answers to every command: what it says of itself is all that is read.
 const UBUNTU: &str = "x86_64\n--- os-release\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n\
 --- weft\nsystemd=yes\nsystemd 255 (255.4-1ubuntu8.18)\nroot=root\nMemTotal:        2014340 kB\n";
-const SSH_HOST: &str = "203.0.113.20";
+pub(super) const SSH_HOST: &str = "203.0.113.20";
 
 /// The state with every vendor an operation needs, each in memory, and no limit on how often anyone asks.
-async fn outfitted(stripe: &Arc<FakeStripe>, mailer: &MemoryMailer) -> State {
+async fn outfitted(stripe: &Arc<FakeStripe>, mailer: &MemoryMailer, clock: &Arc<ManualClock>) -> State {
     let mut state = state().with_stripe(Arc::clone(stripe), SECRET, PLAN_PRICE).with_mailer(mailer.clone());
+    state.clock = clock.clone();
     state.abuse.api = ApiLimits { caller: None, team: None, app: None, server: None };
     for kind in CloudKind::ALL {
         state = state.with_cloud(kind, FakeCloud::for_token("provider-token"));
@@ -117,10 +119,14 @@ fn id_of(answer: &Value) -> String {
 
 pub(super) async fn world() -> World {
     let (stripe, mailer) = (Arc::new(FakeStripe::default()), MemoryMailer::default());
-    let state = outfitted(&stripe, &mailer).await;
+    let clock = Arc::new(ManualClock::at(1_000));
+    let state = outfitted(&stripe, &mailer, &clock).await;
     let app = router(state.clone());
     let mut world =
         World { state, app, stripe, held: BTreeMap::new(), named: BTreeMap::new(), filled: Cell::new(0) };
+    world.confirm_an_alert_address(&mailer).await;
+    // As old as an address must be to be mailed an export; what is made after it is as new as ever.
+    clock.advance(SESSION_LENGTH);
     world.connect_servers().await;
     for project in ["shop", "blog"] {
         world.make_project(project).await;
@@ -134,7 +140,7 @@ pub(super) async fn world() -> World {
     for project in ["shop", "blog"] {
         world.furnish(project).await;
     }
-    world.make_what_is_the_teams(&mailer).await;
+    world.make_what_is_the_teams().await;
     world.make_the_callers().await;
     world
 }
@@ -253,9 +259,16 @@ impl World {
         post(&app, &format!("{path}/domains"), domain).await;
     }
 
-    /// A network and a database blog is in, with a backup; a bucket; a webhook; a confirmed alert address; and a
-    /// report of abuse.
-    async fn make_what_is_the_teams(&mut self, mailer: &MemoryMailer) {
+    async fn confirm_an_alert_address(&self, mailer: &MemoryMailer) {
+        post(&self.app, "/v1/alerts", json!({"address": "ops@acme.example"})).await;
+        let mail = mailer.sent().pop().unwrap().text;
+        let link = mail.split_once("/alerts/confirm?token=").unwrap().1;
+        let token = link.split_whitespace().next().unwrap();
+        self.state.alerts().confirm(token).await.unwrap().expect("a link just mailed confirms its address");
+    }
+
+    /// A network and a database blog is in, with a backup; a bucket; a webhook; and a report of abuse.
+    async fn make_what_is_the_teams(&mut self) {
         let app = self.app.clone();
         post(&app, "/v1/networks", json!({"name": "acme-net"})).await;
         post(&app, "/v1/networks/acme-net/projects", json!({"project": "acme-blog"})).await;
@@ -273,11 +286,6 @@ impl World {
         done(&app, TOKEN, Method::PUT, "/v1/storage", bucket).await;
         let hook = json!({"url": "https://hooks.acme.example/weft", "events": ["deploy.succeeded"]});
         self.name("webhook", id_of(&post(&app, "/v1/hooks", hook).await));
-        post(&app, "/v1/alerts", json!({"address": "ops@acme.example"})).await;
-        let mail = mailer.sent().pop().unwrap().text;
-        let link = mail.split_once("/alerts/confirm?token=").unwrap().1;
-        let token = link.split_whitespace().next().unwrap();
-        self.state.alerts().confirm(token).await.unwrap().expect("a link just mailed confirms its address");
         let report = weft_application::RawReport {
             address: "https://www.acme-shop.com/login",
             reason: "phishing",

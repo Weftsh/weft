@@ -2,76 +2,48 @@
 
 // The team's members: who may sign in with GitHub, use the API and open its previews. Add one by GitHub login, or
 // remove one after typing it, as `weft members add` and `weft members remove` do; a removed member's tokens and
-// sessions stop on their next request. Adding one carries `data-agent-confirm`, as every button here that gives
-// someone or something access does: a browser agent leaves it to a person (decision 0042).
+// sessions stop on their next request. A session may not add one by itself: the form goes to a page of the control
+// plane's, GitHub confirms who pressed the button, and the page after that says what came of it. Adding one carries
+// `data-agent-confirm`, as every button here that gives someone or something access does: a browser agent leaves it to a
+// person (decision 0042).
 
-import { call, type Member } from "@weft/sdk";
+import { ADD_MEMBER_URL, call, type Member } from "@weft/sdk";
 import { Badge, Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 
 import { Reveal } from "./reveal.tsx";
-import { asApiError, useOperation } from "./use-operation.ts";
+import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
-function AddMember({ onAdded }: { onAdded: () => void }) {
-  const [error, setError] = useState<string>();
-  const [added, setAdded] = useState<string>();
-  const [pending, setPending] = useState(false);
+/** A login that can exist, as `weft_domain::GitHubLogin` reads one, but for its length: the control plane says that. */
+const LOGIN = "\\s*@*[A-Za-z0-9]+(-[A-Za-z0-9]+)*\\s*";
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const login = String(new FormData(form).get("login") ?? "").trim();
-    setError(undefined);
-    setAdded(undefined);
-    setPending(true);
-    try {
-      const answer = await call("members.add", { login });
-      form.reset();
-      // The CLI's words, so both say the same.
-      setAdded(
-        answer.join_at
-          ? `${answer.login} ${answer.added ? "is asked" : "has been asked, and has not said yes yet,"} onto your team: they are on it once they say yes at ${answer.join_at}`
-          : answer.added
-            ? `Added ${answer.login}: they can sign in with GitHub, use the API and open previews.`
-            : `${answer.login} is a member already.`,
-      );
-      onAdded();
-    } catch (thrown) {
-      setError(asApiError(thrown).message);
-    } finally {
-      setPending(false);
-    }
-  }
-
+function AddMember() {
   return (
-    <form onSubmit={submit} aria-label="Add a member" className="grid gap-3">
+    <form method="post" action={ADD_MEMBER_URL} aria-label="Add a member" className="grid gap-3">
       <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
         <TextField
           name="login"
           label="GitHub login"
           required
+          pattern={LOGIN}
           autoComplete="off"
           spellCheck={false}
           placeholder="monalisa"
-          description="They sign in with GitHub, and see and change everything the team has."
-          hint="Say whose GitHub login."
+          description="They sign in with GitHub, and see and change everything the team has. GitHub asks you to confirm."
+          hint="Say whose GitHub login: letters, digits and single hyphens."
         />
         {/* Level with the input: its label is 20px tall, then a 6px gap. */}
         <div className="sm:pt-[26px]">
           <Button
             type="submit"
             variant="primary"
-            disabled={pending}
-            focusableWhenDisabled
             data-agent-confirm="Whoever has this GitHub login signs in, and sees and changes everything the team has."
           >
-            {pending ? "Adding…" : "Add"}
+            Add
           </Button>
         </div>
       </div>
-      {error ? <Notice tone="error">{error}</Notice> : null}
-      {added ? <Notice>{added}</Notice> : null}
     </form>
   );
 }
@@ -136,7 +108,7 @@ export function Members({ me }: { me: string | undefined }) {
         openAtFirst={members?.length === 0}
       >
         <Card>
-          <AddMember onAdded={list.reload} />
+          <AddMember />
         </Card>
       </Reveal>
       {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}

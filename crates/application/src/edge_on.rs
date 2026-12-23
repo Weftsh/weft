@@ -54,7 +54,7 @@ where
         let (account, token) = self.cloud().account(kind).await?;
         let region = account.region.as_str();
         let sorted = self.sorted(kind, Some(region), None).await?;
-        let (Some(holder), standby) = choose(None, None, &sorted.fit) else {
+        let (Some(holder), standby) = choose(None, None, &sorted.out.fit, &[]) else {
             return Err(sorted.too_few(kind));
         };
         let refused = |error| EdgeError::Provider { kind: kind.as_str(), error };
@@ -90,6 +90,7 @@ where
             region: Some(account.region.clone()),
             holder: Some(holder.clone()),
             standby: standby.clone(),
+            routes: [holder.clone()].into(),
             revision: 0,
             since: self.clock.now(),
             ending: None,

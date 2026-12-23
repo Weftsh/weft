@@ -100,6 +100,38 @@ fn a_rehearsals_notes_are_what_has_not_been_released_yet() {
     assert_eq!(notes, "\n- Next thing.\n\n");
 }
 
+/// Whether a release of a commit whose changelog is `text` may start with `released` already out, and what it says.
+fn may_follow(name: &str, text: &str, released: &[&str]) -> (String, bool) {
+    let file = scratch(name, text);
+    let (said, _, ok) = tool("lib/release-before.sh", &[&[file.to_str().unwrap()], released].concat());
+    (said, ok)
+}
+
+/// 0.1.10 and 0.1.11 were released from branches of their own that nobody merged back, so `main` still had all they
+/// shipped under `## Unreleased`, and the next release would have announced it again.
+#[test]
+fn a_release_refuses_a_changelog_without_the_release_before_it() {
+    let main = "## Unreleased\n\n- Shipped in 0.1.11.\n\n## 0.1.9 (2026-12-21)\n\n- Ninth.\n";
+    let (said, ok) = may_follow("behind", main, &["v0.1.9", "v0.1.11", "v0.1.10"]);
+    assert!(!ok);
+    assert!(said.starts_with("::error::v0.1.11 is released"), "{said}");
+    assert!(said.contains("git merge v0.1.11"), "it says how to bring the section back: {said}");
+}
+
+#[test]
+fn a_release_follows_a_changelog_that_has_the_release_before_it() {
+    assert!(may_follow("has", TWO_RELEASES, &["v0.1.0", "v0.2.0"]).1);
+    let final_one = "## Unreleased\n\n## 0.10.0 (2027-03-01)\n\n- Tenth.\n";
+    let (said, ok) = may_follow("order", final_one, &["v0.9.0", "v0.10.0", "v0.10.0-rc.1", "v0.2.0"]);
+    assert!(ok, "0.10.0 comes after 0.9.0 and after its own candidate: {said}");
+}
+
+#[test]
+fn the_very_first_release_has_none_before_it() {
+    let (said, ok) = may_follow("first", "## Unreleased\n\n## 0.1.0 (2026-12-20)\n\n- First.\n", &[]);
+    assert!(ok, "{said}");
+}
+
 #[test]
 fn release_notes_refuse_a_version_the_changelog_has_no_section_for() {
     let file = scratch("none", TWO_RELEASES);

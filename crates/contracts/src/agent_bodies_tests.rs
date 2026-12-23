@@ -34,6 +34,7 @@ fn hello() -> AgentHello {
         version: Some("1.4.0".into()),
         memory_mb: Some(4096),
         cpus: Some(2),
+        arch: Some("x86_64".into()),
         address: Some("203.0.113.7".parse().unwrap()),
         folder: Some("fld_1".into()),
         missing: vec![MissingBuild { project: "prj_1".into(), revision: "rev_1".into() }].into(),
@@ -133,6 +134,7 @@ fn bodies() -> Vec<Body> {
         state: "running".into(),
         last_visit: Some(1),
         freeze_after_seconds: Some(1),
+        stands_in_for: Some(ReportedStandIn { revision: "rev_2".into(), failed: Some("no".into()) }),
     };
     let (project, revision) = id();
     let screenshot = ScreenshotToken::parse(&"0f".repeat(16)).ok();

@@ -42,9 +42,10 @@ WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_dev WEFT_AGENT_TOKEN
   cargo run -p weft-agent                      # an agent that claims and runs builds (WEFT_GIT_BASE=file://... for local repos)
 WEFT_DATA_DIR=/tmp/weft cargo run -p weft-router   # serves the agent's builds on 127.0.0.1:8080 (send a Host header)
 pnpm --dir web install && pnpm --dir web/site dev    # weft.sh, the marketing site, on localhost:4321 (web/site/README.md)
+pnpm --dir web/site run live   # every page of https://weft.sh and app.weft.sh's first, as deployed: a picture of each at 1280 and 375 in web/site/live, and what is broken named (or name a local site and dashboard after it)
 pnpm --dir web/dashboard build && WEFT_DASHBOARD_DIR=web/dashboard/out WEFT_TOKEN=... cargo run -p weft-control-plane   # the dashboard at 127.0.0.1:4700
 pnpm --dir web/dashboard test   # its features in Chrome against the real control plane (after the build and `cargo build -p weft-control-plane`)
-pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weft/app, the SDK an app imports (decision 0105)
+pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weftsh/app, the SDK an app imports (decision 0105)
 pnpm --dir web run lint    # ESLint, Prettier and Unslop's TS packs on every web package; `run format` writes Prettier's layout (decisions 0128, 0129)
 ```
 

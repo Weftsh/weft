@@ -8,17 +8,22 @@
 //! The signals (decision 0093): memory the apps set aside and apps waiting for a server, as decision 0025 had, room
 //! kept for one more production app (the warm spare), and each server's load (`crate::autoscale_load`): its CPU, and
 //! its apps' requests and how long their answers take, held for some minutes or forecast from their trend. A busy
-//! server's production spreads to a quiet server that takes spreads, and any other app moves to a quiet server with
-//! room (`crate::autoscale_spread`); with none, a server is added for it. A production's newest spread ends once its
-//! servers are quiet (decision 0178).
+//! server's production spreads to a quiet server that takes spreads, and any other app moves to a quiet server
+//! labelled for it with room (`crate::autoscale_spread`); with none, a server is added for it. A production's newest
+//! spread ends once its servers are quiet (decision 0178). What evens a full and an empty server out is
+//! `crate::autoscale_even` (decision 0246), which `decide` does not ask yet.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
-use crate::autoscale_load::{ServerLoad, busy, cpu_used};
-use crate::autoscale_spread::{ending, may_end, may_spread, relief};
+use crate::autoscale_even::may_even;
+use crate::autoscale_load::{ServerLoad, cpu_used};
+pub use crate::autoscale_spread::spreading;
+use crate::autoscale_spread::{busy_ones, ending, made_for_nothing, may_end, may_spread, relief};
+use crate::connect::{Arch, known_to_differ};
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};
-use crate::placement::PRODUCTION_MEMORY_MB;
+use crate::placement::{Need, PRODUCTION_MEMORY_MB, ServerLabel};
 use crate::spreads::Spread;
 use crate::time::Timestamp;
 
@@ -42,18 +47,34 @@ pub struct PoolServer {
     /// Whether its apps may move to another server (decision 0071): not while one is a production whose custom
     /// domain reaches it by this server's address, which only the domain's owner can point elsewhere.
     pub movable: bool,
-    /// Named by its team's edge as the holder of the edge address or the one standing by (decision 0086): it is
-    /// kept, since removing it would leave the address with one server, or none, until a look at the edge finds
-    /// another.
+    /// Kept for its team's edge (`EdgeRecord::keeps`, decision 0086). Removing one it names, as the holder of the edge
+    /// address or the one standing by, would leave the address with one server, or none, until a look at the edge finds
+    /// another; and one the address may still be routed to passes on the visitors who arrive there.
     pub edge: bool,
     /// Whether a production may spread to it (decision 0178): labelled for production, and its agent says it takes
     /// spreads.
     pub takes_spreads: bool,
+    /// What its team lets it take (decision 0024): an app is moved to it only while it takes the app's kind.
+    pub labels: BTreeSet<ServerLabel>,
+    /// Its processor's kind, as its agent said (decision 0094): no app goes from one kind to the other.
+    pub arch: Option<Arch>,
     pub memory_total_mb: u64,
     pub memory_reserved_mb: u64,
     pub apps: u32,
     /// What its apps did lately; empty where nothing was told.
     pub load: ServerLoad,
+}
+
+impl PoolServer {
+    /// Whether it is labelled for an app of this environment, as placing one asks.
+    pub(crate) fn takes(&self, environment: EnvTarget) -> bool {
+        self.labels.contains(&Need::for_environment(environment).label)
+    }
+
+    /// Whether what runs on `from` may go here as far as their processors go.
+    pub(crate) fn runs_builds_of(&self, from: &Self) -> bool {
+        !known_to_differ(self.arch, from.arch)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +107,9 @@ pub struct ScalingPolicy {
     pub forecast_minutes: u8,
     /// Answers no faster than this, in microseconds, are slow.
     pub slow_us: u64,
+    /// How much fuller one server must be than another before an app moves to even them out, in percentage points of
+    /// their memory (decision 0246).
+    pub apart_points: u8,
 }
 
 impl Default for ScalingPolicy {
@@ -99,6 +123,7 @@ impl Default for ScalingPolicy {
             trend_minutes: 15,
             forecast_minutes: 10,
             slow_us: 200_000,
+            apart_points: 30,
         }
     }
 }
@@ -111,10 +136,17 @@ pub enum Scaling {
     Drain(ServerId),
     /// Put a draining server back to work instead of creating a new one.
     Undrain(ServerId),
-    /// Destroy an empty, draining server.
+    /// Destroy an empty, draining server that the edge has let go.
     Destroy(ServerId),
     /// Move one app off a busy server to a quiet one with room for it.
     Relieve {
+        from: ServerId,
+        to: ServerId,
+        project: ProjectId,
+        environment: EnvTarget,
+    },
+    /// Move one app off a full server to an emptier one, to even them out (decision 0246).
+    Even {
         from: ServerId,
         to: ServerId,
         project: ProjectId,
@@ -150,9 +182,7 @@ pub fn decide(
 ) -> Scaling {
     // Only a server Weft made is its to destroy, or to put back to work: one the team connected and a person
     // drained stays as they left it.
-    if let Some(empty) =
-        pool.servers.iter().find(|s| s.state == PoolState::Draining && s.apps == 0 && s.removable)
-    {
+    if let Some(empty) = pool.servers.iter().find(|s| s.state == PoolState::Draining && may_go(s)) {
         return Scaling::Destroy(empty.id.clone());
     }
     if pool.servers.iter().any(|s| s.state == PoolState::Provisioning) {
@@ -160,11 +190,12 @@ pub fn decide(
     }
     let cooling = last_action.is_some_and(|at| now.since(at) < policy.cooldown);
     let short = short_of_memory(policy, pool);
-    let busy = pool.servers.iter().find(|s| busy(s, policy).is_some());
-    if let Some(relief) = busy.filter(|_| !short).and_then(|from| relief(policy, pool, from, true)) {
+    let busy = busy_ones(policy, pool);
+    // Every busy server is looked at: one that nothing here relieves may stay busy, and keeps no other from relief.
+    if let Some(relief) = busy.iter().filter(|_| !short).find_map(|from| relief(policy, pool, from, true)) {
         return if cooling { Scaling::Hold(HoldReason::CoolingDown) } else { relief };
     }
-    if short || busy.is_some() {
+    if short || !busy.is_empty() {
         if let Some(draining) = lowest_draining(pool) {
             return Scaling::Undrain(draining.id.clone());
         }
@@ -172,6 +203,8 @@ pub fn decide(
             Scaling::Hold(HoldReason::AtMaxServers)
         } else if cooling {
             Scaling::Hold(HoldReason::CoolingDown)
+        } else if !short && busy.iter().all(|from| made_for_nothing(policy, pool, from)) {
+            ending(policy, pool).unwrap_or(Scaling::Hold(HoldReason::Steady))
         } else {
             Scaling::ScaleOut
         };
@@ -239,7 +272,7 @@ fn cpu_within(policy: &ScalingPolicy, pool: &Pool, without: Option<&PoolServer>,
 }
 
 /// The re-check at apply time: is `decision` still allowed by the pool as it is now?
-pub fn still_valid(decision: &Scaling, pool: &Pool) -> bool {
+pub fn still_valid(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> bool {
     let state_of = |id: &ServerId| pool.servers.iter().find(|s| &s.id == id);
     match decision {
         Scaling::Hold(_) => true,
@@ -249,20 +282,26 @@ pub fn still_valid(decision: &Scaling, pool: &Pool) -> bool {
                 && active_count(pool) > 1
         }
         Scaling::Undrain(id) => state_of(id).is_some_and(|s| s.state == PoolState::Draining && s.removable),
-        Scaling::Destroy(id) => {
-            state_of(id).is_some_and(|s| s.state == PoolState::Draining && s.apps == 0 && s.removable)
-        }
+        Scaling::Destroy(id) => state_of(id).is_some_and(|s| s.state == PoolState::Draining && may_go(s)),
         Scaling::Relieve { from, to, project, environment } => {
-            let app = state_of(from).filter(|s| s.state == PoolState::Active).and_then(|s| {
-                s.load
-                    .apps
-                    .iter()
-                    .find(|a| &a.project == project && a.environment == *environment && a.movable)
+            let home = state_of(from).filter(|s| s.state == PoolState::Active);
+            let app = home.and_then(|s| {
+                let mut apps = s.load.apps.iter();
+                let app = apps.find(|a| &a.project == project && a.environment == *environment && a.movable);
+                app.map(|app| (s, app))
             });
             from != to
-                && app.is_some_and(|app| {
-                    state_of(to).is_some_and(|s| s.state == PoolState::Active && free(s) >= app.memory_mb)
+                && app.is_some_and(|(home, app)| {
+                    state_of(to).is_some_and(|s| {
+                        s.state == PoolState::Active
+                            && s.takes(*environment)
+                            && s.runs_builds_of(home)
+                            && free(s) >= app.memory_mb
+                    })
                 })
+        }
+        Scaling::Even { from, to, project, environment } => {
+            may_even(policy, pool, (from, to), (project, *environment))
         }
         Scaling::Spread { from, to, project } => may_spread(pool, from, to, project),
         Scaling::EndSpread { project, server } => may_end(&pool.spreads, project, server),
@@ -292,6 +331,11 @@ pub(crate) fn above(part: u64, whole: u64, percent: u8) -> bool {
     u128::from(part) * 100 > u128::from(whole) * u128::from(percent)
 }
 
+/// Whether a draining server may be destroyed: only one Weft made, with no apps, that the edge does not keep.
+const fn may_go(server: &PoolServer) -> bool {
+    server.removable && server.apps == 0 && !server.edge
+}
+
 /// The draining server Weft made with the lowest id.
 fn lowest_draining(pool: &Pool) -> Option<&PoolServer> {
     pool.servers
@@ -312,6 +356,10 @@ fn lightest_active(pool: &Pool) -> Option<&PoolServer> {
 #[cfg(test)]
 #[path = "autoscale_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "autoscale_kinds_tests.rs"]
+mod kinds_tests;
 
 #[cfg(test)]
 #[path = "autoscale_signals_tests.rs"]

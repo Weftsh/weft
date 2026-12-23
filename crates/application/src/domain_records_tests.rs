@@ -221,6 +221,7 @@ fn an_apex_gets_the_edge_address_while_edge_mode_is_on_wherever_production_runs(
         region: None,
         holder: Some(ServerId::parse("srv_a").unwrap()),
         standby: Some(ServerId::parse("srv_b").unwrap()),
+        routes: Default::default(),
         revision: 0,
         since: NOW,
         ending: None,

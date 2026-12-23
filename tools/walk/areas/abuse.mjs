@@ -1,10 +1,12 @@
 // A report of abuse from anyone, and what the operator does with it; and the reputation check.
 import { address, api, area, ask, check, CP, deploy, done, equal, includes, lacks, repo, run, serves, step, TREE, until, visit, weft } from "../lib.mjs";
+import { reportsOf } from "../reports.mjs";
 import { Person } from "../team.mjs";
 
 area("abuse", "Reports of abuse, takedowns and the reputation check");
 const site = { "index.html": "<h1>bank login</h1>" };
 let lure;
+const own = { code: 0, short: reportsOf(["lure", "listed"]) };
 await step("anyone can report an app by its address, once for each reason; a page Weft does not serve cannot be", async () => {
   await repo("lure", site);
   await weft("projects create lure --repo acme/lure", { code: 0 });
@@ -23,7 +25,7 @@ await step("anyone can report an app by its address, once for each reason; a pag
   lacks(marked.text, "<script>alert(1)");
 });
 await step("the operator reads the reports; a member or a stranger cannot", async () => {
-  const said = await weft("abuse", { code: 0 });
+  const said = await weft("abuse", own);
   includes(said.out, "lure");
   const stranger = new Person("ab-sam");
   const { token } = await stranger.login_();
@@ -31,7 +33,7 @@ await step("the operator reads the reports; a member or a stranger cannot", asyn
   await weft(["abuse", "takedown", "lure", "--reason", "mine now"], { token, as: "ab-sam", code: 4 });
 });
 await step("a report that is nothing is dismissed", async () => {
-  const reports = (await weft("--json abuse", { code: 0 })).json();
+  const reports = (await weft("--json abuse", own)).json();
   const one = (reports.reports ?? reports).find((r) => r.reason === "malware" || /malware/.test(JSON.stringify(r)));
   check(one, "no malware report");
   await weft(["abuse", "dismiss", one.id], { code: 0 });
@@ -45,7 +47,7 @@ await step("a project taken down stops answering everywhere at once, cannot depl
   const deployed = await weft("deploy lure", {});
   check(deployed.code !== 0, "it still deploys");
   includes((await weft("projects get lure", { code: 0 })).out, "Phishing for a bank's customers");
-  await weft("abuse", { code: 0 });
+  await weft("abuse", own);
 });
 await step("restored, it answers again as it did", async () => {
   await weft("abuse restore lure", { code: 0 });

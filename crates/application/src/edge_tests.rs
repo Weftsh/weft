@@ -3,11 +3,13 @@ use std::time::Duration;
 use weft_adapter_fakes::{
     FakeCloud, ManualClock, MemoryActivity, MemoryClouds, MemoryServers, SequentialIds, TestSealer,
 };
-use weft_domain::{AgentReport, EnvTarget, Placement, ProjectId, Standing};
+use weft_domain::{AgentReport, EnvTarget, Placement, ProjectId, Standing, Timestamp};
 use weft_testkit::block_on;
 
 use super::*;
+use crate::edge_leaving::guarded;
 use crate::server_install::test_release;
+use quiet::Routers;
 
 struct World {
     team: TeamId,
@@ -18,6 +20,10 @@ struct World {
     ids: SequentialIds,
     clock: ManualClock,
     cloud: FakeCloud,
+    /// The servers' routers, none of which answers unless a test says so.
+    routers: Routers,
+    /// When the control plane started.
+    started: Timestamp,
 }
 
 impl World {
@@ -51,6 +57,8 @@ impl World {
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),
             cloud,
+            routers: Routers::default(),
+            started: Timestamp::from_millis(0),
         };
         let edge = world.edge();
         let clouds = edge.cloud();
@@ -84,7 +92,8 @@ impl World {
         let clouds = edge.cloud();
         let destroy = clouds.destroy_server(&self.cloud, server);
         let now = self.clock.now();
-        block_on(guarded(&self.servers, &self.cloud, "provider-token", server, now, destroy)).map(|_| ())
+        let account = async { Ok(("provider-token".to_owned(), self.made())) };
+        block_on(guarded(&self.servers, &self.cloud, account, server, now, destroy)).map(|_| ())
     }
 
     fn made(&self) -> Vec<CloudServer> {
@@ -110,7 +119,7 @@ impl World {
 
     /// Both halves of a look, as the loop takes them.
     fn pass(&self) -> Vec<Activity> {
-        let mut told = block_on(self.edge().choose_servers()).unwrap();
+        let mut told = self.choose();
         told.extend(block_on(self.edge().bring_provider(&self.cloud)).unwrap());
         told
     }
@@ -214,7 +223,7 @@ fn a_pass_routes_the_address_again_where_the_provider_lost_it() {
     world.cloud.fail_routing(Some(ProviderError::Unavailable("the request timed out".to_owned())));
     world.clock.advance(Duration::from_secs(120));
     world.call_in(&world.id(1), 4096, true);
-    block_on(world.edge().choose_servers()).unwrap();
+    world.choose();
     assert!(block_on(world.edge().bring_provider(&world.cloud)).is_err());
     assert_eq!(world.routed_to(), Some(world.id(0)), "the provider could not be reached to move it");
     world.cloud.fail_routing(None);
@@ -343,8 +352,8 @@ fn sorts_servers_by_room_after_what_their_apps_set_aside() {
     };
     block_on(world.servers.place(placement)).unwrap();
     let sorted = block_on(world.edge().sorted(CloudKind::Hetzner, Some("fra1"), None)).unwrap();
-    assert_eq!(sorted.fit, [world.id(1), world.id(2), world.id(0)]);
-    assert!(sorted.unfit.is_empty());
+    assert_eq!(sorted.out.fit, [world.id(1), world.id(2), world.id(0)]);
+    assert!(sorted.out.unfit.is_empty());
 }
 
 #[path = "edge_asked_tests.rs"]
@@ -355,6 +364,12 @@ mod cloud_tokens;
 
 #[path = "edge_last_server_tests.rs"]
 mod last_server;
+
+#[path = "edge_moves_tests.rs"]
+mod moves;
+
+#[path = "edge_quiet_tests.rs"]
+mod quiet;
 
 #[path = "edge_routing_tests.rs"]
 mod routing;

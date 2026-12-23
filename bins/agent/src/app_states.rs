@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use weft_contracts::{ReportedApp, RouterLoad, RoutingTable, TlsHostStatus, Upstreams};
+use weft_contracts::{ReportedApp, ReportedStandIn, RouterLoad, RoutingTable, TlsHostStatus, Upstreams};
 use weft_domain::{Awake, ProjectId, ServerApp, Timestamp};
 
 use crate::Agent;
@@ -21,11 +21,12 @@ use crate::apps::Apps;
 const AT_LEAST_EVERY: Duration = Duration::from_secs(60);
 
 /// What the control plane last took of each app, by `<project>/<revision>`, and when: its state word, whether its router
-/// had seen it, and how long it may go unvisited; plus a digest of each host's TLS/ACME standing (decision 0210).
+/// had seen it, how long it may go unvisited and what it stands in for (`unbuilt`); plus a digest of each host's
+/// TLS/ACME standing (decision 0210).
 #[derive(Debug, Default)]
 pub(crate) struct StatesSent(Mutex<Option<LastSent>>);
 
-type Said = (String, bool, Option<u64>);
+type Said = (String, bool, Option<u64>, Option<ReportedStandIn>);
 type TlsSaid = (String, String, Option<String>);
 type LastSent = (BTreeMap<String, Said>, Vec<TlsSaid>, Timestamp);
 
@@ -49,7 +50,8 @@ impl StatesSent {
 fn words(apps: &[ReportedApp]) -> BTreeMap<String, Said> {
     apps.iter()
         .map(|app| {
-            let said = (app.state.to_string(), app.last_visit.is_some(), app.freeze_after_seconds);
+            let stands_in = app.stands_in_for.clone();
+            let said = (app.state.to_string(), app.last_visit.is_some(), app.freeze_after_seconds, stands_in);
             (Upstreams::key(&app.project, &app.revision), said)
         })
         .collect()
@@ -103,6 +105,7 @@ pub(crate) fn serving(
             awake,
             last_visit: seen.map(|seen| Timestamp::from_millis(seen.last_visit)),
             freeze_after: limit.filter(|_| spec.web().is_some()).map(Duration::from_secs),
+            stands_in_for: None,
         };
         serving.push(ReportedApp {
             project: project.into(),
@@ -116,6 +119,7 @@ pub(crate) fn serving(
             .into(),
             last_visit: app.last_visit.map(Timestamp::as_millis),
             freeze_after_seconds: app.freeze_after.map(|after| after.as_secs()),
+            stands_in_for: None,
         });
     }
     serving
@@ -128,7 +132,8 @@ impl Agent {
         let Some(table) = self.last_routes() else { return };
         let now = self.apps.now();
         let load = self.apps.read_load();
-        let apps = serving(&self.apps, &table, load.as_ref(), now);
+        let mut apps = serving(&self.apps, &table, load.as_ref(), now);
+        self.unbuilt.say(&mut apps);
         let tls = load.as_ref().map(|load| load.tls.clone()).unwrap_or_default();
         if !self.states.due(&apps, &tls, now) {
             return;

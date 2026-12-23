@@ -226,6 +226,26 @@ fn builds_where_its_app_runs_without_a_bucket_an_agent_that_builds_ahead_or_a_se
     assert!(asked.job.is_some() && !asked.queued_ahead, "it builds its own");
 }
 
+/// The build may still be running there, its `release:` command with it.
+#[test]
+fn the_apps_server_waits_for_a_live_lease_whatever_became_of_its_holder() {
+    for lost in ["its label", "the bucket"] {
+        let mut world = World::new();
+        world.deploy();
+        world.asks("srv_app");
+        world.asks("srv_build").job.expect("the build server holds the prebuild");
+        match lost {
+            "its label" => world.calls_in("srv_build", "prod", true),
+            _ => world.bucket = false,
+        }
+        world.wait(29);
+        assert_eq!(world.asks("srv_app").job, None, "without {lost}, its lease is still live");
+        world.wait(1);
+        let claim = world.asks("srv_app").job;
+        assert!(claim.is_some_and(|job| job.kind.is_deploy()), "without {lost}, its lease ran out");
+    }
+}
+
 #[test]
 fn only_a_build_server_takes_a_prebuild() {
     let world = World::new();
@@ -253,5 +273,7 @@ fn the_apps_server_never_builds_a_revision_whose_prebuild_failed_even_before_the
     assert_eq!(found.failure.as_deref(), Some("built on srv_build: no package.json"));
 }
 
+#[path = "prebuilds_kinds_tests.rs"]
+mod kinds;
 #[path = "sealing_tests.rs"]
 mod sealing;

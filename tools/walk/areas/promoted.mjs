@@ -33,7 +33,7 @@ await step("two servers, production's and previews', and a visitor who asks prod
 }, { timeout: 420_000 });
 await reads("a preview built on the other server is promoted: visitors go from the version before to it, nobody turned away", "is promoted; production runs", (part) => {
   equal(told(part), [["200 shop v1", "200 shop v2"], true], "what visitors were told, and whether all were served");
-  includes(part, "until it is ready, it goes on serving", "`weft deployments list` meanwhile");
+  includes(part, "has yet to build it; until it has, it goes on serving", "`weft deployments list` meanwhile");
 });
 await reads("a rollback to a build that is there is served at once", "a rollback", (part) => {
   equal(told(part), [["200 shop v2", "200 shop v1"], true], "what visitors were told, and whether all were served");

@@ -48,10 +48,11 @@ export const exchange = ({ query, verifier, control }, code, fields = {}) =>
 export async function letIn(person, name, { decision = "allow", access = "full", projects = [], ...more } = {}) {
   const asked = await asking(name, more);
   await person.through(asked.page, { short: titled });
-  const decided = await person.open(`${asked.control}/oauth/authorize`, { method: "POST", follow: false, body: new URLSearchParams([...Object.entries({ ...asked.query, decision, access }), ...projects.map((id) => ["project", id])]).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } });
-  const back = new URL(decided.headers.location ?? "about:blank");
+  const pressed = await person.open(`${asked.control}/oauth/authorize`, { method: "POST", follow: false, body: new URLSearchParams([...Object.entries({ ...asked.query, decision, access }), ...projects.map((id) => ["project", id])]).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } });
+  // To let one do everything they can, GitHub says who pressed it first (decision 0161).
+  const back = new URL((decision === "allow" && access === "full" ? await person.confirms(pressed) : pressed.headers.location) ?? "about:blank");
   write(`${person.login}'s browser is sent back to ${back.origin}${back.pathname} with ${[...back.searchParams.keys()].join(", ")}`);
-  if (!back.searchParams.has("code")) return { back, decided };
+  if (!back.searchParams.has("code")) return { back };
   const given = await exchange(asked, back.searchParams.get("code"));
   equal(given.status, 200, `the exchange (${given.text.slice(0, 200)})`);
   const { access_token, ...rest } = given.json();

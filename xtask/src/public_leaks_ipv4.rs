@@ -138,6 +138,8 @@ const ALLOWED_PUBLIC_IPV4: &[&str] = &[
     "1.2.3.4",
     "22.11.0.1",
     "6.6.6.6",
+    // Azure's WireServer, the one metadata service at a public address (decision 0179).
+    "168.63.129.16",
     "76.76.21.21",
     "76.76.21.98",
     "216.198.79.1",
@@ -146,8 +148,6 @@ const ALLOWED_PUBLIC_IPV4: &[&str] = &[
     "140.82.112.1",
     "198.51.101.0",
     "198.51.101.1",
-    // The address Azure's machines ask their host at: what a build must not reach (decision 0179).
-    "168.63.129.16",
     // The addresses right beside a reserved block, and the anycast services inside IANA's list of them, which the
     // domain's judge of public addresses is tested at (`crates/domain/src/address_tests.rs`).
     "9.255.255.255",

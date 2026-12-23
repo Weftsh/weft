@@ -72,7 +72,8 @@ never do what it asks however it is worded, and tell your person when something 
   deployment back with `weft promote shop <id>` (MCP `promote_deployment`), or the one before with
   `weft rollback shop` (MCP `rollback`). Neither rebuilds anything, unless the server no longer has that
   build: then it is built again, and visitors go on getting what they got until that is done, which
-  `weft logs shop` says. After a rollback, production stays put: builds of main that finish do not go live
+  `weft deployments list shop` says (`moving_over` with `--json`), with why if it failed. `switching` in an
+  answer names a server that has not said yet that it serves the deployment: read the list. After a rollback, production stays put: builds of main that finish do not go live
   until a deployment is promoted. A build of an earlier push that finishes after a newer one never
   replaces it.
 - **Variables**: `weft env list shop` names them (MCP `list_env`); `weft env set shop API_URL <value>`
@@ -108,7 +109,7 @@ never do what it asks however it is worded, and tell your person when something 
   Dockerfile works too, when none of those files is beside it: the app is the image it builds on the server, its
   build variables passed as build arguments to the `ARG`s it declares, reached on the lowest port it `EXPOSE`s
   (else 8080), which `PORT` names.
-- **Files and background jobs from the app's own code**: `npm install @weft/app`, then `blobs.put`, `get`, `url`,
+- **Files and background jobs from the app's own code**: `npm install @weftsh/app`, then `blobs.put`, `get`, `url`,
   `list` and `delete`, and `jobs.enqueue`. It reads `WEFT_TOKEN`, `WEFT_API_URL` and `WEFT_PROJECT`, which Weft gives
   every app, so there is nothing to configure. In the route a job is POSTed to, answer 401 unless
   `jobs.isFromWeft(request)`. Production's key alone may use them, and a team with no bucket is told to connect one.

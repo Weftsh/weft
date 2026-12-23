@@ -226,14 +226,21 @@ fn takes_a_turn(state: &RouterState, host: &str) -> bool {
 }
 
 /// Where to send `request` on to, for `host`: the server its app runs on (or whose turn it is), when this router passes
-/// `host` on and the request was not itself passed here, on a connection an edge server passed or from one. A request
+/// `host` on and the request was not itself passed here: on a connection an edge server passed, over the channel, or
+/// plain from an edge server, when this router has no channel to it or an authority's challenge is asked for, which
+/// routers ask one another in plain HTTP always. Any other plain request from one it has a channel to is an app's there,
+/// which shares its address: that router would have used the channel. Should its table be behind, and lack this one's
+/// key, what is passed on back to it goes over the channel, and no further (`specs/tla/EdgePasses.tla`). A request
 /// over TLS for an app this server serves too is answered here: its connection took its turn as it was opened. So is this
 /// server's own (a cron, a job, a smoke test), which comes with its key: a turn elsewhere would take the key there, and
 /// be taken there for a visitor's.
 pub(crate) fn to_pass(state: &RouterState, host: &str, request: &Request) -> Option<IpAddr> {
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
-    let passed =
-        request.extensions().get::<Passed>().is_some() || peer.is_some_and(|p| from_edge_server(state, p));
+    let by_router = |peer| {
+        let no_channel = || crate::hopped::over_channel(state, peer).is_none();
+        from_edge_server(state, peer) && (crate::challenges::is_one(request) || no_channel())
+    };
+    let passed = request.extensions().get::<Passed>().is_some() || peer.is_some_and(by_router);
     let turned = request.extensions().get::<Secure>().is_some() && takes_a_turn(state, host);
     if passed || turned || firewall::from_ourselves(state, host, request) {
         return None;
@@ -258,6 +265,10 @@ pub(crate) async fn send_on(state: &RouterState, to: IpAddr, host: &str, mut req
 #[cfg(test)]
 #[path = "edge_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "edge_apps_tests.rs"]
+mod apps_tests;
 
 #[cfg(test)]
 #[path = "edge_signed_tests.rs"]

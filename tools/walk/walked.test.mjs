@@ -34,7 +34,7 @@ function tree() {
   const env = { ...own, PATH: `${at}/stand-ins:${process.env.PATH}`, BUILT: path.join(at, "target/built") };
   const start = (shell, script, args, more) => { const ran = spawnSync(shell, [path.join(at, script), ...args], { cwd: at, encoding: "utf8", env: { ...env, ...more } }); return { code: ran.status, said: ran.stdout + ran.stderr }; };
   const run = (...args) => start("sh", "tools/walk/walked.sh", args);
-  const walk = (more = {}) => start("bash", "tools/walk.sh", ["record"], more);
+  const walk = (more = {}, mode = "record") => start("bash", "tools/walk.sh", [mode], more);
   git("init", "-q");
   for (const file of ["bins/a.rs", "crates/b.rs", "install/c.sh", "web/d.ts", "Cargo.lock", ...ONCE_FORGOTTEN, "README.md", "docs/README.md", "docs/e.md", "tools/walk/recorded/shop.txt"]) put(file, "one\n");
   put("web/package.json", '{ "packageManager": "pnpm@10.28.0" }\n');
@@ -45,7 +45,7 @@ function tree() {
   put("tools/walk/run.sh", `#!/bin/bash\nset -e\n${RUN}\n`);
   fs.chmodSync(path.join(at, "tools/walk/run.sh"), 0o755);
   for (const tests of ["recorded", "shop"]) put(`tools/walk/${tests}.test.mjs`, "");
-  for (const file of ["walk.sh", "walk/walked.sh", "walk/as-caller.sh"]) fs.copyFileSync(path.join(HERE, "..", file), path.join(at, "tools", file));
+  for (const file of ["walk.sh", "walk/walked.sh", "walk/as-caller.sh", "walk/compare.mjs"]) fs.copyFileSync(path.join(HERE, "..", file), path.join(at, "tools", file));
   commit("one");
   put("target/built", "");
   return { at, put, commit, read, run, walk, git, standIn, gone: () => fs.rmSync(at, { recursive: true, force: true }) };
@@ -190,6 +190,21 @@ test("a whole walk is of what its commit builds, however old what was there, and
   assert.equal(again.code, 0);
   t.commit("the recording");
   assert.equal(t.run("check").code, 0);
+  t.gone();
+});
+
+test("one that only walks, or compares, is written down by its steps, whatever answers otherwise than recorded", () => {
+  const t = tree();
+  for (const [mode, code] of [["steps", 0], ["check", 1]]) {
+    const { code: ended, said } = t.walk({}, mode);
+    assert.equal(ended, code, said);
+    assert.match(said, /wrote down [0-9a-f]+ as walked/);
+    assert.equal(t.read("tools/walk/recorded/shop.txt"), "one\n", "what was recorded is left");
+    assert.equal(t.run("check").code, 0);
+    fs.rmSync(path.join(t.at, "tools/walk/recorded/walked"));
+  }
+  t.put("during.sh", "exit 1\n");
+  for (const mode of ["steps", "check"]) assert.doesNotMatch(t.walk({}, mode).said, /wrote down/, "a step that failed");
   t.gone();
 });
 

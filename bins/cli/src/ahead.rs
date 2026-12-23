@@ -13,7 +13,9 @@ const PIECE: usize = 64 * 1024;
 
 /// `answer`, taken from now on whether or not it is read.
 pub(crate) fn read_ahead(answer: Box<dyn Read + Send>) -> impl Read {
-    // With nowhere to keep it, it is taken as it is read.
+    // With nowhere to keep it, it is taken as it is read. Nobody can take the file's name first (`nameless`): 128 bits of
+    // it are random, it is made exclusively and closed to others, and it has none once it is open.
+    // ast-grep-ignore: shared-temp-folder
     kept_in(nameless(&std::env::temp_dir()).ok(), answer)
 }
 

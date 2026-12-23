@@ -16,6 +16,7 @@ pub(super) fn release_problems(name: &str, text: &str) -> Vec<(usize, String)> {
     }
     let jobs = super::jobs(text);
     found.extend(missing_jobs(&jobs));
+    found.extend(asks_first(&jobs));
     found.extend(publish_graph(&jobs));
     found.extend(attach_graph(&jobs));
     found.extend(macos_targets(text));
@@ -40,6 +41,33 @@ fn missing_jobs(jobs: &[Job]) -> Vec<(usize, String)> {
         if !jobs.iter().any(|j| j.name == name) {
             found.push((1, why));
         }
+    }
+    found
+}
+
+/// The first job asks for the section of the release before this one, and nothing is built until it has (decision
+/// 0110): 0.1.10 and 0.1.11 were released from branches that nobody merged back into `main`.
+fn asks_first(jobs: &[Job]) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    let asks = |job: &Job| {
+        job.steps.iter().any(|step| {
+            !step.continue_on_error
+                && step.run.as_ref().is_some_and(|run| run.contains("tools/lib/release-before.sh"))
+        })
+    };
+    if !jobs.iter().any(|job| job.name == "check" && asks(job)) {
+        found.push((
+            1,
+            "release.yml's `check` job must run tools/lib/release-before.sh, or a release announces again what the \
+             one before it shipped (decision 0110)"
+                .into(),
+        ));
+    }
+    for job in jobs.iter().filter(|job| job.name != "check" && job.needs.is_empty()) {
+        found.push((
+            job.line,
+            format!("`{}` must need `check`, which refuses before anything is built", job.name),
+        ));
     }
     found
 }

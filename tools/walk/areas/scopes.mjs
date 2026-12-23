@@ -1,6 +1,7 @@
 // What a token held to one project's previews reaches, whichever words a request puts the rest in, and that a request
 // is read once: what its scope is judged by is what is done (decisions 0030, 0031, 0042).
 import { agentWith } from "../over-mcp.mjs";
+import { activityOf } from "../reports.mjs";
 import { newcomer } from "../team.mjs";
 import { api, area, check, done, equal, includes, lacks, step } from "../lib.mjs";
 
@@ -108,7 +109,7 @@ await step("over MCP the same token reaches the same: its project's previews, an
 });
 await step("the activity log says who was refused, and which project a copy was from", async () => {
   await ada.weft(`env copy-from ${P} --from ${OTHER} --environment production --overwrite --no-redeploy`, { code: 0 });
-  const log = (await ada.weft("activity", { code: 0, max: 1e6, short: (out) => [...new Set(out.split("\n").filter((l) => /refused|copy_from/.test(l)).map((l) => l.trim().replace(/^.*?(agent token|sc-ada)/, "$1")))].sort().join("\n") })).out;
+  const log = (await ada.weft("activity", { code: 0, max: 1e6, short: activityOf(/agent token|sc-ada/, /copy_from/) })).out;
   includes(log, "refused");
   includes(log, OTHER);
 });

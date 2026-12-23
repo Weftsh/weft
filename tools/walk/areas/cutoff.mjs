@@ -3,7 +3,7 @@
 // plane of its own (:4794, its data in the stack's Postgres), whose server reaches it through a wire of the walk's
 // (:4793, and :4787 for another server) that may cut it off or say something else.
 import http from "node:http";
-import { area, built, commit, deliver, deployments, done, equal, git, hostOf, includes, push, put, quietly, repo, sleep, step, until, write } from "../lib.mjs";
+import { area, built, commit, deliver, deployments, done, equal, git, hostOf, includes, PATIENCE, push, put, quietly, repo, sleep, step, until, write } from "../lib.mjs";
 import { database, ownControl } from "../own-control.mjs";
 import { server } from "../team.mjs";
 
@@ -76,7 +76,7 @@ await step("one that stops in the moment a build is reported leaves no deploymen
       setTimeout(() => cut(stop("SIGKILL")), after);
     };
     const one = id(await quietly(() => deployed()));
-    await Promise.race([cutting, sleep(90_000).then(() => { throw new Error("no build was reported"); })]);
+    await Promise.race([cutting, sleep(90_000 * PATIENCE).then(() => { throw new Error("no build was reported"); })]);
     stop = await start("cutoff", env);
     const ended = await quietly(() => ends(one, fails ? "failed" : "ready"));
     if (fails) includes(ended.error ?? "", "9", "why it failed");
@@ -169,7 +169,8 @@ await step("an app moves off a server though its next server, and then its own, 
   const visitor = (async () => { while (!end) { for (const h of hosts) { const a = await quietly(() => box.visit(h, "/", { timeout: 40_000 })).catch((e) => ({ status: String(e.message) })); if (a.status !== 200) missed.push(`${h.split("-")[0]} ${a.status} ${String(a.text ?? "").slice(0, 80).trim()}`); } await sleep(80); } })();
   try {
     blind(OTHER);
-    await op(["servers", "drain", box.id], { code: 0 });
+    // Which of the two goes first is as their projects' ids fell, made up for the run.
+    await op(["servers", "drain", box.id], { code: 0, short: (out) => out.replace(/^Moving \S+ from/, "Moving one of its apps from") });
     await sleep(20_000);
     equal(await holds(other), 0, "apps on the server that cannot read its table");
     blind(WIRE);

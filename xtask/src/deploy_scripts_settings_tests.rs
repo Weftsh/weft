@@ -2,10 +2,16 @@ use super::sandbox::{HealthServer, Sandbox, repo_root};
 use super::settings::problems;
 
 const CADDY: &str = "https://mcp.weft.sh {\n\tbind 127.0.0.1\n}\n";
+const CHANGELOG: &str = "# Changelog\n\n## Unreleased\n\n- 0.1.12 is next.\n\n## 0.2.0-rc.1 (2026-12-23)\n\n\
+                         ## 0.1.11 (2026-12-22)\n\n### 0.1.10\n";
+
+/// What is wrong with a file whose third line is `line`.
+fn conf(line: &str) -> Vec<String> {
+    problems(&format!("# Why\n\n{line}\n"), CADDY, CHANGELOG)
+}
 
 #[test]
 fn only_a_public_setting_whose_address_caddy_serves_may_stand_in_the_repository() {
-    let conf = |line: &str| problems(&format!("# Why\n\n{line}\n"), CADDY);
     assert_eq!(conf("WEFT_MCP_URL=https://mcp.weft.sh"), Vec::<String>::new());
     for refused in [
         "WEFT_SECRET_KEY=made-up",
@@ -14,9 +20,34 @@ fn only_a_public_setting_whose_address_caddy_serves_may_stand_in_the_repository(
         "WEFT_MCP_URL=https://mcp.weft.sh/",
         "LD_PRELOAD=/tmp/made-up.so",
         "WEFT_MCP_URL",
+        "WEFT_RELEASES_URL=https://releases.example",
     ] {
         let found = conf(refused);
         assert!(found.len() == 1 && found[0].contains("control-plane.public.env:3:"), "{refused}: {found:?}");
+    }
+}
+
+/// `WEFT_RELEASE_VERSION=0.1.12` on the day 0.1.11 was the newest: every server would have been sent for a release that
+/// is not there (decision 0245).
+#[test]
+fn the_release_named_for_the_servers_has_a_section_of_its_own_in_the_changelog() {
+    for named in [
+        "",
+        "# WEFT_RELEASE_VERSION=<version>",
+        "WEFT_RELEASE_VERSION=0.1.11",
+        "WEFT_RELEASE_VERSION=0.2.0-rc.1",
+    ] {
+        assert_eq!(conf(named), Vec::<String>::new(), "{named}");
+    }
+    for refused in ["0.1.12", "", "v0.1.11", "0.1.1", "0.1.10", "Unreleased", "\"0.1.11\"", "0.1.11 # newest"]
+    {
+        let found = conf(&format!("WEFT_RELEASE_VERSION={refused}"));
+        assert!(
+            found.len() == 1
+                && found[0].starts_with(".github/deploy/control-plane.public.env:3: WEFT_RELEASE_VERSION ")
+                && found[0].contains("CHANGELOG.md"),
+            "{refused}: {found:?}"
+        );
     }
 }
 

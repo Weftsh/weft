@@ -3,23 +3,20 @@
 //! standby. Turning it on (`crate::edge_on`) asks the provider for the address and records it with the server (or two
 //! servers) chosen as placement chooses; turning it off points every name back at its server, and the address is given
 //! back once resolvers have let it go. Every half minute each team's edge is looked at: a holder or standby that can no
-//! longer hold it is replaced by compare-and-set, judged against the servers as they stand (`Edge::choose_servers`), and
-//! the provider is brought to the record under the team's edge lock (`Edge::bring_provider`), as a server's destroy
-//! reads and acts under it (`guarded`).
+//! longer hold it is replaced by compare-and-set, judged against the servers as they stand (`crate::edge_choosing`), and
+//! the provider is brought to the record under the team's edge lock (`Edge::bring_provider`, `crate::edge_moves`), as a
+//! server's leaving reads and acts under it (`crate::edge_leaving`).
 
 // `core::net` holds addresses alone, no sockets.
 use core::net::IpAddr;
-use std::collections::BTreeMap;
-use std::future::Future;
 
-use weft_domain::edge::{changed, choose, not_routed, sort_out, turned_off};
-use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, TeamId, Timestamp, Unfit};
+use weft_domain::edge::{SortedOut, not_routed, region_of, sort_out, turned_off};
+use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, ServerRecord, TeamId};
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore,
     EdgeWritten, Ids, ProviderError, Sealer, ServerStore, ServerStoreError,
 };
 
-use crate::cloud_errors::lets_go;
 use crate::clouds::{CloudError, Clouds};
 
 /// Who an edge's entries in the activity log are from.
@@ -94,18 +91,18 @@ pub struct Edge<'a, S, Cl, A, X: ?Sized, I: ?Sized, C: ?Sized> {
     pub published: bool,
 }
 
-/// The team's servers in one account as edge mode sees them: those that may hold the address in placement's order,
-/// why each other may not, and the servers Weft made there.
+/// The team's servers as edge mode sees them for one account, and those Weft made there.
+#[derive(Debug)]
 pub(crate) struct Sorted {
-    pub fit: Vec<ServerId>,
-    pub unfit: BTreeMap<ServerId, Unfit>,
+    pub out: SortedOut,
+    pub servers: Vec<ServerRecord>,
     pub made: Vec<CloudServer>,
 }
 
 impl Sorted {
     /// That no server of `kind`'s account may hold the address, and why each of them may not.
     pub(crate) fn too_few(&self, kind: CloudKind) -> EdgeError {
-        let why = |made: &CloudServer| self.unfit.get(&made.id).map(|unfit| unfit.why(&made.id));
+        let why = |made: &CloudServer| self.out.unfit.get(&made.id).map(|unfit| unfit.why(&made.id));
         let why: Vec<String> = self.made.iter().filter_map(why).collect();
         let why = if why.is_empty() { String::new() } else { format!(": {}", why.join("; ")) };
         EdgeError::TooFew { kind: kind.as_str(), why }
@@ -145,12 +142,11 @@ where
             .into_iter()
             .filter(|s| s.kind == kind)
             .collect();
-        let records = self.servers.list(self.team).await?;
+        let servers = self.servers.list(self.team).await?;
         let placements = self.servers.placements().await?;
-        let held_in = || made.iter().find(|m| Some(&m.id) == holder).map(|m| m.region.as_str());
-        let region = region.or_else(held_in);
-        let (fit, unfit) = sort_out(&records, &placements, &made, kind, region, self.clock.now());
-        Ok(Sorted { fit, unfit, made })
+        let region = region_of(region, holder, &made);
+        let out = sort_out(&servers, &placements, &made, kind, region, self.clock.now());
+        Ok(Sorted { out, servers, made })
     }
 
     /// Turns edge mode off: the next pass over the team's names points each at its server again, and the address is given
@@ -185,7 +181,7 @@ where
     /// Disconnects `kind`'s account, unless the team's edge address is there, on or not yet given back: only the
     /// account's token gives it back, and an address never given back is billed for ever and keeps edge mode from
     /// being turned on again. An address asked for that no edge holds is given back with the token as it goes. Read and
-    /// acted on under the team's edge lock, as a destroy is (`guarded`).
+    /// acted on under the team's edge lock, as a server's leaving is (`guarded`).
     pub async fn disconnect(
         &self,
         provider: &impl ComputeProvider,
@@ -209,30 +205,7 @@ where
         outcome
     }
 
-    /// The first half of a look at the team's edge, while it is on: a holder or standby that can no longer hold the
-    /// address is replaced. What it wrote in the activity log. It reads and writes the store alone, so it waits on no
-    /// provider, and on no other team's; the region of an address made before Weft kept it is its holder's until the
-    /// other half has asked the provider (`made_in`).
-    pub async fn choose_servers(&self) -> Result<Vec<Activity>, EdgeError> {
-        let edge = self.servers.edge(self.team).await?;
-        let Some(edge) = edge.filter(EdgeRecord::on) else { return Ok(Vec::new()) };
-        let sorted = self.sorted(edge.cloud, edge.region.as_deref(), edge.holder.as_ref()).await?;
-        let (holder, standby) = choose(edge.holder.as_ref(), edge.standby.as_ref(), &sorted.fit);
-        let mut told = Vec::new();
-        if (holder.as_ref(), standby.as_ref()) != (edge.holder.as_ref(), edge.standby.as_ref()) {
-            let written =
-                self.servers.choose_edge(self.team, edge.revision, holder.as_ref(), standby.as_ref()).await?;
-            let unfit = |server: &ServerId| sorted.unfit.get(server).copied();
-            if let (EdgeWritten::Done(_), Some((what, why))) =
-                (written, changed(&edge, holder.as_ref(), standby.as_ref(), &unfit))
-            {
-                told.push(self.log(what, why).await?);
-            }
-        }
-        Ok(told)
-    }
-
-    /// The other half: the provider is brought to the record, and the address of an edge turned off is given back once
+    /// The second half of a look at the team's edge, after its servers are chosen (`crate::edge_choosing`): the provider is brought to the record, and the address of an edge turned off is given back once
     /// its time comes. What it wrote in the activity log. It holds the team's edge lock for as long as the provider
     /// takes to answer.
     pub async fn bring_provider(
@@ -271,34 +244,6 @@ where
         let entry = Activity { done: false, ..self.entry(what, why) };
         self.activity.record_alert(entry.clone()).await.map_err(ActivityStoreError::from)?;
         Ok(Some(entry))
-    }
-
-    /// Under the team's edge lock, reads the holder and routes the address to it where the provider routes it
-    /// elsewhere (the model's `Reconcile`). Nothing while the edge is off or no server holds it.
-    async fn reconcile(
-        &self,
-        provider: &impl ComputeProvider,
-        token: &str,
-        made: &[CloudServer],
-    ) -> Result<(), ProviderError> {
-        let Ok(held) = self.servers.lock_edge(self.team).await else {
-            return Err(ProviderError::Unavailable("the edge lock cannot be taken right now".to_owned()));
-        };
-        let routed = async {
-            let Ok(Some(edge)) = self.servers.edge(self.team).await else { return Ok(()) };
-            let holder = edge.holder.as_ref().and_then(|h| made.iter().find(|m| &m.id == h));
-            let Some(machine) = holder.and_then(|h| h.machine.as_ref()).filter(|_| edge.on()) else {
-                return Ok(());
-            };
-            let now = provider.address(token, &edge.address_id).await?;
-            if now.routed_to.as_deref() == Some(machine.as_str()) {
-                return Ok(());
-            }
-            provider.route_address(token, &edge.address_id, machine.as_str()).await
-        }
-        .await;
-        self.servers.unlock_edge(held).await;
-        routed
     }
 
     /// Under the team's edge lock, gives the address back to the provider (one it no longer has counts as given back)
@@ -343,47 +288,6 @@ pub(crate) fn on_already(edge: &EdgeRecord) -> EdgeError {
         Some(when) => EdgeError::TurningOff { address: edge.address, when },
         None => EdgeError::AlreadyOn(edge.address),
     }
-}
-
-/// Whether `server`, about to be destroyed at `now`, may go: not while the team's edge names it, nor while its address
-/// is routed to it and another server is to take it, or anybody is led there. With no holder there is none to wait for:
-/// the names point at the servers themselves, and once resolvers know it the provider takes the address off the machine
-/// it deletes, and the next holder is given it by the next pass. Read and acted on under the team's edge lock, with
-/// `destroy`, as the models' `Destroy` (`specs/tla/EdgeAddress.tla`, `specs/tla/EdgeGivenBack.tla`).
-pub(crate) async fn guarded<S, P, T>(
-    servers: &S,
-    provider: &P,
-    token: &str,
-    server: &CloudServer,
-    now: Timestamp,
-    destroy: impl Future<Output = Result<T, CloudError>>,
-) -> Result<T, CloudError>
-where
-    S: EdgeStore,
-    P: ComputeProvider,
-{
-    let held = servers.lock_edge(&server.team).await.map_err(|e| CloudError::Unavailable(e.to_string()))?;
-    let outcome = async {
-        let edge = servers.edge(&server.team).await.map_err(|e| CloudError::Unavailable(e.to_string()))?;
-        if let Some(edge) = edge.filter(|e| e.cloud == server.kind) {
-            let routed_here = match provider.address(token, &edge.address_id).await {
-                Ok(address) => address
-                    .routed_to
-                    .is_some_and(|to| server.machine.as_ref().is_some_and(|m| m.as_str() == to)),
-                Err(ProviderError::NotFound(_)) => false,
-                Err(error) => return Err(error.into()),
-            };
-            let led_here = edge.holder.is_some() || edge.leads_nobody_at().is_none_or(|at| now < at);
-            if edge.names(&server.id) || (routed_here && led_here) {
-                let (server, address) = (server.id.to_string(), edge.address);
-                return Err(CloudError::InEdge { server, address, when: lets_go(&edge) });
-            }
-        }
-        destroy.await
-    }
-    .await;
-    servers.unlock_edge(held).await;
-    outcome
 }
 
 #[cfg(test)]

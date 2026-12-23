@@ -74,6 +74,21 @@ export class Person {
     const { fields } = form(page.text);
     return this.open(`${GITHUB}/login/oauth/approve?${new URLSearchParams({ ...fields, login: this.login })}`, options.short ? { short: options.short } : {});
   }
+  /** On a page that goes on to GitHub to ask who they are (`asked`, not followed), they say so: where that leads outside the control plane. */
+  confirms(asked) {
+    const next = (page) => page.headers.location ?? /url=(.+)$/i.exec(page.headers.refresh ?? "")?.[1];
+    check(next(asked), `${this.login} is sent nowhere from ${asked.url}: ${asked.status}`);
+    return quietly(async () => {
+      const { fields } = form((await this.open(new URL(next(asked), asked.url).href)).text);
+      let to = `${GITHUB}/login/oauth/approve?${new URLSearchParams({ ...fields, login: this.login })}`;
+      do {
+        const page = await this.open(to, { follow: false });
+        check(next(page), `${this.login} is sent nowhere from ${new URL(to).pathname}: ${page.status} ${page.text.slice(0, 300)}`);
+        to = new URL(next(page), to).href;
+      } while (new URL(to).origin === new URL(asked.url).origin);
+      return to;
+    });
+  }
   signIn = () => quietly(() => this.through(`${CP}/v1/auth/github?next=%2F`));
   /** A call of the dashboard's: with their session, from the control plane's own pages. */
   api(method, at, body, options = {}) {
@@ -86,7 +101,7 @@ export class Person {
     return quietly(() => this.open(`${CP}${action}`, { method: "POST", body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } }));
   }
   /**
-   * `weft login` on their machine, confirmed in their browser; answers their token, how the CLI ended and, where a team
+   * `weft login` on their machine, confirmed in their browser and there at GitHub; answers their token, how the CLI ended and, where a team
    * had asked them, the page that said so, answered with `which`.
    */
   async login_({ which } = {}) {
@@ -97,7 +112,7 @@ export class Person {
       if (asked) page = await this.answers(page, which);
       const { action, fields, found } = form(page.text);
       check(found && action === "/v1/auth/cli", `no "Sign the CLI in" on ${page.url}: ${page.text.slice(0, 300)}`);
-      const back = await quietly(() => this.open(`${CP}${action}`, { method: "POST", body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } }));
+      const back = await quietly(() => this.through(`${CP}${action}`, { method: "POST", body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } }));
       const code = await cli.ended;
       return { code, out: cli.said(), page: back.text, asked, token: cli.token(), config: cli.config };
     } finally {
@@ -148,7 +163,7 @@ function start(program, env, log, { dns, host, cgroups } = {}) {
 }
 const gone = (child) => child.exitCode !== null || child.signalCode !== null;
 /** One agent of the walk's starts at a time: each tries a container called weft-check first, and cgroups are one here. */
-async function alone(fn) {
+export async function alone(fn) {
   const at = `${E}/walk/starting`;
   await until("the other agents to have started", async () => { fs.mkdirSync(at); return true; }, { timeout: 60_000, every: 50 });
   try {
@@ -177,11 +192,15 @@ export class Server {
     }, `agent-${this.name}.log`, { host: this.host, cgroups: this.cgroups && this.name });
     return this;
   }
-  /** Its agent, started and past its own looks at what this machine can do. */
-  starts = () => alone(async () => {
-    this.agent();
-    await until(`${this.name}'s agent to say how apps run`, async () => /^builds run/m.test(this.said()), { timeout: 40_000, every: 50 });
-    check(!/apps run as plain processes/.test(this.said()), `${this.name}'s agent makes no containers: ${/^apps run.*/m.exec(this.said())}`);
+  /** Its agent, started, or started again, and past its own looks at what this machine can do. */
+  starts = (key = this.key) => alone(async () => {
+    // One log for every time it starts: what it said before is not this time's.
+    const log = `${E}/agent-${this.name}.log`;
+    const before = fs.existsSync(log) ? this.said().length : 0;
+    const now = () => this.said().slice(before);
+    this.agent(key);
+    await until(`${this.name}'s agent to say how apps run`, async () => /^builds run/m.test(now()), { timeout: 40_000, every: 50 });
+    check(!/apps run as plain processes/.test(now()), `${this.name}'s agent makes no containers: ${/^apps run.*/m.exec(now())}`);
     return this;
   });
   router() {
@@ -256,10 +275,11 @@ export async function server(person, { name, address, memory, acme, internet, pl
   made.router();
   await made.starts();
   made.script = script;
+  // With what its agent finds of its hygiene, which it sends a moment later and every list of servers tells from then on.
   await until(`${name} to call in`, async () => {
     const list = (await person.weft(["--json", "servers", "list"], { code: 0 })).json();
-    return (list.servers ?? list).find((s) => s.id === id && (s.online ?? s.status === "online"));
-  }, { timeout: 30_000 });
+    return (list.servers ?? list).find((s) => s.id === id && (s.online ?? s.status === "online") && s.hygiene);
+  }, { timeout: 90_000 });
   return made;
 }
 export { http, sleep, write };

@@ -116,7 +116,9 @@ pub(crate) fn lets_go(edge: &EdgeRecord) -> String {
     match edge.given_back_when() {
         Some(when) => format!("edge mode is off and it is given back {when}"),
         None if edge.holder.is_some() => {
-            "the next look at the edge, within a minute, takes it off this server".to_owned()
+            "it answers there until the cloud has moved it to another server, which the next look at the edge, within a \
+             minute, asks for"
+                .to_owned()
         }
         None => {
             let when = edge.leads_nobody_when();

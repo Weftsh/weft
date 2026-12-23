@@ -34,7 +34,11 @@ program and what to forward to it; a reinstall keeps the ports chosen and puts i
 restarts, its apps serving on, and the router hands its sockets to the new release's, refusing nobody (decisions 0060
 and 0175). The server's own SSH key is kept the first
 time, and a server that presents another later is sent nothing. `weft servers install-script <id> | ssh
-root@<host> bash` does the same by hand. `weft servers remove <id>` takes a server back out of the team: refused while
+root@<host> bash` does the same by hand, over your own SSH; as another user, on another port, it is
+`weft servers install-script <id> | ssh -p 2222 deploy@<host> sudo -n bash`. The server's row in the dashboard writes it
+out for you, to run where you ran `weft login`: the script holds the key that enrols the
+server, which a browser is not given.
+`weft servers remove <id>` takes a server back out of the team: refused while
 an app runs on it, it takes Weft off the server over SSH with the `weft-uninstall` every install leaves there, forgets
 the server's SSH key and refuses its agent's key from then on; a server it cannot reach is removed all the same, and
 the answer says to run `sudo weft-uninstall` there (decision 0063). Where the team has a bucket, the answer also names
@@ -107,7 +111,9 @@ production off it. Label one or more servers `build`, the others `prod` or `prev
 deploy is built on a build server and kept in the bucket, and the server that runs it takes it from there and is ready
 once it has it, so the servers that run apps stay calm while builds run. A build that fails there fails the deploy,
 naming the build server, and the app's server builds nothing; with no build server online, or no bucket, the app's
-server builds it itself (decision 0094). It also shows where each server is reached: its agent reports the address its route to the
+server builds it itself (decision 0094). A build may hold programs compiled for the processor it was made on, so a build
+server builds only for servers with its own kind, x86_64 or aarch64: with servers of both kinds, label a build server of
+each, or a server with none of its kind builds its own deploys. It also shows where each server is reached: its agent reports the address its route to the
 control plane leaves from, which on most servers is their public one, or `WEFT_PUBLIC_ADDRESS` on a server
 behind NAT: add `WEFT_PUBLIC_ADDRESS=<its public address>` to `/etc/weft/agent.env` there and run `systemctl restart
 weft-agent`, once, as installing Weft on it again keeps that line. That is where Weft points the names of the apps it
@@ -175,8 +181,8 @@ each is built there from the commit it was deployed at, so it serves the same co
 they were.
 
 Second, a connected account is autoscaled (decision 0025): every half minute the control plane looks at the pool, and
-when apps set aside more than 80% of the memory on active servers, or a build waits for an app no server has
-room for, it adds a server there, within the limit. It weighs load as well (decision 0093): a server running two or
+when apps set aside more than 80% of the memory on active servers, or the apps waiting for a server do not all fit
+on the ones there are, it adds a server there, within the limit. It weighs load as well (decision 0093): a server running two or
 more apps is busy when they use more than 80% of its processors for three minutes running, when one of them answers
 at least twice as slowly while asked half as often again, or when their requests are rising fast enough to fill it within ten
 minutes, about the time a new server takes to take its first app. Then the busiest app (the slow one, when that is
@@ -190,7 +196,8 @@ billed, and how to remove it. When the load is low, a server Weft made is draine
 first, one at a time (decision 0071), unless one fits nowhere or is a production that a custom domain reaches by
 that server's address, which only you can point elsewhere; then it is kept, and `weft activity` says why. `weft
 servers drain <server>` moves a server's apps off by hand (`weft servers undrain` stops it, letting the move under
-way finish), and `weft servers destroy` refuses a server that still runs any. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
+way finish), and `weft servers destroy` refuses a server that still runs any. With edge mode on, one that visitors still reach by the
+edge address is left draining until your provider has moved the address: destroy it again then. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
 is given up on and destroyed, and a server whose creation went unanswered keeps its place under the limit until
 the provider is asked what it holds, within ten minutes, so nothing is billed unseen or made twice (decision 0038);
 until then `weft servers destroy` says it cannot tell yet, and asks you to try again.
@@ -225,8 +232,14 @@ With one or more online production servers in a connected account, edge mode giv
 (decision 0086): `weft edge enable --cloud hetzner` takes a floating address from the provider (a Floating IP on
 Hetzner, a Reserved IP on DigitalOcean or Vultr) and puts it on the server there with the most room as the holder
 (and assigns the next server as standby when a second server is online, or automatically as soon as one joins).
-The holder answers at it, the standby takes it when the holder goes offline or its router stops, and Weft's names
-point at it. A connection for an app on another of your servers is passed on whole by the holder, its TLS untouched, with
+The holder answers at it, and Weft's names point at it. The standby takes it when the holder's agent has not called Weft
+for a minute and its router does not answer either, or as soon as the agent says that the router stopped or the server
+leaves the pool. A holder whose agent alone is quiet goes on answering visitors, so it keeps the address for five
+minutes; then the standby takes it, as the holder no longer hears of apps that move. When neither can hold it, another
+of your servers there takes it. While no server's agent reaches Weft, the address stays with one whose router answers;
+only when none does do the names point at each app's own server. Each server that may come to hold it knows ahead of
+time where every app runs, so it answers for all of them from the first connection: those Weft made in that account, in a
+region the provider routes the address to, that take production. A connection for an app on another of your servers is passed on whole by the holder, its TLS untouched, with
 a PROXY header naming the visitor, so that app's firewall and access log see who it was. A production spread across
 servers (above) is passed to each server serving it in turn, connection by connection, and an edge server that runs it
 answers its own turns. `weft edge` says who
@@ -289,8 +302,9 @@ else goes wrong, Weft itself included, is in [self-hosting](self-hosting.md#when
 A server may no longer have the build: one short of disk removes those that nothing is routed to. It then takes the build
 from the team's bucket or builds it again from the same commit, once any build already running there has ended, and
 until that is done it goes on serving the deployment it served before (decision 0036). So visitors still get the one
-you left for as long as the build takes, and while it fails, which is tried again every ten minutes; a line in the
-project's log says which deployment they get. A deployment made from a folder has no commit to build again, so only the
+you left for as long as the build takes, and while it fails, which is tried again every ten minutes.
+`weft deployments list shop` and the Deployments tab say which one they get, and why the build failed (decision 0222). A
+deployment made from a folder has no commit to build again, so only the
 server it was first deployed on runs it: where production runs on another, deploy the folder to production in place of
 promoting its preview, which that server never gets.
 
@@ -482,7 +496,9 @@ when the agent is root, and beside the agent in the cgroup systemd hands its uni
 systemd 254 or later: Ubuntu 24.04, Debian 13). A preview
 promoted to production is raised to production's limits without a restart. Its disk is the server's, less a floor the
 agent keeps free, a tenth of the space and a twentieth of the files (`WEFT_DISK_FLOOR`, decision 0185): under it, the
-agent first prunes buildah's store of images earlier Dockerfile builds left unused (decision 0192), then removes builds over an hour old that nothing routes or runs, then stops the app that wrote most since it
+agent first prunes buildah's stores of the images earlier Dockerfile builds left unused and of base images no project
+is built from any more (decisions 0192, 0220), then removes builds over an hour old that nothing routes or runs, then
+stops the app that wrote most since it
 last looked, keeping its files. Its visitors are answered 503, its deployment reads failed, saying why, and it stays
 stopped, across a restart of the agent, until another deployment of it is served. Until there is room again nothing
 builds or starts there, and a deploy to the server fails saying how much of its disk is free.
@@ -499,7 +515,11 @@ reached only through the router, with its sign-in, firewall and rate limits.
 A repository with a Dockerfile, and no `platform.json`, `vercel.json` or Procfile, is built into an image on its
 server and runs as that image says (decision 0077). The agent builds it with buildah, as the `weft` user with no
 daemon, with the project's build variables as build arguments (only the `ARG`s it declares see them), keeping the
-layers for the next build; the build log shows each step. The image runs in runc on its own filesystem, with its own
+layers and cache mounts (`RUN --mount=type=cache`) for the next build, production's and previews' apart and no other
+project's; the build log shows each step. The build has a network of its own: it reaches the internet and your DNS, and
+neither the server's own loopback nor its cloud's metadata service, whatever `ADD` or `RUN --network=host` asks for. Of
+the server's files it finds the programs, read-only, whatever a mount asks for. It is stopped past its time, its memory
+or 4,096 processes. The image runs in runc on its own filesystem, with its own
 entrypoint, command, variables and working directory, in a network of its own that pasta joins to the server's: the
 router reaches it on its Weft port, forwarded to the lowest port the image exposes (else 8080), which `PORT` says
 too, so an app that listens on a port of its own works. It sees none of the server's folders and none of the agent's
@@ -776,11 +796,11 @@ with no bucket is told to connect one (decision 0058).
 
 ### From your app's code
 
-`@weft/app` does the same from the app's own code, in Node 18 or later, Bun or Deno, with the key the app already has
+`@weftsh/app` does the same from the app's own code, in Node 18 or later, Bun or Deno, with the key the app already has
 (decision 0105):
 
 ```js
-import { blobs, jobs } from "@weft/app";
+import { blobs, jobs } from "@weftsh/app";
 
 await blobs.put("avatars/ada.png", bytes, { contentType: "image/png" });
 const file = await blobs.get("avatars/ada.png"); // the bucket's Response, or null when there is no file
@@ -903,8 +923,10 @@ it answering again.
 
 A browser signed in with GitHub uses the API with its session, as the dashboard does (decision 0042): a member's
 session acts for their team, a change it asks for must come from the control plane's own pages (another site's
-is refused with 403), it is not given variables' values (`weft env pull` reads them, with a token), and
-`POST /v1/auth/sign-out` ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
+is refused with 403), it is not given variables' values or a server's install script, and may not make a token, run a
+command or add a member (`weft env pull`, `weft servers install-script`, `weft tokens create`, `weft run` and `weft members
+add` do, with a token; the Team page adds a member once GitHub has confirmed who asks), and `POST /v1/auth/sign-out`
+ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
 dashboard's built files (`pnpm --dir web/dashboard build` makes `web/dashboard/out`) and the control plane serves
 them at every path the API does not answer: a member signs in with GitHub and sees and makes their team's
 projects, through the same operations as the CLI and MCP. Someone signed in but on no team is told who can add
@@ -927,7 +949,8 @@ Coding agents get the same operations as MCP tools, two ways (decision 0161). Th
 any MCP client that speaks HTTP. The first time it connects, the client opens your browser on the control plane, you
 sign in with GitHub if you have not, and a page asks whether that program, by the name it gave and the port on your
 computer it listens on, may be let in, and to do what: read every project, read those you tick, or do everything you
-can. Allow it and the client is handed a token of its own for 90 days, listed with your other tokens by the client's
+can. For everything you can, GitHub then asks which account you are, and only yours lets it in; reading takes no more than
+the one click. Allow it and the client is handed a token of its own for 90 days, listed with your other tokens by the client's
 name and what it may do, which stops working the moment you leave the team or revoke it; `weft activity` says when you
 let it in, and names it beside you in every change it makes. For an agent that deploys one project, make an agent token
 (`weft tokens create`) and have the client send it instead, as a client that cannot sign in does (CI, say):

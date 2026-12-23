@@ -27,6 +27,7 @@ const SECRETS = [
   ["a preview's cookie", `ann.${at}.${base64url(64)}`, (s) => `cookie: weft_preview=${s}; weft_pending=${s}`],
   ["a share link's cookie", `${at}.${base64url(64)}`, (s) => `set-cookie: weft_share=${s}; Path=/`],
   ["a bypass cookie", base64url(64), (s) => `set-cookie: __Host-weft_bypass=${s}; Path=/`],
+  ["what a browser asked before it went to GitHub, sealed", base64url(200), (s) => `<   set-cookie: weft_asked_asked_917sekf6jxqg3vxs=${s}; HttpOnly; Path=/v1/auth/github`],
   ["a screenshot's grant", base64url(64), (s) => `GET /?weft_smoke=1&grant=${s} HTTP/1.1`],
   ["a share link", base64url(32), (s) => `  https://b--shop-abcdefgh.preview.example.test/_weft/share?link=${s}`],
   ["the link in a mail", base64url(32), (s) => `Confirm: http://127.0.0.1:4700/v1/alerts/confirm?token=${s}`],
@@ -93,6 +94,9 @@ test("ids, times and hashes are written as what they are", () => {
     ["msg_deploy_failed_rev_k3vq9x2m7d4ha8nf", "msg_deploy_failed_rev_<id>"],
     ["msg_server_hygiene_alert_srv_k3vq9x2m7d4ha8nf_1797934913280", "msg_server_hygiene_alert_srv_<id>_<ms>"],
     ["at 2026-12-22T01:02:03.456Z, 3 minutes ago", "at <time>, <ago>"],
+    ["pl-shop previews; 1 running, 2 idle; room for 14 more", "pl-shop previews; <3 running or idle>; room for 14 more"],
+    ["pl-shop previews; 2 running, 1 idle; room for 14 more", "pl-shop previews; <3 running or idle>; room for 14 more"],
+    ["hygiene; 1 running, 1 stopped for filling the disk; room", "hygiene; <1 running or idle>, 1 stopped for filling the disk; room"],
     ["Tue, 22 Dec 2026 01:02:03 GMT", "<time>"],
     ["built in 12.4s", "built in <n> s"],
     ["https://main--shop-k3vq9x2m.preview.weft.localhost/", "https://main--shop-<scope>.preview.weft.localhost/"],
@@ -100,12 +104,33 @@ test("ids, times and hashes are written as what they are", () => {
     ["acme/shop@1a2b3c4", "acme/shop@<commit>"],
     ["127.0.0.1:41234 answered, 127.0.0.1:8080 did not", "127.0.0.1:<port> answered, 127.0.0.1:8080 did not"],
     ['"machine": "12", "ipv4": "203.0.113.12"', '"machine": "<n>", "ipv4": "203.0.113.<n>"'],
+    ["Settled on the secret key a5d4e492: no change of it is under way.", "Settled on the secret key <key>: no change of it is under way."],
+    ["Settled on the secret key 12345678: no", "Settled on the secret key <key>: no"],
+    ['{"id":12,"event":"deploy.failed"}', '{"id":<n>,"event":"deploy.failed"}'],
+    // An answer handed on inside another's text, as a tool of MCP's is.
+    [String.raw`\"seq\": 421,`, String.raw`\"seq\": <n>,`],
+    ['"id": 4,\n    "event": "server.offline"', '"id": <n>,\n    "event": "server.offline"'],
+    ['"smoke": {"status": 200, "millis": 8}', '"smoke": {"status": 200, "millis": <n>}'],
+    ["cookie: weft_session=<value>; weft_asked_asked_917sekf6jxqg3vxs=<value>", "cookie: weft_session=<value>; weft_asked_asked_<id>=<value>"],
+    ["refresh: 0; url=/v1/auth/github/confirm?request=asked_qf7n7jcy0w3say9s", "refresh: 0; url=/v1/auth/github/confirm?request=asked_<id>"],
+    ["up to date, audited 1 package in 800ms", "up to date, audited 1 package in <a while>"],
+    ["added 12 packages, and audited 13 packages in 2s", "added 12 packages, and audited 13 packages in <a while>"],
     ["Max-Age=599; retry-after: 41", "Max-Age=<n>; retry-after: <n>"],
+    // What is left of a token's life, asked just before or just after a second had gone.
+    ['"expires_in": 7775999,', '"expires_in": <n>,'],
+    ['{"expires_in":7776000}', '{"expires_in":<n>}'],
+    // By who built on that server before, and by what Node released last.
+    ["  Node 22.24.0, fetched from nodejs.org\n  npm", "  Node 22.<n>, <fetched or kept>\n  npm"],
+    ["  Node 22.24.0, kept on this server\n  npm", "  Node 22.<n>, <fetched or kept>\n  npm"],
+    [String.raw`"Node 20.18.1, kept on this server\npnpm 9.15.0, fetched from registry.npmjs.org\n"`, String.raw`"Node 20.<n>, <fetched or kept>\npnpm 9.15.0, <fetched or kept>\n"`],
+    ["Ruby's system, docker.io/library/ruby:3.3.14-bookworm, pulled", "Ruby's system, docker.io/library/ruby:3.3.14-bookworm, <fetched or kept>"],
   ]) assert.equal(normalise(said), kept);
 });
 test("what an app and its author say is left as it is", () => {
   for (const said of [
     "shop v1 GET /items/42?page=3 200", "error: no project `srv_browser`", "repo    acme/shop", "exit 7, 512 MB, 3 replicas",
     "x-vercel-cache: PRERENDER", "GREETING=hello", "content-type: text/html; charset=utf-8", "20 of 100 requests", "node:22-alpine",
+    "what production's last build kept on this server", "Node 22.24.0 is what it asks for", "the lever, pulled twice",
+    "3 running, 1 idle",
   ]) assert.equal(normalise(said), said);
 });

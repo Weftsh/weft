@@ -1,7 +1,8 @@
 // A program on the person's own computer waiting for its sign-in, as `weft login` and an MCP client wait (decisions
 // 0013 and 0161): it listens on 127.0.0.1, on a port the system picks, and keeps the query of every request the
-// browser is sent on to it.
+// browser is sent on to it, which the icon a browser asks for by itself is not.
 
+import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -13,10 +14,14 @@ export interface Program {
   readonly close: () => Promise<void>;
 }
 
+/** The challenge of a verifier the program keeps, which proves the code it is handed is its own. */
+export const challengeOf = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
+
 export async function listening(): Promise<Program> {
   const heard: URLSearchParams[] = [];
   const server: Server = createServer((request, response) => {
-    heard.push(new globalThis.URL(request.url ?? "/", "http://127.0.0.1").searchParams);
+    const url = new globalThis.URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname !== "/favicon.ico") heard.push(url.searchParams);
     response.writeHead(200, { "content-type": "text/plain" });
     response.end("You can close this tab.");
   });

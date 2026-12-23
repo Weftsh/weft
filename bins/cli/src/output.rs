@@ -1,11 +1,9 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
-use weft_contracts::{
-    ApiError, LogLineView, MemberAdded, MemberList, MemberView, ServerConnected, ServerInstalled,
-};
+use weft_contracts::{ApiError, LogLineView, MemberList, MemberView, ServerConnected, ServerInstalled};
 
 use crate::Done;
-use crate::tables::{deployments, servers, table};
+use crate::tables::{deployments, live, servers, table};
 
 /// Signing in, tokens, and the team's members.
 fn people(done: &Done) -> String {
@@ -25,14 +23,7 @@ fn people(done: &Done) -> String {
         Done::TokenCreated(created, now) => crate::tokens::created(created, *now),
         Done::Tokens(list, now) => crate::tokens::listed(list, *now),
         Done::TokenRevoked(revoked) => crate::tokens::revoked(revoked),
-        Done::MemberAdded(MemberAdded { login, added, join_at: Some(at) }) => {
-            let asked = if *added { "is asked" } else { "has been asked, and has not said yes yet," };
-            format!("{login} {asked} onto your team: they are on it once they say yes at {at}")
-        }
-        Done::MemberAdded(added) if added.added => {
-            format!("Added {}: they can sign in with GitHub, use the API and open previews.", added.login)
-        }
-        Done::MemberAdded(added) => format!("{} is a member already.", added.login),
+        Done::MemberAdded(added) => added.said(),
         Done::Members(list) => members(list),
         Done::MemberRemoved(removed) if removed.removed => {
             format!("Removed {}: their tokens and sessions stop working now.", removed.login)
@@ -135,7 +126,7 @@ pub(crate) fn text(done: &Done) -> String {
             "No deployments yet. Start one with `weft deploy <project>`.".to_owned()
         }
         Done::Deployments(list) => deployments(list),
-        Done::Live(project, d) => format!("{project} now serves {} ({})\n  url   {}", d.id, d.branch, d.url),
+        Done::Live(project, d) => live(project, d),
         Done::Servers(list, _) if list.is_empty() => {
             "No servers yet. Start `weft-agent` on a server with this control plane's address and agent token.".to_owned()
         }

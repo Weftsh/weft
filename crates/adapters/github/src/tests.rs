@@ -14,6 +14,9 @@ use super::*;
 
 const SECRET: &str = "the-client-secret";
 const TOKEN: &str = "gho_issued-for-octocat";
+const CODE: &str = "code-for-octocat";
+/// One it issued when asked with the contract's challenge.
+const CONFIRMING: &str = "code-for-octocat-confirming";
 
 /// Codes GitHub issued and has not seen used.
 type Codes = Arc<Mutex<BTreeSet<String>>>;
@@ -43,7 +46,9 @@ async fn access_token(State(codes): State<Codes>, body: String) -> Json<Value> {
     if field("redirect_uri") != weft_testkit::github_sign_in::REDIRECT {
         return Json(json!({ "error": "redirect_uri_mismatch" }));
     }
-    if codes.lock().unwrap().remove(&field("code")) {
+    let unproven =
+        field("code") == CONFIRMING && field("code_verifier") != weft_testkit::github_sign_in::VERIFIER;
+    if codes.lock().unwrap().remove(&field("code")) && !unproven {
         Json(json!({ "access_token": TOKEN, "token_type": "bearer", "scope": "read:org" }))
     } else {
         Json(
@@ -92,8 +97,8 @@ async fn memberships(headers: HeaderMap, query: axum::extract::RawQuery) -> Resu
 }
 
 /// A stand-in GitHub on a port of its own, and the adapter pointed at it.
-async fn make() -> ((GitHubOAuth, String), ()) {
-    let codes: Codes = Arc::new(Mutex::new(BTreeSet::from(["code-for-octocat".to_owned()])));
+async fn make() -> ((GitHubOAuth, String, String), ()) {
+    let codes: Codes = Arc::new(Mutex::new(BTreeSet::from([CODE.to_owned(), CONFIRMING.to_owned()])));
     let app = Router::new()
         .route("/login/oauth/access_token", post(access_token))
         .route("/user", get(user))
@@ -104,7 +109,7 @@ async fn make() -> ((GitHubOAuth, String), ()) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
-    ((GitHubOAuth::at("Iv1.client", SECRET, &base, &base), "code-for-octocat".to_owned()), ())
+    ((GitHubOAuth::at("Iv1.client", SECRET, &base, &base), CODE.to_owned(), CONFIRMING.to_owned()), ())
 }
 
 fn run<F: std::future::Future>(future: F) -> F::Output {
@@ -141,7 +146,7 @@ fn reads_every_organisation_and_team_of_someone_in_more_than_a_page_of_them() {
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await });
         let github = GitHubOAuth::at("Iv1.client", SECRET, &base, &base);
-        let person = github.identify("a-code", weft_testkit::github_sign_in::REDIRECT).await.unwrap();
+        let person = github.identify("a-code", weft_testkit::github_sign_in::REDIRECT, None).await.unwrap();
         assert_eq!((person.orgs.len(), person.teams.len(), person.admin_of.len()), (130, 130, 130));
         assert!(person.orgs.contains("org-129") && person.teams.contains("org-129/design"));
     });
@@ -150,16 +155,16 @@ fn reads_every_organisation_and_team_of_someone_in_more_than_a_page_of_them() {
 #[test]
 fn says_github_is_unreachable_rather_than_that_the_person_was_refused() {
     let github = GitHubOAuth::at("id", SECRET, "http://127.0.0.1:1", "http://127.0.0.1:1");
-    let answer = run(github.identify("code", weft_testkit::github_sign_in::REDIRECT));
+    let answer = run(github.identify("code", weft_testkit::github_sign_in::REDIRECT, None));
     assert!(matches!(answer, Err(GitHubError::Unavailable(_))), "{answer:?}");
 }
 
 #[test]
 fn refuses_when_the_apps_secret_is_wrong() {
     run(async {
-        let ((good, code), ()) = make().await;
+        let ((good, code, _), ()) = make().await;
         let wrong = GitHubOAuth::at("id", "not-the-secret", &good.web, &good.api);
-        let answer = wrong.identify(&code, weft_testkit::github_sign_in::REDIRECT).await;
+        let answer = wrong.identify(&code, weft_testkit::github_sign_in::REDIRECT, None).await;
         assert_eq!(answer, Err(GitHubError::Refused("incorrect_client_credentials".to_owned())));
     });
 }
@@ -169,7 +174,7 @@ fn never_follows_a_redirect_off_github_and_so_never_hands_the_apps_secret_there(
     run(async {
         let vendor = weft_testkit::redirect::Redirecting::start();
         let github = GitHubOAuth::at("the-client", "the-apps-secret", &vendor.url, &vendor.url);
-        assert!(github.identify("a-code", "https://weft.test/back").await.is_err());
+        assert!(github.identify("a-code", "https://weft.test/back", None).await.is_err());
         vendor.assert_nothing_followed();
     });
 }
@@ -179,7 +184,7 @@ fn reads_no_more_of_an_answer_without_end_than_its_most() {
     run(async {
         let vendor = weft_testkit::endless::Endless::start();
         let github = GitHubOAuth::at("the-client", "the-apps-secret", &vendor.url, &vendor.url);
-        assert!(github.identify("a-code", "https://weft.test/back").await.is_err());
+        assert!(github.identify("a-code", "https://weft.test/back", None).await.is_err());
         vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });
 }

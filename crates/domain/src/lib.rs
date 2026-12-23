@@ -21,7 +21,9 @@ pub mod api_routes;
 pub mod app_key;
 pub mod app_ports;
 pub mod app_states;
+pub mod asked_at_github;
 pub mod autoscale;
+pub mod autoscale_even;
 pub mod autoscale_load;
 mod autoscale_spread;
 mod autoscale_words;
@@ -50,6 +52,7 @@ pub mod commit_note;
 mod condition_check;
 pub mod config_warning;
 pub mod connect;
+pub mod container_network;
 pub mod cookie_site;
 pub mod cron;
 pub mod custom_domain;
@@ -98,7 +101,7 @@ pub mod job;
 pub mod kept;
 pub mod lifecycle;
 pub mod limits;
-mod local_env;
+pub mod local_env;
 pub mod local_path;
 mod lockdown;
 pub mod machine_id;
@@ -201,10 +204,11 @@ pub use app_key::{
     ProductionKey, Rotation,
 };
 pub use app_ports::{APP_PORTS, FIREWALL_TABLE, firewall_rules};
-pub use app_states::{Awake, IDLE_AFTER, Room, STOPPED_WHY, ServerApp, ServerApps, StateCounts, most_awake};
-pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};
+pub use app_states::{
+    Awake, IDLE_AFTER, Room, STOPPED_WHY, ServerApp, ServerApps, StandsInFor, StateCounts, most_awake,
+};
+pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, spreading};
 pub use autoscale_load::{AppLoad, Busy, ServerLoad};
-pub use autoscale_spread::spreading;
 pub use autoscale_words::{busy_words, explain};
 pub use background_job::{
     BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,
@@ -218,7 +222,7 @@ pub use blob::{
 pub use bucket::{BucketError, BucketPlace, DEFAULT_PREFIX, StorageConnection, check_bucket_keys};
 pub use bucket_away::BucketAway;
 pub use bucket_policy::BucketPolicy;
-pub use build_headroom::{cpu_quota_percent, memory_high_bytes};
+pub use build_headroom::{cpu_quota_percent, memory_high_bytes, memory_max_bytes};
 pub use build_output::{
     BuildOutput, FileOverride, OutputOutcome, OutputResolution, OutputRoute, OutputRoutes, OutputStep,
     RouteEntry, Walk,
@@ -238,7 +242,7 @@ pub use commit_note::{COMMIT_NOTE_BYTES, CommitNote, commit_body, commit_title, 
 pub use config_warning::{ConfigWarning, MOST_WARNINGS, shown_name};
 pub use connect::{
     Arch, ConnectionKey, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError,
-    check_server,
+    check_server, known_to_differ,
 };
 pub use cookie_site::{HOST_PREFIX, PreviewSite, own_cookie, public_suffix, site};
 pub use cron::{CronError, CronSchedule};
@@ -292,12 +296,11 @@ pub use images::{
 pub use install_key::{InstallKey, InstallStamps};
 pub use ip_net::{IpNet, IpNetError, canonical, rate_key};
 pub use job::{
-    Job, JobKind, JobState, Lease, LeaseError, MOST_WAITING_JOBS, RAN_TOO_LONG, REBUILD_ROUND, REPORT_LOST,
-    Rebuild, STOPPED_RESPONDING,
+    Job, JobKind, JobState, Lease, LeaseError, MOST_WAITING_JOBS, Prebuild, RAN_TOO_LONG, REBUILD_ROUND,
+    REPORT_LOST, Rebuild, STOPPED_RESPONDING, deploy_key, prebuild_key,
 };
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
-pub use local_env::LocalEnv;
 pub use local_path::LocalPath;
 pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
 pub use machine_id::{MachineId, MachineIdError};
@@ -320,7 +323,7 @@ pub use placement::{
     LabelError, Need, NoPlacement, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Placement, ServerCapacity,
     ServerLabel, capacities, place,
 };
-pub use prebuild::{build_server_online, builds_for_others, built_on, hands_builds_over, prebuild_failed};
+pub use prebuild::{builds_for_others, built_on, hands_builds_over, may_build_for, prebuild_failed};
 pub use prerender::{BYPASS_COOKIE, Freshness, Prerender, REVALIDATE_HEADER, kept_header, kept_status};
 pub use preset::{FUNCTIONS_PRELOAD, NITRO_SERVER, Preset, SERVER_HOST};
 pub use price::MonthlyPrice;

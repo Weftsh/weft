@@ -1,5 +1,5 @@
 {
-  "name": "@weft/app",
+  "name": "@weftsh/app",
   "version": "0.1.0",
   "description": "Weft for the apps it runs: the project's files in the team's own bucket, moved by signed URLs, and background jobs, with the key Weft gives every app",
   "license": "FSL-1.1-ALv2",

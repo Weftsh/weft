@@ -12,12 +12,14 @@
 # (decision 0216). It needs the WEFT_RELEASE_SIGNING_KEY secret (an Ed25519 private key, PEM, kept in the
 # `release` environment, which only main and release/v* may use) and the WEFT_RELEASE_PUBLIC_KEY variable (its raw
 # public key, hex), and publishes nothing without them. Once the Linux release is out, it publishes the app SDK,
-# @weft/app, to npm at the same version with npm's provenance via Trusted Publishing / GitHub OIDC (decision 0105):
-# no long-lived NPM_TOKEN. Bootstrap once (claim `@weft` / first publish, then on npmjs.com link a Trusted Publisher
-# to repo Weftsh/weft, workflow release.yml). A misconfigured publisher fails that job red; the GitHub release stands.
+# @weftsh/app, to npm at the same version with npm's provenance via Trusted Publishing / GitHub OIDC (decision 0105):
+# no long-lived NPM_TOKEN. Bootstrap once (first publish by hand to our npm organization, `weftsh`, then on npmjs.com
+# link a Trusted Publisher to repo Weftsh/weft, workflow release.yml). A misconfigured publisher fails that job red;
+# the GitHub release stands.
 # A version needs its own section in CHANGELOG.md, which becomes the release's notes (decision 0110): rename
 # `## Unreleased` to `## <version> (<date>)` in a commit before starting. It is started on main, or on a branch named
-# release/v<version> (main as it was, with that section opened, while main moves on). And the commit must have passed
+# release/v<version> (main as it was, with that section opened, while main moves on), which is merged back into main
+# right after: a release refuses a changelog without the section of the one before it. And the commit must have passed
 # the heavy suites a release waits on (decision 0174): run Heavy suites on it first with
 # `-f 'inputs[suites]=conformance upgrade load'`. What it ships must also have been walked as people use it
 # (`tools/walk.sh`, decision 0237): the first job holds the commit to `tools/walk/recorded/walked`. Where a release
@@ -110,11 +112,20 @@ jobs:
         with:
           sparse-checkout: |
             CHANGELOG.md
+            tools/lib/release-before.sh
             tools/release-notes.sh
             tools/walk/walked.sh
             tools/walk/recorded/walked
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - name: The changelog has the section of the release before this one (decision 0110)
+        if: ${{ !inputs.rehearse }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')
+          # One argument a tag: git allows no space or wildcard in one.
+          sh tools/lib/release-before.sh CHANGELOG.md $released
       - name: The changelog has the version's section, which becomes its notes (decision 0110)
         run: |
           if [ "$REHEARSE" = true ]; then notes=Unreleased; else notes="$VERSION"; fi
@@ -302,7 +313,7 @@ jobs:
           npm version --no-git-tag-version "$VERSION"
           pnpm run typecheck
           pnpm run test
-      - name: Pack @weft/app (its types made and the licence copied as it is packed)
+      - name: Pack @weftsh/app (its types made and the licence copied as it is packed)
         working-directory: web/app-sdk
         run: mkdir -p "$RUNNER_TEMP/sdk" && npm pack --pack-destination "$RUNNER_TEMP/sdk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -681,13 +692,14 @@ jobs:
           if [ -f "$npmrc" ]; then
             sed -i '/_authToken/d' "$npmrc"
           fi
-      - name: Publish @weft/app, as it was packed and tested
+      - name: Publish @weftsh/app, as it was packed and tested
         env:
           TAG: ${{ contains(inputs.version, '-') && 'next' || 'latest' }}
         # Trusted Publishing (GitHub OIDC): npm 11.5+ exchanges the Actions identity for a short-lived
-        # publish grant. Bootstrap once on npmjs.com — claim @weft / first-publish @weft/app, then
-        # package Settings → Trusted Publisher linked to Weftsh/weft, workflow release.yml, environment
-        # release (or `npm trust`). Rehearse uses --dry-run (no publish). Any real failure (including
+        # publish grant. Bootstrap once: first-publish @weftsh/app by hand (npm links no publisher to a package
+        # that does not exist), then on npmjs.com package Settings → Trusted Publisher linked to Weftsh/weft,
+        # workflow release.yml, environment release (or `npm trust`), and publish within 2 days, or npm drops
+        # the link. Rehearse uses --dry-run (no publish). Any real failure (including
         # E404) fails this job; the GitHub release already stands. A packed file runs no script here.
         run: |
           package=$(ls sdk/*.tgz)

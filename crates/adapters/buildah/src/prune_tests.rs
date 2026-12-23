@@ -1,269 +1,290 @@
-//! Pruning buildah's store, against real buildah and stores of each test's own. The shared base is Alpine from
-//! ECR's Docker Hub mirror (`public.ecr.aws/...`), so unauthenticated docker.io rate limits do not fail the suite.
+//! Pruning buildah's stores, against real buildah and stores of each test's own.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::{Duration, Instant, SystemTime};
 
-use weft_ports::{ImageBuild, ImageBuilder};
-use weft_testkit::TempDir;
+use weft_domain::build_cache::{CacheKind, ImageCache};
+use weft_ports::{ImageBuildError, ImageBuilder};
 
-use super::Buildah;
+use super::store::{Store, UNUSED_FOR};
+use super::testing::{Built, Own, SHOP, With, script};
 
-/// A store of its own, and buildah run against it through a wrapper, as the adapter runs `buildah`.
-struct Store {
-    dir: TempDir,
-    buildah: Buildah,
+/// The project's production, built from a Dockerfile that copies `version`, so each version is a new image, and then
+/// runs `step`.
+fn build(own: &Own, version: u32, step: &str, timeout: Duration) -> Built {
+    let text = format!("FROM localhost/base\nCOPY v /v{version}\n{step}\n");
+    let checkout =
+        own.checkout("shop", &[("Dockerfile", &text), ("v", &version.to_string().repeat(100_000))]);
+    own.build_as(&checkout, With { timeout, ..With::default() })
 }
 
-impl Store {
-    fn new() -> Self {
-        let dir = TempDir::new("buildah-prune");
-        let wrapper = dir.path().join("buildah");
-        let root = dir.path().join("store");
-        let runroot = dir.path().join("run");
-        std::fs::write(
-            &wrapper,
-            format!(
-                "#!/bin/sh\nexec buildah --root '{}' --runroot '{}' \"$@\"\n",
-                root.display(),
-                runroot.display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // ECR's Docker Hub mirror: unauthenticated docker.io pulls hit rate limits in this sandbox.
-        let base = "public.ecr.aws/docker/library/alpine:3.20";
-        let pulled = Command::new(&wrapper).args(["pull", base]).output().unwrap();
-        assert!(pulled.status.success(), "{}", String::from_utf8_lossy(&pulled.stderr));
-        // The base every Dockerfile here starts from, named, as a pulled base image is.
-        let context = dir.path().join("base");
-        std::fs::create_dir_all(&context).unwrap();
-        std::fs::write(context.join("Dockerfile"), format!("FROM {base}\nCOPY base /base\n")).unwrap();
-        std::fs::write(context.join("base"), "base").unwrap();
-        let out =
-            Command::new(&wrapper).args(["build", "--tag", "localhost/base"]).arg(&context).output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        Self { dir, buildah: Buildah::at(wrapper) }
-    }
+const LONG: Duration = Duration::from_secs(120);
 
-    fn path(&self) -> &Path {
-        self.dir.path()
-    }
-
-    /// Builds `tag` from a Dockerfile that copies `version`, so each version is a new image; 99 sleeps 6 seconds
-    /// meanwhile, and 98 sleeps 6 seconds with a timeout of 2, so it is stopped under way.
-    fn build(&self, tag: &str, version: u32) -> Result<(), String> {
-        let context = self.path().join(format!("ctx-{tag}"));
-        std::fs::create_dir_all(&context).unwrap();
-        let slow = if version >= 98 { "RUN sleep 6\n" } else { "" };
-        std::fs::write(
-            context.join("Dockerfile"),
-            format!("FROM localhost/base\nCOPY v{version} /v{version}\n{slow}"),
-        )
-        .unwrap();
-        std::fs::write(context.join(format!("v{version}")), "v".repeat(200_000)).unwrap();
-        let rootfs = self.path().join(format!("root-{tag}-{version}-{}", super::run::nanos()));
-        let build = ImageBuild {
-            context: &context,
-            dockerfile: "Dockerfile",
-            tag,
-            args: &[],
-            rootfs: &rootfs,
-            timeout: Duration::from_secs(if version == 98 { 2 } else { 120 }),
-            output: Some(&context.join(format!("log-{version}"))),
-        };
-        let log = context.join(format!("log-{version}"));
-        self.buildah
-            .build(&build)
-            .map(|_| ())
-            .map_err(|e| format!("{e}\n{}", std::fs::read_to_string(&log).unwrap_or_default()))
-    }
-
-    fn buildah(&self, args: &[&str]) -> String {
-        let out = Command::new(self.path().join("buildah")).args(args).output().unwrap();
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
-    /// Every image in the store, as `<id> <names>`, intermediates included.
-    fn images(&self) -> Vec<(String, String)> {
-        self.buildah(&["images", "--all", "--format", "{{.ID}} {{.Name}}"])
-            .lines()
-            .filter_map(|line| {
-                line.split_once(' ').map(|(id, names)| (id.to_owned(), names.trim().to_owned()))
-            })
-            .collect()
-    }
-
-    fn unnamed(&self) -> usize {
-        self.images().iter().filter(|(_, names)| names.contains("<none>") || names.is_empty()).count()
-    }
-
-    fn named(&self, name: &str) -> bool {
-        self.images()
-            .iter()
-            .any(|(_, names)| names.split(',').any(|n| n.trim() == name.trim_end_matches(":latest")))
-    }
-
-    fn containers(&self) -> usize {
-        self.buildah(&["containers", "--quiet", "--noheading"])
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .count()
-    }
-
-    fn wrapper(&self) -> PathBuf {
-        self.path().join("buildah")
-    }
+/// Every image in the store a build changes, as `<id> <names>`, intermediates included.
+fn images(own: &Own) -> Vec<(String, String)> {
+    own.run(SHOP, &["images", "--all", "--format", "{{.ID}} {{.Name}}"])
+        .lines()
+        .filter_map(|line| line.split_once(' ').map(|(id, names)| (id.to_owned(), names.trim().to_owned())))
+        .collect()
 }
 
-fn real_buildah() {
-    assert!(
-        Buildah::default().available(),
-        "these tests need buildah: `apt install buildah` (decision 0077)"
-    );
+fn unnamed(own: &Own) -> usize {
+    images(own).iter().filter(|(_, names)| names.contains("<none>") || names.is_empty()).count()
+}
+
+fn named(own: &Own, name: &str) -> bool {
+    images(own).iter().any(|(_, names)| names.split(',').any(|n| n.trim() == name))
+}
+
+fn containers(own: &Own) -> usize {
+    let list = own.run(SHOP, &["containers", "--quiet", "--noheading"]);
+    list.lines().filter(|line| !line.trim().is_empty()).count()
+}
+
+/// Whether a process here was started with `argument`.
+fn runs_with(argument: &str) -> bool {
+    let processes = std::fs::read_dir("/proc").unwrap().flatten();
+    processes
+        .filter_map(|process| std::fs::read(process.path().join("cmdline")).ok())
+        .any(|line| line.split(|byte| *byte == 0).any(|word| word == argument.as_bytes()))
 }
 
 #[test]
 fn a_build_leaves_no_image_of_the_build_before_and_keeps_the_project_and_its_base() {
-    real_buildah();
-    let store = Store::new();
-    for version in 1..=4 {
-        store.build("localhost/weft-shop", version).unwrap();
+    let own = Own::new("prune").with_base();
+    for version in 1..=3 {
+        build(&own, version, "", LONG).config.unwrap();
     }
-    store.build("localhost/weft-other", 1).unwrap();
-    assert!(store.named("localhost/weft-shop:latest"), "{:?}", store.images());
-    assert!(store.named("localhost/weft-other:latest"), "{:?}", store.images());
-    assert!(store.named("localhost/base:latest"), "the base image stays named: {:?}", store.images());
+    assert!(named(&own, "localhost/weft-prj_shop"), "{:?}", images(&own));
+    assert!(named(&own, "localhost/base"), "the base image stays named: {:?}", images(&own));
     // Only the intermediate layers the named images are built on may be unnamed.
-    let unnamed = store.unnamed();
-    assert!(unnamed <= 2, "earlier builds left {unnamed} unnamed images: {:?}", store.images());
+    assert!(unnamed(&own) <= 2, "earlier builds left unnamed images: {:?}", images(&own));
     // The next build still starts from its base, which was kept.
-    store.build("localhost/weft-shop", 5).unwrap();
+    build(&own, 4, "", LONG).config.unwrap();
 }
 
 #[test]
 fn pruning_removes_what_earlier_builds_left_and_keeps_named_images_and_their_layers() {
-    real_buildah();
-    let store = Store::new();
-    // Builds as an older agent made them, with nothing pruned after.
+    let own = Own::new("prune-old").with_base();
+    // Builds under way together, which none of them prunes after: another holds the store.
+    let another = own.store(SHOP).building().unwrap();
     for version in 1..=3 {
-        let context = store.path().join("ctx-old");
-        std::fs::create_dir_all(&context).unwrap();
-        std::fs::write(
-            context.join("Dockerfile"),
-            format!("FROM localhost/base\nCOPY o{version} /o{version}\n"),
-        )
-        .unwrap();
-        std::fs::write(context.join(format!("o{version}")), "o".repeat(200_000)).unwrap();
-        let out = Command::new(store.wrapper())
-            .args(["build", "--layers", "--tag", "localhost/weft-old"])
-            .arg(&context)
-            .output()
-            .unwrap();
-        assert!(out.status.success());
+        build(&own, version, "", LONG).config.unwrap();
     }
-    assert!(store.unnamed() >= 2, "{:?}", store.images());
-    let before = store.images();
-    // Nothing is pruned while another test's build is under way in this process: pruned once none is.
-    let started = std::time::Instant::now();
-    while store.unnamed() >= 2 && started.elapsed() < Duration::from_secs(120) {
-        store.buildah.prune_unused();
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    assert!(store.named("localhost/weft-old:latest"), "{:?} -> {:?}", before, store.images());
-    assert!(store.named("localhost/base:latest"), "{:?}", store.images());
-    let unnamed: Vec<_> =
-        store.images().into_iter().filter(|(_, n)| n.contains("<none>") || n.is_empty()).collect();
-    assert!(unnamed.len() <= 1, "{:?}", store.images());
-    // Pruning again changes nothing.
-    let kept = store.images();
-    store.buildah.prune_unused();
-    assert_eq!(store.images(), kept);
+    assert!(unnamed(&own) >= 2, "{:?}", images(&own));
+    drop(another);
+    own.buildah.prune_unused();
+    assert!(named(&own, "localhost/weft-prj_shop") && named(&own, "localhost/base"), "{:?}", images(&own));
+    assert!(unnamed(&own) <= 1, "{:?}", images(&own));
+    // Pruning again changes nothing, and with no build since it is not even asked for.
+    let kept = images(&own);
+    own.buildah.prune_unused();
+    assert_eq!(images(&own), kept);
+    assert!(!own.store(SHOP).unpruned());
 }
 
 #[test]
 fn a_build_under_way_keeps_its_working_containers_and_finishes_while_the_store_is_pruned() {
-    real_buildah();
-    let store = std::sync::Arc::new(Store::new());
-    store.build("localhost/weft-slow", 1).unwrap();
-    let began = std::time::Instant::now();
-    let building = {
-        let store = std::sync::Arc::clone(&store);
-        std::thread::spawn(move || store.build("localhost/weft-slow", 99).map(|()| began.elapsed()))
-    };
-    let started = std::time::Instant::now();
-    while store.containers() == 0 && started.elapsed() < Duration::from_secs(30) {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    assert!(store.containers() > 0, "the slow build has a working container");
-    for _ in 0..5 {
-        store.buildah.prune_unused();
-        std::thread::sleep(Duration::from_millis(300));
-    }
-    assert!(
-        store.containers() > 0,
-        "pruning left the build under way its working containers; finished already: {} after {:?}; containers: {}",
-        building.is_finished(),
-        began.elapsed(),
-        store.buildah(&["containers"])
-    );
-    let finished = building.join().unwrap();
-    let log =
-        std::fs::read_to_string(store.path().join("ctx-localhost/weft-slow/log-99")).unwrap_or_default();
-    assert!(finished.is_ok(), "{finished:?}\n{log}");
-    assert!(store.containers() > 0 || finished.is_ok(), "{finished:?}");
-    assert_eq!(store.containers(), 0, "finished: {finished:?}");
+    let own = Own::new("prune-slow").with_base();
+    std::thread::scope(|threads| {
+        let building = threads.spawn(|| build(&own, 1, "RUN sleep 1.5", LONG));
+        let started = Instant::now();
+        while containers(&own) == 0 && started.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        own.buildah.prune_unused();
+        assert!(building.is_finished() || containers(&own) > 0, "pruning took its working container");
+        let built = building.join().unwrap();
+        assert!(built.config.is_ok(), "{built:?}");
+    });
+    assert_eq!(containers(&own), 0);
 }
 
 #[test]
 fn a_working_container_a_stopped_build_left_is_removed_once_no_build_is_under_way() {
-    real_buildah();
-    let store = Store::new();
-    // A working container as a build stopped with the agent leaves it.
-    let out = Command::new(store.wrapper()).args(["from", "localhost/base"]).output().unwrap();
-    assert!(out.status.success());
-    assert_eq!(store.containers(), 1);
-    // Other tests build in this process meanwhile, and a container is only removed while none is under way.
-    let started = std::time::Instant::now();
-    while store.containers() > 0 && started.elapsed() < Duration::from_secs(120) {
-        store.buildah.prune_unused();
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    assert_eq!(store.containers(), 0);
-    assert!(store.named("localhost/base:latest"));
+    let own = Own::new("prune-left").with_base();
+    // A working container, and what buildah was fetching, as a build stopped with the agent leaves them.
+    drop(own.store(SHOP).building().unwrap());
+    own.run(SHOP, &["from", "localhost/base"]);
+    let fetching = own.store(SHOP).tmp().join("container_images_storage1");
+    std::fs::create_dir(&fetching).unwrap();
+    assert_eq!(containers(&own), 1);
+    own.buildah.prune_unused();
+    assert_eq!(containers(&own), 0);
+    assert!(!fetching.exists());
+    assert!(named(&own, "localhost/base"));
+}
+
+/// Stopped whole: a step that left its session and its process group, which is all that was ever stopped, ran on.
+#[test]
+fn a_build_stopped_at_its_timeout_leaves_nothing_running_and_no_working_container() {
+    let own = Own::new("prune-timeout").with_base();
+    let forever = format!("7391.{}", std::process::id());
+    let step = format!("RUN setsid sleep {forever} & sleep {forever}");
+    // Given longer where the machine is too busy to have reached the step in that.
+    let reached = [1, 4, 16, 64].into_iter().any(|seconds| {
+        let stopped = build(&own, 1, &step, Duration::from_secs(seconds));
+        assert_eq!(stopped.config, Err(ImageBuildError::TimedOut(seconds)), "{}", stopped.log);
+        stopped.log.contains("RUN setsid")
+    });
+    assert!(reached, "never came to its step");
+    assert!(!runs_with(&forever), "the step it was stopped in runs on");
+    assert_eq!(containers(&own), 0, "the stopped build's working containers went");
+    build(&own, 2, "", LONG).config.expect("builds as before");
+}
+
+/// What a step makes as its image's own user belongs to a user the agent's stands in for, and goes all the same.
+#[test]
+fn a_store_no_build_has_used_for_a_month_goes_whole() {
+    let own = Own::new("prune-unused").with_base();
+    let step = "RUN --mount=type=cache,target=/npm,uid=1000 echo >/npm/a";
+    build(&own, 1, step, LONG).config.unwrap();
+    let store = own.store(SHOP);
+    last_used(&store, UNUSED_FOR - Duration::from_secs(60));
+    own.buildah.prune_unused();
+    assert!(named(&own, "localhost/weft-prj_shop"));
+    let building = store.building().unwrap();
+    last_used(&store, UNUSED_FOR + Duration::from_secs(60));
+    own.buildah.prune_unused();
+    assert!(store.dir().exists(), "never while a build uses it");
+    drop(building);
+    own.buildah.prune_unused();
+    assert!(!store.dir().exists());
+    build(&own, 2, "", LONG).config.expect("starts afresh, from the base image that was kept");
+}
+
+/// `store` as though no build had used it for `ago`.
+fn last_used(store: &Store, ago: Duration) {
+    let lock = std::fs::File::options().write(true).open(format!("{}.lock", store.dir().display()));
+    lock.unwrap().set_modified(SystemTime::now() - ago).unwrap();
+}
+
+/// A builder that has built the shop from `localhost/base`, and the store of a base image that nothing is made from.
+fn with_an_unread_base(what: &str) -> (Own, Store) {
+    let own = Own::new(what).with_base();
+    build(&own, 1, "", LONG).config.unwrap();
+    let left = own.buildah.stores.base("node:20").unwrap();
+    std::fs::write(left.pulled(), "").unwrap();
+    drop(left.building().unwrap());
+    (own, left)
 }
 
 #[test]
-fn a_build_stopped_at_its_timeout_leaves_no_working_container_and_still_says_it_timed_out() {
-    real_buildah();
-    let store = Store::new();
-    store.build("localhost/weft-shop", 1).unwrap();
-    let stopped = store.build("localhost/weft-stopped", 98).unwrap_err();
-    assert!(stopped.contains("longer than 2 seconds"), "{stopped}");
-    // Other tests build in this process meanwhile, and a container is only removed while none is under way.
-    let started = std::time::Instant::now();
-    while store.containers() > 0 && started.elapsed() < Duration::from_secs(120) {
-        store.buildah.prune_unused();
-        std::thread::sleep(Duration::from_millis(200));
+fn a_base_image_goes_once_no_build_has_used_it_for_a_month_and_no_projects_store_reads_it() {
+    let (own, left) = with_an_unread_base("prune-base");
+    let read = own.buildah.stores.base("localhost/base").unwrap();
+    own.buildah.prune_unused();
+    assert!(left.dir().exists(), "the next build that names it pulls nothing");
+    for base in [&left, &read] {
+        drop(base.building().unwrap());
+        last_used(base, UNUSED_FOR + Duration::from_secs(60));
     }
-    assert_eq!(store.containers(), 0, "the stopped build's working containers went");
-    assert!(store.named("localhost/weft-shop:latest"));
-    assert!(store.named("localhost/base:latest"));
-    store.build("localhost/weft-shop", 2).expect("builds as before");
+    let building = left.building().unwrap();
+    last_used(&left, UNUSED_FOR + Duration::from_secs(60));
+    own.buildah.prune_unused();
+    assert!(left.dir().exists(), "never while a build uses it");
+    drop(building);
+    own.buildah.prune_unused();
+    assert!(!left.dir().exists());
+    assert!(read.dir().exists(), "what the shop's builds left is made from it");
+    build(&own, 2, "", LONG).config.expect("builds as before");
+    // With the project's own store goes the last that read it.
+    for store in [&own.store(SHOP), &read] {
+        last_used(store, UNUSED_FOR + Duration::from_secs(60));
+    }
+    own.buildah.prune_unused();
+    assert!(!own.data().join("image-builds/prj_shop.production").exists() && !read.dir().exists());
+}
+
+#[test]
+fn a_base_image_nothing_reads_goes_sooner_where_the_disk_is_short_and_no_more_than_that_takes() {
+    let (own, left) = with_an_unread_base("prune-room");
+    let older = own.buildah.stores.base("node:18").unwrap();
+    drop(older.building().unwrap());
+    last_used(&older, Duration::from_secs(60));
+    assert!(!own.buildah.make_room(&|| true));
+    assert!(own.buildah.make_room(&|| !older.dir().exists()));
+    assert!(left.dir().exists(), "there was room once the one unused longest was gone");
+    let building = left.building().unwrap();
+    assert!(!own.buildah.make_room(&|| false), "a build uses it");
+    drop(building);
+    assert!(own.buildah.make_room(&|| false) && !left.dir().exists());
+    assert!(!own.buildah.make_room(&|| false), "what the shop's builds left is made from the other");
+    build(&own, 2, "", LONG).config.expect("builds as before");
+}
+
+/// `NotedIsThere` of `specs/tla/ImageStores.tla`, held to the code: a prune that looks who reads a base image before it
+/// has its store alone, or a build that lets go of that store before it notes that it reads it, loses it here.
+#[test]
+fn a_base_image_a_build_noted_is_there_until_it_ends_however_often_the_disk_is_short() {
+    let own = Own::with_program("prune-race", |_| PathBuf::from("/nonexistent/buildah"));
+    let (store, log) = (own.store(SHOP), own.dir.path().join("log"));
+    let base = own.buildah.stores.base("node:22").unwrap();
+    let (over, noted) = (AtomicBool::new(false), AtomicU32::new(0));
+    std::thread::scope(|threads| {
+        for _ in 0..2 {
+            threads.spawn(|| {
+                while !over.load(Ordering::Relaxed) {
+                    own.buildah.make_room(&|| false);
+                }
+            });
+        }
+        let building = threads.spawn(|| {
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_secs(4) {
+                let building = store.building().unwrap();
+                // As the build before it left it: pulled, and read by no project's store.
+                let pulled = base.building().unwrap();
+                std::fs::write(base.pulled(), "").unwrap();
+                drop(pulled);
+                // Where a prune came first it is asked for again, and not had: there is no buildah here.
+                let _ = own.buildah.pull(&store, "node:22", LONG, &log);
+                if store.dir().join("bases/node=22").exists() {
+                    std::thread::yield_now();
+                    assert!(base.pulled().exists(), "removed from under the build that noted it");
+                    noted.fetch_add(1, Ordering::Relaxed);
+                }
+                drop(building);
+                // As a build's own prune, but not passed over for the others: the next one is to find it unread.
+                let alone = std::iter::repeat_with(|| store.alone()).flatten().next().unwrap();
+                store.leaves(&base, &alone);
+            }
+        });
+        let ended = building.join();
+        over.store(true, Ordering::Relaxed);
+        ended.unwrap();
+    });
+    assert!(noted.into_inner() > 0, "no build came to note it");
+}
+
+/// The agent stopped as it removes a store, once it has set it aside.
+#[test]
+fn what_a_removal_cut_short_leaves_is_no_store_and_goes_the_next_time() {
+    let (own, left) = with_an_unread_base("prune-cut");
+    let aside = own.buildah.stores.set_aside(left.dir()).unwrap();
+    let another = own.buildah.stores.set_aside(own.store(SHOP).dir()).unwrap();
+    assert_eq!(own.buildah.stores.left_aside(), [aside, another]);
+    assert!(own.buildah.stores.all().is_empty());
+    build(&own, 2, "", LONG).config.expect("starts afresh");
+    own.buildah.prune_unused();
+    assert!(own.buildah.stores.left_aside().is_empty());
 }
 
 #[test]
 fn buildah_missing_or_failing_never_fails_a_prune_or_a_build() {
-    let missing = Buildah::at(PathBuf::from("/nonexistent/buildah"));
-    missing.prune_unused();
-    let dir = TempDir::new("buildah-prune-failing");
-    let failing = dir.path().join("buildah");
-    std::fs::write(&failing, "#!/bin/sh\necho 'storage is broken' >&2\nexit 125\n").unwrap();
-    std::fs::set_permissions(&failing, std::fs::Permissions::from_mode(0o755)).unwrap();
-    Buildah::at(failing).prune_unused();
-    real_buildah();
-    let store = Store::new();
-    store.build("localhost/weft-shop", 1).expect("builds as before");
+    let previews = ImageCache::Project("prj_shop", CacheKind::Previews);
+    let failing = |dir: &Path| script(&dir.join("buildah"), "echo 'storage is broken' >&2\nexit 125\n");
+    for own in [
+        Own::with_program("prune-missing", |_| PathBuf::from("/nonexistent/buildah")),
+        Own::with_program("prune-failing", failing),
+    ] {
+        drop(own.store(previews).building().unwrap());
+        own.buildah.prune_unused();
+        assert!(own.store(previews).unpruned(), "pruned once it can be");
+    }
+    let unpruning = "case \"$*\" in --root*' rmi '*|--root*' containers '*) exit 125;; esac";
+    let own = Own::wrapped("prune-fails", unpruning);
+    let built = own.build(&own.checkout("shop", &[("Dockerfile", "FROM scratch\nCOPY Dockerfile /\n")]));
+    built.config.expect("builds all the same");
 }

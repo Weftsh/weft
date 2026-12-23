@@ -7,7 +7,7 @@ const RULES = [
   [/\bwbt_[A-Za-z0-9]{12,}/g, "wbt_<token>"],
   [/\b(w(?:ak|se|sa|mc)\d)\.[A-Za-z0-9_.-]{12,}/g, "$1.<key>"],
   [/\bwhsec_[A-Za-z0-9+/=]{8,}/g, "whsec_<secret>"],
-  [/\b((?:__Host-)?weft_[a-z_]+)=(?!<)[^;\s"',]+/g, "$1=<value>"],
+  [/\b((?:__Host-)?weft_[a-z0-9_]+)=(?!<)[^;\s"',]+/g, "$1=<value>"],
   [/\bU2FsdGVkX1[A-Za-z0-9+/=]+(?:\s+[A-Za-z0-9+/=]{20,})*/g, "<sealed>"],
   [/weft-verify=[0-9a-f]+/g, "weft-verify=<value>"],
   [/\bgh[os]_[A-Za-z0-9]{20,}/g, "gh_<token>"],
@@ -23,7 +23,7 @@ const RULES = [
   // Hashes, before a time is looked for: one may end in what reads as one (`...5s=`).
   [/\b[0-9a-f]{40,64}\b/g, "<hash>"],
   // Ids: a prefix, then what is made up for each; one may be within another's name, as in a webhook's message id.
-  [/(?:\b|(?<=\bmsg_[a-z_]{1,40}_))(dep|rev|prj|job|bgj|srv|run|shl|byp|tok|bpt|up|upl|upd|req|net|usr|ses|evt|mov|rpt|rep|acc|cld|del|crn|img|abr|abuse|key|team|ins|msg|wmc|req|ntw|dom|cert|fbk|fb|pat|agt|atk|apt|whook)_(?!(?:default|browser|dev|a|b|c)\b)(?:[a-z0-9]{16}|(?=[a-z0-9]*\d)[a-z0-9]{8,})(?![a-z0-9])/g, "$1_<id>"],
+  [/(?:\b|(?<=\bmsg_[a-z_]{1,40}_)|(?<=\bweft_asked_))(asked|dep|rev|prj|job|bgj|srv|run|shl|byp|tok|bpt|up|upl|upd|req|net|usr|ses|evt|mov|rpt|rep|acc|cld|del|crn|img|abr|abuse|key|team|ins|msg|wmc|req|ntw|dom|cert|fbk|fb|pat|agt|atk|apt|whook)_(?!(?:default|browser|dev|a|b|c)\b)(?:[a-z0-9]{16}|(?=[a-z0-9]*\d)[a-z0-9]{8,})(?![a-z0-9])/g, "$1_<id>"],
   [/(_<id>)_\d{13}\b/g, "$1_<ms>"],
   // Stripe's stand-in counts what it makes, an event's among them.
   [/\b(cs|cus|sub|evt|bps|in|si|di|cbt)_test_\d+\b/g, "$1_test_<n>"],
@@ -40,6 +40,7 @@ const RULES = [
   [/\b1[789]\d{8}\b/g, "<s>"],
   [/\b(less than a minute|a minute|an hour|\d+ (second|minute|hour|day)s?) ago\b/g, "<ago>"],
   [/\b(just now|moments ago)\b/g, "<ago>"],
+  [/(\baudited \d+ packages?) in \d+(\.\d+)?m?s\b/g, "$1 in <a while>"],
   [/\bin (less than a minute|a minute|\d+ (second|minute|hour)s?)\b/g, "in <a while>"],
   // Work so far, a span a page counts up, and how long a cookie or an answer's wait still has.
   [/\b\d+[hm] \d+[ms]\b/g, "<a while>"],
@@ -50,9 +51,19 @@ const RULES = [
   [/\b\d+(\.\d+)?\s?(ms|µs)\b/g, "<n> ms"],
   [/\b\d+(\.\d+)?\s?s\b/g, "<n> s"],
   [/\b\d+(\.\d+)? seconds?\b/g, "<n> seconds"],
-  [/("(?:seq|next)": ?)\d+/g, "$1<n>"],
+  [/(\\?"(?:seq|next|millis|expires_in|freezes_in_seconds)\\?": ?)\d+/g, "$1<n>"],
+  // Which of a server's apps are idle just then is by when each was last asked; how many it has is not.
+  [/(?<=; )\d+ (?:running|idle)(?:, \d+ idle)?(?=[;,])/g, (states) => `<${states.match(/\d+/g).reduce((sum, n) => sum + Number(n), 0)} running or idle>`],
+  // What a build runs on: whether its server had it already is by who built there before, srv_a being every area's, and
+  // which Node of a major is the newest is by the day.
+  [/\bNode (\d+)\.\d+\.\d+(?=, (?:fetched from [a-z.]+|kept on this server)(?:$|["\\\s]))/gm, "Node $1.<n>"],
+  [/(\bNode \d+\.<n>|\b[A-Z]?[a-z]+ \d+\.\d+\.\d+|'s system, \S+), (?:fetched from [a-z.]+[a-z]|kept on this server|pulled)(?=$|["\\\s])/gm, "$1, <fetched or kept>"],
   // What an archive packs to, whose bytes hold the time of each file.
   [/\b(Packed \d+ files?) \([^)]*\)/g, "$1 (<size>)"],
+  // A webhook's deliveries are counted for every team together, and the walk's are at work side by side.
+  [/("id": ?)\d+(?=,\s*"event": ?")/g, "$1<n>"],
+  // What the control plane calls the secret key it was started with: eight characters of its hash.
+  [/\b(secret key |key before, )[0-9a-f]{8}\b/g, "$1<key>"],
   // Commits, ports, and the stand-in cloud's addresses, which it hands out in the order it is asked.
   [/\b203\.0\.113\.\d+ \(\d+\)/g, "203.0.113.<n> (<n>)"],
   [/("machine": "|"ipv4": "203\.0\.113\.)\d+"/g, '$1<n>"'],

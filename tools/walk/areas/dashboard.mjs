@@ -1,7 +1,7 @@
 // The dashboard as people use it: every page and tab at a desktop's and a phone's width, as the owner and as someone
 // they added, and the forms. On a team of its own with a server of its own, so nothing else walked shows in it.
 import { address, also, api, area, built, check, CP, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
-import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
+import { close, github, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { asked, removing, reveal } from "../forms.mjs";
 import { furnish, pages } from "../furnished.mjs";
 
@@ -137,12 +137,19 @@ await step("a branch is deployed from the page, its build followed live, then pr
   await settled(page);
   await shot(page, "form-rolled-back");
 }, { timeout: 200_000 });
-await step("a member is added and removed, and an agent's token is made, shown once and revoked", async () => {
+await step("a member is added and removed, and an agent's token, made with the command the page writes, comes into its list and is revoked", async () => {
   await go("/team/?tab=members");
   await reveal(page, "Add a member");
   const form = page.getByRole("form", { name: "Add a member" });
   await form.getByRole("textbox", { name: "GitHub login" }).fill("da-guest");
   await form.getByRole("button", { name: "Add" }).click();
+  // GitHub confirms who adds them, and nobody is added until it has (decision 0042).
+  await page.getByLabel("GitHub login").waitFor();
+  check(!JSON.stringify(await mine("/v1/members")).includes("da-guest"), "da-guest is added before GitHub confirms who asked");
+  await github(page, "da-own");
+  await page.getByRole("link", { name: "Back to your team" }).waitFor();
+  write(await words(page));
+  await go("/team/?tab=members");
   await page.getByRole("list", { name: "Members" }).getByRole("listitem").filter({ hasText: "da-guest" }).waitFor();
   await shot(page, "form-member-added");
   await removing(page, "Remove", "da-guest");
@@ -152,12 +159,14 @@ await step("a member is added and removed, and an agent's token is made, shown o
   const tokens = page.getByRole("form", { name: "Make a token for an agent" });
   await tokens.getByRole("textbox", { name: "Name" }).fill("da-form");
   await tokens.getByRole("combobox", { name: "Project" }).selectOption("gallery");
-  await tokens.getByRole("button", { name: "Make a token" }).click();
-  await tokens.locator("pre").waitFor();
-  const made = (await tokens.locator("pre").innerText()).trim();
-  equal((await api("GET", "/v1/projects/gallery", { token: made, who: "da-form" })).status, 200, "the token the page showed");
-  await go("/team/?tab=tokens");
-  lacks(await words(page), made, "the page, read again");
+  await tokens.getByText(/^weft tokens create /).waitFor();
+  const command = (await tokens.getByText(/^weft tokens create /).innerText()).trim();
+  equal(command, "weft tokens create --name da-form --project gallery", "the command that makes it");
+  const made = /\bwbt_[0-9a-f]+/.exec((await own.weft(command.replace(/^weft /, ""), { code: 0 })).out)[0];
+  equal((await api("GET", "/v1/projects/gallery", { token: made, who: "da-form" })).status, 200, "the token the terminal showed");
+  // The list, open all along, comes to have it by itself.
+  await page.getByRole("list", { name: "Tokens" }).getByRole("listitem").filter({ hasText: "da-form" }).waitFor();
+  lacks(await words(page), made, "the page");
   const { id } = [(await mine("/v1/tokens")).tokens ?? (await mine("/v1/tokens"))].flat().find((t) => t.name === "da-form");
   also(new RegExp(id, "g"), "tok_<id>");
   await removing(page, "Revoke", id);

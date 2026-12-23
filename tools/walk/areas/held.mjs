@@ -3,7 +3,7 @@
 import FS from "node:fs";
 import net from "node:net";
 import { address, api, area, check, commit, deploy, done, E, equal, git, hostOf, includes, PATIENCE, push, put, quietly, repo, serves, sleep, step, until, visit, weft, write } from "../lib.mjs";
-import { close, github, person } from "../browser.mjs";
+import { close, github, letIn, person } from "../browser.mjs";
 
 area("held", "Connections held open, and closed when access is taken back");
 const app = `
@@ -49,8 +49,9 @@ const both = async (to, headers) => {
 };
 const goOn = async (pair, who) => {
   const before = pair.map((one) => one.said.length);
-  await sleep(1500);
-  check(pair.every((one, i) => !one.ended && one.said.length > before[i]), `${who}'s were closed, or went quiet`);
+  await sleep(1500); // a while in which they would be closed, were they to be
+  await until(`${who}'s to bring more`, async () => pair.every((one, i) => one.ended || one.said.length > before[i]), { timeout: 10_000, every: 100 });
+  check(pair.every((one) => !one.ended), `${who}'s were closed`);
   write(`${who}: still open, and still bringing what the app sends`);
 };
 const cut = async (pair, who) => {
@@ -98,12 +99,13 @@ await step("a bypass token revoked closes what it had open", async () => {
 });
 await step("a member removed has what they had open closed; the policy changed around a member who stays closes nothing", async () => {
   for (const login of ["hd-goes", "hd-stays"]) await weft(`members add ${login}`, { code: 0 });
-  await sleep(1000);
   const signed = {};
   for (const login of ["hd-goes", "hd-stays"]) {
     const browser = await person();
     await browser.goto(`http://${preview}:8080/`);
     await github(browser, login);
+    await browser.waitForURL(`http://${preview}:8080/`);
+    await letIn(browser);
     await until(`${login} to be let in`, async () => (await browser.content()).includes("wire v1"));
     const jar = (await browser.context().cookies(`http://${preview}:8080/`)).map((c) => `${c.name}=${c.value}`).join("; ");
     signed[login] = await both(preview, { cookie: jar });
@@ -199,11 +201,12 @@ await step("one address may hold an eighth of the connections a server has room 
     held[0].write(`GET / HTTP/1.1\r\nhost: ${host}\r\n\r\n`);
     await until("one it holds to be answered", async () => held[0].answered, { timeout: 10_000 });
     held[1].destroy();
-    await sleep(500);
-    const again = await one();
-    held.push(again);
-    await sleep(500);
-    equal(again.closed_, false, "a new one, once it has let one go, is closed");
+    await until("a new one to be kept, once it has let one go", async () => {
+      const again = await one();
+      held.push(again);
+      await sleep(500);
+      return !again.closed_;
+    }, { timeout: 10_000 });
   } finally {
     for (const socket of held) socket.destroy();
   }

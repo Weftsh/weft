@@ -36,7 +36,7 @@ fn revisions_running(world: &Weft, id: &str, project: &str) -> BTreeSet<String> 
 }
 
 /// What `id`'s router answers a visitor asking for shop, as one from outside.
-async fn asked(world: &Weft, id: &str) -> (u16, String) {
+pub(super) async fn asked(world: &Weft, id: &str) -> (u16, String) {
     let visitor = SocketAddr::from(([203, 0, 113, 9], 50_000));
     let router = Arc::clone(&server(world, id).router);
     let host = super::hosts::scoped_host(world, SHOP).await;

@@ -22,7 +22,6 @@ const AN_AGENTS_TOO: Record<string, string> = {
   "marketplace.backup": "one more backup, in the bucket a person chose",
   "networks.create": "a network with no project in it; putting one in is a person's",
   "referrals.copied": "counts a copy",
-  "servers.install_script": "shown for a person to copy, and left out of what an agent is told",
   "servers.label": "which of the team's own apps a server of its own takes next",
   "servers.undrain": "a server of the team's own takes its apps again",
   "uptime-alerts.tsx projects.update": "when the team is told that production is down",
@@ -33,6 +32,11 @@ const AN_AGENTS_TOO: Record<string, string> = {
 const TWO_ON_A_BUTTON: Record<string, string> = {
   "deployments.tsx": "promotes a deployment, or rolls back to the one before",
   "new-project.tsx": "makes the project, then deploys it",
+};
+
+/** The pages of the control plane a form here goes to, by the address it is sent to, that an agent may send one to. */
+const PAGES_AN_AGENT_OPENS: Record<string, string> = {
+  SIGN_OUT_URL: "signs this browser out, and the person signs in again",
 };
 
 const here = new URL("./", import.meta.url);
@@ -71,16 +75,21 @@ test("a button that changes something is left to a person, or named with why an 
   assert.deepEqual([...used].sort(), Object.keys(AN_AGENTS_TOO).sort(), "each one named is sent");
 });
 
+test("a form that goes to a page of the control plane is left to a person, or named with why an agent may send it", () => {
+  const sent = new Set<string>();
+  for (const { file, text } of sources) {
+    for (const [form, to = ""] of text.matchAll(/<form\s[^>]*action=\{(\w+)\}[^]*?<\/form>/g)) {
+      sent.add(to);
+      if (to in PAGES_AN_AGENT_OPENS) continue;
+      // The operations no session may ask for go this way, and `OPERATIONS` says nothing of a page.
+      assert.match(form, /<Button\s[^>]*type="submit"[^>]*\sdata-agent-confirm=/, `${file} sends a form to ${to}`);
+    }
+  }
+  assert.deepEqual([...sent].sort(), ["ADD_MEMBER_URL", ...Object.keys(PAGES_AN_AGENT_OPENS)].sort());
+});
+
 test("a secret shown once is out of an agent's sight", () => {
-  for (const id of [
-    "tokens.create",
-    "bypass.create",
-    "share.create",
-    "env.export",
-    "servers.install_script",
-    "webhooks.create",
-    "webhooks.rotate",
-  ]) {
+  for (const id of ["bypass.create", "share.create", "env.export", "webhooks.create", "webhooks.rotate"]) {
     const from = sources.filter(({ text }) => text.includes(`"${id}"`));
     assert.ok(from.length > 0, `nothing sends ${id}`);
     for (const { file, text } of from) {

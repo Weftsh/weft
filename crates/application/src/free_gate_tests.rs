@@ -274,10 +274,8 @@ fn a_team_past_the_allowance_already_loses_nothing() {
     assert_eq!(team.may_build(), Err(PlanError::NeedsPlan(NeedsPlan::FirstAppLive)));
 }
 
-/// A build server is not given work that comes to nothing.
-#[test]
-fn a_deploy_held_back_is_not_built_ahead() {
-    let team = Team::new();
+/// `srv_build` builds for `srv_a` and `srv_b`.
+fn with_a_build_server(team: &Team) {
     let build = ServerId::parse("srv_build").unwrap();
     let report = AgentReport { builds_ahead: true, ..AgentReport::new("0.1.0", Some(4096)) };
     let (servers, of) = (&team.world.servers, &team.world.team);
@@ -287,10 +285,32 @@ fn a_deploy_held_back_is_not_built_ahead() {
         let labels = ServerLabel::parse_set("prod,preview").unwrap();
         block_on(servers.label(of, &ServerId::parse(server).unwrap(), labels)).unwrap();
     }
+}
+
+/// A build server is not given work that comes to nothing.
+#[test]
+fn a_deploy_held_back_is_not_built_ahead() {
+    let team = Team::new();
+    with_a_build_server(&team);
     let blog = team.world.project("prj_2", "blog");
     let held = team.deploys(&blog, "main");
     team.world.live();
     let claim = team.asks("srv_a");
     assert_eq!((claim.job, claim.queued_ahead, claim.ended.0.len()), (None, false, 1));
+    assert_eq!(team.status(&blog, &held), wants_a_card());
+}
+
+/// Nor does a build server at work on it already put off its end.
+#[test]
+fn a_deploy_held_back_ends_at_once_while_a_build_server_holds_its_prebuild() {
+    let team = Team::new();
+    with_a_build_server(&team);
+    let blog = team.world.project("prj_2", "blog");
+    let held = team.deploys(&blog, "main");
+    assert!(["srv_a", "srv_b"].into_iter().any(|server| team.asks(server).queued_ahead));
+    assert!(team.asks("srv_build").job.is_some_and(|job| job.kind.is_ahead()), "it is at work on it");
+    team.world.live();
+    let claim = team.asks("srv_a");
+    assert_eq!((claim.job, claim.ended.0.len()), (None, 1));
     assert_eq!(team.status(&blog, &held), wants_a_card());
 }

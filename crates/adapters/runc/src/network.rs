@@ -1,7 +1,7 @@
 //! A container's network of its own (decisions 0077 and 0166): namespaces of its own, joined to the server's by pasta.
 //!
 //! pasta makes them as the container's user (never root): a user namespace whose root is that user, and a network
-//! inside it with a holder (`sleep`, see `HOLDING`) for the container to join. Ubuntu (from 24.04) gives an
+//! inside it with a holder (`sleep`, see `holding`) for the container to join. Ubuntu (from 24.04) gives an
 //! unprivileged user namespace no capabilities unless an AppArmor profile allows it — pasta's does. pasta and the
 //! holder stay as long as the container; `disconnect` ends them.
 
@@ -10,14 +10,18 @@ use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use weft_os::output_within;
+use weft_domain::container_network::{addressing, refusing};
+use weft_os::{PrivateDir, output_within};
 
 use crate::cli::QUICK;
-use crate::isolation::{ADDRESSES, DNS, Forwards, NETMASK};
+use crate::isolation::Forwards;
 use crate::procs::{Proc, child_named};
 
 /// What pasta is given of an environment: where programs are, and none of the agent's settings.
 pub(crate) const PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// There where the kernel has IPv6.
+const IPV6: &str = "/proc/net/if_inet6";
 
 #[path = "network_upgrade.rs"]
 mod upgrade;
@@ -41,40 +45,22 @@ const HOLDER: &str = "holder.pid";
 /// has AVX2.
 pub(crate) const PASTAS: [&str; 2] = ["pasta", "pasta.avx2"];
 
-/// The holder's name, once its `sh` has run it (`HOLDING`).
+/// The holder's name, once its `sh` has run it (`holding`).
 const HOLDS: [&str; 1] = ["sleep"];
 
 /// The file in an app's bundle that names the port it listens on inside its network, for `listening_in`.
 pub(crate) const INSIDE: &str = "inside-port";
 
-/// The script that refuses, in the network it runs in, what a container may never reach, by routes that prohibit it:
-/// every link-local address but the network's own four (`169.254.1.0/30`, pasta at `.1`, the container at `.2`), where
-/// every cloud's metadata service answers (`169.254.169.254`) with what a server Weft made was given at its first boot,
-/// its agent's key among it, and what a server someone brought may do in its cloud, with AWS's DNS, time and
-/// containers' services beside it; and, where the kernel has IPv6, the addresses AWS's and Google's metadata services
-/// answer at (`fd00:ec2::254`, `fd20:ce::254`). Each range is narrower than the network's own (`isolation::NETMASK`),
-/// so it wins over it and leaves it in place; `replace`, so a network that refuses them already is left as it is. Run
-/// as root of the namespaces pasta made, which a container (no capabilities) cannot take them from. The server's own
-/// programs still reach them, pasta's DNS among them: it asks the server's resolver from outside the network.
-macro_rules! refusing {
-    () => {
-        concat!(
-            "printf 'route replace prohibit %s\\n' 169.254.0.0/24 169.254.1.4/30 169.254.1.8/29 169.254.1.16/28 ",
-            "169.254.1.32/27 169.254.1.64/26 169.254.1.128/25 169.254.2.0/23 169.254.4.0/22 169.254.8.0/21 ",
-            "169.254.16.0/20 169.254.32.0/19 169.254.64.0/18 169.254.128.0/17 | ip -batch - && ",
-            "{ ! [ -e /proc/net/if_inet6 ] || printf 'route replace prohibit %s\\n' fd00:ec2::254 fd20:ce::254 ",
-            "| ip -6 -batch -; }"
-        )
-    };
+/// What pasta runs to hold the namespaces: `sleep`, started by `sh`, once `sh` has refused what the network may never
+/// reach (`container_network::refusing`). pasta's AppArmor profile (Ubuntu 26.04) lets it run only a program in
+/// `/usr/bin` or `/bin`, judged by where a link leads, and 26.04's `sleep` is Rust's coreutils, a link into
+/// `/usr/lib/cargo/bin/coreutils`; `sh` (dash) is a file in `/usr/bin`, which the profile runs unconfined, and so free
+/// to run `nft`, `ip` and `sleep`.
+fn holding() -> [String; 3] {
+    ["sh".to_owned(), "-c".to_owned(), format!("{} && exec sleep infinity", refusing())]
 }
 
-/// What pasta runs to hold the namespaces: `sleep`, started by `sh`, once `sh` has refused what the network may never
-/// reach (`refusing!`). pasta's AppArmor profile (Ubuntu 26.04) lets it run only a program in `/usr/bin` or `/bin`,
-/// judged by where a link leads, and 26.04's `sleep` is Rust's coreutils, a link into `/usr/lib/cargo/bin/coreutils`;
-/// `sh` (dash) is a file in `/usr/bin`, which the profile runs unconfined, and so free to run `ip` and `sleep`.
-const HOLDING: [&str; 3] = ["sh", "-c", concat!(refusing!(), " && exec sleep infinity")];
-
-/// Refuses again what a network made now refuses (`refusing!`), in the network an earlier runtime made for a container
+/// Refuses again what a network made now refuses (`refusing`), in the network an earlier runtime made for a container
 /// it takes over: an app started before networks refused it (an agent upgraded with its apps running) is held to it
 /// at once, not only once it next starts. Entered through the holder, as root (`root`), or else as the runtime's user,
 /// whom pasta's user namespace maps to its root (keeping its credentials: that namespace refuses `setgroups`).
@@ -91,14 +77,14 @@ pub(crate) fn refuse_again(bundle: &Path, root: bool) -> Result<(), String> {
     }
 }
 
-/// What runs `refusing!` again in the network the holder `holder` holds, as `refuse_again` says.
+/// What runs `refusing` again in the network the holder `holder` holds, as `refuse_again` says.
 pub(crate) fn refusing_again(holder: u32, root: bool) -> Command {
     let mut nsenter = Command::new("nsenter");
     nsenter.env_clear().env("PATH", PATH).args(["--target", &holder.to_string()]);
     if !root {
         nsenter.args(["--user", "--preserve-credentials"]);
     }
-    nsenter.args(["--net", "--", "sh", "-c", refusing!()]).stdin(Stdio::null());
+    nsenter.args(["--net", "--", "sh", "-c", &refusing()]).stdin(Stdio::null());
     nsenter
 }
 
@@ -154,12 +140,12 @@ pub(crate) fn connect(
     pasta
         .env_clear()
         .env("PATH", PATH)
-        .args(["--foreground", "--config-net", "--quiet", "--no-map-gw", "--dns-forward", DNS])
-        .args(["--address", ADDRESSES[0], "--netmask", NETMASK, "--gateway", DNS, "--address", ADDRESSES[1]])
+        .args(["--foreground", "--config-net", "--quiet"])
+        .args(addressing(Path::new(IPV6).exists()))
         .args(to_its_loopback())
         .args(["--tcp-ports", &forwards.inward()])
         .args(["--udp-ports", "none", "--tcp-ns", &forwards.outward(), "--udp-ns", "none", "--"])
-        .args(HOLDING)
+        .args(holding())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(errors.file().map_err(|e| format!("cannot open pasta's errors: {e}"))?);
@@ -214,18 +200,12 @@ fn held(pasta: &mut Child, errors: &Errors) -> Result<u32, String> {
 }
 
 /// A file under `/tmp` that pasta prints to, read if it does not start, then removed: `/tmp` is the one folder
-/// Ubuntu's AppArmor profile for pasta (from 26.04) lets it write to, an inherited file included. In a folder of
-/// the agent's own, made here (never one that was there).
-struct Errors(std::path::PathBuf);
+/// Ubuntu's AppArmor profile for pasta (from 26.04) lets it write to, an inherited file included.
+struct Errors(PrivateDir);
 
 impl Errors {
     fn make() -> std::io::Result<Self> {
-        use std::os::unix::fs::DirBuilderExt;
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let name = format!("weft-pasta-{}-{}", std::process::id(), nanos.as_nanos());
-        let path = Path::new("/tmp").join(name);
-        std::fs::DirBuilder::new().mode(0o700).create(&path)?;
-        Ok(Self(path))
+        PrivateDir::in_folder(Path::new("/tmp"), "weft-pasta").map(Self)
     }
 
     fn path(&self) -> std::path::PathBuf {
@@ -234,12 +214,6 @@ impl Errors {
 
     fn file(&self) -> std::io::Result<std::fs::File> {
         std::fs::File::options().write(true).create_new(true).open(self.path())
-    }
-}
-
-impl Drop for Errors {
-    fn drop(&mut self) {
-        drop(weft_folders::remove(&self.0));
     }
 }
 
@@ -325,11 +299,11 @@ mod tests {
         use std::os::unix::fs::MetadataExt;
         let errors = Errors::make().unwrap();
         let me = std::fs::metadata("/proc/self").unwrap();
-        let meta = std::fs::metadata(&errors.0).unwrap();
+        let meta = std::fs::metadata(errors.0.path()).unwrap();
         assert_eq!((meta.uid(), meta.mode() & 0o7777), (me.uid(), 0o700));
         drop(errors.file().unwrap());
         assert!(errors.file().is_err(), "a file that was there is never opened");
-        let folder = errors.0.clone();
+        let folder = errors.0.path().to_path_buf();
         drop(errors);
         assert!(!folder.exists(), "removed once pasta has started");
     }
@@ -340,7 +314,7 @@ mod tests {
     /// shell: Permission denied".
     #[test]
     fn holds_the_network_with_a_program_pastas_apparmor_profile_lets_it_run() {
-        let program = HOLDING[0];
+        let program = &holding()[0];
         let found = PATH.split(':').map(|dir| Path::new(dir).join(program)).find(|path| path.is_file());
         let real = std::fs::canonicalize(found.unwrap()).unwrap();
         assert!(

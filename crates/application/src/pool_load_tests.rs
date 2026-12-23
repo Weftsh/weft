@@ -54,6 +54,7 @@ fn record(id: &str, cpus: Option<u32>) -> ServerRecord {
         last_seen: now(),
         memory_mb: Some(4096),
         cpus,
+        arch: None,
         address: None,
         standing: Standing::Active,
         labels: ServerLabel::every(),
@@ -84,6 +85,8 @@ fn pool(ids: &[&str]) -> Pool {
             memory_reserved_mb: 0,
             apps: 0,
             takes_spreads: false,
+            arch: None,
+            labels: weft_domain::ServerLabel::every(),
             load: ServerLoad::default(),
         })
         .collect();

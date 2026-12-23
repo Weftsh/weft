@@ -54,6 +54,7 @@ async fn claim(world: &Weft) -> Claimed {
         version: None,
         memory_mb: None,
         cpus: None,
+        arch: None,
         address: None,
         folder: None,
         missing: Vec::new().into(),

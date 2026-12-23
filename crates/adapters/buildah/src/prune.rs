@@ -1,4 +1,4 @@
-//! Pruning buildah's store: every build of a project moves the project's tag to the image it made, and the image
+//! Pruning buildah's stores: every build of a project moves the project's tag to the image it made, and the image
 //! the tag named before stays in the store with no name, with its layers, until something removes it. So does the
 //! working container of a build that was stopped (timed out, or the agent killed). Left alone, those fill the
 //! server's disk one build at a time.
@@ -6,193 +6,191 @@
 //! `buildah rmi --prune` removes only the images with no name that no named image is built on and no container
 //! uses: the earlier builds of each project go, and the layers its next build reuses (the intermediate ones it
 //! shares with its named image, and its base images, which are named) stay. `buildah prune --all` would remove the
-//! base images too, and builds never pull (`--pull=false`), so they would fail from then on.
+//! base images too, and every build would pull them again.
 //!
-//! Nothing is pruned while a build is under way in this process, or in another process of the same user, and prunes are serialized with each other and with
-//! the start and end of each build, so nothing a build uses is taken from it.
+//! A store is pruned only while no build uses it, of this agent or another, and only when one has since it last was:
+//! a server may hold a hundred. One no build has used for a month goes whole, its cache mounts with it. So does a base
+//! image's, once no project's store reads it, or sooner where the disk is short.
 
-use std::fs::File;
-use std::path::PathBuf;
+use std::cmp::Reverse;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use weft_os::output_at_most;
+use weft_ports::LARGEST_REPO_FILE;
 
 use super::Buildah;
+use super::index::Index;
+use super::store::{Held, Store, UNUSED_FOR};
+use super::wall::Behind;
 
 /// How long one prune command may take before it is stopped.
 const LIMIT: Duration = Duration::from_secs(300);
 
-/// How many builds through any builder in this process are under way: every builder prunes the same store, and a
-/// build through one must keep its working containers while another prunes.
-static UNDER_WAY: AtomicUsize = AtomicUsize::new(0);
-
-/// Held by pruning and by the start and end of a build, across every builder in this process.
-static GATE: Mutex<()> = Mutex::new(());
-
-/// The program buildah is run as, for pruning.
-#[derive(Debug, Default)]
-pub(crate) struct Builds {
-    program: PathBuf,
-}
-
-/// Marks a build under way until it is dropped, which then prunes what the build left unused. Holds its shared lock
-/// on the lock file every buildah build and prune of this user shares, so a prune in another process (another test,
-/// say, on the same store) knows a build is under way here.
-pub(crate) struct UnderWay {
-    builds: Arc<Builds>,
-    _shared: Option<File>,
-}
-
-/// The lock file, one per user, in the temporary folder.
-fn lock_file() -> Option<File> {
-    let user = std::env::var("USER").unwrap_or_else(|_| "user".to_owned());
-    let user: String = user.chars().filter(char::is_ascii_alphanumeric).collect();
-    std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(std::env::temp_dir().join(format!("weft-buildah-{user}.lock")))
-        .ok()
-}
-
-/// A shared lock, waited for: none where the lock file cannot be had, and builds and prunes go on without it.
-fn shared() -> Option<File> {
-    let file = lock_file()?;
-    rustix::fs::flock(&file, rustix::fs::FlockOperation::LockShared).ok()?;
-    Some(file)
-}
-
-/// An exclusive lock, not waited for; none while any build in another process holds its shared lock.
-fn exclusive() -> Option<Option<File>> {
-    let Some(file) = lock_file() else { return Some(None) };
-    match rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => Some(Some(file)),
-        Err(_) => None,
-    }
-}
-
-impl Builds {
-    pub(crate) fn new(program: PathBuf) -> Arc<Self> {
-        Arc::new(Self { program })
-    }
-
-    pub(crate) fn start(self: &Arc<Self>) -> UnderWay {
-        let _gate = GATE.lock().unwrap_or_else(PoisonError::into_inner);
-        UNDER_WAY.fetch_add(1, Ordering::SeqCst);
-        let shared = shared();
-        UnderWay { builds: Arc::clone(self), _shared: shared }
-    }
-
-    fn idle(&self) -> bool {
-        UNDER_WAY.load(Ordering::SeqCst) == 0
-    }
-}
-
-impl Drop for UnderWay {
-    fn drop(&mut self) {
-        let builds = &self.builds;
-        let _gate = GATE.lock().unwrap_or_else(PoisonError::into_inner);
-        UNDER_WAY.fetch_sub(1, Ordering::SeqCst);
-        // After every build, whether it succeeded, failed or was stopped: what it left unused goes now.
-        prune(builds);
-    }
-}
+/// Where buildah kept what Weft built before each project had a store: the store it uses when it is told of none.
+const SHARED_BEFORE: &str = ".local/share/containers/storage";
 
 impl Buildah {
-    pub(crate) fn with_builds(program: PathBuf) -> Arc<Builds> {
-        Builds::new(program)
-    }
-
-    /// Prunes the store now: after a build, periodically, or when the disk is under its floor.
-    pub(crate) fn prune_store(&self) {
-        let _gate = GATE.lock().unwrap_or_else(PoisonError::into_inner);
-        prune(&self.builds);
-    }
-}
-
-/// Removes the working containers no build is using, when none is under way, then the images with no name that
-/// nothing uses. Called with the gate held. A failure is said and otherwise ignored: pruning never fails a build.
-fn prune(builds: &Builds) {
-    // Never while a build is under way: between two of its steps, a layer it has made and not yet built on can be
-    // named by nothing and used by no container, and buildah would prune it ("image not known" at its next step).
-    // What is left is pruned once the last build under way ends, or at the next prune after.
-    if !builds.idle() {
-        return;
-    }
-    // Nor while a build in another process of this user is under way, on the same store.
-    let Some(_exclusive) = exclusive() else { return };
-    if builds.idle()
-        && let Some(left) = containers(builds)
-        && !left.is_empty()
-    {
-        let mut rm = command(builds);
-        rm.arg("rm").args(&left);
-        match run(rm) {
-            Ok((true, _)) => {
-                eprintln!("buildah: removed {} working container(s) a stopped build left", left.len());
-            }
-            Ok((false, why)) | Err(why) => eprintln!("buildah: working containers not removed: {why}"),
-        }
-    }
-    let mut rmi = command(builds);
-    rmi.args(["rmi", "--prune"]);
-    match run(rmi) {
-        Ok((true, said)) => {
-            let removed = said.lines().filter(|line| line.trim().len() == 64).count();
-            if removed > 0 {
-                eprintln!("buildah: pruned {removed} image(s) earlier builds left unused");
+    /// Prunes the stores builds have used since they last were, and removes those none has used for a month.
+    pub(crate) fn prune_stores(&self) {
+        let unused = |store: &Store| store.unused_for().is_some_and(|unused| unused >= UNUSED_FOR);
+        for store in self.stores.all() {
+            if unused(&store) {
+                // Looked at again now that no build can start: one may have come and gone since.
+                if let Some(alone) = store.alone().filter(|_| unused(&store)) {
+                    self.remove_store(&store, alone);
+                }
+            } else if store.unpruned() {
+                self.prune(&store);
             }
         }
-        // An image a build under way uses is kept, and buildah says so: the next prune takes it.
-        Ok((false, why)) if why.contains("in use") => {}
-        Ok((false, why)) | Err(why) => eprintln!("buildah: unused images not pruned: {why}"),
+        // After the projects', which may have been the last to read one.
+        for base in self.stores.bases() {
+            if !(unused(&base) && self.remove_base(&base)) && base.unpruned() {
+                self.clear_base(&base);
+            }
+        }
+        self.stores.left_aside().iter().for_each(|left| self.remove(left));
+        self.remove_shared_store();
+    }
+
+    /// Removes base images that no project's store reads, the one unused longest first, until there is `enough` room:
+    /// whether it removed any.
+    pub(crate) fn remove_unread_bases(&self, enough: &dyn Fn() -> bool) -> bool {
+        let mut bases = self.stores.bases();
+        bases.sort_by_key(|base| Reverse(base.unused_for()));
+        bases.iter().filter(|base| !enough() && self.remove_base(base)).count() > 0
+    }
+
+    /// Removes `base`, the store of a base image, unless a build uses it or a project's store reads it: whether it did.
+    /// Which do is looked at while it is had alone: a build notes that its project's store reads one before it lets go
+    /// (`specs/tla/ImageStores.tla`).
+    fn remove_base(&self, base: &Store) -> bool {
+        let Some(alone) = base.alone() else { return false };
+        !self.stores.read(base, &alone) && self.remove_store(base, alone)
+    }
+
+    /// Removes `store` whole, had `alone`: whether it did.
+    fn remove_store(&self, store: &Store, alone: Held) -> bool {
+        let aside = match self.stores.set_aside(store.dir()) {
+            Ok(aside) => aside,
+            Err(why) => {
+                eprintln!("buildah: {} not removed: {why}", store.dir().display());
+                return false;
+            }
+        };
+        store.pruned(&alone);
+        // The next build starts in a new one, and waits for none of this.
+        drop(alone);
+        self.remove(&aside);
+        eprintln!("buildah: removed {}, which no build used", store.dir().display());
+        true
+    }
+
+    /// Removes the working containers a stopped build left in `store`, then the images with no name that nothing uses,
+    /// when no build uses it. Between two of a build's steps, a layer it has made and not yet built on can be named by
+    /// nothing and used by no container, and buildah would prune it ("image not known" at its next step). A failure is
+    /// said and otherwise ignored: pruning never fails a build.
+    pub(crate) fn prune(&self, store: &Store) {
+        let Some(alone) = store.alone() else { return };
+        for left in store.left_in_tmp() {
+            self.remove(&left);
+        }
+        let containers = self.containers(store);
+        let mut none_left = containers.as_ref().is_some_and(Vec::is_empty);
+        if let Some(left) = containers.filter(|left| !left.is_empty()) {
+            let rm: Vec<String> = [vec!["rm".to_owned()], left.clone()].concat();
+            match self.ask(store, &rm) {
+                Ok((true, _)) => {
+                    eprintln!("buildah: removed {} working container(s) a stopped build left", left.len());
+                    none_left = true;
+                }
+                Ok((false, why)) | Err(why) => eprintln!("buildah: working containers not removed: {why}"),
+            }
+        }
+        match self.ask(store, &["rmi", "--prune"]) {
+            Ok((true, said)) => {
+                let removed = said.lines().filter(|line| line.trim().len() == 64).count();
+                if removed > 0 {
+                    eprintln!("buildah: pruned {removed} image(s) earlier builds left unused");
+                }
+                store.pruned(&alone);
+                if none_left {
+                    leave_bases(store, &alone);
+                }
+            }
+            Ok((false, why)) | Err(why) => eprintln!("buildah: unused images not pruned: {why}"),
+        }
+    }
+
+    /// The working containers in `store`; none where they cannot be listed.
+    fn containers(&self, store: &Store) -> Option<Vec<String>> {
+        let (ok, said) = self.ask(store, &["containers", "--quiet", "--noheading"]).ok()?;
+        ok.then(|| said.lines().map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect())
+    }
+
+    /// Removes what pulls stopped under way left in `base`, and all of it where no image was ever pulled by its name; an
+    /// image stays, for the next build of any project.
+    fn clear_base(&self, base: &Store) {
+        let Some(alone) = base.alone() else { return };
+        if base.pulled().exists() {
+            base.left_in_tmp().iter().for_each(|left| self.remove(left));
+            base.pruned(&alone);
+        } else {
+            self.remove_store(base, alone);
+        }
+    }
+
+    /// Removes the one store all of Weft's builds shared before 21 December 2026, once: only where it is in the
+    /// agent's own data folder, as Weft's install has it, and so holds nothing anyone else made. The cache mounts of
+    /// those builds are in the system's temporary folder, which clears itself of what is not used.
+    fn remove_shared_store(&self) {
+        let shared = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(SHARED_BEFORE));
+        let Some(shared) = shared.and_then(|path| path.canonicalize().ok()) else { return };
+        if shared.starts_with(&self.data) {
+            eprintln!("buildah: removing the image store every project's builds shared");
+            self.remove(&shared);
+        }
+    }
+
+    /// Removes `path` and all in it. What a build's steps made belongs to users the agent's stands in for, whose files
+    /// only root of the namespace buildah makes may remove.
+    fn remove(&self, path: &Path) {
+        if weft_folders::remove(path).is_ok() {
+            return;
+        }
+        let (program, entry) = Behind::entry(super::is_root(), &self.program);
+        let mut rm = super::command_for(program);
+        rm.args(entry).args(["rm", "-rf", "--"]).arg(path);
+        if let Ok((false, why)) | Err(why) = run(rm) {
+            eprintln!("buildah: {} not removed: {why}", path.display());
+        }
     }
 }
 
-/// The working containers in the store; none where they cannot be listed.
-fn containers(builds: &Builds) -> Option<Vec<String>> {
-    let mut list = command(builds);
-    list.args(["containers", "--quiet", "--noheading"]);
-    let (ok, said) = run(list).ok()?;
-    ok.then(|| said.lines().map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect())
-}
-
-fn command(builds: &Builds) -> Command {
-    Buildah::command_for(&builds.program)
-}
-
-/// Runs `command` within `LIMIT`, answering whether it succeeded and what it printed (both streams). Its output
-/// goes to a file of its own, so a prune that removes a great many images never fills a pipe and waits on it.
-fn run(mut command: Command) -> Result<(bool, String), String> {
-    let scratch = std::env::temp_dir().join(format!(
-        "weft-buildah-prune-{}-{}",
-        std::process::id(),
-        super::run::nanos()
-    ));
-    let outcome = run_into(&mut command, &scratch);
-    let _ = std::fs::remove_file(&scratch);
-    outcome
-}
-
-fn run_into(command: &mut Command, scratch: &std::path::Path) -> Result<(bool, String), String> {
-    let log = std::fs::File::create(scratch).map_err(|e| e.to_string())?;
-    let errors = log.try_clone().map_err(|e| e.to_string())?;
-    command.stdin(Stdio::null()).stdout(log).stderr(errors);
-    let mut child = command.spawn().map_err(|e| e.to_string())?;
-    let started = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() >= LIMIT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("took longer than {} seconds", LIMIT.as_secs()));
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-            Err(e) => return Err(e.to_string()),
+/// Has `store`, just pruned, leave the base images nothing in it is made from any more, so that a build is given those its
+/// Dockerfile names, those what it may start from needs, and no other. All stay where that cannot be told.
+fn leave_bases(store: &Store, alone: &Held) {
+    let Some(needs) = Index::of(store).map(|index| index.stands_on()) else { return };
+    for base in store.bases() {
+        // Two base images may hold the same layer: which of the two one here was made on is not told, and both stay.
+        let unneeded = |held: Index| !needs.iter().any(|layer| held.layers.contains_key(layer));
+        if Index::of(&base).is_some_and(unneeded) {
+            store.leaves(&base, alone);
         }
-    };
-    let said = std::fs::read_to_string(scratch).unwrap_or_default();
-    Ok((status.success(), said.trim().to_owned()))
+    }
+}
+
+/// Runs `command` within `LIMIT`, answering whether it succeeded, and what it said where it did and why not where it did
+/// not. It is stopped at the limit with everything it started.
+pub(crate) fn run(mut command: Command) -> Result<(bool, String), String> {
+    let ended = output_at_most(command.stdin(Stdio::null()), LIMIT, LARGEST_REPO_FILE);
+    let out = ended.map_err(|e| e.to_string())?;
+    let printed = if out.status.success() { out.stdout } else { out.stderr };
+    if printed.len() as u64 > LARGEST_REPO_FILE {
+        let limit = LARGEST_REPO_FILE >> 20;
+        return Err(format!("what it printed is larger than {limit} MB, more than Weft reads"));
+    }
+    Ok((out.status.success(), String::from_utf8_lossy(&printed).trim().to_owned()))
 }

@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import { api, area, ask, check, CP, deploy, done, equal, includes, lacks, quietly, sorted, step, until, weft, write } from "../lib.mjs";
 import { close, person, settled, shot, signIn, words } from "../browser.mjs";
+import { activityOf } from "../reports.mjs";
 import { newcomer, Person } from "../team.mjs";
 
 area("people", "People, teams and tokens");
@@ -156,8 +157,7 @@ await step("the activity log keeps what a token was refused, and every read of v
     const got = await ada.weft("activity", { code: 0, max: 1e6 });
     return /refused/.test(got.out) && /env\.pull/.test(got.out) && got;
   });
-  const lines = ran.out.split("\n");
-  write([...new Set(lines.filter((l) => /refused|env\.pull/.test(l)).map((l) => l.trim().replace(/^.*?(agent token|pp-ada|the operator)/, "$1")))].sort().join("\n"));
+  write(activityOf(/agent token|pp-ada|the operator/, /env\.pull/)(ran.out));
 });
 await step("the API takes no token but a good one", async () => {
   for (const [what, token] of [["no token", null], ["a made-up token", "wbt_" + "0".repeat(64)], ["the agents' own token", fs.readFileSync("/tmp/weft-e2e/agent-token", "utf8").trim()]]) {

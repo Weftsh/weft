@@ -1,6 +1,6 @@
 // Where an app runs, and what follows it there: a preview promoted from one server to another, a release command, moves
 // off a server of apps that cannot run, and what waits for a project that is taken down.
-import { address, area, check, commit, CP, deploy, done, equal, git, includes, lacks, push, put, quietly, repo, sleep, step, until, weft, write } from "../lib.mjs";
+import { address, area, check, commit, CP, deploy, done, equal, git, heard, includes, lacks, push, put, quietly, repo, sleep, step, until, weft, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn } from "../browser.mjs";
 import { newcomer, server } from "../team.mjs";
 
@@ -48,6 +48,7 @@ await step("a preview promoted is built where production runs, with visitors com
   await deploy("pl-shop", [], mine());
   await answers(live, "pl-shop", "shop v1");
   const preview = await deploy("pl-shop", ["--branch", "next"], mine());
+  await heard("pl-shop", { id: preview.id, ...mine() });
   for (const n of [1, 2, 3]) await ora.weft(["jobs", "enqueue", "pl-shop", "--path", `/api/late/${n}`, "--delay", "6"], { code: 0 });
   let [stop, sent] = [false, 0];
   const missed = [];
@@ -58,6 +59,7 @@ await step("a preview promoted is built where production runs, with visitors com
     await answers(live, "pl-shop", "shop v2");
     await until("its three jobs to be done", async () => (await jobsOf("pl-shop")).filter((j) => (j.state ?? j.status) === "done").length === 3, { timeout: 60_000 });
     unanswered = missed;
+    await heard("pl-shop", mine());
   } finally {
     // What it serves again is what the steps after this one look for, however this one ended.
     stop = true;
@@ -87,7 +89,7 @@ await step("promoted on the dashboard, a preview is said to be on its way, and w
   await settled(page);
   const [next] = [page.getByRole("list", { name: "Deployments" }).getByRole("listitem").first()];
   await next.getByRole("button", { name: /^Promote/ }).click();
-  const words = page.getByText(/is building it; until it is ready, it goes on serving/).first();
+  const words = page.getByText(/^Not built on srv_\w+ yet\. Until it is, visitors get /).first();
   await words.waitFor();
   write(`the page says: ${await words.innerText()}`);
   for (const width of [1280, 375]) {
@@ -102,11 +104,12 @@ await step("promoted on the dashboard, a preview is said to be on its way, and w
   await shot(page, "places-promoted-375");
   equal(page.met, [], "errors in their browser");
   await page.context().close();
-}, { timeout: 200_000, known: "the dashboard does not say that a promoted preview is still being built (#158)" });
+}, { timeout: 200_000 });
 await step("promoted in a project that never deployed production, it is placed: it answers, its jobs come and its cron runs", async () => {
   await branch("pl-first", { main: { "a.txt": "x" }, branch: { "package.json": pkg, "server.js": app("first v1"), "vercel.json": crons } }, "idea");
   await ora.weft("projects create pl-first --repo acme/pl-first", { code: 0 });
   const preview = await deploy("pl-first", ["--branch", "idea"], mine());
+  await heard("pl-first", { id: preview.id, ...mine() });
   try {
     await ora.weft(["promote", "pl-first", preview.id], { code: 0 });
     await answers(live, "pl-first", "first v1");
@@ -141,7 +144,8 @@ await step("a server is drained to its end though one of its apps has no deploym
   await weft(["abuse", "takedown", "pl-shop", "--reason", "walked"], { code: 0 });
   await ora.weft(["servers", "label", tries.id, "prod,preview"], { code: 0 });
   // Once is enough: an app that has just moved is not moved again until its old server has stopped forwarding, ten minutes on.
-  await ora.weft(["servers", "drain", live.id], { code: 0 });
+  // Its apps go in the order of their projects' ids, made up for the run: which is first says nothing.
+  await ora.weft(["servers", "drain", live.id], { code: 0, short: (out) => out.replace(/^Moving \S+( previews)? from/, "Moving one of its apps from") });
   await until("it to hold nothing", async () => { const list = (await quietly(() => ora.weft("--json servers list", { code: 0 }))).json(); return ((list.servers ?? list).find((s) => s.id === live.id).apps ?? []).length === 0; }, { timeout: 200_000, every: 2000 });
   await answers(tries, "pl-first", "first v1");
   await answers(tries, "pl-rel", "rel v1");

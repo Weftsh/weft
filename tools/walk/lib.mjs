@@ -30,12 +30,17 @@ export async function built(project, { id, status = "ready", timeout = 140_000, 
     },
     { timeout },
   );
+  // What it runs is written down a moment after it is ready.
+  if (found.status === "ready") await until(`${project} to say what it runs`, async () => (found.running = (await deployments(project, options)).find((d) => d.id === found.id)?.running), { timeout: 20_000 });
   // A pull tried again and again ends as a build past its time, and why is in its output alone.
   const why = async () => `${found.error} ${(await quietly(() => api("GET", `/v1/projects/${project}/deployments/${found.id}/logs`, options))).text}`;
   if (found.status === "failed" && status !== "failed" && /toomanyrequests/.test(await why())) notHere("Docker Hub takes no more pulls from this address for now, so the image cannot be built");
   if (status && found.status !== status) throw new Failed(`${project}'s deployment is ${found.status}, not ${status}: ${JSON.stringify(found).slice(0, 700)}`);
   return found;
 }
+/** Waits until its server has said that it serves the production of `project` (or `id`), which it does some seconds after
+ * it does: a list calls it ready until then, not running, and what a promote or a rollback answers is by what it last said. */
+export const heard = (project, { id, ...options } = {}) => until(`the server of ${project} to say what it serves`, async () => (await deployments(project, options)).find((d) => (id ? d.id === id : d.production))?.app, { timeout: 60_000 });
 /** `weft deploy` and what it became. */
 export async function deploy(project, args = [], options = {}) {
   const { status, token, as, ...rest } = options;

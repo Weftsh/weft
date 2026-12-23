@@ -22,3 +22,4 @@ export const BuildOutput = later(() => import("./build-output.tsx").then((m) => 
 export const RunningList = later(() => import("./running-list.tsx").then((m) => m.RunningList));
 export const NewProject = later(() => import("./new-project.tsx").then((m) => m.NewProject));
 export const NetworkCard = later(() => import("./network-card.tsx").then((m) => m.NetworkCard));
+export const NewNetwork = later(() => import("./new-network.tsx").then((m) => m.NewNetwork));

@@ -1,7 +1,7 @@
 // Previews: who may open one and how, the pull request's comment, and which deployment production points at.
 import fs from "node:fs";
-import { area, ask, built, check, commit, deliver, deploy, deployments, done, equal, git, hostOf, includes, lacks, push, put, quietly, repo, serves, sleep, step, until, visit, weft, write } from "../lib.mjs";
-import { close, github, person, shot, words } from "../browser.mjs";
+import { area, ask, built, check, commit, deliver, deploy, deployments, done, equal, git, heard, hostOf, includes, lacks, push, put, quietly, repo, serves, sleep, step, until, visit, weft, write } from "../lib.mjs";
+import { close, github, letIn, person, shot, words } from "../browser.mjs";
 
 area("previews", "Previews, and which deployment production serves");
 const app = (words) => `
@@ -114,11 +114,11 @@ await step("a share link opens the preview without GitHub, once the project lets
 });
 await step("a member opens the preview by signing in with GitHub and the app is told who; a stranger is not let in; a member removed is shut out", async () => {
   await weft("members add pv-member", { code: 0 });
-  await sleep(1000);
   const member = await person();
   await member.goto(`http://${preview}:8080/who`);
   await github(member, "pv-member");
   await member.waitForURL(/\/who$/);
+  await letIn(member);
   includes(await words(member), "pv-member", "what the app says");
   const stranger = await person();
   await stranger.goto(`http://${preview}:8080/`);
@@ -183,6 +183,7 @@ await step("with auto deploy off a push deploys nothing, and `weft deploy` still
   await weft("projects update desk --auto-deploy on", { code: 0 });
 });
 await step("rollback serves the deployment before without a build, a new deploy then waits, and promote moves on", async () => {
+  await heard(P);
   await weft("rollback desk", { code: 0 });
   await serves(host, "/", (a) => a.text.includes("desk v2"));
   const count = (await deployments(P)).length;
@@ -193,10 +194,13 @@ await step("rollback serves the deployment before without a build, a new deploy 
   equal((await deployments(P)).length, count + 1, "deployments");
   await sleep(2000);
   includes((await visit(host, "/")).text, "desk v2", "production while it is rolled back");
+  await heard(P, { id: v4.id });
   await weft(["promote", P, v4.id], { code: 0 });
   await serves(host, "/", (a) => a.text.includes("desk v4"));
+  await heard(P);
   await weft(["promote", P, first.id], { code: 0 });
   await serves(host, "/", (a) => a.text.includes("desk v1"));
+  await heard(P);
   await weft(["promote", P, v4.id], { code: 0 });
   await serves(host, "/", (a) => a.text.includes("desk v4"));
   await weft("promote desk rev_nothing", { code: 5 });

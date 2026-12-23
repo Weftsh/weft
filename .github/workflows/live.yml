@@ -1,0 +1,66 @@
+# Opens what a deploy put live, as a visitor does, photographs every page at 1280 and 375 pixels, and names each one that
+# is not as it should be: web/site/tests/live.mjs, which says what it looks for. The gates judge a build on this
+# repository's own server; only this sees https://weft.sh and https://app.weft.sh as they are served.
+#
+# Nothing waits for it: no deploy, no merge and no gate. It starts once a deploy has ended, so it makes none slower, and
+# takes about two minutes. When it is red the site is live and something on it is broken: the run names the page, and its
+# pictures are the run's artifact, `live-pictures`, for 14 days. By hand, at any time:
+#   gh api -X POST repos/Weftsh/weft/actions/workflows/live.yml/dispatches -f ref=main
+#
+# It only reads: it has no secret and signs in nowhere. It sends no form but what a tool's page works out as it opens, and
+# neither its visits nor those uses are counted.
+name: Live
+
+on:
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  look:
+    # Only after a deploy that put something live. The deploy runs on main alone, and so does this: it checks out main
+    # as it is, never what a pull request wrote.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 8
+    # A deploy that follows another is looked at in its place. On the job and not the workflow: a Deploy run that put
+    # nothing live starts this workflow too, and its job, left out above, takes nothing over.
+    concurrency:
+      group: live
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout: web
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: web/.node-version
+      - name: What the look needs, and nothing that builds the site
+        working-directory: web
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --ignore-scripts --dev --filter @weft/site...
+      - name: Every live page, on a desktop and on a phone
+        working-directory: web/site
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: pnpm run live --out "$RUNNER_TEMP/live-pictures"
+      - name: The pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: live-pictures
+          path: ${{ runner.temp }}/live-pictures
+          retention-days: 14
+          if-no-files-found: ignore

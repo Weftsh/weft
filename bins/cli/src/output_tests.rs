@@ -1,4 +1,4 @@
-use weft_contracts::{DeploymentStatus, DeploymentView, EnvValues, FreezeView, ProjectView};
+use weft_contracts::{DeploymentStatus, DeploymentView, EnvValues, FreezeView, MemberAdded, ProjectView};
 
 use super::*;
 use crate::done::Changed;
@@ -126,6 +126,8 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         disk_writes: None,
         app: None,
         runs_on: Vec::new(),
+        moving_over: None,
+        switching: None,
         timeline: None,
     }
 }

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use weft_domain::moves::busy;
 use weft_domain::{
-    EnvTarget, Move, MoveEvent, MoveId, MovePhase, Placement, ServerId, SpreadPhase, Standing, TeamId,
+    EnvTarget, Move, MoveEvent, MoveId, MovePhase, Need, Placement, ServerId, SpreadPhase, Standing, TeamId,
     Timestamp, without_nul,
 };
 use weft_ports::{MoveStore, ServerStoreError};
@@ -29,9 +29,10 @@ impl MoveStore for MemoryServers {
         let placed_there = placements.values().any(|p| booking.of(p) && p.server == booking.from);
         let spread_there = booking.environment == EnvTarget::Production
             && spreads.contains_key(&(booking.project.clone(), booking.to.clone()));
-        let target_takes_it = servers
-            .get(&booking.to)
-            .is_some_and(|s| s.standing == Standing::Active && s.team == booking.team);
+        let label = Need::for_environment(booking.environment).label;
+        let target_takes_it = servers.get(&booking.to).is_some_and(|s| {
+            s.standing == Standing::Active && s.team == booking.team && s.labels.contains(&label)
+        });
         let moving: Vec<Move> = moves.values().cloned().collect();
         let app_moving = moving.iter().any(|m| {
             m.phase.in_flight() && m.project == booking.project && m.environment == booking.environment
