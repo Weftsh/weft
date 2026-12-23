@@ -18,6 +18,7 @@ pkill -f "$ROOT/tools/e2e/stripe.mjs" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/webrisk.mjs" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/dns.mjs" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/smtp.mjs" 2>/dev/null
+pkill -f "$ROOT/tools/e2e/acme.mjs" 2>/dev/null
 # Apps in containers (decision 0047): deleted with their cgroups.
 for state in "$E"/data-*/containers/state; do
   [ -d "$state" ] || continue

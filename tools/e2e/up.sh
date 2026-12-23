@@ -2,6 +2,7 @@
 # The whole stack on one machine, as real processes: Postgres, GitHub, Hetzner and Vercel stand-ins (and Cloudflare's,
 # Route 53's or Stripe's when asked for), control plane, agent (srv_a), router; and the dashboard when it has been
 # built (pnpm --dir web/dashboard build).
+# WEFT_E2E_SRV_A=0 leaves out srv_a and its router, for a flow that starts servers of its own (tools/e2e/edge.sh).
 # Tokens are made here and kept in files only this user can read; nothing secret goes on a command line.
 set -u
 E=${WEFT_E2E:-/tmp/weft-e2e}; mkdir -p $E
@@ -109,17 +110,19 @@ export WEFT_SMTP_URL="smtps://e2e:$(cat smtp-password)@localhost:4709" WEFT_ALER
 # Certificates over ACME (decision 0101), with WEFT_E2E_ACME=1: the router asks the ACME stand-in (tools/e2e/acme.mjs)
 # on :14000, over HTTPS with localhost's certificate from the same authority, which proves each name as Let's Encrypt
 # does, an HTTP-01 answer asked of the router on :8080 or a DNS-01 value asked of the control plane's name server on
-# :5353, and signs what it proved with the authority (tools/e2e/router.sh points the router at it).
+# :5353, and signs what it proved with the authority (tools/e2e/router.sh points the router at it). With
+# WEFT_E2E_ACME_ROUTER=dns:80 it asks for an HTTP-01 answer where the name server says the name is.
 if [ "${WEFT_E2E_ACME:-0}" = 1 ]; then
-  nohup node $ROOT/tools/e2e/acme.mjs 14000 $E/ca/smtp.key $E/ca/smtp.pem $E/ca/ca.pem $E/ca/ca.key 127.0.0.1:8080 \
-    127.0.0.1:5353 > acme.log 2>&1 &
+  nohup node $ROOT/tools/e2e/acme.mjs 14000 $E/ca/smtp.key $E/ca/smtp.pem $E/ca/ca.pem $E/ca/ca.key \
+    ${WEFT_E2E_ACME_ROUTER:-127.0.0.1:8080} 127.0.0.1:5353 > acme.log 2>&1 &
 fi
 # Uptime checks (decision 0055) go to the router here, with production's name as the host, since *.weft.localhost
 # resolves to nothing a check could reach.
-export WEFT_UPTIME_VIA=http://127.0.0.1:8080
+export WEFT_UPTIME_VIA=${WEFT_E2E_UPTIME_VIA:-http://127.0.0.1:8080}
 [ -d $ROOT/web/dashboard/out ] && export WEFT_DASHBOARD_DIR=$ROOT/web/dashboard/out
 SSL_CERT_FILE=$E/ca/ca.pem nohup $BIN/weft-control-plane > cp.log 2>&1 &
 for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done
+if [ "${WEFT_E2E_SRV_A:-1}" = 0 ]; then echo "up: control plane :4700, and no server"; exit 0; fi
 # An app built from a Dockerfile starts as another user from its image's files in here, so it must pass through the
 # folder (search only, no listing); the agent, as root, checks that it can (decision 0077).
 mkdir -p data-a && chmod 0711 data-a

@@ -321,6 +321,7 @@ or the dashboard done. Nothing of it is counted: the browser cannot reach the an
 | 195 | The dashboard's activity log marks refusals and says who read a secret (decision 0190): this build's control plane, in memory on 127.0.0.1:4795, serving this tree's `web/dashboard/out`, signing in through the GitHub stand-in (`tools/e2e/github.mjs`). The operator added octocat, made shop and an agent token for its previews; with it, `weft rollback shop` and `weft env set shop API_URL ...` twice, each exit 4; the operator set the variable, ran `weft env pull shop --environment production`, connected a server (203.0.113.7) and read its install script. `weft activity` had the rollback and one env.set refused (the second within the minute not written), the pull and the install script's read. The Team page's Activity tab, octocat signed in, at 1280 and 390 px, listed in 144 and 113 ms: "the operator's token read srv_…'s install script", "... read shop's production variables", "agent token claude (tok_…) of the operator set API_URL on shop" and "... rolled shop back", each with a red "refused" badge and the refusal's words below it, and nothing scrolled sideways at either width | 2026-12-13 | Pass |
 | 196 | The hosted plan through every standing, by Stripe's webhook (decision 0125): `tools/stripe-test.sh` with its Stripe calls pointed at the stand-in (`tools/e2e/stripe.mjs` on 127.0.0.1:4782, its webhook signed with a secret of the run's own; this sandbox cannot reach Stripe), this build's control plane on Postgres (127.0.0.1:4781, a database of its own), the router on :8181 and agents srv_one (2048 MB), then srv_two and srv_three (64 MB each), apps as plain processes. Every step of `specs/features/stripe.feature` held: no plan and free to deploy; the site live, then a deploy refused with exit 8 naming `weft billing checkout` while the site served; paid at the checkout link, "on: 1 server, $5.00 a month" within a second and a deploy built; two more servers called in and the quantity at Stripe followed in 28 s, with one proration of 300 cents, and "on: 3 servers, $8.00 a month"; past_due read as "on, but the last payment failed: Stripe is trying again" and a deploy still built; paid again, active; cancelled, "lapsed: new deploys and servers wait for a card (weft billing checkout)", a deploy refused, the site serving; paid at a new link for the same customer and a deploy built; the cancelled subscription's late `customer.subscription.deleted`, signed with the run's secret, answered 200 `ignored` with the plan still on, and one signed with another secret answered 400; the activity log held "plan on: 1 server, $5.00 a month", "the last payment failed: Stripe is trying again", "plan lapsed: new deploys and servers wait for a card" and "plan on: 3 servers, $8.00 a month", once each; the portal link was the stand-in's. Against Stripe itself (the vendors workflow's `stripe` job): not yet run, as the repository has no `WEFT_STRIPE_TEST_KEY` (run 49412371067 stopped there, naming it) | 2026-12-14 | Pass against the stand-in |
 | 197 | What production is served by while its server builds the preview it was pointed at (decision 0222): `tools/e2e/promoted.sh`, this build's control plane in memory, srv_a labelled `prod` and srv_b `preview`, each with a router, apps as plain processes, shop's build held to 10 s, and a visitor asking production ten times a second. v2, built on srv_b, promoted: "srv_a serves it once it has its build" and not "now serves", and every request answered, by v1 and then by v2; `weft rollback shop`: "now serves", v1 at once, 41 of 41; v3, which srv_a could not build, promoted: "srv_a could not build it and tries again; until it can, it goes on serving rev_…" with why ("`npm run build` exited with 1: the registry refused shop's packages") in `weft deployments list`, once in the activity log and in the dashboard's Deployments tab at 1280 and 375 px, v1 served throughout, and v3 once srv_a could build it: 859 of 859; v4 promoted and shop made private 2 s later: 404 to the next request, and v4 to nobody | 2026-12-22 | Pass |
+| 198 | Every app answers at the edge address while agents are cut off (decision 0086): `tools/e2e/edge.sh`, this build's control plane on Postgres, three servers in the Hetzner stand-in, each a real agent and router in a network of its own, one app on each, asked over HTTPS every second. The holder's and the standby's agents cut off for four minutes: nothing moved. For longer than five: the third server took the address and, its own agent cut off at once, passed on for the other two. All agents back: nothing moved. 828 of 828 requests for each app answered, and the access logs name the visitor. The holder and the standby stopped altogether, run twice: the third took the address after 85 s and its own app answered at once; the other two, started there after 35 s, had no certificate until 48 s after the move (#477) | 2026-12-23 | Pass but for the last, which waits for #477 |
 
 ### 1. A static site
 
@@ -2708,6 +2709,8 @@ through the GitHub stand-in and made servers in the same Hetzner stand-in.
 
 The section off, on and turned off, and both refusals to disconnect, were looked at at 1280 and 390 px, the on state
 in dark as well; nothing scrolled sideways. Last run 6 December 2026.
+
+Three servers, with agents cut off from the control plane or whole servers gone: flow 198.
 
 ### 75. The hosted plan
 
@@ -6005,3 +6008,53 @@ AGENTS=<another build's folder> tools/e2e/promoted.sh             # its agents a
 Every request but those to the private project should be answered 200, by the version before and then by the new one.
 
 Last run 22 December 2026: see row 197.
+
+### 198. Every app answers at the edge address while agents are cut off
+
+The team's edge address with three servers, an app on each, while the agents of two of them cannot reach the control plane,
+and while two of them are gone (decision 0086, and flow 74 for the rest of edge mode). `tools/e2e/edge.sh` starts from
+nothing, on `up.sh`'s stack without srv_a (`WEFT_E2E_SRV_A=0`):
+
+```sh
+cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
+sudo env "PATH=$PATH" tools/e2e/edge.sh cut    # steps 1 to 4, about fourteen minutes
+sudo env "PATH=$PATH" tools/e2e/edge.sh stop   # steps 1 and 5, about four
+```
+
+It needs root, `ip` (iproute2) and Postgres, wipes `$WEFT_E2E` first, prints each command and what came back, says `ok` or
+`WRONG` of each thing that must hold, and exits 1 if one did not. `KEEP=1` leaves it all up, `tools/e2e/edge.sh down` stops
+it.
+
+- **The servers** are made with `weft servers create hetzner` in the stand-in, and each boots by the user data it was made
+  with: its id, its install key and the unit's program that adds the edge address (`/usr/local/lib/weft/edge-addresses`,
+  put on this machine for as long as the run lasts). Each is this build's agent and router in a network namespace of its
+  own, with its own interface and address, 95.217.0.1 to 95.217.0.3, the router on 80 and 443. The addresses look public
+  because Weft asks no router at one that is not (decision 0177); nothing sent to 95.217.0.0/24 leaves the machine
+  meanwhile. `WEFT_E2E_CLOUD_NET=95.217.0` has the stand-in give them.
+- **The edge address** is on every server's interface, and this machine routes it to one: with `WEFT_E2E_CLOUD_ROUTES=1` the
+  stand-in sets that route as it is asked to assign the address, so a request goes where the stand-in says.
+- **Certificates** are each router's own, from the ACME stand-in (`WEFT_E2E_ACME=1`), which with
+  `WEFT_E2E_ACME_ROUTER=dns:80` asks for the proof where Weft's name server says the name is, as Let's Encrypt does. With a
+  test authority's root (`WEFT_ACME_ROOT`) a router does not look a name up before it asks, so that check is not walked here.
+- **Cutting an agent off** stops the relay (`tools/e2e/relay.mjs`) its server reaches the control plane through. **Stopping a
+  server** kills its agent, its router and its apps.
+- **The visitor** is 95.217.0.251, and asks each app over HTTPS once a second all the while (`tools/e2e/ask.py`).
+
+What each step shows, and what came back:
+
+| Step | What came back | How long an app was not answered, and why |
+| --- | --- | --- |
+| 1. Edge mode on, all three agents calling | "every app answers at 95.217.0.54", held by server 2, server 1 standing by. All three servers have the address on their interface and have said that they pass for it; each has only its own app's certificate | Never: 21 of 21 requests for each app |
+| 2. The agents of the holder and the standby cut off for four minutes, their routers running | The stand-in had the address at the holder, and the names pointed at it, at each look a second apart | Never: 240 of 240 |
+| 3. They stay cut off | The third server took the address 5 minutes and 25 seconds after they were cut off: "agent has not called for 5 minutes". Its own agent was cut off at once. All three apps answered from the first request, and the address stayed for six minutes more in which no agent called | Never: 446 of 446 |
+| 4. All three agents back | All online within a second. The address stayed at the third server for the two minutes looked at; another server stood by | Never: 121 of 121 |
+| 5. From the start again: the holder and the standby stop | 35 seconds later failover started their apps on the third server, and 85 seconds after the stop that took the address: "went offline and its router was not reached" | The third's own app: 85 s, until the address had moved. The other two: 133 s. **48 s of that is a fault, #477**: the address was there and the apps ran, but the router had no certificate for them, as it had asked while the address still led to the dead holder, was refused twice, and waited |
+
+In step 3 each app's own preview was asked too, without signing in: 401. Once the agents were back, `weft logs <app>` had it
+for all three, two of them passed on by the third server: "refused a request with no session or token from 95.217.0.251",
+the visitor's own address.
+
+Until #477 is mended, `edge.sh stop` ends with `WRONG` for "answers over HTTPS as soon as it runs where the address is", and
+exits 1.
+
+Last run 23 December 2026: see row 198.
