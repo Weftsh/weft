@@ -119,7 +119,7 @@ impl Buildah {
     ) -> Result<(), ImageBuildError> {
         let base = self.stores.base(image).map_err(unavailable("base images"))?;
         // Held until the project's store says that it reads it.
-        let _building = base.building().map_err(unavailable("base images"))?;
+        let building = base.building().map_err(unavailable("base images"))?;
         if !base.pulled().exists() {
             // An empty folder to run in: nothing `image` could name on a disk is there.
             let tmp = PrivateDir::in_folder(&base.tmp(), "pull").map_err(unavailable("base images"))?;
@@ -127,7 +127,7 @@ impl Buildah {
                 &base,
                 Task {
                     label: format!("buildah pull {image}"),
-                    args: ["pull", "--retry", "0", image].map(OsString::from).to_vec(),
+                    args: ["pull", image].map(OsString::from).to_vec(),
                     reads: Vec::new(),
                     writes: Vec::new(),
                     signs_in: true,
@@ -142,7 +142,7 @@ impl Buildah {
                 return Ok(());
             }
         }
-        store.starts_from(&base).map_err(unavailable("base images"))
+        store.starts_from(&base, &building).map_err(unavailable("base images"))
     }
 
     /// Runs buildah on `store` behind the wall, under the server's build caps so a heavy build cannot starve the agent
@@ -209,6 +209,10 @@ fn hand_over_dockerfile(context: &Path, name: &str, own: &PrivateDir) -> Result<
             std::fs::write(own.join(&format!("Dockerfile{ending}")), ignore)
                 .map_err(unavailable("the Dockerfile's ignore file"))?;
         }
+    }
+    // Those of the whole project buildah reads where they are: held to what the others are, and no more.
+    for ignore in [".containerignore", ".dockerignore"] {
+        read(ignore)?;
     }
     Ok(String::from_utf8_lossy(&dockerfile).into_owned())
 }

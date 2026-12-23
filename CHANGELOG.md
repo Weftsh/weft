@@ -272,7 +272,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   holds its first 200 notes and says when there are more, and the grade and the counts are still of every key. A deploy
   lists its first 49 warnings the same way.
 - A Dockerfile's build has a network and a view of the disk of its own (decision 0220): like an app, it reaches the
-  internet and not the server's own ports, its other apps or its cloud's metadata service, and it finds the server's
+  internet and not the server's own loopback, its other apps or its cloud's metadata service, and it finds the server's
   programs, read-only, and its own project's files, and no sign-in to a registry. A project's production and its
   previews each keep their own layers and `RUN --mount=type=cache` folders on the server. A base image is still pulled
   once for the server, and a build is given those its own project's Dockerfiles name: by no name does it find one that

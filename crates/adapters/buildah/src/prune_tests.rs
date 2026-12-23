@@ -1,6 +1,7 @@
 //! Pruning buildah's stores, against real buildah and stores of each test's own.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use weft_domain::build_cache::{CacheKind, ImageCache};
@@ -211,6 +212,50 @@ fn a_base_image_nothing_reads_goes_sooner_where_the_disk_is_short_and_no_more_th
     assert!(own.buildah.make_room(&|| false) && !left.dir().exists());
     assert!(!own.buildah.make_room(&|| false), "what the shop's builds left is made from the other");
     build(&own, 2, "", LONG).config.expect("builds as before");
+}
+
+/// `NotedIsThere` of `specs/tla/ImageStores.tla`, held to the code: a prune that looks who reads a base image before it
+/// has its store alone, or a build that lets go of that store before it notes that it reads it, loses it here.
+#[test]
+fn a_base_image_a_build_noted_is_there_until_it_ends_however_often_the_disk_is_short() {
+    let own = Own::with_program("prune-race", |_| PathBuf::from("/nonexistent/buildah"));
+    let (store, log) = (own.store(SHOP), own.dir.path().join("log"));
+    let base = own.buildah.stores.base("node:22").unwrap();
+    let (over, noted) = (AtomicBool::new(false), AtomicU32::new(0));
+    std::thread::scope(|threads| {
+        for _ in 0..2 {
+            threads.spawn(|| {
+                while !over.load(Ordering::Relaxed) {
+                    own.buildah.make_room(&|| false);
+                }
+            });
+        }
+        let building = threads.spawn(|| {
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_secs(4) {
+                let building = store.building().unwrap();
+                // As the build before it left it: pulled, and read by no project's store.
+                let pulled = base.building().unwrap();
+                std::fs::write(base.pulled(), "").unwrap();
+                drop(pulled);
+                // Where a prune came first it is asked for again, and not had: there is no buildah here.
+                let _ = own.buildah.pull(&store, "node:22", LONG, &log);
+                if store.dir().join("bases/node=22").exists() {
+                    std::thread::yield_now();
+                    assert!(base.pulled().exists(), "removed from under the build that noted it");
+                    noted.fetch_add(1, Ordering::Relaxed);
+                }
+                drop(building);
+                // As a build's own prune, but not passed over for the others: the next one is to find it unread.
+                let alone = std::iter::repeat_with(|| store.alone()).flatten().next().unwrap();
+                store.leaves(&base, &alone);
+            }
+        });
+        let ended = building.join();
+        over.store(true, Ordering::Relaxed);
+        ended.unwrap();
+    });
+    assert!(noted.into_inner() > 0, "no build came to note it");
 }
 
 /// The agent stopped as it removes a store, once it has set it aside.

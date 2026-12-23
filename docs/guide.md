@@ -504,7 +504,7 @@ server and runs as that image says (decision 0077). The agent builds it with bui
 daemon, with the project's build variables as build arguments (only the `ARG`s it declares see them), keeping the
 layers and cache mounts (`RUN --mount=type=cache`) for the next build, production's and previews' apart and no other
 project's; the build log shows each step. The build has a network of its own: it reaches the internet and your DNS, and
-neither the server's own ports nor its cloud's metadata service, whatever `ADD` or `RUN --network=host` asks for. Of
+neither the server's own loopback nor its cloud's metadata service, whatever `ADD` or `RUN --network=host` asks for. Of
 the server's files it finds the programs, read-only, whatever a mount asks for. It is stopped past its time, its memory
 or 4,096 processes. The image runs in runc on its own filesystem, with its own
 entrypoint, command, variables and working directory, in a network of its own that pasta joins to the server's: the

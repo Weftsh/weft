@@ -37,7 +37,8 @@ impl Buildah {
         let unused = |store: &Store| store.unused_for().is_some_and(|unused| unused >= UNUSED_FOR);
         for store in self.stores.all() {
             if unused(&store) {
-                if let Some(alone) = store.alone() {
+                // Looked at again now that no build can start: one may have come and gone since.
+                if let Some(alone) = store.alone().filter(|_| unused(&store)) {
                     self.remove_store(&store, alone);
                 }
             } else if store.unpruned() {
@@ -63,10 +64,11 @@ impl Buildah {
     }
 
     /// Removes `base`, the store of a base image, unless a build uses it or a project's store reads it: whether it did.
-    /// Which do is looked at while it is had alone: a build notes that its project's store reads one before it lets go.
+    /// Which do is looked at while it is had alone: a build notes that its project's store reads one before it lets go
+    /// (`specs/tla/ImageStores.tla`).
     fn remove_base(&self, base: &Store) -> bool {
         let Some(alone) = base.alone() else { return false };
-        !self.stores.all().iter().any(|store| store.reads(base)) && self.remove_store(base, alone)
+        !self.stores.read(base, &alone) && self.remove_store(base, alone)
     }
 
     /// Removes `store` whole, had `alone`: whether it did.

@@ -146,7 +146,7 @@ impl Own {
     /// `cache`'s store, which reads `localhost/base` where there is one: no registry has it, so no build pulls it.
     pub(crate) fn store(&self, cache: ImageCache<'_>) -> Store {
         let store = self.buildah.stores.of(&cache.folder().unwrap()).unwrap();
-        self.base.iter().for_each(|base| store.starts_from(base).unwrap());
+        self.base.iter().for_each(|base| store.starts_from(base, &base.building().unwrap()).unwrap());
         store
     }
 

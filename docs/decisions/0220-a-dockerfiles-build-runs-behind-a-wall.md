@@ -101,9 +101,9 @@ as the adapter does, not through the adapter:
 
 A project's store that no build has used for 30 days is removed whole. So is a base image's, once no project's store
 reads it: which do is looked at while no build uses it, as a build notes that its project reads one before it lets go of
-it. Where the disk is under its floor (0185), a base image that no project's store reads goes at once, the one unused
-longest first, until there is room, before any build kept on the server. A store is moved out of the builds' way before
-it is removed, so one whose removal was cut short is never taken for a whole one.
+it (`specs/tla/ImageStores.tla`). Where the disk is under its floor (0185), a base image that no project's store reads
+goes at once, the one unused longest first, until there is room, before any build kept on the server. A store is moved
+out of the builds' way before it is removed, so one whose removal was cut short is never taken for a whole one.
 
 ## Why not
 
@@ -143,7 +143,9 @@ settings without the sign-ins, and a pull finds both.
 `capped_tests.rs`: every controller a build is given has a hard limit, buildah starts one cgroup down, and what a gone
 agent left is stopped. `prune_tests.rs`: a build stopped at its time leaves nothing running, not even a step in a
 session of its own; a base image's store goes after a month, or when the disk is short, and never while a build uses it
-or a project's store reads it. The `ImageBuilder` contract: no builder reads what another project's or kind's builds left.
+or a project's store reads it, with two prunes at it as often as they can while builds come and go, as
+`specs/tla/ImageStores.tla` has it. The `ImageBuilder` contract: no builder reads what another project's or kind's
+builds left.
 
 Not tried here: AppArmor, which this sandbox has none of. On Ubuntu 26.04, where pasta has a profile, CI's run of these
 tests is the proof; on 24.04 the VM test (0124) is.

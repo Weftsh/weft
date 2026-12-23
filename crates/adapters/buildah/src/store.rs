@@ -79,6 +79,12 @@ impl Stores {
         stores.into_iter().map(|dir| self.at(dir)).collect()
     }
 
+    /// Whether any project's store reads the images in `base`, which is had `_alone`: looked at sooner, a build could note
+    /// that it does between the look and what is done on its word (`specs/tla/ImageStores.tla`).
+    pub(crate) fn read(&self, base: &Store, _alone: &Held) -> bool {
+        self.all().iter().any(|store| store.reads(base))
+    }
+
     /// Takes the store folder `dir` to where no build looks for it, and says where: what is removed goes from there.
     /// Removed in its place and cut short (the agent stopped, the server restarted), what was left would pass for a
     /// whole one.
@@ -165,8 +171,10 @@ impl Store {
         self.dir.join("pulled")
     }
 
-    /// Has it read the images in `base`, one of the base images' stores, from now on.
-    pub(crate) fn starts_from(&self, base: &Store) -> std::io::Result<()> {
+    /// Has it read the images in `base`, one of the base images' stores, from now on. The build that notes it is `_building`
+    /// on that one still: let go of first, a prune could find nobody who reads it, and remove it
+    /// (`specs/tla/ImageStores.tla`).
+    pub(crate) fn starts_from(&self, base: &Store, _building: &Held) -> std::io::Result<()> {
         folder(&self.dir.join("bases"))?;
         std::fs::write(self.named(base), "")
     }
@@ -182,7 +190,7 @@ impl Store {
     }
 
     /// Whether it reads the images in `base`; so too where that cannot be told.
-    pub(crate) fn reads(&self, base: &Store) -> bool {
+    fn reads(&self, base: &Store) -> bool {
         self.named(base).try_exists().unwrap_or(true)
     }
 
@@ -334,11 +342,15 @@ mod tests {
         let stores = Stores::new(data.path());
         let (shop, other) = (stores.of("prj_a.production").unwrap(), stores.of("prj_a.previews").unwrap());
         let node = stores.base("node:22").unwrap();
-        shop.starts_from(&node).unwrap();
-        other.starts_from(&stores.base("x.example/node:22").unwrap()).unwrap();
+        let another = stores.base("x.example/node:22").unwrap();
+        shop.starts_from(&node, &node.building().unwrap()).unwrap();
+        other.starts_from(&another, &another.building().unwrap()).unwrap();
+        let alone = node.alone().unwrap();
+        assert!(stores.read(&node, &alone));
         let option = format!("additionalimagestore={}", node.root().display());
         assert_eq!(shop.args().get(4..), Some(&["--storage-opt".into(), option.into()][..]));
         shop.leaves(&node, &shop.alone().unwrap());
+        assert!(!stores.read(&node, &alone), "the other reads another");
         assert_eq!((shop.args().len(), other.args().len()), (4, 6));
         std::fs::remove_dir_all(data.path().join("image-builds/base")).unwrap();
         assert_eq!(other.args().len(), 4, "gone, and builds that need none go on");

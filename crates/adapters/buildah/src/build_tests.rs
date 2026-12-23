@@ -109,6 +109,12 @@ fn reads_a_dockerfile_and_its_ignore_file_only_where_it_is_a_file_and_not_too_la
     assert_eq!(left("Dockerfile.dockerignore", LARGEST_REPO_FILE), Ok(0));
     let ignore = left("Dockerfile.dockerignore", LARGEST_REPO_FILE + 1);
     assert_eq!(ignore, refused("Dockerfile.dockerignore", large));
+    std::fs::remove_file(context.join("Dockerfile.dockerignore")).unwrap();
+    for of_the_project in [".containerignore", ".dockerignore"] {
+        assert_eq!(left(of_the_project, LARGEST_REPO_FILE), Ok(0));
+        assert_eq!(left(of_the_project, LARGEST_REPO_FILE + 1), refused(of_the_project, large));
+        std::fs::remove_file(context.join(of_the_project)).unwrap();
+    }
     let pipe = context.join("Dockerfile");
     std::fs::remove_file(&pipe).unwrap();
     assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
@@ -186,13 +192,12 @@ fn builds_on_after_moving_to_another_base_image_and_leaves_the_one_before() {
     assert!(again.contains("Using cache") && !again.contains("$ buildah pull"), "{again}");
 }
 
-/// A base image is pulled once for the server, by the registry's word for it alone.
+/// A base image is pulled once for the server, by the registry's word for it alone. The image is all buildah is told: how
+/// often to ask a registry that hung up is its own to say (1.33.7 takes a `--retry 0` for no number at all).
 #[test]
 fn marks_a_base_image_it_pulled_and_leaves_one_it_could_not_to_the_build() {
-    let own = Own::wrapped(
-        "bases",
-        "case \"$*\" in --root*' pull --retry 0 '*) exit $(cat \"${0%/*}/pull\");; esac",
-    );
+    let own =
+        Own::wrapped("bases", "case \"$*\" in --root*' pull ghcr.io/'*) exit $(cat \"${0%/*}/pull\");; esac");
     let answer = |status: &str| std::fs::write(own.programs().join("pull"), status).unwrap();
     let (log, store) = (own.dir.path().join("log"), own.store(SHOP));
     let pull = |store: &Store| {
