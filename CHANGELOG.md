@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.12 (2026-12-22)
+
 ### Control plane
 
 - **If you run more than one control plane on one database**, stop the old ones before the first of this release starts, or
