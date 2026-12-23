@@ -89,7 +89,8 @@ Follows(p) ==
       [] OTHER ->
             /\ keeps' = (keeps /\ Mode # "keep-lost")
             /\ wanted' = IF store \in wanted THEN wanted \cup {store'} ELSE wanted
-            /\ UNCHANGED <<mark, older, before>>
+            /\ mark' = IF Mode = "mark-moved" THEN stamped ELSE mark
+            /\ UNCHANGED <<older, before>>
 
 \* p takes a stamp, newer than every one before it.
 Stamps(p) ==

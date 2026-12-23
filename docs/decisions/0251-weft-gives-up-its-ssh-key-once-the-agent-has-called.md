@@ -32,7 +32,7 @@ Weft gives a server's key up when all of this is true:
   was stored, whose agent calls after, would pass for a later one and cost the server its new key.
 - **An install that never said how it ended** counts as running for 12 minutes from its beginning, then as failed; if
   it says later, as it ended. One can take longer: 12.5 minutes, 14 with a one-time password, with the SSH adapter's
-  limits of 20 seconds. But its last sign-in is over within about 4 minutes, so after 12 it needs the key no more.
+  limits of 20 seconds. But its last sign-in is over within about 4 minutes, so then it needs the key no more.
 
 Modelled first: `specs/tla/SshKeyGivenUp.tla`; its claims and broken versions are in `specs/README.md`.
 
@@ -42,8 +42,13 @@ Modelled first: `specs/tla/SshKeyGivenUp.tla`; its claims and broken versions ar
   between a `rotate-key` and an install can take one for the other. The key then goes too early, and `rotate-key` makes
   a new one, or it stays until the next install.
 - **A gap TLC found**: between a rotation's stamp and its storing the key, another rotation stores one, an install is
-  made, and that key is revoked. The install then counts as later than the key stored last, which can go too early;
-  `rotate-key` makes a new one. Storing only if no key was stored since the rotation looked would close it.
+  made, and that key is revoked. The install then counts as later than the key stored last, which can go too early.
+  Storing only if no key was stored since the rotation looked would close it.
+- **Two overlapping installs** can cost Weft the key while the agent is refused. One over SSH is asked for; one by the
+  script is made after it, runs, and its agent calls; then the first one's script runs. Its agent's key is older than
+  the last accepted: refused, but the key goes. `rotate-key` and installing again mend it. The rule stays, and #458
+  adds nothing: that would hold the key after harmless overlaps too. Moving the mark to `used` when such an
+  install ends would close it, unless it ends after its 12 minutes.
 - **A control plane that stops between forgetting a key and taking its line off** leaves the line. Nobody holds its
   private half, as decision 0070 says of a rotation.
 - A call the old agent sent before an install can count for the new one, once that one's install key is accepted
