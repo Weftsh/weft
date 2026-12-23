@@ -89,7 +89,7 @@ await step("a platform.json with only a command to run at a time answers no visi
   const given = [];
   for (const path of ["/", "/nightly.js", "/worker.js", "/notes.txt", "/config/keys.json", "/package.json", "/platform.json"]) if ((await visit(host, path)).status === 200) given.push(path);
   equal([given, one.running?.no_site], [[], true], "of the repository's files, those handed out, and no_site");
-}, { timeout: 120_000, known: "crates/domain/src/serves.rs takes a platform.json whose only content is crons that run commands for a repository of nothing but files, and serves its checkout, where CHANGELOG.md and decision 0206 say a deploy that runs only crons has no website" });
+}, { timeout: 120_000 });
 await step("a site beside such a schedule is served once platform.json names the project's own folder, with a dot", async () => {
   const schedule = { crons: [{ command: "node nightly.js", schedule: "* * * * *" }] };
   const work = await repo("wks-dot", { "index.html": "<h1>a site with a schedule</h1>\n", "style.css": "h1 { color: teal }\n", "nightly.js": `console.log("cron: ran")\n`, "platform.json": { ...schedule, outputDirectory: "." } });
@@ -106,7 +106,7 @@ await step("a site beside such a schedule is served once platform.json names the
   await deploy("wks-dot");
   await until("its address to answer as one with no app", async () => (await visit(host, "/")).status === 404, { timeout: 30_000 });
   for (const path of ["/", "/index.html", "/nightly.js", "/platform.json"]) includes((await visit(host, path)).text, "No app is deployed at", path);
-}, { timeout: 150_000, known: "a platform.json whose crons run a command serves its checkout whether or not it names a folder (crates/domain/src/serves.rs)" });
+}, { timeout: 150_000 });
 await step("a Dockerfile that runs only a worker: with worker-only on it runs without a port, and its address answers as one with no app", async () => {
   await repo("wkd", { ...kept, Dockerfile: `FROM docker.io/library/node:22-alpine\nWORKDIR /app\nCOPY . .\nUSER node\nCMD ["node", "worker.js"]\n` });
   await weft("projects create wkd --repo acme/wkd", { code: 0 });

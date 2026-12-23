@@ -63,7 +63,6 @@ await step("a build that ends while the control plane is away is ended once it i
   await until("cut v1 to be served", async () => (await shown()).includes("cut v1"));
   write("the deployment made before the control plane went is ready, and served");
 }, { timeout: 240_000 });
-const HALF = "a control plane that stops as a build ends leaves its deployment building, or production where it was (#185)";
 await step("one that stops in the moment a build is reported leaves no deployment half ended: a good one goes live, a failed one says so", async () => {
   let live;
   for (const [n, after] of [0, 1, 2, 4, 8, 16].entries()) {
@@ -86,7 +85,7 @@ await step("one that stops in the moment a build is reported leaves no deploymen
   }
   equal(await psql("SELECT count(*) FROM revisions WHERE status = 'building'"), "0", "deployments left on their way");
   write("cut off in each of six moments after the report, every deployment ended as its build did, and production is the last good one");
-}, { timeout: 400_000, known: HALF });
+}, { timeout: 400_000 });
 
 await step("one that stops once a build is kept as ready, and before production is moved to it, moves it once it is back", async () => {
   await pushed("moved", "true");
@@ -100,7 +99,7 @@ await step("one that stops once a build is kept as ready, and before production 
   stop = await start("cutoff", env);
   await until("cut moved to be served", async () => (await shown()).includes("cut moved"), { timeout: 60_000 });
   write("the deployment kept as ready is what production serves");
-}, { timeout: 200_000, known: HALF });
+}, { timeout: 200_000 });
 
 await step("a routing table its agent cannot read: its apps answer on, it asks for word of a release alone, and works again once it can", async () => {
   const claims = [];
@@ -124,7 +123,7 @@ await step("a routing table its agent cannot read: its apps answer on, it asks f
     wire.asked = () => {};
   }
   await ends(one, "ready");
-}, { timeout: 200_000, known: "an agent that cannot read its routing table asks for nothing, so it is never told of the release that can (#183)" });
+}, { timeout: 200_000 });
 
 await step("a hundred deploys of a project wait for a server that is away; one more is refused with nothing made of it, and no other project is", async () => {
   await repo("aside", { "index.html": "<h1>aside</h1>\n" });
@@ -152,7 +151,7 @@ await step("a hundred deploys of a project wait for a server that is away; one m
   await until("the first of them to end", async () => Number(await psql("SELECT count(*) FROM revisions WHERE status = 'building' AND project = (SELECT id FROM projects WHERE name = 'cut')")) < 99, { timeout: 90_000 });
   await op("deploy cut", { code: 0 });
   write("once the server is back and one has ended, another is taken");
-}, { timeout: 300_000, known: "a project may queue as many deploys as it is asked for (#176)" });
+}, { timeout: 300_000 });
 await step("an app moves off a server though its next server, and then its own, cannot read their tables for a while, and no visitor is refused", async () => {
   await op("projects delete cut", { code: 0 });
   const hosts = [];

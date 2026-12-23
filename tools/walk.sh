@@ -29,7 +29,9 @@ case $mode in
 esac
 
 tests() { local said; said=$(node --test "$@" 2>&1) || { echo "$said"; exit 1; }; }
-tests "$WALK"/*.test.mjs
+# What was recorded before is not held to anything by a walk that records it anew.
+for test in "$WALK"/*.test.mjs; do [ "$mode" = record ] && [ "${test##*/}" = recorded.test.mjs ] || set -- "$@" "$test"; done
+tests "$@"
 "$WALK/run.sh" "$TREE" "$OUT"; walked=$?
 [ "$walked" -le 1 ] || exit "$walked"
 if [ "$mode" = check ]; then

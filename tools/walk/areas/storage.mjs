@@ -175,7 +175,7 @@ await step("a project deleted takes the folders sent for it out of the bucket, a
   await zoe.weft("projects delete liner", { code: 0 });
   await until("the folder to be gone from the bucket", async () => (await keys("weft/uploads/")).length === 0, { timeout: 60_000 });
   equal((await keys()).length, others, "what else is in the bucket");
-}, { known: "the folders sent for a deleted project stay in the team's bucket for good (#158)" });
+});
 await step("disconnecting leaves what is in the bucket where it is, and the app serving", async () => {
   const before = (await keys()).length;
   await zoe.weft("storage disconnect", { code: 0 });

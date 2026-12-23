@@ -76,7 +76,8 @@ async function dev(args, then = async () => {}, cwd = folder) {
     await until("weft dev to say where, or to stop", async () => /http:\/\/\S+localhost\S*/.test(out) || ended !== undefined, { timeout: 20_000 });
     const at = ended === undefined && new URL(/http:\/\/\S+localhost\S*/.exec(out)[0].replace(/[,:.]$/, ""));
     const answer = at && (await quietly(() => until("the app to answer", async () => { const got = await ask(`http://127.0.0.1:${at.port || 80}/`, { host: at.host }); return got.status === 200 && got; }, { timeout: 20_000 })));
-    write(`$ weft ${["dev", ...args].join(" ")}\n${out.trim().replace(/localhost:\d+/g, "localhost:<port>")}\n${ended === undefined ? `it answers ${answer.text.trim()}` : `exit ${ended}`}`);
+    const lines = `${out.trim().replace(/localhost:\d+/g, "localhost:<port>")}${ended === undefined ? `\nit answers ${answer.text.trim()}` : ""}`.split("\n");
+    write([`$ weft ${["dev", ...args].join(" ")}`, ...lines.map((line) => `  ${line}`), `  = ${ended ?? "stopped-by-us"}`].join("\n"));
     await then(answer);
     return { out, code: ended, answer };
   } finally {
@@ -130,7 +131,7 @@ await step("values of every odd shape come back from env pull to a shell as they
   for (const name of Object.keys(odd)) got[name] = (await quietly(() => run("env", ["-i", "HOME=/nowhere", "sh", "-c", `set -a; . "$0"; printf '%s' "$${name}"`, file], { cwd: home }))).out;
   equal(got, odd, "what a shell that sources the file has");
   write(`${Object.keys(odd).length} values, each as it was set`);
-}, { timeout: 90_000, known: "the file env pull writes is for dotenv libraries: a shell runs backticks in it and cuts a value at an & (#164)" });
+}, { timeout: 90_000 });
 await step("weft dev passes on all a noisy build prints, and leaves the folder's own .env as it is", async () => {
   const [noisy, own] = [`${home}/noisy`, 'GREETING=mine\nLOCAL="kept"\n'];
   put(noisy, { ...site, "noisy.js": 'for (let i = 0; i < 40000; i++) console.log("making " + i + " " + "x".repeat(80));\n', ".env": own, "package.json": { ...site["package.json"], scripts: { dev: "node noisy.js && node server.js" } } });
@@ -174,7 +175,7 @@ await step("what a repository names is said briefly, however often it repeats", 
 });
 await step("and without what would steer the terminal it is read in", async () => {
   equal(/[\u0000-\u0008\u000b-\u001f\u007f]/.test(shown.out), false, "whether weft deployments list prints a control character");
-}, { known: "names from a repository's vercel.json reach the terminal as they are, escapes and all" });
+});
 await repo(P, site);
 await quietly(() => deploy(P));
 done();

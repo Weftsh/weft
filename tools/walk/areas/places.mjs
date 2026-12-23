@@ -7,7 +7,6 @@ import { newcomer, server } from "../team.mjs";
 area("places", "Promotions, moves and takedowns: what follows an app");
 let ora, live, tries, released;
 let unanswered;
-const NEVER_BUILT = "production's server is never given the build of a preview that another server built: `rebuild` in crates/application/src/rebuilds.rs looks for the server its preview is placed on (#158)";
 const mine = () => ({ token: ora.token, as: "pl-ora" });
 const said = (one) => one.error ?? one.reason ?? JSON.stringify(one).slice(0, 400);
 const app = (version) => `const fs = require("fs");
@@ -70,11 +69,11 @@ await step("a preview promoted is built where production runs, with visitors com
   check(missed.every((one) => one.startsWith("503 This app is not ready on this server yet")), `visitors were answered otherwise: ${[...new Set(missed)].join(" | ")}`);
   write("the preview, built on the server for previews, answers as production on production's, and its jobs were delivered");
   await answers(live, "pl-shop", "shop v1");
-}, { timeout: 300_000, known: NEVER_BUILT });
+}, { timeout: 300_000 });
 await step("and no visitor of production's goes unanswered meanwhile", async () => {
   check(unanswered, "nothing was promoted, so nobody was kept waiting for it");
   equal(unanswered.length, 0, "visitors told that the app is not ready on this server yet");
-}, { known: "production names the preview's build at once and builds it only then, where its server has none: 503 for as long as the build takes" });
+});
 await step("promoted on the dashboard, a preview is said to be on its way, and what production serves until then, at 1280 and 375", async () => {
   const slow = { ...pkg, scripts: { ...pkg.scripts, build: "sleep 8" } };
   await branch("pl-page", { main: { "package.json": slow, "server.js": app("page v1") }, branch: { "server.js": app("page v2") } }, "next");
@@ -120,7 +119,7 @@ await step("promoted in a project that never deployed production, it is placed: 
     await repo("pl-first", { "package.json": pkg, "server.js": app("first v1"), "vercel.json": crons });
     await deploy("pl-first", [], mine());
   }
-}, { timeout: 300_000, known: NEVER_BUILT });
+}, { timeout: 300_000 });
 await step("a release command runs before a deployment goes live; one that fails keeps the deployment off", async () => {
   const release = (then) => ({ "package.json": pkg, "server.js": app("rel v1"), Procfile: `web: node server.js\nrelease: echo released-by-release >> released.txt; echo RELEASE RAN; ${then}\n` });
   await repo("pl-rel", release("true"));

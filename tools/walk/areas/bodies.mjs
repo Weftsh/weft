@@ -5,7 +5,6 @@ import { area, check, commit, deploy, done, equal, hostOf, includes, push, put, 
 
 area("bodies", "What visitors may send a project's functions");
 const MB = 1024 * 1024;
-const NO_BOUND = "a function's host reads whatever it is sent into the memory all of the project's functions share, however much (#172)";
 const chunk = Buffer.alloc(256 * 1024, "x");
 const reads = `export async function POST(request) { return new Response("read " + (await request.arrayBuffer()).byteLength + "\\n"); }\n`;
 let host, work;
@@ -75,7 +74,7 @@ await step("an answer its function breaks off half way is cut off, not hung on t
   equal((await visit(host, "/api/stray")).status, 200, "an answer whose function fails after it");
   equal([(await slow).status, (await slow).text], [200, "slow, and whole\n"], "the request beside both");
   equal((await visit(host, "/api/slow")).status, 200, "the functions, after that");
-}, { known: "an answer that ends early, or a promise left behind, takes the functions' process with it (#171)" });
+});
 await step("one that carries more than its function may be sent is refused, by the memory there is and by the project's word", async () => {
   const most = await sends("/api/large", 120 * MB);
   equal(most.status, 413, "120 MB, which a production of 512 MB has no room for");
@@ -89,7 +88,7 @@ await step("one that carries more than its function may be sent is refused, by t
   const said = await sends("/api/small", 3 * MB);
   equal(said.status, 413, "3 MB, where the project says 2");
   includes(said.text, "2 MB", "what it says");
-}, { known: NO_BOUND });
+});
 await step("while one holds the room another large one is asked to try again, and a small one gets through; one that stalls gives way", async () => {
   const held = sending("/api/large", 100 * MB);
   await held.upTo(80 * MB);
@@ -115,5 +114,5 @@ await step("while one holds the room another large one is asked to try again, an
     held.leaves();
   }
   equal((await visit(host, "/")).status, 200, "the site, all along");
-}, { known: NO_BOUND });
+});
 done();

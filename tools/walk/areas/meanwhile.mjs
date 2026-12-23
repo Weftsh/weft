@@ -73,7 +73,6 @@ await step("a team with a server that runs six apps, and a preview opened by a l
 }, { timeout: 400_000 });
 
 // All of it is asked for at once, as soon as the build is under way, and each step then says what came of its part.
-const HELD = "an agent reads its routing table and looks after its apps between two jobs only, so all of it waits for the build (#166)";
 const soon = 20_000 / PATIENCE + 10_000; // what a wait is given, whatever the machine's patience: seconds, not the build's minutes
 const came = {};
 const begin = () => {
@@ -119,12 +118,12 @@ await step("a build that takes minutes is taken by that server", async () => {
   await until("the server to build it", async () => /working on 3$/m.test((await quietly(() => bea.weft(["deployments", "logs", "mw-long", long.id], { max: 1e7 }))).out), { timeout: 60_000 });
   await quietly(async () => begin());
 }, { timeout: 100_000 });
-await step("meanwhile a share link revoked lets nobody in", () => what("link", "within seconds"), { known: HELD });
-await step("meanwhile an address the firewall now blocks is refused", () => what("gate", "within seconds, and another is let in"), { known: HELD });
-await step("meanwhile a rollback is what production serves", () => what("back", "within seconds"), { known: HELD });
-await step("meanwhile an app that crashes is started again, and its last words are in its log", () => what("falls", "within seconds"), { known: HELD });
-await step("meanwhile a project deleted answers nobody", () => what("gone", "within seconds"), { known: HELD });
-await step("meanwhile a cron runs each minute", () => what("ticks", "twice in the build's time"), { known: HELD, timeout: 170_000 });
+await step("meanwhile a share link revoked lets nobody in", () => what("link", "within seconds"));
+await step("meanwhile an address the firewall now blocks is refused", () => what("gate", "within seconds, and another is let in"));
+await step("meanwhile a rollback is what production serves", () => what("back", "within seconds"));
+await step("meanwhile an app that crashes is started again, and its last words are in its log", () => what("falls", "within seconds"));
+await step("meanwhile a project deleted answers nobody", () => what("gone", "within seconds"));
+await step("meanwhile a cron runs each minute", () => what("ticks", "twice in the build's time"));
 await step("and the build goes on through all of it, to its end", async () => {
   const list = (await quietly(() => bea.weft("--json deployments list mw-long", { code: 0 }))).json();
   equal((list.deployments ?? list)[0].status, "building", "the build, once the last of that was seen");
@@ -132,7 +131,6 @@ await step("and the build goes on through all of it, to its end", async () => {
   await until("mw-long to answer", async () => (await at(await address("mw-long", mine()))).text === "long\n", { timeout: 60_000 });
 }, { timeout: 300_000 });
 
-const LACKED = "a rollback to a deployment whose build its server has removed answers 503 until it is built again (#166)";
 /** Takes a deployment's build off the server's disk, as when it was removed to make room. */
 const remove = (one) => {
   const folder = fs.readdirSync(`${box.data}/builds`).map((p) => `${box.data}/builds/${p}`).find((p) => fs.readdirSync(p).some((f) => f.startsWith(one.id)));
@@ -154,7 +152,7 @@ await step("a rollback to a deployment whose build the server no longer has cost
   });
   includes(await logs("mw-two"), new RegExp(`this server has no build of ${three.id}: it serves ${four.id}`), "the project's log");
   write("the log says what was served meanwhile");
-}, { timeout: 250_000, known: LACKED });
+}, { timeout: 250_000 });
 await step("and while it cannot be built again, visitors go on getting the deployment rolled back from", async () => {
   const five = await next(two, files("two v5"));
   await bea.weft(["promote", "mw-two", five.id]);
@@ -174,7 +172,7 @@ await step("and while it cannot be built again, visitors go on getting the deplo
     await bea.weft(["promote", "mw-two", six.id], { code: 0 });
   }
   await answers(two, "two v6");
-}, { timeout: 200_000, known: LACKED });
+}, { timeout: 200_000 });
 
 await step("every line of a secret is taken out of what a build and an app print", async () => {
   const key = ["-----BEGIN WALK KEY-----", "bGluZSBvbmUgb2YgYSBrZXk", "bGluZSB0d28gb2YgYSBrZXk", "-----END WALK KEY-----"];
@@ -187,7 +185,7 @@ await step("every line of a secret is taken out of what a build and an app print
   const making = (await quietly(() => bea.weft(["deployments", "logs", "mw-falls", one.id, "--lines", "1000"], { code: 0, max: 1e7 }))).out;
   // A key's first and last line say what it is, not what is in it: they are left to be read.
   for (const line of key.slice(1, 3)) { lacks(making, line, "the build's log"); lacks(said, line, "the app's log"); }
-}, { timeout: 200_000, known: "a value of several lines is looked for whole, in one line, so its lines are sent as they are (#166)" });
+}, { timeout: 200_000 });
 await step("what an app prints is let go of once it is sent, and all of it once the app is stopped", async () => {
   const kept = () => fs.readdirSync(`${box.data}/containers`).filter((f) => f.endsWith(".log")).map((f) => ({ f, on: fs.statSync(`${box.data}/containers/${f}`).blocks * 512 }));
   await at(gate.host, "/much", { timeout: 90_000 });
@@ -196,7 +194,7 @@ await step("what an app prints is let go of once it is sent, and all of it once 
   await bea.weft("projects delete mw-gate", { code: 0 });
   await until("the rest to go with the app", async () => kept().every((one) => !one.f.startsWith(project)), { timeout: 30_000 });
   write("sixty megabytes printed, less than five on the disk soon after, and nothing once the project is deleted");
-}, { timeout: 250_000, known: "what an app prints stays on its server's disk for as long as the app runs, and after (#166)" });
+}, { timeout: 250_000 });
 
 for (const [signal, words] of [["SIGTERM", "asked to stop"], ["SIGKILL", "stopped at once"]]) {
   await step(`an agent ${words} in the middle of a build and started again ends it, and no visitor of the server's is refused`, async () => {
@@ -228,7 +226,7 @@ await step("a repository that answers nothing fails its deploy in a few minutes,
   const one = await built(MUTE, { id: (mute.deployment ?? mute).id, status: "failed", ...mine(), timeout: 200_000 });
   write(`why it failed: ${one.error}`);
   await answers(two, "two at last", { timeout: 90_000 });
-}, { timeout: 350_000, known: "a clone that says nothing is waited for without an end, and every deploy of its server with it (#166)" });
+}, { timeout: 350_000 });
 await box?.stop();
 between.close();
 between.closeAllConnections();
