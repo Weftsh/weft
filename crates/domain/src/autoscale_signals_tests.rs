@@ -155,14 +155,26 @@ fn rejects_a_stale_move_once_its_target_drains_or_its_app_has_gone() {
     let target = loaded("s2", 2, &[], vec![]);
     let valid =
         Pool { servers: vec![busy_one(), target.clone()], waiting_mb: 0, max_servers: 3, spreads: vec![] };
-    assert!(still_valid(&decided, &valid));
+    assert!(still_valid(&decided, &ScalingPolicy::default(), &valid));
     let draining = PoolServer { state: PoolState::Draining, ..target.clone() };
-    assert!(!still_valid(&decided, &Pool { servers: vec![busy_one(), draining], ..valid.clone() }));
+    assert!(!still_valid(
+        &decided,
+        &ScalingPolicy::default(),
+        &Pool { servers: vec![busy_one(), draining], ..valid.clone() }
+    ));
     let mut moved = busy_one();
     moved.load.apps.retain(|a| a.project != project("prj_a"));
-    assert!(!still_valid(&decided, &Pool { servers: vec![moved, target.clone()], ..valid.clone() }));
+    assert!(!still_valid(
+        &decided,
+        &ScalingPolicy::default(),
+        &Pool { servers: vec![moved, target.clone()], ..valid.clone() }
+    ));
     let full = PoolServer { memory_reserved_mb: 3_800, ..target };
-    assert!(!still_valid(&decided, &Pool { servers: vec![busy_one(), full], ..valid }));
+    assert!(!still_valid(
+        &decided,
+        &ScalingPolicy::default(),
+        &Pool { servers: vec![busy_one(), full], ..valid }
+    ));
 }
 
 /// `server`, taking only what `labels` name.
@@ -217,7 +229,11 @@ fn a_relief_stays_valid_only_while_its_target_takes_the_app_as_the_model_has_it(
                 let servers = vec![busy.clone(), now];
                 let pool = Pool { servers, waiting_mb: 0, max_servers: 3, spreads: vec![] };
                 let valid = state == PoolState::Active && labels.split(',').any(|label| label == kind);
-                assert_eq!(still_valid(&decided, &pool), valid, "{kind} onto {state:?} {labels}");
+                assert_eq!(
+                    still_valid(&decided, &ScalingPolicy::default(), &pool),
+                    valid,
+                    "{kind} onto {state:?} {labels}"
+                );
             }
         }
     }
@@ -274,6 +290,6 @@ proptest! {
         let pool = Pool { servers, waiting_mb: 0, max_servers, spreads: vec![] };
         let last = if cooled { None } else { Some(NOW) };
         let decision = decide(&ScalingPolicy::default(), &pool, last, NOW);
-        prop_assert!(still_valid(&decision, &pool), "{decision:?} on {pool:?}");
+        prop_assert!(still_valid(&decision, &ScalingPolicy::default(), &pool), "{decision:?} on {pool:?}");
     }
 }

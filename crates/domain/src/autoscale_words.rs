@@ -5,6 +5,7 @@ use crate::autoscale::{
 };
 use crate::autoscale_load::{Busy, busy, cpu_used};
 use crate::autoscale_spread::{busy_ones, made_for_nothing, production_on, servers_of};
+use crate::ids::ServerId;
 
 /// Why `decision` was made, with the figures that decided it, for the activity log.
 pub fn explain(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> String {
@@ -46,6 +47,18 @@ pub fn explain(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> Strin
             let server = pool.servers.iter().find(|s| &s.id == from);
             let why = server.and_then(|s| busy(s, policy).map(|why| busy_words(s, &why, policy)));
             format!("{}; {to} is quiet and has room for it", why.unwrap_or_else(|| format!("{from} is busy")))
+        }
+        Scaling::Even { from, to, .. } => {
+            let share = |id: &ServerId| {
+                pool.servers.iter().find(|s| &s.id == id).map_or(0, |s| {
+                    u128::from(s.memory_reserved_mb) * 100 / u128::from(s.memory_total_mb).max(1)
+                })
+            };
+            format!(
+                "{from} has {}% of its memory set aside and {to} {}%: moving an app evens them out",
+                share(from),
+                share(to)
+            )
         }
         Scaling::EndSpread { project, .. } => {
             let on = servers_of(pool, project);

@@ -187,17 +187,20 @@ fn a_leaving_spread_is_not_ended_again() {
 fn a_spread_or_its_end_holds_only_while_the_pool_still_allows_it() {
     let empty = taking(loaded("s2", 2, &[], vec![]));
     let now = pool(vec![busy_shop(), empty.clone()], vec![]);
-    assert!(still_valid(&spread("s1", "s2", "shop"), &now));
+    assert!(still_valid(&spread("s1", "s2", "shop"), &ScalingPolicy::default(), &now));
     let taken =
         pool(vec![busy_shop(), empty.clone()], vec![spread_of("shop", "s2", SpreadPhase::Starting, 1)]);
-    assert!(!still_valid(&spread("s1", "s2", "shop"), &taken), "another control plane spread it there first");
+    assert!(
+        !still_valid(&spread("s1", "s2", "shop"), &ScalingPolicy::default(), &taken),
+        "another control plane spread it there first"
+    );
     let full = pool(vec![busy_shop(), PoolServer { memory_reserved_mb: 4000, ..empty }], vec![]);
-    assert!(!still_valid(&spread("s1", "s2", "shop"), &full));
+    assert!(!still_valid(&spread("s1", "s2", "shop"), &ScalingPolicy::default(), &full));
     let end = Scaling::EndSpread { project: project("shop"), server: id("s3") };
-    assert!(still_valid(&end, &quiet_shop([1, 2])));
+    assert!(still_valid(&end, &ScalingPolicy::default(), &quiet_shop([1, 2])));
     let mut left = quiet_shop([1, 2]);
     left.spreads.retain(|s| s.server != id("s3"));
-    assert!(!still_valid(&end, &left));
+    assert!(!still_valid(&end, &ScalingPolicy::default(), &left));
 }
 
 #[test]
