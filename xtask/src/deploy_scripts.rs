@@ -56,6 +56,7 @@ const DEPLOY_NEEDLES: &[&str] = &[
     "etc-weft.sh",
     "bash .github/deploy/find-build.sh",
     "bash .github/deploy/not-older.sh",
+    "bash .github/deploy/release-published.sh .github/deploy/control-plane.public.env",
     "bash /var/lib/weft-deploy/etc-weft.sh verify",
     "bash /var/lib/weft-deploy/etc-weft.sh heal",
     "Verify /etc/weft ownership and mode",

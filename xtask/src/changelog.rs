@@ -38,6 +38,13 @@ fn problems(text: &str) -> Vec<String> {
     problems
 }
 
+/// The version of each release that has a section of its own in the changelog `text`.
+pub(crate) fn releases(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .filter(|line| is_release(line))
+        .filter_map(|heading| heading.strip_prefix("## ")?.split_once(" (").map(|(version, _)| version))
+}
+
 /// `## 0.1.0 (2026-12-20)`, or a pre-release such as `## 0.2.0-rc.1 (2027-01-04)`.
 fn is_release(heading: &str) -> bool {
     let Some((version, date)) = heading.strip_prefix("## ").and_then(|rest| rest.split_once(" (")) else {
