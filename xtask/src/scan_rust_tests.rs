@@ -99,3 +99,9 @@ fn url_string_does_not_start_a_line_comment() {
     let out = strip_comments_preserving_newlines(text);
     assert!(out.contains("\"x-forwarded-for\""), "{out}");
 }
+
+#[test]
+fn blanks_what_is_in_literals_and_keeps_the_code_and_its_lines() {
+    let text = "a(\"(b\nc\", r#\"d)\"#, ')', e::<'_>(f))";
+    assert_eq!(blank_literals(text), "a(\n, , , e::<>(f))");
+}

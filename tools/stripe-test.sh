@@ -212,6 +212,10 @@ deliver() { # <secret file>: the late event delivered to the webhook signed with
     -H "stripe-signature: $(sign "$1" "$R/late.json")" --data-binary @"$R/late.json" \
     "http://127.0.0.1:$CP/v1/webhooks/stripe"
 }
+late_handled() { # Stripe is answered before an event is handled: the control plane's database says when it was
+  [ "$(as_pg "$PGBIN/psql" -h 127.0.0.1 -p "$PGPORT" -U weft -d postgres -tA \
+    -c "SELECT count(*) FROM stripe_events WHERE id LIKE '%\_late' AND handled_at IS NOT NULL")" = 1 ]
+}
 
 standing_is none && says "no plan yet: free until your first app is live" || fail "weft billing said: $(billing)"
 [ "$(billing | pick may_deploy)" = true ] || fail "a team with no app live may deploy"
@@ -302,10 +306,12 @@ holds "Then Stripe's webhook puts the plan on again for the same customer, and a
 
 api GET /v1/events -G -d type=customer.subscription.deleted -d limit=20 | python3 -c 'import json, sys
 late = [e for e in json.load(sys.stdin)["data"] if e["data"]["object"]["id"] == sys.argv[1]]
-sys.stdout.write(json.dumps(late[0]) if late else "")' "$SUBSCRIPTION" > "$R/late.json"
+# Under an id of its own: one Weft had before is known, and nothing more is done for it.
+sys.stdout.write(json.dumps({**late[0], "id": late[0]["id"] + "_late"}) if late else "")' "$SUBSCRIPTION" > "$R/late.json"
 [ -s "$R/late.json" ] || fail "Stripe has no customer.subscription.deleted event for $SUBSCRIPTION"
 [ "$(deliver "$R/webhook-secret")" = 200 ] || fail "the late event was answered $(cat "$R/answer.json")"
-grep -q '"ignored"' "$R/answer.json" || fail "the late event was taken: $(cat "$R/answer.json")"
+grep -q '"accepted"' "$R/answer.json" || fail "the late event was not kept: $(cat "$R/answer.json")"
+wait_for "the late event handled" 60 late_handled
 standing_is active || fail "the late event put back $(billing | pick standing)"
 holds "And a late event of the cancelled subscription leaves the plan on"
 

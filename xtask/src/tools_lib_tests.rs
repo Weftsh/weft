@@ -14,6 +14,7 @@ fn temp_dir(label: &str) -> PathBuf {
         SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
     ));
     std::fs::create_dir_all(dir.join("tools/lib")).unwrap();
+    std::fs::create_dir_all(dir.join("tools/factory")).unwrap();
     dir
 }
 
@@ -54,5 +55,17 @@ fn a_passing_tools_lib_test_script_is_silent() {
     std::fs::write(root.join("tools/lib/helper.sh"), "true\n").unwrap();
     std::fs::write(root.join("tools/lib/helper_test.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
     assert_eq!(shape(&root), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn catches_a_failing_test_of_a_factory_script() {
+    let root = temp_dir("factory-test");
+    std::fs::write(root.join("tools/factory/ok_test.py"), "print('fine')\n").unwrap();
+    std::fs::write(root.join("tools/factory/bad_test.py"), "raise SystemExit('deliberate failure')\n")
+        .unwrap();
+    let found = shape(&root);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("bad_test.py") && found[0].contains("deliberate failure"), "{found:?}");
     let _ = std::fs::remove_dir_all(&root);
 }

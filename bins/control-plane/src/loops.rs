@@ -34,6 +34,7 @@ impl Loops {
         loops.start("autoscaler", crate::autoscaler::run(state.clone()));
         if state.plan().is_some() {
             loops.start("billing", crate::billing::run(state.clone()));
+            loops.start("Stripe's events", crate::stripe_events::run(state.clone()));
         }
         loops.start("edge", crate::edge::run(state.clone(), probe.direct()));
         loops.start("background jobs' upkeep", crate::job_upkeep::run(state.clone()));

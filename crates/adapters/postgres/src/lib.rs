@@ -58,6 +58,7 @@ mod share_links;
 mod shares;
 mod spreads;
 mod storage;
+mod stripe_events;
 mod tells;
 mod trouble;
 mod uploads;

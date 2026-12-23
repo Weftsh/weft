@@ -9,6 +9,7 @@ use proptest::prelude::*;
 
 use crate::abuse::{ReportReason, ReportState, Reporter, TakenDownBy};
 use crate::allowance::Added;
+use crate::billing::StripeObject;
 use crate::marketplace::{MarketplaceName, ServiceStatus, Sha256Hex, TemplateId};
 use crate::network::NetworkName;
 use crate::oauth::{LoopbackRedirect, Redirect};
@@ -120,6 +121,7 @@ fn lists_of_words_and_webhooks() -> Kept {
         Arch by Arch::parse, |v| v.as_str().to_owned(), &["x86_64", "aarch64"];
         Standing by Standing::parse, |v| v.as_str().to_owned(), &[];
         PlanStanding by PlanStanding::parse, |v| v.as_str().to_owned(), &[];
+        StripeObject by StripeObject::parse, |v| v.as_str().to_owned(), &[];
         ReferralStanding by ReferralStanding::parse, |v| v.as_str().to_owned(), &[];
         MarketplaceName by |t| MarketplaceName::parse(t).ok(), |v| v.to_string(), &["shop-db"];
         TemplateId by |t| TemplateId::parse(t).ok(), |v| v.to_string(), &["neon"];

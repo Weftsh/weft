@@ -13,7 +13,8 @@ use weft_ports::{
     HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions,
     KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore, ProjectStore,
     ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
-    StorageStore, TellsOfServers, TellsOfTakedowns, TellsOfUptime, UploadStore, WebhookStore,
+    StorageStore, StripeEventStore, TellsOfServers, TellsOfTakedowns, TellsOfUptime, UploadStore,
+    WebhookStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
@@ -50,8 +51,8 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     type Rollouts: RolloutStore + 'static;
     /// What each server's apps wrote to its disk (decision 0082).
     type DiskWrites: DiskWriteStore + 'static;
-    /// Each team's hosted plan, and its billing lock (decision 0087).
-    type Billing: BillingStore + 'static;
+    /// Each team's hosted plan with its billing lock, and Stripe's events until they are handled (decision 0087).
+    type Billing: BillingStore + StripeEventStore + 'static;
     /// Each team's daily allowance of projects and servers (decision 0088).
     type Allowances: AllowanceStore + 'static;
     /// Reports of abuse and the projects taken down (decision 0089).

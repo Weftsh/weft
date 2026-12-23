@@ -142,3 +142,12 @@ fn any_plan_that_has_not_ended_for_good_is_cancelled_before_another() {
         assert!(!is_over(alive), "{alive}");
     }
 }
+
+#[test]
+fn an_event_is_tried_again_soon_and_then_ever_less_often_but_at_least_every_hour() {
+    let seconds: Vec<u64> = (0..=4).map(|tries| stripe_retry_after(tries).as_secs()).collect();
+    assert_eq!(seconds, [5, 5, 10, 20, 40]);
+    assert_eq!(stripe_retry_after(10).as_secs(), 2_560);
+    assert_eq!(stripe_retry_after(11).as_secs(), 3_600);
+    assert_eq!(stripe_retry_after(u32::MAX).as_secs(), 3_600);
+}

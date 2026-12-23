@@ -30,7 +30,7 @@ fn printed(data: &TempDir, text: &str) -> (crate::Agent, Arc<MemoryRuntime>) {
 
 /// One turn of `agent`'s against a control plane that answers its batches with `answers`, one each: what each said.
 fn turn(agent: &mut crate::Agent, data: &TempDir, answers: &[Answer]) -> Vec<Vec<String>> {
-    let listener = TcpListener::bind(("127.0.0.1", weft_testkit::free_port())).unwrap();
+    let listener = weft_testkit::listener();
     let base = format!("http://{}", listener.local_addr().unwrap());
     agent.client = Client::new(&base, "token", "srv_1", (None, None), None, data.path());
     std::thread::scope(|scope| {

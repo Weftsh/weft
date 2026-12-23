@@ -2745,6 +2745,16 @@ Then the dashboard at `http://127.0.0.1:4700/`, signed in as hubot:
 Every screen was looked at at 1280 and 390 px, in light and dark; nothing scrolled sideways. The only failed
 responses were the 401 of `/v1/me` before signing in and the 402 of the refused deploy. Last run 6 December 2026.
 
+Stripe's webhook while the team's plan is being changed: the billing lock held from `psql`
+(`SELECT pg_advisory_lock(hashtextextended('billing:<team>', 0))`), and the plan cancelled at the stand-in
+(`curl -d status=canceled 127.0.0.1:4706/_stand-in/subscriptions/<id>`). The stand-in's log had its `200` at once and
+`stripe_events` the event, not handled. The control plane's log said "was not handled and is tried again in 5 seconds: the
+team's plan is being changed", and the plan lapsed within ten seconds of the lock being let go. The control plane killed
+(`kill -9`) with the event in hand and started again: handled once the three minutes it was taken for were over. An event
+sent by hand twice was kept once, one signed with another secret got `400`, and one sent while the stand-in was stopped
+(`kill -STOP`) was answered in 5 ms and handled once it went on. The activity log had each change once. Last run 23
+December 2026.
+
 ### 76. Abuse controls
 
 The stack with the three settings (decision 0088):
