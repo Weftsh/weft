@@ -154,8 +154,7 @@ Fetch(s) ==
 
 \* The other way round, as two steps: the record, then the servers.
 ReadsRecord(s) ==
-    /\ Mode = "edgefirst"
-    /\ agent[s] = "calls" /\ phase[s] # "gone" /\ s \notin building
+    /\ Mode = "edgefirst" /\ agent[s] = "calls" /\ phase[s] # "gone" /\ s \notin building
     /\ IF Recorded(s)
        THEN table[s] # "with" /\ table' = [table EXCEPT ![s] = "with"] /\ UNCHANGED building
        ELSE building' = building \cup {s} /\ UNCHANGED table
@@ -186,22 +185,17 @@ Free(s) == ~Named(s) /\ (provider # s \/ (holder = None /\ Mode # "stuck"))
 
 \* Under the edge lock: read where the address is routed, and delete the machine when it may go.
 Destroy(s) ==
-    /\ Mode # "unlocked"
-    /\ phase[s] = "draining" /\ Free(s)
-    /\ Gone(s)
+    /\ Mode # "unlocked" /\ phase[s] = "draining" /\ Free(s) /\ Gone(s)
     /\ UNCHANGED <<budget, recordVars, planeVars, going>>
 
 \* Without it: the check, then the delete, as two steps.
 DestroyChecks(s) ==
-    /\ Mode = "unlocked"
-    /\ phase[s] = "draining" /\ s \notin going /\ Free(s)
+    /\ Mode = "unlocked" /\ phase[s] = "draining" /\ s \notin going /\ Free(s)
     /\ going' = going \cup {s}
     /\ UNCHANGED <<serverVars, table, budget, recordVars, routes, providerVars, planeVars, building, wrong>>
 
 DestroyActs(s) ==
-    /\ s \in going
-    /\ going' = going \ {s}
-    /\ Gone(s)
+    /\ s \in going /\ going' = going \ {s} /\ Gone(s)
     /\ UNCHANGED <<budget, recordVars, planeVars>>
 
 -----------------------------------------------------------------------------
@@ -351,14 +345,12 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 -----------------------------------------------------------------------------
 TypeOK ==
     /\ agent \in [Servers -> {"calls", "quiet", "long"}] /\ answers \in [Servers -> BOOLEAN]
-    /\ table \in [Servers -> {"none", "with", "without"}]
-    /\ phase \in [Servers -> {"active", "draining", "gone"}]
+    /\ table \in [Servers -> {"none", "with", "without"}] /\ phase \in [Servers -> {"active", "draining", "gone"}]
     /\ holder \in Servers \cup {None} /\ standby \in Servers \cup {None}
     /\ provider \in Servers \cup {None} /\ moving \in Servers \cup {None}
     /\ budget \in 0..Changes /\ routes \subseteq Servers
     /\ pc \in [Planes -> {"idle", "read", "call"}]
-    /\ going \subseteq Servers /\ building \subseteq Servers
-    /\ wrong \subseteq {"lost", "untold", "early"}
+    /\ going \subseteq Servers /\ building \subseteq Servers /\ wrong \subseteq {"lost", "untold", "early"}
 
 \* The holder and the standby are two servers.
 TwoServers == holder = None \/ holder # standby
