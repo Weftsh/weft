@@ -1,0 +1,153 @@
+//! The first half of a look at a team's edge (decision 0086, `specs/tla/EdgeAddress.tla`): which server holds the address
+//! and which stands by. A quiet agent is not a failed server, as it may be the control plane that it cannot reach: the
+//! routers of the quiet servers that matter (`weft_domain::edge::to_ask`) are asked first, from outside, as failover asks
+//! them (decision 0177). So it is taken in two steps, reading (`Edge::look`) and writing (`Edge::choose`), with nothing
+//! held while the routers are asked in between (`ask_routers`): the write is a compare-and-set, and is refused where the
+//! record changed meanwhile.
+
+use core::future::Future;
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+use weft_domain::edge::{QUIET_HOLDER_KEEPS, changed, choose, to_ask};
+use weft_domain::failover::{Unanswered, in_grace};
+use weft_domain::{Activity, EdgeRecord, ServerId, ServerRecord, TeamId, Timestamp, Unfit};
+use weft_ports::{
+    ActivityStore, AlertStore, Clock, CloudStore, EdgeStore, EdgeWritten, Ids, Sealer, ServerStore,
+    UptimeProbe,
+};
+
+use crate::edge::{Edge, EdgeError, Sorted};
+use crate::failover::{MOST_ASKED, a_turn_each, ask_router};
+use crate::together::together;
+
+/// What became of asking each quiet server's router.
+pub type Answers = BTreeMap<ServerId, Result<(), Unanswered>>;
+
+/// A team's edge and its servers as one look read them.
+#[derive(Debug)]
+pub struct Look {
+    edge: EdgeRecord,
+    sorted: Sorted,
+    /// The servers whose routers are to be asked before one is chosen.
+    ask: Vec<ServerRecord>,
+    /// Whether the holder, quiet, is left alone and not asked: the control plane has just started.
+    spared: bool,
+}
+
+impl Look {
+    pub fn team(&self) -> &TeamId {
+        &self.edge.team
+    }
+
+    /// Whether any router is to be asked before a server is chosen.
+    pub fn asks(&self) -> bool {
+        !self.ask.is_empty()
+    }
+
+    /// Whether this look takes `server`, quiet, to answer visitors.
+    fn serves(&self, server: &ServerId, answers: &Answers) -> bool {
+        let spared = self.spared && self.edge.holder.as_ref() == Some(server);
+        spared || answers.get(server).is_some_and(Result::is_ok)
+    }
+
+    /// Why `server` cannot hold the address, by what its router answered too.
+    fn unfit(&self, server: &ServerId, answers: &Answers) -> Option<Unfit> {
+        let why = self.sorted.out.unfit.get(server).copied()?;
+        Some(match (why, answers.get(server)) {
+            (Unfit::Offline, Some(Err(Unanswered::Failed(_)))) => Unfit::NotReached,
+            (Unfit::Offline, None) if self.edge.holder.as_ref() == Some(server) => Unfit::LongQuiet,
+            _ => why,
+        })
+    }
+}
+
+impl<S, Cl, A, X, I, C> Edge<'_, S, Cl, A, X, I, C>
+where
+    S: ServerStore + EdgeStore,
+    Cl: CloudStore,
+    A: ActivityStore + AlertStore,
+    X: Sealer + ?Sized,
+    I: Ids + ?Sized,
+    C: Clock + ?Sized,
+{
+    /// Reads the team's edge, while it is on, and its servers, for a control plane that started at `started`: in its
+    /// first minute it takes no address away for quiet, as no agent could call while no control plane ran
+    /// (`failover::in_grace`). The region of an address made before Weft kept it is its holder's until the second half
+    /// of a look has asked the provider (`made_in`).
+    pub async fn look(&self, started: Timestamp) -> Result<Option<Look>, EdgeError> {
+        let edge = self.servers.edge(self.team).await?;
+        let Some(edge) = edge.filter(EdgeRecord::on) else { return Ok(None) };
+        let sorted = self.sorted(edge.cloud, edge.region.as_deref(), edge.holder.as_ref()).await?;
+        let now = self.clock.now();
+        let holder = sorted.servers.iter().find(|s| Some(&s.id) == edge.holder.as_ref());
+        let spared = in_grace(started, now) && holder.is_some_and(|h| sorted.out.quiet.contains(&h.id));
+        let long_quiet = holder.is_some_and(|h| now.since(h.last_seen) >= QUIET_HOLDER_KEEPS);
+        let ask = if spared { Vec::new() } else { to_ask(edge.holder.as_ref(), long_quiet, &sorted.out) };
+        let ask = sorted.servers.iter().filter(|s| ask.contains(&s.id)).cloned().collect();
+        Ok(Some(Look { edge, sorted, ask, spared }))
+    }
+
+    /// Replaces a holder or standby that `look` found can no longer hold the address, its quiet servers' routers having
+    /// given `answers`. What it wrote in the activity log: nothing where the record changed since it was read. It writes
+    /// to the store alone, so it waits on no provider and on no router.
+    pub async fn choose(&self, look: &Look, answers: &Answers) -> Result<Vec<Activity>, EdgeError> {
+        let (edge, out) = (&look.edge, &look.sorted.out);
+        let answering: Vec<ServerId> =
+            out.quiet.iter().filter(|server| look.serves(server, answers)).cloned().collect();
+        let (holder, standby) = choose(edge.holder.as_ref(), edge.standby.as_ref(), &out.fit, &answering);
+        let mut told = Vec::new();
+        if (holder.as_ref(), standby.as_ref()) != (edge.holder.as_ref(), edge.standby.as_ref()) {
+            let written =
+                self.servers.choose_edge(self.team, edge.revision, holder.as_ref(), standby.as_ref()).await?;
+            let unfit = |server: &ServerId| look.unfit(server, answers);
+            if let (EdgeWritten::Done(_), Some((what, why))) =
+                (written, changed(edge, holder.as_ref(), standby.as_ref(), &unfit))
+            {
+                told.push(self.log(what, why).await?);
+            }
+        }
+        Ok(told)
+    }
+}
+
+/// One look's routers as they answer.
+struct Round<'l> {
+    look: &'l Look,
+    heard: BTreeMap<&'l ServerId, OnceLock<Result<(), Unanswered>>>,
+}
+
+/// Asks the routers of all of `looks`, one look for each team, side by side, and does `then` with a look and what its own
+/// routers answered as the last of them does: a router that never answers holds up its own team for as long as the probe
+/// waits, and no other. What `then` came to for each.
+pub async fn ask_routers<'l, U, G>(
+    probe: &U,
+    looks: &'l [Look],
+    then: impl Fn(&'l Look, Answers) -> G,
+) -> Vec<G::Output>
+where
+    U: UptimeProbe + ?Sized,
+    G: Future,
+{
+    let round = |look: &'l Look| Round {
+        look,
+        heard: look.ask.iter().map(|server| (&server.id, OnceLock::new())).collect(),
+    };
+    let rounds: BTreeMap<&TeamId, Round<'l>> = looks.iter().map(|look| (look.team(), round(look))).collect();
+    // Made before any is waited on: a closure over a borrowed server, held across the wait, is not `Send`.
+    let asks: Vec<_> = a_turn_each(looks.iter().flat_map(|look| &look.ask))
+        .into_iter()
+        .map(|server| async move { (server, ask_router(probe, server).await) })
+        .collect();
+    let (rounds, then) = (&rounds, &then);
+    let done = together(MOST_ASKED, asks, |(server, answered)| async move {
+        let round = rounds.get(&server.team)?;
+        // Each is asked once, so nothing is set twice.
+        let _ = round.heard.get(&server.id)?.set(answered);
+        let heard = round.heard.iter().map(|(id, answer)| Some(((*id).clone(), answer.get()?.clone())));
+        // None until the last of them has answered.
+        let answers: Option<Answers> = heard.collect();
+        Some(then(round.look, answers?).await)
+    });
+    done.await.into_iter().flatten().collect()
+}

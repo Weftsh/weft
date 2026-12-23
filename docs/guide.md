@@ -228,8 +228,12 @@ With one or more online production servers in a connected account, edge mode giv
 (decision 0086): `weft edge enable --cloud hetzner` takes a floating address from the provider (a Floating IP on
 Hetzner, a Reserved IP on DigitalOcean or Vultr) and puts it on the server there with the most room as the holder
 (and assigns the next server as standby when a second server is online, or automatically as soon as one joins).
-The holder answers at it, the standby takes it when the holder goes offline or its router stops, and Weft's names
-point at it. When neither can, another of your servers there takes it. Each server that may come to hold it knows ahead of
+The holder answers at it, and Weft's names point at it. The standby takes it when the holder's agent has not called Weft
+for a minute and its router does not answer either, or as soon as the agent says that the router stopped or the server
+leaves the pool. A holder whose agent alone is quiet goes on answering visitors, so it keeps the address for five
+minutes; then the standby takes it, as the holder no longer hears of apps that move. When neither can hold it, another
+of your servers there takes it. While no server's agent reaches Weft, the address stays with one whose router answers;
+only when none does do the names point at each app's own server. Each server that may come to hold it knows ahead of
 time where every app runs, so it answers for all of them from the first connection: those Weft made in that account, in a
 region the provider routes the address to, that take production. A connection for an app on another of your servers is passed on whole by the holder, its TLS untouched, with
 a PROXY header naming the visitor, so that app's firewall and access log see who it was. A production spread across
