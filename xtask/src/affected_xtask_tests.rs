@@ -57,6 +57,12 @@ fn tests_only_xtask_for_a_static_rule_which_every_run_checks_every_file_against(
 }
 
 #[test]
+fn tests_xtask_for_the_script_a_merge_waits_for() {
+    let plan = plan_for(&files(&["tools/factory-check.sh"]), &workspace());
+    assert_eq!(plan.rust, crates(&["xtask"]));
+}
+
+#[test]
 fn every_rule_left_out_of_a_full_run_is_a_file_there_is() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let tracked = crate::scan::repo_files(&root).unwrap();

@@ -109,9 +109,10 @@ and passes only when each of these does:
   `xtask` `web_rules`; Playwright UA-face detection in `specs/features/*/guardrails.feature`.
 - No `web/site/api/` or Netlify `_redirects` (`xtask` `tools_proxy`); SCHEMA_HINT ↔ REQUEST_SCHEMA_HINT
   (`xtask` `tools_schema`); `json-as-unwrap-or` (ast-grep).
-- MCP keyless `oneshot` hops forward `x-forwarded-for` / `x-real-ip` / `user-agent`; MCP/API tests must
-  not use disjunctive `contains(error_code) || …` (`xtask` `mcp_hop`). String-typed keyless MCP args reject
-  JSON numbers (`weft-contracts` `keyless_mcp` tests).
+- Whose request it is is decided once, where it comes in (`visitors.rs`), and handed across an in-process hop as a
+  `Visitor`, never as a header anyone may send (`xtask` `mcp_hop`, and ast-grep's `visitor-address-from-header`);
+  MCP/API tests must not use disjunctive `contains(error_code) || …` (`xtask` `mcp_hop`). String-typed keyless MCP
+  args reject JSON numbers (`weft-contracts` `keyless_mcp` tests).
 - Hygiene host probes are rooted at `collect_from(root, …)` with no absolute `/etc/…` literals
   (`xtask` `hygiene_root`); Available marketplace templates require a `RuntimeSpec`
   (`weft-domain` marketplace tests).

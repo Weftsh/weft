@@ -64,6 +64,8 @@ the steps are in `tests/steps`).
 | The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown | `specs/features/site/docs.feature`                              |
 | Vercel → Weft calculator + vercel.json checker; `POST /api/tools/*` on control plane (Caddy proxy); llms.txt; URL restore / PNG receipt   | `specs/features/site/tools.feature`                             |
 | The bill, compose, .env and cron tools: every command they give is one `weft` takes, no secret is in one, and nothing typed is sent       | `specs/features/site/tools.feature`, `src/tools/**/*.test.ts`   |
+| A terminal on a page shows what the command printed: captured into `src/data`, never written into the page                                | `xtask/src/site_copy.rs`                                        |
+| Every app of the marketplace has a page of its own, which says before anything else that it cannot be installed yet                       | `specs/features/site/marketplace.feature`                       |
 | UI/API guardrails: no UA-default buttons, no 4xx/5xx XHR, no console/`pageerror`, no sideways scroll at five widths (WEF-84)              | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
 
 ## Since launch

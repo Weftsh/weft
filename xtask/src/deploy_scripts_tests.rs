@@ -114,3 +114,51 @@ fn install_refuses_invalid_caddyfile_before_swapping_live_files() {
     assert_eq!(std::fs::read_to_string(&box_env.caddyfile).expect("caddy"), "old-caddy\n");
     assert_eq!(std::fs::read_to_string(&box_env.record).expect("record"), "20200101T000000Z oldcommit\n");
 }
+
+/// Nothing of a refused deploy went out: every live file is as it was.
+fn nothing_was_swapped(box_env: &Sandbox) {
+    let read = |path: &std::path::Path| std::fs::read_to_string(path).expect("a live file");
+    assert_eq!(read(&box_env.bin), "#!/bin/sh\necho old-bin\n");
+    assert_eq!(read(&box_env.site.join("index.html")), "old-site");
+    assert_eq!(read(&box_env.dash.join("index.html")), "old-dash");
+    assert_eq!(read(&box_env.caddyfile), "old-caddy\n");
+    assert_eq!(read(&box_env.record), "20200101T000000Z oldcommit\n");
+}
+
+/// weft.sh's own is older than 2.8: what the Caddyfile needs is for `caddy validate` to say, not for a version.
+#[test]
+fn install_goes_out_on_the_caddy_weft_sh_runs() {
+    let box_env = Sandbox::with_caddy("caddy-weft-sh");
+    write_executable(
+        &box_env.shim_bin.join("caddy"),
+        "#!/bin/sh\nif [ \"$1\" = version ]; then echo 'v2.7.6 h1:made-up='; fi\nexit 0\n",
+    );
+    let health = HealthServer::start("200 OK");
+
+    let out = box_env.run_install(&health.url, "caddy276");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(&box_env.caddyfile).expect("caddy"), "new-caddy\n");
+}
+
+#[test]
+fn install_keeps_what_runs_when_caddy_refuses_the_reload() {
+    let box_env = Sandbox::with_caddy("caddy-reload");
+    let log = box_env.systemctl_log.display();
+    // As Caddy does: the file it is running is taken, the new one is not.
+    let live = box_env.caddyfile.display();
+    write_executable(
+        &box_env.shim_bin.join("systemctl"),
+        &format!(
+            "#!/bin/sh\necho \"$*\" >> '{log}'\nif [ \"$1\" = reload ]; then exec grep -q old-caddy '{live}'; fi\nexit 0\n"
+        ),
+    );
+    let health = HealthServer::start("200 OK");
+
+    let out = box_env.run_install(&health.url, "norelod1");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "a deploy whose Caddyfile was not taken is no deploy");
+    assert!(stderr.contains("did not take the new Caddyfile"), "{stderr}");
+    nothing_was_swapped(&box_env);
+    let asked = std::fs::read_to_string(&box_env.systemctl_log).expect("systemctl log");
+    assert_eq!(asked, "reload caddy\nreload caddy\n", "the new file, then the one that ran");
+}

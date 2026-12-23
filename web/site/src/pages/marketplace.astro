@@ -4,6 +4,7 @@ import FinalCta from "../components/FinalCta.astro";
 import MarketplaceNeon from "../components/MarketplaceNeon.astro";
 import { NO_CARD, SITE } from "../content";
 import { MARKETPLACE, MARKETPLACE_PAGE } from "../content-marketplace";
+import { marketplaceAppPage } from "../content-marketplace-details";
 import { catalog, categoriesOf } from "../data/marketplace";
 import "../styles/marketplace.css";
 
@@ -26,7 +27,7 @@ const jsonLd = {
       position: i + 1,
       name: app.name,
       description: app.summary,
-      url: new URL(`${MARKETPLACE_PAGE.path}#${app.id}`, SITE.url).toString(),
+      url: new URL(marketplaceAppPage(app).path, SITE.url).toString(),
     })),
   },
 };
@@ -52,7 +53,9 @@ const jsonLd = {
           <ul role="list">
             {need.apps.map((app) => (
               <li class="mkt-app" id={app.id} data-marketplace-app>
-                <h3>{app.name}</h3>
+                <h3>
+                  <a href={marketplaceAppPage(app).path}>{app.name}</a>
+                </h3>
                 <p>{app.summary}</p>
               </li>
             ))}

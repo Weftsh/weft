@@ -5,7 +5,11 @@ import { existsSync, readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
+import { fileURLToPath } from "node:url";
+
 import { CTA_EVENT, CTA_LABEL, EXPERIMENTS, NO_CARD, PAGES, SHARE_IMAGE, SITE } from "../../src/content";
+import { marketplaceAppPages } from "../../src/content-marketplace-details";
+import type { MarketplaceCatalog } from "../../src/data/marketplace";
 import {
   DESKTOP,
   gathered,
@@ -23,6 +27,12 @@ import {
 } from "./common";
 
 const DEPLOY = '[data-cta="deploy-with-github"]';
+
+const catalog = JSON.parse(
+  readFileSync(fileURLToPath(new URL("../../src/data/marketplace-catalog.json", import.meta.url)), "utf8"),
+) as MarketplaceCatalog;
+
+const marketplaceSeoPages = () => marketplaceAppPages(catalog.apps);
 const recorded = (page: Page) => page.evaluate(() => (window.weftEvents ?? []) as Recorded[]);
 
 /** What a page says of itself, its footer's links, its links to sign-in and its calls to action to deploy. */
@@ -30,7 +40,7 @@ async function look(page: Page, path: string) {
   await page.goto(path);
   const meta = (selector: string) => page.locator(selector).getAttribute("content");
   const footer: Record<string, string | null> = {};
-  for (const name of ["Report abuse", "Changelog", "Roadmap"]) {
+  for (const name of ["Report abuse", "Changelog", "Roadmap", "Marketplace", "Starter"]) {
     footer[name] = await page.locator("footer").getByRole("link", { name, exact: true }).getAttribute("href");
   }
   state.seen.push({
@@ -61,13 +71,13 @@ async function look(page: Page, path: string) {
 }
 
 Then("no two pages share a title or a description", () => {
-  const pages = Object.values(PAGES);
+  const pages = [...Object.values(PAGES), ...marketplaceSeoPages()];
   expect(new Set(pages.map((p) => p.title)).size).toBe(pages.length);
   expect(new Set(pages.map((p) => p.description)).size).toBe(pages.length);
 });
 
 Then("every title is at most 65 characters, and every description 70 to 160", () => {
-  for (const { path, title, description } of Object.values(PAGES)) {
+  for (const { path, title, description } of [...Object.values(PAGES), ...marketplaceSeoPages()]) {
     expect(title.length, `${path}: title`).toBeLessThanOrEqual(65);
     expect(description.length, `${path}: description`).toBeGreaterThanOrEqual(70);
     expect(description.length, `${path}: description`).toBeLessThanOrEqual(160);

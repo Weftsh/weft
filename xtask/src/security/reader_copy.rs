@@ -65,12 +65,10 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let text = fs::read_to_string(root.join(STARTER)).unwrap();
         assert_eq!(problems(STARTER, &text), Vec::<String>::new());
-        let making = text.lines().find(|line| line.contains("weft projects create")).unwrap();
-        assert!(making.contains("--repo YOUR-LOGIN/weft-starter"), "{making}");
-        assert!(
-            text.contains("git clone https://github.com/YOUR-LOGIN/weft-starter"),
-            "cloned from the same place"
-        );
+        let making: Vec<&str> = text.lines().filter(|line| line.contains("weft projects create")).collect();
+        assert_eq!(making.len(), 3, "a project for each app: {making:?}");
+        assert!(making.iter().all(|line| line.contains("--repo YOUR-LOGIN/YOUR-REPO ")), "{making:?}");
+        assert!(!text.to_ascii_lowercase().contains("git clone https://github.com/weftsh/"), "nor clones ours");
     }
 
     /// The lines as `da5f4340` shipped them.

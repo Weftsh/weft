@@ -34,6 +34,11 @@ impl<K: Eq + Hash> RateCounts<K> {
         Ok(())
     }
 
+    /// How many more requests `key` may make at `now`, all at once.
+    pub fn left(&self, key: &K, limit: &RateLimit, now: Timestamp) -> u32 {
+        limit.left(self.due.get(key).copied(), now)
+    }
+
     /// How many keys are counted now.
     pub fn counted(&self) -> usize {
         self.due.len()
@@ -72,6 +77,22 @@ mod tests {
         assert_eq!(counts.take("tok_a", &limit, at(30)), Ok(()), "one back each half minute");
         assert_eq!(counts.take("tok_a", &limit, at(30)), Err(Duration::from_secs(30)));
         assert_eq!(counts.counted(), 2);
+    }
+
+    #[test]
+    fn says_how_many_more_a_key_may_make_as_it_will_be_let_through() {
+        let mut counts = RateCounts::counting_at_most(10);
+        // The second's share is not whole milliseconds (60 s over 7), so it is a request short all at once.
+        for (requests, at_once) in [(30, 30), (7, 6), (1, 1)] {
+            let limit = RateLimit::new(requests, 60).unwrap();
+            for left in (0..at_once).rev() {
+                assert_eq!(counts.left(&requests, &limit, at(0)), left + 1);
+                assert_eq!(counts.take(requests, &limit, at(0)), Ok(()));
+            }
+            assert_eq!(counts.left(&requests, &limit, at(0)), 0);
+            assert!(counts.take(requests, &limit, at(0)).is_err(), "refused once none were left");
+            assert_eq!(counts.left(&requests, &limit, at(60)), at_once, "all back a minute later");
+        }
     }
 
     #[test]

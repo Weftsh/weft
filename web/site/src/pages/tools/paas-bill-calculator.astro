@@ -53,7 +53,7 @@ const HOW_BUSY = { quiet: "Hardly", steady: "Steadily", busy: "Very" } as const;
         <input id="bill-traffic" name="traffic" type="number" min="0" max={MOST.trafficGb} value="100" />
       </label>
       <label>
-        <span>$ a month for a server of 4 GB and 2 CPUs</span>
+        <span>A server of 4 GB and 2 CPUs, in $ a month</span>
         <input id="bill-server" name="server" type="number" min="0" max={MOST.serverUsd} value={DO_DROPLET_USD} />
       </label>
       <div class="bill-checks">

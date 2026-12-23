@@ -1,4 +1,5 @@
-/* /marketplace: an index of what an app needs, a line for each app there is for it. */
+/* /marketplace: an index of what an app needs, a line for each app there is for it; and the plan for each app, at
+   /marketplace/<slug>. */
 
 .wrap.mkt-head {
   display: grid;
@@ -62,6 +63,17 @@
   scroll-margin-top: 24px;
 }
 
+.mkt-app h3 a {
+  text-decoration-color: var(--rule);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+}
+
+.mkt-app h3 a:hover {
+  color: var(--clay-ink);
+  text-decoration-color: currentcolor;
+}
+
 .mkt-app:target h3 {
   color: var(--clay-ink);
 }
@@ -70,6 +82,74 @@
   padding: 28px 0 clamp(56px, 7vw, 88px);
   border-top: 1px solid var(--rule);
   color: var(--ink);
+}
+
+/* One app's plan. */
+.mkt-hero h1 {
+  max-width: 12em;
+}
+
+.mkt-back {
+  color: var(--clay-ink);
+  text-decoration: none;
+  background: linear-gradient(var(--clay), var(--clay)) 0 100% / 0 1.5px no-repeat;
+  transition: background-size 0.3s var(--ease);
+}
+
+.mkt-back:hover {
+  background-size: 100% 1.5px;
+}
+
+.mkt-summary-hero {
+  max-width: 36em;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.split.mkt-split {
+  align-items: start;
+}
+
+.mkt-tech {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  border-top: 1px solid var(--ink);
+}
+
+.mkt-tech > div {
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr);
+  gap: 16px 28px;
+  padding: 26px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.mkt-tech dt {
+  color: var(--ink);
+  font: 500 15px/1.35 var(--sans);
+}
+
+.mkt-tech dd {
+  margin: 0;
+  max-width: 44em;
+  color: var(--ink-soft);
+  font-size: 16px;
+}
+
+.mkt-wiring {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.mkt-wiring code {
+  color: var(--ink);
+  font: 400 13px/1.4 var(--mono);
 }
 
 @media (max-width: 860px) {
@@ -81,10 +161,93 @@
   .mkt-need h2 {
     padding-bottom: 0;
   }
+
+  .mkt-tech > div {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
 }
 
 @media (max-width: 560px) {
   .mkt-app {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* What is planned, drawn (MarketplaceNeon, MarketplaceWiring): solid is yours already, dashed is what we are building. */
+.plan-drawing {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+}
+
+.plan-drawing svg {
+  width: 100%;
+  height: auto;
+}
+
+.yours rect,
+.yours path {
+  fill: var(--card);
+  stroke: var(--ink);
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+
+.yours .inner {
+  fill: var(--paper);
+}
+
+.planned rect,
+.planned path {
+  fill: none;
+  stroke: var(--clay);
+  stroke-width: 2;
+  stroke-dasharray: 7 7;
+  stroke-linecap: round;
+}
+
+.planned .thread {
+  stroke-width: 5;
+  stroke-dasharray: 9 12;
+}
+
+.planned circle {
+  fill: var(--paper);
+  stroke: var(--clay);
+  stroke-width: 3.5;
+}
+
+.words text {
+  fill: var(--ink);
+  font: 500 14px var(--mono);
+  text-anchor: middle;
+}
+
+.words .quiet {
+  fill: var(--muted);
+}
+
+.words .beside {
+  text-anchor: start;
+}
+
+.plan-drawing figcaption {
+  max-width: 31em;
+  color: var(--muted);
+  font: italic 400 17px/1.5 var(--serif);
+}
+
+@media (max-width: 960px) {
+  .plan-drawing {
+    max-width: 560px;
+  }
+}
+
+/* Drawn at a phone's width, words keep a size to read. */
+@media (max-width: 560px) {
+  .words text {
+    font-size: 19px;
   }
 }
