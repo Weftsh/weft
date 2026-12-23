@@ -1,0 +1,41 @@
+# Throwaway, never merged: what a job with factory-restarts.yml's permissions can do on #602 (issue #591).
+name: Throwaway 591
+on:
+  push:
+    branches: [claude/issue-591-throwaway]
+permissions: {}
+defaults:
+  run:
+    shell: bash
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout: tools/factory
+          persist-credentials: false
+      - name: Look, and move a label that starts nobody
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/factory/restart.py "$GITHUB_REPOSITORY"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/602/labels" -f 'labels[]=bug' --jq '.[].name'
+          cd tools/factory
+          python3 -c '
+          import claim, restart
+          repo = "Weftsh/weft"
+          people = restart.People(repo)
+          print({who: people.ours(who) for who in ("hkd987", "octocat")})
+          print(claim.move(repo, "bug", 602, "bug", holds=people.ours, still=lambda: True))
+          item = f"repos/{repo}/issues/602"
+          print([(e["event"], e["label"]["name"], e["actor"]["login"]) for e in claim.every(f"{item}/events") if "label" in e])
+          print(claim.every(f"{item}/reactions"))
+          print(len(claim.every(f"repos/{repo}/issues?state=open&creator=github-actions%5Bbot%5D")), "issues by this account")
+          claim.github("DELETE", f"{item}/labels/bug")
+          '

@@ -36,6 +36,9 @@ const WRITES: &[(&str, &str, &str)] = &[
     // of main, over what GitHub's API answers, and no pull request's code (decision 0254).
     ("factory-restarts.yml", "again", "issues"),
     ("factory-restarts.yml", "again", "pull-requests"),
+    // Throwaway, on a branch that is never merged.
+    ("throwaway-591.yml", "look", "issues"),
+    ("throwaway-591.yml", "look", "pull-requests"),
 ];
 
 /// Secrets by name only: the marketing site carries this one in every page.
