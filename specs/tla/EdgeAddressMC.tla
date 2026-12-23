@@ -1,9 +1,11 @@
 --------------------------- MODULE EdgeAddressMC ---------------------------
-(* Two control planes and three servers, two of them holding the address, *)
-(* with up to two failures, recoveries or drains between them.          *)
+(* Two control planes and three servers, any two of them the holder and   *)
+(* the standby to begin with, and up to two changes: an agent cut off or  *)
+(* back, a router stopped or back, a drain, an answer lost.               *)
 EXTENDS EdgeAddress
 
 MCPlanes == {"p1", "p2"}
 MCServers == {"s1", "s2", "s3"}
 MCNear == MCServers
+MCStarts == {<<h, b>> \in MCServers \X MCServers : h # b}
 =============================================================================
