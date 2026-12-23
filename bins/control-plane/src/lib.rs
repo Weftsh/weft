@@ -52,6 +52,7 @@ mod refusals;
 pub mod rekeying;
 pub mod release_key;
 pub mod reputation;
+mod requests;
 mod scopes;
 pub mod secret_keys;
 pub mod serving;

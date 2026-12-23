@@ -60,6 +60,7 @@ impl DomainStore for MemoryDomains {
     }
 
     async fn holder(&self, domain: &CustomDomain) -> Result<Option<ProjectId>, DomainStoreError> {
+        self.reached()?;
         Ok(lock(&self.owners).get(domain).cloned())
     }
 

@@ -18,6 +18,7 @@ use weft_domain::{FULL_SCOPE, GitHubAccount, GitHubLogin, READ_SCOPE, TeamId};
 use super::codes;
 use super::pages::form_field;
 use super::personal_tokens::{self, LetIn};
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 
 /// Where authenticated MCP is served, which a token is for.
@@ -176,6 +177,10 @@ pub(super) fn oauth_error(status: StatusCode, error: &str, description: &str) ->
     (status, [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))], body).into_response()
 }
 
+fn unavailable(error: &impl std::fmt::Display) -> Response {
+    because(error, oauth_error(StatusCode::SERVICE_UNAVAILABLE, "server_error", "try again in a moment"))
+}
+
 /// `POST /oauth/register`: a client's id, which carries its name and those of its redirects a code may go to. Nothing is kept, so registering costs nothing and needs no credential.
 async fn register<S: Stores>(State(state): State<AppState<S>>, body: String) -> Response {
     let Ok(asked) = serde_json::from_str::<Registration>(&body) else {
@@ -252,9 +257,7 @@ async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> R
         Ok(false) => {
             return refused(&TokenRefused::InvalidGrant("the code was exchanged already: sign in again"));
         }
-        Err(_) => {
-            return oauth_error(StatusCode::SERVICE_UNAVAILABLE, "server_error", "try again in a moment");
-        }
+        Err(error) => return unavailable(&error),
     }
     let (Ok(team), Ok(login), Ok(client)) =
         (TeamId::parse(&issued.team), GitHubLogin::parse(&issued.login), McpClient::from_id(&issued.client))
@@ -283,11 +286,7 @@ async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> R
             let why = format!("{login} is no longer a member of this team");
             (StatusCode::BAD_REQUEST, oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", &why))
         }
-        Err(_) => {
-            let failed =
-                oauth_error(StatusCode::SERVICE_UNAVAILABLE, "server_error", "try again in a moment");
-            (StatusCode::SERVICE_UNAVAILABLE, failed)
-        }
+        Err(error) => (StatusCode::SERVICE_UNAVAILABLE, unavailable(&error)),
     };
     codes::MCP.taken(state, &issued.nonce, status).await;
     answer
