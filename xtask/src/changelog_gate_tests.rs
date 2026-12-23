@@ -56,6 +56,9 @@ fn a_push_to_main_is_asked_nothing() {
     assert!(Change::of_event(Some("workflow_dispatch")).is_none());
     assert!(Change::of_event(None).is_none());
     assert!(matches!(Change::of_event(Some("pull_request")), Some(Change::Merged)));
+    // Which of them it is, CI says; a plan told nothing asks nothing.
+    let ci = include_str!("../../.github/workflows/ci.yml");
+    assert!(ci.contains("cargo xtask plan --base \"$BASE\" --event \"$GITHUB_EVENT_NAME\" >"));
 }
 
 #[test]
