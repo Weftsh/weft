@@ -109,6 +109,7 @@ pub(crate) fn time_for(size: u64) -> Duration {
 pub(crate) fn bucket(size: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .timeout_connect(Some(ANSWERS_WITHIN))
         .timeout_global(Some(time_for(size)))
         .build()
         .into()
