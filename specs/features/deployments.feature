@@ -64,7 +64,7 @@ Feature: Deployments
 
   Scenario: A preview promoted again after a newer deploy of production goes live all the same
     Given a deploy of main whose build succeeded
-    And I ran `weft deploy shop --branch feature/login --commit 1a2b3c4`
+    And I ran `weft deploy shop --branch feature/login --commit 1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b`
     And a server reports deployment 2's build succeeded
     And I promote deployment 2
     And I ran `weft deploy shop`
@@ -78,7 +78,7 @@ Feature: Deployments
 
   Scenario: Rollback passes over a preview that production served before decision 0248
     Given a deploy of main whose build succeeded
-    And I ran `weft deploy shop --branch feature/login --commit 1a2b3c4`
+    And I ran `weft deploy shop --branch feature/login --commit 1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b`
     And a server reports deployment 2's build succeeded
     And production is pointed at deployment 2 itself, as before decision 0248
     And I promote deployment 2
