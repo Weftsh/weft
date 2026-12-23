@@ -73,6 +73,7 @@ Two kinds of specification live here, and both are executable.
 | `ShareLinks.tla` | Stopping one share link (decision 0186; `crates/domain/src/access.rs`, `bins/router/src/preview.rs`): a link the control plane signed and each router checks alone, a person revoking it at any time, a router reading the routing table at any time, the control plane listing the link among the project's revoked links as its own clock reads, a visitor bringing the link at any time, and the two clocks differing by up to a bound | **Yes**, every CI run that touches a spec: every state of `ShareLinksMC` (114 of them: a link that runs out at 3, clocks two apart), with liveness: a router that has read a table built after the revocation never lets the link in again, whatever either clock reads, and every revocation reaches the router. Two shortcuts must break: a table that drops a revoked link once the control plane's clock says it has run out (a router whose clock is behind lets it in again), and routers that read no list, as share links were before (decision 0020) |
 | `ServiceOps.tla` | Backups and restores of one marketplace service (decision 0214; `crates/domain/src/marketplace/work.rs`, both stores): people beginning them at any point, each with a number of its own and an end, the service's server reading what it is asked to run, running it and saying how it ended, the word arriving late or never, the server dying at any point, and work past its end being over. The steps a service takes equal the domain's table (a conformance test) | **Yes**, every CI run that touches a spec: every state of `ServiceOpsMC` (1,628 of them: three backups or restores in any order), with every one of them ending. Four naive versions must break: beginning one wherever the service stands, a server's word that does not say which work it is of, work with no end but that word, and a server that goes on past the end it was told |
 | `AppKeys.tla` | Production's own key, rotated alone and never one a preview holds (decisions 0187 and 0248; `crates/domain/src/app_key.rs`, `crates/application/src/{promoting,production_keys}.rs`, `bins/control-plane/src/http/app_key.rs`): a person rotating the key at any time, which deploys production again, servers claiming a build of any deployed revision at any time, the first time or again, each reading the project's generation and then recording it for the revision unless one is recorded, a revision going live once a copy is built unless production serves a newer one, and a person promoting a preview, promoting one of production's own or rolling back at any time | **Yes**, every CI run that touches a spec: every state of `AppKeysMC` (8,966 of them: two servers, two rotations) and of `AppKeysPromotedMC` (3,486: one server, one rotation, three promotes or rollbacks) and of `AppKeysPushedMC` (609: a person's own deploys among three promotes or rollbacks), with liveness: production never serves an app holding the previews' key, a promoted preview comes to be served unless a person chose something else since, a promote answers with a build that will go live, every built copy of a revision holds the key its revision records, so a job delivered with that key is taken wherever it lands, no revision records a generation ahead of the project's, and after each rotation production comes to serve an app holding a key the control plane takes. Five shortcuts must break: each claim recording what it read over what was recorded (a revision rebuilt after a rotation holds the new key beside a copy holding the old), a rotation that deploys nothing (production keeps the refused key), production pointed at the preview itself, a promoted preview's build going live over a later choice, and a promote answered with a build that a later deploy passed over |
+| `FactoryClaims.tla` | One issue or pull request that several of the factory's agents claim and move at once, all as one GitHub account (`tools/factory/claim.py`): askers reading the item and the "eyes" reaction, removing a claim that ran out, putting on their own and reading the item again, any of them gone after any step; one that was told the wrong account; movers putting on a "rocket" as their lock, reading the item again, taking the old state label off, then the lock, and putting a new label on; the item put back into the old state | **Yes**, every CI run that touches a spec: every state of `FactoryClaimsMC` (40,580 of them: three askers, one mover), `FactoryClaimsAccountMC` (100,751: two askers, one told the wrong account, one mover, put back once) and `FactoryClaimsMovesMC` (5,573: three movers, put back once), with liveness. Ten naive versions must break: any answer to the reaction taken for a yes, whatever claim is there removed, the item not read again, claims that never run out, whose reaction it was not looked at, no lock but what GitHub says of the old label, whatever lock is there removed, the item not read again once locked, a lock that ends when the label is put on again, and the new label on before the old is off |
 
 ## What `Idempotency` claims
 
@@ -1342,3 +1343,31 @@ server says "it is done" and not what is, and a word on work that is over ends t
 last: the server's side of the bargain, which the runtime that is to run these must keep. Not modelled: what the server
 reads of its bucket, whose dumps it checks against the digest the record holds, and deleting the service, which ends all
 of it.
+
+## What `FactoryClaims` claims
+
+- `OneMine`: of all agents told `mine`, at most one holds a claim that has not run out. A claim runs out after an hour, or
+  when the label is put on again.
+- `MistakenHasNone`: an agent that was told another account than the one GitHub knows it as is never told `mine`. It
+  would not see that claim, so it would never run out.
+- `MineInState`: nobody is told `mine` of an item that had left the state by then.
+- `OneState`: an item never has two state labels, so of two that move it from one label only one adds its own.
+- `ClaimedAgain`: the item of a claimer that is gone is claimed again, while it stays in its state and somebody asks
+  who was told the right account.
+
+`FactoryClaimsMC.must-fail-deaf.cfg` takes "there already" for a yes, and two get the item.
+`FactoryClaimsMC.must-fail-any.cfg` removes whatever claim is there: two read the same stale one, the first removes it and
+claims, and the second removes that new claim and claims too. `FactoryClaimsMC.must-fail-once.cfg` does not read the item
+again: it was moved on in between, and its next agent finds it held. `FactoryClaimsMC.must-fail-forever.cfg` lets no claim
+run out. `FactoryClaimsAccountMC.must-fail-trusting.cfg` does not look whose reaction GitHub says it made.
+`FactoryClaimsMovesMC.must-fail-answer.cfg` has no lock and goes by GitHub's answer: two are told that they took the old
+label off, and both add theirs. `FactoryClaimsMovesMC.must-fail-any.cfg` removes whatever lock is there, and
+`FactoryClaimsMovesMC.must-fail-unread.cfg` does not read the item again once it has the lock.
+`FactoryClaimsMovesMC.must-fail-again.cfg` ends a lock when the label is put on again, as a claim: its mover is still at
+work. `FactoryClaimsMovesMC.must-fail-first.cfg` adds the new label before the old one is off.
+
+Taken from GitHub and tried on it on 23 December 2026, not shown: it answers "created" to one of several reactions at once
+(eight at once, eight times). It does not answer "not found" to all but one that take a label off: up to six of six were
+told yes, which is why a move has a lock. Taken as given: a mover's calls with the lock end within ten minutes. Not
+promised: a mover that is gone after it took the old label off leaves the item with no state label, which its answer names
+if it can still give one.

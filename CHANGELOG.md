@@ -15,6 +15,30 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   0248).
 - **`weft app-key rotate`, and a change to production's variables, deploy a promoted preview's code again** where that is
   what production serves, not the production branch's code from before it (decision 0248).
+- **A new app goes to a server with nothing to do**, not to one that is in the middle of a build because it has more free
+  memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
+  them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
+  is (decision 0247).
+- **A deploy no longer waits behind another app's build while one of your servers has nothing to do.** With a bucket
+  connected, an idle server with the same kind of processor builds it at once, and the app's server takes the build from the
+  bucket and puts it live. The app stays where it is. The deploy's `release:` command then runs on the server that builds,
+  so a database that lets in only the app's server has to let in the team's others too. To keep a server from building for
+  others, label it without `build`: `weft servers label srv_2 prod,preview` (decision 0094).
+- **Two deploys of one app are built one after the other with several build servers too.** Two build servers could build
+  them side by side, and their `release:` commands could overlap (decision 0094).
+
+### Apps on several servers
+
+- With edge mode on, the address moves first to a server whose agent says that its router passes on every app. A server
+  that has just joined, or that cannot fetch its routing table, may not do so yet: it takes the address only when no
+  server that does can, and never from a quiet server whose router answers. Until your servers have this release's
+  agent, the address moves as before, but a quiet server whose router answers keeps it past 0.1.13's five minutes
+  (decision 0086).
+
+## 0.1.13 (2026-12-23)
+
+### Control plane
+
 - **`WEFT_DATABASE_MAX_CONNECTIONS` is now every connection the control plane opens to its database**, 10 unless set. It
   opened up to 20 more for teams' locks. If you set it to 2, 3 or 4, set it to 5 or more before you update: it does not
   start with fewer (decision 0244).
@@ -30,20 +54,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - **A deploy is never built on two servers at once** where a build server builds for the others. Asked for in the same
   moment, its build ahead and its own job could go to a server each, and its `release:` command ran on both. A build
   server that goes offline part way holds the deploy back until its turn runs out, half a minute (decision 0094).
-- **A deploy no longer waits behind another app's build while one of your servers has nothing to do.** With a bucket
-  connected, an idle server with the same kind of processor builds it at once, and the app's server takes the build from the
-  bucket and puts it live. The app stays where it is. The deploy's `release:` command then runs on the server that builds,
-  so a database that lets in only the app's server has to let in the team's others too. To keep a server from building for
-  others, label it without `build`: `weft servers label srv_2 prod,preview` (decision 0094).
-- **Two deploys of one app are built one after the other with several build servers too.** Two build servers could build
-  them side by side, and their `release:` commands could overlap (decision 0094).
 - **The autoscaler counts the memory waiting apps need together.** Three new apps that each fit into the same last gap
   counted as none waiting, and no server was added for the two that do not fit. Apps of a failed server take the room
   there is first, then new apps, the oldest deploy first (decision 0025).
-- **A new app goes to a server with nothing to do**, not to one that is in the middle of a build because it has more free
-  memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
-  them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
-  is (decision 0247).
 
 ### Dashboard
 
@@ -139,11 +152,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   a minute, though it served its visitors, and with every agent out of reach the names left the address altogether. A
   server whose router does not answer either is replaced as before, at most 10 seconds later, and the activity log says
   which it was. A control plane that has just started waits a minute before it moves an address for quiet.
-- With edge mode on, the address moves first to a server whose agent says that its router passes on every app. A server
-  that has just joined, or that cannot fetch its routing table, may not do so yet: it takes the address only when no
-  server that does can, and never from a quiet server whose router answers. Until your servers have this release's
-  agent, the address moves as before, but a quiet server whose router answers keeps it past the five minutes above
-  (decision 0086).
 - In edge mode, an app that calls another app of its team by its public name over plain HTTP is answered as anybody else
   is. From one of the team's edge servers it could get "No app is deployed at" that name, where the app runs on another
   server (decision 0086).
