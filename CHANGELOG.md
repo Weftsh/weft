@@ -16,6 +16,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- **A browser's session is no longer given a server's install script**, which holds the key that enrols the server: the
+  API answers 403 and names `weft servers install-script`. A server's row shows the command that installs it over your
+  own SSH instead, with its user, host and port. Your own token still gets the script.
 - While the control plane restarts, a page that cannot read from it says that it did not answer, and to try again in a
   moment. It showed an empty red box.
 

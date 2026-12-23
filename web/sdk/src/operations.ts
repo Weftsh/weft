@@ -155,7 +155,7 @@ export type OperationId = keyof Inputs;
 export type OperatorOperationId = "abuse.list" | "abuse.takedown" | "abuse.restore" | "abuse.dismiss" | "agents.rollout" | "agents.halt" | "secret_key.status";
 
 /** What hands out a secret no browser's session is given: a token's alone. */
-export type TokenOperationId = "env.pull";
+export type TokenOperationId = "env.pull" | "servers.install_script";
 
 /** What a browser's session may be allowed, as a member of a team. */
 export type SessionOperationId = Exclude<OperationId, OperatorOperationId | TokenOperationId>;
@@ -251,7 +251,6 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "members.list": ["GET", "/v1/members"],
   "members.remove": ["DELETE", "/v1/members/{login}"],
   "servers.connect": ["POST", "/v1/servers", "host", "user?", "port?"],
-  "servers.install_script": ["GET", "/v1/servers/{id}/install-script"],
   "servers.install": ["POST", "/v1/servers/{id}/install", "password?"],
   "servers.list": ["GET", "/v1/servers"],
   "servers.diagnose": ["GET", "/v1/servers/{id}/diagnose"],

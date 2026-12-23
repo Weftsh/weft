@@ -49,12 +49,25 @@ pub(super) fn add_key(connection: &ServerConnection) -> Option<String> {
 
 /// The command that adds `public_key` to the user Weft connects to `target` as.
 pub(super) fn add_key_to(target: &SshTarget, public_key: &str) -> String {
-    let ssh = if target.port == 22 {
+    format!("{} \"mkdir -p ~/.ssh && echo '{public_key}' >> ~/.ssh/authorized_keys\"", ssh_to(target))
+}
+
+/// The command that installs Weft on the server over a person's own SSH, for as long as `add_key` is given. It holds no
+/// key: the CLI asks for the script, which does, with the person's own token.
+pub(super) fn install_command(connection: &ServerConnection) -> Option<String> {
+    connection.key.as_ref()?;
+    let ServerConnection { id, target, .. } = connection;
+    let shell = if target.user == "root" { "bash" } else { "sudo -n bash" };
+    Some(format!("weft servers install-script {id} | {} {shell}", ssh_to(target)))
+}
+
+/// How a person signs in to `target` with their own SSH.
+fn ssh_to(target: &SshTarget) -> String {
+    if target.port == 22 {
         format!("ssh {}@{}", target.user, target.host)
     } else {
         format!("ssh -p {} {}@{}", target.port, target.user, target.host)
-    };
-    format!("{ssh} \"mkdir -p ~/.ssh && echo '{public_key}' >> ~/.ssh/authorized_keys\"")
+    }
 }
 
 /// What every server's install is given: where its agent calls, the server's install key, and what to download.

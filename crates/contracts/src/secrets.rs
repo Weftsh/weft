@@ -38,9 +38,7 @@ pub const HANDS_OUT: &[HandsOut] = &[
     HandsOut {
         operation: "servers.install_script",
         what: "a server's install script, with the key that enrols it",
-        to_a_session: ToASession::Given(
-            "a person connecting a server copies it from the dashboard, and the key it holds is that server's alone",
-        ),
+        to_a_session: ToASession::Refused { instead: "weft servers install-script" },
     },
 ];
 

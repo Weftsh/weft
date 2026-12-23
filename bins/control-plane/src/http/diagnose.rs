@@ -29,6 +29,7 @@ pub(super) async fn diagnose<S: Stores>(
     let unknown = || Failure::new(ErrorCode::NotFound, format!("no server {id} in this team"));
     let mut server = views(&state, &team).await?.into_iter().find(|s| s.id == id).ok_or_else(unknown)?;
     server.add_key = None;
+    server.install_command = None;
     let now = state.clock.now();
     let records = state.servers().list(&team).await.map_err(unavailable)?;
     let record = records.into_iter().map(|(record, _)| record).find(|r| r.id.as_str() == id);

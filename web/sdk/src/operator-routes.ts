@@ -17,4 +17,5 @@ export const OPERATOR_ROUTES: { readonly [Id in OperatorOperationId]: readonly [
 /** The routes of what hands out a secret no browser's session is given, so no page sends it. */
 export const TOKEN_ROUTES: { readonly [Id in TokenOperationId]: readonly [Method, string, ...string[]] } = {
   "env.pull": ["GET", "/v1/projects/{name}/env/values/{environment}"],
+  "servers.install_script": ["GET", "/v1/servers/{id}/install-script"],
 };

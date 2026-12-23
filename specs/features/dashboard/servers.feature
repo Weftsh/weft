@@ -27,12 +27,22 @@ Feature: The dashboard: a team's servers
     And I copy the command that adds that server's key
     Then the clipboard holds the command the API gives for that server
 
-  Scenario: The install script is shown only when asked for, as the API gives it
+  Scenario: The command that installs a server is shown only when asked for, and the page holds no install key
     Given the team connected the server "203.0.113.9"
     When I open the servers signed in as "octocat"
-    Then the page does not show that server's install script
-    When I ask for that server's install script
-    Then I see that server's install script, as the API gives it
+    Then the page does not show the command that installs that server
+    When I ask for the command that installs that server
+    Then the command installs that server over "ssh root@203.0.113.9 bash"
+    And above it I read "Or run this where you ran `weft login`. It installs Weft over your own SSH.", with "weft login" as code
+    And the page holds no install key
+    And a token of my own is given that server's install script by the API
+
+  Scenario: The command that installs a server signs in as the server's own user, on its own port
+    Given the team connected the server "203.0.113.9" as "deploy" on port "2222"
+    When I open the servers signed in as "octocat"
+    And I ask for the command that installs that server
+    Then the command installs that server over "ssh -p 2222 deploy@203.0.113.9 sudo -n bash"
+    And the page holds no install key
 
   Scenario: Installing on a server Weft cannot reach says it is trying, then why, and the server stays not installed
     Given the team connected the server "127.0.0.1" on port "1"
@@ -41,7 +51,7 @@ Feature: The dashboard: a team's servers
     Then its install button says "Installing…" while Weft tries, and cannot be pressed again
     And I am told why Weft could not install it
     And that server is still "not installed"
-    When I ask for that server's install script
+    When I ask for the command that installs that server
     Then I am still told why Weft could not install it
 
   Scenario: A server whose agent calls in shows as online, with the apps on it and its memory
