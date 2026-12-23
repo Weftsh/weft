@@ -1,5 +1,29 @@
 {
   "bashOutputMaxChars": 10000,
   "autoCompactWindow": 200000,
-  "workflowSizeGuideline": "small"
+  "workflowSizeGuideline": "small",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_CODE_REMOTE\" = true ] && [ -n \"$FACTORY_ACCOUNT\" ] || exit 0; sleep 1; cd \"$CLAUDE_PROJECT_DIR\" || exit 0; timeout 10 git -c core.hooksPath=/dev/null fetch -q origin +refs/heads/main:refs/remotes/origin/main; usage=$(git show origin/main:tools/factory/usage.py) && python3 -I -c \"$usage\" 1>&2; exit 0",
+            "timeout": 45
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_CODE_REMOTE\" = true ] && [ -n \"$FACTORY_ACCOUNT\" ] || exit 0; sleep 1; cd \"$CLAUDE_PROJECT_DIR\" || exit 0; timeout 10 git -c core.hooksPath=/dev/null fetch -q origin +refs/heads/main:refs/remotes/origin/main; usage=$(git show origin/main:tools/factory/usage.py) && python3 -I -c \"$usage\" 1>&2; exit 0",
+            "timeout": 45
+          }
+        ]
+      }
+    ]
+  }
 }
