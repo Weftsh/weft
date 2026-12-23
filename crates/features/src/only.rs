@@ -138,7 +138,8 @@ mod tests {
 
     #[test]
     fn a_name_that_met_no_scenario_is_refused_without_saying_there_is_no_such_file() {
-        // error-tracking.feature holds a description alone, so the runner never meets it; replicsa is a typing mistake.
+        // The runner never meets a file that holds a description alone, as error-tracking.feature did; replicsa is a
+        // typing mistake.
         for name in ["error-tracking", "replicsa"] {
             let said = said(name, &[REPLICAS, TIMELINE]).unwrap();
             assert!(said.contains(&format!("no scenario is in a file with {name:?} in its name")), "{said}");
