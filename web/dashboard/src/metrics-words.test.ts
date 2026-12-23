@@ -4,20 +4,8 @@ import { test } from "node:test";
 import type { MinuteView } from "@weft/sdk";
 
 import { periodOf } from "./metrics-periods.ts";
-import {
-  bars,
-  count,
-  cpu,
-  latency,
-  MINUTE_MS,
-  per,
-  readout,
-  share,
-  size,
-  span,
-  stamp,
-  totals,
-} from "./metrics-words.ts";
+import { bars, count, cpu, latency, MINUTE_MS, per, readout, share, size, span, totals } from "./metrics-words.ts";
+import { stamp } from "./stamp.ts";
 
 /** 14:00 UTC on some day. */
 const TWO = 29_414_280 * MINUTE_MS;

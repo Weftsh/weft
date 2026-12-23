@@ -15,7 +15,6 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 
 import { APP_STATUS, appNote, movingOver, runsOn } from "./app-words.ts";
 import { CommitOnRow } from "./commit-on-row.tsx";
-import { DeployRunTimeline } from "./deploy-run-timeline.tsx";
 import { later } from "./later.tsx";
 import { LiveUrl } from "./live-url.tsx";
 import { PrivateAddress } from "./private-address.tsx";
@@ -28,6 +27,7 @@ import { asApiError, useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
 const DiskWarning = later(() => import("./disk-warning.tsx").then((m) => m.DiskWarning), true);
+const DeployRunTimeline = later(() => import("./deploy-run-timeline.tsx").then((m) => m.DeployRunTimeline), true);
 const ConfigWarnings = later(() => import("./config-warnings.tsx").then((m) => m.ConfigWarnings), true);
 
 const MOVES_PRODUCTION = "Moves production to this deployment, without rebuilding while its server has its build";

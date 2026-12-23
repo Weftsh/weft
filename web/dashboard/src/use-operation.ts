@@ -10,11 +10,22 @@ import type { Outputs } from "@weft/sdk";
 import { useCallback, useEffect, useState } from "react";
 
 import { report } from "../errors/client-errors.ts";
+import { GIVE_UP_MS } from "./within.ts";
+
+/** An answer, and when it came. */
+export interface Answered<T> {
+  readonly data: T;
+  readonly at: number;
+}
 
 export interface Read<T> {
   readonly data?: T;
   readonly error?: ApiError;
   readonly loading: boolean;
+  /** The last answer, which stays when a read after it fails, as `data` does not: for a page that says it is old. */
+  readonly last?: Answered<T> | undefined;
+  /** While a read is on its way: since when it is waited for, however many times it was asked for since. */
+  readonly since?: number | undefined;
   readonly reload: () => void;
 }
 
@@ -44,12 +55,18 @@ const RECENT_MS = 1000;
 interface Latest {
   readonly answer: Promise<unknown>;
   readonly at: number;
+  /** When the oldest of the reads nothing has answered since was sent: this one's `at`, unless it replaced one. */
+  readonly since: number;
+  /** Cuts it short, for everyone who shares it. */
+  readonly stop: AbortController;
+  /** What cuts it short, once someone will not wait for it for good. */
+  limit?: ReturnType<typeof setTimeout>;
   settled: boolean;
 }
 
 interface Kept {
   /** The last answer, if any came. */
-  readonly data?: unknown;
+  readonly answered?: Answered<unknown>;
   /** The newest read. */
   readonly latest?: Latest;
 }
@@ -60,9 +77,19 @@ function keyOf(id: SessionOperationId, inputs: unknown): string {
   return `${id} ${JSON.stringify(inputs)}`;
 }
 
+function keptWithTime<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id]): Answered<Outputs[Id]> | undefined {
+  return kept.get(keyOf(id, inputs))?.answered as Answered<Outputs[Id]> | undefined;
+}
+
 /** The answer kept for a read, if one came. */
 export function keptAnswer<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id]): Outputs[Id] | undefined {
-  return kept.get(keyOf(id, inputs))?.data as Outputs[Id] | undefined;
+  return keptWithTime(id, inputs)?.data;
+}
+
+/** Since when a read has been waited for: when the oldest one that nothing has answered since was sent. */
+export function waitedSince<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id]): number | undefined {
+  const latest = kept.get(keyOf(id, inputs))?.latest;
+  return latest && !latest.settled ? latest.since : undefined;
 }
 
 /** How a read may share one already made: never, while it is on its way, or if it was started this recently. */
@@ -74,29 +101,46 @@ function shares(latest: Latest | undefined, sharing: Sharing, now: number): late
   return sharing !== "on-its-way" && now - latest.at < sharing.startedWithinMs;
 }
 
-/** Reads `id`, or shares a read of the same inputs as `sharing` allows, and keeps the newest read's answer. */
+/** Gives a read up `ms` after it was sent, if it has not ended by then. */
+function giveUpAfter(latest: Latest, ms: number, now: number): void {
+  if (latest.settled) return;
+  latest.limit ??= setTimeout(() => latest.stop.abort(), latest.at + ms - now);
+}
+
+/**
+ * Reads `id`, or shares a read of the same inputs as `sharing` allows, and keeps the newest read's answer. With
+ * `withinMs`, a read that has not ended that long after it was sent fails, whether its page is still open or not.
+ */
 export function read<Id extends SessionOperationId>(
   id: Id,
   inputs: Inputs[Id],
   sharing: Sharing,
+  withinMs?: number,
 ): Promise<Outputs[Id]> {
   const key = keyOf(id, inputs);
   const was = kept.get(key);
   const now = Date.now();
-  if (shares(was?.latest, sharing, now)) return was.latest.answer as Promise<Outputs[Id]>;
-  const answer = call(id, inputs);
-  const latest: Latest = { answer, at: now, settled: false };
-  kept.set(key, { data: was?.data, latest });
+  if (shares(was?.latest, sharing, now)) {
+    if (withinMs !== undefined) giveUpAfter(was.latest, withinMs, now);
+    return was.latest.answer as Promise<Outputs[Id]>;
+  }
+  const stop = new AbortController();
+  const answer = call(id, inputs, { signal: stop.signal });
+  const latest: Latest = { answer, at: now, since: waitedSince(id, inputs) ?? now, stop, settled: false };
+  if (withinMs !== undefined) giveUpAfter(latest, withinMs, now);
+  kept.set(key, { answered: was?.answered, latest });
+  const ended = () => {
+    latest.settled = true;
+    clearTimeout(latest.limit);
+  };
   answer.then(
     (data) => {
-      latest.settled = true;
+      ended();
       // An older read answering late never replaces a newer one's answer.
-      if (kept.get(key)?.latest === latest) kept.set(key, { data, latest });
+      if (kept.get(key)?.latest === latest) kept.set(key, { answered: { data, at: Date.now() }, latest });
     },
     // A refusal is the caller's to show; nothing is kept of it.
-    () => {
-      latest.settled = true;
-    },
+    ended,
   );
   return answer;
 }
@@ -109,7 +153,8 @@ export function preload<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id
 
 /**
  * What `id` answers, read again `everyMs` after each answer or refusal when that is given. The wait starts when a read
- * ends, never when it starts: a read slower than the wait would be dropped for the next one, and never be shown.
+ * ends, never when it starts: a read slower than the wait would be dropped for the next one, and never be shown. One
+ * that has not ended after `GIVE_UP_MS` is a refusal, so a connection gone dead never stops the reads after it.
  */
 export function useOperation<Id extends SessionOperationId>(
   id: Id,
@@ -117,30 +162,34 @@ export function useOperation<Id extends SessionOperationId>(
   everyMs?: number,
 ): Read<Outputs[Id]> {
   const key = JSON.stringify(inputs);
-  const [round, setRound] = useState(0);
-  const [state, setState] = useState<{ data?: Outputs[Id]; error?: ApiError; loading: boolean }>(() => {
-    const data = keptAnswer(id, inputs);
-    return data === undefined ? { loading: true } : { data, loading: true };
+  // Each reading is a new object: the first, the timer's next, or one `reload()` asked for.
+  const [round, setRound] = useState<{ readonly sharing: Sharing }>({ sharing: "on-its-way" });
+  const [state, setState] = useState<Omit<Read<Outputs[Id]>, "reload">>(() => {
+    const last = keptWithTime(id, inputs);
+    return { data: last?.data, last, loading: true };
   });
-  const reload = useCallback(() => setRound((n) => n + 1), []);
+  const reload = useCallback(() => setRound({ sharing: "never" }), []);
   useEffect(() => {
     let current = true;
     let next: ReturnType<typeof setTimeout> | undefined;
-    const ended = (now: { data: Outputs[Id] } | { error: ApiError }) => {
-      setState({ ...now, loading: false });
-      if (everyMs !== undefined) next = setTimeout(reload, everyMs);
+    const ended = (now: { data: Outputs[Id]; last: Answered<Outputs[Id]> } | { error: ApiError }) => {
+      setState(({ last }) => ({ last, ...now, loading: false }));
+      // The timer's own round shares a read on its way, and gives way to a `reload()` made since.
+      const again = () => setRound((was) => (was === round ? { sharing: "on-its-way" } : was));
+      if (everyMs !== undefined) next = setTimeout(again, everyMs);
     };
-    setState((was) => ({ ...was, loading: true }));
+    const asked = JSON.parse(key) as Inputs[Id];
     // A page opening shares a read still on its way (its preload's), so what it draws is never older than the
     // moment it was asked for; `reload()`, after a change, reads afresh.
-    read(id, JSON.parse(key) as Inputs[Id], round === 0 ? "on-its-way" : "never").then(
-      (data) => current && ended({ data }),
+    read(id, asked, round.sharing, everyMs === undefined ? undefined : GIVE_UP_MS).then(
+      (data) => current && ended({ data, last: { data, at: Date.now() } }),
       (error: unknown) => current && ended({ error: asApiError(error) }),
     );
+    setState((was) => ({ ...was, loading: true, since: waitedSince(id, asked) }));
     return () => {
       current = false;
       clearTimeout(next);
     };
-  }, [id, key, round, everyMs, reload]);
+  }, [id, key, round, everyMs]);
   return { ...state, reload };
 }

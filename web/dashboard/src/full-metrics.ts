@@ -79,6 +79,13 @@ export function forMinutes(url: string, minutes: number): string {
   return `${url}&minutes=${minutes}`;
 }
 
+/** Which servers' routers have not answered yet, in a sentence: the control plane has, so it is not what is slow. */
+export function routersSlow(servers: readonly string[]): string {
+  const [one = "", ...more] = servers;
+  if (more.length === 0) return `The router of ${one} is slow to answer.`;
+  return `The routers of ${more.slice(0, -1).reduce((all, name) => `${all}, ${name}`, one)} and ${more.at(-1)} are slow to answer.`;
+}
+
 /** Why a server's part is missing, as a person reads it: what its router answered, or that it did not. */
 export function whyMissing(thrown: unknown): string {
   return thrown instanceof ApiError ? `its router answered ${thrown.status}` : "its router did not answer";

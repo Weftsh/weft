@@ -4,8 +4,9 @@
 //! CPU. A production anyone may reach spreads from a server whose agent takes spreads: its web processes start on a
 //! quiet server that takes spreads too, has room for them and runs no part of the app. Any other app moves, as decision 0093 had it, where it may and where its
 //! server runs another app, since moving a server's only app relieves nothing; so does a production no server can take
-//! a spread of. The newest spread of a production ends once every server running it has been quiet for the policy's
-//! sustained window and its requests are not forecast to rise.
+//! a spread of. An app moves only to a server labelled for it, as a new app is placed (decision 0024).
+//! The newest spread of a production ends once every server running it has been quiet for the policy's sustained window
+//! and its requests are not forecast to rise.
 
 use crate::autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, free};
 use crate::autoscale_load::{AppLoad, Busy, busy, growth, quiet};
@@ -53,7 +54,7 @@ pub(crate) fn relief(policy: &ScalingPolicy, pool: &Pool, from: &PoolServer, mov
         }
         let to = quiet_ones
             .iter()
-            .find(|s| free(s) >= app.memory_mb)
+            .find(|s| s.takes(app.environment) && free(s) >= app.memory_mb)
             .filter(|_| moves && others && app.movable)?;
         Some(Scaling::Relieve {
             from: from.id.clone(),

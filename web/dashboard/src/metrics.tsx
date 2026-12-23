@@ -4,11 +4,11 @@
 // what they used of their server (decision 0054), or over the last 7 or 14 days, as each of its servers keeps what
 // its router counted (decision 0099). The figures say how it is going at a glance; the charts say when; below them,
 // the busiest routes and the slowest requests, from the servers for every period; the table holds every minute or
-// hour. The control plane is read again every 20 seconds, the servers every minute. Which period is in the address.
+// hour. The control plane is read again 20 seconds after it answers, the servers a minute after they do; when either is
+// late or fails, the last figures stay, and say that they are old. Which period is in the address.
 
 import type { MinuteView, Project } from "@weft/sdk";
-import { cx, Notice, Words } from "@weft/ui";
-import { useEffect } from "react";
+import { cx, Words } from "@weft/ui";
 
 import { asMinutes } from "./full-metrics.ts";
 import { metricsHref } from "./links.ts";
@@ -16,12 +16,13 @@ import { Charts } from "./metrics-chart.tsx";
 import { metricsRead, type Period, PERIODS } from "./metrics-periods.ts";
 import { MissingServers, RoutesAndSlowest } from "./metrics-routes.tsx";
 import { Table } from "./metrics-table.tsx";
+import { Coming, isOld, Old, useUnanswered, type Unanswered } from "./old-answer.tsx";
 import { bars, count, cpu, latency, share, size, totals } from "./metrics-words.ts";
 import { useFullMetrics } from "./use-full-metrics.ts";
 import { useNow } from "./use-now.ts";
 import { useOperation } from "./use-operation.ts";
 
-/** How often the tab reads again, in milliseconds. */
+/** How long after each answer the tab reads again, in milliseconds. */
 const EVERY_MS = 20_000;
 
 function Periods({ name, current }: { name: string; current: Period }) {
@@ -83,14 +84,6 @@ function Figures({ minutes, hours = false }: { minutes: readonly MinuteView[]; h
   );
 }
 
-function Loading() {
-  return (
-    <p aria-busy="true" className="text-sm text-muted-foreground">
-      Loading metrics…
-    </p>
-  );
-}
-
 function Nothing({ text }: { text: string }) {
   return (
     <p className="rounded-lg border border-border bg-card p-4 text-sm">
@@ -99,21 +92,26 @@ function Nothing({ text }: { text: string }) {
   );
 }
 
+/** The time the charts end at: now, or the last answer's once it is old, since what came after it is not known. */
+function useDrawnTo(read: Unanswered): number {
+  const now = useNow(EVERY_MS);
+  return isOld(read) ? (read.at ?? now) : now;
+}
+
 /** A period the control plane keeps: its minutes, and below them what the servers kept of the same period. */
 function Counted({ project, period }: { project: Project; period: Period }) {
-  const read = useOperation("metrics.get", metricsRead(project.name, period));
+  const read = useOperation("metrics.get", metricsRead(project.name, period), EVERY_MS);
   const servers = useFullMetrics(project.name, period.hours * 60);
-  const { reload } = read;
-  useEffect(() => {
-    const every = setInterval(reload, EVERY_MS);
-    return () => clearInterval(every);
-  }, [reload]);
-  const minutes = read.data?.minutes;
-  const now = useNow(EVERY_MS);
+  const minutes = read.last?.data.minutes;
+  const going = useUnanswered(read);
+  const now = useDrawnTo(going);
   return (
     <>
-      {read.error ? <Notice tone="error">{read.error.message}</Notice> : null}
-      {!minutes && !read.error ? <Loading /> : null}
+      {minutes || read.error ? (
+        <Old of={going} what="These figures are" />
+      ) : (
+        <Coming what="metrics" slow={going.slow} />
+      )}
       {minutes?.length === 0 ? (
         <Nothing
           text={`Nothing counted for ${project.name} in ${period.phrase}. Its router counts every request its apps answer, and its server sends the counts within seconds; \`weft metrics ${project.name}\` reads the same.`}
@@ -123,6 +121,7 @@ function Counted({ project, period }: { project: Project; period: Period }) {
         <>
           <Figures minutes={minutes} />
           <Charts bars={bars(minutes, period, now)} period={period} />
+          <Old of={servers} what="The busiest routes and slowest requests are" above={[going]} />
           <MissingServers missing={servers.missing} what="the busiest routes and slowest requests" />
           <RoutesAndSlowest name={project.name} metrics={servers.metrics} />
           <Table name={project.name} minutes={minutes} />
@@ -138,14 +137,20 @@ function Kept({ project, period }: { project: Project; period: Period }) {
   const read = useFullMetrics(project.name, minutes);
   const { metrics } = read;
   const points = metrics ? asMinutes(metrics) : undefined;
-  const now = useNow(EVERY_MS);
-  if (read.error) return <Notice tone="error">{read.error}</Notice>;
-  if (read.servers === undefined) return <Loading />;
+  const now = useDrawnTo(read);
+  const old = <Old of={read} what="These figures are" />;
+  if (read.servers === undefined) return read.error ? old : <Coming what="metrics" slow={read.slow} />;
   if (read.servers === 0) {
-    return <Nothing text={`No server runs ${project.name} yet, so none keeps what its router counted.`} />;
+    return (
+      <>
+        {old}
+        <Nothing text={`No server runs ${project.name} yet, so none keeps what its router counted.`} />
+      </>
+    );
   }
   return (
     <>
+      {old}
       <MissingServers missing={read.missing} what="what is shown" />
       {points?.length === 0 ? (
         <Nothing
@@ -176,7 +181,7 @@ export function Metrics({ project, period }: { project: Project; period: Period 
       {period.fromServers ? (
         <Kept key={period.hours} project={project} period={period} />
       ) : (
-        <Counted project={project} period={period} />
+        <Counted key={period.hours} project={project} period={period} />
       )}
     </section>
   );

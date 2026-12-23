@@ -121,6 +121,14 @@ and what makes it safe and easy for an agent in a browser to drive?
   its data on screen, 9 Mbps with 60 ms round trips): a project opened from the list 320–520 ms to 120–140 ms,
   its variables tab 580–630 ms to 95–100 ms, back to the projects 240 ms to 48 ms; on 1.6 Mbps with 150 ms,
   230, 180–210 and 48 ms.
+- **A page that repeats a read asks once at a time, and never shows an old answer as live.** The wait before the next
+  read starts when one ends (`useOperation`'s `everyMs`), so an answer slower than the wait is shown and a slow control
+  plane is not asked for more. After ten seconds without an answer the page says what is slow, and when a repeated read
+  is late or fails the last answer stays, under a line with the time it came (`src/old-answer.tsx`). It holds for the
+  Servers page and a project's metrics, whose rounds also give each server's router a minute (decision 0099). A repeated
+  read that has not ended after a minute is given up as failed, and the next one follows: a connection gone dead never
+  ends by itself. A reason that several reads of a page share is said once, over the first; those below it add only the
+  time they were read, where it is another minute.
 - **Logs follow by asking again.** The Logs tab reads the newest lines (`logs.get` with no `after`), then, while
   following, what came after the last line it has (`after=next`), every two seconds: the API's paging, no stream
   or socket of its own. Pausing stops asking; resuming asks from where it stopped, so nothing is skipped.

@@ -137,6 +137,163 @@ Feature: The dashboard: a team's servers
     Then a file named for "srv_diagnosed" and the day is saved, holding the API's diagnosis of it and no token
     And the server "srv_diagnosed" says the file was saved, to send to support, and that nothing in it is secret
 
+  Scenario: A list slower than the page reads it again is shown when it comes, and the page says why it waits
+    Given a server "srv_late" with 256 MB has called in
+    And the page's timers run as the scenario says
+    And the "servers list" is slow to come
+    When I open the servers signed in as "octocat", and they are still coming
+    And 9 seconds pass
+    Then I do not see "The control plane is slow to answer"
+    When 2 seconds pass
+    Then I see "The control plane is slow to answer"
+    And I see "Loading servers…"
+    And the page has asked for the "servers list" once
+    When the "servers list" comes
+    Then the server "srv_late" is "online"
+    And I do not see "The control plane is slow to answer"
+
+  Scenario: A list refused after longer than the page waits before it reads again shows why
+    Given the page's timers run as the scenario says
+    And the "servers list" is slow to come
+    When I open the servers signed in as "octocat", and they are still coming
+    And 11 seconds pass
+    And the "servers list" is refused, saying "the database did not answer"
+    Then I see "the database did not answer"
+    And I do not see "Loading servers…"
+
+  Scenario: A list that stops coming stays, and says that it is old and since when, until one comes
+    Given a server "srv_stale" with 256 MB has called in
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Then I am not told "This list is" old
+    Given the "servers list" is slow to come
+    When 6 seconds pass
+    And the page asks for the "servers list"
+    And 11 seconds pass
+    Then I see "The control plane is slow to answer"
+    And I am told "This list is" old, and when it was last read
+    And the server "srv_stale" is "online"
+    When the "servers list" is refused, saying "the database did not answer"
+    Then I see "the database did not answer"
+    And I am told "This list is" old, and when it was last read
+    And the server "srv_stale" is "online"
+    And the page never had two of the "servers list" on their way
+    When the "servers list" comes
+    Then I am not told "This list is" old
+    And I do not see "the database did not answer"
+    And the server "srv_stale" is "online"
+
+  Scenario: A list with no server in it says it is old too
+    Given the team has no server
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Then I see "No servers yet"
+    Given the "servers list" is slow to come
+    When 6 seconds pass
+    And the "servers list" is refused, saying "the database did not answer"
+    Then I see "the database did not answer"
+    And I am told "This list is" old, and when it was last read
+    And I see "No servers yet"
+
+  Scenario: One reason why neither the servers nor the cloud accounts can be read is said once
+    Given the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Given the "servers list" is slow to come
+    And the "cloud accounts" are slow to come
+    When 6 seconds pass
+    And the "servers list" is refused, saying "the database did not answer"
+    And the "cloud accounts" are refused, saying "the database did not answer"
+    Then "the database did not answer" is on the page once
+
+  Scenario: One reason why nothing on the page can be read is said once, over the servers
+    Given the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Given the "servers list" is slow to come
+    And the team has a cloud account whose edge address is "203.0.113.51", both slow to come
+    When 6 seconds pass
+    And the "servers list" comes
+    And the "cloud accounts" come
+    And the "edge address" comes
+    Then the edge address is "203.0.113.51"
+    Given the "servers list" is slow to come
+    And the "cloud accounts" are slow to come
+    And the "edge address" is slow to come
+    When 6 seconds pass
+    And the "servers list" is refused, saying "the database did not answer"
+    And the "cloud accounts" are refused, saying "the database did not answer"
+    And the "edge address" is refused, saying "the database did not answer"
+    Then "the database did not answer" is on the page once
+    And I am told "This list is" old, and when it was last read
+    And the edge address is "203.0.113.51"
+
+  Scenario: A list that never comes is given up on after a minute, and asked for again
+    Given a server "srv_hung" with 256 MB has called in
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Given the "servers list" is slow to come
+    When 6 seconds pass
+    And the page asks for the "servers list"
+    And 50 seconds pass
+    Then I see "The control plane is slow to answer"
+    And the page has asked for the "servers list" once
+    When 11 seconds pass
+    Then I see "the control plane did not answer"
+    And the server "srv_hung" is "online"
+    When the "servers list" comes
+    Then I am not told "This list is" old
+    And the server "srv_hung" is "online"
+    And the page never had two of the "servers list" on their way
+
+  Scenario: A page opened again on the list it had says that it is old when the next is late
+    Given a server "srv_kept" with 256 MB has called in
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Given the "servers list" is slow to come
+    When I go to the projects and back to the servers
+    Then the server "srv_kept" is "online"
+    When the page asks for the "servers list"
+    And 11 seconds pass
+    Then I am told "This list is" old, and when it was last read
+    And the server "srv_kept" is "online"
+
+  Scenario: A change made while the list is on its way reads it afresh
+    Given a server "srv_changed" with 256 MB has called in
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Given the "servers list" is slow to come
+    When 6 seconds pass
+    And the page asks for the "servers list"
+    And I set "srv_changed" to take only "Previews" and "Builds"
+    Then the page asks for the "servers list" afresh, beside the one on its way
+
+  Scenario: The cloud accounts and the edge address are asked for one at a time, and stay when they stop coming
+    Given the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Given the team has a cloud account whose edge address is "203.0.113.50", both slow to come
+    When 6 seconds pass
+    And the page asks for the "edge address"
+    And 21 seconds pass
+    Then the page has asked for the "cloud accounts" once
+    And the page has asked for the "edge address" once
+    When the "cloud accounts" come
+    And the "edge address" comes
+    Then the edge address is "203.0.113.50"
+    Given the "cloud accounts" are slow to come
+    And the "edge address" is slow to come
+    When 6 seconds pass
+    And the "cloud accounts" are refused, saying "the accounts did not answer"
+    And the "edge address" is refused, saying "the edge did not answer"
+    Then I see "the accounts did not answer"
+    And I see "the edge did not answer"
+    And I am told "The edge address is" old
+    And I am told "These accounts are" old, and when it was last read
+    And "the control plane did not answer" is on the page once
+    When the "cloud accounts" come
+    Then I am told "The edge address is" old, and when it was last read
+    And the edge address is "203.0.113.50"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
   Scenario: The servers page has nothing axe finds wrong, and nothing scrolls sideways on a phone
     Given the team connected the server "203.0.113.10"
     When I open the servers signed in as "octocat"

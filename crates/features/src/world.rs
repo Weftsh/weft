@@ -119,6 +119,8 @@ pub(crate) struct Weft {
     pub(crate) running: Option<crate::steps::held::Running>,
     /// Servers played through the agent API: id and memory.
     pub(crate) other_servers: Vec<(String, u64)>,
+    /// Where the routers of those `edge.feature` plays answer the control plane (decision 0086).
+    pub(crate) routers_answering: std::collections::BTreeSet<core::net::IpAddr>,
     /// The processors those that say them have, for the autoscaler (decision 0093).
     pub(crate) processors: Vec<(String, u32)>,
     /// Those whose agent says it builds for other servers (decision 0094).
