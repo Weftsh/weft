@@ -10,7 +10,7 @@ import { type ReactNode, useState } from "react";
 
 import { latencyRange } from "./metrics-bars.ts";
 import type { Period } from "./metrics-periods.ts";
-import { type Bar, count, latency, per as perBar, readout } from "./metrics-words.ts";
+import { type Bar, count, type Edges, latency, per as perBar, readout } from "./metrics-words.ts";
 
 const SERIES = [
   { key: "answered", label: "Answered", swatch: "bg-chart-answered" },
@@ -98,7 +98,7 @@ function newestWithRequests(bars: readonly Bar[]): number {
   return bars.length - 1;
 }
 
-export function Charts({ bars, period }: { bars: readonly Bar[]; period: Period }) {
+export function Charts({ bars, period, edges }: { bars: readonly Bar[]; period: Period; edges: Edges }) {
   const [pointed, setPointed] = useState<number>();
   const shown = pointed ?? newestWithRequests(bars);
   const bar = bars[shown];
@@ -120,7 +120,7 @@ export function Charts({ bars, period }: { bars: readonly Bar[]; period: Period 
       </figcaption>
       <p className="min-h-5 text-sm tabular-nums">{bar ? readout(bar, period) : null}</p>
       <Plot
-        label={`Requests per ${per} over ${period.phrase}, at most ${count(most)} in one`}
+        label={`Requests per ${per} ${edges.over}, at most ${count(most)} in one`}
         scale={count(most)}
         height="h-32"
         bars={bars}
@@ -130,7 +130,7 @@ export function Charts({ bars, period }: { bars: readonly Bar[]; period: Period 
       />
       <span className="text-sm font-semibold">Answer latency (p50 → p95)</span>
       <Plot
-        label={`Typical to slow answers in each bar over ${period.phrase}, at most ${latency(slowest)}`}
+        label={`Typical to slow answers in each bar ${edges.over}, at most ${latency(slowest)}`}
         scale={latency(slowest)}
         height="h-16"
         bars={bars}
@@ -139,8 +139,8 @@ export function Charts({ bars, period }: { bars: readonly Bar[]; period: Period 
         column={(b) => <Range bar={b} scale={slowest} />}
       />
       <div aria-hidden="true" className="flex justify-between text-xs tabular-nums text-muted-foreground">
-        <span>{period.label} ago</span>
-        <span>now</span>
+        <span>{edges.from}</span>
+        <span>{edges.to}</span>
       </div>
     </figure>
   );

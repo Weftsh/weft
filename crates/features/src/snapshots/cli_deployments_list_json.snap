@@ -35,7 +35,7 @@ exit 0
         },
         {
           "id": "cutover",
-          "name": "Cutover & TLS",
+          "name": "Cutover",
           "state": "pending"
         }
       ],
@@ -74,7 +74,7 @@ exit 0
         },
         {
           "id": "cutover",
-          "name": "Cutover & TLS",
+          "name": "Cutover",
           "state": "pending"
         }
       ],
