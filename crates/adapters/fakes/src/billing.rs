@@ -15,17 +15,23 @@ pub const PLAN_PRICE: &str = "price_plan";
 
 /// Promotion codes a checkout can carry, and the discount each puts on the subscription it makes, as the Stripe
 /// stand-in for browser tests has them.
-fn promos() -> [(&'static str, weft_domain::Discount); 2] {
-    let coupon = |name: &str, duration: &str| weft_domain::Discount {
-        name: Some(name.to_owned()),
-        percent_off: Some(10_000),
-        amount_off: None,
-        currency: None,
-        duration: duration.to_owned(),
-        duration_in_months: None,
-        ends_at: None,
-    };
-    [("ADMINREMIX", coupon("AdminRemix 100% off", "forever")), ("FIRSTMONTH", coupon("First month", "once"))]
+fn promos() -> [(&'static str, weft_domain::Discount); 4] {
+    let coupon =
+        |name: &str, percent: Option<u32>, cents: Option<u64>, duration: &str| weft_domain::Discount {
+            name: Some(name.to_owned()),
+            percent_off: percent,
+            amount_off: cents,
+            currency: cents.map(|_| "usd".to_owned()),
+            duration: duration.to_owned(),
+            duration_in_months: None,
+            ends_at: None,
+        };
+    [
+        ("ADMINREMIX", coupon("AdminRemix 100% off", Some(10_000), None, "forever")),
+        ("FIRSTMONTH", coupon("First month", Some(10_000), None, "once")),
+        ("EARLY25", coupon("Early 25", Some(8_000), None, "forever")),
+        ("TWOOFF", coupon("Two off", None, Some(200), "forever")),
+    ]
 }
 
 #[derive(Debug, Default)]
