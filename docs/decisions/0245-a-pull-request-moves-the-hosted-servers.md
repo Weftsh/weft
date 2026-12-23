@@ -16,8 +16,11 @@ taken back?
 - **A release reaches the servers by a pull request that changes that line.** Its merge deploys, the control plane
   starts again and names the release, and the servers take it in the stages of decision 0069, with the same kill switch.
 - **It is taken back by reverting that pull request.** The control plane then names the release before, and the servers
-  go back to it in the same stages. Only the agents and the routers go back: the control plane stays the one `main`
-  built (decision 0175 is about taking that back too).
+  go back to it in the same stages. Only the agents and the routers go back. The control plane stays the one `main`
+  built (decision 0175 is about taking that back too), and the root runtime service stays on the newer release, since it
+  never goes back to an older one (decision 0132).
+- **A bad release is halted first, then reverted.** `weft agents halt` tells every server that took it to go back at
+  once, where a revert alone moves them stage by stage, the canary first. The revert then keeps the repository true.
 - **Without the line nothing changes**: the machine's own setting holds, as before. Reverting the pull request that
   first adds the line comes back to that.
 - **What is not there is not named.** `cargo xtask check` refuses a version without its own section in `CHANGELOG.md`.

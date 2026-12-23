@@ -67,4 +67,6 @@ in this order, every time. None is optional because a change feels small or urge
     gained meanwhile, which git may put in it, goes under `## Unreleased`.
     Publishing moves no hosted server. Once `main` has the section, a pull request of one line does:
     `WEFT_RELEASE_VERSION=<version>` in `.github/deploy/control-plane.public.env`. Its merge deploys, and the servers take
-    the release in stages, the hosted server watched first. Reverting that pull request takes it back (decision 0245).
+    the release in stages, the hosted server watched first. Reverting that pull request takes it back, in stages too. For
+    a bad release, `weft agents halt` comes first: every server that took it goes back at once. The root runtime service
+    stays on the newer release either way (decision 0245).
