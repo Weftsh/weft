@@ -304,8 +304,7 @@ not_run = [instead(line.strip()) for line in lines if re.match(r"^  (SKIPPED|LEF
 not_run = list(dict.fromkeys(re.sub(r"^(SKIPPED|LEFT OUT):? ", "", line) for line in not_run))
 
 if status == 0 and not missed:
-    passed = sum(line.startswith("✓ ") for line in lines)
-    print(f"Green: {passed} gates passed.", *(["Not run here: " + " | ".join(not_run)] if not_run else []), f"Next: push. The whole log: {log}")
+    print("Green: all that ran passed.", *(["Not run here: " + " | ".join(not_run)] if not_run else []), f"Next: push. The whole log: {log}")
     sys.exit(0)
 for line in not_run:
     print(f"not run here: {line}")

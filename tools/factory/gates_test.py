@@ -148,7 +148,7 @@ class Gates(unittest.TestCase):
         skipped = "  SKIPPED: java (for TLC) is not installed here. CI will run this gate.\n  LEFT OUT: sudo asks for a password\n  skipped: no crate changed\n"
         code, said = self.run_it(f"▶ format\n✓ format (0.2s)\n{skipped}all gates green\n")
         self.assertEqual((code, said.count("\n")), (0, 1), said)
-        self.assertRegex(said, r"^Green: 1 gates passed. Not run here: java .* \| sudo asks for a password Next: push. The whole log: \S+$")
+        self.assertRegex(said, r"^Green: all that ran passed. Not run here: java .* \| sudo asks for a password Next: push. The whole log: \S+$")
         self.assertNotIn("no crate changed", said)
         self.assertNotIn("curl", self.asked)
 
