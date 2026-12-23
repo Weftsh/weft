@@ -1,20 +1,26 @@
 //! Static gate: a question to GitHub that gets no answer never passes for an answer. `set -e` does not see a
 //! `$(gh ...)` that fails inside another command (in its arguments, a `case`, the list of a `for`, or behind `local`),
 //! and the script goes on with an empty text: two failed reads were equal, and passed for an exact revert (PR #224).
-//! So it stands only as the whole right side of an assignment, whose failure is the command's own.
+//! So it stands only as the whole right side of an assignment, whose failure is the command's own, and not where bash
+//! skips `set -e` for that too: before a `&&`, or after a `!` that no `if` or `while` asks.
 //!
-//! It reads one line at a time: an assignment inside a longer `x=$(...)` passes, though bash drops `set -e` in there.
+//! It reads the line the assignment is on and what follows it, not the commands around it: one inside a longer
+//! `x=$(...)`, or in a function called before a `&&`, passes, though bash drops `set -e` in there.
 
 use std::path::Path;
 
 use crate::scan::strip_hash_comments;
 
-const WHY: &str = "`$(gh ...)` inside another command: `set -e` does not see it fail there, and the script goes on with \
-                   an empty text for GitHub's answer. Ask on a line of its own, `answer=$(gh ...)`, with no `local`, \
-                   `export`, `readonly` or `declare` before it, then use \"$answer\" (PR #224)";
+const WHY: &str = "`$(gh ...)` inside another command, before `&&` or after `!`: `set -e` does not see it fail there, and \
+                   the script goes on with an empty text for GitHub's answer. Ask on a line of its own, \
+                   `answer=$(gh ...)`, with no `local`, `export`, `readonly` or `declare` before it, then use \
+                   \"$answer\" (PR #224)";
 
 /// The words a command may follow on the same line, and a workflow's `run:`.
-const BEFORE_A_COMMAND: [&str; 10] = ["then", "do", "else", "if", "elif", "while", "until", "!", "{", "run:"];
+const BEFORE_A_COMMAND: [&str; 9] = ["then", "do", "else", "if", "elif", "while", "until", "{", "run:"];
+
+/// The words that ask how a command ended, so that a `!` between them and it hides nothing.
+const ASKS_HOW_IT_ENDED: [&str; 4] = ["if", "elif", "while", "until"];
 
 pub(crate) fn loses_githubs_answer(root: &Path, files: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
@@ -66,8 +72,12 @@ fn starts_a_command(ahead: &str) -> bool {
     let said = line.trim_end();
     let opens_a_subshell = said.ends_with('(') && !said.ends_with("$(");
     let ends_a_case = said.ends_with(')') && said.matches(')').count() > said.matches('(').count();
+    let mut words = said.split_whitespace().rev();
     let follows_a_word = said.len() < line.len()
-        && said.split_whitespace().next_back().is_some_and(|word| BEFORE_A_COMMAND.contains(&word));
+        && match words.next() {
+            Some("!") => words.next().is_some_and(|word| ASKS_HOW_IT_ENDED.contains(&word)),
+            word => word.is_some_and(|word| BEFORE_A_COMMAND.contains(&word)),
+        };
     said.is_empty()
         || said.ends_with([';', '&'])
         || said.ends_with("||")
@@ -77,13 +87,13 @@ fn starts_a_command(ahead: &str) -> bool {
 }
 
 /// Whether nothing more of the same command follows: `x=$(gh ...) other` runs `other`, whose end hides the failure.
+/// Nor may a `&&`, also behind the `}` or `)` of a group: `set -e` skips every command of such a list but the last.
 fn ends_the_command(after: &str) -> bool {
     let after = after.trim_start_matches([' ', '\t']);
     let after = after.strip_prefix("\\\n").unwrap_or(after).trim_start_matches([' ', '\t']);
-    after.is_empty()
-        || after.starts_with(['\n', ';', ')'])
-        || after.starts_with("&&")
-        || after.starts_with("||")
+    let behind_a_group = after.trim_start_matches([' ', '\t', '\n', ';', ')', '}']);
+    !behind_a_group.starts_with("&&")
+        && (after.is_empty() || after.starts_with(['\n', ';', ')']) || after.starts_with("||"))
 }
 
 /// What stands after the `)` that ends a substitution, whose text `inside` begins with.

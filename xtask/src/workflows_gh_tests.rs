@@ -64,6 +64,15 @@ fn refuses_what_hides_the_failure() {
         "x=$( gh api a) other",
         "x=$(gh api a",
         "      - run: echo \"$(gh api a)\"",
+        // Assignments, and `set -e` skips each: all but the last of a `&&` list, and what `!` turns round.
+        "x=$(gh api a) && y",
+        "x=\"$(gh api a)\" &&\n  y",
+        "x=$(gh api a) \\\n  && y",
+        "if x=$(gh api a) && y; then z; fi",
+        "{ x=$(gh api a); } && y",
+        "(x=$(gh api a)) && y",
+        "! x=$(gh api a)",
+        "y && ! x=$(gh api a)",
     ] {
         assert!(refused(line) > 0, "{line}");
     }
@@ -79,6 +88,9 @@ fn passes_the_whole_right_side_of_an_assignment() {
         "x=$(gh api \"a/$(basename \"$b\")\" |\n  jq -r '.runs[]\n    | select(.n > 1 and (.b == \"main\"))\n    | \"\\(.id) (\"')\n",
         "[ -z \"$2\" ] || x=$(gh api a)",
         "if x=$(gh api a); then y=$(gh api b); else z=$(gh api c); fi",
+        "if ! x=$(gh api a); then exit 1; fi",
+        "y && x=$(gh api a)",
+        "{ x=$(gh api a); } || exit 1",
         "case $a in\n  b) x=$(gh api a) ;;\nesac",
         "ask() { x=$(gh api a); }",
         "(x=$(gh api a))",
