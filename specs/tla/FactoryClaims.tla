@@ -9,8 +9,13 @@
 (* old, or the label was put on again since. It removes one that has, by   *)
 (* its id, and puts on its own. GitHub answers "created" to one of those   *)
 (* who ask at once and "there already" to the others. Then it reads the    *)
-(* item again: the label may have come off since it looked. Any asker may  *)
-(* be gone after any step.                                                 *)
+(* item again: the label may have come off since it looked, or was put on  *)
+(* again, and then its claim has run out already. Either: it gives it      *)
+(* back. Any asker may be gone after any step.                             *)
+(*                                                                         *)
+(* Left out here: an asker also gives its claim back when a mover holds    *)
+(* the lock. That only makes fewer of them "mine", for the ten minutes a   *)
+(* lock lasts at most. What it is for is FactoryRestarts.tla.              *)
 (*                                                                         *)
 (* A mistaken asker was told another account than the one GitHub knows it  *)
 (* as. It sees no claim, its own included, so none it held would run out.  *)
@@ -129,7 +134,7 @@ Reacts(a) ==
 
 LooksAgain(a) ==
     /\ asker[a] = "created"
-    /\ Goes(a, IF Old \in labels THEN "mine" ELSE "undo")
+    /\ Goes(a, IF Old \in labels /\ ~(putOf[read[a]] < puts) THEN "mine" ELSE "undo")
     /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, read, moves>>
 
 GivesBack(a) ==
