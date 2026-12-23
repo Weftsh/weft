@@ -1,10 +1,11 @@
 //! What another control plane commits between two reads of the stores one after the other: a test says it, and it
-//! happens once, right after the next read of where apps are placed or spread.
+//! happens once, right after the next read of where apps are placed or spread, or of a team's servers or its edge.
 
 use std::fmt;
 use std::sync::Mutex;
 
 use crate::lock;
+use crate::reads::Reads;
 use crate::servers::MemoryServers;
 
 type Change = Box<dyn FnOnce(&MemoryServers) + Send>;
@@ -18,7 +19,34 @@ impl fmt::Debug for Between {
     }
 }
 
+/// The reads of one team's servers and of its edge: how many there were, and what happens after the next.
+#[derive(Debug, Default)]
+pub(crate) struct Looks {
+    reads: Reads,
+    between: Between,
+}
+
 impl MemoryServers {
+    /// Has `change` happen right after the next read of a team's servers or of its edge, whichever comes first.
+    pub fn after_the_next_look(&self, change: impl FnOnce(&Self) + Send + 'static) {
+        *lock(&self.11.between.0) = Some(Box::new(change));
+    }
+
+    /// How often one team's servers or its edge were read.
+    pub fn looks(&self) -> usize {
+        self.11.reads.so_far()
+    }
+
+    /// `read`, of a team's servers or its edge, counted, once whatever a test has happen after it has happened.
+    pub(crate) fn looked<T>(&self, read: T) -> T {
+        self.11.reads.one_more();
+        let change = lock(&self.11.between.0).take();
+        if let Some(change) = change {
+            change(self);
+        }
+        read
+    }
+
     /// Has `change` happen right after the next read of placements or spreads, before that read's caller makes
     /// another.
     pub fn after_the_next_read(&self, change: impl FnOnce(&Self) + Send + 'static) {

@@ -11,7 +11,7 @@ use weft_adapter_crypto::RouterKey;
 use weft_adapter_fakes::TestCa;
 use weft_testkit::TempDir;
 
-use super::tests::{HOST, app, from, get, https, on, passes_shop, server, shop, visit};
+use super::tests::{HOST, app, from, get, https, https_at, on, passes_shop, server, shop, visit};
 use crate::crossing::tests::{HERE, THERE, key as kept, router_at, serve_there};
 use crate::hop::HopKey;
 use crate::{Forwarder, RouterState, proxy_v2, signed_pass};
@@ -118,4 +118,72 @@ async fn sends_a_plain_request_on_over_the_channel_with_who_sent_it() {
     let edge = router_at(&edge_dir, port, Some(&edge));
     let (status, body) = visit(&edge, "/cart", [198, 51, 100, 7]).await;
     assert_eq!((status, body.as_str()), (StatusCode::OK, "srv_2 | /cart | 198.51.100.7"));
+}
+
+/// The third server's part in the edge came with a table, as did the word of it to the others, before the address moved
+/// to it: its router passes a visitor on at once, and shop's router, whose table is from then, takes the connection.
+#[tokio::test]
+async fn takes_what_a_third_server_passes_on_by_a_table_from_before_the_address_moved_to_it() {
+    let authority = Arc::new(TestCa::new().unwrap());
+    let (own, holder, third, partless) = (key(), key(), key(), key());
+    let edge = [("srv_1", "127.0.0.8", &holder), ("srv_3", "127.0.0.1", &third)];
+    let listed = edge.map(|(id, at, key)| json!({"id": id, "address": at, "router_key": key.public_key()}));
+    let table = json!({"routes": [shop()], "forwarders": edge.map(|(_, at, _)| at),
+                       "forwarding": listed, "routers": listed});
+    let dir = server(&table, Some(&app("srv_2").await));
+    let port = https(&dir, &authority, |_| Forwarder::plain(1).with_hop(hop(&own))).await;
+
+    let routers = [json!({"id": "srv_2", "address": "127.0.0.1", "router_key": own.public_key()})];
+    let third_dir = server(&json!({"routes": [], "edge": passes_shop(), "routers": routers}), None);
+    let passing =
+        https(&third_dir, &Arc::new(TestCa::new().unwrap()), |_| on(port).with_hop(hop(&third))).await;
+    let answer = get(from([127, 0, 0, 2], passing).await, &authority, b"").await;
+    assert_eq!(answer.as_deref(), Ok("srv_2 | / | 127.0.0.1"), "passed on whole, and taken");
+
+    let header = proxy_v2::header("198.51.100.7:50000".parse().unwrap(), "203.0.113.10:443".parse().unwrap());
+    let signed = |by: &RouterKey| signed_pass::sign(header.clone(), &hop(by), now(), &own.public_key());
+    let answer = get(from([127, 0, 0, 1], port).await, &authority, &signed(&third)).await;
+    assert_eq!(answer.as_deref(), Ok("srv_2 | / | 198.51.100.7"), "for the visitor it names");
+    for (at, by, what) in [
+        ([127, 0, 0, 1], &holder, "from the third server, signed with the holder's key"),
+        ([127, 0, 0, 8], &third, "from the holder, signed with the third server's key"),
+        ([127, 0, 0, 9], &partless, "from a server with no part in the edge, signed with its own key"),
+        (
+            [127, 0, 0, 9],
+            &third,
+            "from a server with no part in the edge, signed with the third server's key",
+        ),
+    ] {
+        let answer = get(from(at, port).await, &authority, &signed(by)).await;
+        assert!(answer.is_err(), "{what}: the connection is closed, not {answer:?}");
+    }
+}
+
+/// Two servers with a part in the edge, each of whose tables says that shop runs on the other: a visitor who reaches
+/// one at its own address is passed on once, and answered there, by the build it still has.
+#[tokio::test]
+async fn passes_a_visitor_on_once_where_two_servers_each_say_the_app_runs_on_the_other() {
+    let authority = Arc::new(TestCa::new().unwrap());
+    let (first, second) = (key(), key());
+    let passes = |to: &str| json!({"address": "203.0.113.10", "passes": [{"host": HOST, "to": to}]});
+    let listed = |id: &str, at: &str, key: &RouterKey| {
+        [json!({"id": id, "address": at, "router_key": key.public_key()})]
+    };
+    // Each connects to the other from 127.0.0.1, where a machine's own addresses are reached from.
+    let named = listed("srv_1", "127.0.0.1", &first);
+    let table = json!({"routes": [shop()], "edge": passes("127.0.0.1"), "forwarders": ["127.0.0.1"],
+                       "forwarding": named, "routers": named});
+    let there = server(&table, Some(&app("srv_2").await));
+    let other = listed("srv_2", "127.0.0.3", &second);
+    let table = json!({"routes": [shop()], "edge": passes("127.0.0.3"), "forwarders": ["127.0.0.3"],
+                       "forwarding": other, "routers": other});
+    let here = server(&table, Some(&app("srv_1").await));
+    let port = https(&here, &authority, |port| on(port).with_hop(hop(&first))).await;
+    let at = std::net::SocketAddr::from(([127, 0, 0, 3], port));
+    https_at(&there, &authority, |port| on(port).with_hop(hop(&second)), at).await;
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        get(from([127, 0, 0, 2], port).await, &authority, b"").await
+    });
+    let answer = answer.await.expect("the connection went round and round");
+    assert_eq!(answer.as_deref(), Ok("srv_2 | / | 127.0.0.1"));
 }

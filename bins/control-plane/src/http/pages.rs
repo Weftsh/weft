@@ -58,6 +58,16 @@ pub(super) fn page(title: &str, body: &str) -> Page {
     Page { html, forms_to: Vec::new() }
 }
 
+/// A page that goes on to `to` by itself, after `wait` seconds. Browsers hold a form's redirects to its page's
+/// `form-action` all the way, and GitHub's to GitHub's: a redirect past that leaves the person where they were, told
+/// nothing.
+pub(super) fn going_on(title: &str, to: &str, wait: u8) -> Response {
+    let body = format!("<p>Taking you on. <a href=\"{}\">Go there now</a></p>", escape(to));
+    let goes =
+        [(header::REFRESH, format!("{wait}; url={to}")), (header::CACHE_CONTROL, "no-store".to_owned())];
+    (goes, page(title, &body)).into_response()
+}
+
 /// Percent-encodes everything but unreserved characters, for a query string.
 pub(super) fn query_value(text: &str) -> String {
     text.bytes()

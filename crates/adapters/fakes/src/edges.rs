@@ -76,7 +76,8 @@ impl EdgeStore for MemoryServers {
     type EdgeLock = HeldEdge;
 
     async fn edge(&self, team: &TeamId) -> Result<Option<EdgeRecord>, ServerStoreError> {
-        Ok(lock(&self.4.records).get(team).cloned())
+        let edge = lock(&self.4.records).get(team).cloned();
+        Ok(self.looked(edge))
     }
 
     async fn edges(&self) -> Result<Vec<EdgeRecord>, ServerStoreError> {

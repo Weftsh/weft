@@ -44,8 +44,9 @@ pub struct EdgeShown {
     pub edge: Option<EdgeView>,
 }
 
-/// The asking server's part in its team's edge, in its routing table while the edge names it as holder or standby
-/// (decision 0086), until the address is given back.
+/// The asking server's part in its team's edge (decision 0086), in its routing table while it may come to hold the edge
+/// address, so that it can pass on every app before the address reaches it, and while the edge names it as holder or
+/// standby; until the address is given back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EdgeRole {
     /// The edge address: the agent lists it in `<data>/edge/addresses`, for the server's root unit to add.

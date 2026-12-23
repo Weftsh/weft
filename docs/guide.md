@@ -229,7 +229,9 @@ With one or more online production servers in a connected account, edge mode giv
 Hetzner, a Reserved IP on DigitalOcean or Vultr) and puts it on the server there with the most room as the holder
 (and assigns the next server as standby when a second server is online, or automatically as soon as one joins).
 The holder answers at it, the standby takes it when the holder goes offline or its router stops, and Weft's names
-point at it. A connection for an app on another of your servers is passed on whole by the holder, its TLS untouched, with
+point at it. When neither can, another of your servers there takes it. Each server that may come to hold it knows ahead of
+time where every app runs, so it answers for all of them from the first connection: those Weft made in that account, in a
+region the provider routes the address to, that take production. A connection for an app on another of your servers is passed on whole by the holder, its TLS untouched, with
 a PROXY header naming the visitor, so that app's firewall and access log see who it was. A production spread across
 servers (above) is passed to each server serving it in turn, connection by connection, and an edge server that runs it
 answers its own turns. `weft edge` says who

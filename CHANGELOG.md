@@ -13,6 +13,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Servers' calls are no longer refused from half an hour after the control plane starts, where its database allows about as
   many connections as it was told to open. Edge mode, checkouts and finished deploys no longer fail before that either.
 - With PostHog set, a 5xx answer names what failed: no database connection to be had, a lock, or something else.
+- **`weft login` gets its token once GitHub confirms who pressed "Sign the CLI in"**, also in a browser that is signed in
+  already. GitHub asks which account you are, and only the one that asked is let through (decision 0013).
 
 ### Dashboard
 
@@ -72,6 +74,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - The autoscaler moves an app off a busy server only to a server labelled for it: production to one that takes `prod`,
   previews to one that takes `preview`. It could move a production to a server you keep for previews or builds. With no
   such server quiet, it adds one, or holds at your limit, and the activity log says so (decision 0093).
+- With edge mode on, a third server that takes the edge address answers for every app from the first connection. It
+  answered only for the apps it ran itself, over HTTPS, until its agent had read where the others run, which it could not
+  while the control plane was out of reach. Each server that may come to hold the address is now told ahead of time, and
+  your other servers believe it about who a visitor is (decision 0086).
 - `weft rollback` and `weft promote` say "now serves" only where production's server said so. Otherwise they say that it
   moves over at once if it still has that deployment's build, and builds it again first if not. `weft deployments list`
   and the dashboard say which deployment visitors get meanwhile and, where that build failed, why; the activity log has a

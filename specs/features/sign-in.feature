@@ -1,7 +1,7 @@
 Feature: Signing in with GitHub
   People sign in with GitHub (decision 0013). Anyone can prove who they are; only the team's members can use
-  the API. `weft login` signs a member in through the browser and keeps a token of their own, which works for 90
-  days and stops sooner when they are no longer a member (decision 0066).
+  the API. `weft login` signs a member in through the browser, where GitHub confirms who they are, and keeps a token of
+  their own, which works for 90 days and stops sooner when they are no longer a member (decision 0066).
 
   Background:
     Given the control plane is running with GitHub sign-in
@@ -12,6 +12,23 @@ Feature: Signing in with GitHub
     Then `weft login` says "Signed in as octocat"
     And `weft whoami` with their saved token says "octocat"
     And `weft projects list` with their saved token succeeds
+
+  Scenario: In a browser that is signed in already, the CLI gets its code once GitHub confirms who pressed the button
+    Given I ran `weft members add octocat`
+    And octocat is signed in to a browser
+    When `weft login` is confirmed in that browser and GitHub says it is octocat
+    Then the browser went to GitHub, which had them choose their account
+    And `weft login` says "Signed in as octocat"
+    And `weft whoami` with their saved token says "octocat"
+
+  Scenario: Somebody else at GitHub gets nothing from a browser that was left signed in
+    Given I ran `weft members add octocat`
+    And I ran `weft members add monalisa`
+    And octocat is signed in to a browser
+    When `weft login` is confirmed in that browser and GitHub says it is monalisa
+    Then the browser is told "octocat asked, and GitHub says that you are monalisa"
+    And `weft login` is still waiting, with no token
+    And octocat is still signed in to that browser
 
   Scenario: A token from `weft login` works for 90 days, then `weft login` makes a new one
     Given I ran `weft members add octocat`
