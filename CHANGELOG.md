@@ -1,7 +1,7 @@
 # Changelog
 
-What changed in each release of Weft Deploy, for the people who use it. The newest release is first; what has
-landed since the last one is under Unreleased. How it is kept: [decision 0110](docs/decisions/0110-changelog-roadmap-cla-openapi.md).
+What changed in each release of Weft Deploy, for the people who use it. The newest release is first. A release writes
+its own section, and no other change writes here: [decision 0110](docs/decisions/0110-changelog-roadmap-cla-openapi.md).
 
 ## Unreleased
 
@@ -15,6 +15,57 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   0248).
 - **`weft app-key rotate`, and a change to production's variables, deploy a promoted preview's code again** where that is
   what production serves, not the production branch's code from before it (decision 0248).
+- **A new app goes to a server with nothing to do**, not to one that is in the middle of a build because it has more free
+  memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
+  them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
+  is (decision 0247).
+- **An install that is stopped because it says too much shows how it ended**: the last 200 lines Weft heard, as one that runs
+  out of time does. It only said that it was stopped. If a server prints the install key its script carries, an install's
+  output shows `[redacted]` in its place.
+- **Stripe's webhook is answered at once**, also while the team's plan is being changed or Stripe is slow. Weft keeps the event
+  first and does what it is for after, trying again by itself until it is done, so a payment or a cancellation is no longer
+  lost to a webhook that timed out. The log names an event that has to be tried again, by its type and id (decision 0087).
+
+### Projects
+
+- **A refusal that says from when something can be done gives a time a person can read**: `2026-12-24 22:42 UTC`, rounded
+  up to the minute, where it was `2026-12-24T22:41:42.646Z`. That is one share link more than a project's 750, and the
+  edge address that is not given back yet. The dashboard keeps such a time on one line.
+- The refusal of one share link too many says what `weft access allow`, its way round, opens: every preview of the project,
+  and production where it asks for sign-in, until you take them off with `weft access deny`.
+
+### Apps on several servers
+
+- **An app deployed from a folder now moves, spreads and fails over**, where your team has a bucket: another server takes
+  its build from there. Before, a move or a drain waited 45 minutes and was cancelled, and when its server failed the app
+  had nothing to run. Where the bucket does not hold the build, the move stops at once and `weft activity` says why. It
+  works between servers whose agents run this release (decision 0096).
+- With edge mode on, the address moves first to a server whose agent says that its router passes on every app. A server
+  that has just joined, or that cannot fetch its routing table, may not do so yet: it takes the address only when no
+  server that does can, and never from a quiet server whose router answers. Until your servers have this release's
+  agent, the address moves as before, but a quiet server whose router answers keeps it past 0.1.13's five minutes
+  (decision 0086).
+
+### Apps
+
+- An app that was just deployed no longer answers "This app is not answering" to its first visitors now and then, on a
+  server that runs apps as plain processes, without containers. The agent could take another program's answer on the
+  app's port for the app's own, and send visitors there before the app listened.
+- When an app does not answer, the router's log on the server names the address it tried.
+
+### CLI
+
+- **`weft blobs put` and `weft blobs get` say that a file is over 5 GiB before any of it is sent or downloaded**, with its
+  size, and exit with 3. An upload was refused by the bucket only once it had begun, and a download stopped after 5 GiB
+  with "cannot write". 5 GiB is S3's own limit for a file sent in one piece.
+- **A large file on a slow link is no longer cut off after 12 hours**: `weft blobs put` and `get` wait as long as the
+  file's size takes at 32 KB a second, and two minutes more. A small one is given up on after those two minutes where
+  the bucket has stopped answering, not after 12 hours.
+
+## 0.1.13 (2026-12-23)
+
+### Control plane
+
 - **`WEFT_DATABASE_MAX_CONNECTIONS` is now every connection the control plane opens to its database**, 10 unless set. It
   opened up to 20 more for teams' locks. If you set it to 2, 3 or 4, set it to 5 or more before you update: it does not
   start with fewer (decision 0244).
@@ -33,10 +84,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - **The autoscaler counts the memory waiting apps need together.** Three new apps that each fit into the same last gap
   counted as none waiting, and no server was added for the two that do not fit. Apps of a failed server take the room
   there is first, then new apps, the oldest deploy first (decision 0025).
-- **A new app goes to a server with nothing to do**, not to one that is in the middle of a build because it has more free
-  memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
-  them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
-  is (decision 0247).
 
 ### Dashboard
 
@@ -132,11 +179,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   a minute, though it served its visitors, and with every agent out of reach the names left the address altogether. A
   server whose router does not answer either is replaced as before, at most 10 seconds later, and the activity log says
   which it was. A control plane that has just started waits a minute before it moves an address for quiet.
-- With edge mode on, the address moves first to a server whose agent says that its router passes on every app. A server
-  that has just joined, or that cannot fetch its routing table, may not do so yet: it takes the address only when no
-  server that does can, and never from a quiet server whose router answers. Until your servers have this release's
-  agent, the address moves as before, but a quiet server whose router answers keeps it past the five minutes above
-  (decision 0086).
 - In edge mode, an app that calls another app of its team by its public name over plain HTTP is answered as anybody else
   is. From one of the team's edge servers it could get "No app is deployed at" that name, where the app runs on another
   server (decision 0086).

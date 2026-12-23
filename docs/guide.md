@@ -289,8 +289,9 @@ starts, such as `NODE_OPTIONS`, are left out and named: `weft dev --allow-env NO
 team's bucket by a URL the control plane signs, or, for a team with no bucket, to the control plane, which holds it
 only until its build has ended, and at most 20 folders of a team at once (500 MB of them); the server that builds it
 checks it against what was packed before unpacking it. Add `--branch feature/login` for a preview, or `--dry-run` to
-see what it would deploy and send nothing. A folder deploy has no commit to build again, so for now only the server it
-was first deployed on runs it, with a bucket or without.
+see what it would deploy and send nothing. A folder deploy has no commit to build again. With the team's bucket,
+another server takes its build from there, so the app moves, spreads and starts elsewhere when its server fails, as any
+other does. Without a bucket, only the server it was first deployed on runs it.
 
 ### Going back
 
@@ -316,7 +317,8 @@ from the team's bucket or builds it again from the same commit, once any build a
 until that is done it goes on serving the deployment it served before (decision 0036). So visitors still get the one
 you left for as long as the build takes, and while it fails, which is tried again every ten minutes.
 `weft deployments list shop` and the Deployments tab say which one they get, and why the build failed (decision 0222). A
-deployment made from a folder has no commit to build again, so only the server it was first deployed on runs it.
+deployment made from a folder has no commit to build again: another server takes its build from the team's bucket, and
+where the bucket does not hold it, or the team has none, only the server it was first deployed on runs it.
 
 ### Builds: frameworks, Node and the build cache
 
@@ -799,7 +801,8 @@ Blobs are a project's files in the team's own bucket, under `blobs/<project id>/
 `weft blobs put shop --file avatar.png --path avatars/ada.png` and `weft blobs get shop --path avatars/ada.png --out
 copy.png` move the bytes straight between this machine and the bucket, by a URL the control plane signs for that one
 file (a PUT for 15 minutes, a GET for an hour unless `--expires` says between a second and 7 days), so no file passes
-through Weft. `weft blobs url` prints such a URL for a browser or a colleague, and `weft blobs list` and `rm` list and
+through Weft. Each moves a file of 5 GiB at most, S3's own limit for one piece, and says so of a larger one before any of
+it is sent or fetched. `weft blobs url` prints such a URL for a browser or a colleague, and `weft blobs list` and `rm` list and
 remove. Paths are letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`. The app does the same with its
 `WEFT_TOKEN`, production's alone: a preview runs any branch's code, so its key cannot reach production's files. A team
 with no bucket is told to connect one (decision 0058).

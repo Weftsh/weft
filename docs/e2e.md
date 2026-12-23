@@ -322,7 +322,8 @@ or the dashboard done. Nothing of it is counted: the browser cannot reach the an
 | 196 | The hosted plan through every standing, by Stripe's webhook (decision 0125): `tools/stripe-test.sh` with its Stripe calls pointed at the stand-in (`tools/e2e/stripe.mjs` on 127.0.0.1:4782, its webhook signed with a secret of the run's own; this sandbox cannot reach Stripe), this build's control plane on Postgres (127.0.0.1:4781, a database of its own), the router on :8181 and agents srv_one (2048 MB), then srv_two and srv_three (64 MB each), apps as plain processes. Every step of `specs/features/stripe.feature` held: no plan and free to deploy; the site live, then a deploy refused with exit 8 naming `weft billing checkout` while the site served; paid at the checkout link, "on: 1 server, $5.00 a month" within a second and a deploy built; two more servers called in and the quantity at Stripe followed in 28 s, with one proration of 300 cents, and "on: 3 servers, $8.00 a month"; past_due read as "on, but the last payment failed: Stripe is trying again" and a deploy still built; paid again, active; cancelled, "lapsed: new deploys and servers wait for a card (weft billing checkout)", a deploy refused, the site serving; paid at a new link for the same customer and a deploy built; the cancelled subscription's late `customer.subscription.deleted`, signed with the run's secret, answered 200 `ignored` with the plan still on, and one signed with another secret answered 400; the activity log held "plan on: 1 server, $5.00 a month", "the last payment failed: Stripe is trying again", "plan lapsed: new deploys and servers wait for a card" and "plan on: 3 servers, $8.00 a month", once each; the portal link was the stand-in's. Against Stripe itself (the vendors workflow's `stripe` job): not yet run, as the repository has no `WEFT_STRIPE_TEST_KEY` (run 49412371067 stopped there, naming it) | 2026-12-14 | Pass against the stand-in |
 | 197 | What production is served by while its server builds the preview it was pointed at (decision 0222): `tools/e2e/promoted.sh`, this build's control plane in memory, srv_a labelled `prod` and srv_b `preview`, each with a router, apps as plain processes, shop's build held to 10 s, and a visitor asking production ten times a second. v2, built on srv_b, promoted: "srv_a serves it once it has its build" and not "now serves", and every request answered, by v1 and then by v2; `weft rollback shop`: "now serves", v1 at once, 41 of 41; v3, which srv_a could not build, promoted: "srv_a could not build it and tries again; until it can, it goes on serving rev_…" with why ("`npm run build` exited with 1: the registry refused shop's packages") in `weft deployments list`, once in the activity log and in the dashboard's Deployments tab at 1280 and 375 px, v1 served throughout, and v3 once srv_a could build it: 859 of 859; v4 promoted and shop made private 2 s later: 404 to the next request, and v4 to nobody | 2026-12-22 | Pass |
 | 198 | A promoted preview built again as production's (decision 0248): `tools/e2e/promoted.sh` (every request answered 200 through a promote, a rollback, a promote whose build srv_a refused and one asked again, 356 of 356, and 404 once shop was private), then `up.sh`'s stack with Postgres and acme/shop. `weft promote shop <the preview>`: "building feature/login again as production's"; once live, production's GREETING, and a queued job "with its own key", where it was "another key" before. The app's own enqueue 200 with production's key, 403 with the preview's. `weft app-key rotate shop` deployed feature/login again: the old key 401, the new 200, the next job "with its own key"; after `weft rollback shop`, "holds a key rotated since". The preview kept its own address. One deployed from a folder was refused, with what to do. Production pointed at the preview itself in the database, as before: `weft app-key show` said it holds no current key, and promoting it again ended that. The Deployments tab at 1280 and 375 px, nothing sideways. Apps as plain processes | 2026-12-23 | Pass |
-| 199 | Every app answers at the edge address while agents are cut off (decision 0086): `tools/e2e/edge.sh`, this build's control plane on Postgres, three servers in the Hetzner stand-in, each a real agent and router in a network of its own, one app on each, asked over HTTPS every second. The holder's and the standby's agents cut off for four minutes: nothing moved. For longer than five: the third server took the address and, its own agent cut off at once, passed on for the other two. All agents back: nothing moved. 828 of 828 requests for each app answered, and the access logs name the visitor. The holder and the standby stopped altogether, run three times: the third took the address after 85 s and its own app answered at once; the other two, started there after 35 s, had no certificate until 48 s after the move (#477) | 2026-12-23 | Pass but for the last, which waits for #480 and #477 |
+| 200 | Every app answers at the edge address while agents are cut off (decision 0086): `tools/e2e/edge.sh`, this build's control plane on Postgres, three servers in the Hetzner stand-in, each a real agent and router in a network of its own, one app on each, asked over HTTPS every second. The holder's and the standby's agents cut off for four minutes: nothing moved. For longer than five: the third server took the address and, its own agent cut off at once, passed on for the other two. All agents back: nothing moved. 828 of 828 requests for each app answered, and the access logs name the visitor. The holder and the standby stopped altogether, run five times: the third took the address after 85 s and its own app answered at once; the other two, started there after 35 s, had no certificate until 48 s after the move (#477) | 2026-12-23 | Pass but for the last, a fault that is open as #477 |
+| 201 | An app deployed from a folder moves and fails over (decision 0096): this build's control plane in memory, a moto bucket, srv_a at 127.0.0.1 and srv_b at 127.0.0.2, each a real agent and router, apps as plain processes, each project's branch holding another app than the folder. shop, from a folder, on srv_a; `weft servers drain srv_a` with a visitor there ten times a second: 132 of 132 answered 200 "shop, from my folder", srv_b's log "took the build from the team's bucket: nothing was cloned or built". Deployed anew on srv_b, whose agent, router and apps were then killed: srv_a answered the new one 43 s later. blog, its build deleted from the bucket, then srv_a drained: within a second `weft activity` said "stopped moving blog's production to srv_b: it stays on srv_a", as "the bucket does not hold it", and srv_a went on answering. Neither agent cloned anything | 2026-12-23 | Pass |
 
 ### 1. A static site
 
@@ -2711,7 +2712,7 @@ through the GitHub stand-in and made servers in the same Hetzner stand-in.
 The section off, on and turned off, and both refusals to disconnect, were looked at at 1280 and 390 px, the on state
 in dark as well; nothing scrolled sideways. Last run 6 December 2026.
 
-Three servers, with agents cut off from the control plane or whole servers gone: flow 199.
+Three servers, with agents cut off from the control plane or whole servers gone: flow 200.
 
 ### 75. The hosted plan
 
@@ -2747,6 +2748,16 @@ Then the dashboard at `http://127.0.0.1:4700/`, signed in as hubot:
 
 Every screen was looked at at 1280 and 390 px, in light and dark; nothing scrolled sideways. The only failed
 responses were the 401 of `/v1/me` before signing in and the 402 of the refused deploy. Last run 6 December 2026.
+
+Stripe's webhook while the team's plan is being changed: the billing lock held from `psql`
+(`SELECT pg_advisory_lock(hashtextextended('billing:<team>', 0))`), and the plan cancelled at the stand-in
+(`curl -d status=canceled 127.0.0.1:4706/_stand-in/subscriptions/<id>`). The stand-in's log had its `200` at once and
+`stripe_events` the event, not handled. The control plane's log said "was not handled and is tried again in 5 seconds: the
+team's plan is being changed", and the plan lapsed within ten seconds of the lock being let go. The control plane killed
+(`kill -9`) with the event in hand and started again: handled once the three minutes it was taken for were over. An event
+sent by hand twice was kept once, one signed with another secret got `400`, and one sent while the stand-in was stopped
+(`kill -STOP`) was answered in 5 ms and handled once it went on. The activity log had each change once. Last run 23
+December 2026.
 
 ### 76. Abuse controls
 
@@ -6023,7 +6034,7 @@ weft promote shop <a folder's preview>     # refused: "... no commit to build ag
 
 Last run 23 December 2026: see row 198.
 
-### 199. Every app answers at the edge address while agents are cut off
+### 200. Every app answers at the edge address while agents are cut off
 
 The team's edge address with three servers, an app on each, while the agents of two of them cannot reach the control plane,
 and while two of them are gone (decision 0086, and flow 74 for the rest of edge mode). `tools/e2e/edge.sh` starts from
@@ -6068,7 +6079,8 @@ In step 3 each app's own preview was asked too, without signing in: 401. Once th
 for all three, two of them passed on by the third server: "refused a request with no session or token from 95.217.0.251",
 the visitor's own address.
 
-Until #480 and #477 are built, `edge.sh stop` says `WRONG` of "both answer over HTTPS within 20 seconds of running where
-the address is", and exits 1.
+`edge.sh cut` must end with "everything held". `edge.sh stop` fails for #477 today, and must until that is fixed: it says
+`WRONG` once, of "both answer over HTTPS within 20 seconds of running where the address is (issue 477)", and exits 1. Any
+other `WRONG` is something new.
 
-Last run 23 December 2026: see row 199.
+Last run 23 December 2026: see row 200.

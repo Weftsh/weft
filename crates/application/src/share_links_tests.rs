@@ -72,7 +72,7 @@ fn a_full_project_is_told_when_its_next_link_can_be_made_and_makes_it_then() {
     block_on(links.revoke(&shop(), &later.id, "octocat")).unwrap();
     let when = soon.expires_at.plus(REVOKED_NAMED_FOR);
     let refused = make(1).unwrap_err().to_string();
-    assert!(refused.contains(&format!("the next can be made from {}", when.iso8601())), "{refused}");
+    assert!(refused.contains(&format!("the next can be made from {}", when.to_the_minute())), "{refused}");
     clock.advance(when.since(clock.now()) - Duration::from_millis(1));
     make(1).unwrap_err();
     clock.advance(Duration::from_millis(1));

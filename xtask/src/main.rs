@@ -18,11 +18,13 @@ mod dashboard;
 mod deploy_scripts;
 #[cfg(test)]
 mod factory_check_tests;
+mod factory_scripts;
 mod fuzz;
 mod gates;
 mod hygiene_root;
 mod images;
 mod legs;
+mod let_go_ports;
 mod licence_words;
 mod map;
 mod mcp_hop;
@@ -78,7 +80,7 @@ cargo xtask <command>
   fuzz         every fuzz target under cargo-fuzz, five minutes each (`--time s`, or name targets; needs the pinned nightly)
   build-time   this tree and --base built clean, one after the other: more than a tenth slower needs a sign-off
   plan         which legs `ci --base` would run, in how many parts, and what they install, `name=value` a line: the
-               outputs of CI's plan job
+               outputs of CI's plan job; `--event pull_request` also asks for its changelog note (decision 0110)
 ";
 
 pub(crate) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -107,7 +109,7 @@ fn main() -> ExitCode {
         Some("fuzz") => fuzz::run(&root, args.get(1..).unwrap_or_default()),
         Some("build-time") => build_time::run(&root, args.get(1..).unwrap_or_default()),
         Some("semgrep") => semgrep::standalone(&root),
-        Some("plan") => plan(&root, flag(&args, "--base").filter(|b| !b.is_empty())),
+        Some("plan") => plan(&root, flag(&args, "--base").filter(|b| !b.is_empty()), flag(&args, "--event")),
         _ => {
             print!("{HELP}");
             return ExitCode::SUCCESS;
@@ -133,7 +135,11 @@ fn leg_flag(args: &[String]) -> Result<(legs::Leg, legs::Part)> {
     Ok((leg, part))
 }
 
-fn plan(root: &Path, base: Option<&str>) -> Result {
+fn plan(root: &Path, base: Option<&str>, event: Option<&str>) -> Result {
+    // Every run of CI starts with its plan, and no leg starts without it: what is asked of a change as a whole is here.
+    if let Some(change) = changelog::Change::of_event(event) {
+        changelog::hold(root, change)?;
+    }
     for (name, value) in legs::outputs(root, &affected::plan_since(root, base)?)? {
         println!("{name}={value}");
     }

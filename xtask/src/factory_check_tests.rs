@@ -218,6 +218,7 @@ fn a_change_to_the_rules_the_checks_or_the_pipeline_also_needs_the_reviewer_to_c
         ".github/workflows/ci.yml",
         "tools/factory-check.sh",
         "tools/lib/main-runs.sh",
+        "tools/factory/claim.py",
     ] {
         let said = |name, reviewer| Said {
             name,

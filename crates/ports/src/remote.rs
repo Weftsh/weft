@@ -76,9 +76,10 @@ pub enum RemoteError {
     /// errors.
     #[error("the command was still running after {seconds} seconds")]
     TimedOut { seconds: u64, said: Vec<u8> },
-    /// Weft stopped listening to the command: it had written more than [`MOST_SAID`].
+    /// Weft stopped listening to the command: it had written more than [`MOST_SAID`]. `said` is the start of what it
+    /// wrote, up to that many bytes, its output and then its errors.
     #[error("the command said more than {MOST_SAID} bytes, so Weft stopped listening to it")]
-    SaidTooMuch,
+    SaidTooMuch { said: Vec<u8> },
     #[error("the SSH connection failed: {0}")]
     Failed(String),
 }
@@ -93,7 +94,8 @@ pub const MOST_SAID: usize = 1024 * 1024;
 ///   (then closed), and waits for it to exit, up to `limit`. It returns the exit status, both outputs, and
 ///   the key the server presented.
 /// - A command still running at `limit` is `TimedOut`, with what it had said by then.
-/// - One that writes more than [`MOST_SAID`] is `SaidTooMuch`, as soon as it has: nothing past that is held.
+/// - One that writes more than [`MOST_SAID`] is `SaidTooMuch`, as soon as it has, with what it had said: nothing past
+///   that is held.
 /// - A server that takes the connection and never finishes the sign-in is `Unreachable`, well before `limit`'s end.
 /// - With `host_key` given, a server presenting any other key is `HostKeyChanged`, and nothing is run.
 /// - A server that does not accept the key is `KeyRefused`; one that does not accept the password,

@@ -14,6 +14,8 @@ pub(crate) enum Owner {
     Ours,
     /// Something listens on it, and none of the app's processes holds it.
     Stranger,
+    /// Nothing listens on it: what answered a moment ago has let go of it.
+    Nobody,
     /// No telling here: no `/proc`, the runtime cannot say which processes the app runs as, or their open files
     /// are not the agent's to read.
     Unknown,
@@ -21,11 +23,12 @@ pub(crate) enum Owner {
 
 /// Whose socket listens on `port`, the app running as `pids`.
 pub(crate) fn owner(port: u16, pids: Option<&[u32]>) -> Owner {
-    let (Some(pids), Some(sockets)) = (pids, listening(port)) else { return Owner::Unknown };
-    // Nothing in the tables: whatever answered is out of their sight (another network namespace).
+    let Some(sockets) = listening(port) else { return Owner::Unknown };
+    // The server's loopback is answered only by what these tables list, so whatever answered has gone since.
     if sockets.is_empty() {
-        return Owner::Unknown;
+        return Owner::Nobody;
     }
+    let Some(pids) = pids else { return Owner::Unknown };
     let mut unreadable = false;
     for pid in pids {
         match holds(*pid, &sockets) {
@@ -98,6 +101,15 @@ mod tests {
         other.kill().unwrap();
         other.wait().unwrap();
         assert_eq!(owner(port, Some(&[other.id()])), Owner::Stranger, "an app that has ended holds nothing");
+    }
+
+    #[test]
+    fn says_so_when_nothing_listens_on_a_port_any_more() {
+        let held = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        drop(held);
+        assert_eq!(owner(port, Some(&[std::process::id()])), Owner::Nobody);
+        assert_eq!(owner(port, None), Owner::Nobody, "whatever the app runs as");
     }
 
     #[test]

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use weft_domain::{AppLimits, EnvTarget};
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime};
 
+use crate::image::tests::start_on_one_of;
 use crate::runtime::tests::{Fixture, build, eventually, fixture, memory_limit, spec};
 
 /// An app that counts, in memory, the requests it has answered, and answers with the count.
@@ -45,17 +46,22 @@ start = ctypes.addressof(ctypes.c_char.from_buffer(area))
 print('guard', libc.madvise(start + mmap.PAGESIZE, mmap.PAGESIZE, 102), ctypes.get_errno(), flush=True)
 ";
 
-/// The counter, on a port nothing listens on, below the kernel's ephemeral range so no test's `bind(0)` takes it.
+/// The counter, started and listening, on a port below the kernel's ephemeral range, so no test's `bind(0)` takes it.
 fn counter(fixture: &Fixture) -> (ProcessSpec, u16) {
     app(fixture, "count.py", COUNTER, "exec python3 count.py")
 }
 
+/// An app of this `source`, started by `command` and listening: what it runs as, and its port.
 fn app(fixture: &Fixture, file: &str, source: &str, command: &str) -> (ProcessSpec, u16) {
     let build = build(fixture, "rev_1");
     std::fs::write(build.join(file), source).unwrap();
-    let port = weft_testkit::free_port();
-    let mut spec = spec("prj_1.rev_1.web", command, &build);
-    spec.env.push(("PORT".to_owned(), port.to_string()));
+    let ports = std::iter::repeat_with(weft_testkit::free_port);
+    let (spec, port) = start_on_one_of(ports, fixture.runtime(), |port| {
+        let mut spec = spec("prj_1.rev_1.web", command, &build);
+        spec.env.push(("PORT".to_owned(), port.to_string()));
+        spec
+    });
+    eventually(|| fixture.runtime().listening(&spec.id) == Some(true));
     (spec, port)
 }
 
@@ -84,8 +90,6 @@ fn takes_an_app_up_again_where_it_was() {
     let runtime = fixture.runtime();
     assert_eq!(runtime.snapshots(), Ok(()), "CRIU cannot snapshot here");
     let (spec, port) = counter(&fixture);
-    runtime.start(&spec).unwrap();
-    eventually(|| runtime.listening(&spec.id) == Some(true));
     assert_eq!((ask(port), ask(port)), ("1".to_owned(), "2".to_owned()));
 
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
@@ -110,8 +114,6 @@ fn takes_a_node_app_up_again_where_it_was() {
     let fixture = fixture();
     let runtime = fixture.runtime();
     let (spec, port) = app(&fixture, "count.js", NODE_COUNTER, "exec node count.js");
-    runtime.start(&spec).unwrap();
-    eventually(|| runtime.listening(&spec.id) == Some(true));
     assert_eq!((ask(port), ask(port)), ("1".to_owned(), "2".to_owned()));
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
     runtime.restore(&spec, &image(&fixture)).unwrap();
@@ -128,8 +130,6 @@ fn saves_an_app_whose_memory_holds_guard_regions() {
     let fixture = fixture();
     let runtime = fixture.runtime();
     let (spec, port) = app(&fixture, "count.py", &format!("{GUARDED}{COUNTER}"), "exec python3 count.py");
-    runtime.start(&spec).unwrap();
-    eventually(|| runtime.listening(&spec.id) == Some(true));
     assert_eq!(ask(port), "1");
     let said = runtime.read_output(&spec.id, 0).0;
     assert!(said.contains("guard 0 0"), "the kernel made no guard region for it to save: {said}");
@@ -145,8 +145,6 @@ fn holds_a_restored_app_to_its_limits_as_they_are_now() {
     let fixture = fixture();
     let runtime = fixture.runtime();
     let (spec, port) = counter(&fixture);
-    runtime.start(&spec).unwrap();
-    eventually(|| runtime.listening(&spec.id) == Some(true));
     assert_eq!(memory_limit(&fixture, &spec.id), Some(256 * 1024 * 1024));
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
     // Promoted to production while it was frozen.
@@ -161,8 +159,6 @@ fn restores_nothing_where_its_port_was_taken_meanwhile() {
     let fixture = fixture();
     let runtime = fixture.runtime();
     let (spec, port) = counter(&fixture);
-    runtime.start(&spec).unwrap();
-    eventually(|| runtime.listening(&spec.id) == Some(true));
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
     let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
     let error = runtime.restore(&spec, &image(&fixture)).unwrap_err().to_string();
@@ -208,8 +204,6 @@ fn restores_an_app_without_taking_away_what_the_server_has_mounted() {
     let runtime = fixture.runtime();
     assert!(cgroups_mounted(), "nothing is mounted at /sys/fs/cgroup to begin with");
     let (spec, port) = counter(&fixture);
-    runtime.start(&spec).unwrap();
-    eventually(|| runtime.listening(&spec.id) == Some(true));
     assert_eq!(ask(port), "1");
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
     let restored = runtime.restore(&spec, &image(&fixture));

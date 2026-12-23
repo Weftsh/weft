@@ -43,7 +43,8 @@ there by a server that runs or built that app?
   manifest that lists them is, and it holds each file's digest. Of the folders Next.js renders its pages into, which hold
   the build's code as well, only what it renders is sent or put back (`.html`, `.rsc`, `.meta`, `.body`, and `.json` that
   is not a build manifest): code is not a cache, even one its own server lists.
-- **What is not sealed is built again.** A build that is not taken is made from the deployment's commit, a build with no
+- **What is not sealed is built again.** A build that is not taken is made from the deployment's commit (one deployed
+  from a folder has none, and is refused: decision 0096), a build with no
   cache starts from nothing, and an app with no caches starts without them. The deployment's log says which, and why:
   `could not take the build from the team's bucket, so it is built here: nothing says the control plane sealed it`.
 
@@ -55,8 +56,9 @@ there by a server that runs or built that app?
   build holds the key its copy was sealed under, and is written beside one that packs to more than is kept, or that the
   control plane will not seal for this server, which would only be refused again. A build whose app has written files of its own into it since is left out, since what is there now
   is not the build that was deployed: another server builds that one from its commit, until the app's next deploy. One
-  deployed from a folder has no commit to be built from (decision 0096): it goes on where it runs, and moves, spreads or
-  fails over to another server again from its next deploy on.
+  deployed from a folder has no commit to be built from (decision 0096), so where the bucket holds no sealed copy of it
+  another server refuses it and says why: it goes on where it runs, and moves, spreads or fails over to another server
+  again from its next deploy on.
 - **An older control plane** names no keys. A newer agent then keeps its objects as an older one did, and takes none
   back: each server builds what it lacks from its commit, as with no bucket, until the control plane is upgraded.
 - **An older agent** looks for no seal until it is upgraded; the seal after an archive does not trouble it (gzip ends

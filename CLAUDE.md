@@ -17,6 +17,7 @@ that fewer changes need, which moves to `docs/working/rules.md`.
 | Something fails and you do not see why | `tools/known.sh <word>...`: the known fixes that hold those words, then `docs/solutions/` |
 | A command or tool not below | `grep` in `docs/working/commands.md` |
 | Whose turn it is, what a label means, what your job is | `docs/working/factory.md` |
+| Claiming work, changing a state label | "The scripts" in `docs/working/factory.md` (`tools/factory/`) |
 | A new feature, a race, a new crate, a release | `docs/working/flow.md` |
 | A new crate, port, vendor, operation or migration | `docs/working/architecture.md`, `architecture.json` |
 | Which kind of test, and where it goes | `docs/working/testing.md` |
@@ -68,7 +69,7 @@ with 120,000 tokens, and half of what was written to the cache was written again
   green run after it. Never call it a flake without the cause. `tools/ci-wait.sh` after every merge to `main`.
 - A bug fix starts with a test that fails for the bug's reason. Never skip, delete, `#[ignore]` or loosen a test.
 - A change to the pipeline leaves it as fast or faster: time it before and after.
-- A user-facing change starts as a scenario in `specs/features` and adds its line under `## Unreleased` in `CHANGELOG.md`.
+- A user-facing change starts as a scenario in `specs/features`; a commit says it: `Changelog: <what a user gets>`.
 - What two processes or people can do at once is modelled first (`specs/tla`, `docs/working/flow.md`).
 - A new check comes with the exact text that made it necessary as its test (made-up values for secrets).
 - The names in DNS and `RoutingTable.addresses` are not always a server's own address: edge servers and proxied domains

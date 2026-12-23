@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+pub(super) use super::asking::answer_from;
 use super::projects::weft;
 use super::server_data::ServerData;
 use crate::world::{AGENT_TOKEN, TOKEN, Weft};
@@ -35,6 +36,8 @@ pub(super) async fn connect_a_server(world: &mut Weft, authority: Option<Arc<wef
         Some(repositories) => Box::new(repositories),
         None => Box::new(repository(world)),
     };
+    let takes_the_channel = authority.is_some() && world.apps_have_networks;
+    let channel = takes_the_channel.then(|| super::places::channel_at(world, [127, 0, 0, 1].into()));
     let kit = Kit {
         id: "srv_1".to_owned(),
         memory_mb: world.server_memory_mb,
@@ -45,7 +48,7 @@ pub(super) async fn connect_a_server(world: &mut Weft, authority: Option<Arc<wef
         authority,
         source,
         calls: world.apps_have_networks,
-        channel: world.apps_have_networks.then(|| std::net::SocketAddr::from(([127, 0, 0, 1], 0))),
+        channel,
     };
     let started = start(world, kit).await;
     world.router = Some(started.router);
@@ -86,7 +89,8 @@ pub(super) struct Kit {
     /// Whether its apps have networks of their own, which carry their calls to the team's others (decision 0167).
     pub(super) calls: bool,
     /// Where its router serves HTTPS and takes the channel from the team's other routers, with its key (decision 0167).
-    pub(super) channel: Option<std::net::SocketAddr>,
+    /// A listener, never an address to bind once the router starts: another scenario may have taken it by then.
+    pub(super) channel: Option<tokio::net::TcpListener>,
 }
 
 /// A server started: its agent (not yet taking turns), its router listening, and where both keep their files.
@@ -278,33 +282,6 @@ pub(crate) async fn answer_as(
     answer_from(state, Some(peer), ("GET", ""), &host_and_path, headers).await
 }
 
-pub(super) async fn answer_from(
-    state: Arc<weft_router::RouterState>,
-    peer: Option<std::net::SocketAddr>,
-    (method, body): (&str, &str),
-    host_and_path: &str,
-    headers: &[(&str, &str)],
-) -> (u16, axum::http::HeaderMap, String) {
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
-
-    let (host, path) =
-        host_and_path.split_once('/').map_or((host_and_path, "/".to_owned()), |(h, p)| (h, format!("/{p}")));
-    let app = weft_router::router(state);
-    let mut request = axum::http::Request::builder().method(method).uri(path).header("host", host);
-    for (name, value) in headers {
-        request = request.header(*name, *value);
-    }
-    let mut request = request.body(axum::body::Body::from(body.to_owned())).unwrap();
-    if let Some(peer) = peer {
-        request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
-    }
-    let response = app.oneshot(request).await.unwrap();
-    let (status, headers) = (response.status().as_u16(), response.headers().clone());
-    let body = response.into_body().collect().await.unwrap().to_bytes();
-    (status, headers, String::from_utf8_lossy(&body).trim().to_owned())
-}
-
 #[then(expr = "the router on that server answers {string} with {string}")]
 async fn the_router_answers(world: &mut Weft, url: String, body: String) {
     let body = super::hosts::scoped_text(world, &body).await;
@@ -338,7 +315,7 @@ fn two_minutes_pass(world: &mut Weft) {
 }
 
 /// The router beside a server's agent, listening for real (cron calls go through it): where it listens, its state,
-/// and where it serves HTTPS when it has an authority to get certificates from: at `channel` when given, where it takes
+/// and where it serves HTTPS when it has an authority to get certificates from: on `channel` when given, where it takes
 /// the team's other routers' channel too, proving itself with the key its agent reports.
 async fn router_beside(
     world: &Weft,
@@ -346,7 +323,7 @@ async fn router_beside(
     listener: Option<tokio::net::TcpListener>,
     forwarder: Option<weft_router::Forwarder>,
     authority: Option<Arc<weft_adapter_fakes::TestCa>>,
-    channel: Option<std::net::SocketAddr>,
+    channel: Option<tokio::net::TcpListener>,
 ) -> (String, Arc<weft_router::RouterState>, Option<std::net::SocketAddr>) {
     let listener = match listener {
         Some(listener) => listener,
@@ -369,16 +346,13 @@ async fn router_beside(
             .with_dns(weft_router::tls::AlwaysResolves);
         Arc::new(if world.any_name { certificates.asking_for_any_name() } else { certificates })
     });
-    let mut https = None;
-    if certificates.is_some() {
-        let at = channel.unwrap_or_else(|| std::net::SocketAddr::from(([127, 0, 0, 1], 0)));
-        let bound = tokio::net::TcpListener::bind(at).await.unwrap_or_else(|e| panic!("HTTPS at {at}: {e}"));
-        https = Some(bound);
-    }
-    let channel =
-        https.as_ref().filter(|_| channel.is_some()).map(|bound| bound.local_addr().unwrap().port());
+    let hop = channel.as_ref().map(|bound| bound.local_addr().unwrap().port());
+    let https = match channel {
+        None if certificates.is_some() => Some(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap()),
+        channel => channel,
+    };
     let plain = listener.local_addr().unwrap().port();
-    let forwarder = channel.map(|https| super::crossing::forwarder(data.path(), plain, https)).or(forwarder);
+    let forwarder = hop.map(|https| super::crossing::forwarder(data.path(), plain, https)).or(forwarder);
     if let Some(forwarder) = forwarder {
         router_state = router_state.with_forwarder(forwarder);
     }

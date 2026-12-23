@@ -1,5 +1,5 @@
 #!/bin/bash
-# Every app stays reachable while the edge address moves (decision 0086; docs/e2e.md, flow 199): tools/e2e/up.sh's stack
+# Every app stays reachable while the edge address moves (decision 0086; docs/e2e.md, flow 200): tools/e2e/up.sh's stack
 # without srv_a, and three servers made in the Hetzner stand-in, each this build's agent and router in a network of its
 # own, with one app on each and its certificate from the ACME stand-in. A visitor asks each app every second at the edge
 # address, which this machine routes to the server the stand-in says holds it.
@@ -250,7 +250,7 @@ halted() {
   hold "$own answers, from the first request after the move" served_at "$own" "$EDGE"
   for app in $others; do hold "failover has started $app on server $C" within 180 started "$app" "$C"; done
   # shellcheck disable=SC2086
-  hold "both answer over HTTPS within 20 seconds of running where the address is" within 20 all_served $others
+  hold "both answer over HTTPS within 20 seconds of running where the address is (issue 477)" within 20 all_served $others
   for app in $others; do hold "$app answers over HTTPS in the end" within 600 served_at "$app" "$EDGE"; done
   sleep 20
   hold "all three answer" all_answer
