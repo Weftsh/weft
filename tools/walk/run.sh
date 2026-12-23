@@ -17,13 +17,13 @@ PUBLIC="95.217.0.14 95.217.0.15 95.217.0.99"
 stop() { # <tree>: everything the walk started, and nothing else
   local tree=$1 pid address
   for f in "$WEFT_E2E"/walk/pids/*; do [ -f "$f" ] && pid=$(cat "$f") && [ -n "$pid" ] && kill "$pid" 2>/dev/null; done
-  pkill -f "$tree/tools/e2e/acme.mjs" 2>/dev/null
+  pkill -f "^node $tree/tools/e2e/acme.mjs" 2>/dev/null
   # Agents and routers go before the apps they would start again; down.sh does the rest.
   "$tree/tools/e2e/down.sh"
   runuser -u postgres -- "$(ls -d /usr/lib/postgresql/*/bin | tail -1)/pg_ctl" -D /tmp/weft-e2e-pg/data -m fast -w -s stop 2>/dev/null
   # An agent finishes what it holds first, and would write its folder anew once that is moved away.
-  for _ in $(seq 100); do pgrep -f "$tree/target/debug/weft-" > /dev/null || break; sleep 0.2; done
-  pkill -KILL -f "$tree/target/debug/weft-" 2>/dev/null; sleep 0.5
+  for _ in $(seq 100); do pgrep -f "^$tree/target/debug/weft-" > /dev/null || break; sleep 0.2; done
+  pkill -KILL -f "^$tree/target/debug/weft-" 2>/dev/null; sleep 0.5
   # An app from an image, or one started as down.sh read the list, outlives its container's state.
   for id in $(pgrep -f "^runc .*$WEFT_E2E/" 2>/dev/null); do kill "$id" 2>/dev/null; done
   # What runs on in the cgroups the walk made for its own servers: their apps, once their agents were killed.

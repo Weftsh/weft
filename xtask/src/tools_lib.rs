@@ -1,6 +1,6 @@
 //! Static checks for the shared helpers under `tools/lib/` and the factory's scripts under `tools/factory/`: `bash -n` on
-//! every `*.sh`, and every `*_test.sh` and `*_test.py` must pass (decision 0208). Nothing else ran those smoke tests, so a regression in
-//! `prebuilt-bins.sh` could sit green in CI while the helper itself was broken.
+//! every `*.sh`, and every `*_test.sh` and `*_test.py` must pass (decision 0208). Nothing else ran those smoke tests, so a
+//! regression in `prebuilt-bins.sh` could sit green in CI while the helper itself was broken.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

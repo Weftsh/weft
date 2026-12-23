@@ -109,6 +109,7 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
     DeploymentView {
         id: id.to_owned(),
         branch: branch.to_owned(),
+        promoted_from: None,
         commit: None,
         commit_title: None,
         commit_body: None,

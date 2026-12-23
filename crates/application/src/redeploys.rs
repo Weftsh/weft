@@ -45,7 +45,14 @@ impl<
         let chosen = self.would_redeploy(project, targets).await?;
         let mut made = Vec::with_capacity(chosen.deploy.len());
         for redeploy in chosen.deploy {
-            let (revision, _) = self.deploy(project, &redeploy.branch, Some(redeploy.commit.clone())).await?;
+            let (revision, _) = match &redeploy.promoted_from {
+                None => self.deploy(project, &redeploy.branch, Some(redeploy.commit.clone())).await?,
+                Some(preview) => {
+                    self.room_for(project).await?;
+                    let preview = self.deployments().find(&project.id, preview).await?;
+                    self.queue(project, self.deployments().start_promoted(&preview).await?, false).await?
+                }
+            };
             made.push((redeploy, revision));
         }
         Ok(Redeployed { made, kept: chosen.kept })

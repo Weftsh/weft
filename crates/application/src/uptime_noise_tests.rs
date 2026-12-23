@@ -91,6 +91,7 @@ fn team_and_project_delay_and_deploy_pause() {
         running: None,
         smoke: None,
         github: None,
+        promoted_from: None,
         created_at: world.clock.now(),
     }))
     .unwrap();
