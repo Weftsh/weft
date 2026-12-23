@@ -1,7 +1,8 @@
 # 0210: ACME HTTP-01 waits until DNS points at this router
 
 Date: 2026-12-21. Status: accepted; changed the same day, below: DNS delays an order and never forbids it. Changed
-23 December 2026, at the end: a name Weft publishes itself is asked for by the control plane's word, not by a lookup.
+23 December 2026, at the end: a name Weft publishes itself is asked for by the control plane's word, not by a lookup;
+and a name at the edge address that was refused is asked for again once that address is at another server.
 
 ## Question
 
@@ -164,3 +165,43 @@ Why:
   the first of the row, so it adds none.
 
 `specs/tla/CertificateOrders.tla` holds this, with a version that breaks for each of the ways above it could go wrong.
+
+## Changed 23 December 2026: a refusal at the edge address is asked again for once the address has moved
+
+A failover starts an app on another server at once, and the edge address (decision 0086) follows some seconds later. The
+router there asks for the app's certificate, the name leads to an address still routed to the dead server, and the
+authority refuses. The name leads to the same address before and after the move, so nothing told the router that it was
+worth asking again: walked on the real programs, visitors waited 48 seconds after the address had moved, and with waits
+of 20 minutes it could be that long. The rule is now as follows; issues #480 (the control plane) and #477 (the router)
+build it.
+
+- **Every server's routing table says where the edge address is** (`RoutingTable.edge_at`): the address, and the server
+  the provider was last read to have it at. While the address is being moved it names no server.
+- **A refusal remembers the server the table named when the order began**, or that it named none.
+- **When the table names a server, and another than that, the name is asked for at the router's next look.** If that is
+  refused too, it counts on in the row. A table that names no server ends no wait.
+- **Otherwise it waits as a name with a word does**: 1 minute after the first refusal in a row, 20 minutes after each
+  later one.
+- **Never a fifth in an hour**: while four refused orders of the name lie in the last 60 minutes, it is not asked for.
+- It is so on every server of the team, not only on the one that took the address: that one passes the authority's
+  challenge on to where the app runs, so an app on a fourth server waits for the same move.
+
+Why:
+
+- **The word comes from a read at the provider, and not from the record of the holder.** The record says where the
+  address should be, before the provider is asked. Even the provider's yes comes before it has moved it, and the move
+  may fail. A router told then would ask at once, be refused at the old server, and wait 20 minutes with no newer word
+  to come.
+- **A refusal is asked again for, and orders are not held while the address is elsewhere.** With a holder that works, an
+  order for an app on another server succeeds through it. The router cannot tell a dead holder from a working one, so
+  holding its orders would stop those that need no move.
+- **It remembers the word from when the order began.** An order that was under way as the address moved was refused at
+  the old server, whatever the table says when the answer comes.
+- **Four is a hard count.** Each move may set off an order, and an address may move often. Let's Encrypt forgives a name
+  five failed validations an hour, and after that nobody gets a certificate for it for a while. The waits alone keep
+  under that only while no move ends one early.
+- **A server that is cut off from the control plane hears no word, and waits out its refusals.** Its table names the
+  server it last heard of, and it asks after 1 and then every 20 minutes, never more than four times an hour. So does
+  one whose table missed that the address left a server and came back.
+
+`specs/tla/EdgeCertificates.tla` holds this, with a version that breaks for each of the ways above it could go wrong.
