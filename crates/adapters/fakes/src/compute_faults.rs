@@ -21,6 +21,12 @@ pub(super) struct Faults {
     kept: BTreeMap<String, ProviderError>,
     /// What it says when it is asked to route an address.
     routing: Option<ProviderError>,
+    /// The next address is moved, and the answer saying so lost.
+    lose_move: bool,
+    /// It takes its time over every move it is asked for.
+    slow_moves: bool,
+    /// The address on its way to a server, by the provider's ids.
+    moving: Option<(String, String)>,
     /// The next address is made, and the answer saying so lost.
     lose_address: bool,
     /// What it says when it is asked to take an address back.
@@ -69,6 +75,44 @@ impl FakeCloud {
 
     pub(super) fn routes(&self) -> Result<(), ProviderError> {
         lock(&self.faults).routing.clone().map_or(Ok(()), Err)
+    }
+
+    /// The next address it is asked to route is routed, but the answer saying so is lost.
+    pub fn lose_next_move(&self) {
+        lock(&self.faults).lose_move = true;
+    }
+
+    pub(super) fn answers_for_a_move(&self) -> Result<(), ProviderError> {
+        let lost = std::mem::take(&mut lock(&self.faults).lose_move);
+        if lost { Err(ProviderError::Unavailable("the request timed out".to_owned())) } else { Ok(()) }
+    }
+
+    /// It says yes to every move from now on, as DigitalOcean and Hetzner do, before it has made it, and refuses another
+    /// until that one is over (`end_move`).
+    pub fn take_time_to_move(&self) {
+        lock(&self.faults).slow_moves = true;
+    }
+
+    /// Whether it only begins to route the address `id` to `machine`.
+    pub(super) fn begins_to_move(&self, id: &str, machine: &str) -> Result<bool, ProviderError> {
+        let mut faults = lock(&self.faults);
+        if faults.moving.is_some() {
+            return Err(ProviderError::Rejected("the address is locked".to_owned()));
+        }
+        if faults.slow_moves {
+            faults.moving = Some((id.to_owned(), machine.to_owned()));
+        }
+        Ok(faults.slow_moves)
+    }
+
+    /// The move it said yes to is over: the address is routed to the new server if it `succeeded`.
+    pub fn end_move(&self, succeeded: bool) {
+        let moving = lock(&self.faults).moving.take();
+        if let Some((id, machine)) = moving.filter(|_| succeeded)
+            && let Some((address, _)) = lock(&self.addresses).kept.get_mut(&id)
+        {
+            address.routed_to = Some(machine);
+        }
     }
 
     /// The next address is made, but the answer saying so is lost, as when the call times out after the provider has acted.

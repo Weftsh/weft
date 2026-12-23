@@ -18,38 +18,40 @@
 (* Control planes each take passes: read the record and the servers, ask   *)
 (* the quiet ones' routers, choose the holder and the standby (Chosen),    *)
 (* and write the record by compare-and-set; then bring the provider to the *)
-(* record. Before the provider is asked to move the address, the record    *)
-(* says that it may be routed to the new server too; once its answer was   *)
-(* heard, to that one alone. The answer may be lost, the address moved or  *)
-(* not. A destroy reads where the provider routes the address and waits    *)
-(* while it is routed to the server going and the record has another to    *)
-(* take it, or the record names it.                                        *)
+(* record. The provider says yes to a move before it has made it, takes no *)
+(* other until that one is over, and may fail to make it; its answer may   *)
+(* be lost, and the plane may stop before it asks. So the record says      *)
+(* first that the address may be routed to the new server too, and goes on *)
+(* saying so of each until a pass has read the address at the holder. A    *)
+(* destroy waits while the provider routes the address to the server going *)
+(* and the record has another to take it, or the record names it.          *)
 (*                                                                         *)
 (* Mode "correct": the write is judged against the servers as they stand   *)
 (* (a server that started draining is never written in), and the provider  *)
 (* call and the destroy are each taken under the team's edge lock, so each *)
-(* reads and acts as one step. The naive versions:                         *)
-(* "unchecked": the write is judged against the servers as the plane read  *)
-(* them. "unlocked": the provider call and the destroy each read, then     *)
-(* act, with anything between. "sticky": a pass keeps the holder it read,  *)
-(* whatever became of it. "anyregion": a pass chooses servers the provider *)
-(* will not route the address to. "stuck": the destroy waits for the       *)
-(* address to be routed elsewhere where no server is left to take it.      *)
-(* "pair": only the holder and the standby have a part. "dropped": the old *)
-(* holder loses its part as the record changes. "unasked": a quiet agent   *)
-(* is a failed server, whatever its router does. "untold": a pass does not *)
-(* look at who has its part. "forever": a quiet holder that answers keeps  *)
-(* the address, however old its table. "named": with no agent calling,     *)
-(* only the holder and the standby are asked. "heard": the record says     *)
-(* where the address is only once the provider answered. "edgefirst": a    *)
-(* table is built from the edge's record first, and the servers after it.  *)
+(* reads and acts as one step. The naive versions, which specs/README.md   *)
+(* tells apart: "unchecked": the write is judged against the servers as    *)
+(* the plane read them. "unlocked": the provider call and the destroy each *)
+(* read, then act. "sticky": a pass keeps the holder it read. "anyregion": *)
+(* a pass chooses servers the provider will not route the address to.      *)
+(* "stuck": the destroy waits for the address to be routed elsewhere where *)
+(* no server is left to take it. "pair": only the holder and the standby   *)
+(* have a part. "dropped": the old holder loses its part as the record     *)
+(* changes. "unasked": a quiet agent is a failed server. "untold": a pass  *)
+(* does not look at who has its part. "forever": a quiet holder that       *)
+(* answers keeps the address. "named": with no agent calling, only the     *)
+(* holder and the standby are asked. "heard": the record says where the    *)
+(* address may be only once the provider answered. "accepted": the         *)
+(* provider's yes is taken for the move. "two": the record forgets where   *)
+(* the address was asked for before. "edgefirst": a table is built from    *)
+(* the edge's record first, and the servers after it.                      *)
 (*                                                                         *)
-(* The rules are decision 0086's of 22 December 2026, to which issue #297  *)
-(* brings the code: before it, it is "dropped". That it is not "pair" nor  *)
-(* "edgefirst" is held by the tests of weft_domain::edge::with_a_part and  *)
-(* http/routing_edge_tests.rs, and that it is not "unasked", "forever",    *)
-(* "named" nor "untold" by those of weft_domain::edge_chosen and           *)
-(* weft_application's edge_quiet_tests.rs and edge_told_tests.rs.          *)
+(* The rules are decision 0086's of 22 December 2026. The tests of         *)
+(* weft_domain::edge and routing_edge_tests.rs hold the code to be neither *)
+(* "pair" nor "edgefirst", edge_moves_tests.rs none of "dropped",          *)
+(* "heard", "accepted" and "two", and those of weft_domain::edge_chosen,   *)
+(* edge_quiet_tests.rs and edge_told_tests.rs none of "unasked",           *)
+(* "forever", "named" and "untold".                                        *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -72,6 +74,7 @@ VARIABLES
     standby,    \* the record: the server that takes it next, or None
     routes,     \* the record: the servers the provider may route the address to
     provider,   \* where the provider routes the address, or None
+    moving,     \* the server that a move the provider accepted is on its way to, or None
     pc,         \* pc[p]: "idle", "read" (it has read and chosen), "call" (it is to bring the provider to the record)
     seen,       \* seen[p]: the holder and the standby as plane p read them
     want,       \* want[p]: the holder and the standby it chose
@@ -84,7 +87,8 @@ VARIABLES
 serverVars == <<agent, answers, phase>>
 recordVars == <<holder, standby>>
 planeVars == <<pc, seen, want, faults, target>>
-vars == <<serverVars, table, budget, recordVars, routes, provider, planeVars, going, building, wrong>>
+providerVars == <<provider, moving>>
+vars == <<serverVars, table, budget, recordVars, routes, providerVars, planeVars, going, building, wrong>>
 
 Nobody == <<None, None>>
 
@@ -92,25 +96,18 @@ Named(s) == s = holder \/ s = standby
 
 \* Edge mode was just turned on, or a server just joined: any but the holder may have fetched no table yet.
 Init ==
-    /\ agent = [s \in Servers |-> "calls"]
-    /\ answers = [s \in Servers |-> TRUE]
-    /\ phase = [s \in Servers |-> "active"]
-    /\ budget = Changes
+    /\ agent = [s \in Servers |-> "calls"] /\ answers = [s \in Servers |-> TRUE]
+    /\ phase = [s \in Servers |-> "active"] /\ budget = Changes
     /\ \E start \in Starts, new \in SUBSET Servers :
-        /\ holder = start[1] /\ standby = start[2]
-        /\ provider = holder /\ routes = {holder}
+        /\ holder = start[1] /\ standby = start[2] /\ provider = holder /\ moving = None /\ routes = {holder}
         /\ holder \notin new
         /\ table = [s \in Servers |-> IF s \in new THEN "none"
                                       ELSE IF s \in Near /\ (Mode # "pair" \/ Named(s)) THEN "with"
                                       ELSE "without"]
     /\ pc = [p \in Planes |-> "idle"]
-    /\ seen = [p \in Planes |-> Nobody]
-    /\ want = [p \in Planes |-> Nobody]
-    /\ faults = [p \in Planes |-> {}]
-    /\ target = [p \in Planes |-> None]
-    /\ going = {}
-    /\ building = {}
-    /\ wrong = {}
+    /\ seen = [p \in Planes |-> Nobody] /\ want = [p \in Planes |-> Nobody]
+    /\ faults = [p \in Planes |-> {}] /\ target = [p \in Planes |-> None]
+    /\ going = {} /\ building = {} /\ wrong = {}
 
 \* Whether s may hold the address at all, whoever hears from it. "active" stands for all of it but the region: active,
 \* labelled for production, made by Weft in the account, and able to add the address to itself where it must.
@@ -123,31 +120,26 @@ Changing == budget > 0 /\ budget' = budget - 1
 
 \* Its agent no longer reaches the control planes, and later does again.
 CutOff(s) ==
-    /\ Changing /\ agent[s] = "calls" /\ phase[s] # "gone"
-    /\ agent' = [agent EXCEPT ![s] = "quiet"]
-    /\ UNCHANGED <<answers, phase, table, recordVars, routes, provider, planeVars, going, building, wrong>>
+    /\ Changing /\ agent[s] = "calls" /\ phase[s] # "gone" /\ agent' = [agent EXCEPT ![s] = "quiet"]
+    /\ UNCHANGED <<answers, phase, table, recordVars, routes, providerVars, planeVars, going, building, wrong>>
 
 Back(s) ==
-    /\ Changing /\ agent[s] # "calls" /\ phase[s] # "gone"
-    /\ agent' = [agent EXCEPT ![s] = "calls"]
-    /\ UNCHANGED <<answers, phase, table, recordVars, routes, provider, planeVars, going, building, wrong>>
+    /\ Changing /\ agent[s] # "calls" /\ phase[s] # "gone" /\ agent' = [agent EXCEPT ![s] = "calls"]
+    /\ UNCHANGED <<answers, phase, table, recordVars, routes, providerVars, planeVars, going, building, wrong>>
 
 \* The wait after which a quiet holder may be replaced is over. Only a holder's is ever looked at.
 WaitEnds(s) ==
-    /\ agent[s] = "quiet" /\ s = holder
-    /\ agent' = [agent EXCEPT ![s] = "long"]
-    /\ UNCHANGED <<answers, phase, table, budget, recordVars, routes, provider, planeVars, going, building, wrong>>
+    /\ agent[s] = "quiet" /\ s = holder /\ agent' = [agent EXCEPT ![s] = "long"]
+    /\ UNCHANGED <<answers, phase, table, budget, recordVars, routes, providerVars, planeVars, going, building, wrong>>
 
 Router(s) ==
-    /\ Changing /\ phase[s] # "gone"
-    /\ answers' = [answers EXCEPT ![s] = ~@]
-    /\ UNCHANGED <<agent, phase, table, recordVars, routes, provider, planeVars, going, building, wrong>>
+    /\ Changing /\ phase[s] # "gone" /\ answers' = [answers EXCEPT ![s] = ~@]
+    /\ UNCHANGED <<agent, phase, table, recordVars, routes, providerVars, planeVars, going, building, wrong>>
 
 \* A person drains it, the autoscaler scales in, or it is labelled away from production.
 Drain(s) ==
-    /\ Changing /\ phase[s] = "active"
-    /\ phase' = [phase EXCEPT ![s] = "draining"]
-    /\ UNCHANGED <<agent, answers, table, recordVars, routes, provider, planeVars, going, building, wrong>>
+    /\ Changing /\ phase[s] = "active" /\ phase' = [phase EXCEPT ![s] = "draining"]
+    /\ UNCHANGED <<agent, answers, table, recordVars, routes, providerVars, planeVars, going, building, wrong>>
 
 \* Whether the record alone gives s a part in the edge.
 Recorded(s) == Named(s) \/ (s \in routes /\ Mode # "dropped")
@@ -159,25 +151,24 @@ Fetch(s) ==
     /\ LET part == IF Recorded(s) \/ (May(s) /\ Mode # "pair") THEN "with" ELSE "without" IN
         /\ table[s] # part
         /\ table' = [table EXCEPT ![s] = part]
-    /\ UNCHANGED <<serverVars, budget, recordVars, routes, provider, planeVars, going, building, wrong>>
+    /\ UNCHANGED <<serverVars, budget, recordVars, routes, providerVars, planeVars, going, building, wrong>>
 
 \* The other way round, as two steps: the record, then the servers.
 ReadsRecord(s) ==
-    /\ Mode = "edgefirst"
-    /\ agent[s] = "calls" /\ phase[s] # "gone" /\ s \notin building
+    /\ Mode = "edgefirst" /\ agent[s] = "calls" /\ phase[s] # "gone" /\ s \notin building
     /\ IF Recorded(s)
        THEN table[s] # "with" /\ table' = [table EXCEPT ![s] = "with"] /\ UNCHANGED building
        ELSE building' = building \cup {s} /\ UNCHANGED table
-    /\ UNCHANGED <<serverVars, budget, recordVars, routes, provider, planeVars, going, wrong>>
+    /\ UNCHANGED <<serverVars, budget, recordVars, routes, providerVars, planeVars, going, wrong>>
 
 ReadsServers(s) ==
     /\ s \in building
     /\ building' = building \ {s}
     /\ table' = [table EXCEPT ![s] = IF May(s) THEN "with" ELSE "without"]
-    /\ UNCHANGED <<serverVars, budget, recordVars, routes, provider, planeVars, going, wrong>>
+    /\ UNCHANGED <<serverVars, budget, recordVars, routes, providerVars, planeVars, going, wrong>>
 
-\* The machine is deleted at the provider; an address routed to it is routed nowhere afterwards. What it was is
-\* forgotten.
+\* The machine is deleted at the provider; an address routed to it is routed nowhere afterwards, and a move to it ends.
+\* What it was is forgotten.
 Gone(s) ==
     /\ phase' = [phase EXCEPT ![s] = "gone"]
     /\ agent' = [agent EXCEPT ![s] = "long"]
@@ -186,6 +177,7 @@ Gone(s) ==
     /\ routes' = routes \ {s}
     /\ building' = building \ {s}
     /\ provider' = IF provider = s THEN None ELSE provider
+    /\ moving' = IF moving = s THEN None ELSE moving
     /\ wrong' = IF provider = s /\ holder # None THEN wrong \cup {"lost"} ELSE wrong
 
 \* The address is routed to it no more, or no server is left to take it over from s, which then waits until no name
@@ -194,22 +186,17 @@ Free(s) == ~Named(s) /\ (provider # s \/ (holder = None /\ Mode # "stuck"))
 
 \* Under the edge lock: read where the address is routed, and delete the machine when it may go.
 Destroy(s) ==
-    /\ Mode # "unlocked"
-    /\ phase[s] = "draining" /\ Free(s)
-    /\ Gone(s)
+    /\ Mode # "unlocked" /\ phase[s] = "draining" /\ Free(s) /\ Gone(s)
     /\ UNCHANGED <<budget, recordVars, planeVars, going>>
 
 \* Without it: the check, then the delete, as two steps.
 DestroyChecks(s) ==
-    /\ Mode = "unlocked"
-    /\ phase[s] = "draining" /\ s \notin going /\ Free(s)
+    /\ Mode = "unlocked" /\ phase[s] = "draining" /\ s \notin going /\ Free(s)
     /\ going' = going \cup {s}
-    /\ UNCHANGED <<serverVars, table, budget, recordVars, routes, provider, planeVars, building, wrong>>
+    /\ UNCHANGED <<serverVars, table, budget, recordVars, routes, providerVars, planeVars, building, wrong>>
 
 DestroyActs(s) ==
-    /\ s \in going
-    /\ going' = going \ {s}
-    /\ Gone(s)
+    /\ s \in going /\ going' = going \ {s} /\ Gone(s)
     /\ UNCHANGED <<budget, recordVars, planeVars>>
 
 -----------------------------------------------------------------------------
@@ -275,7 +262,7 @@ Read(p) ==
              /\ want' = [want EXCEPT ![p] = c]
              /\ faults' = [faults EXCEPT ![p] = Faults(c[1])]
              /\ UNCHANGED target
-    /\ UNCHANGED <<serverVars, table, budget, recordVars, routes, provider, going, building, wrong>>
+    /\ UNCHANGED <<serverVars, table, budget, recordVars, routes, providerVars, going, building, wrong>>
 
 \* Each server a write names must be active as the servers stand; as the plane read them, each was.
 Writable(s) == s = None \/ Mode = "unchecked" \/ phase[s] = "active"
@@ -294,30 +281,47 @@ Decide(p) ==
     /\ want' = [want EXCEPT ![p] = Nobody]
     /\ faults' = [faults EXCEPT ![p] = {}]
     /\ target' = [target EXCEPT ![p] = IF Mode = "unlocked" THEN holder' ELSE None]
-    /\ UNCHANGED <<serverVars, table, budget, routes, provider, going, building>>
-
-\* The provider routes the address to a machine it still has, in the address's region.
-Route(to) == IF to # None /\ phase[to] # "gone" /\ to \in Near THEN to ELSE provider
+    /\ UNCHANGED <<serverVars, table, budget, routes, providerVars, going, building>>
 
 Called(p) == IF Mode = "unlocked" THEN target[p] ELSE holder
 
-\* Under the edge lock: read the holder, and route the address to it. With no holder the provider is not asked.
-Reconcile(p) ==
-    /\ pc[p] = "call"
-    /\ provider' = Route(Called(p))
-    /\ routes' = IF Called(p) = None THEN routes ELSE {provider'} \ {None}
-    /\ pc' = [pc EXCEPT ![p] = "idle"]
-    /\ target' = [target EXCEPT ![p] = None]
-    /\ UNCHANGED <<serverVars, table, budget, recordVars, seen, want, faults, going, building, wrong>>
+\* Whether the provider accepts a move to `to`: a machine it still has, in the address's region, while no other move runs.
+Accepts(to) == moving = None /\ phase[to] # "gone" /\ to \in Near
 
-\* The same, and the provider's answer is lost, whether it moved the address or not.
+\* What the record says before the provider is asked to move the address to `to`: where a read just showed it, where it
+\* is about to be asked for, and where it was asked for before, as such a move may still run.
+Before(to) == ((IF Mode = "two" THEN {} ELSE routes) \cup {provider, to}) \ {None}
+
+CallOver(p) ==
+    /\ pc[p] = "call"
+    /\ pc' = [pc EXCEPT ![p] = "idle"] /\ target' = [target EXCEPT ![p] = None]
+    /\ UNCHANGED <<serverVars, table, recordVars, provider, seen, want, faults, going, building, wrong>>
+
+\* Under the edge lock: read the holder and where the address is, and ask for a move where the two differ. The provider's
+\* yes is not the move, which ends later or fails: only a read of the address at the holder drops the others from the
+\* record. That a move to another server is over by such a read is taken for granted: a move takes a provider seconds, and
+\* the holder must have changed back meanwhile. With no holder the provider is not asked.
+Reconcile(p) ==
+    /\ LET to == Called(p) IN
+        IF to = None THEN UNCHANGED <<routes, moving>>
+        ELSE IF provider = to THEN moving = None /\ routes' = {to} /\ UNCHANGED moving
+        ELSE /\ moving' = IF Accepts(to) THEN to ELSE moving
+             /\ routes' = IF Mode = "accepted" /\ Accepts(to) THEN {to} ELSE Before(to)
+    /\ CallOver(p) /\ UNCHANGED budget
+
+\* The same, and the plane stops once the record says it, or the provider's answer is lost, whether it accepted or not.
 Unheard(p) ==
-    /\ Changing /\ pc[p] = "call" /\ Called(p) # None /\ Route(Called(p)) # provider
-    /\ provider' \in {provider, Route(Called(p))}
-    /\ routes' = IF Mode = "heard" THEN routes ELSE routes \cup {Called(p)}
-    /\ pc' = [pc EXCEPT ![p] = "idle"]
-    /\ target' = [target EXCEPT ![p] = None]
-    /\ UNCHANGED <<serverVars, table, recordVars, seen, want, faults, going, building, wrong>>
+    /\ Changing /\ Called(p) \notin {None, provider}
+    /\ moving' \in {moving, IF Accepts(Called(p)) THEN Called(p) ELSE moving}
+    /\ routes' = IF Mode = "heard" THEN routes ELSE Before(Called(p))
+    /\ CallOver(p)
+
+\* The provider has moved the address, or gives the move up.
+MoveOver ==
+    /\ moving # None /\ moving' = None
+    /\ UNCHANGED <<serverVars, table, recordVars, routes, planeVars, going, building, wrong>>
+MoveEnds == MoveOver /\ provider' = moving /\ UNCHANGED budget
+MoveFails == MoveOver /\ Changing /\ UNCHANGED provider
 
 -----------------------------------------------------------------------------
 \* What the servers do by themselves, and a pass over the edge.
@@ -330,27 +334,25 @@ Next ==
         \/ CutOff(s) \/ Back(s) \/ Router(s) \/ Drain(s)
         \/ ReadsRecord(s) \/ ReadsServers(s) \/ DestroyChecks(s) \/ DestroyActs(s)
     \/ \E p \in Planes : Pass(p) \/ Unheard(p)
+    \/ MoveEnds \/ MoveFails
 
 \* Only that some server and some plane go on: a plane may stop for good halfway through a pass.
 Fairness ==
     /\ WF_vars(\E p \in Planes : Pass(p))
     /\ WF_vars(\E s \in Servers : Settling(s))
+    /\ WF_vars(MoveEnds)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
 -----------------------------------------------------------------------------
 TypeOK ==
-    /\ agent \in [Servers -> {"calls", "quiet", "long"}]
-    /\ answers \in [Servers -> BOOLEAN]
-    /\ table \in [Servers -> {"none", "with", "without"}]
-    /\ phase \in [Servers -> {"active", "draining", "gone"}]
-    /\ budget \in 0..Changes
+    /\ agent \in [Servers -> {"calls", "quiet", "long"}] /\ answers \in [Servers -> BOOLEAN]
+    /\ table \in [Servers -> {"none", "with", "without"}] /\ phase \in [Servers -> {"active", "draining", "gone"}]
     /\ holder \in Servers \cup {None} /\ standby \in Servers \cup {None}
-    /\ provider \in Servers \cup {None}
-    /\ routes \subseteq Servers
+    /\ provider \in Servers \cup {None} /\ moving \in Servers \cup {None}
+    /\ budget \in 0..Changes /\ routes \subseteq Servers
     /\ pc \in [Planes -> {"idle", "read", "call"}]
-    /\ going \subseteq Servers /\ building \subseteq Servers
-    /\ wrong \subseteq {"lost", "untold", "early"}
+    /\ going \subseteq Servers /\ building \subseteq Servers /\ wrong \subseteq {"lost", "untold", "early"}
 
 \* The holder and the standby are two servers.
 TwoServers == holder = None \/ holder # standby
@@ -380,6 +382,10 @@ Converges == <>[]((\E s \in Answering : table[s] # "none") => provider \in Told(
 
 \* A holder whose agent never calls again loses the address to a server that calls, while there is one.
 CallingTakes == <>[](Eligible # {} => provider \in Eligible)
+
+\* Once things settle, the record says that the address may be routed to the holder alone: one that lost it is not
+\* believed about visitors for ever.
+ForgetsOthers == <>[](holder # None => routes = {holder})
 
 \* A server on its way out is destroyed in the end, the last one too: until then it is billed.
 DrainedGoes == \A s \in Servers : phase[s] = "draining" ~> phase[s] = "gone"

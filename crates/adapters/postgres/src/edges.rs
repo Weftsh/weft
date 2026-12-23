@@ -5,6 +5,7 @@
 //! connection is lost lets go of it with the connection.
 
 use core::net::IpAddr;
+use std::collections::BTreeSet;
 
 use weft_domain::{CloudKind, EdgeAsked, EdgeRecord, ServerId, TeamId, Timestamp};
 use weft_ports::{EdgeStore, EdgeWritten, ServerStoreError};
@@ -18,7 +19,7 @@ use crate::{PgStores, corrupt, millis, readable, timestamp};
 macro_rules! edge_columns {
     () => {
         "team, cloud, address_id, address, region, holder, standby, revision, since, ending, \
-         names_left"
+         names_left, routes"
     };
 }
 
@@ -34,15 +35,17 @@ type EdgeRow = (
     i64,
     Option<i64>,
     Option<i64>,
+    Option<Vec<String>>,
 );
 
 type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
 fn edge(
-    (team, cloud, address_id, address, region, holder, standby, revision, since, ending, names_left): EdgeRow,
+    (team, cloud, address_id, address, region, holder, standby, revision, since, ending, names_left, routes): EdgeRow,
 ) -> Result<EdgeRecord, ServerStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("edges", e));
-    let server = |id: Option<String>| id.map(|id| ServerId::parse(&id).map_err(|e| bad(&e))).transpose();
+    let named = |id: String| ServerId::parse(&id).map_err(|e| bad(&e));
+    let server = |id: Option<String>| id.map(named).transpose();
     Ok(EdgeRecord {
         team: TeamId::parse(&team).map_err(|e| bad(&e))?,
         cloud: CloudKind::parse(&cloud).map_err(|e| bad(&e))?,
@@ -51,6 +54,9 @@ fn edge(
         region,
         holder: server(holder)?,
         standby: server(standby)?,
+        // One edge's own servers, not rows: with one left out, visitors would arrive at a server that lost its part.
+        // ast-grep-ignore: list-read-fails-whole
+        routes: routes.into_iter().flatten().map(named).collect::<Result<_, _>>()?,
         revision: u64::try_from(revision).map_err(|e| bad(&e))?,
         since: timestamp(since),
         ending: ending.map(timestamp),
@@ -80,6 +86,11 @@ fn asked(
 
 fn revision(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// `routes` as its column holds them: in order, and null for none.
+fn kept(routes: &BTreeSet<ServerId>) -> Option<Vec<&str>> {
+    (!routes.is_empty()).then(|| routes.iter().map(ServerId::as_str).collect())
 }
 
 /// The first of `named` that does not stand active as `team`'s, read in `tx`.
@@ -144,7 +155,7 @@ impl EdgeStore for PgStores {
         }
         let row: EdgeRow = sqlx::query_as(concat!(
             "INSERT INTO edges (team, cloud, address_id, address, holder, standby, revision, since, ending, \
-             region) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, NULL, $8) RETURNING ",
+             region, routes) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, NULL, $8, $9) RETURNING ",
             edge_columns!()
         ))
         .bind(record.team.as_str())
@@ -155,6 +166,7 @@ impl EdgeStore for PgStores {
         .bind(record.standby.as_ref().map(ServerId::as_str))
         .bind(millis(record.since))
         .bind(record.region.as_deref())
+        .bind(kept(&record.routes))
         .fetch_one(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -244,6 +256,26 @@ impl EdgeStore for PgStores {
         .await
         .map_err(unavailable)?;
         Ok(kept.rows_affected() > 0)
+    }
+
+    async fn edge_routes(
+        &self,
+        edge: &EdgeRecord,
+        routes: &BTreeSet<ServerId>,
+    ) -> Result<bool, ServerStoreError> {
+        let written = sqlx::query(
+            "UPDATE edges SET routes = $5 WHERE team = $1 AND address_id = $2 AND revision = $3 AND \
+             routes IS NOT DISTINCT FROM $4",
+        )
+        .bind(edge.team.as_str())
+        .bind(&edge.address_id)
+        .bind(revision(edge.revision))
+        .bind(kept(&edge.routes))
+        .bind(kept(routes))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(written.rows_affected() > 0)
     }
 
     async fn forget_edge(&self, team: &TeamId, at: u64) -> Result<bool, ServerStoreError> {

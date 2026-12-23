@@ -93,6 +93,7 @@ where
             region: Some(account.region.clone()),
             holder: Some(holder.clone()),
             standby: standby.clone(),
+            routes: [holder.clone()].into(),
             revision: 0,
             since: self.clock.now(),
             ending: None,

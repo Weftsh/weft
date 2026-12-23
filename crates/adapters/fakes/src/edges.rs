@@ -154,6 +154,19 @@ impl EdgeStore for MemoryServers {
         Ok(record.map(|record| record.region = Some(region.to_owned())).is_some())
     }
 
+    async fn edge_routes(
+        &self,
+        edge: &EdgeRecord,
+        routes: &BTreeSet<ServerId>,
+    ) -> Result<bool, ServerStoreError> {
+        let mut records = lock(&self.4.records);
+        let read = |r: &&mut EdgeRecord| {
+            (&r.address_id, r.revision, &r.routes) == (&edge.address_id, edge.revision, &edge.routes)
+        };
+        let record = records.get_mut(&edge.team).filter(read);
+        Ok(record.map(|record| record.routes = routes.clone()).is_some())
+    }
+
     async fn forget_edge(&self, team: &TeamId, revision: u64) -> Result<bool, ServerStoreError> {
         let mut records = lock(&self.4.records);
         if records.get(team).is_none_or(|r| r.revision != revision) {
