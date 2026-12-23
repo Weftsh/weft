@@ -59,4 +59,7 @@ in this order, every time. None is optional because a change feels small or urge
 12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
     for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every line under
     `## Unreleased` in `CHANGELOG.md` used by hand, the heavy suites a release waits on (decision 0174), and a rehearsal
-    of the Release workflow. Then the release, the hosted server watched first as it takes it.
+    of the Release workflow. Then the release, the hosted server watched first as it takes it. A release branch
+    (`release/v<version>`) is merged back into `main` right after its release, by a pull request as any other: the next
+    release refuses to start without its section in `CHANGELOG.md`. That section stays as `git show v<version>:CHANGELOG.md`
+    has it. What `main` gained meanwhile, which git may put in it, goes under `## Unreleased`.

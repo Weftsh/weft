@@ -15,6 +15,9 @@ December, gap 20). What does each look like, and what holds it?
   (<date>)` section per release, newest first, each a list of what changed for someone using Weft, in their words.
   A release is cut by renaming `## Unreleased` to its version and date in a commit; the Release workflow refuses a
   version with no section of its own and uses that section as the release's notes (`tools/release-notes.sh`).
+  Since 23 December 2026 it also refuses a changelog without the section of the newest release that is out
+  (`tools/lib/release-before.sh`): 0.1.10 and 0.1.11 were released from branches nobody merged back, and `main` still
+  had what they shipped under `## Unreleased`.
 - **The gate.** What a user is promised is written down in two places: the scenarios in `specs/features` and the
   operations in `crates/contracts/src/catalog*.rs` (CLAUDE.md, "From a feature to main"). A change to either that
   leaves `CHANGELOG.md` as it was is refused by `cargo xtask affected` and CI, as any other gate: the change says
