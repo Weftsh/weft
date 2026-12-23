@@ -7,7 +7,9 @@
 //! And a move whose target never says it runs the app, as when the app crashes at every start, goes on once it has
 //! waited `START_DEADLINE`: the app is placed there already, and both servers would otherwise take no other move.
 
-use weft_domain::{EnvTarget, Move, MoveEvent, Revision, RevisionStatus, START_DEADLINE, routed_as};
+use weft_domain::{
+    EnvTarget, Move, MoveEvent, Revision, RevisionStatus, START_DEADLINE, only_build_here, routed_as,
+};
 use weft_ports::{
     AbuseStore, AbuseStoreError, ActivityStore, Clock, DeploymentStore, DeploymentStoreError, DomainStore,
     Ids, MoveStore, ProjectStore, ServerStore, SpreadStore,
@@ -63,8 +65,7 @@ where
             if !(down || routed.is_empty()) || building(&revisions, moving.environment) {
                 continue;
             }
-            let only_here = !apps.bucket && routed.iter().any(|revision| revision.commit.is_none());
-            changed |= if moving.phase.holds_room() && only_here {
+            changed |= if moving.phase.holds_room() && only_build_here(apps.bucket, &routed) {
                 let from = &moving.from;
                 let why =
                     format!("it is taken down, and only {from} has the build of the folder it came from");

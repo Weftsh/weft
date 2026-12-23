@@ -12,9 +12,11 @@ use weft_domain::{
     ProjectId, ServerId, ServerRecord, Standing, TeamId,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, Clock, DomainStore, DomainStoreError, Ids, MoveStore, ProjectStore,
-    ProjectStoreError, ServerStore, ServerStoreError, SpreadStore,
+    ActivityStore, ActivityStoreError, Clock, DeploymentStore, DomainStore, DomainStoreError, Ids, MoveStore,
+    ProjectStore, ProjectStoreError, ServerStore, ServerStoreError, SpreadStore,
 };
+
+use crate::only_builds::{BuildsKept, only_builds_here};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MoveError {
@@ -24,6 +26,8 @@ pub enum MoveError {
     Removed(String),
     #[error("{app} fits on no other server ({why}): {server} keeps it")]
     FitsNowhere { server: String, app: String, why: String },
+    #[error("{}", only_builds_here(server, apps))]
+    OnlyBuildsHere { server: String, apps: Vec<String> },
     #[error("{app} is moving onto {server}: drain it once {app} runs there")]
     Arriving { server: String, app: String },
     #[error(
@@ -33,6 +37,13 @@ pub enum MoveError {
     Pinned { server: String, app: String, domain: String },
     #[error("where apps run cannot be read right now: {0}")]
     Unavailable(String),
+}
+
+impl MoveError {
+    /// Whether it says that a server's next app cannot leave it: a drain ends there, and the server takes apps again.
+    pub(crate) const fn stops_a_drain(&self) -> bool {
+        matches!(self, Self::FitsNowhere { .. } | Self::OnlyBuildsHere { .. } | Self::Pinned { .. })
+    }
 }
 
 impl From<ServerStoreError> for MoveError {
@@ -105,15 +116,26 @@ where
     C: Clock + ?Sized,
 {
     /// A person drains `server`: it takes no new apps, and its apps move to the team's other servers, one at a
-    /// time. Refused when its first app fits nowhere, or an app is moving onto it, leaving it as it was. Draining it
-    /// again carries on.
-    pub async fn drain(&self, server: &str, by: &str) -> Result<Drained, MoveError> {
-        self.drain_for(server, MoveCause::Drain, by).await
+    /// time. Refused when its first app fits nowhere, any of them has its only build there, or an app is moving onto
+    /// it, leaving it as it was. Draining it again carries on.
+    pub async fn drain<R: DeploymentStore + ?Sized>(
+        &self,
+        server: &str,
+        by: &str,
+        builds: &BuildsKept<'_, R>,
+    ) -> Result<Drained, MoveError> {
+        self.drain_for(server, MoveCause::Drain, by, builds).await
     }
 
     /// A drain for `cause`. The autoscaler's never drains the team's last active server (and then does nothing),
     /// and moves no production a custom domain pins.
-    pub async fn drain_for(&self, server: &str, cause: MoveCause, by: &str) -> Result<Drained, MoveError> {
+    pub async fn drain_for<R: DeploymentStore + ?Sized>(
+        &self,
+        server: &str,
+        cause: MoveCause,
+        by: &str,
+        builds: &BuildsKept<'_, R>,
+    ) -> Result<Drained, MoveError> {
         let record = self.record(server).await?;
         let moving = self.servers.moving().await?;
         if let Some(arriving) = moving.iter().find(|m| m.to == record.id && m.phase.under_way()) {
@@ -121,10 +143,14 @@ where
             let app = self.app(&arriving.project, arriving.environment).await?;
             return Err(MoveError::Arriving { server: record.id.to_string(), app });
         }
-        let apps = self.apps_on(&record.id).await?.len();
+        let placed = self.apps_on(&record.id).await?;
+        let apps = placed.len();
         if record.standing == Standing::Active && apps > 0 {
             // Refused before it stops taking apps: a drain that could move nothing would only strand it.
             self.target_for_next(&record.id, cause).await?;
+            // Every app, not the first alone: the drain could never empty it. One leaving already goes on.
+            let leaving = |p: &&Placement| moving.iter().any(|m| m.phase.holds_room() && m.of(p));
+            self.all_can_go(&record.id, placed.iter().filter(|p| !leaving(p)), builds).await?;
         }
         if record.standing == Standing::Active {
             let keep_one = cause == MoveCause::Autoscaler;
@@ -134,7 +160,7 @@ where
                 return Ok(Drained { server: record.id, apps, moving: None });
             }
         }
-        let moving = if apps > 0 { self.next(&record.id, cause, by).await? } else { None };
+        let moving = if apps > 0 { self.next(&record.id, cause, by, builds).await? } else { None };
         if apps == 0 {
             self.log(by, format!("drained {}, which runs no apps", record.id), String::new()).await?;
         }
@@ -142,13 +168,19 @@ where
     }
 
     /// Books the move of the next app off draining `from`, unless it leaves or takes another now. An app that fits
-    /// nowhere, or that a custom domain pins on the autoscaler's drain, stops the drain: `from` takes apps again,
-    /// and the activity log says why.
-    pub async fn next(&self, from: &ServerId, cause: MoveCause, by: &str) -> Result<Option<Move>, MoveError> {
-        let target = match self.target_for_next(from, cause).await {
+    /// nowhere, that has its only build there, or that a custom domain pins on the autoscaler's drain, stops the drain:
+    /// `from` takes apps again, and the activity log says why.
+    pub async fn next<R: DeploymentStore + ?Sized>(
+        &self,
+        from: &ServerId,
+        cause: MoveCause,
+        by: &str,
+        builds: &BuildsKept<'_, R>,
+    ) -> Result<Option<Move>, MoveError> {
+        let target = match self.next_that_can_go(from, cause, builds).await {
             Ok(Some(target)) => target,
             Ok(None) => return Ok(None),
-            Err(refused @ (MoveError::FitsNowhere { .. } | MoveError::Pinned { .. })) => {
+            Err(refused) if refused.stops_a_drain() => {
                 self.servers.stand(from, Standing::Draining, Standing::Active, false).await?;
                 let why = format!("{refused}, and takes apps again");
                 self.log(by, format!("stopped draining {from}"), why).await?;
@@ -190,7 +222,11 @@ where
     /// started); each whose window has passed ends; each leaving spread is taken a step on (`step_spreads`); and each
     /// draining server leaving no app now books its next. Whether it changed where an app runs or is going: a move
     /// cancelled, ended or booked, a spread gone, or a drain stopped.
-    pub async fn step(&self, names_published: bool) -> Result<bool, MoveError> {
+    pub async fn step<R: DeploymentStore + ?Sized>(
+        &self,
+        names_published: bool,
+        builds: &BuildsKept<'_, R>,
+    ) -> Result<bool, MoveError> {
         let now = self.clock.now();
         let mut changed = false;
         let records = self.servers.list(self.team).await?;
@@ -225,7 +261,7 @@ where
         // Read again: a move cancelled above stopped its drain, and books nothing more.
         let records = self.servers.list(self.team).await?;
         for draining in records.iter().filter(|r| r.standing == Standing::Draining) {
-            changed |= self.drain_on(&draining.id).await?;
+            changed |= self.drain_on(&draining.id, builds).await?;
         }
         Ok(changed)
     }

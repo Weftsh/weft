@@ -49,7 +49,9 @@ async fn step_team<S: Stores>(
     let moving = state.moving(team);
     let ended = moving.end_unrouted_spreads(&*state.reports).await.map_err(|e| e.to_string())?;
     let carried = moving.carry_unrouted(unrouted).await.map_err(|e| e.to_string())?;
-    Ok(moving.step(names_published).await.map_err(|e| e.to_string())? || carried || ended)
+    Ok(moving.step(names_published, &state.builds_kept(bucket)).await.map_err(|e| e.to_string())?
+        || carried
+        || ended)
 }
 
 /// The teams with a move in flight, a server draining or a spread (decision 0178): one leaving is taken on, and one of a

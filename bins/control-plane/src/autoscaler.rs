@@ -38,6 +38,9 @@ pub async fn autoscale_once<S: Stores>(
     let stranded = state.stranded.of(team);
     let mut scaling = state.autoscaling(team);
     scaling.stranded = &stranded;
+    // A connection that cannot be read counts as none for this look: nothing is moved on a guess.
+    scaling.bucket =
+        cloud && state.storage(team).connection().await.is_ok_and(|connected| connected.is_some());
     // A third server needs the plan (decision 0087): what it would add waits, said once in the team's log.
     scaling.plan = match if cloud { state.may_add_server(team).await } else { Ok(None) } {
         Ok(cap) => Ok(cap),

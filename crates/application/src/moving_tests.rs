@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use weft_adapter_fakes::{
-    ManualClock, MemoryActivity, MemoryDomains, MemoryProjects, MemoryServers, SequentialIds,
+    ManualClock, MemoryActivity, MemoryDeployments, MemoryDomains, MemoryProjects, MemoryServers,
+    SequentialIds,
 };
 use weft_domain::{AgentReport, EnvTarget, ProjectId, ProjectSlug, RepoRef, Timestamp};
 use weft_testkit::block_on;
@@ -14,6 +15,8 @@ struct World {
     projects: MemoryProjects,
     activity: MemoryActivity,
     domains: MemoryDomains,
+    deployments: MemoryDeployments,
+    bucket: bool,
     ids: SequentialIds,
     clock: ManualClock,
 }
@@ -30,6 +33,8 @@ impl World {
             projects: MemoryProjects::default(),
             activity: MemoryActivity::default(),
             domains: MemoryDomains::default(),
+            deployments: MemoryDeployments::default(),
+            bucket: false,
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),
         }
@@ -92,7 +97,7 @@ impl World {
     }
 
     fn drain(&self, id: &str) -> Result<Drained, MoveError> {
-        block_on(self.moving().drain(id, "octocat"))
+        block_on(self.moving().drain(id, "octocat", &self.builds()))
     }
 
     fn report(&self, from: &str, id: &MoveId, step: MoveStep) -> bool {
@@ -101,7 +106,7 @@ impl World {
 
     /// One turn of the loop: whether it changed where an app runs or is going.
     fn step(&self) -> bool {
-        block_on(self.moving().step(true)).unwrap()
+        block_on(self.moving().step(true, &self.builds())).unwrap()
     }
 
     fn standing(&self, id: &str) -> Standing {
@@ -282,12 +287,12 @@ fn with_no_names_published_the_window_runs_from_the_switch() {
     world.clock.advance(Duration::from_secs(60));
     world.report("srv_1", &docs, MoveStep::Stopped);
     world.clock.advance(Duration::from_secs(30));
-    block_on(world.moving().step(false)).unwrap();
+    block_on(world.moving().step(false, &world.builds())).unwrap();
     let names_at = block_on(world.servers.find_move(&docs)).unwrap().unwrap().names_at;
     assert_eq!(names_at, Some(Timestamp::from_millis(1_060_000)), "the switch");
     world.report("srv_2", &docs, MoveStep::Running);
     world.clock.advance(Duration::from_secs(9 * 60 + 30));
-    block_on(world.moving().step(false)).unwrap();
+    block_on(world.moving().step(false, &world.builds())).unwrap();
     assert_eq!(world.phase(&docs), MovePhase::Done);
 }
 

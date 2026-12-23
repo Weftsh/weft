@@ -282,7 +282,8 @@ pub use held::{Held, holder_of_address, holder_of_key};
 pub use host_checks::*;
 pub use host_tls::{HostTls, SaidTls, ServerTls, TlsTrouble, TlsWhy};
 pub use hostname::{
-    AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host, routed_as,
+    AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, only_build_here, preview_host,
+    production_host, routed_as,
 };
 pub use idempotency::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{

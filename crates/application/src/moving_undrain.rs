@@ -3,9 +3,13 @@
 //! already be stopped there, and nothing more is booked off it; the apps already moved stay moved.
 
 use weft_domain::{Move, ServerId, Standing};
-use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
+use weft_ports::{
+    ActivityStore, Clock, DeploymentStore, DomainStore, Ids, MoveStore, ProjectStore, ServerStore,
+    SpreadStore,
+};
 
 use crate::moving::{MoveError, Moving};
+use crate::only_builds::BuildsKept;
 
 /// What stopping a drain did: whether the server was draining, and the move off it still under way, if any.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,10 +47,15 @@ where
     }
 
     /// Books the next move off the draining `server`, if none is under way. Whether it did, or stopped the drain.
-    pub(crate) async fn drain_on(&self, server: &ServerId) -> Result<bool, MoveError> {
+    pub(crate) async fn drain_on<R: DeploymentStore + ?Sized>(
+        &self,
+        server: &ServerId,
+        builds: &BuildsKept<'_, R>,
+    ) -> Result<bool, MoveError> {
         let cause = self.cause_of(server).await?;
-        let booked = self.next(server, cause, cause.as_str()).await;
-        let stopped = matches!(booked, Err(MoveError::FitsNowhere { .. } | MoveError::Pinned { .. }));
-        if stopped { Ok(true) } else { booked.map(|next| next.is_some()) }
+        match self.next(server, cause, cause.as_str(), builds).await {
+            Err(stopped) if stopped.stops_a_drain() => Ok(true),
+            booked => booked.map(|next| next.is_some()),
+        }
     }
 }

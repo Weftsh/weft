@@ -9,9 +9,9 @@
 
 use std::future::Future;
 use weft_domain::{
-    Activity, CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Job, MoveCause,
-    NeedsPlan, Placement, Pool, Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, ServerId,
-    ServerRecord, Standing, TeamId, Timestamp, explain,
+    Activity, CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, Job, NeedsPlan, Placement, Pool,
+    Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, ServerRecord, Standing, TeamId,
+    Timestamp, explain,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
@@ -74,6 +74,8 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
     pub metrics: &'a Me,
     /// Revisions: which of a project's apps each one's minutes are.
     pub deployments: &'a Dp,
+    /// Whether the team has a bucket, which keeps its builds for every server (`crate::only_builds`).
+    pub bucket: bool,
     /// Whether this control plane publishes Weft's names.
     pub published: bool,
     pub sealer: &'a X,
@@ -268,43 +270,6 @@ where
         release: &Release<'_>,
     ) -> Result<(CloudServer, Machine), CloudError> {
         self.cloud().create_server(provider, kind, release, self.plan?).await
-    }
-
-    /// Drains `id`, moving its apps to the team's other servers one at a time (decision 0071): what it did, or
-    /// `None` when another control plane got there first. The moves themselves are in the log as `Moving` books
-    /// them; when the first app fits nowhere, the server is kept, and the log says why once.
-    async fn drain_with_apps(&self, id: &ServerId) -> Result<Option<(String, bool)>, AutoscaleError> {
-        match self.moving().drain_for(id.as_str(), MoveCause::Autoscaler, AUTOSCALER).await {
-            Ok(drained) if drained.moving.is_some() => Ok(Some((
-                format!(
-                    "draining {id} to remove it: its apps move to the team's other servers, one at a time"
-                ),
-                true,
-            ))),
-            Ok(_) => Ok(None),
-            Err(
-                kept
-                @ (MoveError::FitsNowhere { .. } | MoveError::Pinned { .. } | MoveError::Arriving { .. }),
-            ) => Ok(Some((format!("kept {id}: {kept}"), false))),
-            Err(other) => Err(other.into()),
-        }
-    }
-
-    /// Moves an app off busy `from` to quiet `to` (decision 0093): what it did, or `None` when the store refused the
-    /// booking because the pool changed since it was read.
-    async fn relieve(
-        &self,
-        from: &ServerId,
-        to: &ServerId,
-        project: &ProjectId,
-        environment: EnvTarget,
-    ) -> Result<Option<(String, bool)>, AutoscaleError> {
-        let moving = self.moving();
-        if moving.relieve(from, to, project, environment).await?.is_none() {
-            return Ok(None);
-        }
-        let app = moving.app(project, environment).await?;
-        Ok(Some((format!("moving {app} from {from} to {to}"), true)))
     }
 
     /// The jobs waiting for a server that are the team's: another team's apps are never placed on its servers,

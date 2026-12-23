@@ -14,19 +14,16 @@ use crate::unrouted_moves::Unrouted;
 
 struct Apps {
     world: World,
-    deployments: MemoryDeployments,
     abuse: MemoryAbuse,
-    bucket: bool,
+}
+
+fn nothing_deployed() -> Apps {
+    Apps { world: pool(), abuse: MemoryAbuse::default() }
 }
 
 /// `pool()`: srv_1 runs `docs` and `shop`, both live, `docs` from a commit.
 fn live() -> Apps {
-    let apps = Apps {
-        world: pool(),
-        deployments: MemoryDeployments::default(),
-        abuse: MemoryAbuse::default(),
-        bucket: false,
-    };
+    let apps = nothing_deployed();
     apps.deployed("docs", Some("a"), Some(BuildEnd::Ready));
     apps.deployed("shop", Some("b"), Some(BuildEnd::Ready));
     apps
@@ -34,7 +31,7 @@ fn live() -> Apps {
 
 /// The same, but `docs`'s first deployment ended as `end`, or is still building.
 fn first_deploy(end: Option<BuildEnd>) -> Apps {
-    let apps = Apps { deployments: MemoryDeployments::default(), ..live() };
+    let apps = nothing_deployed();
     apps.deployed("docs", Some("a"), end);
     apps.deployed("shop", Some("b"), Some(BuildEnd::Ready));
     apps
@@ -42,7 +39,7 @@ fn first_deploy(end: Option<BuildEnd>) -> Apps {
 
 impl Apps {
     fn of(&self) -> Deployments<'_, MemoryDeployments, SequentialIds, ManualClock> {
-        Deployments { store: &self.deployments, ids: &self.world.ids, clock: &self.world.clock }
+        Deployments { store: &self.world.deployments, ids: &self.world.ids, clock: &self.world.clock }
     }
 
     /// A deployment of `name`'s main branch, from the commit `from` or a folder, its build ended as `end`.
@@ -64,7 +61,8 @@ impl Apps {
 
     /// One turn of the loop, as the control plane takes it.
     fn turn(&self) -> bool {
-        let unrouted = Unrouted { deployments: &self.deployments, abuse: &self.abuse, bucket: self.bucket };
+        let unrouted =
+            Unrouted { deployments: &self.world.deployments, abuse: &self.abuse, bucket: self.world.bucket };
         let carried = block_on(self.world.moving().carry_unrouted(unrouted)).unwrap();
         self.world.step() || carried
     }
@@ -123,7 +121,7 @@ fn an_app_taken_down_after_the_switch_ends_its_move_and_frees_both_servers() {
     apps.world.report("srv_1", &docs.id, MoveStep::Stopped);
     assert!(apps.busy("srv_1") && apps.busy(&to));
     apps.take_down("docs");
-    let unrouted = Unrouted { deployments: &apps.deployments, abuse: &apps.abuse, bucket: false };
+    let unrouted = Unrouted { deployments: &apps.world.deployments, abuse: &apps.abuse, bucket: false };
     assert!(block_on(apps.world.moving().carry_unrouted(unrouted)).unwrap());
     assert_eq!((apps.world.phase(&docs.id), apps.world.where_is("docs")), (MovePhase::Done, to.clone()));
     assert!(!apps.busy("srv_1") && !apps.busy(&to));
@@ -133,10 +131,11 @@ fn an_app_taken_down_after_the_switch_ends_its_move_and_frees_both_servers() {
 #[test]
 fn an_app_taken_down_whose_only_build_is_on_its_server_stays_there_unless_a_bucket_keeps_it() {
     for bucket in [false, true] {
-        let apps = Apps { bucket, ..live() };
+        let mut apps = live();
+        apps.world.bucket = bucket;
+        let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
         apps.deployed("docs", None, Some(BuildEnd::Ready));
         apps.take_down("docs");
-        let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
         assert!(apps.turn());
         if bucket {
             assert_eq!(apps.world.where_is("docs"), docs.to.to_string());
@@ -183,3 +182,6 @@ fn a_move_whose_target_never_runs_the_app_goes_on_after_a_quarter_of_an_hour() {
     );
     assert!(said.contains(&line), "{said:?}");
 }
+
+#[path = "only_builds_tests.rs"]
+mod only_builds;

@@ -78,7 +78,8 @@ pub enum ServersCommand {
         id: String,
     },
     /// Drain a server: it takes no new apps, and its apps move to the team's other servers one at a time, with no
-    /// request failing; refused when its next app fits on no other server, or one is moving onto it
+    /// request failing; refused when an app was deployed from a folder and the team has no bucket, when its next app
+    /// fits on no other server, or when one is moving onto it
     Drain {
         /// The server's id, from `weft servers list`
         id: String,

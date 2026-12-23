@@ -1,9 +1,31 @@
 //! A failed server's app whose move had switched onto it (decision 0177, `specs/tla/Moves.tla`'s `MovesFailMC`): it
 //! starts elsewhere like any other, and its move ends with the failover, told once, before the app's own entry.
 
+use weft_adapter_fakes::MemoryDeployments;
 use weft_domain::MoveId;
 
 use super::*;
+use crate::moving::Moving;
+use crate::only_builds::BuildsKept;
+
+impl World {
+    /// A person drains srv_a, none of whose apps came from a folder: the move it books.
+    pub(super) fn drains_srv_a(&self) -> MoveId {
+        let ids = SequentialIds::default();
+        let moving = Moving {
+            team: &self.team,
+            servers: &self.servers,
+            projects: &self.projects,
+            activity: &self.activity,
+            domains: &self.domains,
+            published: false,
+            ids: &ids,
+            clock: &self.clock,
+        };
+        let builds = BuildsKept { deployments: &MemoryDeployments::default(), bucket: false };
+        block_on(moving.drain("srv_a", "octocat", &builds)).unwrap().moving.unwrap().id
+    }
+}
 
 /// Why srv_b counts as failed 31 s after its agent last called, its router refusing nothing but timing out.
 const WHY: &str = "its agent has not called for 31 s and its router was not reached: connection timed out";
@@ -15,18 +37,7 @@ fn moved_onto_srv_b(events: &[MoveEvent]) -> (World, MoveId) {
     world.calls("srv_a", Some("203.0.113.1"));
     world.calls("srv_b", Some("198.51.100.2"));
     world.runs("shop", EnvTarget::Production, "srv_a");
-    let ids = SequentialIds::default();
-    let moving = Moving {
-        team: &world.team,
-        servers: &world.servers,
-        projects: &world.projects,
-        activity: &world.activity,
-        domains: &world.domains,
-        published: false,
-        ids: &ids,
-        clock: &world.clock,
-    };
-    let id = block_on(moving.drain("srv_a", "octocat")).unwrap().moving.unwrap().id;
+    let id = world.drains_srv_a();
     for event in events {
         assert!(block_on(world.servers.advance(&id, *event, world.clock.now(), None)).unwrap(), "{event:?}");
     }
