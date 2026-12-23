@@ -81,6 +81,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   line for the first failure (decision 0222).
 - What a server says of its apps is kept up while it builds. An app's state was left out of the dashboard once a build had
   run for three minutes (decision 0222).
+- In edge mode, an app that calls another app of its team by its public name over plain HTTP is answered as anybody else
+  is. From one of the team's edge servers it could get "No app is deployed at" that name, where the app runs on another
+  server (decision 0086).
 
 ## 0.1.12 (2026-12-22)
 

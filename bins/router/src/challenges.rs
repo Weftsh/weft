@@ -19,6 +19,12 @@ use crate::state::RouterState;
 /// Where an ACME authority asks for its HTTP-01 answers.
 const ACME_CHALLENGES: &str = "/.well-known/acme-challenge/";
 
+/// Whether `request` is an authority's challenge: what routers ask one another over plain HTTP even where they have the
+/// channel between them (`asked_there`).
+pub(crate) fn is_one(request: &Request) -> bool {
+    request.uri().path().starts_with(ACME_CHALLENGES)
+}
+
 /// What comes of a request before anything else looks at it.
 pub(crate) enum First {
     /// A challenge, or plain HTTP for a host with a certificate: answered.
