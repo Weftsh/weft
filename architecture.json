@@ -373,7 +373,7 @@
         "@weft/guardrails"
       ]
     },
-    "@weft/app": {
+    "@weftsh/app": {
       "path": "web/app-sdk",
       "mayUse": []
     },

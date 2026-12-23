@@ -5,6 +5,20 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Control plane
+
+- **`WEFT_DATABASE_MAX_CONNECTIONS` is now every connection the control plane opens to its database**, 10 unless set. It
+  opened up to 20 more for teams' locks. If you set it to 2, 3 or 4, set it to 5 or more before you update: it does not
+  start with fewer (decision 0244).
+- Servers' calls are no longer refused from half an hour after the control plane starts, where its database allows about as
+  many connections as it was told to open. Edge mode, checkouts and finished deploys no longer fail before that either.
+- With PostHog set, a 5xx answer names what failed: no database connection to be had, a lock, or something else.
+
+### Platform
+
+- The app SDK is called `@weftsh/app`, after our organisation on npm. It was never published under the name the guide gave
+  before, so no app has it to rename (decision 0105).
+
 ### Apps on several servers
 
 - `weft rollback` and `weft promote` say "now serves" only where production's server said so. Otherwise they say that it

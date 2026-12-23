@@ -52,6 +52,6 @@ list `forbiddenCode` (`std::fs`, `std::net`, `std::process`, `std::env`, `System
 
 Planned layout (PRD, "Repo layout"): `crates/` holds domain, application, ports, contracts, adapters (one crate
 per vendor, plus `fakes`), frameworks, telemetry and testkit; `bins/` holds control-plane, agent, router and
-cli; `web/` the pnpm workspace (the marketing site `web/site`, the dashboard `web/dashboard`, its controls `web/ui`, the API's TypeScript `web/sdk`, and `web/app-sdk`, `@weft/app`, the SDK apps import, published to npm); `ee/` hosted-only crates (none until ee/ has its own license: hosted billing and abuse controls are public crates under FSL, turned on by the operator's settings, decision 0087); `specs/tla` and
+cli; `web/` the pnpm workspace (the marketing site `web/site`, the dashboard `web/dashboard`, its controls `web/ui`, the API's TypeScript `web/sdk`, and `web/app-sdk`, `@weftsh/app`, the SDK apps import, published to npm); `ee/` hosted-only crates (none until ee/ has its own license: hosted billing and abuse controls are public crates under FSL, turned on by the operator's settings, decision 0087); `specs/tla` and
 `specs/features`; `install/`, `skills/`, `docs/`. A crate is added to the workspace when it gets its first code,
 never as an empty shell.
