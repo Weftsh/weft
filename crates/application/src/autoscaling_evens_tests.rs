@@ -221,6 +221,39 @@ fn says_that_it_holds_at_the_limit_only_once_no_app_is_left_to_move() {
     assert_eq!((world.tick(), world.alerts()), (None, vec![held.what]), "said and mailed once");
 }
 
+/// A move's window ends ten minutes after its app runs on the target, so the mover's line that it "moved" comes after the
+/// hold. It ends what was told before the hold, which is not told again.
+#[test]
+fn says_the_hold_once_though_the_move_before_it_ends_after_it() {
+    let world = World::new(1024, "1", ScalingMode::On);
+    world.confirm_an_address();
+    let made = world.made_and_called_in(2048).id;
+    world.full(made.as_str(), &["m1", "m2", "m3", "m4"]);
+    world.full("srv_own", &["o1", "o2", "o3", "o4"]);
+    world.calling("srv_z", 700);
+    let mut said = Vec::new();
+    for _ in 0..12 {
+        said.extend(world.tick().map(|e| e.what));
+        let moving = block_on(world.servers.moving()).unwrap();
+        for booked in moving.iter().filter(|m| m.phase.holds_room()) {
+            for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start] {
+                world.step(&booked.id, event);
+            }
+        }
+        world.cooled_down();
+        block_on(world.autoscaling().moving().step(false)).unwrap();
+    }
+    let log = block_on(world.activity.recent_by(&world.team, AUTOSCALER, 50)).unwrap();
+    let log: Vec<&str> = log.iter().rev().map(|e| e.what.as_str()).collect();
+    let held = log
+        .iter()
+        .position(|w| w.starts_with("held at the limit"))
+        .unwrap_or_else(|| panic!("no hold: {log:#?}"));
+    assert!(log[held..].iter().any(|w| w.starts_with("moved ")), "a move ends after the hold: {log:#?}");
+    let holds = said.iter().filter(|w| w.starts_with("held at the limit")).count();
+    assert_eq!((holds, world.alerts().len()), (1, 1), "said and mailed once: {log:#?}");
+}
+
 impl World {
     /// Whether any app has not been asked to move in this test.
     fn apps_left(&self) -> bool {

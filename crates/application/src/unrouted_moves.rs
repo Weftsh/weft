@@ -13,7 +13,7 @@ use weft_ports::{
     Ids, MoveStore, ProjectStore, ServerStore, SpreadStore,
 };
 
-use crate::moving::{MoveError, Moving};
+use crate::moving::{MoveError, Moving, moved};
 
 /// What says whether anything of an app is routed, and whether its builds are kept anywhere but where they were made.
 #[derive(Debug)]
@@ -89,8 +89,7 @@ where
         }
         let app = self.app(&moving.project, moving.environment).await?;
         let why = if down { "it is taken down" } else { "it has no deployment that worked" };
-        let what = format!("moved {app} from {} to {}", moving.from, moving.to);
-        self.log(moving.cause.as_str(), what, format!("nothing of it runs: {why}")).await?;
+        self.log(moving.cause.as_str(), moved(&app, moving), format!("nothing of it runs: {why}")).await?;
         Ok(true)
     }
 

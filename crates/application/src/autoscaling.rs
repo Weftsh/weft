@@ -22,7 +22,7 @@ use weft_ports::{
 
 use crate::clouds::{CloudError, Clouds};
 use crate::edge_leaving::guarded;
-use crate::moving::{MoveError, Moving};
+use crate::moving::{MoveError, Moving, says_moved};
 use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
 use crate::server_install::Release;
@@ -314,14 +314,14 @@ where
         Ok(self.jobs.waiting(&ours, now).await?)
     }
 
-    /// Writes an entry, unless it is a hold or a dry run that says what the newest entry says already.
+    /// Writes an entry, unless it is a hold or a dry run that says what the newest entry but a move's end says already.
     pub(crate) async fn write(
         &self,
         recent: &[Activity],
         (what, why, done): (String, String, bool),
         alert: bool,
     ) -> Result<Option<Activity>, AutoscaleError> {
-        let newest = recent.iter().find(|e| e.by == AUTOSCALER);
+        let newest = recent.iter().find(|e| e.by == AUTOSCALER && !says_moved(e));
         if !done && newest.is_some_and(|e| !e.done && e.what == what) {
             return Ok(None);
         }
