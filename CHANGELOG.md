@@ -69,6 +69,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
+- The autoscaler moves an app off a busy server only to a server labelled for it: production to one that takes `prod`,
+  previews to one that takes `preview`. It could move a production to a server you keep for previews or builds. With no
+  such server quiet, it adds one, or holds at your limit, and the activity log says so (decision 0093).
 - `weft rollback` and `weft promote` say "now serves" only where production's server said so. Otherwise they say that it
   moves over at once if it still has that deployment's build, and builds it again first if not. `weft deployments list`
   and the dashboard say which deployment visitors get meanwhile and, where that build failed, why; the activity log has a

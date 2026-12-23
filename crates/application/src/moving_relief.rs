@@ -17,7 +17,7 @@ where
     C: Clock + ?Sized,
 {
     /// Books the move of `project`'s `environment` from `from` to `to`, unless it is no longer placed on `from`, `to`
-    /// no longer stands active, or either server or the app is moving already: the store checks each under its lock,
+    /// no longer stands active or is labelled for it, or either server or the app is moving already: the store checks each under its lock,
     /// as the model's re-check when a decision is applied. The booked move, if it was; the autoscaler writes why.
     pub async fn relieve(
         &self,
