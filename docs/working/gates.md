@@ -60,8 +60,10 @@ corpus, every folder holding a vercel.json in the public repositories `tools/con
 with no edits in ten parts and judged together, failing on any entry `tools/conformance/deployed.txt` lists that did not
 deploy (`tools/conformance-test.sh`, decision 0131, its scenario
 `@conformance` in `specs/features/conformance.feature`), the lockfile against
-RustSec's advisories as they are today, and the Zola pins, every Zola archive an agent would fetch that GitHub keeps no
-digest of summed again as GitHub serves it and held to `zola.sums` (`tools/program-pins.sh`, decision 0157). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
+RustSec's advisories as they are today, the Zola pins, every Zola archive an agent would fetch that GitHub keeps no
+digest of summed again as GitHub serves it and held to `zola.sums` (`tools/program-pins.sh`, decision 0157), and the
+walk, all of Weft on one machine used as people and their agents use it, failing on any step that does not do what it says
+(`tools/walk.sh steps`, decision 0243; the run's page says which, and its artifact `walk` holds what each said). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
 of them passing on its own commit: conformance, upgrade and load (decision 0174). Real-vendor contracts run on demand in
 `.github/workflows/vendors.yml` (decision 0125): each port's contract, unchanged, behind a cargo feature of its adapter,
 against the real vendor the maintainer's secrets name (`-f 'inputs[vendors]=openssh bucket'`), each case in a place of its own

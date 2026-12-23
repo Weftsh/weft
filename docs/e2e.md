@@ -72,6 +72,11 @@ screenshots, kept in `~/.cache/weft-walk/images` or the folder `WALK_IMAGES` nam
 it, their steps say so). On a machine shared with other work, `WALK_PATIENCE=3` waits longer before it says something
 did not happen. It stops what it started when it ends.
 
+Every night `main` is walked on GitHub's runner (the `walk` job of `.github/workflows/heavy.yml`, decision 0243), and any
+branch when asked: `gh api -X POST repos/Weftsh/weft/actions/workflows/heavy.yml/dispatches -f ref=<branch> -f
+'inputs[suites]=walk'`. The run's page has the counts, each step that failed, each `known` mark that can go and each step
+not run there (`tools/walk/page.mjs`); its artifact `walk` has what every step said, the screens and the stack's logs.
+
 A step that wants something of the app waits for the app's own word of it (`until`): that something was sent, or that a
 second has passed, says nothing of a busy machine. A fixed `sleep` stands only where a step looks that something does not
 happen, or where the app's own clock is what is walked. An area there is none of in `WALK_ONLY` is refused (exit 2).
