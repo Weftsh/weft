@@ -85,10 +85,17 @@ impl World {
     fn says(&self, nth: usize, change: impl Fn(AgentReport) -> AgentReport) {
         let report = AgentReport {
             edge_ready: true,
+            edge_address: self.has_its_part(nth),
             address: Some(IpAddr::from([198, 51, 100, u8::try_from(nth).unwrap()])),
             ..AgentReport::new("0.1.0", Some([8192, 4096, 2048][nth]))
         };
         block_on(self.servers.seen(&self.id(nth), &self.team, &change(report), self.clock.now())).unwrap();
+    }
+
+    /// What an agent that has fetched the last table says of it, unless the test says it has not (`untold`).
+    fn has_its_part(&self, nth: usize) -> Option<IpAddr> {
+        let edge = block_on(self.edge().get()).unwrap().filter(EdgeRecord::on)?;
+        (!self.untold.contains(&nth)).then_some(edge.address)
     }
 
     /// So many seconds later, `calling` having called just now.
@@ -283,3 +290,6 @@ fn a_control_plane_that_has_just_started_takes_no_address_away_for_quiet() {
     world.started = world.clock.now();
     assert_eq!(world.passed(), (Some(2), None), "one that drains is replaced in that minute too");
 }
+
+#[path = "edge_told_tests.rs"]
+mod told;

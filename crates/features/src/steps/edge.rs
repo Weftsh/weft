@@ -24,11 +24,16 @@ struct Says {
     edge_ready: bool,
     router_down: bool,
     spreads: bool,
+    /// Whether its routing table reaches it.
+    fetches: bool,
 }
 
-const WORKS: Says = Says { edge_ready: true, router_down: false, spreads: false };
+const WORKS: Says = Says { edge_ready: true, router_down: false, spreads: false, fetches: true };
 
+/// As an agent's turn: it fetches its routing table and then calls, saying the edge address in the table it has.
 async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
+    let fetches = !world.without_a_table.contains(server);
+    let edge = if fetches { table_for(world, server).await.edge } else { None };
     let hello = AgentHello {
         server: server.into(),
         version: Some("0.1.0".into()),
@@ -43,6 +48,7 @@ async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
         updates_itself: false,
         router_down: says.router_down,
         edge_ready: says.edge_ready,
+        edge_address: edge.map(|role| role.address),
         went_back: None,
         moves: Vec::new().into(),
         runs: false,
@@ -71,12 +77,15 @@ fn of(world: &Weft, memory_mb: u64) -> String {
     found.map(|(id, _)| id.clone()).unwrap_or_else(|| panic!("no server called in with {memory_mb} MB"))
 }
 
-/// Asked for with the server's own key, as its agent does.
 async fn table_of(world: &Weft, memory_mb: u64) -> RoutingTable {
-    let server = of(world, memory_mb);
+    table_for(world, &of(world, memory_mb)).await
+}
+
+/// Asked for with the server's own key, as its agent does.
+async fn table_for(world: &Weft, server: &str) -> RoutingTable {
     let path = format!("/v1/agent/routes?server={server}");
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    let id = weft_domain::ServerId::parse(&server).unwrap();
+    let id = weft_domain::ServerId::parse(server).unwrap();
     let key = ServerKeys { auth: state.server_keys.as_ref() }.issue(&TeamId::first(), &id);
     serde_json::from_str(&agent_call_with(world, key, "GET", path, None).await).unwrap()
 }
@@ -210,6 +219,13 @@ async fn another_made_and_called_in(world: &mut Weft, memory_mb: u64) {
     made(world, &memory_mb.to_string(), WORKS).await;
 }
 
+#[when(
+    regex = r"^another server Weft made in hetzner calls in with (\d+) MB and cannot fetch its routing table$"
+)]
+async fn another_without_a_table(world: &mut Weft, memory_mb: u64) {
+    made(world, &memory_mb.to_string(), Says { fetches: false, ..WORKS }).await;
+}
+
 /// Agents that take spreads (decision 0178).
 #[given(regex = r"^the servers Weft made in hetzner have called in with (.+) MB, taking spreads$")]
 async fn made_taking_spreads(world: &mut Weft, list: String) {
@@ -225,6 +241,9 @@ async fn made(world: &mut Weft, list: &str, says: Says) {
         let id = super::clouds::created(world);
         world.other_servers.push((id.clone(), memory_mb));
         world.routers_answering.insert(address_of(memory_mb));
+        if !says.fetches {
+            world.without_a_table.insert(id.clone());
+        }
         call_in(world, &id, memory_mb, says).await;
     }
 }
@@ -260,6 +279,18 @@ async fn stops_calling(world: &mut Weft, memory_mb: u64, minutes: String) {
         world.other_servers.iter().filter(|(_, mb)| *mb != memory_mb).cloned().collect();
     for (id, mb) in others {
         call_in(world, &id, mb, WORKS).await;
+    }
+}
+
+/// Two minutes in which neither calls nor answers, and every other server Weft made calls in.
+#[when(regex = r"^the (\d+) and (\d+) MB servers stop$")]
+async fn two_stop(world: &mut Weft, one: u64, two: u64) {
+    world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(120));
+    for memory_mb in [one, two] {
+        router_does_not_answer(world, memory_mb);
+    }
+    for (id, mb) in world.other_servers.iter().filter(|(_, mb)| ![one, two].contains(mb)) {
+        call_in(world, id, *mb, WORKS).await;
     }
 }
 

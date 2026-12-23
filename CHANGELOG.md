@@ -124,6 +124,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   a minute, though it served its visitors, and with every agent out of reach the names left the address altogether. A
   server whose router does not answer either is replaced as before, at most 10 seconds later, and the activity log says
   which it was. A control plane that has just started waits a minute before it moves an address for quiet.
+- With edge mode on, the address moves first to a server whose agent says that its router passes on every app. A server
+  that has just joined, or that cannot fetch its routing table, may not do so yet: it takes the address only when no
+  server that does can, and never from a quiet server whose router answers. Until your servers have this release's
+  agent, the address moves as before, but a quiet server whose router answers keeps it past the five minutes above
+  (decision 0086).
 - In edge mode, an app that calls another app of its team by its public name over plain HTTP is answered as anybody else
   is. From one of the team's edge servers it could get "No app is deployed at" that name, where the app runs on another
   server (decision 0086).
