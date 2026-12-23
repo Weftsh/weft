@@ -1,4 +1,4 @@
-// Beside the shards as they start (package.json, `test`), not before them: it starts browsers of its own.
+// Run by tests/shards.mjs once its first shard has ended: it starts browsers of its own.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -62,6 +62,7 @@ describe("a scenario that runs out of its time", { concurrency: true }, () => {
     assert.match(log, /browser: answers Browser\.getVersion in \d+ ms/);
     assert.match(log, /page \/hung: no answer to Runtime\.evaluate within/);
     assert.match(log, /renderer \d+ busy/);
+    assert.equal(log.match(/browser \d+/g)?.length, 1, "what a script that starts Chrome runs is not the browser");
     assert.doesNotMatch(log, /made-up/, "the page's grant stays out of the log");
   });
 

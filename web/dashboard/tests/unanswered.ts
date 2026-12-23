@@ -135,7 +135,9 @@ function processes(port: number): Process[] {
   }
   const isChromes = (one: Process | undefined): boolean =>
     one !== undefined && (one.started || isChromes(all.get(one.parent)));
-  return [...all.values()].filter(isChromes);
+  const chromes = [...all.values()].filter(isChromes);
+  // Without a type: the browser's own, which the others come from, and what a script that started it runs.
+  return chromes.filter((one) => one.type ?? chromes.some((by) => by.type && by.parent === one.pid));
 }
 
 async function whatIsBusy(port: number): Promise<string> {
@@ -155,9 +157,7 @@ async function whatIsBusy(port: number): Promise<string> {
 
 function versionOf(port: number): Promise<string> {
   if (process.platform !== "linux") return Promise.resolve("not known, as only Linux has /proc");
-  const all = processes(port);
-  // The browser's own is the one the others come from, not a script that started it.
-  const browser = all.find((one) => one.type === undefined && all.some((by) => by.type && by.parent === one.pid));
+  const browser = processes(port).find((one) => one.type === undefined);
   if (!browser) return Promise.resolve("not known, as no Chrome runs");
   return new Promise((resolve) => {
     execFile(readlinkSync(`/proc/${browser.pid}/exe`), ["--version"], { timeout: 5_000 }, (why, out) =>
