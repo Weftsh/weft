@@ -139,6 +139,10 @@ Then("{int} tools have no API and say {string}", async ({ page }, count: number,
   await expect(page.locator(".tool-api").getByText(said, { exact: true })).toHaveCount(count);
 });
 
+Then("its heading names two of the tools: {string}", async ({ page }, heading: string) => {
+  await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
+});
+
 Then("it documents {string}", async ({}, snippet: string) => {
   expect(state.read).toContain(snippet);
 });

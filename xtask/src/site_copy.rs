@@ -92,6 +92,7 @@ fn problems(sources: &BTreeMap<String, String>, open: bool) -> Vec<String> {
             }
             if language == In::Astro {
                 say(run_together(&words.shown));
+                say(terminals(&words.shown));
                 for title in closing_titles(&words.shown) {
                     closings.entry(title).or_default().push(file.clone());
                 }
@@ -217,6 +218,21 @@ fn run_together(shown: &str) -> Vec<(usize, String)> {
         Some((at + 2, why))
     });
     pairs.collect()
+}
+
+/// A prompt in a page's own markup. What follows one there is written by hand, and says what someone hoped a command
+/// prints; `Transcript` draws what one did print, from a file in `web/site/src/data` captured by running it.
+fn terminals(shown: &str) -> Vec<(usize, String)> {
+    let prompt = |line: &str| {
+        line.match_indices("$ ").any(|(at, prompt)| {
+            let (before, after) = (line.get(..at), line.get(at + prompt.len()..));
+            before.is_some_and(|b| b.trim().is_empty() || b.ends_with(['>', '"', '\'', '`']))
+                && after.is_some_and(|a| a.starts_with(|c: char| c.is_ascii_lowercase() || "{$".contains(c)))
+        })
+    };
+    let why = "a terminal written by hand: run the command, keep what it printed in src/data and draw it with Transcript";
+    let lines = shown.lines().enumerate().filter(|(_, line)| prompt(line));
+    lines.map(|(at, _)| (at + 1, why.to_owned())).collect()
 }
 
 /// The title of each closing band a page draws, as it is written: `"..."` or `{HOME.final}`.

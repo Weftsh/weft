@@ -10,6 +10,7 @@ import Receipt from "../components/Receipt.astro";
 import Spot from "../components/Spot.astro";
 import Transcript from "../components/Transcript.astro";
 import { EXPERIMENTS, HOME, MOVING_LABEL, NO_CARD, PAGES } from "../content";
+import onePush from "../data/one-push.txt?raw";
 import "../styles/home.css";
 
 const spots = ["bill", "branch", "unlock"] as const;
@@ -92,7 +93,7 @@ const spots = ["bill", "branch", "unlock"] as const;
           ))}
         </ol>
       </div>
-      <Transcript />
+      <Transcript title={HOME.terminalTitle} captured={onePush} without="STATUS" marked={/https:\/\/\S+/} />
     </div>
   </section>
 
@@ -104,7 +105,7 @@ const spots = ["bill", "branch", "unlock"] as const;
         {HOME.vercelJson.link}
       </a>
     </div>
-    <Annotated />
+    <Annotated title={HOME.vercelJson.file} lines={HOME.vercelJson.lines} />
   </section>
 
   <section class="section-band" aria-labelledby="bill-title">

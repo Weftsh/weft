@@ -1,0 +1,8 @@
+# A database's address set for the production of a project that deploys nothing yet, and the project's variables after it
+# (22 December 2026). Captured, never edited: run it again to change it.
+$ weft env set shop DATABASE_URL --environment production < database-url.txt
+Set DATABASE_URL for production on shop.
+It applies from the next deploy.
+$ weft env list shop
+NAME          ENVIRONMENTS
+DATABASE_URL  production

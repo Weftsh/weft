@@ -6,7 +6,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - run: true
+      - run: sh tools/lib/release-before.sh CHANGELOG.md $released
   build-linux:
     needs: check
     runs-on: ubuntu-latest
@@ -60,6 +60,20 @@ fn accepts_linux_publish_decoupled_from_macos() {
 fn ignores_other_workflows() {
     let broken = GOOD.replace("needs: sign", "needs: [sign, build-macos]");
     assert_eq!(release_problems("ci.yml", &broken), Vec::new());
+}
+
+#[test]
+fn rejects_a_release_that_does_not_ask_for_the_one_before_it_first() {
+    // v0.1.11's own first job, which released on a changelog of main's that had neither 0.1.10 nor 0.1.11.
+    let text = GOOD.replace(
+        "sh tools/lib/release-before.sh CHANGELOG.md $released",
+        "sh tools/release-notes.sh \"$notes\" > /dev/null",
+    );
+    let found = release_problems("release.yml", &text);
+    assert!(found.iter().any(|(_, p)| p.contains("release-before.sh")), "{found:?}");
+    let text = GOOD.replacen("    needs: check\n", "", 1);
+    let found = release_problems("release.yml", &text);
+    assert!(found.iter().any(|(_, p)| p.contains("`build-linux` must need `check`")), "{found:?}");
 }
 
 #[test]

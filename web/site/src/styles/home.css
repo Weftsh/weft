@@ -2,7 +2,9 @@
    not asked for less: the threads draw in once, and sections rise a little as they come into view where the
    browser can tie that to scrolling. Without it everything is simply there. */
 
-.hero {
+/* Two classes each here and in .section.split: site.css may be bundled after this file, and its .wrap and .section would
+   undo one. */
+.wrap.hero {
   display: flex;
   flex-direction: column;
   gap: clamp(32px, 4vw, 52px);
@@ -368,8 +370,21 @@
   gap: 0 12px;
 }
 
-.log .prompt {
+.log .commands {
   color: var(--muted);
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.commands code {
+  font: inherit;
+}
+
+/* The prompt is drawn, so a command is copied without it. */
+.commands span::before {
+  content: "$ ";
 }
 
 .log .tick {
@@ -390,11 +405,14 @@
 
 /* A vercel.json with notes in the margin */
 
-.split {
+.section.split {
   display: grid;
+  gap: clamp(40px, 6vw, 72px);
+}
+
+.split {
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
   align-items: center;
-  gap: clamp(40px, 6vw, 72px);
 }
 
 .split-reverse {
@@ -616,7 +634,8 @@
       animation-range: entry 0% entry 45%;
     }
 
-    .log p {
+    .log p,
+    .log .commands {
       animation: thread-in linear both;
       animation-timeline: view();
       animation-range: entry calc(20% + var(--i) * 8%) entry calc(60% + var(--i) * 8%);

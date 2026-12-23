@@ -17,7 +17,8 @@
 # to repo Weftsh/weft, workflow release.yml). A misconfigured publisher fails that job red; the GitHub release stands.
 # A version needs its own section in CHANGELOG.md, which becomes the release's notes (decision 0110): rename
 # `## Unreleased` to `## <version> (<date>)` in a commit before starting. It is started on main, or on a branch named
-# release/v<version> (main as it was, with that section opened, while main moves on). And the commit must have passed
+# release/v<version> (main as it was, with that section opened, while main moves on), which is merged back into main
+# right after: a release refuses a changelog without the section of the one before it. And the commit must have passed
 # the heavy suites a release waits on (decision 0174): run Heavy suites on it first with
 # `-f 'inputs[suites]=conformance upgrade load'`.
 #
@@ -104,9 +105,18 @@ jobs:
         with:
           sparse-checkout: |
             CHANGELOG.md
+            tools/lib/release-before.sh
             tools/release-notes.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - name: The changelog has the section of the release before this one (decision 0110)
+        if: ${{ !inputs.rehearse }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')
+          # One argument a tag: git allows no space or wildcard in one.
+          sh tools/lib/release-before.sh CHANGELOG.md $released
       - name: The changelog has the version's section, which becomes its notes (decision 0110)
         run: |
           if [ "$REHEARSE" = true ]; then notes=Unreleased; else notes="$VERSION"; fi

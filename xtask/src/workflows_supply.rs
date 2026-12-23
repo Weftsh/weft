@@ -28,6 +28,10 @@ const WRITES: &[(&str, &str, &str)] = &[
     ("release.yml", "publish-macos", "id-token"),
     ("release.yml", "publish-macos", "attestations"),
     ("release.yml", "npm", "id-token"),
+    // Starts the heavy suites at night, and says in an issue which failed. Neither job checks code out or runs any of
+    // it (decision 0243).
+    ("nightly.yml", "start", "actions"),
+    ("heavy.yml", "report", "issues"),
 ];
 
 /// Secrets by name only: the marketing site carries this one in every page.
