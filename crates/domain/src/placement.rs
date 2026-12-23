@@ -2,7 +2,8 @@
 //!
 //! One app runs on one server: a project's production is one app, its previews another. Among the online
 //! servers that carry the label and have room, the one with the most free memory wins, so load spreads; ties
-//! go to the lowest id, so placement is deterministic. A placement, once made, stays
+//! go to the lowest id, so placement is deterministic. A new app goes to a server with nothing to do before one that
+//! is at work, however much memory that one has free (decision 0247). A placement, once made, stays
 //! (`specs/tla/Placement.tla`): moving an app is the autoscaler's drain.
 
 use std::collections::BTreeSet;
@@ -19,7 +20,7 @@ pub const PRODUCTION_MEMORY_MB: u64 = 512;
 pub const PREVIEW_MEMORY_MB: u64 = 256;
 /// What a server whose agent cannot tell its memory is taken to have: room for anything, so apps spread over
 /// such servers by what is already placed on them.
-const UNKNOWN_MEMORY_MB: u64 = u64::MAX / 4;
+pub(crate) const UNKNOWN_MEMORY_MB: u64 = u64::MAX / 4;
 
 /// A label a team puts on servers: `prod`, `preview`, `build`. Same rules as a project name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -174,11 +175,33 @@ pub enum NoPlacement {
     NotEnoughMemory { label: String, need_mb: u64, most_free_mb: u64 },
 }
 
+/// What a server is doing as a new app looks for one, in the order a new app goes to them (decision 0247).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Work {
+    /// It holds no job and waits for no prebuild; a job may be queued for it.
+    Nothing,
+    /// A deploy of an app placed on it waits for its prebuild, made elsewhere (decision 0094).
+    AwaitsPrebuild,
+    /// It holds the live lease of a job, and asks for no other until that one has ended.
+    HoldsJob,
+}
+
+/// Where an app that runs already goes: a move, a failover or a promote asks nobody who is at work.
 pub fn place(need: &Need, servers: &[ServerCapacity]) -> Result<ServerId, NoPlacement> {
-    let chosen = servers
-        .iter()
-        .filter(|server| server.fits(need))
-        .max_by(|a, b| a.free_mb().cmp(&b.free_mb()).then_with(|| b.id.cmp(&a.id)));
+    place_new(need, servers, |_| Work::Nothing)
+}
+
+/// Where an app that was never placed goes: of the servers that take it, the one with the least to do, as `doing` says
+/// of each, then the most free memory, then the lowest id.
+pub fn place_new(
+    need: &Need,
+    servers: &[ServerCapacity],
+    doing: impl Fn(&ServerId) -> Work,
+) -> Result<ServerId, NoPlacement> {
+    let chosen = servers.iter().filter(|server| server.fits(need)).min_by(|a, b| {
+        let by_work = doing(&a.id).cmp(&doing(&b.id));
+        by_work.then_with(|| b.free_mb().cmp(&a.free_mb())).then_with(|| a.id.cmp(&b.id))
+    });
     if let Some(server) = chosen {
         return Ok(server.id.clone());
     }

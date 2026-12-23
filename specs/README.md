@@ -707,14 +707,15 @@ asks about this team's builds, while the app's own servers each leave it to that
 control plane before decision 0041) has another team's server place the app on itself: `PlacedInTeam` breaks.
 
 Two versions of `PlacementAtWorkMC` break `EveryAppBuilt` (decision 0247). When nobody asks who is at work
-(`must-fail-busy`, the code until #322 changes it), the loads point a new app at the server that never comes back, and the
+(`must-fail-busy`, the code before decision 0247), the loads point a new app at the server that never comes back, and the
 free one leaves it to that. When the server that asks is given every waiting app it may take (`must-fail-all`), it builds
 one for ever and the others are placed behind it.
 
 How far they go: every server has room (the loads stand for memory), and a server whose builds are made elsewhere
 (`BuildServers`) counts as one not at work. The loads may point at any server, and when that one is at work any other may
 take the app, so a finer order of the servers not at work stays within the model. Placing an app and claiming its build
-are one step: the claim that places an app must hand out that app's build and no other.
+are one step: the claim that places an app must hand out that app's build and no other. `placing_tests.rs` and
+`offers_tests.rs` in `crates/application` hold the code to this, the second with every order in which two servers may ask.
 
 A server that lacks a build of an app placed on it builds it again (decision 0036). Its rebuild job is queued
 only for the server the app is placed on, only that server may claim it, and it places nothing. So the model

@@ -71,7 +71,11 @@ fn moves_an_app_only_where_its_build_runs() {
         let looked = pool(vec![busy_one(from, false), empty("s2", to)]);
         let expected = if differ { Scaling::ScaleOut } else { moved("s2") };
         assert_eq!(decide_now(&looked), expected, "{from:?} to {to:?}");
-        assert_eq!(still_valid(&moved("s2"), &looked), !differ, "asked again: {from:?} to {to:?}");
+        assert_eq!(
+            still_valid(&moved("s2"), &ScalingPolicy::default(), &looked),
+            !differ,
+            "asked again: {from:?} to {to:?}"
+        );
     }
     let roomier = pool(vec![
         busy_one(X86, false),
@@ -87,7 +91,11 @@ fn spreads_a_production_only_where_its_build_runs() {
         let looked = pool(vec![busy_one(from, true), empty("s2", to)]);
         let expected = if differ { Scaling::ScaleOut } else { spread("s2") };
         assert_eq!(decide_now(&looked), expected, "{from:?} to {to:?}");
-        assert_eq!(still_valid(&spread("s2"), &looked), !differ, "asked again: {from:?} to {to:?}");
+        assert_eq!(
+            still_valid(&spread("s2"), &ScalingPolicy::default(), &looked),
+            !differ,
+            "asked again: {from:?} to {to:?}"
+        );
     }
 }
 
@@ -106,7 +114,7 @@ fn a_spread_differs_from_no_server_that_runs_its_production() {
     }];
     let servers = vec![busy_one(None, true), empty("s2", ARM), home];
     let looked = Pool { spreads, ..pool(servers) };
-    assert!(!still_valid(&spread("s2"), &looked));
+    assert!(!still_valid(&spread("s2"), &ScalingPolicy::default(), &looked));
     assert_ne!(decide_now(&looked), spread("s2"));
 }
 

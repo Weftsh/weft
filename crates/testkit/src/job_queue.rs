@@ -11,6 +11,9 @@ use weft_ports::{JobQueue, JobQueueError};
 #[path = "job_queue_ends.rs"]
 mod ends;
 pub use ends::*;
+#[path = "job_queue_leased.rs"]
+mod leased;
+pub use leased::*;
 #[path = "job_queue_pairs.rs"]
 mod pairs;
 pub use pairs::*;
@@ -380,7 +383,10 @@ macro_rules! job_queue_contract {
                 closes_a_deploys_job_while_a_server_holds_its_prebuild,
                 says_what_became_of_prebuilds_and_queues_none,
                 says_what_became_of_the_prebuilds_asked_for_alone,
-                hands_out_rebuilds_and_runs_whatever_becomes_of_the_prebuild);
+                hands_out_rebuilds_and_runs_whatever_becomes_of_the_prebuild,
+                lists_every_kind_of_job_under_a_live_lease_with_its_server,
+                lists_no_job_whose_lease_ran_out_or_that_ended_or_waits,
+                lists_no_other_projects_leases);
         }
     };
 }

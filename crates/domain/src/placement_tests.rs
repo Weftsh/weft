@@ -40,6 +40,33 @@ fn breaks_ties_by_the_lowest_id() {
     assert_eq!(place(&need("prod", 512), &servers), Ok(ServerId::parse("s1").unwrap()));
 }
 
+/// Decision 0247: what a server is doing comes before its memory, for a new app alone.
+#[test]
+fn a_new_app_goes_to_the_server_with_the_least_to_do_then_the_most_room() {
+    let id = |id: &str| ServerId::parse(id).unwrap();
+    let mut servers = vec![
+        server("s_holds", &["prod"], true, 8192, 0),
+        server("s_awaits", &["prod"], true, 4096, 0),
+        server("s_free", &["prod"], true, 1024, 0),
+        server("s_free2", &["prod"], true, 2048, 0),
+        server("s_full", &["prod"], true, 256, 0),
+        server("s_preview", &["preview"], true, 65_536, 0),
+        server("s_away", &["prod"], false, 65_536, 0),
+    ];
+    let doing = |id: &ServerId| match id.as_str() {
+        "s_holds" => Work::HoldsJob,
+        "s_awaits" => Work::AwaitsPrebuild,
+        _ => Work::Nothing,
+    };
+    for best in ["s_free2", "s_free", "s_awaits", "s_holds"] {
+        assert_eq!(place_new(&need("prod", 512), &servers, doing), Ok(id(best)));
+        servers.retain(|s| s.id != id(best));
+    }
+    let none = place_new(&need("prod", 512), &servers, doing);
+    assert!(matches!(none, Err(NoPlacement::NotEnoughMemory { .. })), "{none:?}");
+    assert_eq!(none, place(&need("prod", 512), &servers), "and says why as ever");
+}
+
 #[test]
 fn says_to_connect_a_server_when_the_team_has_none() {
     let none = place(&need("prod", 256), &[]);

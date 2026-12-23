@@ -33,6 +33,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - **The autoscaler counts the memory waiting apps need together.** Three new apps that each fit into the same last gap
   counted as none waiting, and no server was added for the two that do not fit. Apps of a failed server take the room
   there is first, then new apps, the oldest deploy first (decision 0025).
+- **A new app goes to a server with nothing to do**, not to one that is in the middle of a build because it has more free
+  memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
+  them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
+  is (decision 0247).
 
 ### Dashboard
 

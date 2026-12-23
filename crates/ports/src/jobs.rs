@@ -39,6 +39,8 @@ pub const UNTOLD_AFTER: Duration = Duration::from_secs(60);
 ///   is not in the answer has none.
 /// - `waiting` lists the claimable jobs of `projects`, oldest first, without claiming any. Neither reads any other
 ///   project's, nor stops at a job it cannot read: one team's queue costs no other team's claims anything.
+/// - `leased` lists the jobs of `projects` under a lease that lives at `now`, oldest first, each with the server that
+///   holds it (`Lease::holder`): who is at work, whatever the job is.
 /// - `open` counts what is asked for in `project` and queued or running: what `enqueue` holds to its most.
 /// - `renew` and `finish` succeed only for the server holding a live lease.
 /// - `expire` fails the jobs whose last attempt ran out of lease, and returns them.
@@ -80,6 +82,12 @@ pub trait JobQueue: Send + Sync {
     ) -> impl Future<Output = Result<BTreeMap<RevisionId, Prebuild>, JobQueueError>> + Send;
 
     fn waiting(
+        &self,
+        projects: &[ProjectId],
+        now: Timestamp,
+    ) -> impl Future<Output = Result<Vec<Job>, JobQueueError>> + Send;
+
+    fn leased(
         &self,
         projects: &[ProjectId],
         now: Timestamp,

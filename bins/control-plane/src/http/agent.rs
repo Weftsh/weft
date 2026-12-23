@@ -88,8 +88,9 @@ async fn only_a_release<S: Stores>(
 /// One of the team's builds for `server`, with its variables and those Weft gives every app, if there is one to
 /// hand it; or a run, to an agent that says it `runs` them (decision 0083), which takes the variables its server kept. A
 /// prebuild (decision 0094) goes with the same variables as the deploy it builds ahead; one queued as this server
-/// asked wakes the team's held claims, a build server's among them. A build that asks what the agent is too old to know
-/// fails: left out without a word, it would put another app of the repository live.
+/// asked wakes the team's held claims, a build server's among them, and so does a job handed out while an app with no
+/// server waits, which a server with nothing to do may take now (decision 0247). A build that asks what the agent is
+/// too old to know fails: left out without a word, it would put another app of the repository live.
 async fn claim_one<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -102,7 +103,7 @@ async fn claim_one<S: Stores>(
     let ids: Vec<_> = projects.keys().cloned().collect();
     let claim = state.builds().claim_for(server, team, bucket, &ids, hello.runs).await?;
     crate::hooks::found_ended(state, claim.ended).await;
-    if claim.queued_ahead {
+    if claim.queued_ahead || claim.new_app_waits {
         state.changes.announce(Some(team)).await;
     }
     let Some(job) = claim.job else {

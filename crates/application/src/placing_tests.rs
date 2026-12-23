@@ -1,12 +1,15 @@
 use weft_adapter_fakes::{ManualClock, MemoryServers};
 use weft_domain::{
-    AgentReport, ConnectionKey, JobId, JobKind, Lease, Move, MoveCause, MoveEvent, MoveId, MovePhase,
-    NeedsPlan, Placement, RepoRef, RevisionId, ServerCap, ServerConnection, ServerRecord, Spread,
-    SpreadEvent, SpreadPhase, Standing, TeamId, Timestamp,
+    AgentReport, JobKind, Lease, Move, MoveCause, MoveId, MovePhase, Placement, RepoRef, Spread, SpreadPhase,
+    Standing,
 };
 use weft_testkit::block_on;
 
 use super::*;
+
+#[path = "placing_stale_reads.rs"]
+mod stale_reads;
+use stale_reads::ReadBeforeAnotherPlaced;
 
 fn server(id: &str) -> ServerId {
     ServerId::parse(id).unwrap()
@@ -47,6 +50,77 @@ fn placing<'a, S: ServerStore + MoveStore + SpreadStore>(
     Placing { servers: store, clock }
 }
 
+impl<S: ServerStore + MoveStore + SpreadStore, C: Clock> Placing<'_, S, C> {
+    /// The apps of `waiting` that are `server`'s after one claim, while no server is at work.
+    async fn apps_for(
+        &self,
+        server: &ServerId,
+        team: &TeamId,
+        waiting: &[Job],
+    ) -> Result<BTreeSet<App>, ServerStoreError> {
+        self.apps_while(&AtWork::default(), server, team, waiting).await
+    }
+
+    async fn apps_while(
+        &self,
+        at_work: &AtWork,
+        server: &ServerId,
+        team: &TeamId,
+        waiting: &[Job],
+    ) -> Result<BTreeSet<App>, ServerStoreError> {
+        let Placed { mut here, nowhere } = self.placed(server, &waiting.iter().collect::<Vec<_>>()).await?;
+        here.extend(self.place_one(server, team, &nowhere, at_work).await?);
+        Ok(here)
+    }
+}
+
+/// `job`, handed to `to` at 0 for half a minute.
+fn leased(mut job: Job, to: &str) -> Job {
+    job.lease.claim(&server(to), Timestamp::from_millis(0), std::time::Duration::from_secs(30)).unwrap();
+    job
+}
+
+/// `Placement.tla`'s `must-fail-busy`: when nobody asks who is at work, the loads point a new app at the server that is
+/// building, the free one leaves it to that one, and it is not built until that build ends, if it ever does.
+#[test]
+fn places_a_new_app_on_a_server_with_nothing_to_do_however_much_room_one_at_work_has() {
+    let (store, clock) = (MemoryServers::default(), ManualClock::at(0));
+    for (id, memory_mb) in [("srv_big", 8192), ("srv_small", 1024)] {
+        block_on(store.seen(&server(id), &team(), &AgentReport::new("0.1.0", Some(memory_mb)), clock.now()))
+            .unwrap();
+    }
+    let building = [leased(build("prj_blog", "main"), "srv_big")];
+    let waiting = [build("prj_1", "main")];
+    let at_work = |now| AtWork::of(&waiting, &building, &BTreeSet::new(), Timestamp::from_millis(now));
+    let project = ProjectId::parse("prj_1").unwrap();
+    let planned = |at_work| {
+        block_on(placing(&store, &clock).server_for(&team(), &project, EnvTarget::Production, &at_work))
+            .unwrap()
+    };
+    assert_eq!(planned(at_work(0)), Ok(server("srv_small")), "a dry run says the same");
+    assert_eq!(planned(at_work(30_000)), Ok(server("srv_big")), "whose lease ran out is not at work");
+    assert_eq!(planned(at_work(0).asked_by(&server("srv_big"))), Ok(server("srv_big")), "nor is who asks");
+    let small = placing(&store, &clock);
+    let given = block_on(small.apps_while(&at_work(0), &server("srv_small"), &team(), &waiting)).unwrap();
+    assert_eq!(given, BTreeSet::from([app("prj_1", EnvTarget::Production)]));
+}
+
+/// `Placement.tla`'s `must-fail-all`: a server given every new app it may take builds one, and the others are placed
+/// behind it, where no free server may build them.
+#[test]
+fn places_one_new_app_in_one_claim_and_leaves_the_others_for_whichever_server_asks_next() {
+    let (store, clock) = (MemoryServers::default(), ManualClock::at(0));
+    block_on(store.seen(&server("srv_a"), &team(), &AgentReport::new("0.1.0", Some(8192)), clock.now()))
+        .unwrap();
+    let waiting = [build("prj_1", "main"), build("prj_2", "main"), build("prj_3", "main")];
+    for placed in 1..=3 {
+        let apps = block_on(placing(&store, &clock).apps_for(&server("srv_a"), &team(), &waiting)).unwrap();
+        assert_eq!(apps.len(), placed, "the oldest first: {apps:?}");
+        assert!(apps.contains(&app(&format!("prj_{placed}"), EnvTarget::Production)), "{apps:?}");
+        assert_eq!(block_on(store.placements()).unwrap().len(), placed);
+    }
+}
+
 #[test]
 fn places_a_waiting_app_on_the_server_with_the_most_free_memory_and_only_there() {
     let (store, clock) = (MemoryServers::default(), ManualClock::at(0));
@@ -57,6 +131,8 @@ fn places_a_waiting_app_on_the_server_with_the_most_free_memory_and_only_there()
     let waiting = [build("prj_1", "main"), build("prj_1", "feature/x")];
     let small = block_on(placing(&store, &clock).apps_for(&server("srv_small"), &team(), &waiting)).unwrap();
     assert!(small.is_empty(), "the bigger server is the better place: {small:?}");
+    let one = block_on(placing(&store, &clock).apps_for(&server("srv_big"), &team(), &waiting)).unwrap();
+    assert_eq!(one, BTreeSet::from([app("prj_1", EnvTarget::Production)]), "one new app for each claim");
     let big = block_on(placing(&store, &clock).apps_for(&server("srv_big"), &team(), &waiting)).unwrap();
     let both = BTreeSet::from([app("prj_1", EnvTarget::Production), app("prj_1", EnvTarget::Preview)]);
     assert_eq!(big, both);
@@ -106,6 +182,7 @@ fn places_an_app_on_its_own_teams_server_however_much_room_another_teams_has() {
         &team(),
         &ProjectId::parse("prj_1").unwrap(),
         EnvTarget::Production,
+        &AtWork::default(),
     ));
     assert_eq!(planned.unwrap(), Ok(server("srv_ours")), "a dry run says the same");
     let ours = block_on(placing(&store, &clock).apps_for(&server("srv_ours"), &team(), &waiting)).unwrap();
@@ -124,147 +201,6 @@ fn leaves_an_app_alone_when_no_server_has_room_for_it() {
         block_on(placing(&store, &clock).apps_for(&server("srv_tiny"), &team(), &[build("prj_1", "main")]));
     assert!(mine.unwrap().is_empty());
     assert!(block_on(store.placements()).unwrap().is_empty(), "it waits for room, unplaced");
-}
-
-/// A server whose read of the placements is stale: another server placed the app after it read them
-/// (`Placement.tla`'s race). Everything else is the memory store's.
-struct ReadBeforeAnotherPlaced(MemoryServers);
-
-type Connected = Result<Result<(), NeedsPlan>, ServerStoreError>;
-
-impl ServerStore for ReadBeforeAnotherPlaced {
-    async fn seen(
-        &self,
-        s: &ServerId,
-        team: &TeamId,
-        report: &AgentReport,
-        t: Timestamp,
-    ) -> Result<bool, ServerStoreError> {
-        self.0.seen(s, team, report, t).await
-    }
-    async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {
-        self.0.list(team).await
-    }
-    async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
-        self.0.fleet(since).await
-    }
-    async fn connect(&self, c: ServerConnection, cap: Option<ServerCap>) -> Connected {
-        self.0.connect(c, cap).await
-    }
-    async fn connections(&self, team: &TeamId) -> Result<Vec<ServerConnection>, ServerStoreError> {
-        self.0.connections(team).await
-    }
-    async fn connection(
-        &self,
-        team: &TeamId,
-        s: &ServerId,
-    ) -> Result<Option<ServerConnection>, ServerStoreError> {
-        self.0.connection(team, s).await
-    }
-    async fn disconnect(&self, team: &TeamId, s: &ServerId) -> Result<bool, ServerStoreError> {
-        self.0.disconnect(team, s).await
-    }
-    async fn swap_key(
-        &self,
-        team: &TeamId,
-        s: &ServerId,
-        from: Option<&str>,
-        to: Option<ConnectionKey>,
-    ) -> Result<bool, ServerStoreError> {
-        self.0.swap_key(team, s, from, to).await
-    }
-    async fn pin_host_key(&self, s: &ServerId, k: &str) -> Result<(), ServerStoreError> {
-        self.0.pin_host_key(s, k).await
-    }
-    async fn place(&self, p: Placement) -> Result<Option<Placement>, ServerStoreError> {
-        self.0.place(p).await
-    }
-    async fn stand(&self, s: &ServerId, f: Standing, t: Standing, k: bool) -> Result<bool, ServerStoreError> {
-        self.0.stand(s, f, t, k).await
-    }
-    async fn retire(&self, s: &ServerId) -> Result<bool, ServerStoreError> {
-        self.0.retire(s).await
-    }
-    async fn retired(&self, s: &ServerId) -> Result<bool, ServerStoreError> {
-        self.0.retired(s).await
-    }
-    async fn team_of(&self, s: &ServerId) -> Result<Option<TeamId>, ServerStoreError> {
-        self.0.team_of(s).await
-    }
-    async fn bury(&self, s: &ServerId, team: &TeamId, now: Timestamp) -> Result<bool, ServerStoreError> {
-        self.0.bury(s, team, now).await
-    }
-    async fn label(
-        &self,
-        team: &TeamId,
-        s: &ServerId,
-        l: std::collections::BTreeSet<weft_domain::ServerLabel>,
-    ) -> Result<bool, ServerStoreError> {
-        self.0.label(team, s, l).await
-    }
-    async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
-        Ok(Vec::new())
-    }
-}
-
-impl MoveStore for ReadBeforeAnotherPlaced {
-    async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
-        self.0.book(booking).await
-    }
-    async fn advance(
-        &self,
-        id: &MoveId,
-        event: MoveEvent,
-        now: Timestamp,
-        why: Option<&str>,
-    ) -> Result<bool, ServerStoreError> {
-        self.0.advance(id, event, now, why).await
-    }
-    async fn names_moved(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
-        self.0.names_moved(id, at).await
-    }
-    async fn moving(&self) -> Result<Vec<Move>, ServerStoreError> {
-        self.0.moving().await
-    }
-    async fn find_move(&self, id: &MoveId) -> Result<Option<Move>, ServerStoreError> {
-        self.0.find_move(id).await
-    }
-    async fn moves_off(&self, s: &ServerId) -> Result<Vec<Move>, ServerStoreError> {
-        self.0.moves_off(s).await
-    }
-    async fn fail_over(
-        &self,
-        app: &Placement,
-        to: &ServerId,
-        cutoff: Timestamp,
-        now: Timestamp,
-        why: &str,
-    ) -> Result<bool, ServerStoreError> {
-        self.0.fail_over(app, to, cutoff, now, why).await
-    }
-}
-
-impl SpreadStore for ReadBeforeAnotherPlaced {
-    async fn spread(&self, spread: Spread, cutoff: Timestamp) -> Result<bool, ServerStoreError> {
-        self.0.spread(spread, cutoff).await
-    }
-    async fn advance_spread(
-        &self,
-        p: &ProjectId,
-        s: &ServerId,
-        e: SpreadEvent,
-    ) -> Result<bool, ServerStoreError> {
-        self.0.advance_spread(p, s, e).await
-    }
-    async fn names_left(&self, p: &ProjectId, s: &ServerId, at: Timestamp) -> Result<bool, ServerStoreError> {
-        self.0.names_left(p, s, at).await
-    }
-    async fn drop_on(&self, s: &ServerId, cutoff: Timestamp) -> Result<u32, ServerStoreError> {
-        self.0.drop_on(s, cutoff).await
-    }
-    async fn spreads(&self) -> Result<Vec<Spread>, ServerStoreError> {
-        self.0.spreads().await
-    }
 }
 
 #[test]
@@ -322,6 +258,7 @@ fn places_no_new_app_in_the_room_a_booked_move_holds() {
         &team(),
         &ProjectId::parse("prj_1").unwrap(),
         EnvTarget::Production,
+        &AtWork::default(),
     ))
     .unwrap();
     assert!(matches!(chosen, Err(NoPlacement::NotEnoughMemory { .. })), "{chosen:?}");
@@ -359,11 +296,21 @@ fn places_no_new_app_in_the_room_a_spread_holds() {
     };
     assert!(block_on(store.spread(spread, Timestamp::from_millis(0))).unwrap());
     let project = ProjectId::parse("prj_1").unwrap();
-    let chosen =
-        block_on(placing(&store, &clock).server_for(&team(), &project, EnvTarget::Production)).unwrap();
+    let chosen = block_on(placing(&store, &clock).server_for(
+        &team(),
+        &project,
+        EnvTarget::Production,
+        &AtWork::default(),
+    ))
+    .unwrap();
     assert_eq!(chosen.unwrap(), server("srv_2"), "512 MB of its 1024 are free");
-    let preview =
-        block_on(placing(&store, &clock).server_for(&team(), &project, EnvTarget::Preview)).unwrap();
+    let preview = block_on(placing(&store, &clock).server_for(
+        &team(),
+        &project,
+        EnvTarget::Preview,
+        &AtWork::default(),
+    ))
+    .unwrap();
     assert_eq!(preview.unwrap(), server("srv_2"));
     let big = Placement {
         project: ProjectId::parse("big").unwrap(),
@@ -373,8 +320,13 @@ fn places_no_new_app_in_the_room_a_spread_holds() {
         placed_at: clock.now(),
     };
     block_on(store.place(big)).unwrap();
-    let chosen =
-        block_on(placing(&store, &clock).server_for(&team(), &project, EnvTarget::Production)).unwrap();
+    let chosen = block_on(placing(&store, &clock).server_for(
+        &team(),
+        &project,
+        EnvTarget::Production,
+        &AtWork::default(),
+    ))
+    .unwrap();
     assert!(
         matches!(chosen, Err(NoPlacement::NotEnoughMemory { .. })),
         "srv_2's room is the spread's and big's: {chosen:?}"

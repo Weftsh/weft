@@ -11,6 +11,9 @@ pub struct Claim {
     pub job: Option<Job>,
     /// Whether it queued a prebuild.
     pub queued_ahead: bool,
+    /// Whether an app with no server still waited once this job was handed out, which the team's other servers should
+    /// hear of (decision 0247). Never with no job: a claim that hands out nothing wakes nobody for it.
+    pub new_app_waits: bool,
     /// Whether a build server built the job's deploy already, its release command run.
     pub built_ahead: bool,
     /// The deployments it failed.

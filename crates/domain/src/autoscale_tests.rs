@@ -131,20 +131,20 @@ fn destroys_no_drained_server_the_team_connected_itself_and_carries_on() {
     theirs.removable = false;
     let busy = pool(vec![server("s1", Active, 1000, 900, 3), theirs.clone()], 0, 5);
     assert_eq!(decide_now(&busy), Scaling::ScaleOut, "a person drained it: only they remove it");
-    assert!(!still_valid(&Scaling::Destroy(id("s2")), &pool(vec![theirs], 0, 5)));
+    assert!(!still_valid(&Scaling::Destroy(id("s2")), &ScalingPolicy::default(), &pool(vec![theirs], 0, 5)));
 }
 
 #[test]
 fn rejects_a_stale_destroy_once_the_server_has_an_app_again() {
     let decided = Scaling::Destroy(id("s2"));
     let now = pool(vec![server("s1", Active, 4000, 100, 1), server("s2", Active, 4000, 200, 1)], 0, 5);
-    assert!(!still_valid(&decided, &now));
+    assert!(!still_valid(&decided, &ScalingPolicy::default(), &now));
 }
 
 #[test]
 fn rejects_a_stale_scale_out_once_another_instance_reached_the_limit() {
     let now = pool(vec![server("s1", Active, 1000, 900, 9), server("s2", Provisioning, 0, 0, 0)], 0, 2);
-    assert!(!still_valid(&Scaling::ScaleOut, &now));
+    assert!(!still_valid(&Scaling::ScaleOut, &ScalingPolicy::default(), &now));
 }
 
 fn any_pool() -> impl Strategy<Value = Pool> {
@@ -169,7 +169,7 @@ proptest! {
     fn every_decision_is_valid_on_the_pool_it_was_made_from(pool in any_pool(), cooled in any::<bool>()) {
         let last = if cooled { None } else { Some(NOW) };
         let decision = decide(&ScalingPolicy::default(), &pool, last, NOW);
-        prop_assert!(still_valid(&decision, &pool), "{decision:?} on {pool:?}");
+        prop_assert!(still_valid(&decision, &ScalingPolicy::default(), &pool), "{decision:?} on {pool:?}");
     }
 }
 
@@ -190,7 +190,10 @@ fn drains_no_server_whose_apps_only_their_owner_can_move() {
         0,
         3,
     );
-    assert!(!still_valid(&Scaling::Drain(id("s1")), &only), "re-checked as it is applied");
+    assert!(
+        !still_valid(&Scaling::Drain(id("s1")), &ScalingPolicy::default(), &only),
+        "re-checked as it is applied"
+    );
 }
 
 #[test]
@@ -198,7 +201,10 @@ fn destroys_a_drained_server_only_once_the_edge_lets_it_go() {
     let kept = PoolServer { edge: true, ..server("s1", Draining, 4096, 0, 0) };
     let two = pool(vec![kept.clone(), server("s2", Active, 4096, 512, 1)], 0, 3);
     assert_eq!(decide_now(&two), Scaling::Hold(HoldReason::Steady));
-    assert!(!still_valid(&Scaling::Destroy(id("s1")), &two), "re-checked as it is applied");
+    assert!(
+        !still_valid(&Scaling::Destroy(id("s1")), &ScalingPolicy::default(), &two),
+        "re-checked as it is applied"
+    );
     let another = pool(vec![kept, server("s3", Draining, 4096, 0, 0)], 0, 3);
     assert_eq!(decide_now(&another), Scaling::Destroy(id("s3")), "it holds up no other");
 }
@@ -216,7 +222,10 @@ fn drains_no_server_the_edge_names() {
     );
     let two = pool(vec![holder, standby], 0, 3);
     assert_eq!(decide_now(&two), Scaling::Hold(HoldReason::Steady), "only the edge's servers are left");
-    assert!(!still_valid(&Scaling::Drain(id("s1")), &two), "re-checked as it is applied");
+    assert!(
+        !still_valid(&Scaling::Drain(id("s1")), &ScalingPolicy::default(), &two),
+        "re-checked as it is applied"
+    );
 }
 
 #[test]

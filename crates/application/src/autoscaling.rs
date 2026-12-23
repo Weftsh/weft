@@ -206,7 +206,8 @@ where
         let kind = account.kind.as_str();
         Ok(match decision {
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
-            Scaling::Hold(_) => None,
+            // `decide` never says to even out yet: nothing is booked for it before the booking asks the rule again.
+            Scaling::Hold(_) | Scaling::Even { .. } => None,
             Scaling::Spread { .. } | Scaling::EndSpread { .. } => self.spread_act(decision, pool).await?,
             Scaling::ScaleOut => match self.scale_out(account.kind, provider, release).await {
                 Ok((server, _)) => {
@@ -385,7 +386,9 @@ fn would(decision: &Scaling, kind: &str) -> String {
         Scaling::Drain(id) => format!("would move apps off {id} and remove it"),
         Scaling::Undrain(id) => format!("would keep {id}, which was being removed"),
         Scaling::Destroy(id) => format!("would destroy {id}"),
-        Scaling::Relieve { from, to, .. } => format!("would move an app off {from} to {to}"),
+        Scaling::Relieve { from, to, .. } | Scaling::Even { from, to, .. } => {
+            format!("would move an app off {from} to {to}")
+        }
         Scaling::Spread { from, to, .. } => format!("would spread an app from {from} to {to}"),
         Scaling::EndSpread { server, .. } => format!("would end an app's spread on {server}"),
         Scaling::Hold(reason) => format!("would hold: {reason:?}"),

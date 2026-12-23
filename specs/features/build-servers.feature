@@ -87,6 +87,37 @@ Feature: Builds on build servers
       When srv_build asks for work
       Then srv_build is given nothing
 
+    Scenario: A new app goes to a server with nothing to do before one that waits for a build server
+      Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+      And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+      And another server, srv_2, with 2048 MB calls in
+      And I ran `weft servers label srv_2 prod`
+      And I ran `weft projects create blog --repo acme/blog`
+      When I run `weft deploy shop`
+      And I run `weft deploy blog`
+      And srv_app asks for work
+      And srv_app asks for work
+      And srv_2 asks for work
+      Then `weft servers list` shows "shop" on srv_app
+      And `weft servers list` shows "blog" on srv_2
+
+    Scenario: Two build servers build two new apps for the one server that takes them
+      Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+      And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+      And a build server, srv_build2, with 4096 MB calls in
+      And I ran `weft servers label srv_build2 build`
+      And I ran `weft projects create blog --repo acme/blog`
+      When I run `weft deploy shop`
+      And I run `weft deploy blog`
+      And srv_app asks for work
+      And srv_app asks for work
+      Then `weft servers list` shows "shop" on srv_app
+      And `weft servers list` shows "blog" on srv_app
+      When srv_build asks for work
+      Then srv_build is given the build of shop to build ahead
+      When srv_build2 asks for work
+      Then srv_build2 is given the build of blog to build ahead
+
   Rule: Real servers hand the build over in the team's bucket
 
     Background:

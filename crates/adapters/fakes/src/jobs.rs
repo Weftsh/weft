@@ -115,6 +115,11 @@ impl JobQueue for MemoryJobs {
         Ok(lock(&self.0).iter().filter(mine).cloned().collect())
     }
 
+    async fn leased(&self, projects: &[ProjectId], now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
+        let mine = |j: &&Job| projects.contains(j.kind.app().0) && j.lease.holder(now).is_some();
+        Ok(lock(&self.0).iter().filter(mine).cloned().collect())
+    }
+
     async fn open(&self, project: &ProjectId) -> Result<usize, JobQueueError> {
         Ok(asked_for(&lock(&self.0), project))
     }

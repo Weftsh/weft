@@ -119,7 +119,7 @@ pub(crate) fn production_on<'a>(server: &'a PoolServer, project: &ProjectId) -> 
 }
 
 /// Whether `server` runs any part of `project`'s production: its home, or a spread in any phase that still runs.
-fn runs(pool: &Pool, project: &ProjectId, server: &ServerId) -> bool {
+pub(crate) fn runs(pool: &Pool, project: &ProjectId, server: &ServerId) -> bool {
     pool.spreads.iter().any(|s| &s.project == project && &s.server == server && s.phase.runs())
         || pool.servers.iter().any(|s| &s.id == server && production_on(s, project).is_some())
 }

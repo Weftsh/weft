@@ -27,6 +27,8 @@ macro_rules! columns {
 
 #[path = "jobs_beside.rs"]
 mod beside;
+#[path = "jobs_leased.rs"]
+mod leased;
 #[path = "jobs_told.rs"]
 mod told;
 
@@ -291,6 +293,10 @@ impl JobQueue for PgStores {
         .await
         .map_err(unavailable)?;
         Ok(readable(&rows, read_job).into_iter().filter(|job| job.lease.claimable(now)).collect())
+    }
+
+    async fn leased(&self, projects: &[ProjectId], now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
+        self.leased_jobs(projects, now).await
     }
 
     async fn renew(

@@ -104,7 +104,7 @@ fn queues_a_build_as_production_or_a_preview_as_its_project_names_its_production
     let (_, preview) = block_on(world.builds().deploy(&master, "main", None)).unwrap();
     assert_eq!(app_of(&production), (master.id.clone(), EnvTarget::Production));
     assert_eq!(app_of(&preview), (master.id.clone(), EnvTarget::Preview));
-    let plan = block_on(world.builds().plan(&master, "master", None)).unwrap();
+    let plan = block_on(world.builds().plan(&master, "master", None, &[])).unwrap();
     assert_eq!(plan.environment, EnvTarget::Production);
 }
 
@@ -258,7 +258,7 @@ fn refuses_a_branch_or_commit_git_could_take_for_an_option_and_queues_nothing() 
 #[test]
 fn a_plan_says_where_a_deploy_would_go_and_queues_and_places_nothing() {
     let world = World::new();
-    let nowhere = block_on(world.builds().plan(&project(), "feature/x", None)).unwrap();
+    let nowhere = block_on(world.builds().plan(&project(), "feature/x", None, &[])).unwrap();
     assert_eq!(nowhere.environment, EnvTarget::Preview);
     assert_eq!(nowhere.server, Err(NoPlacement::NoServers));
     block_on(world.servers.seen(
@@ -268,7 +268,7 @@ fn a_plan_says_where_a_deploy_would_go_and_queues_and_places_nothing() {
         world.clock.now(),
     ))
     .unwrap();
-    let plan = block_on(world.builds().plan(&project(), "feature/x", None)).unwrap();
+    let plan = block_on(world.builds().plan(&project(), "feature/x", None, &[])).unwrap();
     assert_eq!((plan.server, plan.replaces), (Ok(server("s1")), None));
     assert!(block_on(world.servers.placements()).unwrap().is_empty(), "a plan places nothing");
     assert!(block_on(world.deployments.revisions(&project().id)).unwrap().is_empty());
@@ -281,7 +281,7 @@ fn a_plan_of_the_production_branch_says_what_it_would_replace() {
     let (live, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
     let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap();
     block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None, None)).unwrap();
-    let plan = block_on(world.builds().plan(&project(), "main", None)).unwrap();
+    let plan = block_on(world.builds().plan(&project(), "main", None, &[])).unwrap();
     assert_eq!(plan.environment, EnvTarget::Production);
     assert_eq!(plan.replaces, Some(live.id));
     assert_eq!(plan.server, Ok(server("s1")), "production is placed on the server that built it");
@@ -290,7 +290,7 @@ fn a_plan_of_the_production_branch_says_what_it_would_replace() {
 #[test]
 fn a_plan_is_refused_for_what_a_deploy_would_be_refused_for() {
     let world = World::new();
-    let refused = block_on(world.builds().plan(&project(), "main", Some("abc1234")));
+    let refused = block_on(world.builds().plan(&project(), "main", Some("abc1234"), &[]));
     assert!(matches!(refused, Err(BuildError::Deploy(DeployError::Ref(_)))), "{refused:?}");
 }
 
