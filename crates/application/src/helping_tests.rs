@@ -164,6 +164,19 @@ impl World {
         self.reports(self.blog.as_ref().unwrap(), "srv_1", BuildEnd::Ready);
     }
 
+    /// The report of `deploy`'s build was only slow: it lands after the build was queued again.
+    fn is_kept_ready(&self, deploy: &RevisionId) {
+        let (builds, shop) = (self.builds(), project("shop").id);
+        let deployments = builds.deployments();
+        let kept = block_on(deployments.finish(&shop, deploy, BuildEnd::Ready, Vec::new(), None, None));
+        assert_eq!(kept.unwrap().status, RevisionStatus::Ready);
+    }
+
+    /// The jobs of `shop` that wait.
+    fn waiting(&self) -> Vec<Job> {
+        block_on(self.jobs.waiting(&[project("shop").id], self.clock.now())).unwrap()
+    }
+
     /// The jobs under a live lease, each with who holds it.
     fn held(&self) -> Vec<(Job, ServerId)> {
         let leased = block_on(self.jobs.leased(&Self::ours(), self.clock.now())).unwrap();

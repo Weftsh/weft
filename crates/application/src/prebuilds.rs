@@ -16,9 +16,9 @@ use weft_domain::{
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
-use crate::deployments::DeployError;
 use crate::free_gate::PlanGate;
 use crate::placing::app_of;
+use crate::turns::{Turn, Turns};
 
 /// Why a prebuild nobody needs any more is closed without being built.
 const NOT_NEEDED: &str = "its app's server took the deploy's job first: nothing was built ahead";
@@ -30,7 +30,7 @@ fn left_to_the_apps_server(reason: &str, carries: bool) -> bool {
 }
 
 /// The projects of `jobs`, each once.
-fn projects_of(jobs: &[&Job]) -> Vec<ProjectId> {
+pub(crate) fn projects_of(jobs: &[&Job]) -> Vec<ProjectId> {
     let projects: BTreeSet<ProjectId> = jobs.iter().map(|job| job.kind.app().0.clone()).collect();
     projects.into_iter().collect()
 }
@@ -55,8 +55,8 @@ pub(crate) struct Ahead {
     /// Those of `waiting` whose queued prebuild the asking server may take before anything else: it builds for the
     /// server their app runs on, which does not carry `build`.
     pub(crate) builds: BTreeSet<RevisionId>,
-    /// The revisions whose turn it is to be built ahead (`turns`), as it asked.
-    pub(crate) first: BTreeSet<RevisionId>,
+    /// Whose turn it is to be built ahead, as it asked.
+    pub(crate) turns: Turns,
     /// Whether the asking server hands its builds over: it builds a deploy only when nobody else can.
     pub(crate) hands_over: bool,
     /// Whether a prebuild was queued just now, which a build server's held claim should hear of.
@@ -99,14 +99,14 @@ impl<
             .filter(|job| job.kind.is_deploy())
             .map(|job| job.kind.revision().clone())
             .collect();
-        let mut first = BTreeSet::new();
+        let mut turns = Turns::default();
         // Without a bucket nothing is built ahead, but for what was queued while there was one.
         if bucket || waiting.iter().any(|job| job.kind.is_ahead()) {
             let deploys: Vec<&Job> = waiting.iter().filter(|job| job.kind.is_deploy()).collect();
-            first = self.turns(&deploys).await?;
+            turns = self.turns(&deploys).await?;
         }
-        let builds = self.builds_ahead(server, records, waiting, &deploys, &first).await?;
-        let mut ahead = Ahead { waiting: deploys, builds, first, ..Ahead::default() };
+        let builds = self.builds_ahead(server, records, waiting, &deploys, &turns).await?;
+        let mut ahead = Ahead { waiting: deploys, builds, turns, ..Ahead::default() };
         for stale in
             waiting.iter().filter(|job| job.kind.is_ahead() && !ahead.waiting.contains(job.kind.revision()))
         {
@@ -131,20 +131,21 @@ impl<
         let carries = carries_build(server, records);
         let mut prebuilds = self.prebuilds_of(deploys).await?;
         for deploy in deploys {
-            let first = ahead.first.contains(deploy.kind.revision());
-            let prebuild = match prebuilds.remove(deploy.kind.revision()) {
-                None if hands_over && first => {
+            let revision = deploy.kind.revision();
+            let prebuild = match (ahead.turns.of(revision), prebuilds.remove(revision)) {
+                (Turn::First, None) if hands_over => {
                     let (prebuild, new) = self.queue_ahead(deploy).await?;
                     ahead.queued |= new;
                     Prebuild::of(&prebuild, self.clock.now())
                 }
-                // An older one comes first, and it ends: the queue holds its build. Then this one is handed over too.
-                None | Some(Prebuild::Queued) if hands_over && !first => {
+                // The older one ends: the queue holds its build. Then this one is handed over too.
+                (Turn::Later, None | Some(Prebuild::Queued)) if hands_over => {
                     ahead.held.insert(deploy.id.clone());
                     continue;
                 }
-                None => continue,
-                Some(prebuild) => prebuild,
+                // Nothing is built ahead: the server that asks takes the job, and `settle` closes one that is over.
+                (Turn::Over, None | Some(Prebuild::Queued)) | (Turn::First | Turn::Later, None) => continue,
+                (_, Some(prebuild)) => prebuild,
             };
             match prebuild {
                 Prebuild::Queued if !hands_over => {}
@@ -189,22 +190,6 @@ impl<
         Ok((prebuild, new))
     }
 
-    /// The revisions whose turn it is to be built ahead, one for each app of `deploys` at most: its oldest deploy that is
-    /// building and that the queue still holds, so that two deploys of one app are never built at once, nor their
-    /// `release:` commands run. One left `building` with no build in the queue is ended by nothing, and has no turn.
-    pub(crate) async fn turns(&self, deploys: &[&Job]) -> Result<BTreeSet<RevisionId>, BuildError> {
-        if deploys.is_empty() {
-            return Ok(BTreeSet::new());
-        }
-        let projects = projects_of(deploys);
-        let unended = self.jobs.unended(&projects).await?;
-        let named = unended.iter().map(|job| job.kind.revision().clone()).collect();
-        let building = self.deployments.building(&projects, &named).await.map_err(DeployError::from)?;
-        let mut apps = BTreeSet::new();
-        let first = |job: &&Job| building.contains(job.kind.revision()) && apps.insert(app_of(job));
-        Ok(unended.iter().filter(first).map(|job| job.kind.revision().clone()).collect())
-    }
-
     /// The revisions among `deploys` whose prebuild waits and `server` may build: for the server their app runs on, as
     /// that server asks whether to wait for it (`may_build_for`). An app whose server carries `build` comes after all else
     /// (`helping`).
@@ -214,7 +199,7 @@ impl<
         records: &[ServerRecord],
         waiting: &[Job],
         deploys: &BTreeSet<RevisionId>,
-        first: &BTreeSet<RevisionId>,
+        turns: &Turns,
     ) -> Result<BTreeSet<RevisionId>, BuildError> {
         let now = self.clock.now();
         let mut builds = BTreeSet::new();
@@ -232,7 +217,7 @@ impl<
             let may = on.is_some_and(|on| {
                 !on.labels.contains(&ServerLabel::build()) && may_build_for(asking, on, now)
             });
-            if may && first.contains(prebuild.kind.revision()) {
+            if may && turns.of(prebuild.kind.revision()) == Turn::First {
                 builds.insert(prebuild.kind.revision().clone());
             }
         }
@@ -240,8 +225,8 @@ impl<
     }
 
     /// What a job just claimed by `server` comes to: itself to hand out, or nothing when it was closed with no work: a
-    /// prebuild nobody needs, a deploy whose prebuild failed (which fails its deployment with why), or a deploy whose
-    /// deployment ended already (its prebuild skipped it). A deployment it fails joins `ended`.
+    /// prebuild nobody needs, a deploy whose deployment ended already, whatever became of its prebuild, or a deploy whose
+    /// prebuild failed (which fails its deployment with why). A deployment it fails joins `ended`.
     pub(crate) async fn settle(
         &self,
         server: &ServerId,
@@ -256,18 +241,18 @@ impl<
         if !job.kind.is_deploy() {
             return Ok(Some(job));
         }
-        if let Some(why) = ahead.failed.get(&job.id) {
-            let failed = BuildEnd::Failed(why.clone());
-            let revision = self.report(&job.id, server, failed, Vec::new(), None, None).await?;
-            ended.add(&job, revision);
-            return Ok(None);
-        }
         let (project, revision) = (job.kind.app().0, job.kind.revision());
         if self.deployments().find(project, revision).await?.status != RevisionStatus::Building {
             // One kept ready meanwhile, its build queued again as its report seemed lost, may not be live yet.
             if let Some(closed) = self.close(server, &job, Ok(())).await? {
                 self.carry_on(&closed, ended).await;
             }
+            return Ok(None);
+        }
+        if let Some(why) = ahead.failed.get(&job.id) {
+            let failed = BuildEnd::Failed(why.clone());
+            let revision = self.report(&job.id, server, failed, Vec::new(), None, None).await?;
+            ended.add(&job, revision);
             return Ok(None);
         }
         Ok(Some(job))

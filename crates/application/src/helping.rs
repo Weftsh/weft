@@ -11,6 +11,7 @@ use crate::free_gate::PlanGate;
 use crate::offers::Offer;
 use crate::placing::{AtWork, app_of, is_of};
 use crate::traced_jobs::Traced;
+use crate::turns::Turn;
 
 impl<
     Q: JobQueue,
@@ -49,7 +50,7 @@ impl<
         };
         let deploys: Vec<&Job> = deploys.into_iter().filter(may).collect();
         let prebuilds = self.prebuilds_of(&deploys).await?;
-        let first = self.turns(&deploys).await?;
+        let turns = self.turns(&deploys).await?;
         for deploy in deploys {
             // Its server was started again and went on to a newer one: this one waits for it.
             let app = app_of(deploy);
@@ -60,7 +61,9 @@ impl<
                 continue;
             }
             let goes_to = self.server_of(&app, &placements, &moving).await?;
-            if goes_to.as_ref() != on(deploy).map(|on| &on.id) || !first.contains(deploy.kind.revision()) {
+            if goes_to.as_ref() != on(deploy).map(|on| &on.id)
+                || turns.of(deploy.kind.revision()) != Turn::First
+            {
                 continue;
             }
             let (prebuild, _) = self.queue_ahead(deploy).await?;

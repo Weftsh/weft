@@ -124,3 +124,80 @@ fn a_deploy_whose_end_is_not_written_yet_comes_first_until_the_queue_lets_go_of_
     assert_eq!(world.asks("srv_1").job, None);
     assert_eq!(world.given_ahead("srv_2"), Some(second));
 }
+
+/// A build is queued again when its deployment never heard of its end (`builds_end.rs`), and the report that was only
+/// slow then keeps it ready all the same. Its job is over with nothing left to do: the server that asks closes it, and
+/// goes on to the newer deploy, or hands that over.
+#[test]
+fn a_deploy_kept_ready_while_its_build_is_queued_again_is_closed_and_holds_nothing_back() {
+    for (labels, asked) in [(EVERY, false), (EVERY, true), ("prod,preview", false), ("prod,preview", true)] {
+        let world = World::labelled([labels, "build", "build"]);
+        let first = world.deploy("shop");
+        if asked && labels != EVERY {
+            // Its prebuild is queued when the report lands: nobody builds that one any more.
+            world.comes_back();
+            assert_eq!(world.asks("srv_1").job, None);
+        }
+        world.is_kept_ready(&first);
+        let second = world.deploy("shop");
+        if labels == EVERY {
+            if !asked {
+                world.comes_back();
+                assert_eq!(world.given_its_own("srv_1"), Some((second, false)));
+                continue;
+            }
+        } else {
+            if !asked {
+                world.comes_back();
+            }
+            assert_eq!(
+                world.asks("srv_1").job,
+                None,
+                "asked {asked}: it closes the first, and hands the second over"
+            );
+        }
+        assert_eq!(world.given_ahead("srv_2"), Some(second.clone()), "{labels}, asked {asked}");
+        world.reports(&world.held_by("srv_2").unwrap(), "srv_2", BuildEnd::Ready);
+        if labels == EVERY {
+            world.comes_back();
+        }
+        assert_eq!(world.given_its_own("srv_1"), Some((second, true)), "{labels}, asked {asked}");
+        world.reports(&world.held_by("srv_1").unwrap(), "srv_1", BuildEnd::Ready);
+        assert_eq!(world.waiting(), [], "{labels}, asked {asked}");
+    }
+}
+
+/// Its builder runs the `release:` command still, whatever its deployment says.
+#[test]
+fn a_deploy_kept_ready_while_its_builder_is_at_work_comes_first_until_the_builder_is_done() {
+    for labels in [EVERY, "prod,preview"] {
+        let world = World::labelled([labels, "build", "build"]);
+        let first = world.deploy("shop");
+        assert_eq!(world.given_ahead("srv_2"), Some(first.clone()));
+        world.is_kept_ready(&first);
+        let second = world.deploy("shop");
+        assert_eq!(world.asks("srv_3").job, None, "{labels}: srv_2 is building the first");
+        world.reports(&world.held_by("srv_2").unwrap(), "srv_2", BuildEnd::Ready);
+        assert_eq!(world.given_ahead("srv_3"), Some(second), "{labels}");
+    }
+}
+
+/// What became of its prebuild is nothing to a deployment that has ended: it stays ready, and its job is closed.
+#[test]
+fn a_deploy_kept_ready_whose_builders_went_quiet_stays_ready_and_its_job_is_closed() {
+    let world = World::labelled(["prod,preview", "build", "build"]);
+    let first = world.deploy("shop");
+    for attempt in 1..=POLICY.max_attempts {
+        assert_eq!(world.given_ahead("srv_2"), Some(first.clone()));
+        if attempt == POLICY.max_attempts {
+            world.is_kept_ready(&first);
+        }
+        world.goes_quiet("srv_2");
+        drop(block_on(world.builds().expire()).unwrap());
+        world.call_in();
+    }
+    world.comes_back();
+    assert_eq!(world.asks("srv_1").job, None);
+    assert_eq!(world.revision(&first).status, RevisionStatus::Ready);
+    assert_eq!(world.waiting(), []);
+}

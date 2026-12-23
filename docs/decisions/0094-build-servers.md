@@ -99,12 +99,17 @@ of the team's servers has nothing to do. This is the rule for that (`may_build_f
   - A prebuild whose build failed still fails the deploy, and is not built again.
 - **One deploy of an app at a time, the older one first**, whichever labels the app's server carries. A newer deploy of
   the same app and environment is not built ahead while an older one is still `building`, and not taken by the app's
-  server while an older one waits. An older one counts only as long as the queue holds its build: it waits, runs, or ended
-  with its deployment still to be told (`JobQueue::unended`). A deployment left `building` with no build in the queue, by
-  a control plane that stopped between making the two, is ended by nothing, so it holds nothing back. A server that hands
-  its builds over leaves the newer one alone meanwhile. One server built them one after the other; on two servers side by side their
-  `release:` commands (migrations) would overlap, as they could with two build servers until now. A builder that went
-  quiet no longer counts as building.
+  server while an older one waits. A server that hands its builds over leaves the newer one alone meanwhile. One server
+  built them one after the other; on two servers side by side their `release:` commands (migrations) would overlap, as
+  they could with two build servers until now. A builder that went quiet no longer counts as building.
+- **A deployment and its job may disagree**, being two records written one after the other, so whose turn it is
+  (`turns.rs`) asks both, and a deploy's turn is first, later or over. An older one counts only as long as the queue holds
+  its build: it waits, runs, or ended with its deployment still to be told (`JobQueue::unended`).
+  - A deployment left `building` with no build in the queue, by a control plane that stopped between making the two, is
+    ended by nothing, so it holds nothing back.
+  - A build queued again because its end was not heard of may wait while the late report makes its deployment ready. Its
+    turn is over, whatever became of its prebuild: the app's server closes the job, and the newer deploy goes on. Only
+    while a server is still at work on it does it keep its turn, since its `release:` command may be running.
 - **The `release:` command runs on the server that builds**, as it does on a build server. So a team that chose no build
   server may see its migrations run on its other server while the app's own is at work, and a database that lets in only
   the app's server has to let in the others too, or the deploy fails and names the server it was built on. That is meant:
@@ -122,11 +127,13 @@ what the old one built.
 builds for others. An app's server without `build` goes on as before: it waits for a prebuild that is queued or running
 while a build server is online, builds the deploy itself when none is, and fails it when the last attempt went quiet.
 
-Four broken versions fail: `must-fail-both` (the app's server comes back and builds at once, though another is building
+Seven broken versions fail: `must-fail-both` (the app's server comes back and builds at once, though another is building
 the revision), `must-fail-queued` (it waits for a prebuild that is only queued, while every other server is at work or
-away), `must-fail-newer` (it leaves the older deploy to its builder and builds the newer one meanwhile) and
+away), `must-fail-newer` (it leaves the older deploy to its builder and builds the newer one meanwhile),
 `must-fail-overlap` (an older deploy counts only while its job waits, so the newer one is built ahead while the app's
-server builds the older).
+server builds the older), and in `BuildServersSlipsMC`, where a deployment and its job disagree, `must-fail-lost` (one
+`building` with no job counts), `must-fail-over` (a server that hands its builds over holds the job of a deployment that
+has ended) and `must-fail-kept` (one kept ready no longer counts, though a server is at work on it still).
 
 ## Changed 23 December 2026: the queue hands out one of the two
 

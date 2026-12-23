@@ -35,6 +35,12 @@
 (* Whichever labels the app's server carries, a newer deploy is neither    *)
 (* built ahead nor taken until the older one has ended.                    *)
 (*                                                                         *)
+(* A deployment and its job are two records, written one after the other,  *)
+(* and may disagree (Slips): "lost", a deployment whose job was never      *)
+(* queued, which nothing ends; "late", a build that ended with its         *)
+(* deployment not told: it is queued again, and the report that was only   *)
+(* slow may still make the deployment ready while that job waits.          *)
+(*                                                                         *)
 (* Every server of the team, one taken or removed since among them, can    *)
 (* write over what the bucket holds at any time; the app's server takes    *)
 (* only what the control plane sealed for the server that built it         *)
@@ -56,7 +62,10 @@
 (* then still take; "newer" has it take the newer deploy while the older   *)
 (* one is with its builder. Of either: "overlap" has an older deploy count *)
 (* only while its job waits, so the newer one is built ahead while the     *)
-(* app's server builds the older.                                          *)
+(* app's server builds the older; "lost" has one count that no job will    *)
+(* end; "over" has a server that hands its builds over hold the job of a   *)
+(* deployment that has ended, as if an older one came first; "kept" has an *)
+(* older deploy kept ready count no more though a server builds it still.  *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -67,6 +76,7 @@ CONSTANTS
     MaxAttempts,  \* attempts a job makes before it gives up
     MaxFlaps,     \* times a build server goes offline or comes back, at most
     MaxWork,      \* times a server goes to work on another job, at most
+    Slips,        \* how a deployment and its job may disagree, one of them once: "lost", "late"
     Variant       \* "safe", or one of the broken ones above
 
 VARIABLES
@@ -76,7 +86,9 @@ VARIABLES
     flaps,     \* how often a build server went offline or came back
     busy,      \* busy[s]: server s is at work on a job that is none of these
     work,      \* how often a server went to work on such a job
-    deploy,    \* deploy[d], the deploy's job: "queued", "leased", "done" or "failed"
+    deploy,    \* deploy[d], the deploy's job: "queued", "leased", "done", "failed", or "lost": never queued
+    slip,      \* which of Slips happened, or "none"
+    owed,      \* the deploy whose report ended its job and has not reached its deployment yet, or 0
     pre,       \* pre[d], the prebuild job: [state, holder, attempts]; "quiet" gave up as its last builder went quiet
     kept,      \* kept[d], what the bucket holds as the build: "none", the "genuine" one, or a "forged" one
     has,       \* has[d]: the app's server has the build
@@ -87,7 +99,8 @@ VARIABLES
     revision   \* revision[d], the deployment: "building", "ready" or "failed"
 
 servers == <<carries, online, flaps, busy, work>>
-vars == <<servers, code, deploy, pre, kept, has, compiled, note, fooled, late, revision>>
+slipped == <<slip, owed>>
+vars == <<servers, slipped, code, deploy, pre, kept, has, compiled, note, fooled, late, revision>>
 
 Nobody == "nobody"
 App == "app"
@@ -103,16 +116,26 @@ AtWork(s) ==
     \/ busy[s]
     \/ \E d \in Ds : IF s = App THEN deploy[d] = "leased" ELSE pre[d].holder = s
 
+Ended(d) == revision[d] # "building"
+
+\* Whether a deploy comes before the newer ones: its job will end it, or a server is at work on it still.
+Counts(d) ==
+    \/ ~Ended(d) /\ (deploy[d] # "lost" \/ Variant = "lost")
+    \/ (Held(d) \/ deploy[d] = "leased") /\ Variant # "kept"
+
 \* Whether an older deploy of the app has yet to end: also one a server builds, whose job waits no longer.
-OlderFirst(d) == \E o \in Ds :
-    o < d /\ revision[o] = "building" /\ (Variant = "overlap" => deploy[o] = "queued")
+OlderFirst(d) == \E o \in Ds : o < d /\ Counts(o) /\ (Variant = "overlap" => deploy[o] = "queued")
+
+\* Whether the job of an older one is still there: the app's server takes them in order.
+OlderWaits(d) == \E o \in Ds : o < d /\ deploy[o] \in {"queued", "leased"}
 
 TypeOK ==
     /\ carries \in BOOLEAN
     /\ code \in [Ds -> {"good", "bad"}]
     /\ online \in [BuildServers -> BOOLEAN] /\ flaps \in 0..MaxFlaps
     /\ busy \in [Servers -> BOOLEAN] /\ work \in 0..MaxWork
-    /\ deploy \in [Ds -> {"queued", "leased", "done", "failed"}]
+    /\ deploy \in [Ds -> {"queued", "leased", "done", "failed", "lost"}]
+    /\ slip \in {"none"} \cup Slips /\ owed \in 0..Deploys
     /\ pre \in [Ds -> [state : {"none", "queued", "leased", "done", "failed", "quiet", "closed"},
                        holder : BuildServers \cup {Nobody}, attempts : 0..MaxAttempts]]
     /\ kept \in [Ds -> {"none", "genuine", "forged"}]
@@ -126,7 +149,8 @@ Init ==
     /\ code \in [Ds -> {"good", "bad"}]
     /\ online \in [BuildServers -> BOOLEAN] /\ flaps = 0
     /\ busy \in [Servers -> BOOLEAN] /\ work = 0
-    /\ deploy = [d \in Ds |-> "queued"]
+    /\ slip \in {"none"} \cup (Slips \cap {"lost"}) /\ owed = 0
+    /\ deploy = [d \in Ds |-> IF slip = "lost" /\ d = 1 THEN "lost" ELSE "queued"]
     /\ pre = [d \in Ds |-> [state |-> "none", holder |-> Nobody, attempts |-> 0]]
     /\ kept = [d \in Ds |-> "none"]
     /\ has = [d \in Ds |-> FALSE] /\ compiled = [d \in Ds |-> FALSE]
@@ -140,19 +164,19 @@ Helped == AtWork(App) \/ Variant = "queued"
 \* The prebuild is queued, once by its key, while the deploy's job waits: for an app's server without build while a
 \* build server is online, for one that carries it as an idle server asks for work. No older deploy comes first.
 Queue(d) ==
-    /\ deploy[d] = "queued" /\ pre[d].state = "none" /\ ~OlderFirst(d)
+    /\ deploy[d] = "queued" /\ ~Ended(d) /\ pre[d].state = "none" /\ ~OlderFirst(d)
     /\ IF carries THEN Helped /\ \E b \in BuildServers : online[b] /\ ~AtWork(b) ELSE Elsewhere
     /\ pre' = [pre EXCEPT ![d].state = "queued"]
-    /\ UNCHANGED <<servers, code, deploy, kept, has, compiled, note, fooled, late, revision>>
+    /\ UNCHANGED <<servers, slipped, code, deploy, kept, has, compiled, note, fooled, late, revision>>
 
 \* An online build server that is not at work claims the prebuild, only while the deploy's job waits.
 ClaimPre(b, d) ==
     /\ online[b] /\ ~AtWork(b) /\ pre[d].state = "queued"
     /\ (Variant = "stale" \/ deploy[d] = "queued")
-    /\ ~OlderFirst(d) /\ (carries => Helped)
+    /\ (Variant = "stale" \/ ~Ended(d)) /\ ~OlderFirst(d) /\ (carries => Helped)
     /\ late' = (late \/ deploy[d] # "queued")
     /\ pre' = [pre EXCEPT ![d] = [state |-> "leased", holder |-> b, attempts |-> @.attempts + 1]]
-    /\ UNCHANGED <<servers, code, deploy, kept, has, compiled, note, fooled, revision>>
+    /\ UNCHANGED <<servers, slipped, code, deploy, kept, has, compiled, note, fooled, revision>>
 
 \* The build server builds: a good revision is kept in the bucket unless the upload fails, which still ends the
 \* prebuild well; a bad one fails, and the build server says why.
@@ -165,43 +189,43 @@ FinishPre(b, d) ==
                                  THEN [revision EXCEPT ![d] = "ready"] ELSE revision
           ELSE /\ pre' = [pre EXCEPT ![d].state = "failed", ![d].holder = Nobody]
                /\ UNCHANGED <<kept, revision>>
-    /\ UNCHANGED <<servers, code, deploy, has, compiled, note, fooled, late>>
+    /\ UNCHANGED <<servers, slipped, code, deploy, has, compiled, note, fooled, late>>
 
 \* A build server that went quiet loses its lease: the prebuild is tried again, or gives up after its last attempt.
 RunOut(b, d) ==
     /\ pre[d].holder = b /\ Held(d) /\ ~online[b]
     /\ pre' = [pre EXCEPT ![d].state = IF pre[d].attempts >= MaxAttempts THEN "quiet" ELSE "queued",
                           ![d].holder = Nobody]
-    /\ UNCHANGED <<servers, code, deploy, kept, has, compiled, note, fooled, late, revision>>
+    /\ UNCHANGED <<servers, slipped, code, deploy, kept, has, compiled, note, fooled, late, revision>>
 
 \* A build server goes offline or comes back.
 Flap(b) ==
     /\ flaps < MaxFlaps
     /\ online' = [online EXCEPT ![b] = ~online[b]]
     /\ flaps' = flaps + 1
-    /\ UNCHANGED <<carries, busy, work, code, deploy, pre, kept, has, compiled, note, fooled, late, revision>>
+    /\ UNCHANGED <<carries, busy, work, slipped, code, deploy, pre, kept, has, compiled, note, fooled, late, revision>>
 
 \* A server that is not at work is given another job of the team's, and later is done with it.
 GoToWork(s) ==
     /\ work < MaxWork /\ ~AtWork(s)
     /\ busy' = [busy EXCEPT ![s] = TRUE]
     /\ work' = work + 1
-    /\ UNCHANGED <<carries, online, flaps, code, deploy, pre, kept, has, compiled, note, fooled, late, revision>>
+    /\ UNCHANGED <<carries, online, flaps, slipped, code, deploy, pre, kept, has, compiled, note, fooled, late, revision>>
 
 ComeBack(s) ==
     /\ busy[s]
     /\ busy' = [busy EXCEPT ![s] = FALSE]
-    /\ UNCHANGED <<carries, online, flaps, work, code, deploy, pre, kept, has, compiled, note, fooled, late, revision>>
+    /\ UNCHANGED <<carries, online, flaps, work, slipped, code, deploy, pre, kept, has, compiled, note, fooled, late, revision>>
 
 \* Another server of the team, or whoever took one, writes something of its own where the build is kept.
 Forge(d) ==
     /\ deploy[d] \in {"queued", "leased"} /\ kept[d] # "forged"
     /\ kept' = [kept EXCEPT ![d] = "forged"]
-    /\ UNCHANGED <<servers, code, deploy, pre, has, compiled, note, fooled, late, revision>>
+    /\ UNCHANGED <<servers, slipped, code, deploy, pre, has, compiled, note, fooled, late, revision>>
 
 \* When the app's server, free to ask for work, may take the deploy's job.
 MayClaim(d) ==
-    /\ ~OlderFirst(d) \/ Variant = "newer"
+    /\ (~OlderFirst(d) /\ ~OlderWaits(d)) \/ Variant = "newer"
     /\ IF carries
           THEN /\ (~Held(d) \/ Variant = "both")
                /\ (pre[d].state # "queued" \/ Variant # "queued")
@@ -213,7 +237,7 @@ MayClaim(d) ==
 \* The app's server claims its job. One whose prebuild failed is failed then and there, with the prebuild's reason. A
 \* prebuild given up because its builders went quiet does the same, unless the app's server carries build: it builds.
 ClaimDeploy(d) ==
-    /\ deploy[d] = "queued" /\ ~AtWork(App) /\ MayClaim(d)
+    /\ deploy[d] = "queued" /\ ~Ended(d) /\ ~AtWork(App) /\ MayClaim(d)
     /\ IF Variant # "retry" /\ (pre[d].state = "failed" \/ (pre[d].state = "quiet" /\ ~carries))
           THEN /\ deploy' = [deploy EXCEPT ![d] = "failed"] /\ revision' = [revision EXCEPT ![d] = "failed"]
                /\ UNCHANGED <<note, pre>>
@@ -221,18 +245,28 @@ ClaimDeploy(d) ==
                /\ note' = [note EXCEPT ![d] =
                     CASE pre[d].state = "done" /\ kept[d] = "genuine" -> "taken"
                       [] pre[d].state = "done" -> "notkept"
-                      [] carries /\ pre[d].state \in {"none", "queued", "quiet"} -> "unheld"
+                      [] carries /\ pre[d].state \in {"none", "queued", "quiet", "closed"} -> "unheld"
                       [] ~carries /\ ~Elsewhere -> "alone"
                       [] OTHER -> ""]
                /\ pre' = IF carries /\ pre[d].state = "queued" /\ Variant # "stale"
                             THEN [pre EXCEPT ![d].state = "closed"] ELSE pre
                /\ UNCHANGED revision
-    /\ UNCHANGED <<servers, code, kept, has, compiled, fooled, late>>
+    /\ compiled' = [compiled EXCEPT ![d] = FALSE]
+    /\ UNCHANGED <<servers, slipped, code, kept, has, fooled, late>>
+
+\* The app's server closes the job of a deployment that has ended, with no work, once no server builds it any more.
+Close(d) ==
+    /\ deploy[d] = "queued" /\ Ended(d) /\ ~AtWork(App) /\ ~Held(d) /\ ~OlderWaits(d)
+    /\ Variant = "over" => (carries \/ ~Elsewhere \/ Over(d))
+    /\ deploy' = [deploy EXCEPT ![d] = "done"]
+    /\ pre' = [pre EXCEPT ![d].state = IF @ = "queued" THEN "closed" ELSE @]
+    /\ UNCHANGED <<servers, slipped, code, kept, has, compiled, note, fooled, late, revision>>
 
 \* What of the bucket the app's server takes.
 Takes(d) == kept[d] = "genuine" \/ (Variant = "unchecked" /\ kept[d] = "forged")
 
-\* The app's server works its job: the build from the bucket when it is there, sealed, or built here.
+\* The app's server works its job: the build from the bucket when it is there, sealed, or built here. Its report ends the
+\* job first and then the deployment, which may be late.
 FinishDeploy(d) ==
     /\ deploy[d] = "leased"
     /\ fooled' = (fooled \/ (Takes(d) /\ kept[d] = "forged"))
@@ -240,11 +274,28 @@ FinishDeploy(d) ==
        /\ compiled' = [compiled EXCEPT ![d] = ~Takes(d)]
        /\ has' = [has EXCEPT ![d] = good]
        /\ deploy' = [deploy EXCEPT ![d] = IF good THEN "done" ELSE "failed"]
-       /\ revision' = [revision EXCEPT ![d] = IF @ # "building" THEN @ ELSE IF good THEN "ready" ELSE "failed"]
+       /\ \/ /\ revision' = [revision EXCEPT ![d] = IF @ # "building" THEN @ ELSE IF good THEN "ready" ELSE "failed"]
+             /\ UNCHANGED slipped
+          \/ /\ good /\ ~Ended(d) /\ slip = "none" /\ "late" \in Slips
+             /\ slip' = "late" /\ owed' = d
+             /\ UNCHANGED revision
     /\ UNCHANGED <<servers, code, pre, kept, note, late>>
+
+\* The late report reaches the deployment, unless that has ended otherwise meanwhile.
+Tell(d) ==
+    /\ owed = d /\ owed' = 0
+    /\ revision' = [revision EXCEPT ![d] = IF @ = "building" THEN "ready" ELSE @]
+    /\ UNCHANGED <<servers, slip, code, deploy, pre, kept, has, compiled, note, fooled, late>>
+
+\* A build that ended with its deployment not told is queued again.
+Again(d) ==
+    /\ deploy[d] = "done" /\ ~Ended(d)
+    /\ deploy' = [deploy EXCEPT ![d] = "queued"]
+    /\ UNCHANGED <<servers, slipped, code, pre, kept, has, compiled, note, fooled, late, revision>>
 
 Next ==
     \/ \E d \in Ds : Queue(d) \/ ClaimDeploy(d) \/ FinishDeploy(d) \/ Forge(d)
+    \/ \E d \in Ds : Close(d) \/ Tell(d) \/ Again(d)
     \/ \E b \in BuildServers, d \in Ds : ClaimPre(b, d) \/ FinishPre(b, d) \/ RunOut(b, d)
     \/ \E b \in BuildServers : Flap(b)
     \/ \E s \in Servers : GoToWork(s) \/ ComeBack(s)
@@ -253,6 +304,7 @@ Next ==
 \* for a prebuild that is queued for servers at work, as they finish what they hold.
 Fairness ==
     /\ \A d \in Ds : WF_vars(Queue(d)) /\ WF_vars(ClaimDeploy(d)) /\ WF_vars(FinishDeploy(d))
+    /\ \A d \in Ds : WF_vars(Close(d)) /\ WF_vars(Again(d))
     /\ \A b \in BuildServers, d \in Ds : WF_vars(ClaimPre(b, d)) /\ WF_vars(FinishPre(b, d)) /\ WF_vars(RunOut(b, d))
     /\ WF_vars(ComeBack(App))
     /\ \A b \in BuildServers : WF_vars(~carries /\ ComeBack(b))
@@ -286,6 +338,6 @@ NeverBoth == \A d \in Ds : ~(deploy[d] = "leased" /\ Held(d))
 OneDeployAtATime ==
     \A d, e \in Ds : (deploy[d] = "leased" \/ Held(d)) /\ (deploy[e] = "leased" \/ Held(e)) => d = e
 
-\* Every deploy ends, ready or failed, whatever its build servers do.
-EventuallyEnds == \A d \in Ds : <>(revision[d] # "building")
+\* Every deploy that has a job ends, ready or failed, whatever its build servers do.
+EventuallyEnds == \A d \in Ds : <>(Ended(d) \/ deploy[d] = "lost")
 =============================================================================
