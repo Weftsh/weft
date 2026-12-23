@@ -5,32 +5,14 @@
 // network" opens a form to make one, open from the start while the team has none. The list of projects and each
 // project's Access tab lead here, not the header.
 
-import { call, type Network } from "@weft/sdk";
+import type { Network } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";
 
-import { NameCreateForm } from "./name-create-form.tsx";
 import { NO_NETWORKS } from "./network-words.ts";
-import { Reveal, type Done } from "./reveal.tsx";
+import { Reveal } from "./reveal.tsx";
 import { Shell } from "./session.tsx";
-import { NetworkCard } from "./tab-code.ts";
+import { NetworkCard, NewNetwork } from "./tab-code.ts";
 import { useOperation, type Read } from "./use-operation.ts";
-
-function NewNetwork({ onMade, done }: { onMade: () => void; done: Done }) {
-  return (
-    <NameCreateForm
-      ariaLabel="Make a network"
-      placeholder="shop"
-      submitLabel="Make network"
-      pendingLabel="Making…"
-      done={done}
-      create={async (name) => {
-        await call("networks.create", { name });
-        onMade();
-        return `Made the network ${name}: put projects in it below.`;
-      }}
-    />
-  );
-}
 
 function NetworkList({ read, team }: { read: Read<readonly Network[]>; team: readonly string[] }) {
   if (read.error) return <Notice tone="error">{read.error.message}</Notice>;

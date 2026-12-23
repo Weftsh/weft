@@ -66,6 +66,21 @@ test("throws what the API said when it refuses", async () => {
   });
 });
 
+test("a gateway's answer, which says nothing, is told in words with its status", async () => {
+  // Over HTTP/2 there is no status text, so while the control plane restarts all a page has is the number.
+  globalThis.fetch = (async () => new Response(null, { status: 502 })) as typeof fetch;
+  const says = { status: 502, message: "the control plane did not answer (502): try again in a moment" };
+  await assert.rejects(call("servers.list", {}, { sleep: noSleep }), says);
+  await assert.rejects(call("projects.delete", { name: "shop" }), says);
+});
+
+test("a refusal with no reason in it says so, with its status", async () => {
+  for (const body of [null, "<h1>Too large</h1>", "{}", '{"message":""}']) {
+    globalThis.fetch = (async () => new Response(body, { status: 413 })) as typeof fetch;
+    await assert.rejects(call("projects.list", {}), { status: 413, message: "refused with 413, and no reason given" });
+  }
+});
+
 test("a GET that answers 503 once then 200 is tried again and succeeds", async () => {
   let hits = 0;
   globalThis.fetch = (async () => {
