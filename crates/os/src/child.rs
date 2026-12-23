@@ -4,6 +4,7 @@
 //! started. The Rust rule pack's `child-waited-on-without-a-limit` keeps std's own waits, which take none, out of the
 //! crates that run programs.
 
+use std::collections::VecDeque;
 use std::io::{Error, ErrorKind, Read, Result};
 use std::os::fd::AsFd;
 use std::os::unix::process::CommandExt;
@@ -12,6 +13,8 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{Pid, kill_process_group};
+
+use crate::output::ending;
 
 pub use rustix::process::Signal;
 
@@ -34,27 +37,30 @@ enum Stream {
 
 /// Runs `command`, in a process group of its own and reading nothing, and answers what it printed once it ends, as
 /// `Command::output` does. Not ended within `limit`, it is stopped with everything it started, and the error is of kind
-/// `TimedOut`. What the program started and left running is not waited for, whatever it still holds open.
+/// `TimedOut` and holds the end of what it had printed to its errors. What the program started and left running is not
+/// waited for, whatever it still holds open.
 pub fn output_within(command: &mut Command, limit: Duration) -> Result<Output> {
     output_at_most(command, limit, u64::MAX)
 }
 
 /// `output_within` of a program that prints as much as whoever wrote what it reads liked: of an output longer than
-/// `most` bytes, a little more than `most` is answered, which says that it was longer, and the rest is let go of.
+/// `most` bytes, its last `most` and one more are answered, which says that it was longer, and what came before them is
+/// let go of. `most` is no less than `output::TAIL`, or an error could begin inside a line.
 pub fn output_at_most(command: &mut Command, limit: Duration, most: u64) -> Result<Output> {
-    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let (mut stdout, mut stderr) = (VecDeque::new(), VecDeque::new());
+    let most = usize::try_from(most).unwrap_or(usize::MAX).saturating_add(1);
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let status = watched(command, limit, &mut |from, printed| {
         let held = match from {
             Stream::Output => &mut stdout,
             Stream::Errors => &mut stderr,
         };
-        if held.len() as u64 <= most {
-            held.extend_from_slice(printed);
-        }
+        held.extend(printed);
+        held.drain(..held.len().saturating_sub(most));
     })?;
-    let status = status.ok_or_else(|| took_longer(command, limit))?;
-    Ok(Output { status, stdout, stderr })
+    let stderr = Vec::from(stderr);
+    let status = status.ok_or_else(|| took_longer(command, limit, &ending(&stderr)))?;
+    Ok(Output { status, stdout: stdout.into(), stderr })
 }
 
 /// Runs `command` as `output_within` does, handing `printed` what it writes to its output as it comes; its errors go
@@ -71,7 +77,7 @@ pub fn printing_within(
 /// output are what the caller made them. Not ended within `limit`, it is stopped as `output_within` stops it.
 pub fn status_within(command: &mut Command, limit: Duration) -> Result<ExitStatus> {
     let mut child = command.process_group(0).spawn()?;
-    wait_within(&mut child, limit)?.ok_or_else(|| took_longer(command, limit))
+    wait_within(&mut child, limit)?.ok_or_else(|| took_longer(command, limit, ""))
 }
 
 /// Waits for `child`, which leads a process group of its own (`process_group(0)`), and answers how it ended; `None`
@@ -129,14 +135,17 @@ fn stop(child: &mut Child) {
     }
 }
 
-fn took_longer(command: &Command, limit: Duration) -> Error {
+/// The error of a program stopped at its limit, which had `said` this by then. That it was stopped is the last line,
+/// which is all that a list of failures shows.
+fn took_longer(command: &Command, limit: Duration, said: &str) -> Error {
     let program = command.get_program().to_string_lossy().into_owned();
     let limit = if limit.as_secs() == 0 {
         format!("{} ms", limit.as_millis())
     } else {
         format!("{} s", limit.as_secs())
     };
-    Error::new(ErrorKind::TimedOut, format!("{program} had not ended after {limit}, and was stopped"))
+    let said = if said.is_empty() { String::new() } else { format!("{program} said:\n{said}\n") };
+    Error::new(ErrorKind::TimedOut, format!("{said}{program} had not ended after {limit}, and was stopped"))
 }
 
 /// Hands `sink` everything `child` prints until it ends, and answers how it ended; `None` past `deadline`.

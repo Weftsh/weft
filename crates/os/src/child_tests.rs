@@ -65,6 +65,30 @@ fn stops_a_program_at_its_limit_with_everything_it_started() {
 }
 
 #[test]
+fn says_how_what_a_program_said_ended_when_it_is_stopped_at_its_limit() {
+    let limit = Duration::from_millis(500);
+    let error = output_within(&mut sh("echo out; echo one >&2; echo two >&2; sleep 60"), limit).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::TimedOut);
+    let why = "sh said:\none\ntwo\nsh had not ended after 500 ms, and was stopped";
+    assert_eq!(error.to_string(), why);
+}
+
+/// The end is what says where it stood, and it is there however much came before it: more than the most is let go of
+/// from the start.
+#[test]
+fn says_the_end_of_an_output_longer_than_its_most() {
+    let script = "yes early | head -c 300000 >&2; echo the end >&2; sleep 60";
+    let error = output_at_most(&mut sh(script), Duration::from_secs(2), 10_000).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::TimedOut);
+    let why = error.to_string();
+    assert!(why.ends_with("early\nthe end\nsh had not ended after 2 s, and was stopped"), "{why}");
+    assert!(why.len() < 5000, "{} bytes", why.len());
+    let said = output_at_most(&mut sh("yes | head -c 300000; echo end"), LONG, 10_000).unwrap();
+    assert_eq!(said.stdout.len(), 10_001);
+    assert!(said.stdout.ends_with(b"y\nend\n"));
+}
+
+#[test]
 fn does_not_wait_for_what_a_program_left_running_with_its_output() {
     let started = Instant::now();
     // In a session of its own, as a daemon makes itself: killing the group would not reach it, and it keeps the pipe.

@@ -30,6 +30,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   edge address that is not given back yet. The dashboard keeps such a time on one line.
 - The refusal of one share link too many says what `weft access allow`, its way round, opens: every preview of the project,
   and production where it asks for sign-in, until you take them off with `weft access deny`.
+- **A deploy whose `git` ran out of time says what `git` had said by then**, not only that it was stopped after 20
+  minutes. The token Weft reads your repository with is taken out of it.
 
 ### Apps on several servers
 

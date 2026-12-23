@@ -14,8 +14,8 @@ use weft_domain::{RepoRef, RepoToken, Timestamp};
 use weft_ports::{Source, SourceError};
 use weft_testkit::TempDir;
 
-use super::GitSource;
 use super::tests::upstream;
+use super::{GitSource, without};
 
 const TOKEN: &str = "ghs_reads-acme-shop-alone";
 
@@ -29,6 +29,9 @@ enum Serve {
     Git(PathBuf),
     /// Sends it on to another address, as a moved repository or a hostile host might.
     Redirect(String),
+    /// Names the commits there are, says back the `Authorization` it was sent when it is asked for one, and then nothing
+    /// more, with the connection open.
+    Stuck(PathBuf),
 }
 
 /// A request as read: its line, its headers (lowercased names) and its body.
@@ -96,6 +99,15 @@ fn backend(root: &Path, line: &str, headers: &[(String, String)], body: &[u8]) -
     answer
 }
 
+/// What a host says as it is asked for a commit, as git's protocol carries it to whoever waits: no commit it starts
+/// from, nothing in common, and a line for a person.
+fn says_and_stops(line: &str) -> Vec<u8> {
+    let line = format!("\u{2}{line}\n");
+    let said = format!("00000008NAK\n{:04x}{line}", line.len() + 4);
+    format!("HTTP/1.1 200 OK\r\nContent-Type: application/x-git-upload-pack-result\r\n\r\n{said}")
+        .into_bytes()
+}
+
 /// A server on a port of its own, and every `Authorization` header it was sent.
 fn server(serve: Serve) -> (String, Seen) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -104,6 +116,7 @@ fn server(serve: Serve) -> (String, Seen) {
     let record = seen.clone();
     let expected = format!("Basic {}", STANDARD.encode(format!("x-access-token:{TOKEN}")));
     std::thread::spawn(move || {
+        let mut held = Vec::new();
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
             let Some((line, headers, body)) = read_request(&mut stream) else { continue };
@@ -114,6 +127,15 @@ fn server(serve: Serve) -> (String, Seen) {
                     let target = line.split(' ').nth(1).unwrap_or("/");
                     format!("HTTP/1.1 302 Found\r\nLocation: {to}{target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                         .into_bytes()
+                }
+                Serve::Stuck(_) if body.ends_with(b"done\n") => {
+                    held.extend(stream.try_clone());
+                    says_and_stops(&format!("counting objects for {}", auth.unwrap_or_default()))
+                }
+                Serve::Stuck(root) => {
+                    // The protocol's first version, whose answer `says_and_stops` gives.
+                    let first: Vec<_> = headers.into_iter().filter(|(n, _)| n != "git-protocol").collect();
+                    backend(root, &line, &first, &body)
                 }
                 Serve::Git(root) if auth.as_deref() == Some(expected.as_str()) => {
                     backend(root, &line, &headers, &body)
@@ -227,6 +249,36 @@ fn stops_git_when_its_host_never_answers() {
     });
     let fetched = said.recv_timeout(std::time::Duration::from_secs(20)).expect("git is still waiting");
     assert!(matches!(&fetched, Err(SourceError::Failed(why)) if why.contains("was stopped")), "{fetched:?}");
+}
+
+/// What a host said before it went quiet says why the deploy failed, and a host can say back what it was sent.
+#[test]
+fn says_what_git_had_said_when_its_time_ran_out_and_never_the_token() {
+    let dir = TempDir::new("git-stuck");
+    upstream(dir.path());
+    let (base, seen) = server(Serve::Stuck(dir.path().to_path_buf()));
+    let source = GitSource { within: std::time::Duration::from_secs(3), ..GitSource::new(base) };
+    let fetched = source.fetch(&shop(), "main", None, Some(&token(TOKEN)), &dir.path().join("a"));
+    let Err(SourceError::Failed(why)) = fetched else { panic!("{fetched:?}") };
+    assert!(why.starts_with("git said:\nremote: counting objects for Basic [redacted]"), "{why}");
+    assert!(why.ends_with("\ngit had not ended after 3 s, and was stopped"), "{why}");
+    let basic = STANDARD.encode(format!("x-access-token:{TOKEN}"));
+    assert!(seen.lock().unwrap().iter().flatten().any(|auth| auth.ends_with(&basic)), "the host had it");
+    assert!(!why.contains(&basic) && !why.contains(TOKEN), "{why}");
+}
+
+/// Git is stopped at any moment, in the middle of a word too.
+#[test]
+fn takes_a_token_out_of_what_git_said_also_where_it_was_cut() {
+    let basic = STANDARD.encode(format!("x-access-token:{TOKEN}"));
+    for (said, shown) in [
+        (format!("sent {TOKEN}, then {basic}."), "sent [redacted], then [redacted]."),
+        (format!("sent {}\nstopped", &TOKEN[..TOKEN.len() - 1]), "sent [redacted]\nstopped"),
+        (format!("sent {}", &basic[..basic.len() / 2]), "sent [redacted]"),
+        ("remote: counting".to_owned(), "remote: counting"),
+    ] {
+        assert_eq!(without(&token(TOKEN), &said), shown);
+    }
 }
 
 #[test]
