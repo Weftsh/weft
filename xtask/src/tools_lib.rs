@@ -56,6 +56,10 @@ fn run_tests(root: &Path) -> Vec<String> {
         Ok(scripts) => scripts,
         Err(error) => return vec![error],
     };
+    let told = match what_git_tells_a_hook() {
+        Ok(names) => names,
+        Err(error) => return vec![error],
+    };
     let mut problems = Vec::new();
     for script in scripts {
         let name = script.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -68,7 +72,9 @@ fn run_tests(root: &Path) -> Vec<String> {
             continue;
         };
         let rel = script.strip_prefix(root).unwrap_or(&script).display();
-        match Command::new("env").args(with).arg(&script).current_dir(root).output() {
+        let mut test = Command::new("env");
+        test.args(with).arg(&script).current_dir(root);
+        match apart_from_the_commit(&mut test, &told).output() {
             Ok(output) if output.status.success() => {}
             Ok(output) => {
                 let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
@@ -88,6 +94,28 @@ fn run_tests(root: &Path) -> Vec<String> {
         }
     }
     problems
+}
+
+/// The variables by which git tells a hook, and all it starts, which repository and index a commit is being made in.
+fn what_git_tells_a_hook() -> Result<Vec<String>, String> {
+    let output = Command::new("git")
+        .args(["rev-parse", "--local-env-vars"])
+        .output()
+        .map_err(|error| format!("git rev-parse could not run: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("git rev-parse --local-env-vars exited with {}", output.status));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).lines().map(str::to_owned).collect())
+}
+
+/// `test` without those variables. The commit hook runs these tests, and git heeds a variable before the folder it runs in:
+/// a test that made a repository of its own wrote to the one being committed to. `git commit -a` then failed with "invalid
+/// object", and in a linked worktree the test's own commit landed on the branch.
+fn apart_from_the_commit<'a>(test: &'a mut Command, told: &[String]) -> &'a mut Command {
+    for name in told {
+        test.env_remove(name);
+    }
+    test
 }
 
 #[cfg(test)]
