@@ -134,6 +134,48 @@ Then("on a phone, {string} is drawn on one line", async ({ page }, words: string
   expect(Math.max(...lines), `lines "${words}" is drawn on`).toBe(1);
 });
 
+Then("on a desktop, no word of {string} is split", async ({ page }, words: string) => {
+  await page.setViewportSize(DESKTOP);
+  const split = await page.getByText(words).evaluate((element) => {
+    const found: string[] = [];
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const range = document.createRange();
+      for (const word of (texts.currentNode.textContent ?? "").matchAll(/[\p{L}\d]+/gu)) {
+        range.setStart(texts.currentNode, word.index);
+        range.setEnd(texts.currentNode, word.index + word[0].length);
+        if (range.getClientRects().length > 1) found.push(word[0]);
+      }
+    }
+    return found;
+  });
+  expect(split, `words of "${words}" on more than one line`).toEqual([]);
+});
+
+// What runs out of its own box is cut off by a row that hides it, where no sideways scroll tells of it: a branch did, on
+// Deployments and in its badge on Projects. So every line of the words is held against every box they stand in.
+Then("all of {string} can be read at desktop and phone widths", async ({ page }, words: string) => {
+  const drawn = page.getByText(words);
+  await expect(drawn.first()).toBeVisible();
+  for (const size of [DESKTOP, PHONE]) {
+    await page.setViewportSize(size);
+    const past = await drawn.evaluateAll((elements) =>
+      elements.map((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const right = Math.max(...[...range.getClientRects()].map((line) => line.right));
+        const boxes: number[] = [];
+        for (let box: Element | null = element; box; box = box.parentElement)
+          boxes.push(box.getBoundingClientRect().right);
+        return Math.round(right - Math.min(...boxes));
+      }),
+    );
+    expect(Math.max(...past), `pixels of "${words}" past the box it stands in at ${size.width}px`).toBeLessThanOrEqual(
+      0,
+    );
+  }
+});
+
 Then("the button {string} is in view", async ({ page }, name: string) => {
   await expect(page.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
 });

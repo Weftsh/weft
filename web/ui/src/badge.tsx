@@ -14,7 +14,7 @@ const TONES: Record<Tone, string> = {
 
 /**
  * A short state in words (never a colour alone): `ready`, `building`, `production`. A row that is short of room splits
- * none of them; one longer than its row, as a branch may be, breaks.
+ * none of them; one longer than its row, as a branch may be, breaks, in a box of its own that may be narrower than it.
  */
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
   return (
@@ -24,7 +24,7 @@ export function Badge({ tone = "neutral", children }: { tone?: Tone; children: R
         TONES[tone],
       )}
     >
-      {children}
+      <span className="min-w-0">{children}</span>
     </span>
   );
 }

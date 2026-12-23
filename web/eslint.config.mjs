@@ -9,6 +9,18 @@ import { defineConfig } from "eslint/config";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+/** A class wherever it is written, in a string or a template, that `selector` (what stands around it) holds. */
+const written = (selector, className) =>
+  ["Literal[value=", "TemplateElement[value.raw="].map((text) => `${selector}${text}/${className}/]`);
+
+// `overflow-wrap: anywhere` stands on the page's body (dashboard/app/globals.css). A `break-words` below it switched it
+// off again: the name of a variable took Vercel's import 187 pixels past a phone's edge, and a branch was cut off.
+const KEEPS_WRAPPING = written("", "(^|[\\s:])break-words(\\s|$)").map((selector) => ({
+  selector,
+  message:
+    "This switches off the page's `overflow-wrap: anywhere` (dashboard/app/globals.css) for all that stands in it: a flex or grid column is as wide as its longest word again. Leave it out. Only a narrow column that splits our own words takes `wrap-break-word`.",
+}));
+
 export default defineConfig(
   {
     ignores: [
@@ -45,6 +57,7 @@ export default defineConfig(
           message:
             "The page's className joined to the control's own classes may lose to them. Write dressed(own(\"own:h-10 own:px-4\"), className), from ./cx.ts.",
         })),
+        ...KEEPS_WRAPPING,
       ],
     },
   },
@@ -55,11 +68,15 @@ export default defineConfig(
     rules: {
       "no-restricted-syntax": [
         "error",
-        ...["Literal[value=", "TemplateElement[value.raw="].map((written) => ({
-          selector: `JSXOpeningElement[name.name=/^(main|body|html)$/] > JSXAttribute[name.name='className'] ${written}/\\boverflow-(x-)?(clip|hidden)\\b/]`,
+        ...written(
+          "JSXOpeningElement[name.name=/^(main|body|html)$/] > JSXAttribute[name.name='className'] ",
+          "\\boverflow-(x-)?(clip|hidden)\\b",
+        ).map((selector) => ({
+          selector,
           message:
             "This hides from the scenarios what is too wide for the page, and nobody can scroll to it. Make the content fit instead: let it wrap, or scroll inside its own box.",
         })),
+        ...KEEPS_WRAPPING,
       ],
     },
   },
