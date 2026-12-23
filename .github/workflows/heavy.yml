@@ -711,8 +711,6 @@ jobs:
             crates/application/src/install_pasta_keepalive.rs > "$RUNNER_TEMP/pasta.sh"
           sudo bash -euo pipefail -c '. /etc/os-release; . "$1"; pasta_keeps_tcp_alive "$ID:$VERSION_CODENAME" "$(uname -m)"' _ "$RUNNER_TEMP/pasta.sh"
           pasta --version; runc --version; buildah --version
-          # tools/e2e/up.sh asks for Postgres by Ubuntu 24.04's version, and this runner's system may have a newer one.
-          [ -d /usr/lib/postgresql/16 ] || sudo ln -s "$(ls /usr/lib/postgresql | sort -V | tail -1)" /usr/lib/postgresql/16
       - name: moto, standing in for a team's bucket
         run: python3 -m venv "$WALK_MOTO" && "$WALK_MOTO/bin/pip" install --quiet 'moto[server]==5.2.6'
       - name: The dashboard and weft.sh, built, and Chromium
