@@ -1,14 +1,16 @@
 //! The job queue. Every change reads the job's row with `FOR UPDATE`, applies the domain's lease rules
 //! (`weft_domain::Lease`) and writes it back in the same transaction, so two control-plane instances can
-//! never both hand out, renew or finish one job. Claiming skips rows another transaction holds.
+//! never both hand out, renew or finish one job. Expiring skips rows another transaction holds, as claiming does but for a
+//! deploy's job and its prebuild (`jobs_beside.rs`).
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 use weft_domain::{
-    Job, JobId, JobKind, JobState, Lease, MOST_WAITING_JOBS, ProjectId, Rebuild, RepoRef, RevisionId,
-    RunCommand, ServerId, Timestamp,
+    Job, JobId, JobKind, JobState, Lease, MOST_WAITING_JOBS, Prebuild, ProjectId, Rebuild, RepoRef,
+    RevisionId, RunCommand, ServerId, Timestamp,
 };
 use weft_ports::{JobQueue, JobQueueError};
 
@@ -23,6 +25,8 @@ macro_rules! columns {
     };
 }
 
+#[path = "jobs_beside.rs"]
+mod beside;
 #[path = "jobs_told.rs"]
 mod told;
 
@@ -225,8 +229,8 @@ impl JobQueue for PgStores {
         Err(JobQueueError::Unavailable(format!("{key} kept changing while it was queued")))
     }
 
-    /// Reads what waits without locking it, then locks one job the caller accepts and checks again that it is
-    /// still claimable: a server never holds locks on jobs that are not its own to take.
+    /// Reads what waits without locking it, then locks one job the caller accepts, and the one beside it, and judges
+    /// again that it may be handed out: a server never holds locks on jobs that are not its own to take.
     async fn claim(
         &self,
         server: &ServerId,
@@ -237,18 +241,9 @@ impl JobQueue for PgStores {
     ) -> Result<Option<Job>, JobQueueError> {
         for candidate in self.waiting(projects, now).await?.into_iter().filter(|job| eligible(job)) {
             let mut tx = self.pool.begin().await.map_err(unavailable)?;
-            let row = sqlx::query(concat!(
-                "SELECT ",
-                columns!(),
-                " FROM jobs WHERE id = $1 FOR UPDATE SKIP LOCKED"
-            ))
-            .bind(candidate.id.as_str())
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-            let Some(row) = row else { continue };
-            let mut job = read_job(&row)?;
-            if job.lease.claimable(now) {
+            let (found, beside) = Self::locked_with_beside(&mut tx, &candidate).await?;
+            let given = found.filter(|job| job.may_be_handed_out(beside.as_ref(), now));
+            if let Some(mut job) = given {
                 job.lease.claim(server, now, lease)?;
                 write(&mut tx, &job, now).await?;
                 tx.commit().await.map_err(unavailable)?;
@@ -257,6 +252,25 @@ impl JobQueue for PgStores {
             tx.commit().await.map_err(unavailable)?;
         }
         Ok(None)
+    }
+
+    async fn close(
+        &self,
+        id: &JobId,
+        server: &ServerId,
+        now: Timestamp,
+        outcome: Result<(), String>,
+    ) -> Result<Option<Job>, JobQueueError> {
+        self.close_job(id, server, now, outcome).await
+    }
+
+    async fn prebuilds(
+        &self,
+        projects: &[ProjectId],
+        revisions: &[RevisionId],
+        now: Timestamp,
+    ) -> Result<BTreeMap<RevisionId, Prebuild>, JobQueueError> {
+        self.prebuilds_of(projects, revisions, now).await
     }
 
     async fn open(&self, project: &ProjectId) -> Result<usize, JobQueueError> {

@@ -51,7 +51,7 @@ const ARCHIVE: &str = "a folder, packed";
 /// What the server at `SSH_HOST` answers to every command: what it says of itself is all that is read.
 const UBUNTU: &str = "x86_64\n--- os-release\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n\
 --- weft\nsystemd=yes\nsystemd 255 (255.4-1ubuntu8.18)\nroot=root\nMemTotal:        2014340 kB\n";
-const SSH_HOST: &str = "203.0.113.20";
+pub(super) const SSH_HOST: &str = "203.0.113.20";
 
 /// The state with every vendor an operation needs, each in memory, and no limit on how often anyone asks.
 async fn outfitted(stripe: &Arc<FakeStripe>, mailer: &MemoryMailer, clock: &Arc<ManualClock>) -> State {

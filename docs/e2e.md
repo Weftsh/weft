@@ -2897,6 +2897,12 @@ srv_build's agent stopped, the next deploy of main waited until srv_build counte
 it itself ("kept this build in the team's bucket, for any server that lacks it") and served `shop v2 at /`; `weft servers
 list` showed srv_build offline. Last run 6 December 2026.
 
+Run again on 23 December 2026 with a control plane on Postgres and an app whose build takes 20 seconds, for what the queue
+hands out while a build server holds a prebuild. srv_build relabelled `prod` part way through: srv_app was given nothing
+until the prebuild was done, then took the build from the bucket. srv_build killed part way through: srv_app was given the
+deploy once the lease had run out and srv_build counted as offline (44 s), and built it; srv_build back again was given
+nothing, and the prebuild was closed.
+
 Run on 23 December 2026 with two kinds of processor, on `up.sh`'s stack with moto: srv_a as the app's server and srv_build,
 real agents on x86_64, and srv_arm played with `curl` as an agent that says `"arch": "aarch64"` and builds for others.
 With srv_arm the only one labelled `build`, srv_a built shop's deploy itself, and srv_arm, asking all the while, was given

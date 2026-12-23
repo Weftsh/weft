@@ -1,21 +1,22 @@
 //! The pool as the autoscaler sees it (`weft_domain::autoscale`): each server with what its apps set aside, whether
 //! Weft may remove it and whether its apps may move, built from what agents report and where apps are.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
     BOOT_DEADLINE, CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Placement, Pool, PoolServer,
-    PoolState, ProjectId, ServerId, ServerLabel, ServerLoad, ServerRecord, Standing, Timestamp, capacities,
-    place,
+    PoolState, ProjectId, ServerCapacity, ServerId, ServerLabel, ServerLoad, ServerRecord, Standing,
+    Timestamp, capacities, place,
 };
 
 use crate::placing::app_of;
 use crate::whereabouts::Whereabouts;
 
 /// What waits for a server: the builds of apps placed nowhere yet, and the apps failed servers hold for want of a
-/// server fit for them (decision 0177). Each counts only while no server of the pool has room for it.
+/// server fit for them (decision 0177). They count together: only those the pool has no room for beside the others.
+/// `jobs` are oldest first, as the queue lists them.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Waiting<'a> {
     pub jobs: &'a [Job],
@@ -28,7 +29,8 @@ pub struct Waiting<'a> {
 /// account's limit. An app moving off a server counts as one of its apps
 /// until its move is over, and a pinned production that moved off it for as long as it forwards its domains, so
 /// the server is not destroyed while it still forwards (decision 0071); a server running a pinned production keeps
-/// its apps. A server the team's `edge` names is kept as well (decision 0086). A spread holds its room and counts as
+/// its apps. A server the team's `edge` names, or whose address may lead visitors to it, is kept as well (decision
+/// 0086). A spread holds its room and counts as
 /// one of its server's apps until it is gone (decision 0178), and a server takes spreads where it takes productions and
 /// its agent says it takes spreads. What each server is labelled for says which apps may move to it.
 pub fn pool_of(
@@ -64,7 +66,7 @@ pub fn pool_of(
             },
             removable: made.iter().any(|m| m.id == c.id),
             movable: !keeps(&c.id),
-            edge: edge.is_some_and(|e| e.names(&c.id)),
+            edge: edge.is_some_and(|e| e.keeps(&c.id, now)),
             memory_total_mb: c.memory_total_mb,
             memory_reserved_mb: c.memory_reserved_mb,
             apps: u32::try_from(apps_on(&c.id, whereabouts)).unwrap_or(u32::MAX),
@@ -97,25 +99,46 @@ pub fn pool_of(
     let gone_quiet = made.iter().filter(|m| !servers.iter().any(|s| s.id == m.id)).count();
     // `decide` compares the whole pool with the limit; the account's limit is on the servers Weft made.
     let limit = (max_servers as usize + fixed).saturating_sub(gone_quiet);
-    let mut unplaceable: BTreeMap<(ProjectId, EnvTarget), u64> = BTreeMap::new();
-    for app in waiting.jobs.iter().map(app_of) {
-        let placed = placements.iter().any(|p| p.project == app.0 && p.environment == app.1);
-        let need = Need::for_environment(app.1);
-        if !placed && place(&need, &room).is_err() {
-            unplaceable.insert(app, need.memory_mb);
-        }
-    }
-    // A failed server is offline, so the room it has is no room: its apps count as builds placed nowhere do.
-    for app in waiting.stranded {
-        let need = Need { memory_mb: app.memory_mb, ..Need::for_environment(app.environment) };
-        if place(&need, &room).is_err() {
-            unplaceable.insert((app.project.clone(), app.environment), need.memory_mb);
-        }
-    }
-    let waiting_mb = unplaceable.values().sum();
+    let waiting_mb = left_over_mb(waiting, placements, room);
     let in_pool = |server: &ServerId| servers.iter().any(|s| &s.id == server);
     let spreads = spreads.iter().filter(|s| in_pool(&s.server)).cloned().collect();
     Pool { servers, waiting_mb, max_servers: u32::try_from(limit).unwrap_or(u32::MAX), spreads }
+}
+
+/// The memory of the waiting apps that find no room in `room`, each that fits taking its memory where placement would put
+/// it. The apps of failed servers come first, since visitors wait for them, then new apps, the oldest deploy first. An
+/// app counts once, and not at all where it has a server that is not the failed one.
+fn left_over_mb(waiting: Waiting<'_>, placements: &[Placement], mut room: Vec<ServerCapacity>) -> u64 {
+    let server_of = |(project, environment): &(ProjectId, EnvTarget)| {
+        placements.iter().find(|p| &p.project == project && &p.environment == environment).map(|p| &p.server)
+    };
+    let stranded = waiting.stranded.iter().filter_map(|placed| {
+        let app = (placed.project.clone(), placed.environment);
+        // What a failover pass left may have a server by now, where its memory is set aside already.
+        let stays = server_of(&app).is_none_or(|server| server == &placed.server);
+        let need = Need { memory_mb: placed.memory_mb, ..Need::for_environment(app.1) };
+        stays.then_some((app, need))
+    });
+    let new = waiting.jobs.iter().map(app_of).filter(|app| server_of(app).is_none());
+    let new = new.map(|app| {
+        let need = Need::for_environment(app.1);
+        (app, need)
+    });
+    let mut counted = BTreeSet::new();
+    let mut left_over = 0_u64;
+    for (app, need) in stranded.chain(new) {
+        if !counted.insert(app) {
+            continue;
+        }
+        let server = place(&need, &room).ok();
+        match server.and_then(|id| room.iter_mut().find(|c| c.id == id)) {
+            Some(server) => {
+                server.memory_reserved_mb = server.memory_reserved_mb.saturating_add(need.memory_mb);
+            }
+            None => left_over = left_over.saturating_add(need.memory_mb),
+        }
+    }
+    left_over
 }
 
 /// The apps placed on `server`, with those moving off it whose move is not over, those it still forwards for, and the

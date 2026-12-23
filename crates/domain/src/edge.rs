@@ -63,6 +63,19 @@ impl EdgeRecord {
         self.routes.contains(server)
     }
 
+    /// Whether `server` keeps its place among the team's servers at `now` for the edge: while the edge names it, or the
+    /// address may be routed to it and somebody is led there. One that left is told no more where the apps run
+    /// (`EdgeAddressToldMC.must-fail-retired` and `must-fail-arriving`).
+    pub fn keeps(&self, server: &ServerId, now: Timestamp) -> bool {
+        self.names(server) || (self.may_be_routed_to(server) && self.leads_somebody(now))
+    }
+
+    /// Whether anybody may be led to the address at `now`: with a holder the names are there, and with none until
+    /// resolvers have let them go.
+    pub fn leads_somebody(&self, now: Timestamp) -> bool {
+        self.holder.is_some() || self.leads_nobody_at().is_none_or(|at| now < at)
+    }
+
     /// `routes`, once a pass has read the address at `at` (`None` for no server of Weft's): the holder alone where it is
     /// there, and otherwise the holder too, to which the provider is then asked to move it. None that it was asked for
     /// before is dropped until then, as the provider says yes before it has moved the address, and may fail to, and its

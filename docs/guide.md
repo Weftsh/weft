@@ -36,7 +36,8 @@ and 0175). The server's own SSH key is kept the first
 time, and a server that presents another later is sent nothing. `weft servers install-script <id> | ssh
 root@<host> bash` does the same by hand, over your own SSH; as another user, on another port, it is
 `weft servers install-script <id> | ssh -p 2222 deploy@<host> sudo -n bash`. The server's row in the dashboard writes it
-out for you, to run where you ran `weft login`: the script holds the server's own key, which a browser is not given.
+out for you, to run where you ran `weft login`: the script holds the key that enrols the
+server, which a browser is not given.
 `weft servers remove <id>` takes a server back out of the team: refused while
 an app runs on it, it takes Weft off the server over SSH with the `weft-uninstall` every install leaves there, forgets
 the server's SSH key and refuses its agent's key from then on; a server it cannot reach is removed all the same, and
@@ -180,8 +181,8 @@ each is built there from the commit it was deployed at, so it serves the same co
 they were.
 
 Second, a connected account is autoscaled (decision 0025): every half minute the control plane looks at the pool, and
-when apps set aside more than 80% of the memory on active servers, or a build waits for an app no server has
-room for, it adds a server there, within the limit. It weighs load as well (decision 0093): a server running two or
+when apps set aside more than 80% of the memory on active servers, or the apps waiting for a server do not all fit
+on the ones there are, it adds a server there, within the limit. It weighs load as well (decision 0093): a server running two or
 more apps is busy when they use more than 80% of its processors for three minutes running, when one of them answers
 at least twice as slowly while asked half as often again, or when their requests are rising fast enough to fill it within ten
 minutes, about the time a new server takes to take its first app. Then the busiest app (the slow one, when that is
@@ -195,7 +196,8 @@ billed, and how to remove it. When the load is low, a server Weft made is draine
 first, one at a time (decision 0071), unless one fits nowhere or is a production that a custom domain reaches by
 that server's address, which only you can point elsewhere; then it is kept, and `weft activity` says why. `weft
 servers drain <server>` moves a server's apps off by hand (`weft servers undrain` stops it, letting the move under
-way finish), and `weft servers destroy` refuses a server that still runs any. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
+way finish), and `weft servers destroy` refuses a server that still runs any. With edge mode on, one that visitors still reach by the
+edge address is left draining until your provider has moved the address: destroy it again then. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
 is given up on and destroyed, and a server whose creation went unanswered keeps its place under the limit until
 the provider is asked what it holds, within ten minutes, so nothing is billed unseen or made twice (decision 0038);
 until then `weft servers destroy` says it cannot tell yet, and asks you to try again.
@@ -921,9 +923,10 @@ it answering again.
 
 A browser signed in with GitHub uses the API with its session, as the dashboard does (decision 0042): a member's
 session acts for their team, a change it asks for must come from the control plane's own pages (another site's
-is refused with 403), it is not given variables' values and may not make a token, run a command or add a member (`weft env
-pull`, `weft tokens create`, `weft run` and `weft members add` do, with a token; the Team page adds a member once GitHub
-has confirmed who asks), and `POST /v1/auth/sign-out` ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
+is refused with 403), it is not given variables' values or a server's install script, and may not make a token, run a
+command or add a member (`weft env pull`, `weft servers install-script`, `weft tokens create`, `weft run` and `weft members
+add` do, with a token; the Team page adds a member once GitHub has confirmed who asks), and `POST /v1/auth/sign-out`
+ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
 dashboard's built files (`pnpm --dir web/dashboard build` makes `web/dashboard/out`) and the control plane serves
 them at every path the API does not answer: a member signs in with GitHub and sees and makes their team's
 projects, through the same operations as the CLI and MCP. Someone signed in but on no team is told who can add

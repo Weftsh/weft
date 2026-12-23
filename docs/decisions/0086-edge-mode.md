@@ -126,18 +126,24 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   nothing: its server is taken last, and while none has said it, a quiet holder that answers keeps the address however
   long it is quiet. A standby that is fit stays the standby whether or not it has said it.
 - **A server leaves the edge before it leaves the pool.** A server that starts draining, is labelled away from `prod`,
-  or is removed is replaced in the edge at the next pass, and a retired server is not destroyed while the edge names it
-  or the provider routes the address to it. Changed 21 December 2026: where the edge has no holder, because no server is
-  left that can take the address, it goes with the address still routed to it: nothing would route it elsewhere, so it
-  was retired, billed and never destroyed. Changed 22 December 2026: it goes once the address leads nobody there, two of
-  DNS's TTLs after the first pass over the team's names that read the edge with no holder and finished (`names_left`, as
-  for an address turned off, below), and until then it stands, passing on requests with the last routing table it was
-  given. A server that takes the address meanwhile ends the wait, and one that lost it again begins another. A server
-  Weft removes waits a few minutes more for it, and as long as Weft's names cannot be published. The provider takes the
-  address off a machine it deletes, and the next server to join is given it by the next pass. The autoscaler never
-  chooses one the edge names when it frees room: it drains another server, or holds when only the edge's are left. A
-  person may still drain one, and the edge hands its part on. Should the edge name a server just as the autoscaler
-  drains it, the next pass replaces it, as for any server that starts draining.
+  or is removed is replaced in the edge at the next pass, and is neither retired nor destroyed while the edge names it,
+  or the provider routes the address to it or may come to (`routes`). Changed 23 December 2026: only its destroy waited.
+  A retired server's agent is given no routing table any more, so it refused each app deployed since, while visitors
+  went on arriving there. Now it stays draining and is told where the apps run until the address has left it. The
+  autoscaler removes it then. `weft servers destroy` leaves it draining, so that the edge hands its part on, and says
+  that it can be destroyed once the cloud has moved the address: whoever asked asks again, or the autoscaler removes it
+  where it is on. Where the provider does not say where the address is, the server is kept, and the activity log says
+  so. Changed 21 December 2026: where the edge has no holder, because no server is left that can take the address, it
+  goes with the address still routed to it: nothing would route it elsewhere, so it was retired, billed and never
+  destroyed. Changed 22 December 2026: it goes once the address leads nobody there, two of DNS's TTLs after the first
+  pass over the team's names that read the edge with no holder and finished (`names_left`, as for an address turned off,
+  below), and until then it stands, passing on requests. A server that takes the address meanwhile ends the wait, and
+  one that lost it again begins another. A server Weft removes waits a few minutes more for it, and as long as Weft's
+  names cannot be published. The provider takes the address off a machine it deletes, and the next server to join is
+  given it by the next pass. The autoscaler never chooses one the edge names when it frees room: it drains another
+  server, or holds when only the edge's are left. A person may still drain one, and the edge hands its part on. Should
+  the edge name a server just as the autoscaler drains it, the next pass replaces it, as for any server that starts
+  draining.
 - **Turning it off** points every name back at its server's own address first, then gives the address back to the
   provider, and the edge servers stop passing. Changed 21 December 2026: the two minutes before it is given back run
   from the first pass over the team's names that read the edge as off and finished (`names_left`), not from the moment it
@@ -157,11 +163,11 @@ an edge's or given back, and the address of an edge that is on never is. `specs/
 the address go: no name leads to an address that was given back, nor to the last server that carried it once that one is
 destroyed, and both go in the end. `specs/tla/EdgeAddress.tla` models two control planes, the provider and servers that
 are cut off, stop answering, recover, drain and are destroyed, each with the routing table it last fetched: the record
-never names a server that is gone, no server is destroyed with the address while another is to take it, the address never
-goes to a server without its part in the edge while another that has one could take it, a quiet holder that answers keeps
-it until its five minutes are over, the server the address is routed to is never told to stop passing, the address ends up
-on a server that answers and passes on while there is one, and a server that drained is destroyed in the end, the last one
-too.
+never names a server that is gone, no server is destroyed with the address while another is to take it, the address
+never goes to a server without its part in the edge while another that has one could take it, a quiet holder that
+answers keeps it until its five minutes are over, the server the address is routed to is never told to stop passing, and
+is not retired before the address has left it, the address ends up on a server that answers and passes on while there is
+one, and a server that drained is destroyed in the end, the last one too.
 
 ## Why
 

@@ -8,5 +8,6 @@ invalid:
   - 'async fn f(&self) { self.jobs.enqueue(Job { id, kind, lease, created_at }).await?; }'
   - 'async fn f(&self) { let claimed = self.jobs.claim(server, now, lease, &eligible).await?; }'
   - 'async fn f(&self) { self.jobs.finish(id, server, now, Ok(())).await?; }'
+  - 'async fn f(&self) { self.jobs.close(id, server, now, Err(why)).await?; }'
   - 'async fn f(&self) { for job in self.jobs.expire(now).await? {} }'
   - 'async fn f(state: &State) { state.jobs.finish(id, server, now, Ok(())).await?; }'

@@ -3,10 +3,11 @@ use std::time::Duration;
 use weft_adapter_fakes::{
     FakeCloud, ManualClock, MemoryActivity, MemoryClouds, MemoryServers, SequentialIds, TestSealer,
 };
-use weft_domain::{AgentReport, EnvTarget, Placement, ProjectId, Standing};
+use weft_domain::{AgentReport, EnvTarget, Placement, ProjectId, Standing, Timestamp};
 use weft_testkit::block_on;
 
 use super::*;
+use crate::edge_leaving::guarded;
 use crate::server_install::test_release;
 use quiet::Routers;
 
@@ -94,7 +95,8 @@ impl World {
         let clouds = edge.cloud();
         let destroy = clouds.destroy_server(&self.cloud, server);
         let now = self.clock.now();
-        block_on(guarded(&self.servers, &self.cloud, "provider-token", server, now, destroy)).map(|_| ())
+        let account = async { Ok(("provider-token".to_owned(), self.made())) };
+        block_on(guarded(&self.servers, &self.cloud, account, server, now, destroy)).map(|_| ())
     }
 
     fn made(&self) -> Vec<CloudServer> {

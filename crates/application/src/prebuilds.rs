@@ -170,7 +170,8 @@ impl<
         Ok(Some(job))
     }
 
-    /// Ends a job `server` holds with no work done, changing no deployment, and returns it as it ended.
+    /// Ends a job `server` holds, or that waits, with no work done, changing no deployment, and returns it as it ended:
+    /// none if another took it since.
     async fn close(
         &self,
         server: &ServerId,
@@ -182,17 +183,11 @@ impl<
             JobState::Leased { server: holder, until } => holder == server && now < *until,
             _ => false,
         };
-        if !held {
-            let this = |candidate: &Job| candidate.id == job.id;
-            if crate::traced_jobs::Traced(self.jobs)
-                .claim(server, std::slice::from_ref(job.kind.app().0), now, self.policy.lease, &this)
-                .await?
-                .is_none()
-            {
-                return Ok(None);
-            }
+        let queue = crate::traced_jobs::Traced(self.jobs);
+        if held {
+            return Ok(Some(queue.finish(&job.id, server, now, outcome).await?));
         }
-        Ok(Some(crate::traced_jobs::Traced(self.jobs).finish(&job.id, server, now, outcome).await?))
+        Ok(queue.close(&job.id, server, now, outcome).await?)
     }
 
     /// Ends a prebuild's deployment as the prebuild ended, while the deploy's job still waits: failed or skipped

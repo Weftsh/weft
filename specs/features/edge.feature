@@ -170,6 +170,44 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     When the 4096 MB server asks for its routing table
     Then it carries no edge address
 
+  Scenario: The autoscaler removes an old holder only once the cloud has moved the address
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft edge enable --cloud hetzner`
+    When I drain the 4096 MB server
+    And Weft looks at the edge, and the cloud does not answer when it is asked to move the address
+    And the autoscaler looks at the pool
+    And I run `weft deploy shop`
+    And the server takes its next job
+    And the 4096 MB server asks for its routing table
+    Then the cloud routes 95.217.0.50 to the 4096 MB server
+    And it carries the edge address 95.217.0.50
+    And it passes shop.weft.test to 95.217.0.10
+    When Weft looks at its servers
+    And Weft looks at its servers
+    And the autoscaler looks at the pool
+    Then the cloud routes 95.217.0.50 to the 2048 MB server
+    And `weft activity` says once "destroyed the 4096 MB server", each server by its id
+
+  Scenario: A server a person removes goes on passing requests until the cloud has moved the address
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft edge enable --cloud hetzner`
+    When I destroy the 4096 MB server
+    Then the command fails with exit code 6
+    And it says "it answers there until the cloud has moved it to another server"
+    When Weft looks at the edge, and the cloud does not answer when it is asked to move the address
+    And I run `weft deploy shop`
+    And the server takes its next job
+    And the 4096 MB server asks for its routing table
+    Then the cloud routes 95.217.0.50 to the 4096 MB server
+    And it passes shop.weft.test to 95.217.0.10
+    When Weft looks at its servers
+    And Weft looks at its servers
+    And I destroy the 4096 MB server
+    Then the command succeeds
+    And the cloud routes 95.217.0.50 to the 2048 MB server
+
   Scenario: Weft removes no server the edge names when the pool has room to spare
     Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
     And I ran `weft edge enable --cloud hetzner`

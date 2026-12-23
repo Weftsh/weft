@@ -19,6 +19,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   that is signed in already. The client gets its code only when GitHub names the account that asked. Letting one in to
   read stays one click. Tests hold each way this could go wrong, from a model of it (decision 0161).
 
+- **A deploy is never built on two servers at once** where a build server builds for the others. Asked for in the same
+  moment, its build ahead and its own job could go to a server each, and its `release:` command ran on both. A build
+  server that goes offline part way holds the deploy back until its turn runs out, half a minute (decision 0094).
+- **The autoscaler counts the memory waiting apps need together.** Three new apps that each fit into the same last gap
+  counted as none waiting, and no server was added for the two that do not fit. Apps of a failed server take the room
+  there is first, then new apps, the oldest deploy first (decision 0025).
+
 ### Dashboard
 
 - **A member is added from the Team page once GitHub confirms who adds them**, also in a browser that is signed in already.
@@ -99,6 +106,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - With edge mode on, a server that hands the edge address on goes on answering for every app until your cloud provider has
   moved the address. While the provider was slow, out of reach or refused, visitors still arrived at a server that drained
   or lost its `prod` label, and it refused HTTPS for every app it does not run (decision 0086).
+- With edge mode on, a server is removed only once your cloud provider has moved the edge address away from it. The
+  autoscaler waits for that, and `weft servers destroy` leaves the server draining and says to ask again. Such a server
+  was no longer told of new deployments, and refused them to the visitors who still arrived there (decision 0086).
 - `weft rollback` and `weft promote` say "now serves" only where production's server said so. Otherwise they say that it
   moves over at once if it still has that deployment's build, and builds it again first if not. `weft deployments list`
   and the dashboard say which deployment visitors get meanwhile and, where that build failed, why; the activity log has a

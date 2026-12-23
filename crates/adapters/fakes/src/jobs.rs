@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use weft_domain::{Job, JobId, JobState, MOST_WAITING_JOBS, ProjectId, ServerId, Timestamp};
+use weft_domain::{
+    Job, JobId, JobState, MOST_WAITING_JOBS, Prebuild, ProjectId, RevisionId, ServerId, Timestamp,
+};
 use weft_ports::{JobQueue, JobQueueError, UNTOLD_AFTER};
 
 use crate::lock;
@@ -64,12 +66,48 @@ impl JobQueue for MemoryJobs {
         eligible: &(dyn Fn(&Job) -> bool + Sync),
     ) -> Result<Option<Job>, JobQueueError> {
         let mut jobs = lock(&self.0);
-        let mine = |j: &Job| projects.contains(j.kind.app().0) && j.lease.claimable(now) && eligible(j);
-        let Some(job) = jobs.iter_mut().find(|j| mine(j)) else {
+        let mine = |j: &&Job| projects.contains(j.kind.app().0) && j.lease.claimable(now) && eligible(j);
+        let given = |j: &&Job| {
+            let key = j.kind.beside();
+            let beside = key.and_then(|key| jobs.iter().find(|other| other.kind.idempotency_key() == key));
+            j.may_be_handed_out(beside, now)
+        };
+        let id = jobs.iter().filter(mine).find(given).map(|j| j.id.clone());
+        let Some(job) = jobs.iter_mut().find(|j| Some(&j.id) == id.as_ref()) else {
             return Ok(None);
         };
         job.lease.claim(server, now, lease)?;
         Ok(Some(job.clone()))
+    }
+
+    async fn close(
+        &self,
+        id: &JobId,
+        server: &ServerId,
+        now: Timestamp,
+        outcome: Result<(), String>,
+    ) -> Result<Option<Job>, JobQueueError> {
+        let mut jobs = lock(&self.0);
+        let Some(job) = jobs.iter_mut().find(|j| &j.id == id && j.lease.claimable(now)) else {
+            return Ok(None);
+        };
+        job.lease.close(server, now, outcome)?;
+        self.ended(job, now);
+        Ok(Some(job.clone()))
+    }
+
+    async fn prebuilds(
+        &self,
+        projects: &[ProjectId],
+        revisions: &[RevisionId],
+        now: Timestamp,
+    ) -> Result<BTreeMap<RevisionId, Prebuild>, JobQueueError> {
+        let asked = |j: &&Job| {
+            let (project, revision) = (j.kind.app().0, j.kind.revision());
+            j.kind.is_ahead() && projects.contains(project) && revisions.contains(revision)
+        };
+        let found = |j: &Job| (j.kind.revision().clone(), Prebuild::of(j, now));
+        Ok(lock(&self.0).iter().filter(asked).map(found).collect())
     }
 
     async fn waiting(&self, projects: &[ProjectId], now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
