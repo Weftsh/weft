@@ -9,6 +9,7 @@ use weft_adapter_fakes::FakeGitHubApp;
 use weft_application::ServerKeys;
 use weft_contracts::{AgentHello, AssignedJob, Claimed, Work};
 use weft_domain::{AccountKind, GitHubLogin, GitHubUser, RepoRef, ServerId, TeamId};
+use weft_ports::GitHubError;
 
 use super::projects::{start_control_plane, weft};
 use super::push::deliver_event;
@@ -31,6 +32,8 @@ pub(crate) struct AppScenario {
     /// The server a team's builds go to: its id and its own key.
     server: Option<(String, String)>,
     claimed: Option<AssignedJob>,
+    /// The line for the control plane's log after it checked which events the App is sent.
+    said: Option<String>,
 }
 
 fn app(world: &mut Weft) -> &mut AppScenario {
@@ -297,4 +300,32 @@ fn the_default_branch_is(world: &mut Weft, repo: String, branch: String) {
 async fn creates_as(world: &mut Weft, login: String, command: String) {
     let (_, token) = member(world, &login).await;
     world.last = Some(weft(world, &command, &token).await);
+}
+
+#[given(expr = "the App is subscribed to the events {string}")]
+fn the_app_is_subscribed(world: &mut Weft, events: String) {
+    app(world).github.subscribe(&events.split(", ").collect::<Vec<_>>());
+}
+
+#[given("GitHub refuses the App's key when asked for the App's events")]
+fn github_refuses_the_key(world: &mut Weft) {
+    let why = "GitHub refused the App's own key".to_owned();
+    app(world).github.withhold_events(GitHubError::Unavailable(why));
+}
+
+#[given("GitHub does not answer when asked for the App's events")]
+fn github_does_not_answer(world: &mut Weft) {
+    app(world).github.withhold_events(GitHubError::Unavailable("timeout: global".to_owned()));
+}
+
+#[when("the control plane checks which events the App is sent")]
+async fn checks_the_events(world: &mut Weft) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let said = weft_control_plane::github_events::pass(state).await;
+    app(world).said = said;
+}
+
+#[then(expr = "the line for its log is {string}")]
+fn the_line_is(world: &mut Weft, line: String) {
+    assert_eq!(app(world).said.as_deref(), Some(line.as_str()));
 }

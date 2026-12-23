@@ -105,6 +105,7 @@ pub mod limits;
 pub mod local_env;
 pub mod local_path;
 mod lockdown;
+pub mod log_line;
 pub mod machine_id;
 pub mod markdown;
 pub mod marketplace;
@@ -328,9 +329,7 @@ pub use prerender::{BYPASS_COOKIE, Freshness, Prerender, REVALIDATE_HEADER, kept
 pub use preset::{FUNCTIONS_PRELOAD, NITRO_SERVER, Preset, SERVER_HOST};
 pub use price::MonthlyPrice;
 pub use processes::{ProcessError, is_process_name};
-pub use project::{
-    DEFAULT_PRODUCTION_BRANCH, Project, RepoError, RepoRef, RootDirectory, RootDirectoryError,
-};
+pub use project::*;
 pub use project_build::{
     BuildSetting, DOCKERFILE_NONE, MOST_COMMAND_CHARS, MOST_DOCKERFILE_CHARS, MOST_NODE_VERSION_CHARS,
     NODE_VERSION_AUTO, ProjectBuild, ProjectBuildError,
