@@ -4,6 +4,7 @@
 import type { MinuteView } from "@weft/sdk";
 
 import type { Period } from "./metrics-periods.ts";
+import { dayOf } from "./stamp.ts";
 import { minuteOf } from "./when.ts";
 
 export const MINUTE_MS = 60_000;
@@ -130,17 +131,6 @@ export function share(part: number, whole: number): string {
 export function per(period: Period): string {
   if (period.perBar === 1) return "minute";
   return period.perBar < 60 ? `${period.perBar} minutes` : `${period.perBar / 60} hours`;
-}
-
-/** The day `millis` falls on, "Mon 3 Dec", in the browser's time zone unless given. */
-export function dayOf(millis: number, timeZone?: string): string {
-  return new Date(millis).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone });
-}
-
-/** When something happened, to the minute: "14:05" today, "Sun 6 Dec 23:10" before. */
-export function stamp(millis: number, now: number, timeZone?: string): string {
-  const time = minuteOf(millis, timeZone);
-  return dayOf(millis, timeZone) === dayOf(now, timeZone) ? time : `${dayOf(millis, timeZone)} ${time}`;
 }
 
 /** A bar's time of day, "14:05", or "14:05–14:10" for a bar of several minutes; with its day, "Mon 3 Dec 12:00–16:00",

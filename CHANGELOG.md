@@ -29,6 +29,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   own SSH instead, with its user, host and port. Your own token still gets the script.
 - While the control plane restarts, a page that cannot read from it says that it did not answer, and to try again in a
   moment. It showed an empty red box.
+- The Servers page and a project's Metrics show an answer however late it comes, or why there is none. When the control
+  plane took more than five seconds to answer, the Servers page said "Loading servers…" for good, and a page already open
+  went on showing its old list as if it were live. Now a first answer that takes more than ten seconds says what is slow,
+  and when a later one is late or fails, what the page had stays, with a line that says it is old and when it was read.
+  An answer that has not come after a minute is asked for again.
+- A server whose router does not answer the Metrics page within a minute is named there, and the rest are shown.
 
 ### Projects
 

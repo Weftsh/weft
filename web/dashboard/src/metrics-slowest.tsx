@@ -8,7 +8,8 @@ import type { FullMetrics, SlowRequest } from "@weft/sdk";
 import { cx, Meter } from "@weft/ui";
 
 import { proportionalShare, statusTone } from "./metrics-bars.ts";
-import { latency, stamp } from "./metrics-words.ts";
+import { latency } from "./metrics-words.ts";
+import { stamp } from "./stamp.ts";
 import { useNow } from "./use-now.ts";
 
 /** A path that breaks only after a slash, where a narrow screen needs it to. */

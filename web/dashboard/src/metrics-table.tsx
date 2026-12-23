@@ -6,7 +6,8 @@
 
 import type { MinuteView } from "@weft/sdk";
 
-import { count, cpu, dayOf, latency, size } from "./metrics-words.ts";
+import { count, cpu, latency, size } from "./metrics-words.ts";
+import { dayOf } from "./stamp.ts";
 import { minuteOf } from "./when.ts";
 
 const optional = (value: number | undefined, say: (n: number) => string) => (value === undefined ? "–" : say(value));
