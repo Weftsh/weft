@@ -110,6 +110,16 @@ Feature: The dashboard: a project's deployments
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 
+  Scenario: A long branch, and a long path of a cron job, are read whole on their rows
+    Given the team has a project "long-names" from "acme/long-names"
+    And the newest deployment of "long-names", of the branch "fix_update_express_and_all_of_its_middleware_packages_to_latest_major", failed
+    And a server built "long-names" and said it runs a web process, the worker "emails" and a cron calling "/api/send_every_reminder_that_is_due_to_customers_who_asked_for_one"
+    When I open the project "long-names" signed in as "octocat"
+    Then all of "fix_update_express_and_all_of_its_middleware_packages_to_latest_major" can be read at desktop and phone widths
+    When I open what the newest deployment runs
+    Then all of "send_every_reminder_that_is_due_to_customers_who_asked_for_one" can be read at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
   Scenario: A deployment whose app keeps files on its server's disk is warned of, with where they are
     Given the team has a project "ledger" from "acme/ledger"
     And "ledger" has two ready deployments of "main"

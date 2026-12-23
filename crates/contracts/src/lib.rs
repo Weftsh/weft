@@ -161,7 +161,7 @@ pub use deployments::{
 pub use diagnosis::{AgentHealth, BucketNamed, DIAGNOSIS_ACTIVITY, PlacedApp, ServerDiagnosis, StorageKept};
 pub use disk::{AppDiskWrites, DiskReport};
 pub use domains::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainTarget, DomainView};
-pub use edge::{EdgePass, EdgeRole, EdgeShown, EdgeView, EnableEdge};
+pub use edge::{EdgeAt, EdgePass, EdgeRole, EdgeShown, EdgeView, EnableEdge};
 pub use env::{
     CopyEnv, EnvChanged, EnvCopied, EnvExported, EnvList, EnvValues, EnvVarView, ExportEnv, RedeployView,
     SetEnv, UnsetEnv,

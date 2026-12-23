@@ -31,6 +31,8 @@ mod beside;
 mod leased;
 #[path = "jobs_told.rs"]
 mod told;
+#[path = "jobs_unended.rs"]
+mod unended;
 
 /// The rebuild a row is, if it is one: the server it is for, the data folder that asked and the round it
 /// asked in (0 for one queued before rounds).
@@ -273,6 +275,10 @@ impl JobQueue for PgStores {
         now: Timestamp,
     ) -> Result<BTreeMap<RevisionId, Prebuild>, JobQueueError> {
         self.prebuilds_of(projects, revisions, now).await
+    }
+
+    async fn unended(&self, projects: &[ProjectId]) -> Result<Vec<Job>, JobQueueError> {
+        self.unended_jobs(projects).await
     }
 
     async fn open(&self, project: &ProjectId) -> Result<usize, JobQueueError> {
