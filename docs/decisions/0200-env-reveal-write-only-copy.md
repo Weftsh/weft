@@ -140,7 +140,14 @@ The rule is about what Weft answers. Two ways round it are open, and both are ac
 
 The reason: a trip to GitHub for each deploy, promote and server move would cost everybody more than it protects. These are
 what people do all day, and a session that may do none of them is no use. What holds instead is that the activity log says
-who deployed what and who connected which server, that another site cannot make a signed-in browser do either
-(decision 0042), and that a session ends after 12 hours.
+who did it and when, that another site cannot make a signed-in browser do either (decision 0042), and that a session ends
+after 12 hours.
 
-One test asks a session for everything it may ask for: `callers_session_tests.rs`, described in decision 0042.
+The log does not always say what it was done with:
+
+- **A deploy** names the project, and not the branch or the commit.
+- **A server connected** is not named by that entry. Once Weft installs it over SSH, the log has its id and its address.
+- **A cloud account connected** is not named, nor its provider. A server made in one is told by the provider alone.
+
+One test asks a session for everything it may ask for: `callers_session_tests.rs`, described in decision 0042. Another there
+holds what the log says of these.

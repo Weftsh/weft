@@ -9,6 +9,8 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Map, Value, json};
 use weft_adapter_fakes::{FakeGitHub, MemoryMailer, TestMessageAuth};
 use weft_contracts::{OPERATIONS, Operation};
+use weft_domain::TeamId;
+use weft_ports::ActivityStore;
 
 use super::super::asked_at_github::tests::{Away, goes_on_to};
 use super::super::oauth::tests::{
@@ -19,7 +21,7 @@ use super::super::session_tests::cookie;
 use super::super::tests::{AGENT_TOKEN, TOKEN, method, state};
 use super::super::{auth, router, server_key};
 use super::table::{Line, Who, rows, table};
-use super::world::{World, world};
+use super::world::{SSH_HOST, World, world};
 
 /// The value the session sets, and the password of the database blog is linked to, which its `DATABASE_URL` holds.
 const VALUES: [&str; 2] = ["m4rker-of-a-variable", "acme-db-password"];
@@ -267,4 +269,47 @@ async fn a_client_a_session_lets_in_reads_no_value_and_changes_nothing() {
         }
         assert_eq!(found(&world, &answer.to_string()).await, Vec::<&str>::new(), "{}: {answer}", row.op.id);
     }
+}
+
+/// What the activity log says of the two ways round the rule that decision 0200 accepts: who deployed, connected or made
+/// something, and no more of what it was than the decision says. A server is named once Weft installs it over SSH.
+#[tokio::test]
+async fn the_log_says_of_what_a_session_deploys_and_connects_what_decision_0200_says() {
+    let (world, _) = marked().await;
+    let ask = async |id: &str, says: Value| {
+        let (status, answer) = world.ask(Who::MembersBrowser, operation(id), says.as_object().unwrap()).await;
+        assert!(status.is_success(), "{id}: {answer}");
+        answer
+    };
+    let log = async || world.state.activity.recent(&TeamId::first(), 500).await.unwrap();
+    let before = log().await.len();
+    ask("deployments.create", json!({"name": "acme-shop", "branch": "main"})).await;
+    let connects =
+        json!({"provider": "vultr", "region": "fra1", "max_servers": "3", "token": "provider-token"});
+    ask("clouds.connect", connects).await;
+    ask("servers.create", json!({"provider": "hetzner"})).await;
+    ask("servers.connect", json!({"host": "own.example.com"})).await;
+    let server = &world.named["ssh"];
+    ask("servers.install", json!({"id": server, "password": "once"})).await;
+
+    let mut entries = log().await;
+    entries.truncate(entries.len() - before);
+    entries.reverse();
+    assert!(entries.iter().all(|entry| entry.by.contains("acme-ann")), "{entries:?}");
+    let (sessions, asked): (Vec<_>, Vec<_>) =
+        entries.iter().map(|entry| entry.what.as_str()).partition(|what| what.contains("an SSH session"));
+    let install = format!("servers.install /v1/servers/{server}/install");
+    assert_eq!(
+        asked,
+        [
+            "deployments.create /v1/projects/acme-shop/deployments",
+            "clouds.connect /v1/clouds",
+            "servers.create /v1/clouds/hetzner/servers",
+            "servers.connect /v1/servers",
+            install.as_str(),
+        ]
+    );
+    let address = format!("root@{SSH_HOST}:22");
+    let named = |what: &&str| what.contains(server.as_str()) && what.contains(&address);
+    assert!(sessions.iter().any(named), "{sessions:?}");
 }
