@@ -235,6 +235,13 @@ impl DeploymentStore for AlwaysRacing {
     async fn revisions(&self, p: &ProjectId) -> Result<Vec<Revision>, DeploymentStoreError> {
         self.0.revisions(p).await
     }
+    async fn building(
+        &self,
+        p: &[ProjectId],
+        named: &std::collections::BTreeSet<RevisionId>,
+    ) -> Result<std::collections::BTreeSet<RevisionId>, DeploymentStoreError> {
+        self.0.building(p, named).await
+    }
     async fn alias(&self, p: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
         self.0.alias(p).await
     }

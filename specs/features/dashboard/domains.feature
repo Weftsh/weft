@@ -58,6 +58,15 @@ Feature: The dashboard: a project's custom domains
     Then the page no longer says "Cloudflare is not in front of doms-cf yet"
     And the API says Cloudflare is in front of "doms-cf"
 
+  Scenario: What Cloudflare is not in front of stays readable beside a refusal to put it there
+    Given DNS answers "www.doms-refused.example.com" with the address "104.21.48.1"
+    And the team has a project "doms-refused" with the domain "www.doms-refused.example.com"
+    And putting Cloudflare in front of "doms-refused" is refused: "too many requests from octocat: the API takes 1200 a minute from each person and agent token (decision 0184): try again in 1 second"
+    When I open the domains of "doms-refused" signed in as "octocat"
+    And I press "Put Cloudflare in front"
+    Then I see "too many requests from octocat: the API takes 1200 a minute from each person and agent token"
+    And from desktop to phone widths, no word of "Cloudflare is not in front of doms-refused yet" is split and nothing scrolls sideways
+
   Scenario: Removing a domain asks for it to be typed, and then it is gone
     Given the team has a project "doms-gone" with the domain "old.doms.example"
     When I open the domains of "doms-gone" signed in as "octocat"

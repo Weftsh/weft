@@ -147,10 +147,14 @@ def made_by_git(commit, ours, theirs):
 
 def covering(sha, named):
     """The commits whose verdict counts for `sha`: itself, and those that only merges of main came after."""
+    if named <= {sha}:
+        return {sha}
+    return only_main_after(sha, read(f"{REPO}/commits/main")["sha"])
+
+
+def only_main_after(sha, main):
+    """`sha`, and each commit that nothing but merges of `main` came after. tools/factory-check.sh asks this too."""
     counts = {sha}
-    if named <= counts:
-        return counts
-    main = read(f"{REPO}/commits/main")["sha"]
     if must("rev-parse", "--is-shallow-repository").strip() == "true":
         must("fetch", "-q", "--unshallow", "origin")
     must("fetch", "-q", "--no-tags", "origin", main, sha)

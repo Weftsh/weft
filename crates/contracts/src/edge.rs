@@ -57,6 +57,17 @@ pub struct EdgeRole {
     pub passes: Vec<EdgePass>,
 }
 
+/// Where a team's edge address is (decision 0210), in the routing table of each of its servers: an order for a name at
+/// the address that was refused while it led to another server is asked for again by it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EdgeAt {
+    /// The edge address.
+    pub address: core::net::IpAddr,
+    /// The id of the server the provider was last read to have it at; absent while it is being moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+}
+
 /// A host an edge server passes on, and the address of the server that runs its app: for a production spread across
 /// the team's servers (decision 0178), each server serving it takes its turn, this one too where it serves it. Only
 /// an edge server whose agent takes spreads is given more than `to`.
@@ -78,3 +89,7 @@ impl EdgePass {
         Self { host: host.into(), to, also: Vec::new(), here: false }
     }
 }
+
+#[cfg(test)]
+#[path = "edge_tests.rs"]
+mod tests;

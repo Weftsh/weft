@@ -7,6 +7,8 @@
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 
+use rustix::io::Errno;
+
 /// Whose socket listens on a port.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Owner {
@@ -66,7 +68,9 @@ fn listening_on(line: &str, port: u16) -> Option<u64> {
 fn holds(pid: u32, sockets: &BTreeSet<u64>) -> Option<bool> {
     let open = match std::fs::read_dir(format!("/proc/{pid}/fd")) {
         Ok(open) => open,
-        Err(error) if error.kind() == ErrorKind::PermissionDenied => return ended(pid).then_some(false),
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+            return ended(std::fs::read_to_string(format!("/proc/{pid}/stat"))).then_some(false);
+        }
         Err(_) => return Some(false),
     };
     Some(open.flatten().any(|fd| {
@@ -75,16 +79,39 @@ fn holds(pid: u32, sockets: &BTreeSet<u64>) -> Option<bool> {
     }))
 }
 
-/// Whether process `pid` has ended and is still to be waited for (state `Z`): it holds nothing any more, but what it
-/// had open is root's to read, so any other user is refused as for a stranger's process.
-fn ended(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat"))
-        .is_ok_and(|stat| stat.rsplit_once(')').is_some_and(|(_, after)| after.trim_start().starts_with('Z')))
+/// Whether a process has ended, by what reading its `/proc/<pid>/stat` gave, which any user may. It holds nothing any
+/// more, but until it is waited for (state `Z`) what it had open is root's to read, so any other user is refused as for
+/// a stranger's process. It may be taken away (`X`) or gone by the time its state is read. One whose first thread alone
+/// has ended reads `Z` too, and runs on in the others.
+fn ended(stat: std::io::Result<String>) -> bool {
+    match stat {
+        Ok(stat) => stat.rsplit_once(')').is_some_and(|(_, after)| {
+            let mut fields = after.split_whitespace();
+            let state = fields.next();
+            // The state is the third field of the line, and how many threads it has the twentieth.
+            let threads = fields.nth(16).and_then(|threads| threads.parse::<u32>().ok());
+            state == Some("X") || (state == Some("Z") && threads.is_none_or(|threads| threads < 2))
+        }),
+        Err(error) => {
+            error.kind() == ErrorKind::NotFound || error.raw_os_error() == Some(Errno::SRCH.raw_os_error())
+        }
+    }
 }
 
 /// `socket:[123]` as 123.
 fn socket_inode(target: &str) -> Option<u64> {
     target.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok()
+}
+
+/// An app that has ended and is still to be waited for.
+#[cfg(test)]
+pub(crate) fn ended_unwaited() -> std::process::Child {
+    let app = std::process::Command::new("true").spawn().unwrap();
+    let stat = format!("/proc/{}/stat", app.id());
+    while !std::fs::read_to_string(&stat).unwrap().contains(") Z ") {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    app
 }
 
 #[cfg(test)]
@@ -117,13 +144,39 @@ mod tests {
     fn an_app_that_ended_and_was_not_waited_for_yet_listens_nowhere() {
         let held = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = held.local_addr().unwrap().port();
-        let mut app = Command::new("true").spawn().unwrap();
-        let stat = format!("/proc/{}/stat", app.id());
-        while !std::fs::read_to_string(&stat).unwrap().contains(") Z ") {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        let mut app = ended_unwaited();
         assert_eq!(owner(port, Some(&[app.id()])), Owner::Stranger);
         app.wait().unwrap();
+    }
+
+    /// A process that runs and is another user's: whose socket it is cannot be told, and is not guessed. The first
+    /// process is root's, so only root may read what it has open.
+    #[test]
+    fn cannot_tell_for_a_process_that_runs_and_whose_open_files_are_not_its_to_read() {
+        let held = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        let told = std::fs::read_dir("/proc/1/fd").is_ok();
+        let expected = if told { Owner::Stranger } else { Owner::Unknown };
+        assert_eq!(owner(port, Some(&[1])), expected);
+    }
+
+    /// What a refusal to show a process's open files means, whichever user runs this.
+    #[test]
+    fn a_process_has_ended_by_its_state_or_by_being_gone() {
+        let threads = |state: &str, threads: u32| {
+            Ok(format!(
+                "42 (node (a) Z) {state} 1 42 42 0 -1 4227148 342 0 0 0 0 0 0 0 20 0 {threads} 0 24671 0 0"
+            ))
+        };
+        let state = |state: &str| threads(state, 1);
+        assert!(!ended(state("S")), "it sleeps, whatever its name says");
+        assert!(!ended(state("R")), "it runs");
+        assert!(ended(state("Z")), "still to be waited for");
+        assert!(!ended(threads("Z", 2)), "its first thread has ended, and another still serves");
+        assert!(ended(state("X")), "being taken away");
+        assert!(ended(Err(ErrorKind::NotFound.into())), "waited for since its open files were refused");
+        assert!(ended(Err(Errno::SRCH.into())), "waited for while its state was read");
+        assert!(!ended(Err(ErrorKind::PermissionDenied.into())), "a state that may not be read says nothing");
     }
 
     #[test]

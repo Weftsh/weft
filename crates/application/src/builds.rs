@@ -156,7 +156,8 @@ impl<
     /// are never read, placed on it or handed to it, and an agent from before `runs` is never handed one
     /// (decision 0083). With `bucket`, the team's own, a server without `build` hands its builds over to an online
     /// build server (decision 0094): its deploy's job waits while a prebuild is queued or running, and a build
-    /// server is handed the prebuild while the deploy's job waits. A deploy the team's plan holds back ends here.
+    /// server is handed the prebuild while the deploy's job waits. With nothing else for it, `server` builds ahead for one
+    /// that is at work (`help`). A deploy the team's plan holds back ends here.
     pub async fn claim_for(
         &self,
         server: &ServerId,
@@ -182,12 +183,15 @@ impl<
             placed = placing.placed(server, &deploys).await?;
             self.hand_to_move_target(server, &deploys, &mut placed.here).await?;
         }
+        let leased = if deploys.is_empty() { Vec::new() } else { self.jobs.leased(projects, now).await? };
         let records = self.servers.list(team).await?;
         let here: Vec<&Job> =
             deploys.iter().copied().filter(|job| placed.here.contains(&app_of(job))).collect();
         let ahead = self.ahead(server, &records, bucket, &waiting, &here).await?;
         let closed = BTreeSet::new();
-        let mut offer = Offer { server, runs, waiting: &waiting, placed, ahead, new: None, closed };
+        let mut offer =
+            Offer { server, runs, waiting: &waiting, leased: &leased, placed, ahead, new: None, closed };
+        let mut given = None;
         // A job closed with no work as it is claimed makes way for the next: at most every job that waited.
         for _ in 0..=waiting.len() {
             self.place_new_app(&mut offer, team, projects, &records, bucket).await?;
@@ -198,14 +202,20 @@ impl<
                 break;
             };
             offer.closed.insert(claimed.id.clone());
-            if let Some(job) = self.settle(server, claimed, &offer.ahead, &mut ended).await? {
-                let built_ahead = offer.ahead.built.contains(&job.id);
-                let new_app_waits = self.a_new_app_waits(server, projects).await;
-                let queued_ahead = offer.ahead.queued;
-                return Ok(Claim { job: Some(job), queued_ahead, new_app_waits, built_ahead, ended });
+            given = self.settle(server, claimed, &offer.ahead, &mut ended).await?;
+            if given.is_some() {
+                break;
             }
         }
-        Ok(Claim { queued_ahead: offer.ahead.queued, ended, ..Claim::default() })
+        if given.is_none() {
+            given = self.help(&offer, projects, &records, bucket).await?;
+        }
+        let queued_ahead = offer.ahead.queued;
+        let Some(job) = given else { return Ok(Claim { queued_ahead, ended, ..Claim::default() }) };
+        let built_ahead = offer.ahead.built.contains(&job.id);
+        let helped = self.has_a_helper(server, &records, bucket);
+        let (new_app_waits, deploy_waits) = self.left_for_others(server, projects, &job, helped).await;
+        Ok(Claim { job: Some(job), queued_ahead, new_app_waits, deploy_waits, built_ahead, ended })
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {

@@ -4,11 +4,12 @@
 
 import { randomBytes } from "node:crypto";
 
-import { expect } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { longWord } from "./common.ts";
 import { URL, test } from "./fixtures.ts";
-import { challengeOf } from "./program.ts";
+import { challengeOf, type Program } from "./program.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -51,13 +52,14 @@ Then("the CLI exchanges the code it is handed for a token that works as octocat"
 /** The MCP client's sign-in, as an MCP client makes it: what it registered as, and what it proves its code with. */
 let client = { id: "", redirect: "", resource: "", verifier: "", state: "" };
 
-Given("an MCP client is waiting on this computer for its sign-in", async ({ program, request }) => {
+/** An MCP client that calls itself `name` registers, to be sent its code at `program`. */
+async function register(request: APIRequestContext, program: Program, name: string): Promise<void> {
   const found = await request.get(`${URL}/.well-known/oauth-protected-resource/v1/mcp`);
   expect(found.status(), "the MCP endpoint's metadata").toBe(200);
   const { resource } = (await found.json()) as { resource: string };
   const redirect = `http://127.0.0.1:${program.port}/callback`;
   const registered = await request.post(`${URL}/oauth/register`, {
-    data: { client_name: "A scenario's MCP client", redirect_uris: [redirect] },
+    data: { client_name: name, redirect_uris: [redirect] },
   });
   expect(registered.status(), "the registration").toBe(201);
   const { client_id: id } = (await registered.json()) as { client_id: string };
@@ -68,7 +70,18 @@ Given("an MCP client is waiting on this computer for its sign-in", async ({ prog
     verifier: randomBytes(32).toString("base64url"),
     state: randomBytes(16).toString("hex"),
   };
+}
+
+Given("an MCP client is waiting on this computer for its sign-in", async ({ program, request }) => {
+  await register(request, program, "A scenario's MCP client");
 });
+
+Given(
+  "an MCP client whose name is one word of {int} characters is waiting on this computer for its sign-in",
+  async ({ program, request }, characters: number) => {
+    await register(request, program, longWord(characters));
+  },
+);
 
 When("I open the MCP client's sign-in page and sign in with GitHub as {string}", async ({ page }, login: string) => {
   const challenge = challengeOf(client.verifier);

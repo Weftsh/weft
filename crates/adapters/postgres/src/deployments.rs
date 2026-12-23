@@ -170,6 +170,24 @@ impl DeploymentStore for PgStores {
         Ok(named.iter().filter(|id| known.iter().any(|known| known == id.as_str())).cloned().collect())
     }
 
+    async fn building(
+        &self,
+        projects: &[ProjectId],
+        named: &BTreeSet<RevisionId>,
+    ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
+        let projects: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
+        let ids: Vec<&str> = named.iter().map(RevisionId::as_str).collect();
+        let building: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM revisions WHERE id = ANY($1) AND project = ANY($2) AND status = 'building'",
+        )
+        .bind(ids)
+        .bind(projects)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(named.iter().filter(|id| building.iter().any(|found| found == id.as_str())).cloned().collect())
+    }
+
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
         let row: Option<AliasRow> = sqlx::query_as(
             "SELECT current, previous, keep, version, rolled_back, passed_over FROM aliases WHERE project = $1",
