@@ -96,6 +96,48 @@ fn a_build_server_builds_for_a_server_unless_their_processors_are_known_to_diffe
     assert!(!may_build_for(&away, &record("srv_a", "prod", false), now()), "nor while it is offline");
 }
 
+/// A team with nothing labelled by hand: both servers carry every label.
+#[test]
+fn an_idle_server_builds_for_a_busy_one_only_when_every_point_of_the_rule_holds() {
+    let x86 = |record: ServerRecord| ServerRecord { arch: Some(Arch::X86_64), ..record };
+    let busy = x86(record("srv_1", "prod,preview,build", true));
+    let idle = x86(record("srv_2", "prod,preview,build", true));
+    assert!(may_build_for_busy(&idle, &busy, true, true, now()));
+    assert!(!may_build_for_busy(&idle, &busy, false, true, now()), "1: no bucket to hand it over in");
+    assert!(!may_build_for_busy(&idle, &busy, true, false, now()), "2: the app's server is not at work");
+    assert!(!may_build_for_busy(&busy, &busy, true, true, now()), "2: it is the app's server itself");
+    let quiet = ServerRecord { last_seen: Timestamp::from_millis(0), ..idle.clone() };
+    let draining = ServerRecord { standing: Standing::Draining, ..idle.clone() };
+    let no_label = ServerRecord { labels: labels("prod"), ..idle.clone() };
+    let older = ServerRecord { builds_ahead: false, ..idle };
+    for (may_not, why) in
+        [(quiet, "offline"), (draining, "on its way out"), (no_label, "no `build`"), (older, "older agent")]
+    {
+        assert!(!may_build_for_busy(&may_not, &busy, true, true, now()), "3: {why}");
+    }
+}
+
+#[test]
+fn a_busy_server_that_carries_build_is_helped_only_by_one_known_to_have_its_kind_of_processor() {
+    let (x86, arm) = (Some(Arch::X86_64), Some(Arch::Aarch64));
+    for (apps, builds, carries, does_not) in [
+        (x86, x86, true, true),
+        (arm, arm, true, true),
+        (x86, arm, false, false),
+        (arm, x86, false, false),
+        (x86, None, false, true),
+        (None, x86, false, true),
+        (None, None, false, true),
+    ] {
+        let idle = ServerRecord { arch: builds, ..record("srv_2", "build", true) };
+        for (labelled, may) in [("prod,preview,build", carries), ("prod,preview", does_not)] {
+            let busy = ServerRecord { arch: apps, ..record("srv_1", labelled, true) };
+            let answer = may_build_for_busy(&idle, &busy, true, true, now());
+            assert_eq!(answer, may, "{builds:?} for {apps:?}, which carries {labelled}");
+        }
+    }
+}
+
 #[test]
 fn says_which_build_server_failed_and_when_build_servers_stopped_responding() {
     assert_eq!(

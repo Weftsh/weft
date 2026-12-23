@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """A visitor who asks a page again and again, each time whether or not the last was answered, and what they were told.
 
-  ask.py <http://address:port/path> <host> <seconds between> <file>
+  ask.py <http://address:port/path> <host> <seconds between> <file> [<ca.pem> [<address to ask from>]]
+
+With https:// the server is asked for <host>'s certificate, which <ca.pem> must have signed.
 
 Asks until it is sent SIGTERM (or SIGINT), writing a line for each answer to <file>: when it asked, in milliseconds
 since 1970, how long the answer took, its status and the first line of its body. Then prints each run of the same
@@ -9,22 +11,37 @@ answer, in the order they were asked: how many, from when to when, and what they
 """
 import http.client
 import signal
+import socket
+import ssl
 import sys
 import threading
 import time
 from urllib.parse import urlsplit
 
 url, host, every, path = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4]
+ca, source = (sys.argv[5:] + [None, None])[:2]
 to = urlsplit(url)
+tls = ssl.create_default_context(cafile=ca) if to.scheme == "https" else None
 answers, held, stop = [], threading.Lock(), threading.Event()
 for sent in (signal.SIGTERM, signal.SIGINT):
     signal.signal(sent, lambda *_: stop.set())
 
 
+class Connection(http.client.HTTPConnection):
+    """To the address in the URL, in TLS for <host>, whatever the address."""
+
+    default_port = 443 if tls else 80
+
+    def connect(self):
+        self.sock = socket.create_connection((self.host, self.port), self.timeout, source and (source, 0))
+        if tls:
+            self.sock = tls.wrap_socket(self.sock, server_hostname=host)
+
+
 def ask():
     asked = time.time()
     try:
-        connection = http.client.HTTPConnection(to.hostname, to.port, timeout=30)
+        connection = Connection(to.hostname, to.port, timeout=30)
         connection.request("GET", to.path or "/", headers={"host": host})
         answer = connection.getresponse()
         said = answer.read(400).decode("utf-8", "replace").strip().split("\n")[0][:120]

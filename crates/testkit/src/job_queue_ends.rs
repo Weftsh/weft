@@ -4,7 +4,7 @@
 use weft_domain::{Job, JobState, Lease, LeaseError};
 use weft_ports::{JobQueue, JobQueueError};
 
-use super::{LEASE, any, at, build_job, ids, job, mine, run_job, server};
+use super::{LEASE, any, at, build_job, ids, job, mine, run_job, server, theirs};
 
 /// Three deploys' builds handed to `s1`: one it never says more of, one failed and one ready.
 async fn builds_that_end(queue: &impl JobQueue) {
@@ -87,4 +87,24 @@ pub async fn holds_nothing_of_a_job_that_ends_no_deployment(queue: &impl JobQueu
         assert!(queue.is_told(&id).await.unwrap(), "{id} ends no deployment");
     }
     assert!(ids(queue.untold(at(400)).await.unwrap()).is_empty());
+}
+
+/// What may still end a deployment, the oldest first: the builds that wait or run, and those that ended untold.
+pub async fn lists_the_deploys_builds_that_may_still_end_a_deployment(queue: &impl JobQueue) {
+    builds_that_end(queue).await;
+    let waits = build_job("job_waits", "rev_4", 1);
+    let ahead = Job { id: job("job_ahead"), kind: waits.kind.ahead().unwrap(), ..waits.clone() };
+    let others = [ahead, run_job("run_1", "true", 2), theirs(build_job("job_theirs", "rev_5", 1))];
+    for queued in [waits].into_iter().chain(others) {
+        queue.enqueue(queued).await.unwrap();
+    }
+    let kept =
+        queue.claim(&server("s1"), &mine(), at(40), LEASE, &|j| j.id == job("job_waits")).await.unwrap();
+    queue.enqueue(build_job("job_last", "rev_6", 1)).await.unwrap();
+    queue.told(&job("job_failed")).await.unwrap();
+    // At no time given: a lease that ran out is a build that has not ended until the queue says so (`expire`).
+    let unended = queue.unended(&mine()).await.unwrap();
+    assert_eq!(unended.get(2), kept.as_ref(), "as it is kept");
+    assert_eq!(ids(unended), ["job_ran_out", "job_ready", "job_waits", "job_last"]);
+    assert!(queue.unended(&[]).await.unwrap().is_empty(), "and nothing of no project");
 }

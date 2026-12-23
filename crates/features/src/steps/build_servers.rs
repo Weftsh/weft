@@ -4,9 +4,12 @@
 use cucumber::{given, then, when};
 use weft_contracts::Work;
 
-use super::placement::{agent_call, ask_for_work};
-use crate::world::Weft;
+use super::placement::{agent_call, ask_as, ask_for_work};
+use super::projects::weft;
+use crate::world::{TOKEN, Weft};
 
+/// Every agent of today builds for others: whether its server does is its labels' to say.
+#[given(expr = "{word}, with {int} MB and nothing labelled by hand, calls in")]
 #[given(expr = "a build server, {word}, with {int} MB calls in")]
 async fn a_build_server_calls_in(world: &mut Weft, server: String, memory_mb: u64) {
     world.other_servers.push((server.clone(), memory_mb));
@@ -16,8 +19,15 @@ async fn a_build_server_calls_in(world: &mut Weft, server: String, memory_mb: u6
 
 #[given(expr = "{word} says its processor is {word}")]
 async fn says_its_processor(world: &mut Weft, server: String, kind: String) {
+    does_not_say_its_processor(world, server.clone()).await;
     world.processor_kinds.push((server.clone(), kind));
     assert_eq!(ask_for_work(world, &server).await.job, None, "it says so before there is anything for it");
+}
+
+#[given(expr = "{word} does not say its processor")]
+async fn does_not_say_its_processor(world: &mut Weft, server: String) {
+    world.processor_kinds.retain(|(id, _)| id != &server);
+    assert_eq!(ask_for_work(world, &server).await.job, None, "it calls in before there is anything for it");
 }
 
 /// The build `server` was last handed, whether it builds it ahead, and for which repository.
@@ -39,7 +49,7 @@ fn is_given_a_build_to_run(world: &mut Weft, _server: String, project: String) {
 
 /// `server` reports the job it was last handed, as its agent would.
 async fn reports(world: &mut Weft, server: &str, report: serde_json::Value) {
-    let job = world.claimed.clone().and_then(|c| c.job).expect("it was given nothing");
+    let job = world.given.remove(server).expect("it was given nothing");
     let mut body = serde_json::json!({ "server": server });
     if let (Some(body), Some(report)) = (body.as_object_mut(), report.as_object()) {
         body.extend(report.clone());
@@ -47,6 +57,43 @@ async fn reports(world: &mut Weft, server: &str, report: serde_json::Value) {
     agent_call(world, "POST", format!("/v1/agent/jobs/{}/report", job.id), Some(body)).await;
 }
 
+/// `server` builds the oldest deploy there is for it, which is one of `project`.
+async fn takes(world: &mut Weft, server: &str, project: &str) {
+    world.claimed = Some(ask_for_work(world, server).await);
+    assert_eq!(handed(world), (false, format!("acme/{project}")));
+}
+
+#[given(expr = "{word} runs {word}")]
+async fn runs_an_app(world: &mut Weft, server: String, project: String) {
+    weft(world, &format!("weft deploy {project}"), TOKEN).await;
+    takes(world, &server, &project).await;
+    reports_done(world, server).await;
+}
+
+#[given(expr = "{word} runs {word}, built on {word}")]
+async fn runs_an_app_built_on(world: &mut Weft, server: String, project: String, builder: String) {
+    weft(world, &format!("weft deploy {project}"), TOKEN).await;
+    assert_eq!(ask_for_work(world, &server).await.job, None, "it waits for the build");
+    assert!(ask_for_work(world, &builder).await.job.is_some());
+    reports_done(world, builder).await;
+    takes(world, &server, &project).await;
+    reports_done(world, server).await;
+}
+
+#[given(expr = "{word} is building {word}")]
+async fn is_building(world: &mut Weft, server: String, project: String) {
+    weft(world, &format!("weft deploy {project}"), TOKEN).await;
+    takes(world, &server, &project).await;
+}
+
+#[given(expr = "{word} is running a one-off command of {word}")]
+async fn is_running_a_command(world: &mut Weft, server: String, project: String) {
+    weft(world, &format!("weft run --detach {project} true"), TOKEN).await;
+    let claimed = ask_as(world, &server, true).await;
+    assert!(matches!(claimed.job.as_ref().map(|job| &job.work), Some(Work::Run { .. })), "{claimed:?}");
+}
+
+#[given(expr = "{word} reports the build done")]
 #[when(expr = "{word} reports the build done")]
 async fn reports_done(world: &mut Weft, server: String) {
     reports(world, &server, serde_json::json!({ "succeeded": true })).await;

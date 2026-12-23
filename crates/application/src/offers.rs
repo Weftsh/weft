@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::{Job, JobId, ProjectId, ServerId, ServerRecord, TeamId, Timestamp};
+use weft_domain::{Job, JobId, JobState, ProjectId, ServerId, ServerRecord, TeamId, Timestamp};
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
@@ -20,6 +20,8 @@ pub(crate) struct Offer<'a> {
     pub(crate) runs: bool,
     /// Its team's jobs that waited as it asked.
     pub(crate) waiting: &'a [Job],
+    /// Its team's jobs under a live lease, read after those that waited.
+    pub(crate) leased: &'a [Job],
     pub(crate) placed: Placed,
     pub(crate) ahead: Ahead,
     /// The app this claim placed on it.
@@ -36,7 +38,25 @@ impl Offer<'_> {
             (None, Some(asked)) => asked == self.server,
             (None, None) => job.kind.is_ahead() || self.placed.here.contains(&app_of(job)),
         };
-        its_own && (self.runs || !job.kind.is_run()) && self.ahead.allows(job)
+        its_own && (self.runs || !job.kind.is_run()) && self.ahead.allows(job) && !self.comes_later(job)
+    }
+
+    /// Whether `job` is a deploy of an app of which an older one waits still, or another server is at work on one: a server
+    /// that leaves the older one to its builder does not go on to the newer (`BuildServers.tla`'s `must-fail-newer`). What
+    /// a server that asks holds itself it left behind when it was started again, and only one that hands its builds over
+    /// waits for that: it would build the newer one itself.
+    fn comes_later(&self, job: &Job) -> bool {
+        let of_its_app =
+            |other: &Job| other.kind.is_deploy() && other.id != job.id && other.kind.app() == job.kind.app();
+        let waits = |other: &Job| of_its_app(other) && !self.closed.contains(&other.id);
+        let is_built = |other: &Job| {
+            let left_behind =
+                matches!(&other.lease.state, JobState::Leased { server, .. } if server == self.server);
+            of_its_app(other) && (!left_behind || self.ahead.hands_over)
+        };
+        job.kind.is_deploy()
+            && (self.waiting.iter().take_while(|other| other.id != job.id).any(waits)
+                || self.leased.iter().any(is_built))
     }
 
     /// The apps placed nowhere whose deploy is older than every job the server could be handed now. A job that may not
@@ -97,28 +117,42 @@ impl<
         Ok(())
     }
 
-    /// Whether a deploy of an app with no server waits among `projects`' jobs, read again once `server` was handed a job:
-    /// another server may take it now. One queued after this read finds the job's lease. The job is handed out already, so
-    /// when this cannot be read it is still answered, and the others look for nothing.
-    pub(crate) async fn a_new_app_waits(&self, server: &ServerId, projects: &[ProjectId]) -> bool {
-        self.read_new_app_waits(server, projects).await.unwrap_or_else(|error| {
-            tracing::warn!(%server, %error, "whether a new app waits could not be read: the held claims look again");
-            true
-        })
-    }
-
-    async fn read_new_app_waits(
+    /// Whether a deploy of an app with no server waits among `projects`' jobs, and whether one of an app on `server` does
+    /// that another may build ahead (`helped`), read again once `server` was handed `job`: another server may take it now.
+    /// One queued after this read finds the job's lease. The job is handed out already, so when this cannot be read it is
+    /// still answered, and the others look for nothing.
+    pub(crate) async fn left_for_others(
         &self,
         server: &ServerId,
         projects: &[ProjectId],
-    ) -> Result<bool, BuildError> {
+        job: &Job,
+        helped: bool,
+    ) -> (bool, bool) {
+        self.read_left_for_others(server, projects, job, helped).await.unwrap_or_else(|error| {
+            tracing::warn!(%server, %error, "what waits for others could not be read: the held claims look again");
+            (true, true)
+        })
+    }
+
+    async fn read_left_for_others(
+        &self,
+        server: &ServerId,
+        projects: &[ProjectId],
+        job: &Job,
+        helped: bool,
+    ) -> Result<(bool, bool), BuildError> {
         let waiting = self.jobs.waiting(projects, self.clock.now()).await?;
         let deploys: Vec<&Job> = waiting.iter().filter(|job| job.kind.is_deploy()).collect();
         if deploys.is_empty() {
-            return Ok(false);
+            return Ok((false, false));
         }
         let placing = Placing { servers: self.servers, clock: self.clock };
-        Ok(!placing.placed(server, &deploys).await?.nowhere.is_empty())
+        let Placed { mut here, nowhere } = placing.placed(server, &deploys).await?;
+        if job.kind.is_deploy() {
+            // Its app's newer deploys wait until it has ended.
+            here.remove(&app_of(job));
+        }
+        Ok((!nowhere.is_empty(), helped && !here.is_empty()))
     }
 
     /// Which servers are at work on the jobs of `projects`.
