@@ -24,8 +24,9 @@ for people and coding agents alike, and [docs/working](docs/working) the whole o
   starts in TLA+ under `specs/tla`.
 - **Put the code where it belongs.** `architecture.json` says which layer each crate is in and what it may depend
   on; vendor libraries are used only inside an adapter, behind a port. Files stay under 400 lines.
-- **Run the gates.** `cargo xtask affected` checks what your change touches, as CI does; `cargo xtask gates`
-  checks everything. CI runs the same gates and nothing merges unless every one is green.
+- **Run the checks of what you changed** before you push: `cargo xtask check` and `cargo nextest run -p <crate>`.
+  CI runs every gate your change reaches, and nothing merges unless each one is green. `cargo xtask affected` repeats
+  them on your machine; `cargo xtask gates` runs everything.
 - **Try it for real.** Run the programs the way a user would (the core flows are in [docs/e2e.md](docs/e2e.md))
   and say in the commit message what you ran and what it showed.
 - **Keep the docs true** in the same commit: the README, the guide, CLAUDE.md, the decisions.

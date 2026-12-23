@@ -69,7 +69,8 @@ that the run removes; OpenSSH needs no secret.
 
 ## CI budget
 
-CI minutes are a cost we keep as low as possible without lowering the bar. CI confirms; it does not discover.
+CI minutes are a cost we keep as low as possible without lowering the bar. What a change reaches is run here and
+not before the push (decision 0250).
 
 - Legs side by side, each a runner of its own (`xtask/src/legs.rs`, decisions 0208 and 0215): `lint` (every gate that
   runs no Rust test and no browser), `rust` (the crates' tests, in two parts), `containers`, `coverage`, `site`, and
@@ -98,7 +99,7 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
   never the history. An unknown base runs everything. Nothing is skipped because it is slow: it is skipped only because its inputs
   did not change.
 - Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Before
-  pushing, run `cargo xtask check` and the tests of what you changed. CI runs every gate the change reaches, in minutes
+  pushing, run `cargo xtask check` and the tests of what you changed (decision 0250). CI runs every gate the change reaches, in minutes
   and on a warm cache, and nothing merges before it is green. `cargo xtask affected` is the same set here, for when CI's
   answer has to be repeated by hand.
 - `concurrency` cancels a superseded run on the same branch.

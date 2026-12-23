@@ -22,7 +22,8 @@ in this order, every time. None is optional because a change feels small or urge
    what stops being used.
 5. **Build it behind the port.** Tests beside the code at the lowest level that proves each claim
    (`docs/working/testing.md`), a contract suite run over every adapter, fakes standing in for the outside world.
-6. **Run the gates.** `cargo xtask gates`. After a change to a spec or a state table, `cargo xtask specs` too.
+6. **Run the checks of what you changed.** `cargo xtask check` and the tests of what you changed, `cargo nextest run
+   -p <crate>`; CI runs the other gates (decision 0250). After a change to a spec or a state table, `cargo xtask specs` too.
    For anything a browser shows, the Playwright features as well.
 7. **Test it end to end by hand**, the way a user or an agent would meet it: the real binaries wired together
    (control plane, agent, router, CLI), through the whole flow, reading every answer. Screens get looked at, at
