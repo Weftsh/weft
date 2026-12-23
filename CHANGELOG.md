@@ -14,6 +14,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   many connections as it was told to open. Edge mode, checkouts and finished deploys no longer fail before that either.
 - With PostHog set, a 5xx answer names what failed: no database connection to be had, a lock, or something else.
 
+### Dashboard
+
+- While the control plane restarts, a page that cannot read from it says that it did not answer, and to try again in a
+  moment. It showed an empty red box.
+
 ### Platform
 
 - The app SDK is called `@weftsh/app`, after our organisation on npm. It was never published under the name the guide gave

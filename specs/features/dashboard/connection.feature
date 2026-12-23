@@ -37,3 +37,9 @@ Feature: The dashboard: brief GET retries and buffered client errors
     And the browser comes online
     Then the buffered client error was posted to client-errors
     And the connection failure fits desktop and phone widths
+
+  Scenario: A page says that the control plane did not answer when a gateway answers for it with nothing
+    Given a gateway answers 502, and no word, for the list of servers
+    When I open the servers signed in as "octocat"
+    Then I see "the control plane did not answer (502): try again in a moment"
+    And the refusal fits desktop and phone widths
