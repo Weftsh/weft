@@ -7,6 +7,11 @@
 # pictures are the run's artifact, `live-pictures`, for 14 days. By hand, at any time:
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/live.yml/dispatches -f ref=main
 #
+# It holds the pages against the commit that deploy put live, never against a newer main. A deploy that put nothing live is
+# not looked at. A look that fails while a newer deploy is under way, or after one had its hands on the site, does not
+# count: it may have seen that one's pages, and that one's own look decides. No look ends another, since the older may
+# start last (specs/tla/LiveLook.tla).
+#
 # It only reads: it has no secret and signs in nowhere. It sends no form but what a tool's page works out as it opens, and
 # neither its visits nor those uses are counted.
 name: Live
@@ -20,6 +25,8 @@ on:
 
 permissions:
   contents: read
+  # To see whether the deploy put something live, and whether a newer one has switched the site since.
+  actions: read
 
 # `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
 defaults:
@@ -28,34 +35,55 @@ defaults:
 
 jobs:
   look:
-    # Only after a deploy that put something live. The deploy runs on main alone, and so does this: it checks out main
-    # as it is, never what a pull request wrote.
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    # Only after a green deploy of this repository's main, never a fork's branch of that name: it checks out the commit
+    # that deploy names, and by hand main as it is.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 8
-    # A deploy that follows another is looked at in its place. On the job and not the workflow: a Deploy run that put
-    # nothing live starts this workflow too, and its job, left out above, takes nothing over.
-    concurrency:
-      group: live
-      cancel-in-progress: true
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          sparse-checkout: web
+          # deploy.yml calls its run by the commit it puts live.
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.display_title || github.sha }}
+          sparse-checkout: |
+            web
+            .github/deploy
           persist-credentials: false
+      - name: Whether that deploy put it live
+        id: deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_RUN: ${{ github.event.workflow_run.id }}
+        run: bash .github/deploy/live-look.sh put-live "$DEPLOY_RUN" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.deploy.outputs.live == 'true'
         with:
           node-version-file: web/.node-version
       - name: What the look needs, and nothing that builds the site
+        if: steps.deploy.outputs.live == 'true'
         working-directory: web
         run: |
           corepack enable
           pnpm install --frozen-lockfile --ignore-scripts --dev --filter @weft/site...
       - name: Every live page, on a desktop and on a phone
+        id: look
+        if: steps.deploy.outputs.live == 'true'
+        # The next step says whether a failure counts, with the token this one's packages never see.
+        continue-on-error: true
         working-directory: web/site
         env:
           CHROME_PATH: /usr/bin/google-chrome
         run: pnpm run live --out "$RUNNER_TEMP/live-pictures"
+      - name: A failure counts, unless a newer deploy may have switched the site
+        if: steps.look.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_NUMBER: ${{ github.event.workflow_run.run_number }}
+        run: bash .github/deploy/live-look.sh judge "$DEPLOY_NUMBER"
       - name: The pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

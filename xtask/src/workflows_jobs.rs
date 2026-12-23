@@ -6,6 +6,8 @@ use super::{ends_yaml_block, indent, key_value, unquote};
 
 #[path = "workflows_ci.rs"]
 mod ci;
+#[path = "workflows_ref.rs"]
+mod named_ref;
 #[path = "workflows_npm.rs"]
 mod npm;
 #[path = "workflows_steps.rs"]
@@ -29,6 +31,7 @@ pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
     found.extend(release::release_problems(name, text));
     found.extend(npm::npm_oidc_problems(text));
     found.extend(supply::problems(name, text));
+    found.extend(named_ref::problems(text));
     found
 }
 
