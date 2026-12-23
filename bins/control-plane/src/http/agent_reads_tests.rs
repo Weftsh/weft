@@ -35,7 +35,7 @@ impl Plane {
         assert_eq!(agent(&self.app, &report, built).await.0, StatusCode::OK);
         let project = self.state.projects().get(&TeamId::first(), "docs").await.unwrap().id;
         let revision = RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
-        self.state.deployments().promote(&project, &revision).await.unwrap();
+        super::super::standing_in_tests::points_at(&self.state, "docs", revision.as_str()).await;
         (project, revision)
     }
 }

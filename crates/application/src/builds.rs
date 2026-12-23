@@ -132,7 +132,7 @@ impl<
         message: Option<&str>,
     ) -> Result<Option<(Revision, Job)>, BuildError> {
         let list = self.deployments().list(&project.id).await?;
-        let newest = list.revisions.iter().find(|r| r.branch == branch);
+        let newest = list.revisions.iter().find(|r| r.branch == branch && r.promoted_from.is_none());
         if newest.is_some_and(|r| r.commit.as_deref() == Some(commit) && r.status != RevisionStatus::Failed) {
             return Ok(None);
         }

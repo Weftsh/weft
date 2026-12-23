@@ -19,6 +19,7 @@ pub(crate) type Row = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
 );
 
 pub(crate) fn unavailable(error: impl std::fmt::Display) -> DeploymentStoreError {
@@ -74,6 +75,7 @@ pub(crate) fn revision(
         smoke,
         github,
         commit_message,
+        promoted_from,
     ): Row,
 ) -> Result<Revision, DeploymentStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("revisions", e));
@@ -81,6 +83,7 @@ pub(crate) fn revision(
         id: RevisionId::parse(&id).map_err(|e| bad(&e))?,
         project: ProjectId::parse(&project).map_err(|e| bad(&e))?,
         environment: crate::environment(environment.as_deref(), &branch).map_err(|e| bad(&e))?,
+        promoted_from: promoted_from.map(|id| RevisionId::parse(&id)).transpose().map_err(|e| bad(&e))?,
         branch,
         commit,
         commit_message,

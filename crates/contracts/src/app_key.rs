@@ -20,6 +20,10 @@ pub struct AppKeyView {
     /// deployment given a key rotated since queues no job and keeps no blob until production is deployed again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub production_holds_it: Option<bool>,
+    /// The deployment production serves, when that was made as a preview and promoted before a promote built it again
+    /// as production's: it holds the previews' key, whatever was rotated, until it is promoted again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub production_serves_preview: Option<String>,
 }
 
 /// A rotation: the key as it stands from it, what was deployed again so production's app is given the new one, and

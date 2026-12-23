@@ -215,6 +215,7 @@ fn revision(id: &str, branch: &str, commit: Option<&str>, status: RevisionStatus
         running: None,
         smoke: None,
         github: None,
+        promoted_from: None,
         created_at: crate::time::Timestamp::from_millis(at),
     }
 }

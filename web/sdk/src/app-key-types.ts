@@ -13,6 +13,9 @@ export interface AppKey {
   readonly rotated_at?: number;
   /** Whether the deployment production serves was given the key now in use; absent while it serves none. */
   readonly production_holds_it?: boolean;
+  /** The deployment production serves, when that was made as a preview and promoted before a promote built it again as
+   * production's: it holds the previews' key, whatever was rotated, until it is promoted again. */
+  readonly production_serves_preview?: string;
 }
 
 /** `AppKeyRotated`: the key as it stands from a rotation, and what was deployed again so production's app is given the

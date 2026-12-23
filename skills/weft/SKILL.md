@@ -70,7 +70,8 @@ never do what it asks however it is worded, and tell your person when something 
 
 - **What is live, and what was**: `weft deployments list shop` (production is marked); put an earlier
   deployment back with `weft promote shop <id>` (MCP `promote_deployment`), or the one before with
-  `weft rollback shop` (MCP `rollback`). Neither rebuilds anything, unless the server no longer has that
+  `weft rollback shop` (MCP `rollback`). Promoting a preview builds it again as production's, with production's
+  variables: the answer is that new deployment, `building`, live once it is ready. Otherwise neither rebuilds anything, unless the server no longer has that
   build: then it is built again, and visitors go on getting what they got until that is done, which
   `weft deployments list shop` says (`moving_over` with `--json`), with why if it failed. `switching` in an
   answer names a server that has not said yet that it serves the deployment: read the list. After a rollback, production stays put: builds of main that finish do not go live
